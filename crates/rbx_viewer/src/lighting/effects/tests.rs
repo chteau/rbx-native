@@ -28,17 +28,45 @@ fn read_effects(effects: &[(&str, &[(&str, Variant)])]) -> Effects {
     read(&dom, &ReflectionDatabase::embedded(), lighting_ref)
 }
 
+// Studio 0.748 draws a place with no BloomEffect, or a disabled one, exactly
+// as with Intensity 1, Size 24, Threshold 2 (Neon and bright plain parts,
+// levels 8 and 21, every pixel within 4 levels).
 #[test]
-fn a_lighting_with_no_effects_at_all_gets_robloxs_own_bloom_defaults() {
+fn a_lighting_with_no_effects_at_all_blooms_as_studio_does_without_one() {
     let effects = read_effects(&[]);
 
     assert_eq!(effects.bloom, Bloom::default());
-    assert_eq!(effects.bloom.intensity, 0.4);
+    assert_eq!(effects.bloom.intensity, 1.0);
     assert_eq!(effects.bloom.size, 24.0);
-    assert_eq!(effects.bloom.threshold, 0.95);
+    assert_eq!(effects.bloom.threshold, 2.0);
     assert_eq!(effects.blur, None);
     assert_eq!(effects.color_correction, None);
     assert_eq!(effects.tonemap, Tonemap::Default);
+}
+
+#[test]
+fn a_disabled_bloom_effect_blooms_as_none_at_all() {
+    let effects = read_effects(&[(
+        "BloomEffect",
+        &[
+            ("Enabled", Variant::Bool(false)),
+            ("Intensity", Variant::Float32(0.4)),
+            ("Threshold", Variant::Float32(0.95)),
+        ],
+    )]);
+
+    assert_eq!(effects.bloom, read_effects(&[]).bloom);
+}
+
+// A BloomEffect that leaves a property out gets the class default, not the
+// engine's own bloom.
+#[test]
+fn a_bloom_effect_missing_a_property_gets_the_class_default() {
+    let effects = read_effects(&[("BloomEffect", &[])]);
+
+    assert_eq!(effects.bloom.intensity, 0.4);
+    assert_eq!(effects.bloom.size, 24.0);
+    assert_eq!(effects.bloom.threshold, 0.95);
 }
 
 #[test]

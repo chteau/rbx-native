@@ -50,6 +50,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: false,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     // 3-4: the grade comes back, and a handful of local lights with it.
@@ -80,6 +81,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: false,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     // 5-6: shadows and Neon's glow appear, the level users notice.
@@ -110,6 +112,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: false,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     (
@@ -139,6 +142,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     (
@@ -168,6 +172,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     (
@@ -197,6 +202,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     // 10-15: nothing is capped any more; only the distances still grow.
@@ -227,6 +233,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: true,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
     // 16-21: the levels a desktop client actually runs at, and where
@@ -261,6 +268,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: true,
             neon_glow: NeonGlow::Off,
+            env_specular: 1.0,
         },
     ),
 ];
@@ -318,7 +326,29 @@ pub(super) fn profile(level: u8, ends: &[u8; 7]) -> QualityProfile {
     let band = ends.iter().position(|end| level <= *end).unwrap_or(7);
     QualityProfile {
         neon_glow: neon_glow(level),
+        env_reflections: level >= ENV_SPECULAR_FROM,
+        env_specular: env_specular(level),
         ..BANDS[band].1
+    }
+}
+
+/// How much of the environment's specular each level draws on a surface,
+/// from level 6, the first with any: none at all up to 5, then a ramp to
+/// the full reflection at 16. Measured in Studio 0.748 (Future, sky
+/// reflected in black and grey SmoothPlastic walls, `EditQualityLevel`
+/// stepped 1 to 21, the same at every level after a long settle and stepping
+/// down as up), as the reflection's share of level 21's in linear light.
+/// A part's `Reflectance` is not in it: Studio's reads the same at level 4
+/// as at 21. Like the glow, this goes by the level and not the band, and so
+/// does where the probe starts being sampled (`env_reflections`); what the
+/// bands carry for either is never read.
+pub(super) const ENV_SPECULAR_FROM: u8 = 6;
+const ENV_SPECULAR: [f32; 10] = [0.29, 0.63, 0.77, 0.82, 0.87, 0.92, 0.94, 0.94, 0.97, 0.97];
+
+fn env_specular(level: u8) -> f32 {
+    match level.checked_sub(ENV_SPECULAR_FROM) {
+        None => 0.0,
+        Some(step) => ENV_SPECULAR.get(usize::from(step)).copied().unwrap_or(1.0),
     }
 }
 

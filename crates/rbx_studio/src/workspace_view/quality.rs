@@ -54,6 +54,9 @@ impl Quality {
             QualityLevel::Automatic => {
                 let manager = FrameRateManager::new(self.target_hz);
                 viewer.set_quality(QualityLevel::Level(manager.level()));
+                // The level it opens on, so a level that never moves is in
+                // the session log too.
+                eprintln!("{}", change_line(manager.level(), None));
                 self.manager = Some(manager);
             }
             pinned => {
@@ -87,16 +90,24 @@ impl Quality {
         self.settling = SETTLE_FRAMES;
         let started = Instant::now();
         viewer.set_quality(QualityLevel::Level(level));
-        if stats::enabled() {
-            // The trajectory is the whole point of the mode: without it a level
-            // that walked down for a reason looks like a renderer bug. The cost is
-            // logged with it because it is the one number that says whether the
-            // switch is still cheap enough to make every few frames.
-            eprintln!(
-                "rbxstudio: quality → Q{level} (switched in {:.2} ms)",
-                started.elapsed().as_secs_f64() * 1e3
-            );
-        }
+        // Always in the session log, once per change: the level decides how
+        // Neon glows and what reflects, and a tester's report needs it. With
+        // stats on, the switch's cost goes with it, the one number that says
+        // whether the switch is still cheap enough to make every few frames.
+        eprintln!(
+            "{}",
+            change_line(level, stats::enabled().then(|| started.elapsed()))
+        );
+    }
+}
+
+fn change_line(level: u8, switched_in: Option<Duration>) -> String {
+    match switched_in {
+        Some(cost) => format!(
+            "rbxstudio: automatic quality now Q{level} (switched in {:.2} ms)",
+            cost.as_secs_f64() * 1e3
+        ),
+        None => format!("rbxstudio: automatic quality now Q{level}"),
     }
 }
 
@@ -114,7 +125,16 @@ fn target_hz(budget: Duration) -> f32 {
 mod tests {
     use std::time::Duration;
 
-    use super::target_hz;
+    use super::{change_line, target_hz};
+
+    #[test]
+    fn a_level_change_reads_as_one_session_log_line() {
+        assert_eq!(change_line(9, None), "rbxstudio: automatic quality now Q9");
+        assert_eq!(
+            change_line(14, Some(Duration::from_micros(1_500))),
+            "rbxstudio: automatic quality now Q14 (switched in 1.50 ms)"
+        );
+    }
 
     #[test]
     fn a_frame_budget_is_the_rate_it_holds() {

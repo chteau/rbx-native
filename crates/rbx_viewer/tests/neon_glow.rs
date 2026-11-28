@@ -323,9 +323,19 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
         for (i, want) in middles.into_iter().enumerate() {
             let got = read(&pixels, column(i), middle);
             assert!(
-                near(got, want, 6),
+                near(got, want, 4),
                 "Q{level} part {i} middle {got:?}, Studio {want:?}"
             );
+            // The tone curve tops out at 253, and only a glow lifts a
+            // channel past it: 253, 254, 255 by the glow, as in Studio.
+            if i == 2 {
+                let top = match level {
+                    1 => 253,
+                    6 => 254,
+                    _ => 255,
+                };
+                assert_eq!(got[0], top, "Q{level} orange red channel");
+            }
         }
         halos.push([
             read(&pixels, column(2), over),
@@ -354,8 +364,9 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
         full[1]
     );
     // Studio (107, 75, 6) and (2, 15, 102): fainter than the full glow, and
-    // more yellow. Its strength follows the frame more than the full glow
-    // does, so at this small size it lands brighter than Studio's.
+    // more yellow. Studio's reduced glow sits on a fixed grid of about 9
+    // pixels and this height lands on a weak phase of it, so a single read
+    // here is brighter than Studio's; averaged over the grid it matches.
     assert!(
         reduced[0][0] > 90 && reduced[0][0] < full[0][0],
         "Q6 orange glow {:?}",
@@ -371,4 +382,113 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
         yellow(reduced[0]) > yellow(full[0]),
         "{reduced:?} against {full:?}"
     );
+}
+
+/// The four Neon parts and the black wall in Future, as Studio was measured.
+fn future(mut dom: WeakDom, exposure: f32, bloom: Option<bool>) -> WeakDom {
+    let lighting = Ref::new(20);
+    let mut instance = Instance::new(lighting, "Lighting", "Lighting");
+    let properties = instance.properties_mut();
+    properties.insert("Technology".to_string(), Variant::Enum(4));
+    properties.insert("Brightness".to_string(), Variant::Float32(3.0));
+    properties.insert("ClockTime".to_string(), Variant::Float32(14.5));
+    properties.insert("GeographicLatitude".to_string(), Variant::Float32(0.0));
+    properties.insert(
+        "ExposureCompensation".to_string(),
+        Variant::Float32(exposure),
+    );
+    dom.insert(instance);
+    dom.set_parent(lighting, None);
+    if let Some(enabled) = bloom {
+        let mut effect = Instance::new(Ref::new(21), "BloomEffect", "Bloom");
+        effect
+            .properties_mut()
+            .insert("Enabled".to_string(), Variant::Bool(enabled));
+        dom.insert(effect);
+        dom.set_parent(Ref::new(21), Some(lighting));
+    }
+    dom.take_changes();
+    dom
+}
+
+/// A viewer with Roblox's default sky drawn: it is fetched, so offline with
+/// nothing cached there is nothing to compare against Studio.
+fn with_sky(dom: &WeakDom, eye: [f32; 3], look_at: [f32; 3]) -> Option<Headless> {
+    let mut headless = match Headless::from_dom(dom, true) {
+        Ok(headless) => headless,
+        Err(why) => {
+            println!("skipped: no GPU to render with ({why})");
+            return None;
+        }
+    };
+    headless.open_at(eye, look_at, 70.0);
+    let started = std::time::Instant::now();
+    // Quiet for a while, not just once: a panel can still be decoding when
+    // nothing is in flight.
+    let mut quiet = 0;
+    while quiet < 10 {
+        let busy = headless.swap_assets() | (headless.assets_in_flight() > 0);
+        quiet = if busy { 0 } else { quiet + 1 };
+        if started.elapsed().as_secs() > 60 {
+            println!("skipped: the default sky never arrived");
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Some(headless)
+}
+
+/// See-through Neon over the wall shows none of the sky's reflection up to
+/// level 5, as in Studio 0.748 (Future, Transparency 0.4): grey 60 reads 14
+/// and grey 128 reads 148 at levels 1 to 5, where Studio drops the
+/// environment's specular (it comes back from 6, grey 60 at 17, then 22 by
+/// 21; the per-level shares are checked in `quality::tests`).
+#[test]
+fn see_through_neon_shows_no_sky_reflection_up_to_level_five() {
+    let dom = future(
+        place_of(&[([60, 60, 60], 0.4), ([128, 128, 128], 0.4)]),
+        0.0,
+        None,
+    );
+    let Some(mut headless) = with_sky(&dom, [0.0, 0.0, 14.0], [0.0, 0.0, 0.0]) else {
+        return;
+    };
+    let column = |i: u32| SIZE.0 / 2 - 24 + 49 * i;
+    let cy = SIZE.1 / 2;
+    for level in [1, 5] {
+        let pixels = frame_at(&mut headless, SIZE, level);
+        let dark = pixel(&pixels, column(0), cy);
+        assert!(
+            dark.iter().all(|c| c.abs_diff(14) <= 3),
+            "Q{level} grey 60 middle {dark:?}, Studio 14"
+        );
+        let light = pixel(&pixels, column(1), cy);
+        assert!(
+            light.iter().all(|c| c.abs_diff(148) <= 6),
+            "Q{level} grey 128 middle {light:?}, Studio 148"
+        );
+    }
+}
+
+/// With no BloomEffect, or a disabled one, a place still glows as Studio's
+/// does under Intensity 1, Size 24, Threshold 2, and that glow reaches plain
+/// surfaces too: in Studio 0.748 a sky pushed up by ExposureCompensation 2
+/// reads red 237 against 212 with the glow at Intensity 0.
+#[test]
+fn a_place_without_a_bloom_glows_its_bright_sky_as_studio_does() {
+    // Only the sky is in the frame.
+    let sky = |bloom| {
+        let mut headless = with_sky(
+            &future(place_of(&[]), 2.0, bloom),
+            [0.0, 300.0, 0.0],
+            [0.0, 300.0, -40.0],
+        )?;
+        Some(frame_at(&mut headless, SIZE, QualityLevel::MAX))
+    };
+    let (Some(none), Some(disabled)) = (sky(None), sky(Some(false))) else {
+        return;
+    };
+    assert_eq!(none, disabled, "a disabled bloom is no bloom at all");
+    let red = pixel(&none, 8, 8)[0];
+    assert!(red.abs_diff(237) <= 6, "sky red {red}, Studio 237");
 }

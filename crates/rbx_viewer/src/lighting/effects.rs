@@ -27,6 +27,15 @@ const TONEMAPPER_PRESET_RETRO: u32 = 1;
 const DEFAULT_BLOOM_INTENSITY: f32 = 0.4;
 const DEFAULT_BLOOM_SIZE: f32 = 24.0;
 const DEFAULT_BLOOM_THRESHOLD: f32 = 0.95;
+/// What blooms with no enabled `BloomEffect` at all: Studio 0.748 draws a
+/// place without one, or with its one disabled, to the pixel as it draws the
+/// same place with Intensity 1, Size 24, Threshold 2, Neon and bright plain
+/// parts alike, at full and at reduced glow.
+const ENGINE_BLOOM: Bloom = Bloom {
+    intensity: 1.0,
+    size: 24.0,
+    threshold: 2.0,
+};
 /// `BlurEffect.Size`, Roblox's own default, the same unit (pixels at 1080p)
 /// as `BloomEffect.Size`, which is why both share `renderer::post::bloom`'s
 /// resolution-aware radius function.
@@ -187,11 +196,7 @@ pub(crate) struct Effects {
 
 impl Default for Bloom {
     fn default() -> Self {
-        Bloom {
-            intensity: DEFAULT_BLOOM_INTENSITY,
-            size: DEFAULT_BLOOM_SIZE,
-            threshold: DEFAULT_BLOOM_THRESHOLD,
-        }
+        ENGINE_BLOOM
     }
 }
 
@@ -335,17 +340,15 @@ fn strongest_blur<'a>(
 }
 
 fn bloom(properties: &std::collections::BTreeMap<String, Variant>) -> Bloom {
-    let fallback = Bloom::default();
-
     Bloom {
         intensity: number(properties.get("Intensity"))
-            .unwrap_or(fallback.intensity)
+            .unwrap_or(DEFAULT_BLOOM_INTENSITY)
             .max(0.0),
         size: number(properties.get("Size"))
-            .unwrap_or(fallback.size)
+            .unwrap_or(DEFAULT_BLOOM_SIZE)
             .max(0.0),
         // Negative thresholds are legal in Studio and mean "everything glows".
-        threshold: number(properties.get("Threshold")).unwrap_or(fallback.threshold),
+        threshold: number(properties.get("Threshold")).unwrap_or(DEFAULT_BLOOM_THRESHOLD),
     }
 }
 

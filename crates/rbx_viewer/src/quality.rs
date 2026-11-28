@@ -147,6 +147,9 @@ pub(crate) struct QualityProfile {
     /// False stops the environment terms sampling the sky probe: a `Reflectance`
     /// part or a metal falls back to one flat sky colour instead of a reflection.
     pub(crate) env_reflections: bool,
+    /// The share of the environment's specular a surface's material shows, 0
+    /// to 1 (see `table::env_specular`). `Reflectance` keeps its whole sky.
+    pub(crate) env_specular: f32,
     /// How far geometry is still drawn at full strength, in studs; beyond it the
     /// last stretch fades into the sky. `f32::INFINITY` never fades.
     pub(crate) render_distance: f32,

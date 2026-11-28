@@ -96,6 +96,7 @@ fn every_knob_only_ever_improves_with_the_level() {
         assert!(low.texture_max_size <= high.texture_max_size);
         assert!(low.anisotropy <= high.anisotropy);
         assert!(!low.env_reflections || high.env_reflections);
+        assert!(low.env_specular <= high.env_specular);
         assert!(low.render_distance <= high.render_distance);
         assert!(low.msaa_samples <= high.msaa_samples);
         assert!(!low.decals || high.decals);
@@ -229,15 +230,22 @@ fn texture_detail_climbs_in_two_steps_and_anisotropy_in_two_more() {
     assert_eq!(profile(10).anisotropy, 16);
 }
 
-// Reflections are the community's marker for level 8 (glass and water "below 8"
-// being the same boundary), and the view distance only stops being a limit at the
-// top band, which is what keeps a reference capture identical.
+// Studio 0.748 shows no environment specular on a surface up to level 5 and
+// ramps it in from 6 to 16 (black SmoothPlastic reflecting the sky, as a share
+// of level 21's in linear light), and the view distance only stops being a
+// limit at the top band, which is what keeps a reference capture identical.
 #[test]
-fn reflections_start_at_eight_and_the_view_distance_ends_unlimited() {
+fn reflections_start_at_six_and_the_view_distance_ends_unlimited() {
     let profile = |level| QualityLevel::Level(level).profile();
 
-    assert!(!profile(7).env_reflections);
-    assert!(profile(8).env_reflections);
+    assert!(!profile(5).env_reflections);
+    assert!(profile(6).env_reflections);
+    for (level, share) in [(1, 0.0), (5, 0.0), (6, 0.29), (7, 0.63), (8, 0.77), (12, 0.94), (16, 1.0), (21, 1.0)] {
+        assert_eq!(profile(level).env_specular, share, "level {level}");
+    }
+    // By the level, not the band, wherever the band ends are set.
+    let moved = QualityLevel::Level(6).profile_in(&[1, 2, 3, 4, 5, 10, 15]);
+    assert_eq!(moved.env_specular, 0.29);
 
     assert_eq!(profile(2).render_distance, table::NEAR_RENDER_STUDS);
     assert_eq!(profile(6).render_distance, table::MID_RENDER_STUDS);

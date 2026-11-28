@@ -83,6 +83,14 @@ fn filmic(x: vec3<f32>) -> vec3<f32> {
     return min(curve, vec3<f32>(1.0));
 }
 
+/// Where the real client's curve tops out, sRGB 253: in Studio 0.748
+/// (Future) Neon greys 192 to 255 and plain white parts under a strong light
+/// all read 253 with no glow (levels 1 to 5). A glow on top still lifts
+/// them, to 254 with the reduced one and 255 with the full one, so the glow
+/// is let past the cap, by [`GLOW_PAST_CAP`] times itself.
+const TONE_CAP: f32 = 0.9823;
+const GLOW_PAST_CAP: f32 = 0.016;
+
 const FILMIC_A: f32 = 2.4536;
 const FILMIC_B: f32 = 0.0353;
 const FILMIC_C: f32 = 2.1029;
@@ -137,9 +145,20 @@ const NEON_CAP: f32 = 3.0;
 const NEON_CAP_REDUCED: f32 = 1.53;
 /// How far past the Threshold the reduced glow reaches its full strength.
 const NEON_RAMP_REDUCED: f32 = 0.3;
-/// Overall strength of each tier against an ordinary bloom's.
-const NEON_GAIN: f32 = 0.8;
-const NEON_GAIN_REDUCED: f32 = 0.3;
+/// Overall strength of each tier against an ordinary bloom's, fitted with
+/// the radii in `renderer::post::bloom` on Studio's glow averaged over its
+/// pixel grid at five frame heights.
+const NEON_GAIN: f32 = 1.08;
+const NEON_GAIN_REDUCED: f32 = 0.45;
+
+/// How much of the glow lands back on an opaque Neon part's own face, against
+/// what lands just past its edge, in each tier. Studio's glow reaches the
+/// face less than a blur of it does: in Studio 0.748 the green of a
+/// (0, 85, 255) part's middle reads 99 with no glow, 153 to 166 with the full
+/// one (rising with the frame height) and 122 to 128 with the reduced one,
+/// with the halo off its edge as bright as the fitted glow makes it.
+const NEON_FACE_GLOW: f32 = 0.7;
+const NEON_FACE_GLOW_REDUCED: f32 = 0.55;
 
 /// How much of each channel of the full Neon glow there is against its
 /// brightest one, a little more of the weaker ones than the clamped colour
@@ -153,6 +172,17 @@ fn hue(clamped: vec3<f32>, top: f32) -> vec3<f32> {
     return pow(clamped / max(top, 1e-4), vec3<f32>(NEON_HUE_POWER));
 }
 
+/// How everything but opaque Neon glows, against the Threshold. Studio 0.748
+/// starts a plain surface glowing below its Threshold and stops it growing
+/// not far above: with Threshold 2 and Intensity 1, a sky pushed up by
+/// ExposureCompensation starts to glow at 1.5 (brightest channel near 1.3)
+/// and its glow stops at 2.5 (near 4.2), where a cut at the Threshold
+/// itself glowed only from 2 and kept growing. Fitted over 460 sky pixels at
+/// ExposureCompensation 0.5 to 3, in linear light.
+const PLAIN_KNEE: f32 = 0.75;
+const PLAIN_SOFT: f32 = 0.9;
+const PLAIN_GAIN: f32 = 1.256;
+
 /// What of one texel glows: the part of it past the Threshold, its hue kept,
 /// the cut on its brightest channel rather than on luma so a saturated neon
 /// glows as readily as a white one. Opaque Neon (alpha 0) glows by Studio's
@@ -161,7 +191,9 @@ fn hue(clamped: vec3<f32>, top: f32) -> vec3<f32> {
 fn glows(texel: vec4<f32>) -> vec3<f32> {
     let brightest = max(texel.r, max(texel.g, texel.b));
     let excess = max(brightest - post.bloom.y, 0.0);
-    let plain = texel.rgb * (excess / max(brightest, 1e-4));
+    let over = max(brightest - post.bloom.y * PLAIN_KNEE, 0.0);
+    let cut = over / (1.0 + PLAIN_SOFT * over / max(post.bloom.y, 1e-4));
+    let plain = texel.rgb * (cut / max(brightest, 1e-4)) * PLAIN_GAIN;
     var neon = vec3<f32>(0.0);
     if post.bloom.w > 1.5 {
         let clamped = min(texel.rgb, vec3<f32>(NEON_CAP));
@@ -322,11 +354,8 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     // partial-strength mix, so bloom (below) still adds its glow on top of
     // the now-blurred base rather than on top of the sharp geometry pass.
     let blurred = textureSample(blur, blur_sampler, in.uv).rgb;
-    var color = select(
-        textureSample(source, source_sampler, in.uv).rgb,
-        blurred,
-        post.misc.y > 0.5,
-    );
+    let scene = textureSample(source, source_sampler, in.uv);
+    var color = select(scene.rgb, blurred, post.misc.y > 0.5);
 
     // DepthOfFieldEffect: the same single blurred copy of the frame, mixed back
     // in per pixel by how far the depth buffer says that pixel is from the focus
@@ -342,8 +371,12 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     // Guarded, not just multiplied by zero: below quality level 5 the chain is
     // never drawn, and what that texture holds is then no business of ours.
+    var glow = vec3<f32>(0.0);
     if post.bloom.x > 0.0 {
-        color += textureSample(bloom, bloom_sampler, in.uv).rgb * post.bloom.x;
+        glow = textureSample(bloom, bloom_sampler, in.uv).rgb * post.bloom.x;
+        let face = select(NEON_FACE_GLOW_REDUCED, NEON_FACE_GLOW, post.bloom.w > 1.5);
+        glow *= mix(face, 1.0, scene.a);
+        color += glow;
     }
 
     // Zero here covers every reason the effect must not draw this frame at
@@ -361,7 +394,7 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     let hdr = max(color, vec3<f32>(0.0));
     var mapped = clamp(hdr, vec3<f32>(0.0), vec3<f32>(1.0));
     if post.misc.x > 1.5 {
-        mapped = filmic(hdr);
+        mapped = min(filmic(hdr), vec3<f32>(TONE_CAP) + glow * GLOW_PAST_CAP);
     }
 
     let layer = textureLoad(adornments, vec2<i32>(in.clip_position.xy), 0);
