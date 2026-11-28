@@ -248,6 +248,8 @@ fn main() {
     if let Some(dir) = rbx_play::launch::missed_user_flatpaks() {
         std::env::set_var("FLATPAK_USER_DIR", dir);
     }
+    #[cfg(target_os = "linux")]
+    display::pin_unnamed_x11_scale();
     // The Network Simulator's elevated helper is this same executable,
     // relaunched by `rbx_play::netsim::Shaper::start`; it needs none of the
     // editor, so it branches off before anything else loads.

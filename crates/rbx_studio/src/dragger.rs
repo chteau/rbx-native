@@ -35,7 +35,7 @@ pub(crate) const MAX_SOFT_SNAPS: usize = 32;
 /// soft-snap reach.
 const SOFT_SNAP_MARGIN: f32 = 1.0;
 
-/// A guide line's width on screen, in pixels. Studio never sets a guide's
+/// A guide line's width on screen, in logical pixels. Studio never sets a guide's
 /// `Thickness`, and the engine's default measures off its screenshots as one
 /// pixel: a line's coverage across it sums to about one whole pixel.
 const HAIRLINE: f32 = 1.0;
@@ -145,14 +145,15 @@ impl Guides {
     /// Every screen-constant size Studio gives a guide is a multiple of
     /// [`handle_scale`], which is itself a fixed share of the view's height,
     /// so it goes over as the pixels it covers now and stays that size
-    /// however the camera moves.
-    pub(crate) fn segments(&self, pixel: impl Fn(Vec3) -> f32) -> Vec<Segment> {
+    /// however the camera moves. `scale`, the window's scale factor, turns
+    /// [`HAIRLINE`] into device pixels.
+    pub(crate) fn segments(&self, pixel: impl Fn(Vec3) -> f32, scale: f32) -> Vec<Segment> {
         let mut segments = Vec::new();
         for line in &self.lines {
             let width = if line.width > 0.0 {
                 line.width / pixel((line.from + line.to) * 0.5)
             } else {
-                HAIRLINE
+                HAIRLINE * scale
             };
             for (alpha, on_top) in [(line.under, false), (line.over, true)] {
                 if alpha > 0.0 {
@@ -269,7 +270,7 @@ mod tests {
                     color: ACTIVE,
                 }],
             };
-            guides.segments(|point| pixel_size(point, pose, false, 1080.0))[0].width
+            guides.segments(|point| pixel_size(point, pose, false, 1080.0), 1.0)[0].width
         };
         assert!((pixels(10.0) - pixels(55.0)).abs() < 1e-3);
         // Studio's 0.15-scale dot: about 5.4 pixels in radius at 1080p.
@@ -289,12 +290,16 @@ mod tests {
             ],
             dots: Vec::new(),
         };
-        let segments = guides.segments(|_| 0.01);
+        let segments = guides.segments(|_| 0.01, 1.0);
         assert_eq!(segments.len(), 3);
         assert_eq!((segments[0].on_top, segments[0].color[3]), (false, 0.6));
         assert_eq!((segments[1].on_top, segments[1].color[3]), (true, 0.15));
         assert!(!segments[2].on_top);
         assert!(segments.iter().all(|segment| segment.width == HAIRLINE));
+        // A HiDPI window draws the hairline as many device pixels as it has
+        // per logical one.
+        let hidpi = guides.segments(|_| 0.01, 2.0);
+        assert!(hidpi.iter().all(|segment| segment.width == 2.0 * HAIRLINE));
     }
 
     #[test]

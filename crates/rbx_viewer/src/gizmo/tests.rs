@@ -558,11 +558,11 @@ fn a_short_view_keeps_the_rings_grab_band_at_seven_pixels() {
     let eye = pose(Vec3::new(0.0, 0.0, 20.0));
     let plain = arm_length(Vec3::ZERO, eye, false);
     // Tall views are left exactly as they were.
-    assert_eq!(handle_length(Vec3::ZERO, eye, false, 1000.0), plain);
-    assert_eq!(handle_length(Vec3::ZERO, eye, false, 800.0), plain);
+    assert_eq!(handle_length(Vec3::ZERO, eye, false, 1000.0, 1.0), plain);
+    assert_eq!(handle_length(Vec3::ZERO, eye, false, 800.0, 1.0), plain);
     // A short one grows the arm until it spans `MIN_ARM_PIXELS`.
     for height in [200.0, 400.0, 640.0] {
-        let arm = handle_length(Vec3::ZERO, eye, false, height);
+        let arm = handle_length(Vec3::ZERO, eye, false, height, 1.0);
         let pixels = SCREEN_FRACTION * height * 0.5 * arm / plain;
         assert!(
             (pixels - MIN_ARM_PIXELS).abs() < 1e-3,
@@ -599,4 +599,18 @@ fn a_nan_gizmo_grabs_nothing_rather_than_panicking() {
     let handles = Handles::new(Vec3::splat(f32::NAN), basis(None), f32::NAN);
     let ray = Ray::new(Vec3::new(0.5, 0.0, 5.0), Vec3::NEG_Z);
     assert_eq!(handles.grab_arm(ray), None);
+}
+
+#[test]
+fn the_arm_floor_is_the_same_logical_size_at_any_scale_factor() {
+    let eye = pose(Vec3::new(0.0, 0.0, 20.0));
+    for logical in [200.0, 400.0, 640.0, 1000.0] {
+        let plain = handle_length(Vec3::ZERO, eye, false, logical, 1.0);
+        for scale in [1.25, 1.5, 2.0] {
+            let hidpi = handle_length(Vec3::ZERO, eye, false, logical * scale, scale);
+            assert!((hidpi - plain).abs() < 1e-4, "{logical} at {scale}x");
+        }
+        // An unset scale reads as 1.
+        assert_eq!(handle_length(Vec3::ZERO, eye, false, logical, 0.0), plain);
+    }
 }

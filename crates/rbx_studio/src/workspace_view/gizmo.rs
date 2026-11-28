@@ -336,9 +336,15 @@ impl WorkspaceView {
         let handles = Handles::new(
             origin,
             gizmo::basis(axes),
-            // The render target's height, which the renderer floors the
-            // same arm by.
-            gizmo::handle_length(origin, pose, self.orthographic, self.sized.1 as f32),
+            // The render target's height and the window's scale, which the
+            // renderer floors the same arm by.
+            gizmo::handle_length(
+                origin,
+                pose,
+                self.orthographic,
+                self.sized.1 as f32,
+                self.scale,
+            ),
         );
         // The renderer skins Move's and Rotate's alone the same way.
         Some(match self.transform.tool {
