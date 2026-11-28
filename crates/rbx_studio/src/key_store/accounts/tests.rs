@@ -63,6 +63,16 @@ fn set_active_on_missing_id_is_false_and_changes_nothing() {
 }
 
 #[test]
+fn the_active_owner_is_known_once_a_check_named_it() {
+    let mut accounts = Accounts::default();
+    assert_eq!(accounts.active_owner(), None);
+    accounts.add_active("aaaa");
+    assert_eq!(accounts.active_owner(), None);
+    accounts.label_active("Owner", "Key", "");
+    assert_eq!(accounts.active_owner(), Some("Owner"));
+}
+
+#[test]
 fn label_active_ignores_empty_strings() {
     let mut accounts = Accounts::default();
     let (id, _) = accounts.add_active("aaaa");

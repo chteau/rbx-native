@@ -217,6 +217,12 @@ pub(crate) fn accounts() -> accounts::Accounts {
         .unwrap_or_default()
 }
 
+/// The active account's owner, as the last key check that reached Roblox
+/// read it: what a card shows while the key can't be checked.
+pub(crate) fn active_owner() -> Option<String> {
+    accounts().active_owner().map(str::to_owned)
+}
+
 /// Names the active account after a successful key check, writing the
 /// index only when something changed.
 pub(crate) fn label_active(owner: &str, key_name: &str, ready_meta: &str) {

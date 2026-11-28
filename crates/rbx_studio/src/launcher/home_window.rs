@@ -114,6 +114,9 @@ pub(crate) struct HomeWindow {
     pub(super) opening: bool,
     pub(super) page: Page,
     pub(super) key: KeyState,
+    /// The account's name from the last check that reached Roblox, for the
+    /// sidebar card while this launch's check is running or can't run.
+    pub(super) known_owner: Option<String>,
     pub(super) games: Games,
     pub(super) icons: HashMap<u64, Arc<RenderImage>>,
     pub(super) recent: Vec<RecentPlace>,
@@ -241,6 +244,7 @@ impl HomeWindow {
                 _ => Page::Home,
             },
             key: KeyState::Missing,
+            known_owner: None,
             games: Games::Loading,
             icons: HashMap::new(),
             recent: home::recent(),
