@@ -240,7 +240,16 @@ fn reflections_start_at_six_and_the_view_distance_ends_unlimited() {
 
     assert!(!profile(5).env_reflections);
     assert!(profile(6).env_reflections);
-    for (level, share) in [(1, 0.0), (5, 0.0), (6, 0.29), (7, 0.63), (8, 0.77), (12, 0.94), (16, 1.0), (21, 1.0)] {
+    for (level, share) in [
+        (1, 0.0),
+        (5, 0.0),
+        (6, 0.29),
+        (7, 0.63),
+        (8, 0.77),
+        (12, 0.94),
+        (16, 1.0),
+        (21, 1.0),
+    ] {
         assert_eq!(profile(level).env_specular, share, "level {level}");
     }
     // By the level, not the band, wherever the band ends are set.
