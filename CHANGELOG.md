@@ -3,6 +3,7 @@
 ## 2026-11-27
 
 - **RbxNative stays open when Home sends you to key setup.** Closing Home counted as closing the last window, so the app quit before you could use the publishing wizard. Setup counts as a main window now, and if it can't open, Home stays up. Thanks abid3 (#422, fixes #440). (@chteau)
+- **Move, scale and rotate handles are the right size on HiDPI screens.** The handles' minimum size counted device pixels, so at 200% scaling they came out half the size Studio draws them, and the hover ruler's lines were half as thick. Both go by logical pixels now, so they look the same on screen at any scale, and grabbing them works the same too. (@chteau)
 
 ## 2026-11-24
 
