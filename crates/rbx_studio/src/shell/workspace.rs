@@ -34,6 +34,13 @@ use super::Shell;
 /// The most of the window's width one side dock may occupy.
 const MAX_DOCK_SHARE: f32 = 0.28;
 
+/// The smallest the document (the 3D view, mostly) is laid out at, in
+/// logical pixels. The docks around it shrink to their own floor first (see
+/// `docks::edge_column`), so a small window, or one GPUI reads at a large
+/// scale, still has a view to work in rather than none at all.
+const MIN_DOCUMENT_WIDTH: f32 = 320.;
+const MIN_DOCUMENT_HEIGHT: f32 = 200.;
+
 impl Shell {
     pub(super) fn workspace(
         &mut self,
@@ -64,46 +71,8 @@ impl Shell {
         let right = self.dock_edge(Edge::Right, limit, window, cx);
         let bottom = self.dock_edge(Edge::Bottom, limit, window, cx);
 
-        // Bottom is a sibling of the left/document/right row, not a child of
-        // its document column: Output reads as the floor the whole
-        // workspace stands on, not a third thing squeezed between two
-        // docks. Left and right still run the window's full height, above
-        // it.
-        v_flex()
-            .relative()
-            .w_full()
-            .flex_1()
-            .overflow_hidden()
+        frame(left, document, right, bottom)
             .when_some(tokens::on_ground(tokens::black()), |this, bg| this.bg(bg))
-            .child(
-                h_flex()
-                    // Positioned, so the drop strips can be laid over it,
-                    // an edge holding nothing has no column of its own to
-                    // aim at.
-                    .relative()
-                    .w_full()
-                    .flex_1()
-                    .overflow_hidden()
-                    .children(left)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .h_full()
-                            .overflow_hidden()
-                            // Nothing floats over the document: the view's
-                            // own settings and numbers are the Viewport
-                            // dock's (see `shell::viewport_dock`).
-                            .child(
-                                v_flex()
-                                    .relative()
-                                    .flex_1()
-                                    .overflow_hidden()
-                                    .child(document),
-                            ),
-                    )
-                    .children(right),
-            )
-            .children(bottom)
     }
 
     /// The same parts a docked panel renders, for one that has been torn
@@ -538,3 +507,62 @@ fn search_field_sized(
                 .tab_index(tab_index),
         )
 }
+
+/// Row D's skeleton: the side docks either side of the document, the bottom
+/// dock under all three. The document holds its minimum size and the docks
+/// give way around it.
+///
+/// Bottom is a sibling of the left/document/right row, not a child of its
+/// document column: Output reads as the floor the whole workspace stands on,
+/// not a third thing squeezed between two docks. Left and right still run
+/// the window's full height, above it.
+fn frame(
+    left: Vec<AnyElement>,
+    document: AnyElement,
+    right: Vec<AnyElement>,
+    bottom: Vec<AnyElement>,
+) -> Div {
+    v_flex()
+        .relative()
+        .w_full()
+        .flex_1()
+        .min_h(px(
+            MIN_DOCUMENT_HEIGHT + f32::from(tokens::dock_tabs_height())
+        ))
+        .overflow_hidden()
+        .child(
+            h_flex()
+                // Positioned, so the drop strips can be laid over it, an edge
+                // holding nothing has no column of its own to aim at.
+                .relative()
+                .w_full()
+                .flex_1()
+                .min_h(px(MIN_DOCUMENT_HEIGHT))
+                .overflow_hidden()
+                .children(left)
+                .child(
+                    v_flex()
+                        .debug_selector(|| "workspace-document".into())
+                        .flex_1()
+                        .min_w(px(MIN_DOCUMENT_WIDTH))
+                        .h_full()
+                        .overflow_hidden()
+                        // Nothing floats over the document: the view's own
+                        // settings and numbers are the Viewport dock's (see
+                        // `shell::viewport_dock`).
+                        .child(
+                            v_flex()
+                                .relative()
+                                .flex_1()
+                                .overflow_hidden()
+                                .child(document),
+                        ),
+                )
+                .children(right),
+        )
+        .children(bottom)
+}
+
+#[cfg(test)]
+#[path = "workspace_tests.rs"]
+mod tests;
