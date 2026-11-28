@@ -100,6 +100,9 @@ pub(super) struct LightingRaw {
     /// density scale, y: Plastic's specular strength. The sun's own base is
     /// already in `sun_color` and `fill_color`.
     calibration: [f32; 4],
+    /// x: the quality level's share of the environment's specular on a
+    /// surface (`QualityProfile::env_specular`). yzw unused.
+    env_specular: [f32; 4],
 }
 
 impl LightingRaw {
@@ -173,6 +176,7 @@ impl LightingRaw {
                 0.0,
                 0.0,
             ],
+            env_specular: [quality.env_specular, 0.0, 0.0, 0.0],
         }
     }
 }

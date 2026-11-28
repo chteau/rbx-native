@@ -29,10 +29,10 @@ fn unshadowed(lighting: &Lighting, camera: Vec3) -> LightingRaw {
 }
 
 #[test]
-fn the_uniform_is_twenty_nine_vec4s_and_nothing_else() {
+fn the_uniform_is_thirty_vec4s_and_nothing_else() {
     // What `LightingUniform` in lighting.wgsl declares. A mismatch here is a
     // silently misread uniform buffer, not a compile error.
-    assert_eq!(LightingRaw::SIZE, 29 * 16);
+    assert_eq!(LightingRaw::SIZE, 30 * 16);
 }
 
 // An unlimited render distance has to reach the shader as 0 and not as an
@@ -202,6 +202,7 @@ fn the_uniform_and_the_shader_declare_the_same_fields_in_the_same_order() {
             "clouds_color",
             "clouds_extra",
             "calibration",
+            "env_specular",
         ]
     );
 

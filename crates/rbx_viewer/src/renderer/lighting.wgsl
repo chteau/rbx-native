@@ -12,7 +12,7 @@ struct Uniforms {
     // `ForceField` pattern window is in its cycle, 0 to 1 (`pipeline::shimmer_phase`).
     viewport: vec4<f32>,
     // x: the alpha an opaque Neon surface writes: 0 where the bloom threshold
-    // reads it (see `post.wgsl`'s `NEON_GLOW`), 1 in a pass with no bloom
+    // reads it (see `post.wgsl`'s `NEON_CAP`), 1 in a pass with no bloom
     // after it, a `ViewportFrame` bake, whose alpha is coverage.
     glow: vec4<f32>,
 }
@@ -72,6 +72,9 @@ struct LightingUniform {
     // defaults the tuned values described where each is read. x: atmosphere
     // density scale (`atmosphere.wgsl`), y: Plastic's specular strength.
     calibration: vec4<f32>,
+    // x: the quality level's share of the environment's specular on a
+    // surface, 0 up to level 5 (`crate::quality`). Reflectance keeps it all.
+    env_specular: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -205,9 +208,9 @@ fn sky_flat() -> vec3<f32> {
 // Tinted like the sky it is: the probe holds one set of daylight panels, so
 // without this a night scene would still show a bright blue reflection.
 //
-// Below quality level 8 the probe is not sampled at all: a `Reflectance` part or
-// a metal takes the flat sky colour instead, which is what turns a chrome sphere
-// into a plain tinted ball the way a low graphics level does.
+// Below quality level 6 the probe is not sampled at all: a `Reflectance` part
+// takes the flat sky colour instead (a surface's own environment specular is
+// gone there anyway, see `lighting.env_specular`).
 fn env_sample(direction: vec3<f32>, level: f32) -> vec3<f32> {
     if lighting.quality.y < 0.5 {
         return sky_flat() * lighting.sky_tint.rgb;
@@ -392,7 +395,8 @@ fn shade(surface: Surface) -> vec3<f32> {
     var color = surface.albedo * (direct + ambient + locals.diffuse)
         + (specular * lighting.sun_color.rgb * mix(SUN_SPECULAR_AT_ZERO, SUN_SPECULAR_AT_FULL, lighting.tuning.y)
             + locals.specular
-            + environment * lighting.tuning.y * surface.spec_strength * env_fresnel(normal, to_eye))
+            + environment * lighting.tuning.y * lighting.env_specular.x * surface.spec_strength
+                * env_fresnel(normal, to_eye))
             * surface.spec_tint;
     // Reflectance is a straight crossfade to the reflection, with no Fresnel:
     // that is literally what Roblox does. Gated by EnvironmentSpecularScale
