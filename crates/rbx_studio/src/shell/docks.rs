@@ -34,6 +34,10 @@ use super::Shell;
 /// setting for free, `transition` checks it.
 const GHOST: Duration = Duration::from_millis(140);
 
+/// The narrowest a side dock gets squeezed to, in logical pixels, when the
+/// window cannot fit it at its own width beside the document.
+const MIN_SIDE: f32 = 140.;
+
 impl Shell {
     /// One edge: its resize handle and the docks stacked on it.
     ///
@@ -362,15 +366,24 @@ impl Shell {
 }
 
 /// The column one edge's docks are stacked in.
-fn edge_column(edge: Edge, size: f32, collapsed: bool) -> Div {
+///
+/// A column shrinks below `size` when the window has no room for it and the
+/// document's minimum (see `shell::workspace`), down to [`MIN_SIDE`] across
+/// or, at the bottom, its tab strip, which keeps every dock reachable.
+pub(super) fn edge_column(edge: Edge, size: f32, collapsed: bool) -> Div {
     let column = if edge.is_vertical() {
-        v_flex().flex_none().h_full().w(px(size))
+        v_flex()
+            .flex_shrink(1.)
+            .min_w(px(MIN_SIDE.min(size)))
+            .h_full()
+            .w(px(size))
     } else {
         // Docks stack *across* the bottom edge rather than down it: it is
         // the wide one, and two half-height strips under the document
         // would leave neither usable.
         h_flex()
-            .flex_none()
+            .flex_shrink(1.)
+            .min_h(tokens::dock_tabs_height())
             .w_full()
             // Stretched, not `h_flex`'s centring: a dock shorter than the
             // edge would float in the middle of it, with dead space between
