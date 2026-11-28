@@ -61,6 +61,7 @@ impl Shell {
                 let open = *open;
                 opened.update(cx, |shell, cx| {
                     shell.layout_switcher_open = open;
+                    shell.disarm_layout_delete();
                     cx.notify();
                 });
             })
@@ -118,24 +119,19 @@ impl Shell {
                 shell.apply_named_layout(&apply, cx);
             }))
             .child(
-                div()
-                    .id(SharedString::from(format!("layout-delete-{name}")))
-                    .flex_none()
-                    .p(px(3.))
-                    .rounded(tokens::radius())
-                    .text_color(tokens::text3())
-                    .hover(|this| this.bg(tokens::hover()).text_color(tokens::text_full()))
-                    .tooltip(move |window, cx| {
-                        super::tooltip::text(format!("Delete \u{201c}{delete}\u{201d}"), window, cx)
+                delete_layout_button(
+                    SharedString::from(format!("layout-delete-{name}")),
+                    &delete,
+                    self.layout_delete_armed(&name),
+                    px(11.),
+                )
+                .on_click({
+                    let name = name.clone();
+                    cx.listener(move |shell, _, _, cx| {
+                        cx.stop_propagation();
+                        shell.press_layout_delete(&name, cx);
                     })
-                    .on_click({
-                        let name = name.clone();
-                        cx.listener(move |shell, _, _, cx| {
-                            cx.stop_propagation();
-                            shell.delete_named_layout(&name, cx);
-                        })
-                    })
-                    .child(Icon::new(IconName::Trash).size(px(11.))),
+                }),
             )
         });
         let save = h_flex()
@@ -221,6 +217,43 @@ fn heading(text: &'static str) -> impl IntoElement {
 
 fn rule() -> impl IntoElement {
     div().mx(px(4.)).my(px(3.)).h(px(1.)).bg(tokens::border())
+}
+
+/// A saved layout's delete: a trash icon, or once pressed a "Delete?"
+/// pill that deletes on the next press (see `Shell::press_layout_delete`).
+pub(super) fn delete_layout_button(
+    id: SharedString,
+    name: &str,
+    armed: bool,
+    glyph: Pixels,
+) -> Stateful<Div> {
+    let tip = if armed {
+        format!("Click again to delete \u{201c}{name}\u{201d}")
+    } else {
+        format!("Delete \u{201c}{name}\u{201d}")
+    };
+    let button = h_flex()
+        .id(id)
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .p(px(3.))
+        .rounded(tokens::radius())
+        .cursor_pointer()
+        .tooltip(move |window, cx| super::tooltip::text(tip.clone(), window, cx))
+        .child(Icon::new(IconName::Trash).size(glyph));
+    if armed {
+        button
+            .px(px(6.))
+            .bg(tokens::danger_hover())
+            .text_color(tokens::text_full())
+            .text_size(tokens::text_xs())
+            .child("Delete?")
+    } else {
+        button
+            .text_color(tokens::text3())
+            .hover(|this| this.bg(tokens::hover()).text_color(tokens::text_full()))
+    }
 }
 
 #[cfg(test)]

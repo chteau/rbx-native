@@ -73,6 +73,20 @@ fn by_key(command: Command) -> bool {
     }
 }
 
+/// `App::on_action`, with a session log line for each command run, from
+/// its menu or its shortcut.
+fn on<A: gpui_kit::Action>(cx: &mut App, listener: impl Fn(&A, &mut App) + 'static) {
+    cx.on_action(move |action: &A, cx| {
+        let name = action.name();
+        let name = name.rsplit("::").next().unwrap_or(name);
+        crate::activity::info(format_args!(
+            "command: {}",
+            name.strip_prefix("Menu").unwrap_or(name)
+        ));
+        listener(action, cx)
+    });
+}
+
 /// Points the menu commands at `shell`.
 pub(crate) fn retarget(shell: &Entity<Shell>, cx: &mut App) {
     cx.set_global(MenuTarget(shell.downgrade()));
@@ -85,7 +99,7 @@ pub(crate) fn untarget(cx: &mut App) {
 
 pub(super) fn install_app(cx: &mut App) {
     // From an editor, its Settings; from Home, a hidden one's.
-    cx.on_action(|_: &MenuStudioSettings, cx| {
+    on(cx, |_: &MenuStudioSettings, cx| {
         if Target
             .update(cx, |shell, cx| shell.open_settings(cx))
             .is_err()
@@ -95,7 +109,7 @@ pub(super) fn install_app(cx: &mut App) {
     });
     // Help works with no place open, so About and the logs are reachable
     // from a fresh launch.
-    cx.on_action(|_: &MenuAbout, cx| {
+    on(cx, |_: &MenuAbout, cx| {
         if Target
             .update(cx, |shell, cx| shell.open_settings_on("about", cx))
             .is_err()
@@ -103,10 +117,14 @@ pub(super) fn install_app(cx: &mut App) {
             crate::open_settings_from_home(Some("about"), cx);
         }
     });
-    cx.on_action(|_: &MenuOpenLogs, cx| crate::crash_log::open_folder(cx));
-    cx.on_action(|_: &MenuDocumentation, cx| cx.open_url(DOCUMENTATION_URL));
-    cx.on_action(|_: &MenuDeveloperForum, cx| cx.open_url(DEVELOPER_FORUM_URL));
-    cx.on_action(|_: &MenuQuit, cx| {
+    on(cx, |_: &MenuOpenLogs, cx| crate::crash_log::open_folder(cx));
+    on(cx, |_: &MenuDocumentation, cx| {
+        cx.open_url(DOCUMENTATION_URL)
+    });
+    on(cx, |_: &MenuDeveloperForum, cx| {
+        cx.open_url(DEVELOPER_FORUM_URL)
+    });
+    on(cx, |_: &MenuQuit, cx| {
         // No editor open (Home, the wizard) has nothing to ask.
         if Target
             .update(cx, |shell, cx| shell.request_exit(cx))
@@ -124,194 +142,196 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
         return;
     }
     let shell = Target;
-    cx.on_action(|_: &MenuOpenAutoSaves, cx| crate::recovery::open_folder(cx));
-    cx.on_action({
+    on(cx, |_: &MenuOpenAutoSaves, cx| {
+        crate::recovery::open_folder(cx)
+    });
+    on(cx, {
         move |action: &MenuInsertTemplate, cx| {
             let index = action.index;
             let _ = shell.update(cx, |shell, cx| shell.insert_user_template(index, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuNewPlace, cx| {
             let _ = shell.update(cx, |shell, cx| shell.request_new(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuOpenPlace, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_place_dialog(cx));
         }
     });
-    cx.on_action(move |_: &MenuOpenGame, cx| {
+    on(cx, move |_: &MenuOpenGame, cx| {
         let _ = shell.update(cx, |shell, cx| shell.open_game_dialog(cx));
     });
-    cx.on_action(move |_: &MenuMarkShared, cx| {
+    on(cx, move |_: &MenuMarkShared, cx| {
         let _ = shell.update(cx, |shell, cx| shell.mark_shared(cx));
     });
-    cx.on_action(move |_: &MenuUnmarkShared, cx| {
+    on(cx, move |_: &MenuUnmarkShared, cx| {
         let _ = shell.update(cx, |shell, cx| shell.unmark_shared(cx));
     });
-    cx.on_action(move |_: &MenuFindInGame, cx| {
+    on(cx, move |_: &MenuFindInGame, cx| {
         shell.game(cx, |game, window, cx| game.open_find(window, cx));
     });
-    cx.on_action(move |_: &MenuSyncShared, cx| {
+    on(cx, move |_: &MenuSyncShared, cx| {
         shell.game(cx, |game, window, cx| game.open_sync(window, cx));
     });
-    cx.on_action(move |_: &MenuSaveAll, cx| {
+    on(cx, move |_: &MenuSaveAll, cx| {
         shell.game(cx, |game, _, cx| game.save_all(cx));
     });
-    cx.on_action(move |_: &MenuPublishAll, cx| {
+    on(cx, move |_: &MenuPublishAll, cx| {
         shell.game(cx, |game, _, cx| game.ask_publish_all(cx));
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertObject, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_object_from_menu(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuToggleCommandBar, cx| {
             let _ = shell.update(cx, |shell, cx| shell.toggle_command_bar(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuSave, cx| {
             let _ = shell.update(cx, |shell, cx| shell.save(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuClosePlace, cx| {
             let _ = shell.update(cx, |shell, cx| shell.close_place(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuSaveToFile, cx| {
             let _ = shell.update(cx, |shell, cx| shell.export_place(Export::Place, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuExportGltf, cx| {
             let _ = shell.update(cx, |shell, cx| shell.export_place(Export::Gltf, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuExportFbx, cx| {
             let _ = shell.update(cx, |shell, cx| shell.export_place(Export::Fbx, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuExportProject, cx| {
             let _ = shell.update(cx, |shell, cx| shell.export_place(Export::Project, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuExportClean, cx| {
             let _ = shell.update(cx, |shell, cx| shell.export_place(Export::CleanPlace, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuSaveAsTemplate, cx| {
             let _ = shell.update(cx, |shell, cx| shell.request_save_template(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuSaveToRoblox, cx| {
             let _ = shell.update(cx, |shell, cx| {
                 shell.upload_to_roblox(PublishMode::Saved, cx)
             });
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuPublishToRoblox, cx| {
             let _ = shell.update(cx, |shell, cx| {
                 shell.upload_to_roblox(PublishMode::Published, cx)
             });
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuLinkRobloxPlace, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_roblox_link(None, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuVersionHistory, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_version_history(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuMergePlace, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_merge_place(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuGameSettings, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_game_settings(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuDataStores, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_data_stores(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuUpdatePlanning, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_update_planning(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuCustomizeShortcuts, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_shortcuts(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuBetaFeatures, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_settings_on("beta", cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuConnectAi, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_settings_on("ai", cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuRequireGraph, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_require_graph(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuRunLocal, cx| {
             let _ = shell.update(cx, |shell, cx| shell.run_local(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuScriptTemplates, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_script_templates(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuReduceMotion, cx| {
             let _ = shell.update(cx, |shell, cx| shell.toggle_reduce_motion(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuLargeTargets, cx| {
             let _ = shell.update(cx, |shell, cx| shell.toggle_large_targets(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuTopView, cx| {
             let _ = shell.update(cx, |shell, cx| shell.preset_view(PresetView::Top, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuFrontView, cx| {
             let _ = shell.update(cx, |shell, cx| shell.preset_view(PresetView::Front, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuRightView, cx| {
             let _ = shell.update(cx, |shell, cx| shell.preset_view(PresetView::Right, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuResetLayout, cx| {
             let _ = shell.update(cx, |shell, cx| shell.reset_layout(cx));
         }
@@ -345,133 +365,133 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
     ] {
         toggle.install(panel, shell, cx);
     }
-    cx.on_action({
+    on(cx, {
         move |_: &MenuUndo, cx| {
             if !by_key(Command::Undo) {
                 let _ = shell.update(cx, |shell, cx| shell.undo(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuRedo, cx| {
             if !by_key(Command::Redo) {
                 let _ = shell.update(cx, |shell, cx| shell.redo(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertPart, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_part_in_view("Part", None, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertFolder, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_instance("Folder", cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuImportModel, cx| {
             let _ = shell.update(cx, |shell, cx| shell.choose_import(ImportKind::Model, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertMesh, cx| {
             let _ = shell.update(cx, |shell, cx| shell.choose_import(ImportKind::Mesh, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertRig, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_rig_dialog(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuImportImage, cx| {
             let _ = shell.update(cx, |shell, cx| shell.choose_import(ImportKind::Image, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuImportVideo, cx| {
             let _ = shell.update(cx, |shell, cx| shell.choose_import(ImportKind::Video, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertScript, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_instance("Script", cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertLocalScript, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_instance("LocalScript", cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertModuleScript, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_instance("ModuleScript", cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuInsertModuleScriptClass, cx| {
             let _ = shell.update(cx, |shell, cx| shell.insert_class_module(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuDeleteInstance, cx| {
             if !by_key(Command::Delete) {
                 let _ = shell.update(cx, |shell, cx| shell.delete_selected(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuPasteAtOriginal, cx| {
             let _ = shell.update(cx, |shell, cx| shell.paste_at_original(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuPasteIntoAtOriginal, cx| {
             let _ = shell.update(cx, |shell, cx| shell.paste_into_at_original(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuCutInstance, cx| {
             if !by_key(Command::Cut) {
                 let _ = shell.update(cx, |shell, cx| shell.cut_selected(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuCopyInstance, cx| {
             if !by_key(Command::Copy) {
                 let _ = shell.update(cx, |shell, cx| shell.copy_selected(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuPasteInstance, cx| {
             if !by_key(Command::Paste) {
                 let _ = shell.update(cx, |shell, cx| shell.paste_clipboard(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuPasteIntoInstance, cx| {
             if !by_key(Command::PasteInto) {
                 let _ = shell.update(cx, |shell, cx| shell.paste_into_selected(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuDuplicateInstance, cx| {
             if !by_key(Command::Duplicate) {
                 let _ = shell.update(cx, |shell, cx| shell.duplicate_selected(cx));
             }
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuGroup, cx| {
             let _ = shell.update(cx, |shell, cx| shell.group_selected(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuUngroup, cx| {
             let _ = shell.update(cx, |shell, cx| shell.ungroup_selected(cx));
         }
@@ -480,23 +500,23 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
     // needs no `Window`. Going through `App::active_window` instead did
     // nothing at all wherever no window manager marks the window active
     // (a bare X server), since that is `None` there.
-    cx.on_action({
+    on(cx, {
         move |_: &MenuStyleEditor, cx| {
             let _ = shell.update(cx, |shell, cx| shell.reveal_style_editor(cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuCommandPalette, cx| {
             let _ = shell.update(cx, |shell, cx| shell.request_palette(true, cx));
         }
     });
-    cx.on_action({
+    on(cx, {
         move |_: &MenuQuickOpen, cx| {
             let _ = shell.update(cx, |shell, cx| shell.request_palette(false, cx));
         }
     });
     install_studio_menus(shell, cx);
-    cx.on_action(move |_: &MenuPlaceholder, _cx| {});
+    on(cx, move |_: &MenuPlaceholder, _cx| {});
 }
 
 /// One View-menu entry per dock, registered the same way every other
@@ -512,7 +532,7 @@ macro_rules! panel_toggle {
     ($action:ty) => {
         impl PanelToggle for $action {
             fn install(&self, panel: Panel, shell: Target, cx: &mut App) {
-                cx.on_action(move |_: &$action, cx| {
+                on(cx, move |_: &$action, cx| {
                     let _ = shell.update(cx, |shell, cx| {
                         let showing = shell.is_panel_showing(panel);
                         shell.set_panel_open(panel, !showing, cx);
@@ -550,40 +570,40 @@ panel_toggle!(MenuToggleLoadTest);
 /// old File/Edit/Model/View bar didn't.
 fn install_studio_menus(shell: Target, cx: &mut App) {
     use crate::scale::Scale;
-    cx.on_action(move |_: &MenuZoomIn, cx| {
+    on(cx, move |_: &MenuZoomIn, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_zoom(Scale::In, cx));
     });
-    cx.on_action(move |_: &MenuZoomOut, cx| {
+    on(cx, move |_: &MenuZoomOut, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_zoom(Scale::Out, cx));
     });
-    cx.on_action(move |_: &MenuShowUi, cx| {
+    on(cx, move |_: &MenuShowUi, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_toggle_show_ui(cx));
     });
-    cx.on_action(move |_: &MenuFullbright, cx| {
+    on(cx, move |_: &MenuFullbright, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_toggle_fullbright(cx));
     });
-    cx.on_action(move |_: &MenuManagePlugins, cx| {
+    on(cx, move |_: &MenuManagePlugins, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_manage_plugins(cx));
     });
-    cx.on_action(move |_: &MenuPluginsFolder, cx| {
+    on(cx, move |_: &MenuPluginsFolder, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_plugins_folder(cx));
     });
-    cx.on_action(move |_: &MenuPopularPlugins, cx| {
+    on(cx, move |_: &MenuPopularPlugins, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_popular_plugins(cx));
     });
-    cx.on_action(move |_: &MenuReloadPlugins, cx| {
+    on(cx, move |_: &MenuReloadPlugins, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_reload_plugins(cx));
     });
-    cx.on_action(move |_: &MenuPlay, cx| {
+    on(cx, move |_: &MenuPlay, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_play(cx));
     });
-    cx.on_action(move |_: &MenuStop, cx| {
+    on(cx, move |_: &MenuStop, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_stop(cx));
     });
-    cx.on_action(move |_: &MenuControllerEmulator, cx| {
+    on(cx, move |_: &MenuControllerEmulator, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_controller_emulator(cx));
     });
-    cx.on_action(move |_: &MenuToggleTerrainEditor, cx| {
+    on(cx, move |_: &MenuToggleTerrainEditor, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_toggle_terrain_editor(cx));
     });
 }

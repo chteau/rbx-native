@@ -49,7 +49,7 @@ pub(super) use overflow::RibbonScroll;
 /// The ribbon's category tabs: Studio's, in Studio's order, plus Test,
 /// which holds what Studio 0.748 keeps in its quick-access row and Test
 /// menu (Play, Stop, the device and controller emulators).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) enum Tab {
     #[default]
     Home,
@@ -92,7 +92,11 @@ impl Shell {
         // has actually been built (see `shell::roving`).
         self.ribbon_nav.begin(&self.tab_order, None, cx);
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
-        for group in layout::groups(self.ribbon_tab, layout::Gates::current()) {
+        let tab = self.ribbon_tab;
+        let page = layout::groups(tab, layout::Gates::current());
+        let level = self.ribbon_scroll.level(tab);
+        TIGHT.set(level > 0);
+        for group in layout::compacted(tab, page, level) {
             if group == [layout::Item::PluginToolbars] {
                 groups.extend(self.plugin_toolbar_groups(cx));
                 continue;
@@ -124,6 +128,7 @@ impl Shell {
             );
         }
 
+        TIGHT.set(false);
         self.ribbon_nav.finish();
 
         let strip = h_flex()
@@ -155,7 +160,7 @@ impl Shell {
                 }
             }))
             .children(children);
-        self.ribbon_with_overflow(strip)
+        self.ribbon_with_overflow(strip, cx)
     }
 
     /// Studio's first Avatar button, in a group of its own: the orange
@@ -1057,6 +1062,42 @@ fn cluster_frame(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
 }
 
 /// The frame's tile: icon over label, one hit target, full ribbon height.
+/// A one-click command's shape: a full tile, or a row of a [`stack`].
+#[derive(Clone, Copy)]
+pub(super) enum Look {
+    Tile,
+    Row,
+}
+
+/// [`tile`] or [`live_stack_row`], as `look` says.
+pub(super) fn face(
+    look: Look,
+    nav: &Roving,
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    cx: &mut App,
+) -> Stateful<Div> {
+    match look {
+        Look::Tile => tile(nav, id, icon, label, cx),
+        Look::Row => live_stack_row(nav, id, icon, label, cx),
+    }
+}
+
+/// [`unavailable_tile`] or [`unavailable_row`], as `look` says.
+pub(super) fn unavailable_face(
+    look: Look,
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    reason: &'static str,
+) -> Stateful<Div> {
+    match look {
+        Look::Tile => unavailable_tile(id, icon, label, reason),
+        Look::Row => unavailable_row(id, icon, label, reason),
+    }
+}
+
 pub(super) fn tile(
     nav: &Roving,
     id: impl Into<ElementId>,
@@ -1150,6 +1191,8 @@ fn tile_frame(
     label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let logged = label.clone();
     v_flex()
         .id(id.into())
         .relative()
@@ -1182,6 +1225,7 @@ fn tile_frame(
                             .text_color(tokens::text_full())
                     })
                     .active(|this| this.bg(tokens::ribbon_tab_active()))
+                    .on_click(move |_, _, _| log_click(&logged))
             } else {
                 this.cursor_not_allowed()
                     .text_color(tokens::text_disabled())
@@ -1196,8 +1240,14 @@ fn tile_frame(
                 .w_full()
                 .text_center()
                 .whitespace_nowrap()
-                .child(label.into()),
+                .child(label),
         )
+}
+
+/// The session log's line for a ribbon button run, beside the handler that
+/// runs it.
+fn log_click(label: &str) {
+    crate::activity::info(format_args!("ribbon: {label}"));
 }
 
 /// A ribbon button's icon, and its hover lift.
@@ -1226,11 +1276,22 @@ fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
         .child(Icon::new(icon).size_full())
 }
 
+thread_local! {
+    /// Whether the page being built is a tightened one (see
+    /// `layout::compacted`), where every stack hugs its rows.
+    static TIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The column of narrow rows that sits beside a tile.
 pub(super) fn stack(rows: Vec<Stateful<Div>>) -> Div {
+    let width = if TIGHT.get() {
+        px(0.)
+    } else {
+        tokens::stack_width()
+    };
     v_flex()
         .flex_none()
-        .min_w(tokens::stack_width())
+        .min_w(width)
         .h_full()
         .gap(px(4.))
         .children(rows)
@@ -1268,7 +1329,8 @@ pub(super) fn live_stack_row(
                 .bg(tokens::hover())
                 .text_color(tokens::text_full())
         })
-        .active(|this| this.bg(tokens::ribbon_tab_active()));
+        .active(|this| this.bg(tokens::ribbon_tab_active()))
+        .on_click(move |_, _, _| log_click(label));
     nav.claim(row, cx)
 }
 

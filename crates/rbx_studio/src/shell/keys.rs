@@ -278,15 +278,20 @@ impl Shell {
         shape: Option<u32>,
         cx: &mut Context<Self>,
     ) {
-        // Past the part just put there while it is still selected, so the
-        // next one lands where the view points and stacks on it. A part the
-        // user selected themselves is aimed at like any other.
-        let skipped: Vec<Ref> = self
-            .selected_all()
-            .iter()
-            .copied()
-            .filter(|&part| Some(part) == self.last_part_insert)
-            .collect();
+        // Past every part this run of inserts put there while the last one
+        // is still selected, so the next one lands where the view points
+        // and stacks on the tower, as in Studio. Aiming past only the last
+        // one met the one under it, often on its side or near its edge, and
+        // the new part landed off to the side. A part the user selected
+        // themselves is aimed at like any other.
+        let run_goes_on = self
+            .last_part_insert
+            .last()
+            .is_some_and(|last| self.selected_all().contains(last));
+        if !run_goes_on {
+            self.last_part_insert.clear();
+        }
+        let skipped = self.last_part_insert.clone();
         let aim = self.aim_past(&skipped, cx);
         let snap = self.transform.translate;
         let step = snap.enabled.then_some(snap.increment);
@@ -314,7 +319,7 @@ impl Shell {
                 super::toolbox::clear_overlaps(dom, workspace, part);
             }
         });
-        self.last_part_insert = inserted.get();
+        self.last_part_insert.extend(inserted.get());
     }
 
     /// "Insert ModuleScript (Class)" (see `menu_bar`): the one script insert

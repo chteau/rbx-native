@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{groups, Gates, Item, Tab};
+use super::{compact_levels, compacted, groups, shown, Gates, Item, Tab};
 use crate::shell::layout::Panel;
 
 const ALL_ON: Gates = Gates {
@@ -33,8 +33,8 @@ fn tab_items(tab: Tab, gates: Gates) -> Vec<Item> {
 }
 
 /// Every command the ribbon carried before it was reorganised, bar the ones
-/// Studio keeps in its menus only (Cut/Copy/Paste/Duplicate, Experience
-/// Settings, Input Actions, Localization, MicroProfiler, Find in Place),
+/// Studio keeps in its menus only (Cut/Copy/Paste/Duplicate, Input
+/// Actions, Localization, MicroProfiler, Find in Place),
 /// which the menu tests hold to.
 fn every_ribbon_command() -> Vec<Item> {
     use Item::*;
@@ -78,6 +78,7 @@ fn every_ribbon_command() -> Vec<Item> {
         Fullbright,
         PluginToolbars,
         PluginTools,
+        GameSettings,
     ];
     items.extend(
         [
@@ -216,4 +217,56 @@ fn no_group_is_left_empty() {
             assert!(groups(tab, gates).iter().all(|group| !group.is_empty()));
         }
     }
+}
+
+/// What a compacted page still offers, stacks and the More menu opened up.
+fn offered(groups: Vec<Vec<Item>>, gates: Gates) -> Vec<Item> {
+    fn open(item: Item, gates: Gates, out: &mut Vec<Item>) {
+        match item {
+            Item::Stack(items) | Item::More(items) => items
+                .iter()
+                .filter(|&&item| shown(item, gates))
+                .for_each(|&item| open(item, gates, out)),
+            Item::SolidModelingRows => out.push(Item::SolidModeling),
+            item => out.push(item),
+        }
+    }
+    let mut out = Vec::new();
+    groups
+        .into_iter()
+        .flatten()
+        .for_each(|item| open(item, gates, &mut out));
+    out.sort_by_key(|item| format!("{item:?}"));
+    out
+}
+
+#[test]
+fn a_tighter_ribbon_keeps_every_command() {
+    for gates in [ALL_ON, Gates::default()] {
+        for tab in Tab::ALL {
+            let full = offered(groups(tab, gates), gates);
+            for level in 0..=compact_levels(tab) {
+                let tight = compacted(tab, groups(tab, gates), level);
+                assert!(tight.iter().all(|group| !group.is_empty()));
+                assert_eq!(offered(tight, gates), full, "{tab:?} at level {level}");
+            }
+        }
+    }
+}
+
+#[test]
+fn each_step_tightens_the_page() {
+    let count = |level| {
+        compacted(Tab::Home, groups(Tab::Home, ALL_ON), level)
+            .iter()
+            .flatten()
+            .count()
+    };
+    assert!(count(1) < count(0));
+    assert!(count(2) < count(1));
+    let model = compacted(Tab::Model, groups(Tab::Model, ALL_ON), 1);
+    assert!(model
+        .iter()
+        .flatten()
+        .any(|item| matches!(item, Item::Stack(_))));
 }

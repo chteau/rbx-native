@@ -9,12 +9,13 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, StatefulInteractiveElement as _, Styled as _,
+    AnyElement, Context, Div, IntoElement as _, Stateful, StatefulInteractiveElement as _,
+    Styled as _,
 };
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-use super::{selected, tile, unavailable_tile};
+use super::{face, selected, tile, unavailable_face, unavailable_tile, Look};
 use crate::shell::brick_color::OnPick;
 use crate::shell::import3d::ImportKind;
 use crate::shell::menu::{self, MenuId};
@@ -193,18 +194,23 @@ impl Shell {
     /// Lock and Anchor: lit when every selected part has the flag, dimmer
     /// when only some do, and a click sets them all (or clears them all
     /// when they were all set).
-    pub(super) fn flag_tile(&self, flag: Flag, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn flag_tile(
+        &self,
+        flag: Flag,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (id, icon, label) = match flag {
             Flag::Locked => ("ribbon-lock", IconName::Lock, "Lock"),
             Flag::Anchored => ("ribbon-anchor", IconName::Anchor, "Anchor"),
         };
         let parts = self.selected_parts();
         if parts.is_empty() {
-            return unavailable_tile(id, icon, label, NO_PART).into_any_element();
+            return unavailable_face(look, id, icon, label, NO_PART);
         }
         let property = flag.property();
         let state = state(&self.dom, &parts, property);
-        tile(&self.ribbon_nav, id, icon, label, cx)
+        face(look, &self.ribbon_nav, id, icon, label, cx)
             .when(state == State::On, |this| {
                 selected(this, tokens::accent_line())
             })
@@ -225,7 +231,6 @@ impl Shell {
                 let value = toggle_target(state);
                 shell.apply_to_parts(property, if value { "true" } else { "false" }, cx);
             }))
-            .into_any_element()
     }
 
     /// Studio's Import 3D opens the model importer; the menu bar's Mesh and
