@@ -1,0 +1,166 @@
+//! A place camera that is orthographic draws the same picture wherever a
+//! script puts it along its view axis: a camera pulled back 57 studs (the
+//! player's zoom) or 400 shows the character exactly as one 12 studs away,
+//! at the place's `OrthographicSize`.
+//!
+//! Needs a GPU. Without one the test says so and passes, the same way
+//! `isolation.rs` does.
+
+use rbx_dom::{CFrameData, Instance, Ref, Variant, Vector3Data, WeakDom};
+use rbx_viewer::{Headless, OrthoAxis, QualityLevel};
+
+const SIZE: (u32, u32) = (200, 150);
+const DRAIN: usize = 8;
+
+fn part(dom: &mut WeakDom, id: u32, size: [f32; 3], at: [f32; 3], rgb: [u8; 3]) {
+    let mut part = Instance::new(Ref::new(id), "Part", "Part");
+    let properties = part.properties_mut();
+    let [x, y, z] = size;
+    properties.insert("size".into(), Variant::Vector3(Vector3Data { x, y, z }));
+    let [x, y, z] = at;
+    properties.insert(
+        "CFrame".into(),
+        Variant::CFrame(CFrameData {
+            position: Vector3Data { x, y, z },
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        }),
+    );
+    let [r, g, b] = rgb;
+    properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
+    properties.insert("Anchored".into(), Variant::Bool(true));
+    dom.insert(part);
+    dom.set_parent(Ref::new(id), Some(Ref::new(1)));
+}
+
+/// A baseplate and a red "character" standing on it at the origin.
+fn place() -> WeakDom {
+    let mut dom = WeakDom::new();
+    dom.insert(Instance::new(Ref::new(1), "Workspace", "Workspace"));
+    dom.set_parent(Ref::new(1), None);
+    part(
+        &mut dom,
+        2,
+        [2048.0, 16.0, 2048.0],
+        [0.0, -8.0, 0.0],
+        [99, 95, 98],
+    );
+    part(&mut dom, 3, [2.0, 5.0, 1.0], [0.0, 2.5, 0.0], [220, 30, 30]);
+    dom.take_changes();
+    dom
+}
+
+fn frame(headless: &mut Headless) -> Vec<u8> {
+    for _ in 0..DRAIN {
+        headless.render_frame(SIZE.0, SIZE.1).expect("a frame");
+    }
+    headless.take_frame().expect("the last frame");
+    headless.render_frame(SIZE.0, SIZE.1).expect("a frame");
+    headless
+        .take_frame()
+        .expect("the compared frame")
+        .expect("one frame in flight")
+        .pixels
+}
+
+fn red(pixels: &[u8], x: u32, y: u32) -> bool {
+    let at = ((y * SIZE.0 + x) * 4) as usize;
+    let [r, g, b] = [pixels[at], pixels[at + 1], pixels[at + 2]].map(i16::from);
+    r > 100 && r > g + 60 && r > b + 60
+}
+
+/// How many pixels are the red block's, and their bounding box.
+fn red_box(pixels: &[u8]) -> (usize, [u32; 4]) {
+    let mut count = 0;
+    let mut bounds = [u32::MAX, u32::MAX, 0, 0];
+    for y in 0..SIZE.1 {
+        for x in 0..SIZE.0 {
+            if red(pixels, x, y) {
+                count += 1;
+                bounds = [
+                    bounds[0].min(x),
+                    bounds[1].min(y),
+                    bounds[2].max(x),
+                    bounds[3].max(y),
+                ];
+            }
+        }
+    }
+    (count, bounds)
+}
+
+#[test]
+fn an_orthographic_camera_draws_the_same_at_any_distance() {
+    let dom = place();
+    let mut headless = match Headless::from_dom(&dom, false) {
+        Ok(headless) => headless,
+        Err(why) => {
+            println!("skipped: no GPU to render with ({why})");
+            return;
+        }
+    };
+    let head = [0.0, 4.5, 0.0];
+    // The default player camera's angle, looking down at the head.
+    let back = [0.0f32, 0.42, 0.91];
+    let eye = |distance: f32| [0, 1, 2].map(|i| head[i] + back[i] * distance);
+    headless.open_at(eye(12.5), head, 70.0);
+    headless.set_orthographic(true);
+    headless.set_place_orthographic(true);
+    headless.set_ortho_span(35.0, OrthoAxis::Vertical);
+
+    for level in [1, 5, 9, 16, QualityLevel::MAX] {
+        headless.set_quality(QualityLevel::Level(level));
+        let mut first = None;
+        for distance in [12.5, 57.0, 200.0, 400.0] {
+            headless.open_at(eye(distance), head, 70.0);
+            let pixels = frame(&mut headless);
+            let (count, bounds) = red_box(&pixels);
+            println!("Q{level} {distance}: {count} {bounds:?}");
+            assert!(count > 0, "no character at {distance} studs");
+            let ground = {
+                let at = (((SIZE.1 - 4) * SIZE.0 + SIZE.0 / 2) * 4) as usize;
+                pixels[at..at + 3].iter().all(|&c| c > 30)
+            };
+            // Close in, the bottom of the picture is ground behind the
+            // camera, which a place camera leaves out like Studio does.
+            assert!(
+                ground || distance < 50.0,
+                "no baseplate under the character at {distance} studs"
+            );
+            match first {
+                None => first = Some((count, bounds)),
+                Some((count0, bounds0)) => {
+                    assert!(
+                        count.abs_diff(count0) <= count0 / 20,
+                        "{count} red pixels at {distance} studs, {count0} at 12.5"
+                    );
+                    assert_eq!(bounds, bounds0, "the character moved at {distance} studs");
+                }
+            }
+        }
+    }
+}
+
+/// Looking up at the character from 57 studs, eye just above the ground:
+/// the baseplate behind the camera is out of the picture, as it is in
+/// Studio, rather than drawn over the character.
+#[test]
+fn an_orthographic_camera_leaves_out_what_is_behind_it() {
+    let dom = place();
+    let mut headless = match Headless::from_dom(&dom, false) {
+        Ok(headless) => headless,
+        Err(why) => {
+            println!("skipped: no GPU to render with ({why})");
+            return;
+        }
+    };
+    let head = [0.0f32, 4.5, 0.0];
+    let up = 3.0f32.to_radians();
+    let eye = [0.0, head[1] - 57.0 * up.sin(), 57.0 * up.cos()];
+    headless.open_at(eye, head, 70.0);
+    headless.set_orthographic(true);
+    headless.set_place_orthographic(true);
+    headless.set_ortho_span(35.0, OrthoAxis::Vertical);
+    headless.open_at(eye, head, 70.0);
+    let (count, _) = red_box(&frame(&mut headless));
+    assert!(count > 100, "the character is hidden: {count} red pixels");
+}

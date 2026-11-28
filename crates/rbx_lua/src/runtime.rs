@@ -127,6 +127,7 @@ impl Runtime {
             "game",
             "workspace",
             "Workspace",
+            "script",
             "pcall",
             "xpcall",
         ]));

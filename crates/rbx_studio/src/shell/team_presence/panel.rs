@@ -38,7 +38,10 @@ fn status_text(connection: &Connection, route: Option<&rbx_presence::client::Rou
     match connection {
         Connection::Off => "Off".into(),
         Connection::NoPlace => "Link this file to a Roblox place (Publish) first".into(),
-        Connection::NoSecret => "This place has no presence key".into(),
+        Connection::NoSecret => {
+            "This place isn't shared yet. Share it to put a presence key in it and open the room."
+                .into()
+        }
         Connection::NoUser => {
             "Sign in to Roblox (Settings > Account) so collaborators know who you are".into()
         }
@@ -371,6 +374,19 @@ impl Shell {
                 })
                 .child(status_text),
         );
+        let share = (self.team_presence.connection == Connection::NoSecret).then(|| {
+            div()
+                .id("collaborators-share-place")
+                .px_2()
+                .text_size(tokens::text_xs())
+                .text_color(tokens::accent_line())
+                .cursor_pointer()
+                .child("Share this place")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|shell, _, _, cx| shell.share_place(cx)),
+                )
+        });
 
         // The relay URL lives behind an Advanced reveal, so the dock is just
         // the toggle, the status and the list unless someone opts in.
@@ -495,6 +511,7 @@ impl Shell {
                     .child(note)
                     .child(toggle_row)
                     .child(status)
+                    .children(share)
                     .child(advanced_toggle)
                     .when(show_advanced, |this| this.child(owner_setup))
                     .children(catchup)
