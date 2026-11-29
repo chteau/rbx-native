@@ -97,6 +97,7 @@ actions!(
         MenuInsertMesh,
         MenuInsertRig,
         MenuImportImage,
+        MenuInsertFromFile,
         MenuImportVideo,
         MenuInsertScript,
         MenuInsertLocalScript,

@@ -40,7 +40,8 @@ use rbx_dom::WeakDom;
 use crate::properties::Properties;
 
 pub(crate) use tools::{
-    apply_edit, image_content, inserted, text_content, toolbox_fetch, Insertion, ScriptEdit,
+    apply_edit, image_content, inserted, read_model, text_content, toolbox_fetch, Insertion,
+    ScriptEdit,
 };
 
 /// The command-line flag that turns `rbxstudio` into the [`bridge`].

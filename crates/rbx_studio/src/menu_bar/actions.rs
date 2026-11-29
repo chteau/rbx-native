@@ -405,6 +405,14 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
         }
     });
     on(cx, {
+        move |_: &MenuInsertFromFile, cx| {
+            let _ = shell.update(cx, |shell, cx| {
+                let parent = shell.selected();
+                shell.insert_from_file(parent, cx)
+            });
+        }
+    });
+    on(cx, {
         move |_: &MenuImportImage, cx| {
             let _ = shell.update(cx, |shell, cx| shell.choose_import(ImportKind::Image, cx));
         }

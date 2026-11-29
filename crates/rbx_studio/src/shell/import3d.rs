@@ -137,7 +137,12 @@ impl Shell {
     /// Every import is an upload, so none starts offline (unless the
     /// upload is mocked).
     fn import_offline(&mut self, cx: &mut Context<Self>) -> bool {
-        std::env::var_os(MOCK_VARIABLE).is_none() && self.offline_refuses("Import", cx)
+        let refused =
+            std::env::var_os(MOCK_VARIABLE).is_none() && self.offline_refuses("Import", cx);
+        if refused {
+            self.reveal_output(cx);
+        }
+        refused
     }
 
     fn import_model(
@@ -285,8 +290,12 @@ impl Shell {
             Ok(message) => Feedback::Output(message),
             Err(message) => Feedback::Error(message),
         };
+        let failed = matches!(feedback, Feedback::Error(_));
         self.output.push(SOURCE, feedback.clone());
         self.command_bar.set_feedback(feedback);
+        if failed {
+            self.reveal_output(cx);
+        }
         cx.notify();
     }
 }

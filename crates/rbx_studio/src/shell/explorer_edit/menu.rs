@@ -320,6 +320,13 @@ impl Shell {
                 move |shell, window, cx| shell.open_insert_picker(target, window, cx),
             ),
             row(
+                "insert-from-file",
+                IconName::FileBox,
+                "Insert from File\u{2026}",
+                true,
+                move |shell, _, cx| shell.insert_from_file(Some(target), cx),
+            ),
+            row(
                 "select-children",
                 IconName::ListTree,
                 "Select Children",

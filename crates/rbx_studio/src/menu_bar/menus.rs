@@ -95,6 +95,12 @@ fn file_menu(betas: Betas) -> Vec<MenuItem> {
         // Studio's Import is the 3D importer; the image and video uploads
         // sit under it.
         Some(MenuItem::action("Import 3D Model\u{2026}", MenuImportModel)),
+        // Studio's own neighbour of Import 3D: a local .rbxm/.rbxmx, into
+        // the selection, nothing uploaded.
+        Some(MenuItem::action(
+            "Insert from File\u{2026}",
+            MenuInsertFromFile,
+        )),
         Some(MenuItem::action("Import Image\u{2026}", MenuImportImage)),
         crate::shell::video_upload_enabled()
             .then(|| MenuItem::action("Import Video\u{2026}", MenuImportVideo)),
