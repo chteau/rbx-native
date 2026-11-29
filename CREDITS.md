@@ -45,7 +45,7 @@ Every package carries the licence texts that have to travel with the files in it
 
 | What | Owner | Licence | Credit required | Used for |
 |---|---|---|---|---|
-| [Roblox](https://www.roblox.com) | Roblox Corporation | Roblox Terms of Use | no | Studio's content packages (the default sky, material textures), assets, thumbnails and the Creator Store, downloaded when a place needs them. The setup wizard's three Creator Dashboard screenshots show Roblox's own pages. |
+| [Roblox](https://www.roblox.com) | Roblox Corporation | Roblox Terms of Use | no | Studio's content packages (the default sky, material textures), the classic gear and hat files old places name (looked up in the table inside Studio's own build), assets, thumbnails and the Creator Store, downloaded when a place needs them. The setup wizard's three Creator Dashboard screenshots show Roblox's own pages. |
 | [Roblox Creator Documentation](https://github.com/Roblox/creator-docs) | Roblox Corporation | CC BY 4.0 (code samples MIT) | yes | The documentation pages the MCP docs tool reads for an AI assistant, fetched from their source. |
 | [Roblox-Client-Tracker](https://github.com/MaximumADHD/Roblox-Client-Tracker) | MaximumADHD | No licence stated | no | Roblox's API reference text for hover docs, downloaded at run time. Its shader sources are what the renderer's lighting was studied from. |
 | [luau-lsp type definitions](https://github.com/JohnnyMorganz/luau-lsp) | JohnnyMorganz | MIT | yes | Roblox's API types for autocomplete, downloaded at run time. |

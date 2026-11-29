@@ -103,6 +103,19 @@ impl LocalInstall {
         })
     }
 
+    /// Each installed Studio build's binary with its version folder's name,
+    /// newest first.
+    pub(crate) fn studio_binaries(&self) -> Vec<(String, PathBuf)> {
+        self.version_dirs()
+            .iter()
+            .filter_map(|dir| {
+                let exe = dir.join("RobloxStudioBeta.exe");
+                let name = dir.file_name()?.to_string_lossy().into_owned();
+                exe.is_file().then_some((name, exe))
+            })
+            .collect()
+    }
+
     /// Every `version-*` directory, newest first, then the bundles. Listed
     /// once, see [`LocalInstall::versions`].
     fn version_dirs(&self) -> &[PathBuf] {

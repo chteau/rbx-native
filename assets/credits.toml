@@ -157,7 +157,7 @@ name = "Roblox"
 owner = "Roblox Corporation"
 url = "https://www.roblox.com"
 license = "Roblox Terms of Use"
-use = "Studio's content packages (the default sky, material textures), assets, thumbnails and the Creator Store, downloaded when a place needs them. The setup wizard's three Creator Dashboard screenshots show Roblox's own pages."
+use = "Studio's content packages (the default sky, material textures), the classic gear and hat files old places name (looked up in the table inside Studio's own build), assets, thumbnails and the Creator Store, downloaded when a place needs them. The setup wizard's three Creator Dashboard screenshots show Roblox's own pages."
 required = false
 
 [[group.entry]]

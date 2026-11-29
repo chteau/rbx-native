@@ -11,6 +11,7 @@ mod cache;
 mod dds;
 mod decode;
 mod error;
+mod legacy;
 mod local_install;
 mod native;
 pub mod refs;
