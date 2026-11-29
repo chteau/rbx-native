@@ -87,14 +87,14 @@ fn a_found_id_is_kept_on_disk_for_later_runs() {
     let dir = temp_dir();
     let ids = LegacyIds::new(dir.clone());
     assert_eq!(
-        ids.id_for("Fonts\\Sword.mesh", |_| Ok(Some(12221720))),
-        Some(12221720)
+        ids.id_for("Fonts\\Unlisted.mesh", |_| Ok(Some(99))),
+        Some(99)
     );
 
     let next_run = LegacyIds::new(dir.clone());
-    let id = next_run.id_for("fonts/sword.mesh", |_| panic!("searched again"));
+    let id = next_run.id_for("fonts/unlisted.mesh", |_| panic!("searched again"));
 
-    assert_eq!(id, Some(12221720));
+    assert_eq!(id, Some(99));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -118,6 +118,34 @@ fn a_miss_is_searched_once_per_run_and_an_unreachable_search_every_time() {
     assert_eq!(searches, 31);
     assert!(!dir.join(FILE).exists());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_shipped_list_answers_before_any_search_in_either_slash_style() {
+    let ids = LegacyIds::new(temp_dir());
+    for path in [
+        "fonts/sword.mesh",
+        "\\Fonts\\Sword.mesh",
+        "FONTS/SWORD.MESH",
+    ] {
+        assert_eq!(ids.id_for(path, |_| panic!("searched")), Some(12221720));
+    }
+    assert_eq!(shipped_id("textures/swordtexture.png"), Some(12224218));
+    assert_eq!(shipped_id("sounds/swordlunge.wav"), Some(12222208));
+    assert_eq!(shipped_id("fonts/notathing.mesh"), None);
+}
+
+#[test]
+fn every_shipped_line_parses_to_a_unique_path() {
+    let lines: Vec<&str> = SHIPPED
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let list = parse(SHIPPED);
+    assert!(!lines.is_empty());
+    assert_eq!(list.len(), lines.len());
+    let keys: HashSet<String> = list.keys().map(|path| normalize(path)).collect();
+    assert_eq!(keys.len(), lines.len());
 }
 
 // Hits the real Creator Store and economy API.

@@ -7,24 +7,29 @@
 //! each one as a public asset from its own account (user 1), and the
 //! asset's description is the old path, `\fonts\sword.mesh`.
 //!
-//! So a path is looked up on the Creator Store search, filtered to assets by
-//! Roblox, and a candidate only counts once its economy details say Roblox
-//! made it and its description is that path. The answer is kept beside the
-//! cached packages as [`FILE`], so a path is searched once, ever, and an
-//! offline run never needs the search. A path nothing matched is searched
-//! again on the next run, at most once per run.
+//! Those uploads sit in short runs of ids, so `scripts/legacy-content-scan.py`
+//! walked them through the public economy asset details and wrote path → id
+//! to [`SHIPPED`] (ids only, the bytes are fetched at run time). A path is
+//! looked up there first.
 //!
-//! The search only indexes some asset types: Roblox's old sound uploads are
-//! in it, its old Mesh and Image uploads (asset types 4 and 1) are not, so
-//! today the meshes and textures come up empty and keep their warning.
+//! A path the list doesn't have is looked up on the Creator Store search,
+//! filtered to assets by Roblox, and a candidate only counts once its
+//! economy details say Roblox made it and its description is that path. The
+//! answer is kept beside the cached packages as [`FILE`], so a path is
+//! searched once, ever, and an offline run never needs the search. A path
+//! nothing matched is searched again on the next run, at most once per run.
+//! The search only indexes some asset types (sounds yes, Mesh and Image
+//! no), which is why the list exists.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value;
 
 const FILE: &str = "legacy-content-ids.tsv";
+/// `path<TAB>id<TAB>type` lines, `#` comments; see the file's header.
+const SHIPPED: &str = include_str!("legacy/content_ids.tsv");
 const SEARCH: &str = "https://apis.roblox.com/toolbox-service/v1/marketplace";
 const DETAILS: &str = "https://economy.roblox.com/v2/assets";
 const ROBLOX_USER: u64 = 1;
@@ -70,6 +75,9 @@ impl LegacyIds {
         search: impl FnOnce(&str) -> Result<Option<u64>, Unreachable>,
     ) -> Option<u64> {
         let key = normalize(path);
+        if let Some(id) = shipped_id(&key) {
+            return Some(id);
+        }
         {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let known = state.known.get_or_insert_with(|| {
@@ -102,6 +110,19 @@ impl LegacyIds {
             }
         }
     }
+}
+
+/// The id [`SHIPPED`] has for the normalized `key`.
+fn shipped_id(key: &str) -> Option<u64> {
+    static LIST: OnceLock<HashMap<String, u64>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        parse(SHIPPED)
+            .into_iter()
+            .map(|(path, id)| (normalize(&path), id))
+            .collect()
+    })
+    .get(key)
+    .copied()
 }
 
 /// [`search_with`] over HTTP.
@@ -195,8 +216,10 @@ fn format(known: &HashMap<String, u64>) -> String {
 
 fn parse(text: &str) -> HashMap<String, u64> {
     text.lines()
+        .filter(|line| !line.starts_with('#'))
         .filter_map(|line| {
-            let (path, id) = line.split_once('\t')?;
+            let mut columns = line.split('\t');
+            let (path, id) = (columns.next()?, columns.next()?);
             Some((path.to_string(), id.parse().ok()?))
         })
         .collect()

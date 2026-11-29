@@ -112,8 +112,8 @@ impl AssetResolver {
     }
 
     /// A file no package or install serves, through the catalogue asset
-    /// that stands in for it: Roblox's own upload of it found on the
-    /// Creator Store first, then [`SUBSTITUTES`]. Kept under the path too,
+    /// that stands in for it: Roblox's own upload of it (from the shipped
+    /// id list, else the Creator Store search), then [`SUBSTITUTES`]. Kept under the path too,
     /// so an offline pack pins it and an offline run finds it as it is. `err` when neither
     /// knows the path or the asset can't be had.
     fn resolve_stand_in(&self, path: &str, err: AssetError) -> Result<Vec<u8>, AssetError> {
