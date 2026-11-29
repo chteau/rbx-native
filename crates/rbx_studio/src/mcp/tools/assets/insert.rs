@@ -18,7 +18,8 @@
 mod build;
 
 pub(super) use build::build;
-use build::{holds_package_link, missing, read_model};
+pub(crate) use build::read_model;
+use build::{holds_package_link, missing};
 
 use rbx_cloud::{AssetContent, Client, CloudError, KeyedRefusal};
 use rbx_dom::attributes::encode_tags;
@@ -32,6 +33,9 @@ use crate::mcp::{PlayState, Session};
 pub(super) const NAME: &str = "insert_asset";
 
 const DELIVERY_SCOPE: &str = "legacy-asset:manage";
+
+/// What a parse error calls a downloaded asset's bytes.
+const THE_ASSET: &str = "the asset";
 
 /// `assetType`'s values and the kind each inserts as.
 const TYPES: [(&str, Kind); 9] = [
@@ -234,9 +238,8 @@ pub(crate) fn toolbox_fetch(asset_id: u64) -> Result<(WeakDom, String), String> 
     let (_, kind) = Kind::of(&content, None).ok_or_else(|| unsupported(asset_id, &content))?;
     let name = display_name(&client, asset_id, kind);
     let dom = match kind {
-        Kind::Model => {
-            read_model(&content.bytes).map_err(|err| format!("asset {asset_id}: {err}"))?
-        }
+        Kind::Model => read_model(&content.bytes, THE_ASSET.as_ref())
+            .map_err(|err| format!("asset {asset_id}: {err}"))?,
         _ => build(asset_id, kind, &content.bytes, &name)?,
     };
     Ok((dom, name))

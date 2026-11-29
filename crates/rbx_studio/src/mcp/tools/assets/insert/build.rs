@@ -1,6 +1,8 @@
 //! What a downloaded asset becomes: the instances `insert_asset` plans,
 //! read from its bytes.
 
+use std::path::Path;
+
 use rbx_dom::{BrickColor, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -26,7 +28,8 @@ pub(in super::super) fn build(
     name: &str,
 ) -> Result<WeakDom, String> {
     let Some((class, property)) = kind.instance() else {
-        let mut dom = read_model(bytes).map_err(|err| format!("asset {asset_id}: {err}"))?;
+        let mut dom = read_model(bytes, super::THE_ASSET.as_ref())
+            .map_err(|err| format!("asset {asset_id}: {err}"))?;
         let roots = dom.root_refs().to_vec();
         match (kind, roots.as_slice()) {
             (Kind::Animation, [only]) => {
@@ -74,9 +77,10 @@ pub(super) fn holds_package_link(dom: &WeakDom) -> bool {
 }
 
 /// A model file as a loaded place holds it: properties under the names
-/// Studio saves, and no part colour kept as a `BrickColor`.
-pub(super) fn read_model(bytes: &[u8]) -> Result<WeakDom, String> {
-    let mut dom = rbx_viewer::parse_place(bytes, std::path::Path::new("the asset"))?;
+/// Studio saves, and no part colour kept as a `BrickColor`. `origin` names
+/// the bytes in a parse error.
+pub(crate) fn read_model(bytes: &[u8], origin: &Path) -> Result<WeakDom, String> {
+    let mut dom = rbx_viewer::parse_place(bytes, origin)?;
     settle_brick_colors(&mut dom);
     Ok(dom)
 }

@@ -41,6 +41,7 @@ mod history;
 mod image_size;
 pub(crate) mod import3d;
 mod input_panel;
+mod insert_file;
 mod keys;
 mod layers;
 mod layers_panel;
@@ -2522,15 +2523,7 @@ impl Render for Shell {
                 cx.notify();
             }))
             .on_drop(cx.listener(|shell, paths: &ExternalPaths, _, cx| {
-                let (repros, files): (Vec<PathBuf>, Vec<PathBuf>) = paths
-                    .paths()
-                    .iter()
-                    .cloned()
-                    .partition(|path| crate::playtests::repro::is_repro(path));
-                for repro in repros {
-                    shell.open_repro_window(repro, cx);
-                }
-                shell.import_files(files, cx);
+                shell.drop_files(paths.paths(), cx);
             }))
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                 shell.handle_shell_key(&event.keystroke, window, cx);
