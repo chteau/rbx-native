@@ -1349,7 +1349,7 @@ impl WorkspaceView {
     /// A running game's camera projection: `Some((OrthographicSize,
     /// OrthographicMode))` while its client camera is Orthographic, which
     /// Studio's Play view follows with the Orthographic Camera beta, flat
-    /// over black like an orthographic place camera in Edit.
+    /// and clipped at the eye like an orthographic place camera in Edit.
     pub(crate) fn set_play_projection(&mut self, span: Option<(f32, rbx_viewer::OrthoAxis)>) {
         if self.play_ortho == Some(span) {
             return;

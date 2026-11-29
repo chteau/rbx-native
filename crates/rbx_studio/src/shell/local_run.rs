@@ -1088,22 +1088,18 @@ impl Shell {
 
     /// Draws `player_gui`'s screens (a `PlayerGui` in the shown tree)
     /// instead of `StarterGui`'s, or (`None`) the edit view's again; the
-    /// viewport re-plans its GUI when that changes. The Escape menu covers
-    /// the game's GUI: none of its screens draw while the menu is up.
+    /// viewport re-plans its GUI when that changes. The game's screens stay
+    /// up under the Escape menu, dimmed by its backdrop, as in Studio.
     fn show_player_gui(&mut self, player_gui: Option<rbx_dom::Ref>, cx: &mut Context<Self>) {
-        let menu = self.viewport.read(cx).core_gui.menu_open();
-        // A reparenting nobody can place re-plans every screen: the
-        // player's own `PlayerGui` when there is one, so the re-plan covers
-        // its screens whether they now show or hide.
-        let anchor = player_gui.filter(|gui| *gui != rbx_viewer::NO_PLAYER_GUI);
-        let player_gui = player_gui.map(|gui| if menu { rbx_viewer::NO_PLAYER_GUI } else { gui });
         if self.play.live.local.shown_gui == player_gui {
             return;
         }
         self.play.live.local.shown_gui = player_gui;
         self.viewport
             .update(cx, |viewport, _| viewport.set_player_gui(player_gui));
-        let Some(any) = anchor.or_else(|| self.dom.root_refs().first().copied()) else {
+        // A reparenting nobody can place re-plans every screen.
+        let shown = player_gui.filter(|gui| *gui != rbx_viewer::NO_PLAYER_GUI);
+        let Some(any) = shown.or_else(|| self.dom.root_refs().first().copied()) else {
             return;
         };
         let parent = self.dom.parent(any);

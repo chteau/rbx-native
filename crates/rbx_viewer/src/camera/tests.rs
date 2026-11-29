@@ -120,6 +120,25 @@ fn orthographic_rotation_only_view_matches_the_ordinary_perspective_one() {
     );
 }
 
+// A place camera's own orthographic view draws the sky behind it nearly
+// flat: a direction a few degrees off the look vector, which an ordinary
+// 70-degree view puts well inside the picture, lands off screen.
+#[test]
+fn a_place_camera_s_orthographic_sky_is_the_sky_along_its_look_vector() {
+    let editor =
+        Camera::framing(&bounds_from(Vec3::ZERO, Vec3::splat(20.0))).with_orthographic(true);
+    let place = editor.with_place(true);
+    let from = orbit(0.6);
+    let look = (editor.target - editor.eye(0.6)).normalize();
+    let off = (look + Vec3::Y * 0.05).normalize();
+    let ndc = |camera: Camera| {
+        let clip = camera.view_rotation_projection(from, 1.5) * off.extend(1.0);
+        clip.truncate() / clip.w
+    };
+    assert!(ndc(editor).y.abs() < 0.2, "{}", ndc(editor));
+    assert!(ndc(place).y.abs() > 1.0, "{}", ndc(place));
+}
+
 // The whole point of reversed-Z: depth must grow, not shrink, as a point gets
 // closer to the eye, so a small fixed near plane never runs out of precision.
 #[test]

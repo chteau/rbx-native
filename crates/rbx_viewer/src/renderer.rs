@@ -526,16 +526,10 @@ impl Renderer {
     }
 
     /// Whether the orthographic view is the place camera's own, which Studio
-    /// draws over black with no sky and only in front of the camera, unlike
-    /// the editor's own orthographic toggle.
+    /// draws only in front of the camera, over a near-flat sky, unlike the
+    /// editor's own orthographic toggle.
     pub(crate) fn set_place_orthographic(&mut self, place: bool) {
         self.camera = self.camera.with_place(place);
-    }
-
-    /// Whether this frame leaves the sky out for a place camera's
-    /// orthographic view.
-    fn sky_hidden(&self) -> bool {
-        self.camera.is_place_orthographic()
     }
 
     /// The `ScrollingFrame` of the screen overlay the wheel over `point` (in

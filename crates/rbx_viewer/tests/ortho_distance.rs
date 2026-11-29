@@ -164,3 +164,91 @@ fn an_orthographic_camera_leaves_out_what_is_behind_it() {
     let (count, _) = red_box(&frame(&mut headless));
     assert!(count > 100, "the character is hidden: {count} red pixels");
 }
+
+fn rgb(pixels: &[u8], x: u32, y: u32) -> [i16; 3] {
+    let at = ((y * SIZE.0 + x) * 4) as usize;
+    [pixels[at], pixels[at + 1], pixels[at + 2]].map(i16::from)
+}
+
+fn close(a: [i16; 3], b: [i16; 3], within: i16) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() <= within)
+}
+
+/// Ticks until the place's assets (the default skybox here) have landed,
+/// or a few seconds pass.
+fn settle(headless: &mut Headless) {
+    let mut quiet = 0;
+    for _ in 0..300 {
+        if headless.tick(std::time::Duration::from_millis(16)) {
+            quiet = 0;
+        } else {
+            quiet += 1;
+            if quiet > 20 {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+}
+
+/// What a place camera's orthographic view shows where nothing is in front
+/// of it: the sky along its look vector, one colour from edge to edge, as
+/// Studio 0.748 draws it (Play and Edit read the same: 141,143,142 under a
+/// camera 12.5 studs out looking 25 degrees down, 161 to 168 red top to
+/// bottom looking 3 degrees up), not black.
+#[test]
+fn an_orthographic_camera_shows_the_sky_ahead_of_it_where_nothing_is() {
+    let dom = place();
+    let mut headless = match Headless::from_dom(&dom, true) {
+        Ok(headless) => headless,
+        Err(why) => {
+            println!("skipped: no GPU to render with ({why})");
+            return;
+        }
+    };
+    let head = [0.0f32, 5.5, 0.0];
+    let at = |pitch: f32, distance: f32| {
+        let pitch = pitch.to_radians();
+        [
+            0.0,
+            head[1] - distance * pitch.sin(),
+            distance * pitch.cos(),
+        ]
+    };
+    headless.set_orthographic(true);
+    headless.set_ortho_span(35.0, OrthoAxis::Vertical);
+    // The editor's own orthographic view, looking up: all sky, once the
+    // default skybox is in.
+    headless.open_at(at(3.0, 57.0), head, 70.0);
+    settle(&mut headless);
+    let editor = frame(&mut headless);
+    if rgb(&editor, 3, 3).iter().all(|&c| c < 10) {
+        println!("skipped: the default skybox never arrived");
+        return;
+    }
+    headless.set_place_orthographic(true);
+
+    // Looking up, the sky fills the picture, nearly flat top to bottom.
+    headless.open_at(at(3.0, 57.0), head, 70.0);
+    let up = frame(&mut headless);
+    let (top, low) = (rgb(&up, 3, 3), rgb(&up, 3, SIZE.1 - 4));
+    println!("looking up: {top:?} {low:?}");
+    assert!(top.iter().any(|&c| c > 40), "black sky: {top:?}");
+    assert!(
+        close(top, low, 12),
+        "{top:?} at the top, {low:?} at the bottom"
+    );
+
+    // Close in and looking down, the near plane cuts the ground away at the
+    // bottom of the picture, and the sky shows there instead.
+    headless.open_at(at(-25.0, 12.5), head, 70.0);
+    let down = frame(&mut headless);
+    let bottom = SIZE.1 - 3;
+    let (left, right) = (rgb(&down, 3, bottom), rgb(&down, SIZE.0 - 4, bottom));
+    println!("looking down: {left:?} {right:?}");
+    assert!(
+        left.iter().any(|&c| c > 40),
+        "black under the ground: {left:?}"
+    );
+    assert!(close(left, right, 3), "{left:?} and {right:?}");
+}
