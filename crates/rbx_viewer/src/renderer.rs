@@ -690,7 +690,7 @@ impl Renderer {
             return None;
         }
         let axes = handle_axes(editing, gizmo.local, gizmo.pivot, rotation);
-        let arm = handle_length(origin, pose, orthographic, height);
+        let arm = handle_length(origin, pose, orthographic, height, gizmo.scale);
         let handles = Handles::new(origin, basis(axes), arm);
         // Only Move and Rotate take the next-gen geometry; Transform's and
         // Edit Pivot's combined gizmos keep the classic one in its colours.

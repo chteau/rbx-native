@@ -270,9 +270,10 @@ impl WorkspaceView {
         let segments = match (self.view, height > 0.0) {
             (Some(pose), true) => {
                 let orthographic = self.orthographic;
-                self.guides
-                    .drawn
-                    .segments(|point| pixel_size(point, pose, orthographic, height))
+                self.guides.drawn.segments(
+                    |point| pixel_size(point, pose, orthographic, height),
+                    self.scale,
+                )
             }
             _ => Vec::new(),
         };

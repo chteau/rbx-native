@@ -298,6 +298,9 @@ pub(crate) struct WorkspaceView {
     viewport: Rc<Cell<Viewport>>,
     /// The size the render thread was last told to draw at.
     sized: (u32, u32),
+    /// The window's scale factor at the last frame: the gizmo's and the
+    /// guides' screen-constant sizes are logical pixels.
+    scale: f32,
     /// The device screen the view emulates, if any, see
     /// `frame::Viewport::letterboxed`.
     screen: Option<(u32, u32)>,
@@ -555,6 +558,7 @@ impl WorkspaceView {
             debug_wheel: scroll::debug_wheel(),
             viewport: Rc::new(Cell::new(Viewport::default())),
             sized: (0, 0),
+            scale: 1.0,
             screen: None,
             panel: Rc::default(),
             indicator: Rc::default(),
@@ -703,6 +707,12 @@ impl WorkspaceView {
             cx.notify();
         }
 
+        let scale = window.scale_factor();
+        if self.scale != scale {
+            self.scale = scale;
+            self.refresh_gizmo();
+            self.send_lines();
+        }
         let size = self.viewport.get().size;
         if self.sized != size {
             self.sized = size;
