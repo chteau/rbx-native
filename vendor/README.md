@@ -135,6 +135,12 @@ addition":
   opened a menu, or one shown again over a trigger the menu leaves
   uncovered, sat on top of the open menu. Tooltips from inside those layers
   are kept. Tested in `rbx_studio`'s `shell/tooltip.rs`.
+- `src/window.rs`: the `on_hit_test_window_control` callback (Windows'
+  `WM_NCHITTEST`) answers from the pointer's position now
+  (`window_control_at`), not from the hit test of the last mouse event.
+  When the pointer jumped (a click with no move before it, as a tablet or
+  remote desktop sends) the stale test could still say "title bar", and
+  Windows turned the press into a window drag, so the click did nothing.
 
 GPUI has no property transitions of its own, so this is what lets every
 `hover`/`group_hover` style in the editor — and in `gpui-base`'s widgets —
@@ -197,6 +203,14 @@ the root owner of the window active when it opens (`GetActiveWindow`,
 a plain top-level window, so a torn-out plugin dock went behind the editor
 the moment the editor was clicked. Owned, it stays above the editor, hides
 with it when minimized and has no taskbar button of its own.
+
+And in `src/events.rs`, `handle_mouse_move_msg` drops a `WM_MOUSEMOVE` at
+the position the last one had (`WindowsWindowState::last_move`, reset when
+the pointer leaves). Windows sends one without any movement after
+`ReleaseCapture`, a window showing or hiding and so on; clicking a dialog's
+Cancel then reached the 3D view under it as a fresh hover at the click
+point, which looked like the click went through. Tested in `events.rs`'s
+`rbx_native_tests`.
 
 
 ## `luau0-src` (0.24.1+luau748, MIT, `mlua-rs/luau-src-rs`)

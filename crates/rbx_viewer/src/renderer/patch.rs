@@ -6,7 +6,6 @@ use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
 use super::{highlight, lighting, shadow, Renderer, World};
-use crate::camera::Camera;
 use crate::lighting::{Lighting, LocalLight};
 use crate::load::Answered;
 use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene};
@@ -336,6 +335,6 @@ impl Renderer {
     /// the orbit camera and the sun shadow's fit both work against it.
     pub(crate) fn set_bounds(&mut self, bounds: Bounds) {
         self.bounds = bounds;
-        self.camera = Camera::framing(&bounds).with_orthographic(self.camera.is_orthographic());
+        self.camera = self.camera.reframed(&bounds);
     }
 }

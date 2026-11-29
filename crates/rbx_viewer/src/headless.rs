@@ -643,7 +643,8 @@ impl Headless {
     }
 
     /// Whether the orthographic view is the place camera's own, which Studio
-    /// draws over black with no sky; the editor's own toggle keeps the sky.
+    /// clips at the eye and draws over a near-flat sky (the sky along the
+    /// look vector); the editor's own toggle keeps the whole sky behind it.
     pub fn set_place_orthographic(&mut self, place: bool) {
         self.offscreen.set_place_orthographic(place);
     }

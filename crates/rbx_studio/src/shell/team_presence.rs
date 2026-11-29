@@ -138,6 +138,13 @@ pub(super) struct TeamPresence {
     /// This editor gave the place its presence key, which collaborators only
     /// get once the place is saved to Roblox.
     pub(super) minted: bool,
+    /// The key in the place as saved on Roblox, joined with while the open
+    /// copy has none: opening a place never writes into it.
+    pub(super) room_key: Option<String>,
+    /// The user shared this place (turned presence on here, pressed Share
+    /// this place, or published with presence on): only then does the
+    /// place get a key and the relay written into it.
+    pub(super) sharing: bool,
     /// The client ("studio" or "rbx-native") of an editor that has the place
     /// open with a different presence key (see `rbx_presence::beacon`).
     pub(super) key_conflict: Option<String>,
@@ -200,6 +207,8 @@ impl TeamPresence {
             scroll: ScrollHandle::new(),
             coedit: None,
             minted: false,
+            room_key: None,
+            sharing: false,
             key_conflict: None,
             key_check: key::KeyCheck::default(),
             _relay_saved,
@@ -329,6 +338,29 @@ fn stalled_without_key(enabled: bool, connection: &Connection, has_client: bool)
     enabled && !has_client && !matches!(connection, Connection::Off | Connection::Mock)
 }
 
+/// What connecting does about the presence key.
+#[derive(Debug, PartialEq)]
+enum KeyPlan {
+    /// Join the room this key names, writing nothing into the place.
+    Join(String),
+    /// Write the key (this one from Roblox, else a new one) and the relay
+    /// into the place, then join: the user shares it.
+    Write(Option<String>),
+    /// Not shared yet: no key is written and no room is joined or hosted.
+    Wait,
+}
+
+/// A place the user shares gets the key written into it; one only opened
+/// joins with the key it holds or the one saved on Roblox (`saved`), and
+/// waits to be shared when there is neither.
+fn key_plan(sharing: bool, in_place: Option<String>, saved: Option<String>) -> KeyPlan {
+    match (sharing, in_place.or(saved.clone())) {
+        (true, _) => KeyPlan::Write(saved),
+        (false, Some(key)) => KeyPlan::Join(key),
+        (false, None) => KeyPlan::Wait,
+    }
+}
+
 pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -429,6 +461,7 @@ impl Shell {
     /// The dock's on/off switch; saves settings, connects or disconnects.
     pub(super) fn set_team_presence_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.team_presence.settings.enabled = enabled;
+        self.team_presence.sharing = enabled;
         self.team_presence.key_check.asked_on_connect = false;
         self.save_settings();
         if self.team_presence.connection != Connection::Mock {
@@ -510,20 +543,32 @@ impl Shell {
         let (Some(place), Some(user_id)) = (place, user) else {
             return;
         };
-        // Zero-config: turning presence on puts the key and the relay into
-        // the place. A place with no key takes the one saved on Roblox first
-        // (another editor may have saved one since this copy was opened), and
-        // only makes its own when there is none.
-        if rbx_presence::secret::read(&self.dom).is_none()
-            && !self.team_presence.key_check.asked_on_connect
-        {
+        // A place with no key takes the one saved on Roblox first (another
+        // editor may have saved one since this copy was opened). Only a
+        // place the user shares gets a key (a new one when there is none)
+        // and the relay written into it; just opening one joins the room
+        // its saved key names, or waits to be shared.
+        if self.room_key().is_none() && !self.team_presence.key_check.asked_on_connect {
             self.team_presence.key_check.asked_on_connect = true;
             self.team_presence.connection = Connection::Connecting;
             self.check_saved_key(place, true, cx);
             cx.notify();
             return;
         }
-        let Some(secret) = self.presence_setup(None, cx) else {
+        let in_place = rbx_presence::secret::read(&self.dom);
+        let secret = match key_plan(
+            self.team_presence.sharing,
+            in_place,
+            self.team_presence.room_key.clone(),
+        ) {
+            KeyPlan::Join(key) => Some(key),
+            KeyPlan::Write(saved) => {
+                self.team_presence.room_key = None;
+                self.presence_setup(saved, cx)
+            }
+            KeyPlan::Wait => None,
+        };
+        let Some(secret) = secret else {
             self.team_presence.connection = Connection::NoSecret;
             cx.notify();
             return;
@@ -589,6 +634,36 @@ impl Shell {
             }
         }));
         cx.notify();
+    }
+
+    /// The presence key this editor joins with: the open copy's, else the
+    /// one saved on Roblox.
+    pub(super) fn room_key(&self) -> Option<String> {
+        rbx_presence::secret::read(&self.dom).or_else(|| self.team_presence.room_key.clone())
+    }
+
+    /// The dock's Share this place: writes the key and the relay into the
+    /// place and connects (hosting the room when nobody else does).
+    pub(super) fn share_place(&mut self, cx: &mut Context<Self>) {
+        self.team_presence.sharing = true;
+        self.connect_presence(cx);
+    }
+
+    /// Publishing with presence on shares the place: the key and the relay
+    /// go into what is uploaded, so collaborators get them with it.
+    pub(in crate::shell) fn share_on_publish(&mut self, cx: &mut Context<Self>) {
+        let presence = &self.team_presence;
+        if !presence.settings.enabled
+            || presence.connection == Connection::Mock
+            || rbx_presence::secret::read(&self.dom).is_some()
+        {
+            return;
+        }
+        self.team_presence.sharing = true;
+        let saved = self.team_presence.room_key.take();
+        if self.presence_setup(saved, cx).is_some() {
+            self.connect_presence(cx);
+        }
     }
 
     /// Fetches the "while you were away" summary once, off the UI thread, and
@@ -959,8 +1034,20 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{drop_defaults, stalled_without_key, Connection};
+    use super::{drop_defaults, key_plan, stalled_without_key, Connection, KeyPlan};
     use rbx_dom::{Variant, Vector3Data, WeakDom};
+
+    /// Opening a place writes nothing into it: it joins the room of a key
+    /// it already has (or Roblox's copy has), else waits to be shared.
+    #[test]
+    fn only_a_shared_place_gets_a_key_written() {
+        let key = || Some("k".to_owned());
+        assert_eq!(key_plan(false, None, None), KeyPlan::Wait);
+        assert_eq!(key_plan(false, None, key()), KeyPlan::Join("k".into()));
+        assert_eq!(key_plan(false, key(), None), KeyPlan::Join("k".into()));
+        assert_eq!(key_plan(true, None, None), KeyPlan::Write(None));
+        assert_eq!(key_plan(true, None, key()), KeyPlan::Write(key()));
+    }
 
     #[test]
     fn only_presence_that_never_started_retries_when_the_key_lands() {

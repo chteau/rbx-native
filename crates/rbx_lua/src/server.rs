@@ -445,6 +445,7 @@ impl ServerVm {
             "game",
             "workspace",
             "Workspace",
+            "script",
             "pcall",
             "xpcall",
         ]));

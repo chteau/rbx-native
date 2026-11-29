@@ -107,6 +107,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod accent;
+mod activity;
 mod align;
 mod anim_editor;
 mod argon_client;
@@ -392,6 +393,7 @@ fn main() {
         workspace_view::install_key_bindings(cx);
         menu_bar::install_key_bindings(cx);
         menu_bar::install_app(cx);
+        activity::track_windows(cx);
         // Quitting ends every thread with the process: give team presence a
         // moment to leave its room first, so a host's goodbye reaches the
         // others instead of leaving them on a dead address.
@@ -821,7 +823,11 @@ fn host_settings(
             shell
         });
         host = Some(shell.downgrade());
-        cx.new(|cx| Root::new(crate::window_blur::wrap(shell, cx), window, cx))
+        let id = shell.entity_id();
+        let view = crate::window_blur::wrap(shell, cx);
+        // Never shown: the log's Settings line is the window that is.
+        activity::unnamed(id);
+        cx.new(|cx| Root::new(view, window, cx))
     });
     let (Ok(hidden), Some(shell)) = (opened, host) else {
         cx.remove_global::<SettingsHost>();

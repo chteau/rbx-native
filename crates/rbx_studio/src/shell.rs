@@ -45,7 +45,7 @@ mod keys;
 mod layers;
 mod layers_panel;
 mod layout;
-mod layout_switcher;
+pub(super) mod layout_switcher;
 mod light_guides;
 mod localization;
 mod loren_dupes;
@@ -582,6 +582,9 @@ pub(crate) struct Shell {
     /// popover is open.
     layout_name: Entity<InputState>,
     layout_switcher_open: bool,
+    /// The saved layout whose delete was pressed once: the next press
+    /// deletes it.
+    layout_delete_armed: Option<String>,
     /// This editor's window, which Close Place removes from outside it.
     window_handle: AnyWindowHandle,
     /// The game this place belongs to, when its window holds several (see
@@ -647,9 +650,10 @@ pub(crate) struct Shell {
     /// The last unsaved arrangement switched away from, so the layout
     /// switcher can put it back instead of it being lost.
     custom_layout: Option<layout::SavedLayout>,
-    /// The part the ribbon's Part insert added last, which the next one
-    /// aims past to stack on it (see `insert_part_in_view`).
-    last_part_insert: Option<Ref>,
+    /// The parts the ribbon's Part insert added in a row, the last still
+    /// selected, which the next one aims past to stack on them (see
+    /// `insert_part_in_view`).
+    last_part_insert: Vec<Ref>,
     output_collapsed: bool,
     /// Settings › AI assistants › MCP server's listener; see `shell::mcp`.
     mcp: Option<crate::mcp::endpoint::Server>,
@@ -1145,6 +1149,7 @@ impl Shell {
             rig_user_focus: false,
             layout_name,
             layout_switcher_open: false,
+            layout_delete_armed: None,
             window_handle: window.window_handle(),
             game: None,
             argon_ui: argon_dock::ArgonDock::new(&argon_address_setting, window, cx),
@@ -1182,7 +1187,7 @@ impl Shell {
             named_layouts,
             last_named_layout: None,
             custom_layout: None,
-            last_part_insert: None,
+            last_part_insert: Vec::new(),
             dragging_panel: None,
             panel_windows: HashMap::new(),
             dialog_up: false,
@@ -1270,7 +1275,7 @@ impl Shell {
             // Team presence: the mock feed, or the relay when turned on.
             shell.init_team_presence(cx);
             // Loads and starts the installed plugins (see `shell::plugins`).
-            shell.plugins_start(cx);
+            shell.plugins_start_soon(cx);
             // Settings › AI assistants › MCP server (see `shell::mcp`).
             shell.mcp_start(cx);
         }
@@ -1969,6 +1974,26 @@ impl Shell {
         }
         self.save_settings();
         cx.notify();
+    }
+
+    /// A saved layout's delete button: the first press asks ("Delete?"),
+    /// the second deletes, so a stray click loses nothing.
+    pub(super) fn press_layout_delete(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.layout_delete_armed.as_deref() == Some(name) {
+            self.layout_delete_armed = None;
+            self.delete_named_layout(name, cx);
+        } else {
+            self.layout_delete_armed = Some(name.to_owned());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn layout_delete_armed(&self, name: &str) -> bool {
+        self.layout_delete_armed.as_deref() == Some(name)
+    }
+
+    pub(super) fn disarm_layout_delete(&mut self) {
+        self.layout_delete_armed = None;
     }
 
     pub(super) fn delete_named_layout(&mut self, name: &str, cx: &mut Context<Self>) {

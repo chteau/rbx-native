@@ -430,6 +430,7 @@ impl Shell {
             self.output
                 .push(PLAY_SOURCE, Feedback::Output(play_sandbox::origin(sandbox)));
         }
+        crate::activity::info("Play starting (real client)");
         self.play.attempt += 1;
         let attempt = self.play.attempt;
         self.play.phase = Phase::Starting("Checking for Roblox\u{2026}");
@@ -1351,6 +1352,7 @@ impl Shell {
         self.play.confirm_close = false;
         self.play.pending_launcher = None;
         let message = reason.message();
+        crate::activity::info(format_args!("Play ended: {message}"));
         let feedback = if reason.is_failure() {
             Feedback::Error(message)
         } else {

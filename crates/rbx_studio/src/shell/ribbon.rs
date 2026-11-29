@@ -49,7 +49,7 @@ pub(super) use overflow::RibbonScroll;
 /// The ribbon's category tabs: Studio's, in Studio's order, plus Test,
 /// which holds what Studio 0.748 keeps in its quick-access row and Test
 /// menu (Play, Stop, the device and controller emulators).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) enum Tab {
     #[default]
     Home,
@@ -92,7 +92,10 @@ impl Shell {
         // has actually been built (see `shell::roving`).
         self.ribbon_nav.begin(&self.tab_order, None, cx);
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
-        for group in layout::groups(self.ribbon_tab, layout::Gates::current()) {
+        let tab = self.ribbon_tab;
+        let page = layout::groups(tab, layout::Gates::current());
+        let level = self.ribbon_scroll.level(tab);
+        for group in layout::compacted(tab, page, level) {
             if group == [layout::Item::PluginToolbars] {
                 groups.extend(self.plugin_toolbar_groups(cx));
                 continue;
@@ -155,7 +158,7 @@ impl Shell {
                 }
             }))
             .children(children);
-        self.ribbon_with_overflow(strip)
+        self.ribbon_with_overflow(strip, cx)
     }
 
     /// Studio's first Avatar button, in a group of its own: the orange
@@ -1150,6 +1153,8 @@ fn tile_frame(
     label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let logged = label.clone();
     v_flex()
         .id(id.into())
         .relative()
@@ -1182,6 +1187,7 @@ fn tile_frame(
                             .text_color(tokens::text_full())
                     })
                     .active(|this| this.bg(tokens::ribbon_tab_active()))
+                    .on_click(move |_, _, _| log_click(&logged))
             } else {
                 this.cursor_not_allowed()
                     .text_color(tokens::text_disabled())
@@ -1196,8 +1202,14 @@ fn tile_frame(
                 .w_full()
                 .text_center()
                 .whitespace_nowrap()
-                .child(label.into()),
+                .child(label),
         )
+}
+
+/// The session log's line for a ribbon button run, beside the handler that
+/// runs it.
+fn log_click(label: &str) {
+    crate::activity::info(format_args!("ribbon: {label}"));
 }
 
 /// A ribbon button's icon, and its hover lift.
@@ -1268,7 +1280,8 @@ pub(super) fn live_stack_row(
                 .bg(tokens::hover())
                 .text_color(tokens::text_full())
         })
-        .active(|this| this.bg(tokens::ribbon_tab_active()));
+        .active(|this| this.bg(tokens::ribbon_tab_active()))
+        .on_click(move |_, _, _| log_click(label));
     nav.claim(row, cx)
 }
 

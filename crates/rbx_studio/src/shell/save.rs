@@ -65,7 +65,7 @@ impl Shell {
         // cannot be out of reach of one (WCAG 2.1.2).
         if keystroke.key == "escape"
             && (self.close_roblox_dialog()
-                | self.cancel_close_place()
+                | self.cancel_close_place(cx)
                 | self.cancel_live_prompt()
                 | self.cancel_rig_dialog()
                 | self.close_publish_result()

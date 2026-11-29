@@ -29,7 +29,6 @@ use super::stars::Stars;
 use super::sun::Bodies;
 use super::translucent::Translucent;
 use super::{highlight, lighting, shadow, Renderer, World};
-use crate::camera::Camera;
 
 impl Renderer {
     /// Rebuilds every scene-derived piece of GPU state from `world`, at the
@@ -223,8 +222,7 @@ impl Renderer {
             &quality,
         );
 
-        self.camera =
-            Camera::framing(scene.bounds()).with_orthographic(self.camera.is_orthographic());
+        self.camera = self.camera.reframed(scene.bounds());
         self.bounds = *scene.bounds();
         // Last: the probe, the light buffers or the shadow views above may
         // have been replaced, and every kept camera bind group still names
