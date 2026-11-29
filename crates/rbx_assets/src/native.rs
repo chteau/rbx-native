@@ -10,6 +10,7 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use crate::error::AssetError;
+use crate::legacy::{self, LegacyIds};
 use crate::local_install::LocalInstall;
 use crate::sober::Sober;
 
@@ -60,6 +61,7 @@ pub struct NativeContent {
     /// Built once here rather than per lookup: offline, every asset in a
     /// place misses the CDN and lands on it.
     local_install: Option<LocalInstall>,
+    legacy: LegacyIds,
 }
 
 impl NativeContent {
@@ -67,6 +69,7 @@ impl NativeContent {
     /// (conventionally `<asset cache root>/native-packages/`).
     pub fn new(packages_dir: PathBuf) -> Self {
         Self {
+            legacy: LegacyIds::new(packages_dir.clone()),
             packages_dir,
             local_install: LocalInstall::new(),
         }
@@ -75,8 +78,12 @@ impl NativeContent {
     /// Stands `local_install` in for the machine's own, so a test never
     /// depends on what is installed where it runs.
     #[cfg(test)]
-    fn with_local_install(packages_dir: PathBuf, local_install: Option<LocalInstall>) -> Self {
+    pub(crate) fn with_local_install(
+        packages_dir: PathBuf,
+        local_install: Option<LocalInstall>,
+    ) -> Self {
         Self {
+            legacy: LegacyIds::new(packages_dir.clone()),
             packages_dir,
             local_install,
         }
@@ -92,6 +99,12 @@ impl NativeContent {
                 source: Source::Cdn,
             })
             .or_else(|cdn_err| self.fetch_fallback(path).ok_or(cdn_err))
+    }
+
+    /// The public asset Roblox serves for a classic `path` no package
+    /// holds any more (see [`crate::legacy`]).
+    pub(crate) fn legacy_id(&self, path: &str) -> Option<u64> {
+        self.legacy.id_for(path, legacy::search_catalog)
     }
 
     /// The sources tried once the CDN has failed, in order.
@@ -340,7 +353,7 @@ fn http_get_bytes(_url: &str) -> Result<Vec<u8>, AssetError> {
     Err(AssetError::Network("no HTTP client on wasm".to_string()))
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AssetError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AssetError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| AssetError::Network(e.to_string()))?;
     let file_name = path

@@ -7018,6 +7018,7 @@ dependencies = [
  "image",
  "rbx_dom",
  "rbx_net",
+ "serde_json",
  "thiserror 2.0.20",
  "ureq",
  "zip",
