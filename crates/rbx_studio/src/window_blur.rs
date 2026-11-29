@@ -67,8 +67,9 @@ pub(crate) fn sync_hint(window: &Window) {
 /// What a window's `Root` holds: its view, over the drawn backdrop on a
 /// desktop where the editor draws it (decided once, so a theme switched to
 /// blurred later still gets one). Elsewhere the view itself.
-pub(crate) fn wrap(view: impl Into<AnyView>, cx: &mut App) -> AnyView {
-    let view = view.into();
+pub(crate) fn wrap<V: gpui_kit::Render>(view: gpui_kit::Entity<V>, cx: &mut App) -> AnyView {
+    crate::activity::name_view::<V>(view.entity_id());
+    let view: AnyView = view.into();
     #[cfg(target_os = "linux")]
     if support() == BlurSupport::Drawn {
         use gpui_kit::AppContext as _;

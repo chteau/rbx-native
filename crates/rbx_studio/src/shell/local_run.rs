@@ -813,6 +813,11 @@ impl Shell {
                 return;
             }
         };
+        crate::activity::info(match (&player, windows) {
+            (_, Some(players)) => format!("Local Run started: Server & Clients, {players} players"),
+            (Some(_), None) => "Local Run started: Play (local)".to_owned(),
+            (None, None) => "Local Run started: Run".to_owned(),
+        });
         // Every run is recorded, for Replay and Save recording.
         session.record(replay::seed());
         session.set_network(local_network(&self.play.network.applied.conditions));
@@ -1200,6 +1205,7 @@ impl Shell {
         let Some(run) = self.play.live.local.running.take() else {
             return;
         };
+        crate::activity::info("Local Run stopped");
         let Running {
             mut session,
             stash,

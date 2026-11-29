@@ -297,7 +297,9 @@ impl HomeWindow {
                     ),
             )
             .child(ui::icon("chevron-right", 14.).text_color(tokens::text3()))
-            .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx)))
+            // The account is Settings › Account's, as in the editor; Roblox
+            // publishing (the key alone) is a button there.
+            .on_click(|_, _, cx| crate::open_settings_from_home(Some("account"), cx))
             .into_any_element()
     }
 }

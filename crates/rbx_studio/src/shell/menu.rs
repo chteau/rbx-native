@@ -85,6 +85,7 @@ pub(crate) enum MenuId {
     ScriptFind,
     RibbonMaterial,
     RibbonImport,
+    RibbonMore,
     InsertOptions,
     UiResolution,
     /// Test › Offline: update or remove the place's offline pack.
@@ -163,6 +164,7 @@ impl MenuId {
             MenuId::ScriptFind => "menu-script-find",
             MenuId::RibbonMaterial => "menu-ribbon-material",
             MenuId::RibbonImport => "menu-ribbon-import",
+            MenuId::RibbonMore => "menu-ribbon-more",
             MenuId::InsertOptions => "menu-insert-options",
             MenuId::UiResolution => "menu-ui-resolution",
             MenuId::OfflinePack => "menu-offline-pack",
@@ -289,7 +291,11 @@ impl Item {
         mut self,
         action: impl Fn(&mut Shell, &mut Context<Shell>) + 'static,
     ) -> Self {
-        self.action = Some(Rc::new(action));
+        let label = self.label.clone();
+        self.action = Some(Rc::new(move |shell, cx| {
+            crate::activity::info(format_args!("menu: {label}"));
+            action(shell, cx)
+        }));
         self
     }
 }

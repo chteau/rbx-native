@@ -365,6 +365,18 @@ impl WindowsWindowInner {
         self.start_tracking_mouse(handle, TME_LEAVE);
         self.restore_cursor_after_hide();
 
+        // rbx-native fix: Windows posts a WM_MOUSEMOVE with no motion when
+        // the mouse capture is released (every button-up here), and when a
+        // window under the pointer appears, goes or changes cursor. Passed
+        // on as a move, the one after a dialog's Cancel closed it hovered
+        // whatever sat behind the button, as if the click had gone through
+        // (the 3D view drew its hover marker there). X11 and macOS only
+        // report real motion.
+        let at = (lparam.signed_loword(), lparam.signed_hiword());
+        if !moved(self.state.last_move.replace(Some(at)), at) {
+            return Some(0);
+        }
+
         let Some(mut func) = self.state.callbacks.input.take() else {
             return Some(1);
         };
@@ -397,6 +409,8 @@ impl WindowsWindowInner {
 
     fn handle_mouse_leave_msg(&self) -> Option<isize> {
         self.state.hovered.set(false);
+        // rbx-native fix: coming back in at the same point is motion.
+        self.state.last_move.set(None);
         // The next window's `WM_SETCURSOR` picks its own cursor, so we just clear
         // the flag for tight `is_cursor_visible()` semantics.
         self.state.cursor_visible.store(true, Ordering::Relaxed);
@@ -1769,5 +1783,23 @@ fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+/// rbx-native fix: whether a `WM_MOUSEMOVE` at `at` moved the pointer since
+/// the last one passed on (`last`).
+fn moved(last: Option<(i16, i16)>, at: (i16, i16)) -> bool {
+    last != Some(at)
+}
+
+#[cfg(test)]
+mod rbx_native_tests {
+    use super::moved;
+
+    #[test]
+    fn a_move_without_motion_is_not_passed_on() {
+        assert!(moved(None, (10, 20)));
+        assert!(!moved(Some((10, 20)), (10, 20)));
+        assert!(moved(Some((10, 20)), (11, 20)));
     }
 }

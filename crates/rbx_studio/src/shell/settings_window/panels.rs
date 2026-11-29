@@ -8,8 +8,7 @@ use gpui_kit::*;
 use crate::tokens;
 
 use super::kit::{
-    destructive_button, destructive_icon, ghost_icon, icon, secondary_button, segmented, text,
-    toggle, Row, Section,
+    destructive_button, ghost_icon, icon, secondary_button, segmented, text, toggle, Row, Section,
 };
 use super::nav::Page;
 use super::SettingsWindow;
@@ -166,10 +165,17 @@ impl SettingsWindow {
         let (collapsed, saved) = {
             let shell = self.shell.read(cx);
             let active = shell.active_named_layout();
-            let saved: Vec<(String, bool)> = shell
+            let saved: Vec<(String, bool, bool)> = shell
                 .named_layouts()
                 .iter()
-                .map(|named| (named.name.clone(), Some(named.name.as_str()) == active))
+                .map(|named| {
+                    let name = &named.name;
+                    (
+                        name.clone(),
+                        Some(name.as_str()) == active,
+                        shell.layout_delete_armed(name),
+                    )
+                })
                 .collect();
             (shell.output_collapsed, saved)
         };
@@ -184,7 +190,7 @@ impl SettingsWindow {
                         .child("Nothing saved yet."),
                 )
             })
-            .children(saved.into_iter().map(|(name, active)| {
+            .children(saved.into_iter().map(|(name, active, armed)| {
                 let apply = name.clone();
                 let delete = name.clone();
                 h_flex()
@@ -259,17 +265,25 @@ impl SettingsWindow {
                         }),
                     )
                     .child(
-                        destructive_icon(
+                        crate::shell::layout_switcher::delete_layout_button(
                             SharedString::from(format!("delete-layout-{name}")),
-                            "trash",
-                            "Delete",
+                            &name,
+                            armed,
+                            px(12.),
                         )
+                        .debug_selector({
+                            let probe = format!("delete-layout-{name}");
+                            move || probe
+                        })
+                        .h(tokens::primary_target())
+                        .min_w(tokens::primary_target())
+                        .justify_center()
                         .on_click({
                             let shell = self.shell.clone();
                             move |_, _, cx| {
                                 cx.stop_propagation();
                                 shell
-                                    .update(cx, |shell, cx| shell.delete_named_layout(&delete, cx));
+                                    .update(cx, |shell, cx| shell.press_layout_delete(&delete, cx));
                             }
                         }),
                     )

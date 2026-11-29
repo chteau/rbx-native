@@ -17,6 +17,7 @@ use crate::sun::{self, Mode};
 use crate::tokens;
 use crate::transform::{Action, Tool};
 
+use super::menu;
 use super::ribbon;
 use super::Shell;
 
@@ -169,6 +170,40 @@ impl Shell {
             group.push(ribbon::stack(rows.into()).into_any_element());
         }
         group
+    }
+}
+
+impl Shell {
+    /// The Sun group as menu rows, for a Model tab folded into More.
+    pub(super) fn sun_rows(&self) -> Vec<menu::Item> {
+        let lit = sun::lighting(&self.dom).is_some();
+        let bodies = ribbon::SUN_BODIES.map(|(body, label)| {
+            let icon = match body {
+                Body::Sun => IconName::Sun,
+                Body::Moon => IconName::Moon,
+            };
+            (
+                menu::item(label).icon(icon),
+                ribbon::RibbonCommand::SunBody(body),
+            )
+        });
+        let modes = ribbon::SUN_MODES.into_iter().flatten().map(|mode| {
+            (
+                menu::item(mode.label()).icon(mode_icon(mode)),
+                ribbon::RibbonCommand::SunMode(mode),
+            )
+        });
+        bodies
+            .into_iter()
+            .chain(modes)
+            .map(|(row, command)| {
+                if lit {
+                    row.on_click(move |shell, cx| command.run(shell, cx))
+                } else {
+                    row.hint(NO_LIGHTING).disabled()
+                }
+            })
+            .collect()
     }
 }
 
