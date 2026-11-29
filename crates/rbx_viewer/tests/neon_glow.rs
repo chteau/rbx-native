@@ -490,5 +490,7 @@ fn a_place_without_a_bloom_glows_its_bright_sky_as_studio_does() {
     };
     assert_eq!(none, disabled, "a disabled bloom is no bloom at all");
     let red = pixel(&none, 8, 8)[0];
-    assert!(red.abs_diff(237) <= 6, "sky red {red}, Studio 237");
+    // Studio reads 237 or 238; Linux's software Vulkan gives 234, and the
+    // Dx12 and Metal runners 230, from how each GPU rounds the bloom chain.
+    assert!(red.abs_diff(237) <= 8, "sky red {red}, Studio 237");
 }
