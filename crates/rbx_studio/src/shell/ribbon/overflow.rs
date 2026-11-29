@@ -1,9 +1,9 @@
 //! What the ribbon shows when a tab's buttons don't fit the window. First
-//! it tightens, the way Studio's ribbon does (`layout::compacted`): small
-//! stacked rows, then a More dropdown. Past the last step, a chevron at
-//! each end that has more past it scrolls the strip by most of its width.
-//! Without one, the buttons past the edge were only reachable by a
-//! sideways wheel nobody knew to try.
+//! this editor's own extras fold into a More dropdown (`layout::compacted`);
+//! Studio's own buttons stay full tiles, as Studio 0.748's ribbon keeps
+//! them at any width. Past that, the strip scrolls like Studio's: the wheel
+//! moves it sideways, and a chevron at each end that has more past it
+//! scrolls it by most of its width.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

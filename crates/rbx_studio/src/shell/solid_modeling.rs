@@ -11,7 +11,7 @@ use rbx_lua::csg::{self, Operation};
 use rbx_reflection::ReflectionDatabase;
 
 use super::animation::toast::{show, ToastKind};
-use super::ribbon::{face, stack, unavailable_face, Look};
+use super::ribbon::{tile, unavailable_tile};
 use super::Shell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,40 +143,23 @@ const TILES: [(Command, &str, IconName, &str); 4] = [
 
 impl Shell {
     /// The Model tab's Solid Modeling group, greyed on [`can`].
-    pub(super) fn solid_modeling_tiles(
-        &mut self,
-        look: Look,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    pub(super) fn solid_modeling_tiles(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let selected = self.selected_all();
-        let faces: Vec<Stateful<Div>> = TILES
+        TILES
             .into_iter()
             .map(|(command, id, icon, reason)| {
                 let label = command.name();
                 if can(&self.dom, &self.database, selected, command) {
-                    face(look, &self.ribbon_nav, id, icon, label, cx).on_click(
-                        cx.listener(move |shell, _, _, cx| shell.solid_modeling(command, cx)),
-                    )
+                    tile(&self.ribbon_nav, id, icon, label, cx)
+                        .on_click(
+                            cx.listener(move |shell, _, _, cx| shell.solid_modeling(command, cx)),
+                        )
+                        .into_any_element()
                 } else {
-                    unavailable_face(look, id, icon, label, reason)
+                    unavailable_tile(id, icon, label, reason).into_any_element()
                 }
             })
-            .collect();
-        match look {
-            Look::Tile => faces
-                .into_iter()
-                .map(IntoElement::into_any_element)
-                .collect(),
-            // Two stacks of two, in the same order.
-            Look::Row => {
-                let mut faces = faces.into_iter();
-                std::iter::from_fn(|| {
-                    let rows: Vec<_> = faces.by_ref().take(2).collect();
-                    (!rows.is_empty()).then(|| stack(rows).into_any_element())
-                })
-                .collect()
-            }
-        }
+            .collect()
     }
 
     /// The window-level key handler's Solid Modeling half, beside Group's.

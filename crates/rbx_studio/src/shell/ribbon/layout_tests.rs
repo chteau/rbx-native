@@ -33,8 +33,8 @@ fn tab_items(tab: Tab, gates: Gates) -> Vec<Item> {
 }
 
 /// Every command the ribbon carried before it was reorganised, bar the ones
-/// Studio keeps in its menus only (Cut/Copy/Paste/Duplicate, Input
-/// Actions, Localization, MicroProfiler, Find in Place),
+/// Studio keeps in its menus only (Cut/Copy/Paste/Duplicate, Experience
+/// Settings, Input Actions, Localization, MicroProfiler, Find in Place),
 /// which the menu tests hold to.
 fn every_ribbon_command() -> Vec<Item> {
     use Item::*;
@@ -78,7 +78,6 @@ fn every_ribbon_command() -> Vec<Item> {
         Fullbright,
         PluginToolbars,
         PluginTools,
-        GameSettings,
     ];
     items.extend(
         [
@@ -219,15 +218,14 @@ fn no_group_is_left_empty() {
     }
 }
 
-/// What a compacted page still offers, stacks and the More menu opened up.
+/// What a compacted page still offers, the More menu opened up.
 fn offered(groups: Vec<Vec<Item>>, gates: Gates) -> Vec<Item> {
     fn open(item: Item, gates: Gates, out: &mut Vec<Item>) {
         match item {
-            Item::Stack(items) | Item::More(items) => items
+            Item::More(items) => items
                 .iter()
                 .filter(|&&item| shown(item, gates))
                 .for_each(|&item| open(item, gates, out)),
-            Item::SolidModelingRows => out.push(Item::SolidModeling),
             item => out.push(item),
         }
     }
@@ -254,19 +252,51 @@ fn a_tighter_ribbon_keeps_every_command() {
     }
 }
 
+/// Studio 0.748 keeps every one of its own buttons a full tile at any
+/// window width (it scrolls its ribbon instead): only this editor's extras
+/// fold, into one More dropdown.
 #[test]
-fn each_step_tightens_the_page() {
-    let count = |level| {
-        compacted(Tab::Home, groups(Tab::Home, ALL_ON), level)
+fn only_our_extras_fold_and_studio_s_buttons_stay_tiles() {
+    for tab in [Tab::Home, Tab::Model] {
+        let full = groups(tab, ALL_ON);
+        let tight = compacted(tab, full.clone(), 1);
+        let more: Vec<Item> = tight
             .iter()
             .flatten()
-            .count()
-    };
-    assert!(count(1) < count(0));
-    assert!(count(2) < count(1));
-    let model = compacted(Tab::Model, groups(Tab::Model, ALL_ON), 1);
-    assert!(model
+            .filter_map(|item| match item {
+                Item::More(items) => Some(items.to_vec()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(!more.is_empty(), "{tab:?} has nothing to fold");
+        let kept: Vec<Item> = full
+            .into_iter()
+            .flatten()
+            .filter(|item| !more.contains(item))
+            .collect();
+        let tiles: Vec<Item> = tight
+            .into_iter()
+            .flatten()
+            .filter(|item| !matches!(item, Item::More(_)))
+            .collect();
+        assert_eq!(tiles, kept, "{tab:?}");
+    }
+    assert!(more_free(
+        Tab::Model,
+        &[Item::Group, Item::Lock, Item::SolidModeling]
+    ));
+    assert!(more_free(
+        Tab::Home,
+        &[Item::Group, Item::Ungroup, Item::Lock, Item::Anchor]
+    ));
+}
+
+fn more_free(tab: Tab, items: &[Item]) -> bool {
+    compacted(tab, groups(tab, ALL_ON), compact_levels(tab))
         .iter()
         .flatten()
-        .any(|item| matches!(item, Item::Stack(_))));
+        .filter(|item| items.contains(item))
+        .count()
+        == items.len()
 }

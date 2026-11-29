@@ -95,7 +95,6 @@ impl Shell {
         let tab = self.ribbon_tab;
         let page = layout::groups(tab, layout::Gates::current());
         let level = self.ribbon_scroll.level(tab);
-        TIGHT.set(level > 0);
         for group in layout::compacted(tab, page, level) {
             if group == [layout::Item::PluginToolbars] {
                 groups.extend(self.plugin_toolbar_groups(cx));
@@ -128,7 +127,6 @@ impl Shell {
             );
         }
 
-        TIGHT.set(false);
         self.ribbon_nav.finish();
 
         let strip = h_flex()
@@ -1062,42 +1060,6 @@ fn cluster_frame(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
 }
 
 /// The frame's tile: icon over label, one hit target, full ribbon height.
-/// A one-click command's shape: a full tile, or a row of a [`stack`].
-#[derive(Clone, Copy)]
-pub(super) enum Look {
-    Tile,
-    Row,
-}
-
-/// [`tile`] or [`live_stack_row`], as `look` says.
-pub(super) fn face(
-    look: Look,
-    nav: &Roving,
-    id: &'static str,
-    icon: IconName,
-    label: &'static str,
-    cx: &mut App,
-) -> Stateful<Div> {
-    match look {
-        Look::Tile => tile(nav, id, icon, label, cx),
-        Look::Row => live_stack_row(nav, id, icon, label, cx),
-    }
-}
-
-/// [`unavailable_tile`] or [`unavailable_row`], as `look` says.
-pub(super) fn unavailable_face(
-    look: Look,
-    id: &'static str,
-    icon: IconName,
-    label: &'static str,
-    reason: &'static str,
-) -> Stateful<Div> {
-    match look {
-        Look::Tile => unavailable_tile(id, icon, label, reason),
-        Look::Row => unavailable_row(id, icon, label, reason),
-    }
-}
-
 pub(super) fn tile(
     nav: &Roving,
     id: impl Into<ElementId>,
@@ -1276,22 +1238,11 @@ fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
         .child(Icon::new(icon).size_full())
 }
 
-thread_local! {
-    /// Whether the page being built is a tightened one (see
-    /// `layout::compacted`), where every stack hugs its rows.
-    static TIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// The column of narrow rows that sits beside a tile.
 pub(super) fn stack(rows: Vec<Stateful<Div>>) -> Div {
-    let width = if TIGHT.get() {
-        px(0.)
-    } else {
-        tokens::stack_width()
-    };
     v_flex()
         .flex_none()
-        .min_w(width)
+        .min_w(tokens::stack_width())
         .h_full()
         .gap(px(4.))
         .children(rows)

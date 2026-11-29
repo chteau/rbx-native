@@ -11,8 +11,8 @@ use super::commands::{RibbonCommand, EFFECT_INSERTS, PART_INSERTS};
 use super::layout::{shown, Gates, Item};
 use super::toggles::dock_face;
 use super::{
-    cloud_tile, cluster_icon, face, insert_item, model_tiles, refused_icon, script_items, selected,
-    stack, tile, tool_accent, tool_icon, unavailable_face, Look,
+    cloud_tile, cluster_icon, insert_item, model_tiles, refused_icon, script_items, selected, tile,
+    tool_accent, tool_icon, unavailable_tile,
 };
 use crate::shell::chrome::Trigger;
 use crate::shell::menu::{self, MenuId};
@@ -33,26 +33,11 @@ impl Shell {
             Item::Import => return self.import_tiles(cx),
             Item::Material => self.material_tile(cx),
             Item::Color => self.color_tile(cx),
-            Item::Group | Item::Ungroup | Item::Lock | Item::Anchor => self
-                .one_click(item, Look::Tile, cx)
-                .map_or_else(|| div().into_any_element(), IntoElement::into_any_element),
-            Item::Stack(items) => stack(
-                items
-                    .iter()
-                    .filter_map(|&item| self.one_click(item, Look::Row, cx))
-                    .collect(),
-            )
-            .into_any_element(),
+            Item::Group => self.group_tile(cx),
+            Item::Ungroup => self.ungroup_tile(cx),
+            Item::Lock => self.flag_tile(model_tiles::Flag::Locked, cx),
+            Item::Anchor => self.flag_tile(model_tiles::Flag::Anchored, cx),
             Item::More(items) => self.more_tile(items, cx),
-            Item::GameSettings => cloud_tile(
-                &self.ribbon_nav,
-                "ribbon-game-settings",
-                IconName::Settings,
-                "Game Settings",
-                "Game Settings \u{2014} the experience's settings, File \u{203a} Experience Settings",
-                |shell, cx| shell.open_game_settings(cx),
-                cx,
-            ),
             Item::Dock(panel) => self.dock_tile(panel, cx),
             Item::DataStores => cloud_tile(
                 &self.ribbon_nav,
@@ -141,8 +126,7 @@ impl Shell {
                     cx,
                 )
                 .into_any_element(),
-            Item::SolidModeling => return self.solid_modeling_tiles(Look::Tile, cx),
-            Item::SolidModelingRows => return self.solid_modeling_tiles(Look::Row, cx),
+            Item::SolidModeling => return self.solid_modeling_tiles(cx),
             Item::Sun => return self.sun_tiles(cx),
             Item::Test => return self.test_tiles(cx),
             Item::ViewportSettings => self.labelled(
@@ -269,21 +253,9 @@ impl Shell {
     /// early: `group::has_groupable` and `has_ungroupable` are the guards
     /// `group_selected` and `ungroup_selected` check, so a live tile always
     /// has work to do.
-    /// Group, Ungroup, Lock or Anchor, as a tile or a stack row.
-    fn one_click(&self, item: Item, look: Look, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        Some(match item {
-            Item::Group => self.group_tile(look, cx),
-            Item::Ungroup => self.ungroup_tile(look, cx),
-            Item::Lock => self.flag_tile(model_tiles::Flag::Locked, look, cx),
-            Item::Anchor => self.flag_tile(model_tiles::Flag::Anchored, look, cx),
-            _ => return None,
-        })
-    }
-
-    fn group_tile(&self, look: Look, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn group_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         if super::super::group::has_groupable(&self.dom, &self.database, self.selected_all()) {
-            face(
-                look,
+            tile(
                 &self.ribbon_nav,
                 "ribbon-group",
                 IconName::Group,
@@ -292,20 +264,19 @@ impl Shell {
             )
             .on_click(cx.listener(|shell, _, _, cx| shell.group_selected(cx)))
         } else {
-            unavailable_face(
-                look,
+            unavailable_tile(
                 "ribbon-group",
                 IconName::Group,
                 "Group",
                 "nothing groupable is selected",
             )
         }
+        .into_any_element()
     }
 
-    fn ungroup_tile(&self, look: Look, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn ungroup_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         if super::super::group::has_ungroupable(&self.dom, &self.database, self.selected_all()) {
-            face(
-                look,
+            tile(
                 &self.ribbon_nav,
                 "ribbon-ungroup",
                 IconName::Ungroup,
@@ -314,14 +285,14 @@ impl Shell {
             )
             .on_click(cx.listener(|shell, _, _, cx| shell.ungroup_selected(cx)))
         } else {
-            unavailable_face(
-                look,
+            unavailable_tile(
                 "ribbon-ungroup",
                 IconName::Ungroup,
                 "Ungroup",
                 "no Model is selected",
             )
         }
+        .into_any_element()
     }
 
     /// [`Item::More`]: the folded commands as one dropdown, a dock's row
@@ -332,36 +303,34 @@ impl Shell {
             .iter()
             .copied()
             .filter(|&item| shown(item, gates))
-            .filter_map(|item| match item {
+            .flat_map(|item| match item {
                 Item::Dock(panel) => {
                     let (icon, label) = dock_face(panel);
                     let showing = self.is_panel_showing(panel);
-                    Some(
-                        menu::item(label)
-                            .icon(icon)
-                            .checked(showing)
-                            .on_click(move |shell, cx| shell.set_panel_open(panel, !showing, cx)),
-                    )
+                    vec![menu::item(label)
+                        .icon(icon)
+                        .checked(showing)
+                        .on_click(move |shell, cx| shell.set_panel_open(panel, !showing, cx))]
                 }
-                Item::DataStores if crate::offline::blocked() => Some(
-                    menu::item("Data Stores")
-                        .icon(IconName::Database)
-                        .hint(crate::offline::TIP)
-                        .disabled(),
-                ),
-                Item::DataStores => Some(
-                    menu::item("Data Stores")
-                        .icon(IconName::Database)
-                        .on_click(|shell, cx| RibbonCommand::DataStores.run(shell, cx)),
-                ),
-                Item::UpdatePlanning => Some(
-                    menu::item("Update Planning")
-                        .icon(IconName::CalendarClock)
-                        .on_click(|shell, cx| RibbonCommand::UpdatePlanning.run(shell, cx)),
-                ),
-                _ => None,
+                Item::DataStores if crate::offline::blocked() => vec![menu::item("Data Stores")
+                    .icon(IconName::Database)
+                    .hint(crate::offline::TIP)
+                    .disabled()],
+                Item::DataStores => vec![menu::item("Data Stores")
+                    .icon(IconName::Database)
+                    .on_click(|shell, cx| RibbonCommand::DataStores.run(shell, cx))],
+                Item::UpdatePlanning => vec![menu::item("Update Planning")
+                    .icon(IconName::CalendarClock)
+                    .on_click(|shell, cx| RibbonCommand::UpdatePlanning.run(shell, cx))],
+                Item::Sun => self.sun_rows(),
+                _ => Vec::new(),
             })
             .collect();
+        let tip = if items.contains(&Item::Sun) {
+            "More \u{2014} the Sun tool: place the sun or the moon"
+        } else {
+            "More \u{2014} Layers, Loren, Data Stores and the place checks"
+        };
         let trigger = tile(
             &self.ribbon_nav,
             "ribbon-more",
@@ -369,13 +338,7 @@ impl Shell {
             "More",
             cx,
         )
-        .tooltip(|window, cx| {
-            tooltip::text(
-                "More \u{2014} Layers, Loren, Data Stores and the place checks",
-                window,
-                cx,
-            )
-        });
+        .tooltip(move |window, cx| tooltip::text(tip, window, cx));
         menu::dropdown_in_group(self, MenuId::RibbonMore, Trigger::new(trigger), rows, cx)
             .into_any_element()
     }

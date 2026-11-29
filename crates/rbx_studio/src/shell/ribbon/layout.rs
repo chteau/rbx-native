@@ -3,8 +3,8 @@
 //! editor's own commands beside their nearest Studio neighbour.
 //!
 //! Studio commands that live only in Studio's menus (Cut/Copy/Paste in
-//! Edit, Input Action Manager, Localization Tools and MicroProfiler in
-//! Window) are only in this editor's menus too.
+//! Edit, Experience Settings in File, Input Action Manager, Localization
+//! Tools and MicroProfiler in Window) are only in this editor's menus too.
 //! Studio's own repeats are kept: the transform tools and their snap
 //! increments head Home, Avatar and Model, as in Studio, and Part, Character,
 //! GUI and the part-property tiles show on two tabs each.
@@ -57,8 +57,6 @@ pub(in crate::shell) enum Item {
     Effect,
     Align,
     SolidModeling,
-    /// `SolidModeling` as two stacks of small rows (see [`compacted`]).
-    SolidModelingRows,
     Sun,
     /// Play, Stop and the rest of the test controls, `test_tile_order`'s.
     Test,
@@ -67,13 +65,9 @@ pub(in crate::shell) enum Item {
     Fullbright,
     /// Every plugin toolbar, a group each.
     PluginToolbars,
-    /// Game Settings, File › Experience Settings as a Home button.
-    GameSettings,
-    /// A few one-click commands as one stack of small rows: the shape a
-    /// window too narrow for their tiles gives them (see [`compacted`]).
-    Stack(&'static [Item]),
-    /// Commands folded into one dropdown tile when even the stacks don't
-    /// fit; the ones whose beta is off are left out of it.
+    /// This editor's own commands on a page, folded into one dropdown tile
+    /// when the page doesn't fit (see [`compacted`]); the ones whose beta
+    /// is off are left out of it.
     More(&'static [Item]),
     /// Popular, Manage, Folder and Reload.
     PluginTools,
@@ -110,11 +104,7 @@ pub(in crate::shell) fn shown(item: Item, gates: Gates) -> bool {
     }
 }
 
-const GROUP_STACK: &[Item] = &[Item::Group, Item::Ungroup];
-const FLAG_STACK: &[Item] = &[Item::Lock, Item::Anchor];
-
-/// Home's own extras, the ones Studio doesn't have: folded into one
-/// dropdown first when Home doesn't fit.
+/// Home's own extras, the ones Studio doesn't have.
 const HOME_MORE: &[Item] = &[
     Item::Dock(Panel::Layers),
     Item::Dock(Panel::Loren),
@@ -124,48 +114,44 @@ const HOME_MORE: &[Item] = &[
     Item::Dock(Panel::SecurityAudit),
 ];
 
-/// How many tighter shapes [`compacted`] has for `tab`.
-pub(in crate::shell) fn compact_levels(tab: Tab) -> u8 {
+/// Model's own extra, the Sun tool.
+const MODEL_MORE: &[Item] = &[Item::Sun];
+
+/// `tab`'s own extras, the ones [`compacted`] folds.
+fn extras(tab: Tab) -> &'static [Item] {
     match tab {
-        Tab::Home => 2,
-        Tab::Model => 2,
-        _ => 0,
+        Tab::Home => HOME_MORE,
+        Tab::Model => MODEL_MORE,
+        _ => &[],
     }
 }
 
-/// `groups` (`tab`'s, from [`groups`]) tightened `level` steps for a
-/// window too narrow for them, the way Studio's ribbon tightens: Group,
-/// Ungroup, Lock and Anchor become two stacks of small rows (and every
-/// stack hugs its rows, see `ribbon::stack`), then Home's extras fold into
-/// one More dropdown and Model's solid modeling tools stack too. Every
-/// command is still there; the chevrons take over past the last step.
+/// How many tighter shapes [`compacted`] has for `tab`.
+pub(in crate::shell) fn compact_levels(tab: Tab) -> u8 {
+    u8::from(!extras(tab).is_empty())
+}
+
+/// `groups` (`tab`'s, from [`groups`]) for a window too narrow for them:
+/// this editor's own extras fold into one More dropdown where the first of
+/// them stood. Studio's own buttons stay full tiles, as in Studio 0.748,
+/// whose ribbon never stacks or folds them (it scrolls instead, which the
+/// chevrons and the wheel do here past this step).
 pub(in crate::shell) fn compacted(tab: Tab, groups: Vec<Vec<Item>>, level: u8) -> Vec<Vec<Item>> {
-    let stacks = level >= 1;
-    let fold = tab == Tab::Home && level >= 2;
-    let solid_rows = tab == Tab::Model && level >= 2;
+    let more = extras(tab);
+    if level == 0 || more.is_empty() {
+        return groups;
+    }
     let mut folded = false;
     groups
         .into_iter()
         .map(|group| {
             let mut out = Vec::new();
             for item in group {
-                match item {
-                    Item::Group | Item::Lock if stacks => {
-                        out.push(Item::Stack(if item == Item::Group {
-                            GROUP_STACK
-                        } else {
-                            FLAG_STACK
-                        }))
-                    }
-                    Item::Ungroup | Item::Anchor if stacks => {}
-                    Item::SolidModeling if solid_rows => out.push(Item::SolidModelingRows),
-                    _ if fold && HOME_MORE.contains(&item) => {
-                        if !folded {
-                            folded = true;
-                            out.push(Item::More(HOME_MORE));
-                        }
-                    }
-                    _ => out.push(item),
+                if !more.contains(&item) {
+                    out.push(item);
+                } else if !folded {
+                    folded = true;
+                    out.push(Item::More(more));
                 }
             }
             out
@@ -182,7 +168,6 @@ pub(in crate::shell) fn groups(tab: Tab, gates: Gates) -> Vec<Vec<Item>> {
             vec![Tools, Snap],
             vec![Part, Terrain, Character, Gui, Script, Import],
             vec![Material, Color, Group, Ungroup, Lock, Anchor],
-            vec![GameSettings],
             vec![
                 Dock(Panel::Explorer),
                 Dock(Panel::Properties),
