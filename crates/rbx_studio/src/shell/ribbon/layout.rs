@@ -65,6 +65,10 @@ pub(in crate::shell) enum Item {
     Fullbright,
     /// Every plugin toolbar, a group each.
     PluginToolbars,
+    /// This editor's own commands on a page, folded into one dropdown tile
+    /// when the page doesn't fit (see [`compacted`]); the ones whose beta
+    /// is off are left out of it.
+    More(&'static [Item]),
     /// Popular, Manage, Folder and Reload.
     PluginTools,
 }
@@ -89,6 +93,72 @@ impl Gates {
 
 /// Local Run's own debugging docks, only with its beta on.
 const LOCAL_RUN_DOCKS: [Panel; 3] = [Panel::RemoteInspector, Panel::LeakFinder, Panel::LoadTest];
+
+/// Whether `item` shows with these betas.
+pub(in crate::shell) fn shown(item: Item, gates: Gates) -> bool {
+    match item {
+        Item::UpdatePlanning => gates.update_planning,
+        Item::PseudoLoc => gates.pseudo_loc,
+        Item::Dock(panel) if LOCAL_RUN_DOCKS.contains(&panel) => gates.local_run,
+        _ => true,
+    }
+}
+
+/// Home's own extras, the ones Studio doesn't have.
+const HOME_MORE: &[Item] = &[
+    Item::Dock(Panel::Layers),
+    Item::Dock(Panel::Loren),
+    Item::DataStores,
+    Item::UpdatePlanning,
+    Item::Dock(Panel::PrePublish),
+    Item::Dock(Panel::SecurityAudit),
+];
+
+/// Model's own extra, the Sun tool.
+const MODEL_MORE: &[Item] = &[Item::Sun];
+
+/// `tab`'s own extras, the ones [`compacted`] folds.
+fn extras(tab: Tab) -> &'static [Item] {
+    match tab {
+        Tab::Home => HOME_MORE,
+        Tab::Model => MODEL_MORE,
+        _ => &[],
+    }
+}
+
+/// How many tighter shapes [`compacted`] has for `tab`.
+pub(in crate::shell) fn compact_levels(tab: Tab) -> u8 {
+    u8::from(!extras(tab).is_empty())
+}
+
+/// `groups` (`tab`'s, from [`groups`]) for a window too narrow for them:
+/// this editor's own extras fold into one More dropdown where the first of
+/// them stood. Studio's own buttons stay full tiles, as in Studio 0.748,
+/// whose ribbon never stacks or folds them (it scrolls instead, which the
+/// chevrons and the wheel do here past this step).
+pub(in crate::shell) fn compacted(tab: Tab, groups: Vec<Vec<Item>>, level: u8) -> Vec<Vec<Item>> {
+    let more = extras(tab);
+    if level == 0 || more.is_empty() {
+        return groups;
+    }
+    let mut folded = false;
+    groups
+        .into_iter()
+        .map(|group| {
+            let mut out = Vec::new();
+            for item in group {
+                if !more.contains(&item) {
+                    out.push(item);
+                } else if !folded {
+                    folded = true;
+                    out.push(Item::More(more));
+                }
+            }
+            out
+        })
+        .filter(|group| !group.is_empty())
+        .collect()
+}
 
 /// `tab`'s groups, left to right, a separator between each.
 pub(in crate::shell) fn groups(tab: Tab, gates: Gates) -> Vec<Vec<Item>> {
@@ -164,12 +234,7 @@ pub(in crate::shell) fn groups(tab: Tab, gates: Gates) -> Vec<Vec<Item>> {
         .map(|group| {
             group
                 .into_iter()
-                .filter(|item| match item {
-                    UpdatePlanning => gates.update_planning,
-                    PseudoLoc => gates.pseudo_loc,
-                    Dock(panel) if LOCAL_RUN_DOCKS.contains(panel) => gates.local_run,
-                    _ => true,
-                })
+                .filter(|&item| shown(item, gates))
                 .collect::<Vec<_>>()
         })
         .filter(|group| !group.is_empty())

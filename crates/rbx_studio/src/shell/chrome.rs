@@ -244,8 +244,8 @@ impl Shell {
                     true,
                     cx.listener(|shell, _, window, cx| {
                         // Server & Clients' window closes with the session;
-                        // a peer popped out of it goes back to its tab.
-                        if shell.local_run_dock_back(cx) {
+                        // a peer popped out of it closes as its tab does.
+                        if shell.local_run_close_apart(cx) {
                         } else if shell.play.live.local.peer.is_some() {
                             shell.local_run_stop(cx);
                         } else if shell.request_quit(cx) {
@@ -291,6 +291,10 @@ pub(crate) fn offline_pill(
             .text_color(tokens::text2())
             .cursor_pointer()
             .hover(|this| this.bg(tokens::hover()))
+            // It sits over the title bar's drag stretch: without blocking
+            // the hit test there, Windows answers the press as the caption
+            // and moves the window instead of delivering the click.
+            .occlude()
             .tooltip(move |window, cx| crate::shell::tooltip::text(reason.clone(), window, cx))
             .on_click(move |_, window, cx| on_click(window, cx))
             .child(crate::launcher::ui::icon("wifi-off", 12.))

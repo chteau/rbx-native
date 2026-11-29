@@ -813,6 +813,11 @@ impl Shell {
                 return;
             }
         };
+        crate::activity::info(match (&player, windows) {
+            (_, Some(players)) => format!("Local Run started: Server & Clients, {players} players"),
+            (Some(_), None) => "Local Run started: Play (local)".to_owned(),
+            (None, None) => "Local Run started: Run".to_owned(),
+        });
         // Every run is recorded, for Replay and Save recording.
         session.record(replay::seed());
         session.set_network(local_network(&self.play.network.applied.conditions));
@@ -945,10 +950,10 @@ impl Shell {
                 &mut self.output,
                 Feedback::Info("Server & Clients started".to_owned()),
             );
-            if let Some(note) = note {
-                push_row(&mut self.output, Feedback::Info(note));
-            }
             self.local_run_open_windows(output, cx);
+            if let Some(note) = note {
+                self.local_run_server_note(note, cx);
+            }
             cx.notify();
             return;
         }
@@ -956,6 +961,10 @@ impl Shell {
             self.viewport
                 .update(cx, |viewport, _| viewport.core_gui.joining = true);
         }
+        // Play's player screens come once the player joins, none before.
+        // Run has no player at all and draws StarterGui's screens, as
+        // Studio's Run does.
+        self.show_player_gui(playing.then_some(rbx_viewer::NO_PLAYER_GUI), cx);
         self.properties = Properties::new(self.database.clone());
         self.rebuild_explorer(cx);
         let started = if playing {
@@ -1066,9 +1075,7 @@ impl Shell {
         sim.take_view_changes();
         let shown = sim.dom().clone();
         if !client {
-            self.play.live.local.shown_gui = None;
-            self.viewport
-                .update(cx, |viewport, _| viewport.set_player_gui(None));
+            self.show_player_gui(Some(rbx_viewer::NO_PLAYER_GUI), cx);
         }
         self.deselect(cx);
         let changes = changes_between(&self.dom, &shown);
@@ -1086,7 +1093,8 @@ impl Shell {
 
     /// Draws `player_gui`'s screens (a `PlayerGui` in the shown tree)
     /// instead of `StarterGui`'s, or (`None`) the edit view's again; the
-    /// viewport re-plans its GUI when that changes.
+    /// viewport re-plans its GUI when that changes. The game's screens stay
+    /// up under the Escape menu, dimmed by its backdrop, as in Studio.
     fn show_player_gui(&mut self, player_gui: Option<rbx_dom::Ref>, cx: &mut Context<Self>) {
         if self.play.live.local.shown_gui == player_gui {
             return;
@@ -1095,7 +1103,8 @@ impl Shell {
         self.viewport
             .update(cx, |viewport, _| viewport.set_player_gui(player_gui));
         // A reparenting nobody can place re-plans every screen.
-        let Some(any) = player_gui.or_else(|| self.dom.root_refs().first().copied()) else {
+        let shown = player_gui.filter(|gui| *gui != rbx_viewer::NO_PLAYER_GUI);
+        let Some(any) = shown.or_else(|| self.dom.root_refs().first().copied()) else {
             return;
         };
         let parent = self.dom.parent(any);
@@ -1141,9 +1150,8 @@ impl Shell {
     }
 
     /// Test › Players: 1 to [`MAX_PLAYERS`], for the next Play (local).
-    pub(crate) fn local_run_next_players(&mut self, cx: &mut Context<Self>) {
-        let local = &mut self.play.live.local;
-        local.players = local.players % MAX_PLAYERS + 1;
+    pub(crate) fn set_local_run_players(&mut self, players: usize, cx: &mut Context<Self>) {
+        self.play.live.local.players = players.clamp(1, MAX_PLAYERS);
         cx.notify();
     }
 
@@ -1197,6 +1205,7 @@ impl Shell {
         let Some(run) = self.play.live.local.running.take() else {
             return;
         };
+        crate::activity::info("Local Run stopped");
         let Running {
             mut session,
             stash,

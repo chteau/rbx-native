@@ -537,6 +537,14 @@ impl SettingsWindow {
                     },
                     owner: Some(account.owner.clone().into()),
                 },
+                // Offline, or Roblox out of reach: still this account's
+                // card, saying why it wasn't checked, not a nameless one.
+                Some(account) if launcher::key_unreachable(check) => launcher::KeySummary {
+                    name: account.key_name.clone().into(),
+                    tag: None,
+                    meta: format!("{} \u{b7} {}", account.owner, summary.meta).into(),
+                    owner: Some(account.owner.clone().into()),
+                },
                 _ => summary,
             }
         };

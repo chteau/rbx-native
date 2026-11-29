@@ -96,6 +96,7 @@ fn every_knob_only_ever_improves_with_the_level() {
         assert!(low.texture_max_size <= high.texture_max_size);
         assert!(low.anisotropy <= high.anisotropy);
         assert!(!low.env_reflections || high.env_reflections);
+        assert!(low.env_specular <= high.env_specular);
         assert!(low.render_distance <= high.render_distance);
         assert!(low.msaa_samples <= high.msaa_samples);
         assert!(!low.decals || high.decals);
@@ -147,14 +148,38 @@ fn the_shadow_distance_steps_at_nine_and_at_sixteen() {
     assert_eq!(distance(16), table::FAR_SHADOWS_STUDS);
 }
 
-// Neon's glow is the tell for the bloom, and the community's reading puts it at
-// level 5, the same level shadows arrive at.
+// The community's reading puts the bloom at level 5, the same level shadows
+// arrive at. Neon's own glow steps by its own levels, see below.
 #[test]
 fn the_bloom_arrives_at_five_and_the_grade_at_three() {
     assert!(!QualityLevel::Level(4).profile().bloom);
     assert!(QualityLevel::Level(5).profile().bloom);
     assert!(!QualityLevel::Level(2).profile().color_correction);
     assert!(QualityLevel::Level(3).profile().color_correction);
+}
+
+// Measured in Studio 0.748 by stepping `EditQualityLevel` over the same Neon
+// parts. The steps go by the level, whatever the band ends are set to.
+#[test]
+fn neon_glows_reduced_from_six_and_in_full_from_twelve() {
+    let glow = |level| QualityLevel::Level(level).profile().neon_glow;
+    let moved = |level| {
+        QualityLevel::Level(level)
+            .profile_in(&[3, 5, 7, 9, 10, 11, 13])
+            .neon_glow
+    };
+
+    for level in [1, 5] {
+        assert_eq!(glow(level), NeonGlow::Off);
+    }
+    for level in [6, 11] {
+        assert_eq!(glow(level), NeonGlow::Reduced);
+        assert_eq!(moved(level), NeonGlow::Reduced);
+    }
+    for level in [12, 15, 16, 21] {
+        assert_eq!(glow(level), NeonGlow::Full);
+    }
+    assert_eq!(moved(5), NeonGlow::Off);
 }
 
 #[test]
@@ -205,15 +230,31 @@ fn texture_detail_climbs_in_two_steps_and_anisotropy_in_two_more() {
     assert_eq!(profile(10).anisotropy, 16);
 }
 
-// Reflections are the community's marker for level 8 (glass and water "below 8"
-// being the same boundary), and the view distance only stops being a limit at the
-// top band, which is what keeps a reference capture identical.
+// Studio 0.748 shows no environment specular on a surface up to level 5 and
+// ramps it in from 6 to 16 (black SmoothPlastic reflecting the sky, as a share
+// of level 21's in linear light), and the view distance only stops being a
+// limit at the top band, which is what keeps a reference capture identical.
 #[test]
-fn reflections_start_at_eight_and_the_view_distance_ends_unlimited() {
+fn reflections_start_at_six_and_the_view_distance_ends_unlimited() {
     let profile = |level| QualityLevel::Level(level).profile();
 
-    assert!(!profile(7).env_reflections);
-    assert!(profile(8).env_reflections);
+    assert!(!profile(5).env_reflections);
+    assert!(profile(6).env_reflections);
+    for (level, share) in [
+        (1, 0.0),
+        (5, 0.0),
+        (6, 0.29),
+        (7, 0.63),
+        (8, 0.77),
+        (12, 0.94),
+        (16, 1.0),
+        (21, 1.0),
+    ] {
+        assert_eq!(profile(level).env_specular, share, "level {level}");
+    }
+    // By the level, not the band, wherever the band ends are set.
+    let moved = QualityLevel::Level(6).profile_in(&[1, 2, 3, 4, 5, 10, 15]);
+    assert_eq!(moved.env_specular, 0.29);
 
     assert_eq!(profile(2).render_distance, table::NEAR_RENDER_STUDS);
     assert_eq!(profile(6).render_distance, table::MID_RENDER_STUDS);

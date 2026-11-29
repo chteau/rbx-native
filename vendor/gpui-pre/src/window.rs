@@ -1905,12 +1905,15 @@ impl Window {
             Box::new(move || {
                 handle
                     .update(&mut cx, |_, window, _cx| {
-                        for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
-                            if window.mouse_hit_test.ids.contains(&hitbox.id) {
-                                return Some(*area);
-                            }
-                        }
-                        None
+                        // rbx-native fix: hit-test where the pointer is now.
+                        // Windows asks (`WM_NCHITTEST`) before it sends the
+                        // move that would update `mouse_hit_test`, so a
+                        // pointer that jumps (a pen, a remote desktop, an
+                        // automation click) was answered from where it last
+                        // was: the caption, when that was the title bar, and
+                        // the press on a ribbon button became a window move.
+                        let position = window.platform_window.mouse_position();
+                        window_control_at(&window.rendered_frame, position)
                     })
                     .log_err()
                     .unwrap_or(None)
@@ -8349,4 +8352,15 @@ mod tests {
             })
             .unwrap();
     }
+}
+
+/// rbx-native fix: the window control (caption, close, ...) under
+/// `position` in `frame`, whatever the last mouse event said.
+fn window_control_at(frame: &Frame, position: Point<Pixels>) -> Option<WindowControlArea> {
+    let hit = frame.hit_test(position);
+    frame
+        .window_control_hitboxes
+        .iter()
+        .find(|(_, hitbox)| hit.ids.contains(&hitbox.id))
+        .map(|(area, _)| *area)
 }

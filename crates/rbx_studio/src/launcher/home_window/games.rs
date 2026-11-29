@@ -38,6 +38,7 @@ impl HomeWindow {
             return;
         };
         self.key = KeyState::Checking;
+        self.known_owner = crate::key_store::active_owner();
         // The last account's listing, straight from disk: the page fills
         // before any request, and the key check below confirms it is the
         // same account (or drops it).

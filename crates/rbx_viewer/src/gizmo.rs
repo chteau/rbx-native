@@ -169,6 +169,10 @@ pub struct Gizmo {
     pub hover: Option<Axis>,
     /// Studio's "Next-Gen Draggers" look, or the classic one.
     pub skin: Skin,
+    /// The window's scale factor, device pixels per logical pixel, which
+    /// [`handle_length`] measures its floor in. `0.0` (the default) reads as
+    /// 1.
+    pub scale: f32,
 }
 
 /// One Move arrow or Scale ball: the axis it stands on, and which end of it
@@ -431,24 +435,26 @@ pub fn arm_length(origin: Vec3, pose: Pose, orthographic: bool) -> f32 {
 }
 
 /// The shortest a Move arrow or a Rotate ring's radius may be on screen, in
-/// pixels of the viewport's height. [`arm_length`] keeps the handles a fifth
+/// logical pixels of the viewport's height, so a HiDPI screen draws the
+/// handles the same size on the glass as a plain one, as Studio does. [`arm_length`] keeps the handles a fifth
 /// of the half-height, which in a small 3D view, the Animation editor's,
 /// above its timeline, left a ring's whole grab band
 /// ([`RING_PICK`] of an arm) under 4 pixels. At this floor that band is 7
 /// pixels either side of the circle and an arrow's ([`PICK_RADIUS`]) 12; a
-/// view taller than 800 pixels never reaches it, so the ordinary Workspace
-/// view is drawn exactly as before.
+/// view taller than 800 logical pixels never reaches it.
 pub const MIN_ARM_PIXELS: f32 = 80.0;
 
-/// [`arm_length`] in a viewport `height` pixels tall, never shorter on
-/// screen than [`MIN_ARM_PIXELS`]. The renderer draws Move's and Rotate's
+/// [`arm_length`] in a viewport `height` device pixels tall on a window
+/// whose scale factor is `scale`, never shorter on screen than
+/// [`MIN_ARM_PIXELS`] logical pixels. The renderer draws Move's and Rotate's
 /// handles at this length and the 3D view grabs them at it, so both must
-/// call it with the same height (the render target's own).
-pub fn handle_length(origin: Vec3, pose: Pose, orthographic: bool, height: f32) -> f32 {
+/// call it with the same height (the render target's own) and scale.
+pub fn handle_length(origin: Vec3, pose: Pose, orthographic: bool, height: f32, scale: f32) -> f32 {
     let arm = arm_length(origin, pose, orthographic);
+    let scale = if scale > 0.0 { scale } else { 1.0 };
     // `arm_length` is `SCREEN_FRACTION` of the half-height, whatever the
     // projection.
-    let pixels = SCREEN_FRACTION * height * 0.5;
+    let pixels = SCREEN_FRACTION * height * 0.5 / scale;
     if pixels > 0.0 && pixels < MIN_ARM_PIXELS {
         arm * MIN_ARM_PIXELS / pixels
     } else {

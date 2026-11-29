@@ -48,10 +48,17 @@ const HOTBAR_FONT: &str = "Source Sans Pro";
 const WHITE: u32 = 0xf7f7f8;
 /// The top bar buttons' fill.
 const BAR: u32 = 0x191f24;
+/// Below this view height (logical pixels) the Escape menu packs tighter.
+const SHORT_MENU: f32 = 600.;
+
 /// The confirm and Resume buttons' blue.
 const BLUE: u32 = 0x1e3072;
 /// The equipped slot's outline.
 const HELD: u32 = 0x5a8ee9;
+/// The Escape menu's backdrop over the whole view, and its panel over
+/// that. The game and its GUI stay drawn under both, as in Studio.
+const MENU_BACKDROP: u32 = 0x00000080;
+const MENU_PANEL: u32 = 0x000000b3;
 
 /// What the player asked of the run through the core GUI, for the shell.
 #[derive(Clone, Debug, PartialEq)]
@@ -286,6 +293,10 @@ impl CoreGuiView {
         if self.state.is_none() {
             return false;
         }
+        // The game's focused TextBox takes `/` and Escape itself.
+        if self.draft.is_none() && !self.menu && self.state.as_ref().is_some_and(|s| s.typing) {
+            return false;
+        }
         let key = keystroke.key.as_str();
         if let Some(draft) = self.draft.as_mut() {
             if pressed {
@@ -302,17 +313,8 @@ impl CoreGuiView {
                     "backspace" => {
                         draft.pop();
                     }
-                    "space" => draft.push(' '),
-                    "v" if keystroke.modifiers.secondary() => {}
-                    _ => {
-                        if let Some(typed) = keystroke
-                            .key_char
-                            .as_ref()
-                            .filter(|c| !c.chars().any(char::is_control))
-                        {
-                            draft.push_str(typed);
-                        }
-                    }
+                    // What a key types arrives as text (`paste`).
+                    _ => {}
                 }
             }
             return true;
@@ -356,8 +358,8 @@ impl CoreGuiView {
         }
     }
 
-    /// Ctrl+V (Cmd+V) in the chat bar: the clipboard's text, on one line.
-    /// Whether the bar took it.
+    /// Text typed or pasted (Ctrl+V, Cmd+V) into the chat bar, on one
+    /// line. Whether the bar took it.
     pub(crate) fn paste(&mut self, text: &str) -> bool {
         let Some(draft) = self.draft.as_mut() else {
             return false;
@@ -390,6 +392,11 @@ impl CoreGuiView {
     /// Whether the Escape menu is up (the game's `GuiService.MenuIsOpen`).
     pub(crate) fn menu_open(&self) -> bool {
         self.menu
+    }
+
+    /// Whether the chat bar is open, typing a message.
+    pub(crate) fn chatting(&self) -> bool {
+        self.draft.is_some()
     }
 
     /// Whether the menu or the chat bar holds the keyboard (the game's
@@ -1130,23 +1137,27 @@ impl WorkspaceView {
     fn core_menu(&self, cx: &mut Context<Self>) -> Div {
         let core = &self.core_gui;
         let can_reset = core.can_reset();
+        // A view of a docked editor's usual height packs the menu tighter,
+        // so the People page shows its players without scrolling.
+        let height = self.viewport.get().size.1 as f32 / self.play_scale.max(0.01);
+        let short = height < SHORT_MENU;
         let panel = div()
             .h_full()
             .w(px(840.))
             .max_w(relative(0.94))
             .rounded(px(10.))
-            .bg(rgba(0x000000b3))
+            .bg(rgba(MENU_PANEL))
             .text_color(rgb(WHITE))
             .flex()
             .flex_col();
         let backdrop = div()
             .absolute()
             .inset_0()
-            .pt(px(72.))
-            .pb(px(52.))
+            .pt(px(if short { 64. } else { 72. }))
+            .pb(px(if short { 12. } else { 52. }))
             .flex()
             .justify_center()
-            .bg(rgba(0x00000080))
+            .bg(rgba(MENU_BACKDROP))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
@@ -1221,7 +1232,7 @@ impl WorkspaceView {
         }
         let tabs = div()
             .mx(px(24.))
-            .h(px(60.))
+            .h(px(if short { 48. } else { 60. }))
             .flex()
             .border_b_1()
             .border_color(rgba(0xffffff26))
@@ -1254,7 +1265,7 @@ impl WorkspaceView {
                     )
             }));
         let page = match core.tab {
-            Tab::People => self.menu_people(),
+            Tab::People => self.menu_people(short),
             Tab::Settings => self.menu_settings(cx),
             tab => div().px(px(32.)).pt(px(24.)).text_size(px(16.)).text_color(rgb(0xc4c6ca)).child(
                 match tab {
@@ -1266,7 +1277,7 @@ impl WorkspaceView {
         };
         let buttons = div()
             .px(px(20.))
-            .pb(px(20.))
+            .pb(px(if short { 12. } else { 20. }))
             .flex()
             .gap(px(9.))
             .child(
@@ -1330,7 +1341,7 @@ impl WorkspaceView {
     }
 
     /// The menu's People page: Invite Friends, then everyone in the server.
-    fn menu_people(&self) -> Div {
+    fn menu_people(&self, short: bool) -> Div {
         let players = self
             .core_gui
             .state
@@ -1349,13 +1360,13 @@ impl WorkspaceView {
         };
         div()
             .px(px(32.))
-            .pt(px(18.))
+            .pt(px(if short { 10. } else { 18. }))
             .flex()
             .flex_col()
-            .gap(px(14.))
+            .gap(px(if short { 8. } else { 14. }))
             .child(
                 div()
-                    .h(px(48.))
+                    .h(px(if short { 40. } else { 48. }))
                     .px(px(20.))
                     .flex()
                     .items_center()
@@ -1711,7 +1722,7 @@ mod tests {
     use gpui_kit::Keystroke;
     use rbx_sim::gui::CoreGui;
 
-    use super::{Confirm, CoreAction, CoreGuiView};
+    use super::{Confirm, CoreAction, CoreGuiView, MENU_BACKDROP, MENU_PANEL};
 
     fn press(view: &mut CoreGuiView, key: &str) -> bool {
         let keystroke = Keystroke {
@@ -1744,10 +1755,11 @@ mod tests {
         assert!(!view.chat_open);
         assert!(press(&mut view, "/"));
         assert!(view.chat_open && view.has_keys());
-        press(&mut view, "h");
-        press(&mut view, "i");
+        // A key's characters come as the platform's text, not from the key.
+        press(&mut view, "q");
+        assert!(view.paste("h\u{e9}"));
         press(&mut view, "enter");
-        assert_eq!(view.take_actions(), [CoreAction::Say("hi".into())]);
+        assert_eq!(view.take_actions(), [CoreAction::Say("h\u{e9}".into())]);
         assert!(view.chat_open && !view.has_keys());
     }
 
@@ -1836,5 +1848,17 @@ mod tests {
         assert!(view.list_hidden);
         press(&mut view, "tab");
         assert!(!view.list_hidden);
+    }
+
+    /// Studio 0.748's Escape menu dims the game's GUI rather than hiding
+    /// it: a magenta Frame under the panel read 38,0,38 and the sky under
+    /// the header strip went from 107 to 53.
+    #[test]
+    fn the_escape_menu_dims_the_game_gui_like_studio() {
+        let left = |colour: u32| 1.0 - f32::from((colour & 0xff) as u8) / 255.0;
+        let under_panel = 255.0 * left(MENU_BACKDROP) * left(MENU_PANEL);
+        assert!((under_panel - 38.0).abs() <= 1.0, "{under_panel}");
+        let under_backdrop = 107.0 * left(MENU_BACKDROP);
+        assert!((under_backdrop - 53.0).abs() <= 1.0, "{under_backdrop}");
     }
 }

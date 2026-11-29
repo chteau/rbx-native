@@ -297,6 +297,12 @@ pub(crate) fn checking(check: &KeyCheck) -> bool {
     matches!(check.status, Status::Running)
 }
 
+/// Whether the check never reached Roblox (offline, or no answer): it says
+/// nothing new about the key.
+pub(crate) fn unreachable(check: &KeyCheck) -> bool {
+    matches!(check.status, Status::Network)
+}
+
 pub(crate) fn summary(check: &KeyCheck, tail: &str) -> Summary {
     let summary = |name: &str, tag, meta: String| Summary {
         name: name.to_owned().into(),

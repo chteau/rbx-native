@@ -42,7 +42,7 @@ impl Shell {
             return;
         }
         if self.has_unsaved_changes() {
-            self.close_prompt = true;
+            self.ask_to_save();
             cx.notify();
         } else {
             self.leave_place(cx);
@@ -66,7 +66,7 @@ impl Shell {
         }
         self.after_close = after;
         if self.has_unsaved_changes() {
-            self.close_prompt = true;
+            self.ask_to_save();
             cx.notify();
         } else {
             self.leave_place(cx);
@@ -87,7 +87,7 @@ impl Shell {
         }
         if self.has_unsaved_changes() {
             self.after_close = AfterClose::Restart;
-            self.close_prompt = true;
+            self.ask_to_save();
             cx.notify();
         } else {
             crate::home::untitled::keep(&self.path);
@@ -117,7 +117,7 @@ impl Shell {
             return true;
         }
         self.after_close = after;
-        self.close_prompt = true;
+        self.ask_to_save();
         cx.notify();
         false
     }
@@ -132,14 +132,32 @@ impl Shell {
         true
     }
 
-    /// Escape's half of the prompt; returns whether it was open.
-    pub(super) fn cancel_close_place(&mut self) -> bool {
-        self.after_close = AfterClose::Home;
-        std::mem::take(&mut self.close_prompt)
+    fn ask_to_save(&mut self) {
+        self.close_prompt = true;
+        crate::activity::info("dialog opened: Save changes?");
+    }
+
+    /// Cancel, from its button or Escape; returns whether the prompt was
+    /// open. A restart asked from Settings brings Settings back, since the
+    /// prompt came forward over it.
+    pub(super) fn cancel_close_place(&mut self, cx: &mut App) -> bool {
+        if !std::mem::take(&mut self.close_prompt) {
+            return false;
+        }
+        crate::activity::info("dialog closed: Save changes? (Cancel)");
+        let restart = std::mem::take(&mut self.after_close) == AfterClose::Restart;
+        if let Some(settings) = self.settings_window().filter(|_| restart) {
+            cx.defer(move |cx| {
+                super::bring_settings_forward(settings, cx);
+            });
+        }
+        true
     }
 
     fn leave_place(&mut self, cx: &mut Context<Self>) {
-        self.close_prompt = false;
+        if std::mem::take(&mut self.close_prompt) {
+            crate::activity::info("dialog closed: Save changes? (left the place)");
+        }
         self.cancel_command_run();
         // In a game window this place's answer is one of several: the game
         // asks the next place with changes, and leaves once all have answered.
@@ -185,7 +203,10 @@ impl Shell {
         // update (a menu action or a click); removing the window from inside
         // its own handler is refused the same way.
         cx.defer(move |cx| {
-            crate::open_home_again(cx);
+            let maximized = handle
+                .update(cx, |_, window, _| window.is_maximized())
+                .unwrap_or(false);
+            crate::open_home_again(maximized, cx);
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         });
     }
@@ -254,8 +275,7 @@ impl Shell {
                         .into_any_element(),
                         ui::button("close-place-cancel", "Cancel", Weight::Secondary, false)
                             .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.close_prompt = false;
-                                shell.after_close = AfterClose::Home;
+                                shell.cancel_close_place(cx);
                                 cx.notify();
                             }))
                             .into_any_element(),

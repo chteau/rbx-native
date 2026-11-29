@@ -120,6 +120,25 @@ fn orthographic_rotation_only_view_matches_the_ordinary_perspective_one() {
     );
 }
 
+// A place camera's own orthographic view draws the sky behind it nearly
+// flat: a direction a few degrees off the look vector, which an ordinary
+// 70-degree view puts well inside the picture, lands off screen.
+#[test]
+fn a_place_camera_s_orthographic_sky_is_the_sky_along_its_look_vector() {
+    let editor =
+        Camera::framing(&bounds_from(Vec3::ZERO, Vec3::splat(20.0))).with_orthographic(true);
+    let place = editor.with_place(true);
+    let from = orbit(0.6);
+    let look = (editor.target - editor.eye(0.6)).normalize();
+    let off = (look + Vec3::Y * 0.05).normalize();
+    let ndc = |camera: Camera| {
+        let clip = camera.view_rotation_projection(from, 1.5) * off.extend(1.0);
+        clip.truncate() / clip.w
+    };
+    assert!(ndc(editor).y.abs() < 0.2, "{}", ndc(editor));
+    assert!(ndc(place).y.abs() > 1.0, "{}", ndc(place));
+}
+
 // The whole point of reversed-Z: depth must grow, not shrink, as a point gets
 // closer to the eye, so a small fixed near plane never runs out of precision.
 #[test]
@@ -386,7 +405,7 @@ fn orthographic_range_is_none_until_orthographic_is_on() {
         camera
             .with_orthographic(true)
             .orthographic_range(orbit(0.0)),
-        Some(orthographic_range(half_height))
+        Some(orthographic_range(half_height, false))
     );
 }
 
@@ -395,27 +414,51 @@ fn orthographic_range_is_none_until_orthographic_is_on() {
 // `orthographic_range`'s doc comment for the reported bug otherwise.
 #[test]
 fn the_orthographic_range_is_symmetric_about_the_eye_plane() {
-    let range = orthographic_range(50.0);
+    let range = orthographic_range(50.0, false);
     assert!(range.far > 0.0);
     assert_eq!(range.near, -range.far);
+}
+
+/// A place's own orthographic camera leaves out what is behind it, as
+/// Roblox does, however far back a script puts it.
+#[test]
+fn a_place_camera_s_orthographic_range_starts_at_the_eye() {
+    let range = orthographic_range(17.5, true);
+    assert_eq!(range.near, NEAR_PLANE);
+    assert_eq!(range.far, orthographic_range(17.5, false).far);
+}
+
+/// A scene rebuild re-frames the camera but keeps the place camera's
+/// orthographic view, so a script's camera stays clipped at its eye.
+#[test]
+fn reframing_keeps_the_place_camera_s_projection() {
+    let bounds = bounds_from(Vec3::splat(-1.0), Vec3::splat(1.0));
+    let camera = Camera::framing(&bounds)
+        .with_orthographic(true)
+        .with_place(true)
+        .reframed(&bounds_from(
+            Vec3::new(-50.0, -5.0, -50.0),
+            Vec3::new(50.0, 5.0, 50.0),
+        ));
+    assert!(camera.is_place_orthographic());
 }
 
 #[test]
 fn the_orthographic_range_scales_with_zoom_but_is_clamped_both_ways() {
     assert_eq!(
-        orthographic_range(MIN_ORTHO_SCALE).far,
+        orthographic_range(MIN_ORTHO_SCALE, false).far,
         ORTHOGRAPHIC_MIN_FAR
     );
     assert_eq!(
-        orthographic_range(MAX_ORTHO_SCALE).far,
+        orthographic_range(MAX_ORTHO_SCALE, false).far,
         ORTHOGRAPHIC_MAX_FAR
     );
-    let mid = orthographic_range(50.0).far;
+    let mid = orthographic_range(50.0, false).far;
     assert!(
         mid > ORTHOGRAPHIC_MIN_FAR && mid < ORTHOGRAPHIC_MAX_FAR,
         "{mid}"
     );
-    assert!(orthographic_range(100.0).far > mid);
+    assert!(orthographic_range(100.0, false).far > mid);
 }
 
 // The reported bug in miniature: a point the free camera has flown past,
@@ -589,7 +632,7 @@ fn orthographic_projection_does_not_foreshorten_with_distance() {
 // exactly halfway since the range is symmetric about it.
 #[test]
 fn the_orthographic_near_plane_is_depth_one_and_the_far_plane_is_depth_zero() {
-    let range = orthographic_range(50.0);
+    let range = orthographic_range(50.0, false);
     let depth = |studs| orthographic_reversed_depth(studs, range.near, range.far);
     assert!((depth(range.near) - 1.0).abs() < 1e-6);
     assert!(depth(range.far).abs() < 1e-6);

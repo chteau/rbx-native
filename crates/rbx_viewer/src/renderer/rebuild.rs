@@ -29,7 +29,6 @@ use super::stars::Stars;
 use super::sun::Bodies;
 use super::translucent::Translucent;
 use super::{highlight, lighting, shadow, Renderer, World};
-use crate::camera::Camera;
 
 impl Renderer {
     /// Rebuilds every scene-derived piece of GPU state from `world`, at the
@@ -149,7 +148,7 @@ impl Renderer {
         // filtered `placements` drops, the same map `Renderer::new` seeds it
         // with. Without this a full rebuild (an asset streaming in, a beam or
         // particle resolving) stripped every mesh part's outline and gizmo.
-        self.refracting = scene.has_glass();
+        self.refracting = scene.reads_behind();
         self.selection.rebuild(device, scene.all_placements());
         // The same instances, but new `Part` records and new mesh uploads,
         // so the cue masks are rebuilt around them rather than kept.
@@ -223,8 +222,7 @@ impl Renderer {
             &quality,
         );
 
-        self.camera =
-            Camera::framing(scene.bounds()).with_orthographic(self.camera.is_orthographic());
+        self.camera = self.camera.reframed(scene.bounds());
         self.bounds = *scene.bounds();
         // Last: the probe, the light buffers or the shadow views above may
         // have been replaced, and every kept camera bind group still names

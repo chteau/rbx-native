@@ -3,7 +3,8 @@
 //! animations) goes into the shared asset cache and is kept there for the
 //! place (`rbx_sim::offline_pack`), so a Local Run with no network loads
 //! it from there. The tile shows the pack's progress (a click cancels),
-//! then its size, with Update and Remove offline data in its menu.
+//! otherwise it opens a menu: where the pack stands, Make available
+//! offline (or Update), the offline folder, and Remove offline data.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,20 @@ fn badge(complete: bool) -> (&'static str, Option<&'static str>) {
         ("Ready", Some("check"))
     } else {
         ("Partial", None)
+    }
+}
+
+/// The tile's count mid-pack: assets in, of those found so far. The total
+/// is only a floor until the last model is opened (a place's 122 refs grew
+/// to 189 assets once its packages were read), so it says so with a `+`
+/// rather than a total the result then contradicts. Failures aren't counted
+/// in, matching the "N assets" the Output reports at the end.
+fn progress_badge(p: &Progress) -> String {
+    let packed = p.done - p.failed;
+    if p.done < p.found {
+        format!("{packed}/{}+", p.found)
+    } else {
+        format!("{packed}/{}", p.found - p.failed)
     }
 }
 
@@ -127,10 +142,10 @@ impl Shell {
                 )
             } else {
                 (
-                    format!("{}/{}", p.done, p.found),
+                    progress_badge(&p),
                     format!(
-                        "Making this place available offline: {} of {} assets, {} so far. Click to cancel.",
-                        p.done,
+                        "Making this place available offline: {} of the {} assets found so far, {}. Models and packages reveal more as they come in. Click to cancel.",
+                        p.done - p.failed,
                         p.found,
                         size_label(p.bytes)
                     ),
@@ -152,56 +167,75 @@ impl Shell {
             return unavailable_tile(ID, IconName::CloudOff, "Offline", "stop the run first")
                 .into_any_element();
         }
-        let Some(summary) = offline.summary(&self.path) else {
-            return tile_with_badge(
-                &self.ribbon_nav,
-                ID,
-                IconName::CloudOff,
-                "Offline",
+        let summary = offline.summary(&self.path);
+        let (pill, tip, status) = match summary {
+            None => (
                 ui::pill("Off", None, false),
-                cx,
-            )
-            .tooltip(|window, cx| {
-                crate::shell::tooltip::text(
-                    "Make available offline: download every mesh, texture, sound, animation, package and font this place uses, so Local Run plays it with no internet.",
-                    window,
-                    cx,
-                )
-            })
-            .on_click(cx.listener(|shell, _, _, cx| shell.offline_pack(cx)))
-            .into_any_element();
-        };
-        let size = size_label(summary.bytes);
-        let (label, glyph) = badge(summary.complete);
-        let tip = if summary.complete {
-            format!("Available offline ({size}): Local Run plays this place with no internet.")
-        } else {
-            format!("Partly available offline ({size} so far): resume the pack to finish it.")
+                "Make available offline: download every mesh, texture, sound, animation, package and font this place uses, so Local Run plays it with no internet.".to_owned(),
+                "Not available offline yet".to_owned(),
+            ),
+            Some(summary) => {
+                let size = size_label(summary.bytes);
+                let (label, glyph) = badge(summary.complete);
+                if summary.complete {
+                    (
+                        ui::pill(label, glyph, true),
+                        format!("Available offline ({size}): Local Run plays this place with no internet."),
+                        format!("Available offline, {size}"),
+                    )
+                } else {
+                    (
+                        ui::pill(label, glyph, false),
+                        format!("Partly available offline ({size} so far): resume the pack to finish it."),
+                        format!("Partly available offline, {size}"),
+                    )
+                }
+            }
         };
         let trigger = tile_with_badge(
             &self.ribbon_nav,
             ID,
             IconName::CloudOff,
             "Offline",
-            ui::pill(label, glyph, summary.complete),
+            pill,
             cx,
         )
         .tooltip(move |window, cx| crate::shell::tooltip::text(tip.clone(), window, cx));
+        let pack = match summary {
+            None => "Make available offline",
+            Some(summary) if summary.complete => "Update offline pack",
+            Some(_) => "Resume offline pack",
+        };
+        let mut items = vec![
+            menu::item(status).disabled(),
+            menu::separator(),
+            menu::item(pack)
+                .icon(IconName::Download)
+                .on_click(|shell, cx| shell.offline_pack(cx)),
+            menu::item("Open offline folder")
+                .icon(IconName::FolderOpen)
+                .on_click(|_, cx| {
+                    if let Some(cache) = cache() {
+                        let folder = cache.offline_dir();
+                        let _ = std::fs::create_dir_all(&folder);
+                        cx.open_with_system(&folder);
+                    }
+                }),
+        ];
+        if let Some(summary) = summary {
+            items.push(
+                menu::item(format!(
+                    "Remove offline data ({})",
+                    size_label(summary.bytes)
+                ))
+                .on_click(|shell, cx| shell.offline_remove(cx)),
+            );
+        }
         menu::dropdown_in_group(
             self,
             MenuId::OfflinePack,
             chrome::Trigger::new(trigger),
-            vec![
-                menu::item(if summary.complete {
-                    "Update offline pack"
-                } else {
-                    "Resume offline pack"
-                })
-                .icon(IconName::Download)
-                .on_click(|shell, cx| shell.offline_pack(cx)),
-                menu::item(format!("Remove offline data ({size})"))
-                    .on_click(|shell, cx| shell.offline_remove(cx)),
-            ],
+            items,
             cx,
         )
         .into_any_element()
@@ -334,7 +368,22 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{badge, size_label};
+    use super::{badge, progress_badge, size_label};
+    use rbx_sim::offline_pack::Progress;
+
+    #[test]
+    fn the_count_mid_pack_is_a_floor_until_nothing_is_left_to_open() {
+        let p = |done, found, failed| Progress {
+            done,
+            found,
+            failed,
+            bytes: 0,
+        };
+        assert_eq!(progress_badge(&p(4, 122, 0)), "4/122+");
+        assert_eq!(progress_badge(&p(10, 122, 2)), "8/122+");
+        // Done: the total is what the Output then reports, failures apart.
+        assert_eq!(progress_badge(&p(191, 191, 2)), "189/189");
+    }
 
     #[test]
     fn sizes_read_in_the_largest_unit_that_fits() {

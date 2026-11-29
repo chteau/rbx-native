@@ -214,6 +214,7 @@ impl WorkspaceView {
             summon,
             pivot,
             snapped,
+            scale: self.scale,
             ..gizmo
         }));
     }

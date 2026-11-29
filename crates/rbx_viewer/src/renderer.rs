@@ -229,18 +229,15 @@ pub(crate) struct Renderer {
     /// What every surface pipeline above was built for: the HDR format, and the
     /// profile's `msaa_samples` as far as the adapter allows (see `post`).
     target: Target,
-    /// Whether anything in the scene is `Glass`, and so whether the frame
-    /// pays for the copy a refracting surface reads, see
-    /// `post::Targets::capture_refraction`.
+    /// Whether anything in the scene reads the scene behind it (see
+    /// `scene::reads_behind`), and so whether the frame pays for the copy it
+    /// reads, see `post::Targets::capture_refraction`. An edit can only turn
+    /// it on; the next rebuild works out whether it is still needed.
     refracting: bool,
     /// Whether the frame is drawn as an isolated view (see
     /// [`Renderer::set_isolated`]): no environment, neutral light, a flat
     /// backdrop. Which *parts* are drawn is the scene's to say, not this.
     isolated: bool,
-    /// The orthographic view is the place camera's own (`ProjectionType`
-    /// Orthographic), which Studio draws over black with no sky, unlike the
-    /// editor's own orthographic toggle.
-    place_ortho: bool,
     /// See [`Renderer::set_fullbright`].
     fullbright: bool,
     /// What the sun's shadow map is fitted to instead of `bounds` while
@@ -459,9 +456,8 @@ impl Renderer {
             quality: *quality,
             calibration: Default::default(),
             target,
-            refracting: scene.has_glass(),
+            refracting: scene.reads_behind(),
             isolated: false,
-            place_ortho: false,
             fullbright: false,
             stage: None,
         }
@@ -529,15 +525,11 @@ impl Renderer {
         self.camera = self.camera.with_orthographic(orthographic);
     }
 
-    /// See the `place_ortho` field.
+    /// Whether the orthographic view is the place camera's own, which Studio
+    /// draws only in front of the camera, over a near-flat sky, unlike the
+    /// editor's own orthographic toggle.
     pub(crate) fn set_place_orthographic(&mut self, place: bool) {
-        self.place_ortho = place;
-    }
-
-    /// Whether this frame leaves the sky out for a place camera's
-    /// orthographic view.
-    fn sky_hidden(&self) -> bool {
-        self.place_ortho && self.camera.is_orthographic()
+        self.camera = self.camera.with_place(place);
     }
 
     /// The `ScrollingFrame` of the screen overlay the wheel over `point` (in
@@ -692,7 +684,7 @@ impl Renderer {
             return None;
         }
         let axes = handle_axes(editing, gizmo.local, gizmo.pivot, rotation);
-        let arm = handle_length(origin, pose, orthographic, height);
+        let arm = handle_length(origin, pose, orthographic, height, gizmo.scale);
         let handles = Handles::new(origin, basis(axes), arm);
         // Only Move and Rotate take the next-gen geometry; Transform's and
         // Edit Pivot's combined gizmos keep the classic one in its colours.

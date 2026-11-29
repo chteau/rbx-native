@@ -8,7 +8,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::commands::{RibbonCommand, EFFECT_INSERTS, PART_INSERTS};
-use super::layout::Item;
+use super::layout::{shown, Gates, Item};
+use super::toggles::dock_face;
 use super::{
     cloud_tile, cluster_icon, insert_item, model_tiles, refused_icon, script_items, selected, tile,
     tool_accent, tool_icon, unavailable_tile,
@@ -36,6 +37,7 @@ impl Shell {
             Item::Ungroup => self.ungroup_tile(cx),
             Item::Lock => self.flag_tile(model_tiles::Flag::Locked, cx),
             Item::Anchor => self.flag_tile(model_tiles::Flag::Anchored, cx),
+            Item::More(items) => self.more_tile(items, cx),
             Item::Dock(panel) => self.dock_tile(panel, cx),
             Item::DataStores => cloud_tile(
                 &self.ribbon_nav,
@@ -291,6 +293,54 @@ impl Shell {
             )
         }
         .into_any_element()
+    }
+
+    /// [`Item::More`]: the folded commands as one dropdown, a dock's row
+    /// ticked while it shows.
+    fn more_tile(&self, items: &'static [Item], cx: &mut Context<Self>) -> AnyElement {
+        let gates = Gates::current();
+        let rows = items
+            .iter()
+            .copied()
+            .filter(|&item| shown(item, gates))
+            .flat_map(|item| match item {
+                Item::Dock(panel) => {
+                    let (icon, label) = dock_face(panel);
+                    let showing = self.is_panel_showing(panel);
+                    vec![menu::item(label)
+                        .icon(icon)
+                        .checked(showing)
+                        .on_click(move |shell, cx| shell.set_panel_open(panel, !showing, cx))]
+                }
+                Item::DataStores if crate::offline::blocked() => vec![menu::item("Data Stores")
+                    .icon(IconName::Database)
+                    .hint(crate::offline::TIP)
+                    .disabled()],
+                Item::DataStores => vec![menu::item("Data Stores")
+                    .icon(IconName::Database)
+                    .on_click(|shell, cx| RibbonCommand::DataStores.run(shell, cx))],
+                Item::UpdatePlanning => vec![menu::item("Update Planning")
+                    .icon(IconName::CalendarClock)
+                    .on_click(|shell, cx| RibbonCommand::UpdatePlanning.run(shell, cx))],
+                Item::Sun => self.sun_rows(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let tip = if items.contains(&Item::Sun) {
+            "More \u{2014} the Sun tool: place the sun or the moon"
+        } else {
+            "More \u{2014} Layers, Loren, Data Stores and the place checks"
+        };
+        let trigger = tile(
+            &self.ribbon_nav,
+            "ribbon-more",
+            IconName::Ellipsis,
+            "More",
+            cx,
+        )
+        .tooltip(move |window, cx| tooltip::text(tip, window, cx));
+        menu::dropdown_in_group(self, MenuId::RibbonMore, Trigger::new(trigger), rows, cx)
+            .into_any_element()
     }
 
     /// Runs `f` with this editor's window, once the current update is done:
