@@ -103,15 +103,27 @@ impl AssetResolver {
         }
         let Fetched { bytes, source } = match self.native.fetch(path) {
             Ok(fetched) => fetched,
-            Err(AssetError::NativeFileNotFound(_)) => match substitute_for(path) {
-                Some(id) => return self.resolve_id(id),
-                None => return Err(AssetError::NativeFileNotFound(path.to_string())),
-            },
-            Err(other) => return Err(other),
+            Err(err) => return self.resolve_stand_in(path, err),
         };
         if source.is_cacheable() {
             self.cache.put_native(path, &bytes)?;
         }
+        Ok(bytes)
+    }
+
+    /// A file no package or install serves, through the catalogue asset
+    /// that stands in for it: Roblox's own upload of it (from the shipped
+    /// id list, else the Creator Store search), then [`SUBSTITUTES`]. Kept under the path too,
+    /// so an offline pack pins it and an offline run finds it as it is. `err` when neither
+    /// knows the path or the asset can't be had.
+    fn resolve_stand_in(&self, path: &str, err: AssetError) -> Result<Vec<u8>, AssetError> {
+        let Some(id) = self.native.legacy_id(path).or_else(|| substitute_for(path)) else {
+            return Err(err);
+        };
+        // Offline with the asset not cached yet, the path's own error is the
+        // warning a place shows, the same as before there was a stand-in.
+        let bytes = self.resolve_id(id).map_err(|_| err)?;
+        self.cache.put_native(path, &bytes)?;
         Ok(bytes)
     }
 }
@@ -232,6 +244,33 @@ mod tests {
             Some(6293578665)
         );
         assert_eq!(substitute_for("sky/sun.jpg"), None);
+    }
+
+    // `icons/` has no content package, so nothing here reaches the network:
+    // the cached search answer names the id and the fetcher serves it.
+    #[test]
+    fn a_classic_path_no_package_holds_resolves_through_its_catalogue_id() {
+        let cache = temp_cache();
+        let packages = cache.native_packages_dir();
+        std::fs::create_dir_all(&packages).unwrap();
+        std::fs::write(
+            packages.join("legacy-content-ids.tsv"),
+            "icons/lock_dn.png\t23629186\n",
+        )
+        .unwrap();
+        let fetcher = MemoryFetcher::new();
+        fetcher.insert(23629186, b"png".to_vec());
+        let native = NativeContent::with_local_install(packages, None);
+        let resolver = AssetResolver::new(cache, Box::new(fetcher), native);
+
+        let asset = resolver
+            .resolve(&AssetRef::Native("Icons/lock_dn.png".into()))
+            .unwrap();
+
+        assert_eq!(asset.bytes, b"png");
+        assert!(resolver
+            .cache
+            .contains(&AssetRef::Native("Icons/lock_dn.png".into())));
     }
 
     #[test]

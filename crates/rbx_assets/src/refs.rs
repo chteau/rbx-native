@@ -98,10 +98,15 @@ fn value_refs(class: &str, name: &str, value: &Variant, into: &mut BTreeSet<Asse
             );
             None
         }
-        Variant::String(text) => {
-            in_text(text, into);
-            None
-        }
+        // A value that is one asset string as a whole keeps its spaces
+        // (`rbxasset://sounds/Rocket shot.wav`); other text is scanned.
+        Variant::String(text) => match AssetRef::parse(text) {
+            Ok(found) if !text.contains('\n') => Some(found),
+            _ => {
+                in_text(text, into);
+                None
+            }
+        },
         Variant::Int64(n) if numbered => id(*n as f64),
         Variant::Int32(n) if numbered => id(f64::from(*n)),
         Variant::Float64(n) if numbered => id(*n),
@@ -182,6 +187,23 @@ mod tests {
                 AssetRef::Id(4444),
                 AssetRef::Native("textures/sky/sky512_bk.tex".into()),
                 AssetRef::Thumb("type=Asset&id=5555&w=150&h=150".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_string_value_that_is_one_asset_path_keeps_its_spaces() {
+        let mut found = BTreeSet::new();
+        let uri = Variant::String("rbxasset://sounds/Rocket shot.wav".into());
+        value_refs("Sound", "SoundId", &uri, &mut found);
+        let source = Variant::String("x = 'rbxassetid://9' -- rbxasset://a b".into());
+        value_refs("Script", "Source", &source, &mut found);
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            vec![
+                AssetRef::Id(9),
+                AssetRef::Native("a".into()),
+                AssetRef::Native("sounds/Rocket shot.wav".into()),
             ]
         );
     }
