@@ -1,172 +1,131 @@
 use super::*;
+use serde_json::json;
 
-/// How the literals sit in the binary: NUL-terminated, padded to 16.
-fn literals(strings: &[&str]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for s in strings {
-        out.extend_from_slice(s.as_bytes());
-        out.push(0);
-        while out.len() % 16 != 0 {
-            out.push(0);
-        }
-    }
-    out
-}
-
-/// Hands out one byte per read, so every literal straddles a read.
-struct Trickle(std::io::Cursor<Vec<u8>>);
-
-impl Read for Trickle {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let len = buf.len().min(1);
-        self.0.read(&mut buf[..len])
-    }
-}
-
-#[test]
-fn pairs_each_id_with_the_path_right_after_it() {
-    let bytes = literals(&[
-        "LegacyContentTableMx",
-        "12221720",
-        "rbxasset://fonts/sword.mesh",
-        "12221733",
-        "rbxasset://Textures/SwordTexture.png",
-    ]);
-    let table = scan(Trickle(std::io::Cursor::new(bytes)));
-    assert_eq!(table.len(), 2);
-    assert_eq!(table["fonts/sword.mesh"], 12221720);
-    assert_eq!(table["textures/swordtexture.png"], 12221733);
-}
-
-#[test]
-fn a_path_without_an_id_right_before_it_is_not_paired() {
-    let mut bytes = literals(&["12221720", "not an id", "rbxasset://fonts/a.mesh"]);
-    bytes.extend(literals(&["5"]));
-    bytes.push(0xff);
-    bytes.extend(literals(&[
-        "rbxasset://fonts/b.mesh",
-        "rbxthumb://type=Asset",
-    ]));
-    assert!(scan(bytes.as_slice()).is_empty());
-}
-
-#[test]
-fn stops_reading_once_past_a_whole_table() {
-    let mut strings = Vec::new();
-    let ids: Vec<String> = (0..MIN_TABLE).map(|i| (1000 + i).to_string()).collect();
-    let paths: Vec<String> = (0..MIN_TABLE)
-        .map(|i| format!("rbxasset://fonts/{i}.mesh"))
-        .collect();
-    for (id, path) in ids.iter().zip(&paths) {
-        strings.push(id.as_str());
-        strings.push(path.as_str());
-    }
-    let mut bytes = literals(&strings);
-    bytes.extend(vec![0u8; 2 * READ_PAST_TABLE as usize]);
-    bytes.extend(literals(&["7", "rbxasset://fonts/late.mesh"]));
-    let table = scan(bytes.as_slice());
-    assert_eq!(table.len(), MIN_TABLE);
-    assert!(!table.contains_key("fonts/late.mesh"));
-}
-
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rbx_assets_legacy_{name}_{}", std::process::id()));
+fn temp_dir() -> PathBuf {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rbx-legacy-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn full_table(extra: (&str, u64)) -> Table {
-    let mut table: Table = (0..MIN_TABLE as u64)
-        .map(|i| (format!("fonts/{i}.mesh"), i))
-        .collect();
-    table.insert(extra.0.to_string(), extra.1);
-    table
+fn details(creator: u64, description: &str) -> Value {
+    json!({ "Description": description, "Creator": { "Id": creator, "CreatorType": "User" } })
+}
+
+/// Answers the first search with `hits` and later ones with nothing,
+/// economy details from `details`, and logs every URL.
+fn server<'a>(
+    hits: Value,
+    details: &'a HashMap<u64, Value>,
+    log: &'a mut Vec<String>,
+) -> impl FnMut(&str) -> Result<Option<Value>, Unreachable> + 'a {
+    let mut first = Some(hits);
+    move |url: &str| {
+        log.push(url.to_string());
+        if url.starts_with(SEARCH) {
+            return Ok(Some(first.take().unwrap_or(json!({ "data": [] }))));
+        }
+        let id = url
+            .trim_start_matches(&format!("{DETAILS}/"))
+            .trim_end_matches("/details");
+        Ok(details.get(&id.parse().unwrap()).cloned())
+    }
 }
 
 #[test]
-fn a_fresh_table_is_kept_on_disk_and_answers_the_next_run_without_a_refresh() {
-    let dir = temp_dir("kept");
-    let first = LegacyTable::new(dir.clone());
-    let id = first.id_for("Fonts\\Sword.mesh", || {
-        Some((
-            "version-a".into(),
-            full_table(("fonts/sword.mesh", 12221720)),
-        ))
-    });
-    assert_eq!(id, Some(12221720));
-    assert!(first.has("version-a"));
+fn only_a_roblox_upload_described_as_the_path_counts() {
+    let details = HashMap::from([
+        (5, details(77, "\\sounds\\swordlunge.wav")),
+        (6, details(1, "\\sounds\\swordslash.wav")),
+        (7, details(1, "\\sounds\\swordlunge.wav")),
+    ]);
+    let mut log = Vec::new();
+    let hits = json!({ "data": [{ "id": 5 }, { "id": 6 }, { "id": 404 }, { "id": 7 }] });
 
-    let next = LegacyTable::new(dir.clone());
+    let found = search_with(
+        "Sounds/SwordLunge.wav",
+        &mut server(hits, &details, &mut log),
+    );
+
+    assert_eq!(found.unwrap(), Some(7));
+    assert!(log[0].starts_with(&format!(
+        "{SEARCH}/3?keyword=swordlunge.wav&creatorTargetId=1"
+    )));
+}
+
+#[test]
+fn a_miss_tries_the_path_in_both_slash_styles() {
+    let mut log = Vec::new();
+    let found = search_with(
+        "fonts/sword.mesh",
+        &mut server(json!({ "data": [] }), &HashMap::new(), &mut log),
+    );
+
+    assert_eq!(found.unwrap(), None);
+    let keywords: Vec<&str> = log
+        .iter()
+        .map(|url| {
+            url.split("keyword=")
+                .nth(1)
+                .unwrap()
+                .split('&')
+                .next()
+                .unwrap()
+        })
+        .collect();
     assert_eq!(
-        next.id_for("fonts/sword.mesh", || panic!("cached")),
+        keywords,
+        ["sword.mesh", "%5Cfonts%5Csword.mesh", "fonts%2Fsword.mesh"]
+    );
+    assert!(log[0].starts_with(&format!("{SEARCH}/40?")));
+}
+
+#[test]
+fn a_found_id_is_kept_on_disk_for_later_runs() {
+    let dir = temp_dir();
+    let ids = LegacyIds::new(dir.clone());
+    assert_eq!(
+        ids.id_for("Fonts\\Sword.mesh", |_| Ok(Some(12221720))),
         Some(12221720)
     );
-    std::fs::remove_dir_all(dir).unwrap();
+
+    let next_run = LegacyIds::new(dir.clone());
+    let id = next_run.id_for("fonts/sword.mesh", |_| panic!("searched again"));
+
+    assert_eq!(id, Some(12221720));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
-fn a_miss_refreshes_once_per_run() {
-    let dir = temp_dir("once");
-    let table = LegacyTable::new(dir.clone());
-    let calls = std::cell::Cell::new(0);
-    let refresh = || {
-        calls.set(calls.get() + 1);
-        None
-    };
-    assert_eq!(table.id_for("fonts/x.mesh", refresh), None);
-    assert_eq!(table.id_for("fonts/x.mesh", refresh), None);
-    assert_eq!(calls.get(), 1);
-    std::fs::remove_dir_all(dir).unwrap();
+fn a_miss_is_searched_once_per_run_and_an_unreachable_search_every_time() {
+    let dir = temp_dir();
+    let ids = LegacyIds::new(dir.clone());
+    let mut searches = 0;
+
+    for _ in 0..3 {
+        ids.id_for("fonts/gone.mesh", |_| {
+            searches += 1;
+            Ok(None)
+        });
+        ids.id_for("fonts/offline.mesh", |_| {
+            searches += 10;
+            Err(Unreachable)
+        });
+    }
+
+    assert_eq!(searches, 31);
+    assert!(!dir.join(FILE).exists());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
-#[test]
-fn a_short_scan_is_not_kept() {
-    let dir = temp_dir("short");
-    let table = LegacyTable::new(dir.clone());
-    let short: Table = [("fonts/sword.mesh".to_string(), 1)].into();
-    assert_eq!(
-        table.id_for("fonts/sword.mesh", || Some(("version-a".into(), short))),
-        None
-    );
-    assert!(!table.has("version-a"));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn the_newest_cached_table_answers() {
-    let dir = temp_dir("newest");
-    let write = |version: &str, table: &Table, age: u64| {
-        let path = dir.join(format!("{version}{SUFFIX}"));
-        std::fs::write(&path, format(table)).unwrap();
-        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_modified(when)
-            .unwrap();
-    };
-    write("version-old", &full_table(("fonts/sword.mesh", 1)), 600);
-    write("version-new", &full_table(("fonts/sword.mesh", 2)), 60);
-    let table = LegacyTable::new(dir.clone());
-    assert_eq!(table.id_for("fonts/sword.mesh", || None), Some(2));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-// Needs the network: the table read out of the live Studio build.
+// Hits the real Creator Store and economy API.
 #[test]
 #[ignore]
-fn the_live_studio_build_names_the_classic_sword() {
-    let body = rbx_net::agent()
-        .get("https://clientsettings.roblox.com/v2/client-version/WindowsStudio64")
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_to_string()
-        .unwrap();
-    let version = crate::native::client_version_upload(&body).unwrap();
-    let table = scan_cdn("https://setup.rbxcdn.com", &version).unwrap();
-    assert_eq!(table["fonts/sword.mesh"], 12221720);
-    assert!(table.contains_key("textures/gunwaitcursor.png"));
+fn the_live_search_finds_roblox_s_classic_sounds() {
+    assert_eq!(
+        search_catalog("sounds/swordlunge.wav").unwrap(),
+        Some(12222208)
+    );
 }

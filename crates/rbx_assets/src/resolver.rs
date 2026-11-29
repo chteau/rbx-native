@@ -112,9 +112,9 @@ impl AssetResolver {
     }
 
     /// A file no package or install serves, through the catalogue asset
-    /// that stands in for it: the engine's own legacy table first, then
-    /// [`SUBSTITUTES`]. Kept under the path too, so an offline pack pins it
-    /// and an offline run finds it without the table. `err` when neither
+    /// that stands in for it: Roblox's own upload of it found on the
+    /// Creator Store first, then [`SUBSTITUTES`]. Kept under the path too,
+    /// so an offline pack pins it and an offline run finds it as it is. `err` when neither
     /// knows the path or the asset can't be had.
     fn resolve_stand_in(&self, path: &str, err: AssetError) -> Result<Vec<u8>, AssetError> {
         let Some(id) = self.native.legacy_id(path).or_else(|| substitute_for(path)) else {
@@ -247,15 +247,17 @@ mod tests {
     }
 
     // `icons/` has no content package, so nothing here reaches the network:
-    // the cached legacy table answers and the fetcher serves the asset.
+    // the cached search answer names the id and the fetcher serves it.
     #[test]
-    fn a_classic_path_no_package_holds_resolves_through_the_legacy_table() {
+    fn a_classic_path_no_package_holds_resolves_through_its_catalogue_id() {
         let cache = temp_cache();
         let packages = cache.native_packages_dir();
         std::fs::create_dir_all(&packages).unwrap();
-        let mut table: String = (0..64).map(|i| format!("icons/{i}.png\t{i}\n")).collect();
-        table.push_str("icons/lock_dn.png\t23629186\n");
-        std::fs::write(packages.join("version-a-legacy-content.tsv"), table).unwrap();
+        std::fs::write(
+            packages.join("legacy-content-ids.tsv"),
+            "icons/lock_dn.png\t23629186\n",
+        )
+        .unwrap();
         let fetcher = MemoryFetcher::new();
         fetcher.insert(23629186, b"png".to_vec());
         let native = NativeContent::with_local_install(packages, None);

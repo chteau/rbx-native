@@ -10,7 +10,7 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use crate::error::AssetError;
-use crate::legacy::{self, LegacyTable, Table};
+use crate::legacy::{self, LegacyIds};
 use crate::local_install::LocalInstall;
 use crate::sober::Sober;
 
@@ -61,7 +61,7 @@ pub struct NativeContent {
     /// Built once here rather than per lookup: offline, every asset in a
     /// place misses the CDN and lands on it.
     local_install: Option<LocalInstall>,
-    legacy: LegacyTable,
+    legacy: LegacyIds,
 }
 
 impl NativeContent {
@@ -69,7 +69,7 @@ impl NativeContent {
     /// (conventionally `<asset cache root>/native-packages/`).
     pub fn new(packages_dir: PathBuf) -> Self {
         Self {
-            legacy: LegacyTable::new(packages_dir.clone()),
+            legacy: LegacyIds::new(packages_dir.clone()),
             packages_dir,
             local_install: LocalInstall::new(),
         }
@@ -83,7 +83,7 @@ impl NativeContent {
         local_install: Option<LocalInstall>,
     ) -> Self {
         Self {
-            legacy: LegacyTable::new(packages_dir.clone()),
+            legacy: LegacyIds::new(packages_dir.clone()),
             packages_dir,
             local_install,
         }
@@ -101,35 +101,10 @@ impl NativeContent {
             .or_else(|cdn_err| self.fetch_fallback(path).ok_or(cdn_err))
     }
 
-    /// The catalogue asset the engine serves for a classic `path` no package
+    /// The public asset Roblox serves for a classic `path` no package
     /// holds any more (see [`crate::legacy`]).
     pub(crate) fn legacy_id(&self, path: &str) -> Option<u64> {
-        self.legacy.id_for(path, || self.read_legacy_table())
-    }
-
-    /// The legacy table of the current Studio build, unless it is cached
-    /// already: from a local install of that build, else from the CDN.
-    /// Offline, from the newest local Studio there is.
-    fn read_legacy_table(&self) -> Option<(String, Table)> {
-        let binaries = self
-            .local_install
-            .as_ref()
-            .map(LocalInstall::studio_binaries)
-            .unwrap_or_default();
-        let Ok(version) = fetch_studio_version() else {
-            return binaries
-                .iter()
-                .find_map(|(version, exe)| Some((version.clone(), legacy::scan_file(exe)?)));
-        };
-        if self.legacy.has(&version) {
-            return None;
-        }
-        let table = binaries
-            .iter()
-            .find(|(installed, _)| *installed == version)
-            .and_then(|(_, exe)| legacy::scan_file(exe))
-            .or_else(|| legacy::scan_cdn(SETUP_CDN, &version))?;
-        Some((version, table))
+        self.legacy.id_for(path, legacy::search_catalog)
     }
 
     /// The sources tried once the CDN has failed, in order.
@@ -310,7 +285,7 @@ fn fetch_studio_version() -> Result<String, AssetError> {
 
 /// `clientVersionUpload` out of the client-settings answer,
 /// `{"version": "0.748.0.7481526", "clientVersionUpload": "version-8d7a1009c17e4ff8", ...}`.
-pub(crate) fn client_version_upload(body: &str) -> Option<String> {
+fn client_version_upload(body: &str) -> Option<String> {
     let (_, rest) = body.split_once("\"clientVersionUpload\"")?;
     let (_, rest) = rest.split_once('"')?;
     let (value, _) = rest.split_once('"')?;
