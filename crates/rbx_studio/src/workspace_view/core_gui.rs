@@ -55,6 +55,10 @@ const SHORT_MENU: f32 = 600.;
 const BLUE: u32 = 0x1e3072;
 /// The equipped slot's outline.
 const HELD: u32 = 0x5a8ee9;
+/// The Escape menu's backdrop over the whole view, and its panel over
+/// that. The game and its GUI stay drawn under both, as in Studio.
+const MENU_BACKDROP: u32 = 0x00000080;
+const MENU_PANEL: u32 = 0x000000b3;
 
 /// What the player asked of the run through the core GUI, for the shell.
 #[derive(Clone, Debug, PartialEq)]
@@ -1142,7 +1146,7 @@ impl WorkspaceView {
             .w(px(840.))
             .max_w(relative(0.94))
             .rounded(px(10.))
-            .bg(rgba(0x000000b3))
+            .bg(rgba(MENU_PANEL))
             .text_color(rgb(WHITE))
             .flex()
             .flex_col();
@@ -1153,7 +1157,7 @@ impl WorkspaceView {
             .pb(px(if short { 12. } else { 52. }))
             .flex()
             .justify_center()
-            .bg(rgba(0x00000080))
+            .bg(rgba(MENU_BACKDROP))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
@@ -1718,7 +1722,7 @@ mod tests {
     use gpui_kit::Keystroke;
     use rbx_sim::gui::CoreGui;
 
-    use super::{Confirm, CoreAction, CoreGuiView};
+    use super::{Confirm, CoreAction, CoreGuiView, MENU_BACKDROP, MENU_PANEL};
 
     fn press(view: &mut CoreGuiView, key: &str) -> bool {
         let keystroke = Keystroke {
@@ -1844,5 +1848,17 @@ mod tests {
         assert!(view.list_hidden);
         press(&mut view, "tab");
         assert!(!view.list_hidden);
+    }
+
+    /// Studio 0.748's Escape menu dims the game's GUI rather than hiding
+    /// it: a magenta Frame under the panel read 38,0,38 and the sky under
+    /// the header strip went from 107 to 53.
+    #[test]
+    fn the_escape_menu_dims_the_game_gui_like_studio() {
+        let left = |colour: u32| 1.0 - f32::from((colour & 0xff) as u8) / 255.0;
+        let under_panel = 255.0 * left(MENU_BACKDROP) * left(MENU_PANEL);
+        assert!((under_panel - 38.0).abs() <= 1.0, "{under_panel}");
+        let under_backdrop = 107.0 * left(MENU_BACKDROP);
+        assert!((under_backdrop - 53.0).abs() <= 1.0, "{under_backdrop}");
     }
 }

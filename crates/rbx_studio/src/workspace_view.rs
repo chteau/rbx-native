@@ -414,6 +414,14 @@ pub(crate) struct WorkspaceView {
     pub(crate) play: Option<PlayInput>,
     /// Play (local)'s default core GUI over the view (see `core_gui`).
     pub(crate) core_gui: core_gui::CoreGuiView,
+    /// What an input method is composing over a running game, committed
+    /// before a key that ends the typing (see `game_text`).
+    composing: game_text::Composition,
+    /// A key went down over a running game since the last text: the text
+    /// is that key's. Text with no key before it (Windows' `VK_PACKET`, an
+    /// on-screen keyboard, a remote desktop sending characters) taps its
+    /// key for the game too.
+    keyed: bool,
     /// The free camera from before Play (local), put back on Stop.
     play_return: Option<Pose>,
     /// The running game's camera projection the view follows, once it does
@@ -580,6 +588,8 @@ impl WorkspaceView {
             debug_wheel: scroll::debug_wheel(),
             play: None,
             core_gui: core_gui::CoreGuiView::default(),
+            composing: game_text::Composition::default(),
+            keyed: false,
             play_return: None,
             play_ortho: None,
             play_scale: 1.0,
@@ -1120,6 +1130,7 @@ impl WorkspaceView {
     /// Text the platform typed into the view while a game runs (see
     /// `game_text`): the open chat bar's, else the game's focused TextBox's.
     fn game_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let keyless = !std::mem::take(&mut self.keyed);
         let typed = game_text::typed(text);
         if typed.is_empty() {
             return;
@@ -1127,8 +1138,12 @@ impl WorkspaceView {
         if self.core_gui.paste(&typed) {
             cx.notify();
         } else if !self.core_gui.has_keys() {
+            let azerty = Layout::of(cx.keyboard_layout().name()) == Layout::Azerty;
             if let Some(play) = self.play.as_mut() {
                 play.text(&typed);
+                if keyless {
+                    play.tap_typed(&typed, azerty);
+                }
             }
         }
     }
@@ -1137,6 +1152,14 @@ impl WorkspaceView {
     /// menu's to open or work, so the platform mustn't type it as well
     /// (the `/` that opens the chat isn't in the message).
     fn key(&mut self, keystroke: &Keystroke, pressed: bool, cx: &mut Context<Self>) -> bool {
+        // A composition still open is the box's text before Return or Tab
+        // takes the focus away, so `FocusLost` reads it whole.
+        if pressed && self.play.is_some() {
+            if let Some(text) = self.composing.before_key(&keystroke.key) {
+                self.game_text(&text, cx);
+            }
+        }
+        self.keyed = pressed;
         if self.terrain_key(&keystroke.key, pressed, cx) {
             return false;
         }
@@ -1326,7 +1349,7 @@ impl WorkspaceView {
     /// A running game's camera projection: `Some((OrthographicSize,
     /// OrthographicMode))` while its client camera is Orthographic, which
     /// Studio's Play view follows with the Orthographic Camera beta, flat
-    /// over black like an orthographic place camera in Edit.
+    /// and clipped at the eye like an orthographic place camera in Edit.
     pub(crate) fn set_play_projection(&mut self, span: Option<(f32, rbx_viewer::OrthoAxis)>) {
         if self.play_ortho == Some(span) {
             return;

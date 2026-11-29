@@ -373,6 +373,7 @@ impl Shell {
         self.roblox.dialog = None;
         // What is on screen, not what the DOM held when typing last paused.
         self.flush_script_edits(cx);
+        self.share_on_publish(cx);
         let encoded = if self.strip_on_publish {
             self.format.encode(&crate::strip::stripped(&self.dom))
         } else {

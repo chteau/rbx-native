@@ -956,8 +956,10 @@ impl Shell {
             self.viewport
                 .update(cx, |viewport, _| viewport.core_gui.joining = true);
         }
-        // The server has no player, so no screen of its own.
-        self.show_player_gui(Some(rbx_viewer::NO_PLAYER_GUI), cx);
+        // Play's player screens come once the player joins, none before.
+        // Run has no player at all and draws StarterGui's screens, as
+        // Studio's Run does.
+        self.show_player_gui(playing.then_some(rbx_viewer::NO_PLAYER_GUI), cx);
         self.properties = Properties::new(self.database.clone());
         self.rebuild_explorer(cx);
         let started = if playing {
@@ -1086,7 +1088,8 @@ impl Shell {
 
     /// Draws `player_gui`'s screens (a `PlayerGui` in the shown tree)
     /// instead of `StarterGui`'s, or (`None`) the edit view's again; the
-    /// viewport re-plans its GUI when that changes.
+    /// viewport re-plans its GUI when that changes. The game's screens stay
+    /// up under the Escape menu, dimmed by its backdrop, as in Studio.
     fn show_player_gui(&mut self, player_gui: Option<rbx_dom::Ref>, cx: &mut Context<Self>) {
         if self.play.live.local.shown_gui == player_gui {
             return;

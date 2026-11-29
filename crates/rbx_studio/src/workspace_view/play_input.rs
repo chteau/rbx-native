@@ -177,6 +177,17 @@ impl PlayInput {
         });
     }
 
+    /// A character that came with no key (see `WorkspaceView::keyed`):
+    /// the game also gets a press of the key it is on, so `W` still walks.
+    pub(crate) fn tap_typed(&mut self, text: &str, azerty: bool) {
+        let mut chars = text.chars();
+        if let (Some(c), None) = (chars.next(), chars.next()) {
+            if let Some(code) = key_code(&c.to_string(), azerty) {
+                self.tap(&code);
+            }
+        }
+    }
+
     /// Shift, which only ever arrives as a modifier change.
     pub(crate) fn shift(&mut self, held: bool) {
         self.code("LeftShift".to_owned(), held);
@@ -253,6 +264,26 @@ impl PlayInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A character with no key (Windows' `VK_PACKET`) still presses its key
+    /// for the game; a whole string (an input method's commit) presses none.
+    #[test]
+    fn a_keyless_character_taps_its_key() {
+        let mut play = PlayInput::default();
+        play.tap_typed("w", false);
+        play.tap_typed("\u{e9}", true);
+        play.tap_typed("\u{3042}\u{3044}", false);
+        let codes: Vec<(String, bool)> = play
+            .take()
+            .into_iter()
+            .filter_map(|input| match input {
+                Input::Key { code, down } => Some((code, down)),
+                _ => None,
+            })
+            .collect();
+        let expected = [("W", true), ("W", false), ("Two", true), ("Two", false)];
+        assert_eq!(codes, expected.map(|(code, down)| (code.to_owned(), down)));
+    }
 
     #[test]
     fn keys_become_key_codes_by_position() {

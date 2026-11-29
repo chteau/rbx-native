@@ -317,3 +317,106 @@ end)
         "{lines:?}"
     );
 }
+
+/// An input method's commit and the Return that ends the box land in the
+/// same frame (the platform hands both over before the game's next step):
+/// `FocusLost` already sees the committed text, a value starting with an
+/// accented letter printed on its own too.
+#[test]
+fn a_commit_and_return_in_one_frame_reach_focus_lost_in_order() {
+    let mut session = playing(
+        r#"
+local box = script.Parent.Box
+box.ClearTextOnFocus = false
+box.FocusLost:Connect(function(enter) print("TB:", box.Text, enter) end)
+"#,
+    );
+    session.act(
+        rbx_sim::Peer::Client(0),
+        rbx_sim::replay::Action::Command(
+            "game.Players.LocalPlayer.PlayerGui.Screen.Box:CaptureFocus()".into(),
+        ),
+    );
+    session.step();
+    session.step();
+    output(&mut session);
+    session.input(
+        0,
+        Input::Text {
+            text: "\u{e9}\u{e0} coll\u{e9}-\u{e9}\u{e0}".into(),
+        },
+    );
+    for down in [true, false] {
+        session.input(
+            0,
+            Input::Key {
+                code: "Return".into(),
+                down,
+            },
+        );
+    }
+    session.step();
+    let lines = output(&mut session);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.ends_with("TB: \u{e9}\u{e0} coll\u{e9}-\u{e9}\u{e0} true")),
+        "{lines:?}"
+    );
+}
+
+/// `script.Parent.Text` in a FocusLost handler reads what the player typed,
+/// not the Text the box had when the script loaded: `script` is DOM-backed,
+/// so Luau must not cache the import chain rooted at it.
+#[test]
+fn focus_lost_reads_the_typed_text_through_script_parent() {
+    let mut dom = place("");
+    let starter = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == "StarterGui"))
+        .unwrap();
+    let screen = dom.get(starter).unwrap().children()[0];
+    let tb = dom
+        .get(screen)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| dom.get(*c).unwrap().name() == "Box")
+        .unwrap();
+    let _ = dom.set_property(tb, "Text", Variant::String("start".into()));
+    let _ = dom.set_property(tb, "ClearTextOnFocus", Variant::Bool(false));
+    let script = dom.new_instance("LocalScript", "LS", Some(tb));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            "print('loaded', script.Parent.Text)\n\
+             script.Parent.FocusLost:Connect(function(enter) print('TB:', script.Parent.Text, enter) end)"
+                .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(1.0);
+    output(&mut session);
+    click(&mut session, 150.0, 275.0);
+    session.input(
+        0,
+        Input::Text {
+            text: " typed".into(),
+        },
+    );
+    session.step();
+    key(&mut session, "Return");
+    session.step();
+    let lines = output(&mut session);
+    assert!(
+        lines.iter().any(|l| l.ends_with("TB: start typed true")),
+        "{lines:?}"
+    );
+}
