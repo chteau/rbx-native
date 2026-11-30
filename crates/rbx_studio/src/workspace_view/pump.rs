@@ -119,6 +119,9 @@ enum Command {
     /// The device screen the `ScreenGui` overlay is laid out as, see
     /// `Headless::set_gui_screen`.
     GuiScreen(Option<(u32, u32)>),
+    /// The display's scale factor the overlay lays out in points by, see
+    /// `Headless::set_gui_scale`.
+    GuiScale(f32),
     /// Whether the `ScreenGui` overlay is drawn, see
     /// `Headless::set_screen_gui_shown`.
     ScreenGuiShown(bool),
@@ -392,6 +395,10 @@ impl Pump {
     /// frame's own size with `None`.
     pub(super) fn gui_screen(&self, screen: Option<(u32, u32)>) {
         let _ = self.commands.send(Command::GuiScreen(screen));
+    }
+
+    pub(super) fn gui_scale(&self, scale: f32) {
+        let _ = self.commands.send(Command::GuiScale(scale));
     }
 
     pub(super) fn screen_gui_shown(&self, shown: bool) {
@@ -1018,6 +1025,7 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::TerrainPreview(chunks) => rendering.viewer.preview_terrain(chunks),
         Command::Gizmo(gizmo) => rendering.viewer.set_gizmo(gizmo),
         Command::GuiScreen(screen) => rendering.viewer.set_gui_screen(screen),
+        Command::GuiScale(scale) => rendering.viewer.set_gui_scale(scale),
         Command::ScreenGuiShown(shown) => rendering.viewer.set_screen_gui_shown(shown),
         Command::PseudoLocale(locale) => {
             *rendering.pseudo = locale;

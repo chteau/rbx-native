@@ -280,6 +280,12 @@ fn main() {
     crash_log::init();
     // Before anything can ask whether a beta feature is on.
     beta::init();
+    // `InsertService:LoadAsset` and `game:GetObjects` in Edit download what
+    // the Toolbox would insert, for the Command Bar and for a plugin that
+    // runs before any command has; nothing is ever uploaded.
+    rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
+        mcp::toolbox_fetch(id).map(|(dom, _)| dom)
+    }));
     // Clears the last update's leftovers and starts the launch check, on its
     // own thread: nothing here waits for the network.
     updater::startup();

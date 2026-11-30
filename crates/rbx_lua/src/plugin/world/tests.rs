@@ -92,3 +92,42 @@ fn players_exists_on_a_place_without_one() {
     );
     assert_eq!(out, "Players true");
 }
+
+#[test]
+fn load_asset_wraps_the_asset_in_a_model_parented_to_nil() {
+    super::mock_models();
+    let out = eval(
+        r#"local model = game:GetService("InsertService"):LoadAsset(1)
+        local part = model:FindFirstChild("Crate")
+        return model.ClassName .. " " .. model.Name .. " " .. tostring(model.Parent)
+            .. " " .. part.ClassName .. " " .. part.Face.ClassName"#,
+    );
+    assert_eq!(out, "Model Model nil Part Decal");
+}
+
+#[test]
+fn get_objects_returns_the_asset_s_own_roots() {
+    super::mock_models();
+    let out = eval(
+        r#"local list = game:GetObjects("rbxassetid://1")
+        local again = game:GetObjects("http://www.roblox.com/asset/?id=1")
+        return #list .. " " .. list[1].Name .. " " .. tostring(list[1].Parent) .. " " .. #again"#,
+    );
+    assert_eq!(out, "1 Crate nil 1");
+}
+
+#[test]
+fn a_missing_asset_errors_like_studio() {
+    super::mock_models();
+    let out = eval(
+        r#"local ok, err = pcall(function()
+            return game:GetService("InsertService"):LoadAsset(2)
+        end)
+        return tostring(ok) .. " " .. err"#,
+    );
+    assert!(
+        out.ends_with("InsertService:LoadAsset() failed because HTTP 404 (Not Found)"),
+        "{out}"
+    );
+    assert!(out.starts_with("false "), "{out}");
+}

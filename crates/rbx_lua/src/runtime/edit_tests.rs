@@ -138,3 +138,25 @@ fn offsets_take_any_number_and_cut_it() {
     let printed = lines("print(UDim2.fromOffset(1.5, -2.7)) print(UDim.new(0, 9.9))");
     assert_eq!(printed, ["{0, 1}, {0, -2}", "0, 9"]);
 }
+
+/// The bar's `InsertService:LoadAsset` and `game:GetObjects` go through the
+/// editor's model download (mocked here: asset 1 is a `Part` named `Crate`).
+#[test]
+fn load_asset_and_get_objects_download_the_asset() {
+    crate::plugin::world::mock_models();
+    let printed = lines(
+        "local model = game:GetService('InsertService'):LoadAsset(1) \
+         print(model.ClassName, model.Name, model.Parent, model.Crate.ClassName) \
+         local objects = game:GetObjects('rbxassetid://1') \
+         print(#objects, objects[1].Name, objects[1].Parent) \
+         print(pcall(function() return game:GetService('InsertService'):LoadAsset(7) end))",
+    );
+    assert_eq!(
+        printed,
+        [
+            "Model Model nil Part",
+            "1 Crate nil",
+            "false InsertService:LoadAsset() failed because HTTP 404 (Not Found)"
+        ]
+    );
+}
