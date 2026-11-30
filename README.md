@@ -123,7 +123,10 @@ layout code and the editor's per-frame pixel loops (`rbx_pixels`) are compiled
 at `opt-level = 3` even in debug, since they're way too slow otherwise. The
 editor crate itself isn't: optimised, any edit to it meant re-optimising most
 of it, so a rebuild took minutes instead of seconds. See the workspace
-`Cargo.toml` for the numbers.
+`Cargo.toml` for the numbers. The catch is a choppier UI in a debug build
+(about half the frame rate while you orbit a big place), so when you want to
+actually use one, `cargo run-smooth [place.rbxl]` runs the editor optimised
+on top of the same dev dependencies.
 
 ### Workspace crates
 
