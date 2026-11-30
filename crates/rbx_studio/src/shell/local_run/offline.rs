@@ -243,10 +243,7 @@ impl Shell {
 
     /// Make available offline: packs the open place in the background.
     pub(in crate::shell) fn offline_pack(&mut self, cx: &mut Context<Self>) {
-        if !crate::beta::enabled(super::BETA_ID)
-            || self.play.live.local.offline.packing.is_some()
-            || self.local_run_active()
-        {
+        if self.play.live.local.offline.packing.is_some() || self.local_run_active() {
             return;
         }
         if rbx_net::is_offline() {

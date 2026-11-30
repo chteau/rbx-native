@@ -54,16 +54,6 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: "Countdown icons on autopilot: timers over the current icon, uploaded for review early, swapped in at their time by the editor or a background helper the OS runs while the PC is on. Not yet tried against Roblox: the icon swap needs the key's legacy-universe:manage permission.",
     },
     Feature {
-        id: crate::shell::PSEUDO_LOC_BETA_ID,
-        name: "Pseudo-localization",
-        description: "Previews every GUI text longer and accented (and optionally right to left) in the 3D view and the UI Editor, lists what no longer fits, and writes the place's user-facing strings into a LocalizationTable. The preview never touches the place; overflow is measured, not yet suggested fixes.",
-    },
-    Feature {
-        id: crate::shell::PERF_BETA_ID,
-        name: "Performance heatmap: totals and models",
-        description: "Adds Total and Physics to the Viewport dock's Performance view and ranks the costliest models with a breakdown of what each costs: triangles, texture memory, instances, physics, shadows and overdraw. The weights are an estimate, not Roblox's own costs.",
-    },
-    Feature {
         id: LUAU_EXPORTS_BETA_ID,
         name: "Luau Exports and Cyclic Requires",
         description: "export local, export const and export function in a ModuleScript, like Studio's beta of the same name: the module returns a table of what it exports, and two modules that export can require each other. Mixing export with a top-level return is a compile error there too.",
@@ -112,16 +102,6 @@ pub(crate) const FEATURES: &[Feature] = &[
         id: SOLID_MESHES_BETA_ID,
         name: "Solid Modeling On Meshes",
         description: "Union, Intersect and Negate take MeshParts, like Studio's beta of the same name: a mesh carves as its own triangles, and one that isn't closed is refused in Studio's words. Studio makes a MeshPart that saves only as a box and can't be separated; this makes a union, so the shape saves and Separate gives the MeshPart back. Off, a MeshPart carves as its box.",
-    },
-    Feature {
-        id: crate::shell::REQUIRE_GRAPH_BETA_ID,
-        name: "Module require graph",
-        description: "Window › Require Graph draws every script and ModuleScript with an edge for each require it can resolve statically, and lists cycles, client scripts requiring server-only modules, requires it can't follow, and modules nothing requires.",
-    },
-    Feature {
-        id: crate::shell::LOCAL_RUN_BETA_ID,
-        name: "Local Run",
-        description: "Our own clean-room Roblox runtime, no Roblox client needed. Test › Play (local), Run (local) and Server & Clients play the place right in the editor, with physics, humanoids, your avatar, GUI, sound and remotes, plus the Remote Inspector, Leak Finder, MicroProfiler, Load test and integration specs. Works offline. Close to the real thing, not exact, so real Play stays the reference.",
     },
     Feature {
         id: IF_LOCAL_BETA_ID,

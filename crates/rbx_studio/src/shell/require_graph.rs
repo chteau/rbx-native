@@ -1,4 +1,4 @@
-//! Window › Require Graph, behind the `require-graph` beta switch: every
+//! Window › Require Graph: every
 //! script and `ModuleScript` as a box, an edge for each `require(...)` that
 //! `rbx_audit::require_graph` resolves, and beside the graph what it finds
 //! wrong: cycles, client scripts requiring server-only modules, requires no
@@ -30,7 +30,6 @@ mod issues;
 mod layout;
 mod view;
 
-pub(crate) const BETA_ID: &str = "require-graph";
 /// Opens the window with the editor, for a capture.
 pub(crate) const OPEN_VARIABLE: &str = "RBX_STUDIO_REQUIRE_GRAPH";
 
@@ -56,9 +55,6 @@ pub(crate) struct RequireGraphWindow {
 impl Shell {
     /// Brings the Require Graph forward, opening it if it isn't.
     pub(crate) fn open_require_graph(&mut self, cx: &mut Context<Self>) {
-        if !crate::beta::enabled(BETA_ID) {
-            return;
-        }
         if let Some(existing) = &self.require_graph_window {
             if existing
                 .update(cx, |_, window, _| window.activate_window())

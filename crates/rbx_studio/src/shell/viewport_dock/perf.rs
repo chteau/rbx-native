@@ -1,7 +1,7 @@
 //! The Performance view's section: which measure tints the viewport, the
-//! colour ramp's legend, the place's total, and the costliest parts (and,
-//! for the `perf-models` beta's measures, models), each a row that selects
-//! its part or model and puts the camera on it.
+//! colour ramp's legend, the place's total, and the costliest parts and
+//! models, each a row that selects its part or model and puts the camera on
+//! it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex, Icon};
@@ -16,11 +16,8 @@ use super::super::rows::select_box;
 use super::super::{chrome, Shell};
 use super::rows::{row, CONTROL_HEIGHT, CONTROL_WIDTH};
 
-/// The dropdown's measures; the beta's two round the shipped five.
+/// The dropdown's measures: Total and Physics round the shipped five.
 fn metrics() -> Vec<Metric> {
-    if !crate::beta::enabled(super::super::PERF_BETA_ID) {
-        return Metric::ALL.to_vec();
-    }
     std::iter::once(Metric::Total)
         .chain(Metric::ALL)
         .chain([Metric::Physics])

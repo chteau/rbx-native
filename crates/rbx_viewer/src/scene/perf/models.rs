@@ -1,4 +1,4 @@
-//! The `perf-models` beta's figures: every factor a part costs weighed into
+//! The model-cost figures: every factor a part costs weighed into
 //! one score, and the place's models ranked by the sum of their parts'.
 //!
 //! The weights are an estimate for comparing the parts of one place with

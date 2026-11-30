@@ -9,9 +9,9 @@ use crate::script_templates::Template;
 /// The menu structure itself: Studio 0.748's bar, File / Edit / View /
 /// Plugins / Test / Window / Help, each item where Studio files it and under
 /// Studio's name, this editor's own commands beside their nearest Studio
-/// neighbour. What Studio keeps in a submenu sits flat here, between
-/// separators, in the submenu's order: this bar draws no submenus
-/// (`popup`).
+/// neighbour. Long dropdowns fold into nested submenus the way Studio 0.748
+/// does (File's Import / Export / Advanced, Window's category submenus),
+/// so the File menu fits on a 1080p screen (`popup` draws them).
 ///
 /// Studio has no Model menu; the inserts it held (Part, Folder, the three
 /// script classes and the OOP `ModuleScript`, Mesh, Rig) close Edit, beside
@@ -27,22 +27,18 @@ pub(crate) fn menus(templates: &[Template]) -> Vec<OwnedMenu> {
     menus_with(templates, Betas::current())
 }
 
-/// The beta switches that add menu items.
+/// The beta switches that add menu items. Local Run, Pseudo-localization
+/// and the Require Graph graduated out of Beta Features and are always on;
+/// Update planning is still a beta.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Betas {
     pub(super) update_planning: bool,
-    pub(super) local_run: bool,
-    pub(super) pseudo_loc: bool,
-    pub(super) require_graph: bool,
 }
 
 impl Betas {
     fn current() -> Self {
         Betas {
             update_planning: crate::beta::enabled(crate::update_planning::BETA_ID),
-            local_run: crate::beta::enabled(crate::shell::LOCAL_RUN_BETA_ID),
-            pseudo_loc: crate::beta::enabled(crate::shell::PSEUDO_LOC_BETA_ID),
-            require_graph: crate::beta::enabled(crate::shell::REQUIRE_GRAPH_BETA_ID),
         }
     }
 }
@@ -51,7 +47,7 @@ pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu>
     vec![
         Menu::new("File").items(file_menu(betas)).owned(),
         Menu::new("Edit").items(edit_menu(templates)).owned(),
-        Menu::new("View").items(view_menu(betas)).owned(),
+        Menu::new("View").items(view_menu()).owned(),
         Menu::new("Plugins")
             .items(vec![
                 MenuItem::action("Manage Plugins", MenuManagePlugins),
@@ -61,8 +57,8 @@ pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu>
                 MenuItem::action("Reload Plugins", MenuReloadPlugins),
             ])
             .owned(),
-        Menu::new("Test").items(test_menu(betas)).owned(),
-        Menu::new("Window").items(window_menu(betas)).owned(),
+        Menu::new("Test").items(test_menu()).owned(),
+        Menu::new("Window").items(window_menu()).owned(),
         help_menu(),
     ]
 }
@@ -86,113 +82,128 @@ fn gated(on: bool, item: MenuItem) -> Option<MenuItem> {
     on.then_some(item)
 }
 
+/// A nested dropdown, built from the items that survive their gates.
+fn submenu(name: &str, items: Vec<Option<MenuItem>>) -> MenuItem {
+    MenuItem::submenu(Menu::new(name).items(items.into_iter().flatten()))
+}
+
+/// File grew past a 1080p screen as a flat list, so its groups fold into
+/// submenus the way Studio 0.748 does: the open/save commands stay at the
+/// top, the import and export commands each gather under one entry, the
+/// whole-game and cloud-place commands under Place, the experience-level
+/// settings under Experience, and the auto-saves under Advanced, as Studio
+/// files them.
 fn file_menu(betas: Betas) -> Vec<MenuItem> {
-    [
-        Some(MenuItem::action("New", MenuNewPlace)),
-        Some(MenuItem::action("Open from File\u{2026}", MenuOpenPlace)),
+    vec![
+        MenuItem::action("New", MenuNewPlace),
+        MenuItem::action("Open from File\u{2026}", MenuOpenPlace),
         // Every place of a game in one window (`shell::game`).
-        Some(MenuItem::action("Open Game\u{2026}", MenuOpenGame)),
-        Some(MenuItem::separator()),
+        MenuItem::action("Open Game\u{2026}", MenuOpenGame),
+        MenuItem::separator(),
         // Back to Home; asks first when there are unsaved changes
         // (`shell::close_place`).
-        Some(MenuItem::action("Close Place", MenuClosePlace)),
-        Some(MenuItem::separator()),
-        // Studio's Import is the 3D importer; the image and video uploads
-        // sit under it.
-        Some(MenuItem::action("Import 3D Model\u{2026}", MenuImportModel)),
-        // Studio's own neighbour of Import 3D: a local .rbxm/.rbxmx, into
-        // the selection, nothing uploaded.
-        Some(MenuItem::action(
-            "Insert from File\u{2026}",
-            MenuInsertFromFile,
-        )),
-        Some(MenuItem::action("Import Image\u{2026}", MenuImportImage)),
-        crate::shell::video_upload_enabled()
-            .then(|| MenuItem::action("Import Video\u{2026}", MenuImportVideo)),
-        Some(MenuItem::action("Export as glTF\u{2026}", MenuExportGltf)),
-        Some(MenuItem::action("Export as FBX\u{2026}", MenuExportFbx)),
-        // A folder Argon or Rojo syncs from; Open from File reads one back
-        // (a `*.project.json`).
-        Some(MenuItem::action(
-            "Export as Project\u{2026}",
-            MenuExportProject,
-        )),
-        // A copy without layers and 3D notes (`crate::strip`).
-        Some(MenuItem::action(
-            "Export Clean Copy\u{2026}",
-            MenuExportClean,
-        )),
-        Some(MenuItem::separator()),
+        MenuItem::action("Close Place", MenuClosePlace),
+        MenuItem::separator(),
         // Save to File writes back to the file being edited (Ctrl+S), Save
         // to File As… asks for a new one and switches to it (`shell::save`).
-        Some(MenuItem::action("Save to File", MenuSave)),
-        Some(MenuItem::action("Save to File As\u{2026}", MenuSaveToFile)),
-        Some(MenuItem::action(
-            "Save as Template\u{2026}",
-            MenuSaveAsTemplate,
-        )),
+        MenuItem::action("Save to File", MenuSave),
+        MenuItem::action("Save to File As\u{2026}", MenuSaveToFile),
         // Uploads, not local saves: see `shell::roblox_publish`. An
         // unlinked file asks for its place on first use.
-        Some(MenuItem::action("Save to Roblox", MenuSaveToRoblox)),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action("Publish", MenuPublishToRoblox)),
-        Some(MenuItem::action(
-            "Link to Roblox Place\u{2026}",
-            MenuLinkRobloxPlace,
-        )),
-        // Studio's lives under Window; it belongs with the uploads it
-        // browses and restores.
-        Some(MenuItem::action(
-            "Version History\u{2026}",
-            MenuVersionHistory,
-        )),
-        Some(MenuItem::action("Merge Place\u{2026}", MenuMergePlace)),
-        Some(MenuItem::separator()),
-        // A game window's own: every place at once.
-        Some(MenuItem::action("Find in Game\u{2026}", MenuFindInGame)),
-        Some(MenuItem::action("Sync Shared\u{2026}", MenuSyncShared)),
-        Some(MenuItem::action("Save All", MenuSaveAll)),
-        Some(MenuItem::action("Publish All\u{2026}", MenuPublishAll)),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action(
-            "Experience Settings\u{2026}",
-            MenuGameSettings,
-        )),
-        Some(MenuItem::action(
-            "Avatar Settings",
-            MenuToggleAvatarSettings,
-        )),
-        // Experience-level, like Creator Hub keeps them.
-        Some(MenuItem::action("Data Stores\u{2026}", MenuDataStores)),
-        gated(
-            betas.update_planning,
-            MenuItem::action("Update Planning\u{2026}", MenuUpdatePlanning),
+        MenuItem::action("Save to Roblox", MenuSaveToRoblox),
+        MenuItem::action("Publish", MenuPublishToRoblox),
+        MenuItem::separator(),
+        // Studio's Import is the 3D importer; the image and video uploads
+        // and the local insert sit with it.
+        submenu(
+            "Import",
+            vec![
+                Some(MenuItem::action("Import 3D Model\u{2026}", MenuImportModel)),
+                // A local .rbxm/.rbxmx, into the selection, nothing uploaded.
+                Some(MenuItem::action(
+                    "Insert from File\u{2026}",
+                    MenuInsertFromFile,
+                )),
+                Some(MenuItem::action("Import Image\u{2026}", MenuImportImage)),
+                crate::shell::video_upload_enabled()
+                    .then(|| MenuItem::action("Import Video\u{2026}", MenuImportVideo)),
+            ],
         ),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action(
-            "Studio Settings\u{2026}",
-            MenuStudioSettings,
-        )),
-        Some(MenuItem::action("Beta Features\u{2026}", MenuBetaFeatures)),
-        Some(MenuItem::action(
-            "Customize Shortcuts\u{2026}",
-            MenuCustomizeShortcuts,
-        )),
-        Some(MenuItem::action(
-            "Connect an AI Assistant\u{2026}",
-            MenuConnectAi,
-        )),
-        Some(MenuItem::action(
-            "Script Templates\u{2026}",
-            MenuScriptTemplates,
-        )),
-        Some(MenuItem::separator()),
+        submenu(
+            "Export",
+            vec![
+                Some(MenuItem::action("Export as glTF\u{2026}", MenuExportGltf)),
+                Some(MenuItem::action("Export as FBX\u{2026}", MenuExportFbx)),
+                // A folder Argon or Rojo syncs from; Open from File reads one
+                // back (a `*.project.json`).
+                Some(MenuItem::action(
+                    "Export as Project\u{2026}",
+                    MenuExportProject,
+                )),
+                // A copy without layers and 3D notes (`crate::strip`).
+                Some(MenuItem::action(
+                    "Export Clean Copy\u{2026}",
+                    MenuExportClean,
+                )),
+                Some(MenuItem::action(
+                    "Save as Template\u{2026}",
+                    MenuSaveAsTemplate,
+                )),
+            ],
+        ),
+        // The cloud place and whole-game commands: Studio keeps Version
+        // History under Window, but it belongs with the uploads it browses.
+        submenu(
+            "Place",
+            vec![
+                Some(MenuItem::action(
+                    "Link to Roblox Place\u{2026}",
+                    MenuLinkRobloxPlace,
+                )),
+                Some(MenuItem::action(
+                    "Version History\u{2026}",
+                    MenuVersionHistory,
+                )),
+                Some(MenuItem::action("Merge Place\u{2026}", MenuMergePlace)),
+                Some(MenuItem::separator()),
+                // A game window's own: every place at once.
+                Some(MenuItem::action("Find in Game\u{2026}", MenuFindInGame)),
+                Some(MenuItem::action("Sync Shared\u{2026}", MenuSyncShared)),
+                Some(MenuItem::action("Save All", MenuSaveAll)),
+                Some(MenuItem::action("Publish All\u{2026}", MenuPublishAll)),
+            ],
+        ),
+        submenu(
+            "Experience",
+            vec![
+                Some(MenuItem::action(
+                    "Experience Settings\u{2026}",
+                    MenuGameSettings,
+                )),
+                Some(MenuItem::action(
+                    "Avatar Settings",
+                    MenuToggleAvatarSettings,
+                )),
+                // Experience-level, like Creator Hub keeps them.
+                Some(MenuItem::action("Data Stores\u{2026}", MenuDataStores)),
+                gated(
+                    betas.update_planning,
+                    MenuItem::action("Update Planning\u{2026}", MenuUpdatePlanning),
+                ),
+            ],
+        ),
+        MenuItem::separator(),
+        MenuItem::action("Studio Settings\u{2026}", MenuStudioSettings),
+        MenuItem::action("Beta Features\u{2026}", MenuBetaFeatures),
+        MenuItem::action("Customize Shortcuts\u{2026}", MenuCustomizeShortcuts),
+        MenuItem::action("Connect an AI Assistant\u{2026}", MenuConnectAi),
+        MenuItem::action("Script Templates\u{2026}", MenuScriptTemplates),
         // Studio files this under File › Advanced.
-        Some(MenuItem::action("Open Auto Saves", MenuOpenAutoSaves)),
+        submenu(
+            "Advanced",
+            vec![Some(MenuItem::action("Open Auto Saves", MenuOpenAutoSaves))],
+        ),
     ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
 fn edit_menu(templates: &[Template]) -> Vec<MenuItem> {
@@ -214,6 +225,13 @@ fn edit_menu(templates: &[Template]) -> Vec<MenuItem> {
         MenuItem::action("Group", MenuGroup),
         MenuItem::action("Ungroup", MenuUngroup),
         MenuItem::separator(),
+        // The id Sync Shared matches across a game's places.
+        MenuItem::action("Mark as Shared", MenuMarkShared),
+        MenuItem::action("Unmark Shared", MenuUnmarkShared),
+    ];
+    // The inserts the old Model menu held, and the user's own script
+    // templates, under one entry so Edit does not run long.
+    let mut insert = vec![
         MenuItem::action("Insert Part", MenuInsertPart),
         MenuItem::action("Insert Folder", MenuInsertFolder),
         MenuItem::action("Insert Script", MenuInsertScript),
@@ -222,24 +240,22 @@ fn edit_menu(templates: &[Template]) -> Vec<MenuItem> {
         MenuItem::action("Insert ModuleScript (Class)", MenuInsertModuleScriptClass),
         MenuItem::action("Insert Mesh\u{2026}", MenuInsertMesh),
         MenuItem::action("Insert Rig\u{2026}", MenuInsertRig),
-        MenuItem::separator(),
-        // The id Sync Shared matches across a game's places.
-        MenuItem::action("Mark as Shared", MenuMarkShared),
-        MenuItem::action("Unmark Shared", MenuUnmarkShared),
     ];
     if !templates.is_empty() {
-        edit.push(MenuItem::separator());
+        insert.push(MenuItem::separator());
     }
-    edit.extend(templates.iter().enumerate().map(|(index, template)| {
+    insert.extend(templates.iter().enumerate().map(|(index, template)| {
         MenuItem::action(
             format!("Insert {} ({})", template.name, template.class),
             MenuInsertTemplate { index },
         )
     }));
+    edit.push(MenuItem::separator());
+    edit.push(MenuItem::submenu(Menu::new("Insert").items(insert)));
     edit
 }
 
-fn view_menu(betas: Betas) -> Vec<MenuItem> {
+fn view_menu() -> Vec<MenuItem> {
     let mut view = vec![
         // The UI scale, Studio's Zoom In / Zoom Out.
         MenuItem::action("Zoom In", MenuZoomIn),
@@ -266,101 +282,109 @@ fn view_menu(betas: Betas) -> Vec<MenuItem> {
         MenuItem::action("Command Palette\u{2026}", MenuCommandPalette),
     ];
     // Studio's View tab holds these debugging tools; they stay in Window
-    // too, with every other dock. Behind Local Run's beta, as there.
-    if betas.local_run {
-        view.extend([
-            MenuItem::separator(),
-            MenuItem::action("Remote Inspector", MenuToggleRemoteInspector),
-            MenuItem::action("Leak Finder", MenuToggleLeakFinder),
-            MenuItem::action("MicroProfiler", MenuToggleMicroProfiler),
-        ]);
-    }
+    // too, with every other dock. Local Run's, always on since it graduated.
+    view.extend([
+        MenuItem::separator(),
+        MenuItem::action("Remote Inspector", MenuToggleRemoteInspector),
+        MenuItem::action("Leak Finder", MenuToggleLeakFinder),
+        MenuItem::action("MicroProfiler", MenuToggleMicroProfiler),
+    ]);
     view
 }
 
-fn test_menu(betas: Betas) -> Vec<MenuItem> {
-    [
-        Some(MenuItem::action("Play", MenuPlay)),
-        gated(
-            betas.local_run,
-            MenuItem::action("Run (local)", MenuRunLocal),
-        ),
-        Some(MenuItem::action("Stop", MenuStop)),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action(
-            "Controller Emulator",
-            MenuControllerEmulator,
-        )),
+fn test_menu() -> Vec<MenuItem> {
+    vec![
+        MenuItem::action("Play", MenuPlay),
+        MenuItem::action("Run (local)", MenuRunLocal),
+        MenuItem::action("Stop", MenuStop),
+        MenuItem::separator(),
+        MenuItem::action("Controller Emulator", MenuControllerEmulator),
     ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
-/// Studio's Window menu: its docks first, then its submenus' docks in
-/// their order (3D, Collaboration, Debug, Input, Localization, Performance,
-/// Script), then this editor's own docks, then Reset Layout.
-fn window_menu(betas: Betas) -> Vec<MenuItem> {
-    let Betas {
-        local_run,
-        pseudo_loc,
-        require_graph,
-        ..
-    } = betas;
-    [
-        Some(MenuItem::action("Toolbox", MenuToggleToolbox)),
-        Some(MenuItem::action("Properties", MenuToggleProperties)),
-        Some(MenuItem::action("Explorer", MenuToggleExplorer)),
-        Some(MenuItem::action("Output", MenuToggleOutput)),
-        Some(MenuItem::action("Insert Object\u{2026}", MenuInsertObject)),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action("Terrain Editor", MenuToggleTerrainEditor)),
-        Some(MenuItem::action("Collaborators", MenuToggleCollaborators)),
-        Some(MenuItem::action("Call Stack", MenuToggleCallStack)),
-        Some(MenuItem::action("Watch", MenuToggleWatch)),
-        Some(MenuItem::action("Input Actions", MenuToggleInputActions)),
-        gated(
-            pseudo_loc,
-            MenuItem::action("Localization", MenuToggleLocalization),
+/// Studio's Window menu: the everyday docks first, then one submenu per
+/// Studio category (3D, Collaboration, Debug, Input, Localization,
+/// Performance, Script) the way Studio 0.748 groups them, then this
+/// editor's own docks, then Reset Layout. Flat it ran to thirty rows.
+fn window_menu() -> Vec<MenuItem> {
+    vec![
+        MenuItem::action("Toolbox", MenuToggleToolbox),
+        MenuItem::action("Properties", MenuToggleProperties),
+        MenuItem::action("Explorer", MenuToggleExplorer),
+        MenuItem::action("Output", MenuToggleOutput),
+        MenuItem::action("Insert Object\u{2026}", MenuInsertObject),
+        MenuItem::separator(),
+        submenu(
+            "3D",
+            vec![
+                Some(MenuItem::action("Terrain Editor", MenuToggleTerrainEditor)),
+                Some(MenuItem::action("Viewport", MenuToggleViewport)),
+            ],
         ),
-        gated(
-            local_run,
-            MenuItem::action("MicroProfiler", MenuToggleMicroProfiler),
+        submenu(
+            "Collaboration",
+            vec![
+                Some(MenuItem::action("Collaborators", MenuToggleCollaborators)),
+                Some(MenuItem::action("Playtests", MenuTogglePlaytests)),
+            ],
         ),
-        Some(MenuItem::action("Command Bar", MenuToggleCommandBar)),
-        Some(MenuItem::action("Find in Place", MenuToggleFindInPlace)),
-        Some(MenuItem::action(
-            "Script Analysis",
-            MenuToggleScriptAnalysis,
-        )),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action("Viewport", MenuToggleViewport)),
-        // Roblox lists it under UI in its overview docs; it's the UI tab's.
-        Some(MenuItem::action("Style Editor", MenuStyleEditor)),
-        Some(MenuItem::action("Layers", MenuToggleLayers)),
-        Some(MenuItem::action("Loren", MenuToggleLoren)),
-        Some(MenuItem::action("Security Audit", MenuToggleSecurityAudit)),
-        Some(MenuItem::action("Pre-publish Check", MenuTogglePrePublish)),
-        // A window rather than a dock, listed with the docks that read the
-        // place's scripts. Behind its beta switch.
-        gated(
-            require_graph,
-            MenuItem::action("Require Graph", MenuRequireGraph),
+        submenu(
+            "Debug",
+            vec![
+                Some(MenuItem::action("Call Stack", MenuToggleCallStack)),
+                Some(MenuItem::action("Watch", MenuToggleWatch)),
+                Some(MenuItem::action(
+                    "Remote Inspector",
+                    MenuToggleRemoteInspector,
+                )),
+                Some(MenuItem::action("Leak Finder", MenuToggleLeakFinder)),
+                Some(MenuItem::action("Load Test", MenuToggleLoadTest)),
+            ],
         ),
-        Some(MenuItem::action("Playtests", MenuTogglePlaytests)),
-        gated(
-            local_run,
-            MenuItem::action("Remote Inspector", MenuToggleRemoteInspector),
+        submenu(
+            "Input",
+            vec![Some(MenuItem::action(
+                "Input Actions",
+                MenuToggleInputActions,
+            ))],
         ),
-        gated(
-            local_run,
-            MenuItem::action("Leak Finder", MenuToggleLeakFinder),
+        submenu(
+            "Localization",
+            vec![Some(MenuItem::action(
+                "Localization",
+                MenuToggleLocalization,
+            ))],
         ),
-        gated(local_run, MenuItem::action("Load Test", MenuToggleLoadTest)),
-        Some(MenuItem::separator()),
-        Some(MenuItem::action("Reset Layout", MenuResetLayout)),
+        submenu(
+            "Performance",
+            vec![Some(MenuItem::action(
+                "MicroProfiler",
+                MenuToggleMicroProfiler,
+            ))],
+        ),
+        submenu(
+            "Script",
+            vec![
+                Some(MenuItem::action("Command Bar", MenuToggleCommandBar)),
+                Some(MenuItem::action("Find in Place", MenuToggleFindInPlace)),
+                Some(MenuItem::action(
+                    "Script Analysis",
+                    MenuToggleScriptAnalysis,
+                )),
+                // A window rather than a dock, listed with the docks that
+                // read the place's scripts.
+                Some(MenuItem::action("Require Graph", MenuRequireGraph)),
+            ],
+        ),
+        MenuItem::separator(),
+        // This editor's own docks, the ones Studio has no home for.
+        // Roblox lists Style Editor under UI in its overview docs.
+        MenuItem::action("Style Editor", MenuStyleEditor),
+        MenuItem::action("Layers", MenuToggleLayers),
+        MenuItem::action("Loren", MenuToggleLoren),
+        MenuItem::action("Security Audit", MenuToggleSecurityAudit),
+        MenuItem::action("Pre-publish Check", MenuTogglePrePublish),
+        MenuItem::separator(),
+        MenuItem::action("Reset Layout", MenuResetLayout),
     ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
