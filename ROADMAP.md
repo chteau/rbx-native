@@ -1802,6 +1802,19 @@ both the plain fetch failure and the silent fall back to a default
   `*.project.json`/`default.project.json` tree directly (for `luau-lsp`,
   and for opening an Argon project without a running server) is unrelated
   work against the same file-format Rojo also uses, not yet started.
+- [x] **Native Script Sync, Studio's own (not Argon/Rojo).** The built-in
+  feature from <https://create.roblox.com/docs/scripting/sync>: right-click a
+  folder or script container in the Explorer → Sync with Directory, and the
+  subtree is written out under Studio's suffix convention (`.luau` =
+  ModuleScript, `.server`/`.client`/`.legacy`/`.plugin.luau` = Script with
+  that RunContext, `.local.luau` = LocalScript, `init.*.luau` for a
+  script-with-children, directories = Folders). Two-way and live from then on
+  over a `notify` watcher and the same `push_history`/`reflect_changes` DOM
+  path Argon uses: editor edits write the file, file edits update the script,
+  creates/renames/deletes follow on both sides. Start-time differences resolve
+  Keep Studio (default) or Keep Disk; a mid-flight same-script clash is
+  last-writer-wins with an Output note. No project file, just the directory.
+  `shell::script_sync`, verified end to end on a real editor window.
 - [x] **Improve Argon's Diff window to look like GitHub's.** The review
   prompt's Diff window (`shell::argon_diff_window`) now lists the batch
   under Additions / Updates / Removals with an added container's subtree
@@ -2917,9 +2930,13 @@ both the plain fetch failure and the silent fall back to a default
   `beta.json` and applied after a restart: `enabled` answers from the
   choices at launch. A banner counts the pending changes and offers
   "Restart now", which asks to save unsaved work first, then relaunches
-  the editor on the same place. Live co-editing and the MCP server ship behind
-  switches; `RBX_STUDIO_BETA_SAMPLE=1` also lists a sample
-  feature to try the page.
+  the editor on the same place. Live co-editing and Update planning ship
+  behind switches; `RBX_STUDIO_BETA_SAMPLE=1` also lists a sample
+  feature to try the page. Once a feature is proven it graduates out of
+  the list and turns on for everyone, its gating deleted: in 0.3.0 Local
+  Run, the Performance heatmap (totals and models), the Module require
+  graph and Pseudo-localization graduated, and an old `beta.json` that had
+  one turned off no longer hides it.
 - [x] **Your own templates on Home's New row.** File › Save as Template…
   asks for a name (the place's own, to start with) and writes the place as
   it is, open scripts' unsaved text included, to

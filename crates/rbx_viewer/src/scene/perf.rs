@@ -123,7 +123,7 @@ impl Metric {
         Metric::DrawCost,
     ];
 
-    /// The measures behind the `perf-models` beta switch.
+    /// The Total and Physics measures and the model ranking.
     pub const BETA: [Metric; 2] = [Metric::Total, Metric::Physics];
 
     pub fn label(self) -> &'static str {

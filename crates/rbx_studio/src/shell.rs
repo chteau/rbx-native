@@ -83,6 +83,7 @@ mod rig;
 mod roblox_login;
 mod roblox_publish;
 mod roving;
+mod script_sync;
 mod solid_modeling;
 mod studio_presence;
 mod team_presence;
@@ -92,15 +93,11 @@ pub(crate) use coedit::BETA_ID as COEDIT_BETA_ID;
 pub(crate) use export::Export;
 pub(crate) use find_in_place::OpenFindInPlace;
 pub(crate) use layout::{edge_from_key, edge_key, Edge, Panel, SavedEdge, SavedGroup, SavedLayout};
-pub(crate) use local_run::BETA_ID as LOCAL_RUN_BETA_ID;
-pub(crate) use localization::BETA_ID as PSEUDO_LOC_BETA_ID;
-pub(crate) use perf_view::BETA_ID as PERF_BETA_ID;
 pub(crate) use play::copy_name::DEFAULT as PLAY_COPY_NAME_DEFAULT;
 pub(crate) use playtests::DEFAULT_RATE_HZ as PLAYTEST_RATE_DEFAULT;
 pub(crate) use plugins::install_text_box_keys;
 pub(crate) use profiler_dock::OpenMicroProfiler;
 pub(crate) use reimport::BETA_ID as AUTO_REIMPORT_BETA_ID;
-pub(crate) use require_graph::BETA_ID as REQUIRE_GRAPH_BETA_ID;
 pub(crate) use roving::install as install_key_bindings;
 pub(crate) use script_folds::FoldMemory;
 pub(crate) use settings_window::open::{
@@ -542,6 +539,8 @@ pub(crate) struct Shell {
     /// The live connection to an `argon serve` instance, if any, see
     /// `shell::argon_sync`.
     argon: argon_sync::Sync,
+    /// Studio's native Script Sync, see `shell::script_sync`.
+    sync: script_sync::Sync,
     /// Argon's plugin settings, per level, see `settings::argon`. Written
     /// back through `Shell::save_settings` like every other preference.
     argon_settings: crate::settings::argon::ArgonSettings,
@@ -1179,6 +1178,7 @@ impl Shell {
             playtests: playtests::Playtests::new(playtest_rate_hz),
             argon_saved_address: argon_address_setting,
             argon: argon_sync::Sync::default(),
+            sync: script_sync::Sync::default(),
             argon_settings,
             wally_query,
             wally: wally_sync::Search::default(),
@@ -1341,6 +1341,11 @@ impl Shell {
         // behalf.
         shell.apply_debug_align(cx);
 
+        // `RBX_STUDIO_SYNC_START` (see `shell::script_sync`): starts Script
+        // Sync on whatever was just selected, a screenshot aid since nothing
+        // else can click the Explorer menu on the editor's behalf.
+        shell.apply_debug_sync(cx);
+
         // `RBX_STUDIO_DRAG` (see `shell::drag::debug`): applied right after
         // selection, so it moves whatever the file itself or
         // `RBX_STUDIO_SELECT` just selected, a screenshot aid for a group
@@ -1355,10 +1360,9 @@ impl Shell {
         // `shell::perf_view`): turns the Performance view on, a screenshot
         // aid, since its dropdown can't be clicked from outside.
         if let Ok(name) = std::env::var("RBX_STUDIO_PERF") {
-            let beta = crate::beta::enabled(PERF_BETA_ID);
             let metric = rbx_viewer::perf::Metric::ALL
                 .into_iter()
-                .chain(rbx_viewer::perf::Metric::BETA.into_iter().filter(|_| beta))
+                .chain(rbx_viewer::perf::Metric::BETA)
                 .find(|metric| metric.label().to_lowercase().contains(&name.to_lowercase()));
             shell.set_perf_metric(metric, cx);
         }

@@ -251,13 +251,11 @@ impl Command {
         }
     }
 
-    /// False for a beta's command while its switch is off: no key, no row
-    /// in Customize Shortcuts.
+    /// Whether this command has a key and a Customize Shortcuts row. Every
+    /// command does now; kept as a predicate so a future beta can hide one
+    /// again.
     pub(crate) fn available(self) -> bool {
-        match self {
-            Command::MicroProfiler => crate::beta::enabled(crate::shell::LOCAL_RUN_BETA_ID),
-            _ => true,
-        }
+        true
     }
 
     pub(crate) fn from_id(id: &str) -> Option<Command> {

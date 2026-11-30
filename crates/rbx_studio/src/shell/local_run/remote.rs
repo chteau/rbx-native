@@ -206,11 +206,11 @@ fn rate(bytes: u64, seconds: f64) -> f64 {
     bytes as f64 / seconds.max(0.001) / 1000.0
 }
 
-/// Whether collaborators can play a Local Run together: it takes both the
-/// Local Run and the co-edit betas. Off, the Collaborators dock offers no
-/// "Join as player".
+/// Whether collaborators can play a Local Run together. Local Run graduated
+/// and is always on; this still takes the co-edit beta. Off, the
+/// Collaborators dock offers no "Join as player".
 pub(in crate::shell) fn betas_on() -> bool {
-    crate::beta::enabled(super::BETA_ID) && crate::beta::enabled(crate::shell::coedit::BETA_ID)
+    crate::beta::enabled(crate::shell::coedit::BETA_ID)
 }
 
 impl Shell {

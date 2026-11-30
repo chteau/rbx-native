@@ -123,16 +123,27 @@ pub(in crate::shell) fn registry(
         )
     };
     let mut commands = Vec::new();
-    for menu in menus {
-        for item in &menu.items {
-            let OwnedMenuItem::Action {
-                name,
-                action,
-                disabled: false,
-                ..
-            } = item
-            else {
-                continue;
+    // Walks a menu and its submenus: a command in a submenu is still a
+    // palette row, filed under the top-level menu's name.
+    fn walk(
+        items: &[OwnedMenuItem],
+        category: &str,
+        commands: &mut Vec<Command>,
+        command: &impl Fn(&str, &str, Option<String>, Run) -> Command,
+    ) {
+        for item in items {
+            let (name, action) = match item {
+                OwnedMenuItem::Action {
+                    name,
+                    action,
+                    disabled: false,
+                    ..
+                } => (name, action),
+                OwnedMenuItem::Submenu(sub) => {
+                    walk(&sub.items, category, commands, command);
+                    continue;
+                }
+                _ => continue,
             };
             // The palette does not list its own openers: from inside it,
             // either would only do what typing or deleting `>` does.
@@ -149,12 +160,15 @@ pub(in crate::shell) fn registry(
                 continue;
             }
             commands.push(command(
-                &menu.name,
+                category,
                 name.trim_end_matches('…'),
                 hint(action.as_ref()),
                 Run::Action(action.boxed_clone()),
             ));
         }
+    }
+    for menu in menus {
+        walk(&menu.items, &menu.name, &mut commands, &command);
     }
     commands.extend(Tool::TRANSFORM.into_iter().map(|tool| {
         let hint = tool_command(tool).and_then(crate::shortcuts::hint);

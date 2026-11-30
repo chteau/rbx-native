@@ -423,7 +423,6 @@ impl Shell {
     fn test_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let nav = &self.ribbon_nav;
         let idle = self.play.phase == Phase::Idle;
-        let local_beta = crate::beta::enabled(super::local_run::BETA_ID);
         let local_active = self.local_run_active();
         let play = if local_active {
             unavailable_tile(
@@ -433,11 +432,7 @@ impl Shell {
                 "Local Run is running",
             )
         } else if idle && rbx_net::is_offline() {
-            let why = if local_beta {
-                "You\u{2019}re offline, and Play needs Roblox\u{2019}s servers. Play (local) works offline."
-            } else {
-                "You\u{2019}re offline, and Play needs Roblox\u{2019}s servers."
-            };
+            let why = "You\u{2019}re offline, and Play needs Roblox\u{2019}s servers. Play (local) works offline.";
             base_tile("ribbon-play", IconName::Play, "Play", false)
                 .tooltip(move |window, cx| super::tooltip::text(why, window, cx))
         } else if idle {
@@ -494,9 +489,9 @@ impl Shell {
             )
         };
         let (mut play, mut stop, mut invite) = (Some(play), Some(stop), Some(invite));
-        let mut stacks = local_beta.then(|| self.local_run_stacks(cx).map(Some));
+        let mut stacks = Some(self.local_run_stacks(cx).map(Some));
         let mut tiles = Vec::new();
-        for slot in test_tile_order(local_beta) {
+        for slot in test_tile_order() {
             let mut stack_at = |i: usize| stacks.as_mut().and_then(|s| s[i].take());
             let element = match slot {
                 TestTile::Play => play
@@ -844,20 +839,9 @@ pub(super) enum TestTile {
     Controller,
 }
 
-impl TestTile {
-    /// Only there with the Local Run beta on: hidden without it, not greyed.
-    pub(super) fn local_run(self) -> bool {
-        use TestTile::*;
-        matches!(
-            self,
-            PlayLocal | ServerClients | Replay | Players | Data | Offline
-        )
-    }
-}
-
-pub(super) fn test_tile_order(local_beta: bool) -> Vec<TestTile> {
+pub(super) fn test_tile_order() -> Vec<TestTile> {
     use TestTile::*;
-    [
+    vec![
         Play,
         PlayLocal,
         ServerClients,
@@ -872,9 +856,6 @@ pub(super) fn test_tile_order(local_beta: bool) -> Vec<TestTile> {
         Device,
         Controller,
     ]
-    .into_iter()
-    .filter(|tile| local_beta || !tile.local_run())
-    .collect()
 }
 
 /// The Play and Stop tiles in isolation, for the 44x44 layout check.

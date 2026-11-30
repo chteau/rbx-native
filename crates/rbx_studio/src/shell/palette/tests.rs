@@ -53,22 +53,28 @@ fn the_rows_that_need_roblox_are_the_cloud_commands() {
 fn every_live_menu_item_is_a_row_and_no_placeholder_is() {
     let commands = all();
     let menus = menus(&[]);
-    for menu in &menus {
-        for item in &menu.items {
-            let gpui_kit::OwnedMenuItem::Action {
-                name,
-                action,
-                disabled,
-                ..
-            } = item
-            else {
-                continue;
+    // A command in a submenu is a palette row too, filed under the
+    // top-level menu's name.
+    fn check(items: &[gpui_kit::OwnedMenuItem], category: &str, commands: &[Command]) {
+        for item in items {
+            let (name, action, disabled) = match item {
+                gpui_kit::OwnedMenuItem::Action {
+                    name,
+                    action,
+                    disabled,
+                    ..
+                } => (name, action, *disabled),
+                gpui_kit::OwnedMenuItem::Submenu(sub) => {
+                    check(&sub.items, category, commands);
+                    continue;
+                }
+                _ => continue,
             };
             let any = action.as_any();
             if any.is::<MenuCommandPalette>() || any.is::<MenuQuickOpen>() {
                 continue;
             }
-            let label = format!("{}: {}", menu.name, name.trim_end_matches('…'));
+            let label = format!("{}: {}", category, name.trim_end_matches('…'));
             // One listed under two menus is the first one's row.
             let listed = commands.iter().any(|command| {
                 command.label == label
@@ -76,6 +82,9 @@ fn every_live_menu_item_is_a_row_and_no_placeholder_is() {
             });
             assert_eq!(listed, !disabled, "{label}");
         }
+    }
+    for menu in &menus {
+        check(&menu.items, &menu.name, &commands);
     }
     assert!(commands.iter().all(|command| match &command.run {
         Run::Action(action) => !action.as_any().is::<MenuPlaceholder>(),

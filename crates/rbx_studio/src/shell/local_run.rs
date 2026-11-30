@@ -42,7 +42,6 @@ use crate::workspace_view::core_gui::CoreAction;
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
 
-pub(crate) const BETA_ID: &str = "local-run";
 const FRAME_HZ: f64 = 60.0;
 /// Frames one tick may step, so a slow frame never spirals.
 const MAX_FRAMES_PER_TICK: u64 = 4;
@@ -710,10 +709,7 @@ impl Shell {
     }
 
     fn local_run_can_start(&self) -> bool {
-        crate::beta::enabled(BETA_ID)
-            && !self.local_run_active()
-            && !self.play.live.local.starting
-            && self.play.phase == Phase::Idle
+        !self.local_run_active() && !self.play.live.local.starting && self.play.phase == Phase::Idle
     }
 
     pub(crate) fn run_local(&mut self, cx: &mut Context<Self>) {
@@ -1803,20 +1799,19 @@ mod tests {
         }
     }
 
-    /// Tests never read `beta.json`, so every beta is off: Local Run's
-    /// ribbon tiles, menu item, MicroProfiler, Remote Inspector, Leak Finder
-    /// and Load test docks, the MicroProfiler's key, and the Collaborators
-    /// dock's "Join as player", are gone, not greyed.
+    /// Local Run graduated out of Beta Features: with no beta set, every
+    /// entry point is present. Its ribbon tiles, the Run (local) menu item,
+    /// the MicroProfiler / Remote Inspector / Leak Finder / Load test docks
+    /// and the MicroProfiler key are all there without a switch.
     #[test]
-    fn with_the_beta_off_no_local_run_entry_is_present() {
+    fn local_run_entries_are_present_with_no_beta() {
         use crate::shell::ribbon::{test_tile_order, TestTile};
-        assert!(!crate::beta::enabled(super::BETA_ID));
+        assert!(!crate::beta::enabled("local-run"));
 
-        let tiles = test_tile_order(false);
-        assert!(tiles.iter().all(|tile| !tile.local_run()), "{tiles:?}");
-        assert!(tiles.contains(&TestTile::Play) && tiles.contains(&TestTile::Stop));
-        let on = test_tile_order(true);
+        let tiles = test_tile_order();
         for tile in [
+            TestTile::Play,
+            TestTile::Stop,
             TestTile::PlayLocal,
             TestTile::ServerClients,
             TestTile::Replay,
@@ -1824,25 +1819,17 @@ mod tests {
             TestTile::Data,
             TestTile::Offline,
         ] {
-            assert!(on.contains(&tile) && !tiles.contains(&tile), "{tile:?}");
+            assert!(tiles.contains(&tile), "{tile:?} missing");
         }
 
         let mut names = Vec::new();
         for menu in crate::menu_bar::menus(&[]) {
             menu_names(&menu.items, &mut names);
         }
-        assert!(!names.iter().any(|n| n.contains("(local)")), "{names:?}");
-        // M19b's "Join as player" needs this beta and co-edit's.
-        assert!(!super::remote::betas_on());
+        assert!(names.iter().any(|n| n.contains("(local)")), "{names:?}");
+        assert!(crate::shortcuts::Command::MicroProfiler.available());
 
-        let hidden = crate::shell::ui_editor::beta_hidden_panels();
-        assert!(hidden.contains(&crate::shell::layout::Panel::MicroProfiler));
-        assert!(hidden.contains(&crate::shell::layout::Panel::RemoteInspector));
-        assert!(hidden.contains(&crate::shell::layout::Panel::LeakFinder));
-        assert!(hidden.contains(&crate::shell::layout::Panel::LoadTest));
-        assert!(!crate::shortcuts::Command::MicroProfiler.available());
-
-        // The Tests dock lists no integration spec; the plain ones stay.
+        // The Tests dock lists the integration specs, always.
         let mut dom = rbx_sim::conformance::bare_place();
         let storage = *dom
             .root_refs()
@@ -1852,19 +1839,13 @@ mod tests {
         for name in ["Unit.spec", "Game.integration.spec"] {
             dom.new_instance("ModuleScript", name, Some(storage));
         }
-        let listed = |local_run| {
-            crate::shell::tests_dock::discover_specs(&dom, local_run)
-                .expect("discovers")
-                .into_iter()
-                .map(|f| f.name)
-                .collect::<Vec<_>>()
-        };
+        let listed = crate::shell::tests_dock::discover_specs(&dom)
+            .expect("discovers")
+            .into_iter()
+            .map(|f| f.name)
+            .collect::<Vec<_>>();
         assert_eq!(
-            listed(crate::beta::enabled(super::BETA_ID)),
-            ["ServerStorage.Unit.spec"]
-        );
-        assert_eq!(
-            listed(true),
+            listed,
             [
                 "ServerStorage.Unit.spec",
                 "ServerStorage.Game.integration.spec"
