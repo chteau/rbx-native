@@ -352,6 +352,7 @@ impl Shell {
             }
         }
         self.forward_to_argon(changes, cx);
+        self.forward_to_sync(cx);
     }
 
     /// Rebuilds the Explorer's rows from the current `self.dom`, keeping the

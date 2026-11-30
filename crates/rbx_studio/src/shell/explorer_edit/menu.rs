@@ -418,6 +418,23 @@ impl Shell {
                 |shell, _, cx| shell.delete_selected(cx),
             ),
             row(
+                "script-sync",
+                IconName::RefreshCw,
+                if self.is_sync_root(target) {
+                    "Stop Sync"
+                } else {
+                    "Sync with Directory\u{2026}"
+                },
+                self.is_sync_root(target) || self.can_start_sync(target),
+                move |shell, _, cx| {
+                    if shell.is_sync_root(target) {
+                        shell.stop_sync(cx);
+                    } else {
+                        shell.start_sync(target, cx);
+                    }
+                },
+            ),
+            row(
                 "save-to-file",
                 IconName::Save,
                 "Save to File…",
