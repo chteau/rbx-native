@@ -140,7 +140,12 @@ impl Handles {
     pub fn skinned(self, skin: Skin, pose: Pose, orthographic: bool, rings: bool) -> Self {
         let arm = match skin {
             Skin::Classic if rings => self.arm,
-            Skin::Classic => self.arm * CLASSIC_MOVE_REACH,
+            // Of the plain screen fraction, not of an arm a small view's
+            // floor (`MIN_ARM_PIXELS`) already lengthened: the floor stays
+            // the least an arrow reaches.
+            Skin::Classic => (super::arm_length(self.origin, pose, orthographic)
+                * CLASSIC_MOVE_REACH)
+                .max(self.arm),
             Skin::NextGen if orthographic => self.arm * ORTHOGRAPHIC_SCALE,
             Skin::NextGen => {
                 let depth = (self.origin - pose.position)
