@@ -216,6 +216,13 @@ pub struct Humanoids {
     /// Instances to destroy (broken joints), in order.
     pub destroy: Vec<Ref>,
     pub frame: u64,
+    /// Whether the client's `UserGameSettings.RotationType` is
+    /// `CameraRelative` (shift lock, first person).
+    pub rotation_camera_relative: bool,
+    /// The local player's humanoid and the camera's yaw while it is: with
+    /// AutoRotate on, it turns to the camera's facing, moving or not, at its
+    /// usual turn rate.
+    pub camera_relative: Option<(Ref, f64)>,
 }
 
 /// `found` after `changes`: a humanoid comes with its `Added` and goes with
@@ -469,6 +476,15 @@ impl Humanoids {
         });
         for humanoid in self.found.clone() {
             self.register(dom, db, humanoid);
+        }
+    }
+
+    /// A script moved `part`: when it is a character's root, the facing it
+    /// was given is the one the humanoid keeps (a game's own shift lock
+    /// turns the root itself every frame).
+    pub(crate) fn turned(&mut self, part: Ref, cframe: &CFrameData) {
+        if let Some(c) = self.characters.values_mut().find(|c| c.root == part) {
+            c.yaw = yaw_of(cframe);
         }
     }
 
@@ -975,9 +991,21 @@ impl Humanoids {
             [0.0; 3]
         };
         let moving = c.move_dir[0].abs() + c.move_dir[2].abs() > 1e-6;
-        let turn =
-            ((walks || c.state == State::Swimming) && moving && flag(dom, db, id, "AutoRotate"))
-                .then(|| (-c.move_dir[0]).atan2(-c.move_dir[2]));
+        let auto = flag(dom, db, id, "AutoRotate");
+        let camera = self
+            .camera_relative
+            .filter(|(h, _)| *h == id)
+            .map(|(_, yaw)| yaw)
+            .filter(|_| {
+                matches!(mode, DriveMode::Ground | DriveMode::Air | DriveMode::Swim)
+                    && c.state != State::Seated
+            });
+        let camera_relative = auto && camera.is_some();
+        let turn = match camera {
+            Some(yaw) if auto => Some(yaw),
+            _ => ((walks || c.state == State::Swimming) && moving && auto)
+                .then(|| (-c.move_dir[0]).atan2(-c.move_dir[2])),
+        };
         let look = [-c.yaw.sin(), -c.yaw.cos()];
         let up = c.move_dir[0] * look[0] + c.move_dir[2] * look[1];
         Drive {
@@ -989,6 +1017,7 @@ impl Humanoids {
             max_slope: number(dom, db, id, "MaxSlopeAngle").to_radians(),
             yaw: c.yaw,
             turn,
+            camera_relative,
             spin: c.spin,
             launch: c.launch.take(),
             approach: c.approach,

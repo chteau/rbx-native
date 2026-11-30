@@ -14,6 +14,7 @@ use std::collections::HashSet;
 
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::FxHashMap;
 
 /// `Workspace.StreamingIntegrityMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +178,10 @@ pub(crate) fn units(
     let Some(ws) = workspace(dom) else {
         return out;
     };
+    // Asked of every instance in Workspace on every look: one lookup per
+    // class rather than a walk up the class tree per instance.
+    let mut classes: FxHashMap<&str, bool> = FxHashMap::default();
+    let mut is_part = |class| *classes.entry(class).or_insert_with(|| is_part(db, class));
     let mut stack: Vec<Ref> = dom
         .get(ws)
         .map(|i| i.children().to_vec())
@@ -186,7 +191,7 @@ pub(crate) fn units(
             continue;
         };
         if !whole(dom, r, characters) {
-            if is_part(db, instance.class()) {
+            if is_part(instance.class()) {
                 out.push(Unit {
                     root: r,
                     kind: Kind::Spatial,
@@ -207,7 +212,7 @@ pub(crate) fn units(
             let Some(i) = dom.get(at) else {
                 continue;
             };
-            if is_part(db, i.class()) {
+            if is_part(i.class()) {
                 boxes.extend(bounds(dom, at));
             }
             inner.extend(i.children().iter().copied());

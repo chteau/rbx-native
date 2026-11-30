@@ -128,6 +128,11 @@ pub(crate) struct QualityProfile {
     /// False keeps the post chain but skips the bloom passes, and with them
     /// any Neon glow whatever `neon_glow` says.
     pub(crate) bloom: bool,
+    /// False ignores the place's `SunRaysEffect` and `DepthOfFieldEffect`,
+    /// the screen-space passes Roblox drops on its low levels along with
+    /// bloom (its docs only say they "may render differently" there; they
+    /// step with `bloom` here). `BlurEffect` stays: games use it for menus.
+    pub(crate) screen_effects: bool,
     /// False ignores the place's `ColorCorrectionEffect`.
     pub(crate) color_correction: bool,
     /// How many of the place's `PointLight`s, `SpotLight`s and `SurfaceLight`s

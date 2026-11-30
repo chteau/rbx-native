@@ -1499,15 +1499,15 @@ impl Client {
                     })
                 });
             stream.recent.retain(|(_, until)| *until > frame);
-            stream
-                .recent
-                .extend(foci.iter().map(|f| (*f, frame + STREAM_KEEP)));
+            for focus in &foci {
+                keep_area(&mut stream.recent, *focus, frame + STREAM_KEEP);
+            }
         }
         // An area asked for comes in at once and is kept like the focus's
         // minimum radius for a while.
-        stream
-            .recent
-            .extend(requests.iter().map(|r| (r.position, frame + STREAM_KEEP)));
+        for request in &requests {
+            keep_area(&mut stream.recent, request.position, frame + STREAM_KEEP);
+        }
         let mut areas: Vec<([f32; 3], f32)> = stream
             .recent
             .iter()
@@ -2437,4 +2437,14 @@ fn first_view(server: &WeakDom, player: Ref) -> WeakDom {
     }
     dom.take_changes();
     dom
+}
+
+/// Keeps the area around `at` until `until`: a focus that stands still
+/// is one area, not one more every look (each area is measured against
+/// every unit of the place).
+fn keep_area(recent: &mut Vec<([f32; 3], u64)>, at: [f32; 3], until: u64) {
+    match recent.iter_mut().find(|(p, _)| *p == at) {
+        Some((_, kept)) => *kept = (*kept).max(until),
+        None => recent.push((at, until)),
+    }
 }
