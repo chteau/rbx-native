@@ -7,6 +7,7 @@ mod align;
 mod animation;
 mod argon_diff_window;
 mod argon_sync;
+mod script_sync;
 mod attributes_panel;
 mod avatar_dock;
 mod brick_color;
@@ -542,6 +543,8 @@ pub(crate) struct Shell {
     /// The live connection to an `argon serve` instance, if any, see
     /// `shell::argon_sync`.
     argon: argon_sync::Sync,
+    /// Studio's native Script Sync, see `shell::script_sync`.
+    sync: script_sync::Sync,
     /// Argon's plugin settings, per level, see `settings::argon`. Written
     /// back through `Shell::save_settings` like every other preference.
     argon_settings: crate::settings::argon::ArgonSettings,
@@ -1179,6 +1182,7 @@ impl Shell {
             playtests: playtests::Playtests::new(playtest_rate_hz),
             argon_saved_address: argon_address_setting,
             argon: argon_sync::Sync::default(),
+            sync: script_sync::Sync::default(),
             argon_settings,
             wally_query,
             wally: wally_sync::Search::default(),
@@ -1340,6 +1344,11 @@ impl Shell {
         // tool, since nothing else can click its popover on the editor's
         // behalf.
         shell.apply_debug_align(cx);
+
+        // `RBX_STUDIO_SYNC_START` (see `shell::script_sync`): starts Script
+        // Sync on whatever was just selected, a screenshot aid since nothing
+        // else can click the Explorer menu on the editor's behalf.
+        shell.apply_debug_sync(cx);
 
         // `RBX_STUDIO_DRAG` (see `shell::drag::debug`): applied right after
         // selection, so it moves whatever the file itself or
