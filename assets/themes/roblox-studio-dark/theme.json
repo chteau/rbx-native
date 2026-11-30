@@ -1,0 +1,26 @@
+{
+  "colors": {
+    "black": "#191A1F",
+    "dock": "#191A1F",
+    "field_select": "#282931",
+    "hover": "#FFFFFF1C",
+    "hover_subtle": "#FFFFFF12",
+    "hover_faint": "#FFFFFF0A",
+    "track": "#FFFFFF1F",
+    "selection": "@check_on/0.72",
+    "wash_faint": "#FFFFFF0A",
+    "text": "#BCBEC8",
+    "text2": "#6A6F81",
+    "text3": "#494D5A",
+    "warning": "#F57630",
+    "text_error": "#E75750",
+    "output_info": "#8FB4FF",
+    "check_on": "#335FFF",
+    "accent_hover": "#528BFF",
+    "border": "#202227",
+    "border2": "#353741",
+    "secondary_hover": "#272930",
+    "check_off_border": "#494D5A",
+    "viewport_background": "#202227"
+  }
+}

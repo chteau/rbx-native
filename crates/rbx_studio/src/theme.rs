@@ -45,11 +45,15 @@ pub(crate) use watch::{fingerprint, Watch, POLL_INTERVAL};
 /// uninstall or shadow.
 pub(crate) const DEFAULT_ID: &str = "default";
 
-/// The two other built-in themes, embedded like Default and reserved the
+/// The other built-in themes, embedded like Default and reserved the
 /// same way (see `pack::is_reserved`): layered over Default like any
 /// other theme, shipped in `assets/themes/<id>`.
 pub(crate) const LIGHT_ID: &str = "light";
 pub(crate) const HIGH_CONTRAST_ID: &str = "high-contrast";
+/// Roblox Studio's own dark palette, dumped colour for colour from the
+/// documented `Settings().Studio.Theme:GetColor` API (see
+/// `assets/themes/roblox-studio-dark`).
+pub(crate) const ROBLOX_STUDIO_DARK_ID: &str = "roblox-studio-dark";
 
 /// Everything a theme decides, resolved: every token has a value, every
 /// `@reference` has been followed, every path points inside the theme.

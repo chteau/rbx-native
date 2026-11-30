@@ -1,0 +1,7 @@
+{
+  "name": "Roblox Studio Dark",
+  "author": "@chteau",
+  "description": "Roblox Studio's own dark theme, colour for colour: every surface, text and accent is the exact RGB that Studio 0.748 returns from Settings().Studio.Theme:GetColor in dark mode.",
+  "version": "1.0.0",
+  "preview": "preview.png"
+}
