@@ -82,6 +82,13 @@ impl OutputEntry {
         &self.source
     }
 
+    /// A warning the editor itself raised ([`super::OutputLog::push_warning`]):
+    /// no Command Bar run behind it, so its row is just the message, with no
+    /// source column and nothing to recall on click.
+    pub(crate) fn is_bare_warning(&self) -> bool {
+        self.game.is_none() && self.source == super::WARNING_SOURCE
+    }
+
     pub(crate) fn feedback(&self) -> &Feedback {
         &self.feedback
     }
@@ -98,7 +105,8 @@ impl OutputEntry {
             return true;
         }
         let query = query.to_lowercase();
-        self.source.to_lowercase().contains(&query) || self.label().to_lowercase().contains(&query)
+        (!self.is_bare_warning() && self.source.to_lowercase().contains(&query))
+            || self.label().to_lowercase().contains(&query)
     }
 
     /// The row's text. An error or a warning reads bare, as in Studio's
