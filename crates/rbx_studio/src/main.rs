@@ -24,7 +24,7 @@
 //! screenshot can show what a script just created without a click.
 //! `RBX_STUDIO_RUN=<source>` runs one Luau chunk against the place right
 //! after the window opens, exactly as typing it into the Command Bar and
-//! pressing Enter would, the same aid, for the Command Bar itself.
+//! pressing Ctrl+Enter would, the same aid, for the Command Bar itself.
 //! `RBX_STUDIO_TOOL=move[,local][,nosnap]` picks a transform tool (and its
 //! world/local orientation, and whether the move/scale snap starts switched
 //! on) at startup, the same aid for the transform toolbar and its viewport
@@ -280,6 +280,12 @@ fn main() {
     crash_log::init();
     // Before anything can ask whether a beta feature is on.
     beta::init();
+    // `InsertService:LoadAsset` and `game:GetObjects` in Edit download what
+    // the Toolbox would insert, for the Command Bar and for a plugin that
+    // runs before any command has; nothing is ever uploaded.
+    rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
+        mcp::toolbox_fetch(id).map(|(dom, _)| dom)
+    }));
     // Clears the last update's leftovers and starts the launch check, on its
     // own thread: nothing here waits for the network.
     updater::startup();

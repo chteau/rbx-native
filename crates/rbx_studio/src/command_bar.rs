@@ -1,11 +1,9 @@
 //! Studio's Command Bar: the field at the bottom of the window that runs
 //! whatever Luau it is given against the open place with `rbx_lua::Runtime`.
 //!
-//! It takes Studio's keys: Enter runs, as in Studio's own bar (its
-//! multi-line beta's Ctrl+Enter runs too), Shift+Enter starts a new line
-//! (the field grows to [`MAX_ROWS`] lines, then scrolls; a pasted block
-//! keeps its lines and runs whole), and Ctrl+Up/Down walk the history
-//! while plain Up/Down move between lines. The text stays after
+//! It takes Studio's keys: Enter starts a new line (the field grows to
+//! [`MAX_ROWS`] lines, then scrolls), Ctrl+Enter runs, and Ctrl+Up/Down walk
+//! the history while plain Up/Down move between lines. The text stays after
 //! a run, so a command can be run again or tweaked. The field is the script
 //! editor's own code editor, without its gutter: the same Luau highlighting,
 //! and Shift+Alt+F formats it with StyLua (`script_editor::format`).
@@ -16,7 +14,7 @@
 //! did, the history of what was submitted, and the pure rules the
 //! shell's run loop applies (`stream`, `undo`).
 //!
-//! `RBX_STUDIO_RUN=<source>` runs one chunk exactly as Enter would,
+//! `RBX_STUDIO_RUN=<source>` runs one chunk exactly as Ctrl+Enter would,
 //! once, right after the window opens, a debugging aid for a screenshot that
 //! proves the bar works without sending it synthetic input, e.g.
 //! `RBX_STUDIO_RUN='workspace.Baseplate.Transparency = 0.5' rbxstudio place.rbxl`.
@@ -47,19 +45,12 @@ pub(crate) const RUN_VARIABLE: &str = "RBX_STUDIO_RUN";
 /// The most lines the field grows to before it scrolls, as many as Studio's.
 const MAX_ROWS: usize = 10;
 
-/// Studio's own placeholder, with this platform's keys.
+/// Studio's own placeholder, with this platform's run key.
 const PLACEHOLDER: &str = if cfg!(target_os = "macos") {
-    "Execute a command with ↵ or use ⌘↑/↓ for history"
+    "Execute a command with ⌘↵ or use ⌘↑/↓ for history"
 } else {
-    "Execute a command with Enter or use Ctrl+Up/Down for history"
+    "Execute a command with Ctrl+Enter or use Ctrl+Up/Down for history"
 };
-
-/// Whether an Enter in the field runs it: plain or with Ctrl (⌘), as
-/// Studio's bar and its multi-line beta run, but not with Shift, which
-/// starts a new line.
-pub(crate) fn runs(enter: &gpui_kit::component::input::Enter) -> bool {
-    enter.secondary || !enter.shift
-}
 
 /// Ctrl+Up / Ctrl+Down (⌘ on macOS): `Some(true)` for the older command,
 /// `Some(false)` for the newer one.
@@ -272,8 +263,7 @@ impl CommandBar {
 
 #[cfg(test)]
 mod tests {
-    use super::{history_key, runs};
-    use gpui_kit::component::input::Enter;
+    use super::history_key;
     use gpui_kit::Keystroke;
 
     fn key(spelling: &str) -> Option<bool> {
@@ -297,16 +287,5 @@ mod tests {
         ] {
             assert_eq!(key(spelling), None, "{spelling}");
         }
-    }
-
-    /// Studio's bar runs on Enter, its multi-line beta on Ctrl+Enter; only
-    /// Shift+Enter adds a line.
-    #[test]
-    fn enter_runs_and_shift_enter_adds_a_line() {
-        let enter = |secondary, shift| runs(&Enter { secondary, shift });
-        assert!(enter(false, false));
-        assert!(enter(true, false));
-        assert!(enter(true, true));
-        assert!(!enter(false, true));
     }
 }
