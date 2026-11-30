@@ -65,7 +65,7 @@ impl Shell {
     }
 
     /// Shift+Alt+F in the Command Bar; the cursor ends up at the end, where
-    /// Ctrl+Enter is pressed from.
+    /// Enter is pressed from.
     pub(super) fn format_command_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.command_bar.input().clone();
         let text = input.read(cx).value().to_string();

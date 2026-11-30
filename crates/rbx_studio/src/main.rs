@@ -24,7 +24,7 @@
 //! screenshot can show what a script just created without a click.
 //! `RBX_STUDIO_RUN=<source>` runs one Luau chunk against the place right
 //! after the window opens, exactly as typing it into the Command Bar and
-//! pressing Ctrl+Enter would, the same aid, for the Command Bar itself.
+//! pressing Enter would, the same aid, for the Command Bar itself.
 //! `RBX_STUDIO_TOOL=move[,local][,nosnap]` picks a transform tool (and its
 //! world/local orientation, and whether the move/scale snap starts switched
 //! on) at startup, the same aid for the transform toolbar and its viewport

@@ -37,7 +37,7 @@ pub(super) struct CommandRun {
 }
 
 impl Shell {
-    /// Ctrl+Enter in the Command Bar: runs the input's text and leaves it
+    /// Enter in the Command Bar: runs the input's text and leaves it
     /// there, as Studio's own bar does, so a command can be run again or
     /// tweaked.
     pub(super) fn run_typed_command(&mut self, cx: &mut Context<Self>) {
@@ -130,6 +130,11 @@ impl Shell {
         self.command_run.emitted = false;
 
         if self.command_run.runtime.is_none() {
+            // `InsertService:LoadAsset` and `game:GetObjects` download what
+            // the Toolbox would insert; nothing is ever uploaded.
+            rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
+                crate::mcp::toolbox_fetch(id).map(|(dom, _)| dom)
+            }));
             match Runtime::lent(&mut self.dom, self.database.clone()) {
                 Ok(runtime) => self.command_run.runtime = Some(runtime),
                 Err(err) => {

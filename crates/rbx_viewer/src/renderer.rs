@@ -548,6 +548,11 @@ impl Renderer {
         self.gui.set_screen(screen);
     }
 
+    /// See `Gui::set_scale`.
+    pub(crate) fn set_gui_scale(&mut self, scale: f32) {
+        self.gui.set_scale(scale);
+    }
+
     pub(crate) fn set_screen_gui_shown(&mut self, shown: bool) {
         self.screen_gui_shown = shown;
     }
