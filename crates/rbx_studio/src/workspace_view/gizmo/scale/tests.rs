@@ -236,7 +236,8 @@ fn a_lone_part_regrabbed_keeps_its_face_and_its_new_size() {
     let mut dom = WeakDom::new();
     let part = cube(&mut dom, None, Vec3::new(1.0, 0.0, 0.0));
     let targets = Targets::read(&dom, &ReflectionDatabase::embedded(), &[part]);
-    let ray = looking_at(2.0, 0.0);
+    // Out past the face, where the +Z ball in front can't take the press.
+    let ray = looking_at(2.5, 0.0);
     let local = true;
     let faces = faces(&targets, local);
     let drag = grab_face(&faces, targets.anchor().unwrap(), ray, false, false).unwrap();

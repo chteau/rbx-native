@@ -542,7 +542,15 @@ impl Headless {
         let before = self.drawn_level();
         self.quality = level;
         if self.drawn_level() != before {
-            self.offscreen.set_quality(&self.profile());
+            let profile = self.profile();
+            self.offscreen.set_quality(&profile);
+            // Once per change, manual or automatic: the level decides how
+            // Neon glows, and a tester's report needs both.
+            eprintln!(
+                "rbxview: drawing at Level{:02}, Neon glow {}",
+                self.drawn_level(),
+                profile.neon_glow
+            );
         }
     }
 

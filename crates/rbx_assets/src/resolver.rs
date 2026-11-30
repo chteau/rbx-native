@@ -117,12 +117,19 @@ impl AssetResolver {
     /// so an offline pack pins it and an offline run finds it as it is. `err` when neither
     /// knows the path or the asset can't be had.
     fn resolve_stand_in(&self, path: &str, err: AssetError) -> Result<Vec<u8>, AssetError> {
+        if let Some(current) = font_replacement(path) {
+            let bytes = self.resolve_native(current).map_err(|_| err)?;
+            self.cache.put_native(path, &bytes)?;
+            return Ok(bytes);
+        }
         let Some(id) = self.native.legacy_id(path).or_else(|| substitute_for(path)) else {
             return Err(err);
         };
-        // Offline with the asset not cached yet, the path's own error is the
-        // warning a place shows, the same as before there was a stand-in.
-        let bytes = self.resolve_id(id).map_err(|_| err)?;
+        // The path's own error, with why its stand-in couldn't be had either
+        // (offline with it not cached yet, a denied download).
+        let bytes = self
+            .resolve_id(id)
+            .map_err(|why| AssetError::StandInFailed(Box::new(err), id, why.to_string()))?;
         self.cache.put_native(path, &bytes)?;
         Ok(bytes)
     }
@@ -139,6 +146,35 @@ const SUBSTITUTES: [(&str, u64); 2] = [
     // The image an `ImageLabel` shows before it is given one.
     ("textures/ui/GuiImagePlaceholder.png", 6293578665),
 ];
+
+/// Font files and families the content packages dropped, and the ones the
+/// client draws in their place (`Enum.Font`'s notes: Gotham is Montserrat,
+/// Arial is Arimo). An old place's `FontFace` still names the retired family,
+/// whose JSON (from an older package or a local install) names the retired
+/// faces, so each one is served the current file of the same weight.
+const FONT_REPLACEMENTS: [(&str, &str); 8] = [
+    (
+        "fonts/families/GothamSSm.json",
+        "fonts/families/Montserrat.json",
+    ),
+    ("fonts/GothamSSm-Book.otf", "fonts/Montserrat-Regular.ttf"),
+    ("fonts/GothamSSm-Medium.otf", "fonts/Montserrat-Medium.ttf"),
+    ("fonts/GothamSSm-Bold.otf", "fonts/Montserrat-Bold.ttf"),
+    ("fonts/GothamSSm-Black.otf", "fonts/Montserrat-Black.ttf"),
+    ("fonts/families/Arial.json", "fonts/families/Arimo.json"),
+    ("fonts/arial.ttf", "fonts/Arimo-Regular.ttf"),
+    ("fonts/arialbd.ttf", "fonts/Arimo-Bold.ttf"),
+];
+
+/// The current file standing in for the retired font file `path`, see
+/// [`FONT_REPLACEMENTS`]. Case-blind, like [`substitute_for`].
+fn font_replacement(path: &str) -> Option<&'static str> {
+    let path = path.replace('\\', "/");
+    FONT_REPLACEMENTS
+        .iter()
+        .find(|(retired, _)| retired.eq_ignore_ascii_case(path.trim_start_matches('/')))
+        .map(|(_, current)| *current)
+}
 
 /// The catalogue asset that stands in for `path`, if any, see [`SUBSTITUTES`].
 /// Case-blind, like `rbxasset://` paths in Studio.
@@ -244,6 +280,30 @@ mod tests {
             Some(6293578665)
         );
         assert_eq!(substitute_for("sky/sun.jpg"), None);
+    }
+
+    #[test]
+    fn retired_font_files_map_to_the_current_family_of_the_same_weight() {
+        assert_eq!(
+            font_replacement("fonts/GothamSSm-Book.otf"),
+            Some("fonts/Montserrat-Regular.ttf")
+        );
+        assert_eq!(
+            font_replacement("fonts\\GothamSSm-Black.otf"),
+            Some("fonts/Montserrat-Black.ttf")
+        );
+        assert_eq!(
+            font_replacement("fonts/families/gothamssm.json"),
+            Some("fonts/families/Montserrat.json")
+        );
+        assert_eq!(
+            font_replacement("fonts/Arial.ttf"),
+            Some("fonts/Arimo-Regular.ttf")
+        );
+        // Every stand-in is a current file, never another retired one.
+        for (_, current) in FONT_REPLACEMENTS {
+            assert_eq!(font_replacement(current), None);
+        }
     }
 
     // `icons/` has no content package, so nothing here reaches the network:

@@ -208,6 +208,9 @@ pub struct Handles {
     origin: Vec3,
     basis: [Vec3; 3],
     arm: f32,
+    /// How far out of `origin` each classic Move arrow stands, per axis, on
+    /// its positive end then its negative one (see [`Handles::standing_on`]).
+    faces: [[f32; 2]; 3],
     /// The look they take and the camera they are seen from, see
     /// [`Handles::skinned`].
     skin: Skin,
@@ -220,9 +223,57 @@ impl Handles {
             origin,
             basis,
             arm,
+            faces: [[0.0; 2]; 3],
             skin: Skin::Classic,
             eye: Vec3::ZERO,
         }
+    }
+
+    /// These handles with each classic Move arrow standing on the face of
+    /// `models`' box (squared to the handles' axes) it points out of, as
+    /// Studio's classic Move draws them: an arrow reaches an arm past the
+    /// selection whatever its size, rather than an arm from its middle,
+    /// which left a 4-stud part's arrows half the length Studio shows past
+    /// its faces and buried a big part's inside it. Next-gen arrows stay on
+    /// the pivot (see `skin::ARROW_GAP`).
+    pub fn standing_on(mut self, models: impl IntoIterator<Item = Mat4>) -> Self {
+        let axes = Mat3::from_cols(self.basis[0], self.basis[1], self.basis[2]);
+        let Some(bounds) = bounds_along(models, axes) else {
+            return self;
+        };
+        let half = 0.5
+            * Vec3::new(
+                bounds.x_axis.length(),
+                bounds.y_axis.length(),
+                bounds.z_axis.length(),
+            );
+        let off = axes.transpose() * (self.origin - bounds.w_axis.truncate());
+        for axis in Axis::ALL {
+            let i = axis as usize;
+            self.faces[i] = [(half[i] - off[i]).max(0.0), (half[i] + off[i]).max(0.0)];
+        }
+        self
+    }
+
+    /// How far out of the origin the arrow on `axis`'s `sign` end begins its
+    /// own arm: on the selection's face for classic Move, else nothing.
+    fn standoff(&self, axis: Axis, sign: f32) -> f32 {
+        if self.next_gen() {
+            return 0.0;
+        }
+        self.faces[axis as usize][usize::from(sign < 0.0)]
+    }
+
+    /// Where the arrow on `axis`'s `sign` end starts measuring its arm from:
+    /// its shaft starts [`Handles::shaft_start`] past this and its tip is an
+    /// arm past it.
+    pub fn arrow_base(&self, axis: Axis, sign: f32) -> Vec3 {
+        self.origin + self.direction(axis) * sign * self.standoff(axis, sign)
+    }
+
+    /// The tip of the arrow on `axis`'s `sign` end.
+    pub fn arrow_tip(&self, axis: Axis, sign: f32) -> Vec3 {
+        self.arrow_base(axis, sign) + self.direction(axis) * sign * self.arm
     }
 
     pub fn origin(&self) -> Vec3 {
@@ -266,7 +317,12 @@ impl Handles {
                     return None;
                 }
                 // `max`/`min`, not `clamp`: a NaN arm (a NaN pivot) must not panic.
-                let clamped = along.abs().max(self.shaft_start()).min(self.arm) * sign;
+                let standoff = self.standoff(axis, sign);
+                let clamped = along
+                    .abs()
+                    .max(standoff + self.shaft_start())
+                    .min(standoff + self.arm)
+                    * sign;
                 let (distance, offset) = ray.nearest(self.origin + direction * clamped);
                 (offset <= reach && distance > 0.0).then_some((axis, sign, distance))
             })

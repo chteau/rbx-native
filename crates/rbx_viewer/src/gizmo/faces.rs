@@ -25,9 +25,10 @@ pub use hotspots::{Hotspots, HOTSPOTS, HOTSPOT_PARTS, PART_HOTSPOTS};
 
 /// A ball's radius as a fraction of a dragger arm (see [`super::arm_length`]),
 /// which is what keeps it a constant size on screen however far out on a large
-/// part's surface it stands. Sized to read at the same weight as a Move
-/// arrowhead (`super::HEAD_RADIUS`) rather than as a bead.
-const BALL_RADIUS: f32 = 0.1;
+/// part's surface it stands. Twice a Move arrowhead's radius
+/// (`super::HEAD_RADIUS`): at the arrowhead's own size the balls were half
+/// the size Studio draws them next to the same part.
+const BALL_RADIUS: f32 = 0.2;
 /// How much wider than the drawn ball a ray still counts as grabbing it, in
 /// ball radii. Wider than the silhouette on purpose, for the same reason the
 /// arms' own pick radius is: a handle grabbable only by its exact outline is

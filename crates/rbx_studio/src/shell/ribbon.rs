@@ -24,6 +24,8 @@ use gpui_kit::*;
 
 use super::roving::Roving;
 
+use std::cell::Cell;
+
 use crate::script_templates::ScriptTemplates;
 use crate::tokens;
 use crate::transform::Tool;
@@ -95,6 +97,8 @@ impl Shell {
         let tab = self.ribbon_tab;
         let page = layout::groups(tab, layout::Gates::current());
         let level = self.ribbon_scroll.level(tab);
+        let dense = layout::dense(tab, level);
+        DENSE.with(|cell| cell.set(dense));
         for group in layout::compacted(tab, page, level) {
             if group == [layout::Item::PluginToolbars] {
                 groups.extend(self.plugin_toolbar_groups(cx));
@@ -121,11 +125,12 @@ impl Shell {
                     .flex_none()
                     .h_full()
                     .items_stretch()
-                    .gap(px(5.))
+                    .gap(px(if dense { 2. } else { 5. }))
                     .children(group)
                     .into_any_element(),
             );
         }
+        DENSE.with(|cell| cell.set(false));
 
         self.ribbon_nav.finish();
 
@@ -141,9 +146,9 @@ impl Shell {
             // last buttons is WCAG 1.4.4's "loss of content".
             .overflow_x_scroll()
             .pt(px(9.))
-            .px(px(16.))
+            .px(px(if dense { 8. } else { 16. }))
             .pb(px(11.))
-            .gap(px(14.))
+            .gap(px(if dense { 6. } else { 14. }))
             .bg(tokens::chrome())
             .border_b(px(1.))
             .border_color(tokens::border())
@@ -1050,7 +1055,7 @@ fn cluster_frame(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
     div()
         .id(id.into())
         .flex_none()
-        .size(tokens::scaled_width(38.))
+        .size(tokens::scaled_width(if dense() { 32. } else { 38. }))
         .flex()
         .items_center()
         .justify_center()
@@ -1159,10 +1164,10 @@ fn tile_frame(
         .id(id.into())
         .relative()
         .flex_none()
-        .min_w(tokens::tile_width())
+        .min_w(tile_min_width())
         .h_full()
         .gap(px(6.))
-        .px(px(5.))
+        .px(tile_padding())
         .py(px(5.))
         .items_center()
         .justify_center()
@@ -1212,6 +1217,31 @@ fn log_click(label: &str) {
     crate::activity::info(format_args!("ribbon: {label}"));
 }
 
+thread_local! {
+    /// Whether the page being built is drawn dense (`layout::dense`). The
+    /// tile and stack builders are free functions every page's code calls,
+    /// so they read it here rather than each caller passing it through.
+    static DENSE: Cell<bool> = const { Cell::new(false) };
+}
+
+fn dense() -> bool {
+    DENSE.with(Cell::get)
+}
+
+/// A tile's least width, and its side padding: narrower on a dense page.
+fn tile_min_width() -> Pixels {
+    tokens::tile_width() * if dense() { 0.8 } else { 1. }
+}
+
+/// A stack's width, narrower on a dense page.
+pub(super) fn stack_width() -> Pixels {
+    tokens::stack_width() * if dense() { 0.84 } else { 1. }
+}
+
+fn tile_padding() -> Pixels {
+    px(if dense() { 3. } else { 5. })
+}
+
 /// A ribbon button's icon, and its hover lift.
 ///
 /// The spec asks for a 120ms 1.06x scale. GPUI has no element transform, so
@@ -1242,7 +1272,7 @@ fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
 pub(super) fn stack(rows: Vec<Stateful<Div>>) -> Div {
     v_flex()
         .flex_none()
-        .min_w(tokens::stack_width())
+        .min_w(stack_width())
         .h_full()
         .gap(px(4.))
         .children(rows)

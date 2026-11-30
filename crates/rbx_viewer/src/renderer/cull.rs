@@ -36,11 +36,9 @@ impl<'a> MainCull<'a> {
     }
 
     /// Whether a bounding sphere is worth drawing this frame: within the
-    /// frustum, and not entirely past the render distance. An infinite
-    /// `max_distance` (the top quality band) skips the distance half of the
-    /// test exactly like the shader-side fade it stands in for
-    /// (`render_distance_visible` in atmosphere.wgsl) does for that same
-    /// value, nothing here culls anything that fade would still show.
+    /// frustum, and not entirely past the render distance, the way Roblox
+    /// drops whole parts there. An infinite `max_distance` (the top quality
+    /// band) skips the distance half of the test.
     pub(super) fn visible(&self, center: Vec3, radius: f32) -> bool {
         if self.max_distance.is_finite() && self.eye.distance(center) - radius >= self.max_distance
         {

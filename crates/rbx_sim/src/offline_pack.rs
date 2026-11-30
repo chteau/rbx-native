@@ -120,7 +120,11 @@ pub fn engine_seeds() -> BTreeSet<AssetRef> {
 }
 
 struct State {
+    /// What may hold more references (models, packages, font families),
+    /// fetched before `leaves` so the progress total reaches the real one
+    /// early instead of creeping up until the very end.
     queue: VecDeque<AssetRef>,
+    leaves: VecDeque<AssetRef>,
     seen: HashSet<AssetRef>,
     active: usize,
     packed: Vec<(AssetRef, u64)>,
@@ -141,9 +145,11 @@ pub fn build(
         found: seeds.len(),
         ..Progress::default()
     });
+    let (queue, leaves) = seeds.iter().cloned().partition(may_nest);
     let state = Mutex::new(State {
-        seen: seeds.iter().cloned().collect(),
-        queue: seeds.into_iter().collect(),
+        seen: seeds.into_iter().collect(),
+        queue,
+        leaves,
         active: 0,
         packed: Vec::new(),
         failed: Vec::new(),
@@ -155,7 +161,7 @@ pub fn build(
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let Some(next) = guard.queue.pop_front() else {
+            let Some(next) = guard.queue.pop_front().or_else(|| guard.leaves.pop_front()) else {
                 if guard.active == 0 {
                     break;
                 }
@@ -174,7 +180,10 @@ pub fn build(
                     guard.packed.push((next, size));
                     for found in inner {
                         if guard.seen.insert(found.clone()) {
-                            guard.queue.push_back(found);
+                            match may_nest(&found) {
+                                true => guard.queue.push_back(found),
+                                false => guard.leaves.push_back(found),
+                            }
                         }
                     }
                 }
@@ -230,6 +239,22 @@ pub fn build(
 
 /// The assets an asset's own bytes refer to: a model's (an accessory's
 /// mesh, a package's scripts, a decal id's image), a font family's faces.
+/// Whether `r` can lead to more references once fetched (see [`nested`]):
+/// any catalogue id, or a font family's JSON or a model among the files
+/// Studio ships. A texture or a sound path never does.
+fn may_nest(r: &AssetRef) -> bool {
+    match r {
+        AssetRef::Id(_) => true,
+        AssetRef::Native(path) => {
+            let path = path.to_ascii_lowercase();
+            [".json", ".rbxm", ".rbxmx"]
+                .iter()
+                .any(|ext| path.ends_with(ext))
+        }
+        _ => false,
+    }
+}
+
 fn nested(bytes: &[u8], kind: &AssetKind) -> BTreeSet<AssetRef> {
     match kind {
         AssetKind::RobloxBinaryModel | AssetKind::RobloxXmlModel => crate::load::parse_place(bytes)
@@ -400,5 +425,18 @@ mod tests {
     #[test]
     fn the_stock_animations_are_always_packed() {
         assert!(engine_seeds().contains(&AssetRef::Id(507766388)));
+    }
+
+    #[test]
+    fn what_may_hold_more_is_fetched_before_plain_files() {
+        assert!(may_nest(&AssetRef::Id(1)));
+        assert!(may_nest(&AssetRef::Native(
+            "fonts/families/Arimo.json".into()
+        )));
+        assert!(may_nest(&AssetRef::Native("fonts/character.rbxm".into())));
+        assert!(!may_nest(&AssetRef::Native("sounds/clickfast.wav".into())));
+        assert!(!may_nest(&AssetRef::Native(
+            "fonts/Montserrat-Bold.ttf".into()
+        )));
     }
 }

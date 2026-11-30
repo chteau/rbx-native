@@ -1005,6 +1005,12 @@ impl WorkspaceView {
             return;
         }
         if self.lock.holds() {
+            // The release went somewhere else: left on, the hidden pointer
+            // would keep turning the view with every move.
+            if self.lock.buttons_up() {
+                self.end_look();
+                return;
+            }
             if let Some((dx, dy)) = self.lock.moved() {
                 self.pump.input(CameraInput::MouseLook { dx, dy });
             }

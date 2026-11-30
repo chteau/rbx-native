@@ -316,7 +316,7 @@ impl Shell {
                 snap_footprint(dom, part, step);
             }
             if let Some(workspace) = workspace {
-                super::toolbox::clear_overlaps(dom, workspace, part);
+                super::toolbox::clear_overlaps(dom, workspace, &[part]);
             }
         });
         self.last_part_insert.extend(inserted.get());
