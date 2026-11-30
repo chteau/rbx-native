@@ -1,6 +1,11 @@
 //! World-facing services (`TextService`, `TweenService`,
 //! `MarketplaceService`) and the spatial queries on `Workspace`.
 
+mod assets;
+#[cfg(test)]
+pub(crate) use assets::mock_models;
+pub(crate) use assets::{game_member as asset_game_member, member as asset_member};
+pub use assets::{set_model_loader, ModelLoader};
 mod legacy;
 mod members;
 mod raycast;
@@ -105,6 +110,9 @@ pub(crate) fn class_member(
         return Ok(Some(value));
     }
     if let Some(value) = members::member(lua, ctx, referent, class, key)? {
+        return Ok(Some(value));
+    }
+    if let Some(value) = asset_member(lua, ctx, class, key)? {
         return Ok(Some(value));
     }
     if class != "Workspace" {

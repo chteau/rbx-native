@@ -60,8 +60,12 @@ impl Post {
             .filter(|_| self.color_correction);
         // Both halves have to be present at once: a screen position with no
         // effect (or vice versa) means nothing to the shader.
-        let sun_rays = self.effects.sun_rays.zip(sun_screen);
-        let depth_of_field = self.effects.depth_of_field;
+        let sun_rays = self
+            .effects
+            .sun_rays
+            .filter(|_| self.screen_effects)
+            .zip(sun_screen);
+        let depth_of_field = self.effects.depth_of_field.filter(|_| self.screen_effects);
 
         PostRaw {
             bloom: [

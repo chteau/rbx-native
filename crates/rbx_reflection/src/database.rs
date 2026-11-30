@@ -1,6 +1,6 @@
 //! In-memory index of class and enum metadata.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;

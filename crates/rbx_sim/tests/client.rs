@@ -227,6 +227,96 @@ end)
     );
 }
 
+/// The turn about +Y a CFrame faces (0 faces -Z).
+fn yaw(c: &rbx_dom::CFrameData) -> f32 {
+    (c.rotation[2]).atan2(c.rotation[8])
+}
+
+fn root_cframe(sim: &Play) -> rbx_dom::CFrameData {
+    let (_, character) = sim.local_player().expect("joined");
+    let dom = sim.dom();
+    let model = dom.get(character.expect("a character")).unwrap();
+    let root = model
+        .children()
+        .iter()
+        .find(|c| dom.get(**c).is_some_and(|i| i.name() == "HumanoidRootPart"))
+        .copied()
+        .unwrap();
+    match dom.get(root).unwrap().properties().get("CFrame") {
+        Some(Variant::CFrame(c)) => *c,
+        _ => panic!("no root CFrame"),
+    }
+}
+
+fn angle(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(std::f32::consts::TAU);
+    d.min(std::f32::consts::TAU - d)
+}
+
+#[test]
+fn shift_lock_turns_the_character_with_the_camera() {
+    let mut sim = playing("");
+    let start = yaw(&root_cframe(&sim));
+    sim.input(key("LeftShift", true));
+    sim.input(key("LeftShift", false));
+    sim.step();
+    // A quarter turn of the mouse, standing still.
+    let pixels = 90.0 / 0.5562;
+    sim.input(Input::Move {
+        position: [400.0, 300.0],
+        delta: [pixels, 0.0],
+    });
+    sim.step();
+    let (camera, _) = sim.camera().unwrap();
+    let want = yaw(&camera);
+    assert!(angle(want, start) > 1.4, "{start} {want}");
+    // Standing still, it is on the camera's facing a frame later, as in
+    // Roblox, not over the half second walking's turn takes.
+    sim.step();
+    let turned = yaw(&root_cframe(&sim));
+    let output = lines(&mut sim);
+    assert!(angle(turned, want) < 0.05, "{turned} {want} {output:#?}");
+    sim.run_for(0.5);
+    let held = yaw(&root_cframe(&sim));
+    assert!(angle(held, want) < 0.01, "{held} {want}");
+    // Walking forward keeps it facing the camera; walking right strafes.
+    sim.input(key("D", true));
+    sim.run_for(0.5);
+    sim.input(key("D", false));
+    let strafing = yaw(&root_cframe(&sim));
+    assert!(angle(strafing, want) < 0.02, "{strafing} {want}");
+    // Shift lock off: back to facing where it walks.
+    sim.input(key("LeftShift", true));
+    sim.input(key("LeftShift", false));
+    sim.input(key("D", true));
+    sim.run_for(0.5);
+    sim.input(key("D", false));
+    let free = yaw(&root_cframe(&sim));
+    assert!(angle(free, want) > 1.0, "{free} {want}");
+}
+
+#[test]
+fn a_script_turning_the_root_keeps_the_facing() {
+    let mut sim = playing(
+        r#"
+local player = game.Players.LocalPlayer
+local root = (player.Character or player.CharacterAdded:Wait()):WaitForChild("HumanoidRootPart")
+root.Parent.Humanoid.AutoRotate = false
+game:GetService("RunService").RenderStepped:Connect(function()
+    root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, math.rad(90), 0)
+end)
+"#,
+    );
+    sim.run_for(0.5);
+    let facing = yaw(&root_cframe(&sim));
+    let output = lines(&mut sim);
+    assert!(!output.iter().any(|l| l.contains("rror")), "{output:#?}");
+    assert!(
+        angle(facing, std::f32::consts::FRAC_PI_2) < 0.01,
+        "{facing}"
+    );
+}
+
 #[test]
 fn a_wall_behind_pulls_the_camera_in() {
     let mut dom = place("");

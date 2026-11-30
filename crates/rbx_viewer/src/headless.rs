@@ -884,6 +884,15 @@ impl Headless {
             .with_renderer(|renderer, _, _| renderer.set_gui_screen(screen));
     }
 
+    /// Lays the `ScreenGui` overlay out in points, `scale` frame pixels
+    /// each (the display's scale factor), when no screen is emulated: what
+    /// a game's `AbsoluteSize` and mouse read, so its GUI draws where it is
+    /// clicked at any scale.
+    pub fn set_gui_scale(&mut self, scale: f32) {
+        self.offscreen
+            .with_renderer(|renderer, _, _| renderer.set_gui_scale(scale));
+    }
+
     /// The safe-area insets of the device [`Headless::set_gui_screen`]
     /// emulates, in its pixels: every `ScreenGui` whose `ScreenInsets` is
     /// not `None` lays its children out clear of them.

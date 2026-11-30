@@ -14,13 +14,13 @@
 //! (models with a Humanoid) are no obstacle, nor are parts that don't
 //! collide.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use rbx_dom::{Ref, Variant};
 
-use super::{Physics, QueryFilter};
+use super::{Physics, QueryFilter, QueryHit};
 use crate::ctx::Ctx;
 
 /// Grid cells are one stud square.
@@ -96,6 +96,85 @@ struct Source<'a> {
     top: f64,
     bottom: f64,
     height: f64,
+    characters: Characters,
+}
+
+/// Which parts belong to a character (a model with a Humanoid), worked out
+/// for the parts rays actually hit rather than by walking the whole place
+/// for every request: a busy place asks for a path every frame.
+#[derive(Default)]
+struct Characters(RefCell<HashMap<Ref, bool>>);
+
+impl Characters {
+    /// Whether `part` sits under an instance that has a Humanoid child.
+    fn contains(&self, ctx: &Ctx, part: Ref) -> bool {
+        let dom = ctx.dom();
+        let mut memo = self.0.borrow_mut();
+        let mut seen = Vec::new();
+        let mut at = dom.parent(part);
+        let found = loop {
+            let Some(model) = at else { break false };
+            if let Some(&known) = memo.get(&model) {
+                break known;
+            }
+            seen.push(model);
+            let humanoid = dom.get(model).is_some_and(|i| {
+                i.children()
+                    .iter()
+                    .any(|c| dom.get(*c).is_some_and(|c| c.class() == "Humanoid"))
+            });
+            if humanoid {
+                break true;
+            }
+            at = dom.parent(model);
+        };
+        for model in seen {
+            memo.insert(model, found);
+        }
+        found
+    }
+}
+
+/// The first hit along a ray that isn't a character's part.
+fn cast(
+    physics: &dyn Physics,
+    ctx: &Ctx,
+    characters: &Characters,
+    from: [f64; 3],
+    direction: [f64; 3],
+    filter: &mut QueryFilter,
+) -> Option<QueryHit> {
+    loop {
+        let hit = physics.raycast(from, direction, filter)?;
+        if !characters.contains(ctx, hit.part) {
+            return Some(hit);
+        }
+        filter.parts.insert(hit.part);
+    }
+}
+
+/// One value per grid cell, made the first time it is asked for. The cells
+/// come in blocks allocated on first use: a search reads a small part of an
+/// area that can be hundreds of studs on a side, and setting up and dropping
+/// a slot for every cell of it cost more than the search.
+struct Cells<T> {
+    blocks: Vec<OnceCell<Box<[OnceCell<T>]>>>,
+}
+
+const BLOCK: usize = 256;
+
+impl<T> Cells<T> {
+    fn new(len: usize) -> Self {
+        Cells {
+            blocks: (0..len.div_ceil(BLOCK)).map(|_| OnceCell::new()).collect(),
+        }
+    }
+
+    fn get_or_init(&self, index: usize, make: impl FnOnce() -> T) -> &T {
+        let block = self.blocks[index / BLOCK]
+            .get_or_init(|| (0..BLOCK).map(|_| OnceCell::new()).collect());
+        block[index % BLOCK].get_or_init(make)
+    }
 }
 
 /// The grid over the request's area, each column cast the first time the
@@ -108,9 +187,9 @@ struct Grid<'a> {
     nz: i64,
     source: Source<'a>,
     /// The floors as cast.
-    raw: Vec<OnceCell<Vec<Floor>>>,
+    raw: Cells<Vec<Floor>>,
     /// The floors with the ones by a wall or a drop closed.
-    columns: Vec<OnceCell<Vec<Floor>>>,
+    columns: Cells<Vec<Floor>>,
 }
 
 impl Grid<'_> {
@@ -123,16 +202,8 @@ impl Grid<'_> {
 
     fn raw(&self, x: i64, z: i64) -> Option<&Vec<Floor>> {
         let index = self.index(x, z)?;
-        Some(self.raw[index].get_or_init(|| {
-            let source = &self.source;
-            column(
-                source.physics,
-                source.ctx,
-                &source.filter,
-                (x as f64 * CELL, z as f64 * CELL),
-                (source.top, source.bottom),
-                source.height,
-            )
+        Some(self.raw.get_or_init(index, || {
+            column(&self.source, (x as f64 * CELL, z as f64 * CELL))
         }))
     }
 
@@ -140,7 +211,7 @@ impl Grid<'_> {
     /// a step) is closed: agents keep a stud away.
     fn column(&self, x: i64, z: i64) -> Option<&Vec<Floor>> {
         let index = self.index(x, z)?;
-        Some(self.columns[index].get_or_init(|| {
+        Some(self.columns.get_or_init(index, || {
             let mut floors = self.raw(x, z).cloned().unwrap_or_default();
             for floor in &mut floors {
                 floor.open = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(dx, dz)| {
@@ -170,31 +241,6 @@ impl Grid<'_> {
 }
 
 /// The parts of every character (a model holding a Humanoid).
-fn characters(ctx: &Ctx) -> HashSet<Ref> {
-    let dom = ctx.dom();
-    let db = ctx.database();
-    let mut out = HashSet::new();
-    let mut stack: Vec<Ref> = dom.root_refs().to_vec();
-    while let Some(r) = stack.pop() {
-        let Some(instance) = dom.get(r) else { continue };
-        if instance.class() == "Humanoid" {
-            if let Some(model) = dom.parent(r) {
-                let mut inner = vec![model];
-                while let Some(m) = inner.pop() {
-                    if let Some(i) = dom.get(m) {
-                        if db.is_subclass_of(i.class(), "BasePart") {
-                            out.insert(m);
-                        }
-                        inner.extend(i.children().iter().copied());
-                    }
-                }
-            }
-        }
-        stack.extend(instance.children().iter().copied());
-    }
-    out
-}
-
 /// What a hit part's floor is called (its modifier's label, or its
 /// material), and whether its modifier lets agents through it.
 fn describe(ctx: &Ctx, part: Ref, terrain: Option<&'static str>) -> (String, bool) {
@@ -236,16 +282,17 @@ fn material_name(ctx: &Ctx, instance: &rbx_dom::Instance) -> String {
 
 /// Rays down the column at `(x, z)` from `top` to `bottom`: the floors an
 /// agent of `height` fits on, top first.
-fn column(
-    physics: &dyn Physics,
-    ctx: &Ctx,
-    filter: &QueryFilter,
-    (x, z): (f64, f64),
-    (top, bottom): (f64, f64),
-    height: f64,
-) -> Vec<Floor> {
+fn column(source: &Source, (x, z): (f64, f64)) -> Vec<Floor> {
+    let Source {
+        physics,
+        ctx,
+        top,
+        bottom,
+        height,
+        ..
+    } = *source;
     let mut floors = Vec::new();
-    let mut filter = filter.clone();
+    let mut filter = source.filter.clone();
     let mut from = top;
     // The last surface above, which a floor needs `height` of room under.
     let mut ceiling = f64::INFINITY;
@@ -253,7 +300,14 @@ fn column(
         if from <= bottom {
             break;
         }
-        let Some(hit) = physics.raycast([x, from, z], [0.0, bottom - from, 0.0], &filter) else {
+        let Some(hit) = cast(
+            physics,
+            ctx,
+            &source.characters,
+            [x, from, z],
+            [0.0, bottom - from, 0.0],
+            &mut filter,
+        ) else {
             break;
         };
         let y = hit.position[1];
@@ -324,7 +378,7 @@ fn build<'a>(physics: &'a dyn Physics, ctx: &'a Ctx, request: &PathRequest) -> G
     let top = s[1].max(g[1]) + 48.0;
     let bottom = s[1].min(g[1]) - 64.0;
     let filter = QueryFilter {
-        parts: characters(ctx),
+        parts: HashSet::new(),
         include: false,
         respect_can_collide: true,
         collision_group: "Default".to_owned(),
@@ -345,9 +399,10 @@ fn build<'a>(physics: &'a dyn Physics, ctx: &'a Ctx, request: &PathRequest) -> G
             top,
             bottom,
             height: request.height,
+            characters: Characters::default(),
         },
-        raw: (0..cells).map(|_| OnceCell::new()).collect(),
-        columns: (0..cells).map(|_| OnceCell::new()).collect(),
+        raw: Cells::new(cells),
+        columns: Cells::new(cells),
     }
 }
 
@@ -819,24 +874,26 @@ pub fn occlusion(
     from: usize,
     height: f64,
 ) -> i64 {
-    let filter = QueryFilter {
-        parts: characters(ctx),
+    let mut filter = QueryFilter {
+        parts: HashSet::new(),
         include: false,
         respect_can_collide: true,
         collision_group: "Default".to_owned(),
         max_parts: 0,
         ignore_water: true,
     };
+    let characters = Characters::default();
+    let mut cast = |from, direction| cast(physics, ctx, &characters, from, direction, &mut filter);
     let start = from.max(1);
     for i in start..=waypoints.len() {
         let p = waypoints[i - 1];
-        let up = physics.raycast([p[0], p[1] + 0.1, p[2]], [0.0, height - 0.1, 0.0], &filter);
+        let up = cast([p[0], p[1] + 0.1, p[2]], [0.0, height - 0.1, 0.0]);
         let mut blocked = up.is_some();
         if !blocked && i > 1 {
             let q = waypoints[i - 2];
             let a = [q[0], q[1] + 1.0, q[2]];
             let d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
-            blocked = physics.raycast(a, d, &filter).is_some();
+            blocked = cast(a, d).is_some();
         }
         if blocked {
             return i as i64;

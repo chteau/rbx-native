@@ -389,6 +389,9 @@ impl Hooks for PluginHooks {
         if let Some(value) = crate::studio::game_member(lua, key)? {
             return Ok(Some(value));
         }
+        if let Some(value) = super::world::asset_game_member(lua, key)? {
+            return Ok(Some(value));
+        }
         events::game_member(lua, key)
     }
 

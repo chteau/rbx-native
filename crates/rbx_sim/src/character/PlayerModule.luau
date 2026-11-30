@@ -128,7 +128,6 @@ local followed = nil
 local shiftLock = false
 local subject = nil
 local faded = {}
-local autoRotate = nil
 
 local function zoomLimits()
 	local low = player.CameraMinZoomDistance
@@ -258,20 +257,16 @@ local function unfade()
 	table.clear(faded)
 end
 
-local function faceCamera(h, root)
-	if autoRotate == nil then
-		autoRotate = h.AutoRotate
-	end
-	h.AutoRotate = false
-	local flat = Vector3.new(root.Position.X, root.Position.Y, root.Position.Z)
-	root.CFrame = CFrame.new(flat) * CFrame.fromEulerAnglesYXZ(0, yaw, 0)
-end
+-- Shift lock and first person turn the character with the camera the way
+-- Roblox's do: the camera asks for CameraRelative rotation and the
+-- humanoid itself turns to the camera's facing at its own turn rate.
+local gameSettings = UserSettings():GetService("UserGameSettings")
 
-local function releaseFacing(h)
-	if autoRotate ~= nil and h then
-		h.AutoRotate = autoRotate
+local function setRotation(cameraRelative)
+	local want = if cameraRelative then Enum.RotationType.CameraRelative else Enum.RotationType.MovementRelative
+	if gameSettings.RotationType ~= want then
+		gameSettings.RotationType = want
 	end
-	autoRotate = nil
 end
 
 local function update()
@@ -283,7 +278,7 @@ local function update()
 	local h = humanoid()
 	if kind == Enum.CameraType.Scriptable or kind == Enum.CameraType.Fixed then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		releaseFacing(h)
+		setRotation(false)
 		unfade()
 		return
 	end
@@ -352,11 +347,7 @@ local function update()
 	else
 		unfade()
 	end
-	if h and locked and target == h then
-		faceCamera(h, root)
-	else
-		releaseFacing(h)
-	end
+	setRotation(locked and target == h)
 end
 
 UserInputService.InputBegan:Connect(function(input, processed)
