@@ -165,9 +165,12 @@ fn main() {
                 PathBuf::from(&path).display()
             )
         }),
-        None => download(&format!(
-            "https://github.com/JohnnyMorganz/luau-lsp/releases/download/{VERSION}/{asset}"
-        )),
+        None => download(
+            &format!(
+                "https://github.com/JohnnyMorganz/luau-lsp/releases/download/{VERSION}/{asset}"
+            ),
+            sha256,
+        ),
     };
     let actual = hex_sha256(&bytes);
     assert_eq!(
@@ -177,12 +180,19 @@ fn main() {
     fs::write(&out, bytes).expect("OUT_DIR is writable");
 }
 
-fn download(url: &str) -> Vec<u8> {
-    // CI runners drop the odd connection; a few spaced retries ride it out.
+/// `url`'s bytes, once they hash to `sha256`. CI runners drop the odd
+/// connection, and GitHub's CDN now and then answers 200 with the wrong
+/// bytes; a few spaced retries ride both out. The callers still check the
+/// hash, which then only fails for a file that really changed upstream.
+fn download(url: &str, sha256: &str) -> Vec<u8> {
     const ATTEMPTS: u32 = 4;
     let mut attempt = 1;
     loop {
-        match fetch(url) {
+        let result = fetch(url).and_then(|bytes| match hex_sha256(&bytes) {
+            actual if actual == sha256 => Ok(bytes),
+            actual => Err(format!("got {} bytes hashing to {actual}", bytes.len()).into()),
+        });
+        match result {
             Ok(bytes) => return bytes,
             Err(error) if attempt < ATTEMPTS => {
                 println!("cargo:warning=download attempt {attempt} of {url} failed: {error}");
@@ -286,9 +296,12 @@ fn cloudflared() {
                 PathBuf::from(&path).display()
             )
         }),
-        None => download(&format!(
-            "https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/{asset}"
-        )),
+        None => download(
+            &format!(
+                "https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/{asset}"
+            ),
+            sha256,
+        ),
     };
     assert_eq!(
         hex_sha256(&bytes),
@@ -374,9 +387,12 @@ fn slirp4netns() {
                 PathBuf::from(&path).display()
             )
         }),
-        None => download(&format!(
-            "https://github.com/rootless-containers/slirp4netns/releases/download/v{SLIRP4NETNS_VERSION}/{asset}"
-        )),
+        None => download(
+            &format!(
+                "https://github.com/rootless-containers/slirp4netns/releases/download/v{SLIRP4NETNS_VERSION}/{asset}"
+            ),
+            sha256,
+        ),
     };
     assert_eq!(
         hex_sha256(&bytes),
