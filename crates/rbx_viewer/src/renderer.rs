@@ -548,6 +548,11 @@ impl Renderer {
         self.gui.set_screen(screen);
     }
 
+    /// See `Gui::set_scale`.
+    pub(crate) fn set_gui_scale(&mut self, scale: f32) {
+        self.gui.set_scale(scale);
+    }
+
     pub(crate) fn set_screen_gui_shown(&mut self, shown: bool) {
         self.screen_gui_shown = shown;
     }
@@ -710,7 +715,10 @@ impl Renderer {
                 let faces = Faces::new(scaled, pose, orthographic).summoned(gizmo.summon);
                 Shape::Transform(handles, faces)
             }
-            // `Kind::Scale` never reaches here, it returned above.
+            // `Kind::Scale` never reaches here, it returned above. Summoned
+            // to the cursor, the arrows stand there rather than on the
+            // selection's faces.
+            _ if gizmo.summon.is_some() => Shape::Move(skinned),
             _ => Shape::Move(skinned),
         })
     }

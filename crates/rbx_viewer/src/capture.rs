@@ -115,8 +115,9 @@ impl Offscreen {
                     // shader compiler shows up in (see the static-dxc note
                     // in Cargo.toml).
                     eprintln!(
-                        "rbxview: built the scene at {trying} in {} ms",
-                        started.elapsed().as_millis()
+                        "rbxview: built the scene at {trying} in {} ms, Neon glow {}",
+                        started.elapsed().as_millis(),
+                        trying.profile().neon_glow
                     );
                     return Ok((offscreen, trying, trying.ceiling(first, cap)));
                 }

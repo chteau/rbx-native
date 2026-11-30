@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
-use gpui_kit::{Keystroke, Modifiers};
+use gpui_kit::{Action, Keystroke, Modifiers};
 
 use super::{
-    bindable, command_for_action, display, parse, same_key, Category, Command, Scope, Store, ALL,
+    bindable, command_for_action, display, label_only, parse, same_key, Category, Command, Scope,
+    Store, ALL,
 };
 
 fn key(name: &str, modifiers: Modifiers) -> Keystroke {
@@ -335,4 +336,59 @@ fn save_as_has_its_own_key_in_the_file_menu() {
         .unwrap()
         .defaults;
     assert_eq!(defaults, &["secondary-shift-s"]);
+}
+
+/// Every menu item with a key shows it in macOS's menu bar: the ones whose
+/// key a key handler runs through a label-only binding, the rest through
+/// their own binding.
+#[test]
+fn every_menu_item_with_a_key_has_a_binding_to_show_it_by() {
+    use crate::menu_bar::{
+        MenuCommandPalette, MenuCopyInstance, MenuCutInstance, MenuDeleteInstance,
+        MenuDuplicateInstance, MenuFullbright, MenuGroup, MenuInsertFolder, MenuInsertObject,
+        MenuInsertPart, MenuNewPlace, MenuOpenPlace, MenuPasteInstance, MenuPasteIntoInstance,
+        MenuQuickOpen, MenuRedo, MenuSave, MenuSaveToFile, MenuStudioSettings,
+        MenuToggleMicroProfiler, MenuUndo, MenuUngroup, MenuZoomIn, MenuZoomOut,
+    };
+    let labelled: [&dyn Action; 21] = [
+        &MenuNewPlace,
+        &MenuOpenPlace,
+        &MenuInsertObject,
+        &MenuSave,
+        &MenuSaveToFile,
+        &MenuToggleMicroProfiler,
+        &MenuUndo,
+        &MenuRedo,
+        &MenuCutInstance,
+        &MenuCopyInstance,
+        &MenuPasteInstance,
+        &MenuPasteIntoInstance,
+        &MenuDuplicateInstance,
+        &MenuDeleteInstance,
+        &MenuGroup,
+        &MenuUngroup,
+        &MenuInsertPart,
+        &MenuInsertFolder,
+        &MenuZoomIn,
+        &MenuZoomOut,
+        &MenuFullbright,
+    ];
+    for action in labelled {
+        assert!(label_only(action).is_some(), "{}", action.name());
+        assert_eq!(
+            label_only(action),
+            command_for_action(action),
+            "{}",
+            action.name()
+        );
+    }
+    // Bound directly: the key dispatches the menu's own action.
+    for action in [
+        &MenuStudioSettings as &dyn Action,
+        &MenuCommandPalette,
+        &MenuQuickOpen,
+    ] {
+        assert!(command_for_action(action).is_some(), "{}", action.name());
+        assert_eq!(label_only(action), None, "{}", action.name());
+    }
 }

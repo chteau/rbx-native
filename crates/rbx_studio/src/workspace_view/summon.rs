@@ -102,7 +102,7 @@ impl WorkspaceView {
     /// `Tab` in a game: the core GUI's, as a key typed in it.
     pub(super) fn play_tab(&mut self, _: &PlayTab, _: &mut Window, cx: &mut Context<Self>) {
         if let Ok(tab) = gpui_kit::Keystroke::parse("tab") {
-            if self.play.is_some() && self.core_gui.key(&tab, true) {
+            if self.play.is_some() && self.core_gui.key(&tab, true, false) {
                 cx.notify();
             }
         }

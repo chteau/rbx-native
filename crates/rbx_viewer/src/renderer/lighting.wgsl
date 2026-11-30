@@ -58,10 +58,10 @@ struct LightingUniform {
     // y: 1 where local lights live in the voxel grid (every Technology but
     // Future, see `lights.wgsl`).
     locals: vec4<f32>,
-    // x: how far geometry is drawn at full strength, in studs, 0 being no limit.
+    // x: spare (the render distance culls on the CPU).
     // y: 1 where the environment terms sample the probe, 0 where they fall back
     // to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
-    // reflects the scene (`water.wgsl`). All four come from the graphics
+    // reflects the scene (`water.wgsl`). They come from the graphics
     // quality level (see `crate::quality`), not from the place.
     quality: vec4<f32>,
     // `Clouds.Color`, linear.

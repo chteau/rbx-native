@@ -118,6 +118,15 @@ impl PointerLock {
         Some(delta)
     }
 
+    /// Whether a held look's buttons have all been let go without the view
+    /// hearing of it. `false` while nothing is held.
+    pub(crate) fn buttons_up(&self) -> bool {
+        match (&self.server, self.tracker.anchor) {
+            (Some(server), Some(anchor)) => server.buttons_up(anchor.window),
+            _ => false,
+        }
+    }
+
     pub(crate) fn release(&mut self) {
         let Some(anchor) = self.tracker.end() else {
             return;

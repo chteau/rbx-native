@@ -83,10 +83,8 @@ pub(super) struct LightingRaw {
     /// over. The buffer itself is never empty (see [`local`]), so the count is
     /// the only thing that tells an unlit scene apart from a lit one.
     locals: [f32; 4],
-    /// The quality knobs the shading itself reads. x: render distance in
-    /// studs, 0 meaning unlimited, an infinity would poison every arithmetic it
-    /// touched, so it is flattened to the one value no fade can start at.
-    /// y: 1 where the environment terms sample the probe, 0 where they fall back
+    /// The quality knobs the shading itself reads. x: spare, the render
+    /// distance culls on the CPU alone. y: 1 where the environment terms sample the probe, 0 where they fall back
     /// to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
     /// reflects the scene (see `water.wgsl`).
     quality: [f32; 4],
@@ -159,11 +157,7 @@ impl LightingRaw {
                 0.0,
             ],
             quality: [
-                if quality.render_distance.is_finite() {
-                    quality.render_distance
-                } else {
-                    0.0
-                },
+                0.0,
                 f32::from(u8::from(quality.env_reflections)),
                 f32::from(u8::from(quality.water_waves)),
                 f32::from(u8::from(quality.water_reflections)),

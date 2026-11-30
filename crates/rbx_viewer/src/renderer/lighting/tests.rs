@@ -35,10 +35,10 @@ fn the_uniform_is_thirty_vec4s_and_nothing_else() {
     assert_eq!(LightingRaw::SIZE, 30 * 16);
 }
 
-// An unlimited render distance has to reach the shader as 0 and not as an
-// infinity: the shader subtracts and divides by it.
+// The render distance never reaches the shader: it culls whole parts on the
+// CPU, so a low level can't fade the far half of a baseplate into the sky.
 #[test]
-fn the_quality_row_flattens_an_unlimited_render_distance_to_zero() {
+fn the_quality_row_carries_no_render_distance() {
     let top = unshadowed(&Lighting::default(), Vec3::ZERO);
     assert_eq!(top.quality[0], 0.0);
     assert_eq!(top.quality[1], 1.0);
@@ -55,7 +55,7 @@ fn the_quality_row_flattens_an_unlimited_render_distance_to_zero() {
         &Calibration::default(),
     );
 
-    assert_eq!(low.quality[0], 500.0);
+    assert_eq!(low.quality[0], 0.0);
     assert_eq!(low.quality[1], 0.0);
     assert_eq!(low.quality[2], 0.0);
     assert_eq!(low.quality[3], 0.0);

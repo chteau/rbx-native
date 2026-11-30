@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use gpui_kit::Keystroke;
 use rbx_sim::{Input, MouseBehavior};
 
 #[derive(Debug, Default)]
@@ -167,6 +168,18 @@ impl PlayInput {
         true
     }
 
+    /// A platform keystroke pressed or released, with the Shift it was
+    /// typed with: X reports that Shift on the key itself and may report
+    /// the modifier change after it. Only ever a press: Windows and macOS
+    /// clear Shift off a key it changed (Shift+1 comes as `!`) while Shift
+    /// is still down, and its release comes as a modifier change.
+    pub(crate) fn keystroke(&mut self, keystroke: &Keystroke, pressed: bool, azerty: bool) -> bool {
+        if pressed && keystroke.modifiers.shift {
+            self.shift(true);
+        }
+        self.key(&keystroke.key, pressed, azerty)
+    }
+
     /// Characters typed or pasted, for the game's focused TextBox. Empty,
     /// it tells the game up front that text comes this way: the platform
     /// sends a key's text after the key, and a box must not type the key's
@@ -236,17 +249,22 @@ impl PlayInput {
         self.queued.push(Input::Wheel { notches });
     }
 
-    /// Nothing stays held once the view loses the keyboard.
-    pub(crate) fn release(&mut self) {
-        for code in std::mem::take(&mut self.keys) {
-            self.queued.push(Input::Key { code, down: false });
-        }
+    /// Every mouse button is up: any still held is let go.
+    pub(crate) fn buttons_up(&mut self) {
         for button in std::mem::take(&mut self.buttons) {
             self.queued.push(Input::Button {
                 button,
                 down: false,
             });
         }
+    }
+
+    /// Nothing stays held once the view loses the keyboard.
+    pub(crate) fn release(&mut self) {
+        for code in std::mem::take(&mut self.keys) {
+            self.queued.push(Input::Key { code, down: false });
+        }
+        self.buttons_up();
     }
 
     /// What happened since the last frame, in order.
@@ -360,5 +378,56 @@ mod tests {
                 },
             ]
         );
+    }
+
+    fn keys_of(input: &mut PlayInput) -> Vec<(String, bool)> {
+        input
+            .take()
+            .into_iter()
+            .filter_map(|input| match input {
+                Input::Key { code, down } => Some((code, down)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The keystrokes GPUI's Windows back end makes of a scan-code
+    /// `SendInput` (`1`, `W`, Shift+1): the key as the virtual key's
+    /// character, and Shift taken off a key it changed. Each reaches the
+    /// game as its `KeyCode`, and Shift stays held through Shift+1.
+    #[test]
+    fn windows_keystrokes_reach_the_game_by_key_code() {
+        let windows = |key: &str, shift: bool| Keystroke {
+            key: key.into(),
+            key_char: Some(key.into()),
+            modifiers: gpui_kit::Modifiers {
+                shift,
+                ..Default::default()
+            },
+        };
+        let mut input = PlayInput::default();
+        for key in ["1", "w"] {
+            assert!(input.keystroke(&windows(key, false), true, false));
+            assert!(input.keystroke(&windows(key, false), false, false));
+        }
+        input.shift(true);
+        assert!(input.keystroke(&windows("!", false), true, false));
+        let pressed = keys_of(&mut input);
+        let expected = [
+            ("One", true),
+            ("One", false),
+            ("W", true),
+            ("W", false),
+            ("LeftShift", true),
+            ("One", true),
+        ];
+        assert_eq!(
+            pressed,
+            expected.map(|(code, down)| (code.to_owned(), down))
+        );
+        // AZERTY on Windows: the digit row's unshifted characters.
+        let mut azerty = PlayInput::default();
+        assert!(azerty.keystroke(&windows("&", false), true, true));
+        assert_eq!(keys_of(&mut azerty), [("One".to_owned(), true)]);
     }
 }

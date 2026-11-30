@@ -126,9 +126,24 @@ fn extras(tab: Tab) -> &'static [Item] {
     }
 }
 
-/// How many tighter shapes [`compacted`] has for `tab`.
-pub(in crate::shell) fn compact_levels(tab: Tab) -> u8 {
+/// How many of `tab`'s tighter shapes fold its extras into More: one for a
+/// tab that has extras.
+fn folds(tab: Tab) -> u8 {
     u8::from(!extras(tab).is_empty())
+}
+
+/// How many tighter shapes `tab` has: the fold ([`compacted`]), then the
+/// dense one ([`dense`]).
+pub(in crate::shell) fn compact_levels(tab: Tab) -> u8 {
+    folds(tab) + 1
+}
+
+/// Whether `tab` at `level` is drawn dense: narrower tiles closer together,
+/// every button still a labelled tile. Past the fold, this is what keeps
+/// Studio's own buttons on screen in a 1280-point window (a 1600-pixel
+/// screen at 125 %), where Studio itself scrolls its ribbon sideways.
+pub(in crate::shell) fn dense(tab: Tab, level: u8) -> bool {
+    level > folds(tab)
 }
 
 /// `groups` (`tab`'s, from [`groups`]) for a window too narrow for them:

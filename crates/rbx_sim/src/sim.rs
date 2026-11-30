@@ -1571,6 +1571,12 @@ impl Simulation {
             let mut shared = self.shared.borrow_mut();
             shared.humanoids.frame = self.frame;
             shared.humanoids.sync(&mut dom, self.db);
+            shared.humanoids.camera_relative = match (self.role, shared.players.local) {
+                (Role::Client, Some(player)) if shared.humanoids.rotation_camera_relative => {
+                    crate::input::camera_facing(&dom, player)
+                }
+                _ => None,
+            };
         }
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);
@@ -2191,6 +2197,19 @@ impl Simulation {
             return;
         };
         let class = instance.class();
+        // The player's own settings, outside the DataModel: shift lock and
+        // first person ask for the character to turn with the camera.
+        if class == "UserGameSettings" {
+            if name == "RotationType" {
+                const CAMERA_RELATIVE: u32 = 1;
+                let on = matches!(
+                    instance.properties().get("RotationType"),
+                    Some(Variant::Enum(CAMERA_RELATIVE))
+                );
+                self.shared.borrow_mut().humanoids.rotation_camera_relative = on;
+            }
+            return;
+        }
         // Terrain's voxels come back from an edit or the server, not a shape.
         if class == "Terrain" {
             if matches!(name, "SmoothGrid" | "MaterialColors") {
@@ -2259,6 +2278,7 @@ impl Simulation {
                         self.overruled.push(referent);
                     }
                     self.world.teleport(referent, &cf);
+                    self.shared.borrow_mut().humanoids.turned(referent, &cf);
                 }
             }
             "AssemblyLinearVelocity" | "Velocity" | "AssemblyAngularVelocity" | "RotVelocity" => {

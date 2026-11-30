@@ -288,8 +288,9 @@ impl CoreGuiView {
 
     /// A key while the game view has the keyboard: the menu and the chat
     /// bar take what they need before the game sees it. `true` when it
-    /// was theirs.
-    pub(crate) fn key(&mut self, keystroke: &Keystroke, pressed: bool) -> bool {
+    /// was theirs. `slash` says the key is `KeyCode.Slash`, the key right
+    /// of `.` on a US keyboard (`!` on AZERTY), whatever it types.
+    pub(crate) fn key(&mut self, keystroke: &Keystroke, pressed: bool, slash: bool) -> bool {
         if self.state.is_none() {
             return false;
         }
@@ -339,10 +340,11 @@ impl CoreGuiView {
                 }
                 true
             }
-            // The typed `/`, wherever the layout has it: a Shift chord
-            // on AZERTY can come as `:` with `/` as the character typed.
+            // Roblox's chat hotkey is `KeyCode.Slash`, and the typed `/`
+            // too wherever the layout has it: Shift+`:` on AZERTY, which
+            // can come as `:` with `/` as the character typed.
             _ if pressed
-                && (key == "/" || keystroke.key_char.as_deref() == Some("/"))
+                && (slash || key == "/" || keystroke.key_char.as_deref() == Some("/"))
                 && self.typing_allowed() =>
             {
                 self.focus_chat();
@@ -1730,7 +1732,7 @@ mod tests {
             key_char: (key.chars().count() == 1).then(|| key.into()),
             ..Keystroke::default()
         };
-        view.key(&keystroke, true)
+        view.key(&keystroke, true, false)
     }
 
     fn playing(state: CoreGui) -> CoreGuiView {
@@ -1837,7 +1839,21 @@ mod tests {
             key_char: Some("/".into()),
             ..Keystroke::default()
         };
-        assert!(view.key(&colon, true));
+        assert!(view.key(&colon, true, false));
+        assert!(view.draft.is_some());
+    }
+
+    /// AZERTY's `!` key sits where US `/` does: `KeyCode.Slash`, Roblox's
+    /// chat hotkey, though it types no `/`.
+    #[test]
+    fn the_slash_key_opens_the_chat_whatever_it_types() {
+        let mut view = playing(everything());
+        let bang = Keystroke {
+            key: "!".into(),
+            key_char: Some("!".into()),
+            ..Keystroke::default()
+        };
+        assert!(view.key(&bang, true, true));
         assert!(view.draft.is_some());
     }
 

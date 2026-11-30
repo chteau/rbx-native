@@ -165,6 +165,9 @@ pub(crate) struct HomeWindow {
     /// The picker offers New experience: only when it picks where to publish.
     pub(super) offer_new: bool,
     pub(super) new_experience: new_experience::NewExperienceForm,
+    /// Help, in the title bar (macOS has it in the system menu bar).
+    #[cfg(not(target_os = "macos"))]
+    pub(super) help: Entity<crate::menu_bar::MenuBar>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -274,6 +277,8 @@ impl HomeWindow {
             pick: None,
             offer_new: false,
             new_experience,
+            #[cfg(not(target_os = "macos"))]
+            help: crate::menu_bar::home_bar(cx),
             _subscriptions: subscriptions,
         };
         this.reload(cx);
@@ -287,12 +292,8 @@ impl HomeWindow {
     /// Draws again whenever the network comes or goes: what needs Roblox is
     /// greyed out offline (`crate::offline`), and checks the key again when
     /// it comes back.
-    /// Home opens before any editor, so it starts the network watch and
-    /// applies Settings › Account's switch itself.
+    /// Home opens before any editor, so it starts the network watch.
     fn follow_network(&mut self, cx: &mut Context<Self>) {
-        if let Some(boot) = self.boot.borrow().as_ref() {
-            rbx_net::set_forced(boot.settings.offline);
-        }
         rbx_net::watch();
         cx.spawn(async move |this, cx| {
             let mut net = rbx_net::status();
@@ -318,6 +319,16 @@ impl HomeWindow {
             }
         })
         .detach();
+    }
+
+    /// Keeps how this window is (where, how big, maximized) for the next
+    /// Home, which File › Close Place opens.
+    pub(super) fn follow_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        super::remember_home_bounds(window.window_bounds(), cx);
+        self._subscriptions
+            .push(cx.observe_window_bounds(window, |_, window, cx| {
+                super::remember_home_bounds(window.window_bounds(), cx);
+            }));
     }
 
     /// The editor's game picker: Home's My Games page, listing, cache and
@@ -417,7 +428,8 @@ pub(crate) fn reload_all(cx: &mut App) {
             continue;
         };
         let _ = root.update(cx, |root, _, cx| {
-            if let Ok(home) = root.view().clone().downcast::<HomeWindow>() {
+            let view = crate::window_blur::content(root.view(), cx);
+            if let Ok(home) = view.downcast::<HomeWindow>() {
                 home.update(cx, |home, cx| home.reload(cx));
             }
         });

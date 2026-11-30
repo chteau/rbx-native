@@ -100,9 +100,15 @@ pub(super) fn picked_by_key(command: crate::shortcuts::Command) -> bool {
         .charactersIgnoringModifiers()
         .map(|s| s.to_string())
         .unwrap_or_default();
+    // AppKit's own function keys (the arrows, F1 and up, forward delete)
+    // come as private-use characters and always carry the Function flag,
+    // which GPUI's keystroke for the same press leaves out.
+    let code = chars.chars().next().map_or(0, u32::from);
+    let function_key = (0xF700..=0xF747).contains(&code);
     let key = match chars.as_str() {
         "\u{7f}" => "backspace".to_owned(),
         "\u{f728}" => "delete".to_owned(),
+        _ if (0xF704..=0xF726).contains(&code) => format!("f{}", code - 0xF703),
         other => other.to_lowercase(),
     };
     let keystroke = Keystroke {
@@ -112,7 +118,7 @@ pub(super) fn picked_by_key(command: crate::shortcuts::Command) -> bool {
             alt: flags.contains(NSEventModifierFlags::Option),
             shift: flags.contains(NSEventModifierFlags::Shift),
             platform: flags.contains(NSEventModifierFlags::Command),
-            function: flags.contains(NSEventModifierFlags::Function),
+            function: flags.contains(NSEventModifierFlags::Function) && !function_key,
         },
         key_char: None,
     };

@@ -7,7 +7,7 @@
 //! database (MIT). rbx-dom generates that database from Studio itself; the
 //! API dump records only types.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Arc, RwLock};
 
 use rbx_dom::Variant;

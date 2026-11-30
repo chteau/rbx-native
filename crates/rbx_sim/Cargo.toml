@@ -29,6 +29,8 @@ rbx_terrain = { path = "../rbx_terrain" }
 rapier3d = { package = "rapier3d-f64", version = "0.36", features = ["parallel"] }
 rbx_materials = { path = "../rbx_materials" }
 serde_json = "1"
+# streaming.rs: the per-look class lookups over every instance in Workspace.
+rustc-hash = "2"
 # Sounds at run time (`audio`): decoding what Roblox accepts, pure Rust
 # (MPL-2.0, used unmodified as a crate). Already in the tree for Studio's
 # sound preview.
