@@ -60,6 +60,42 @@ impl Grid {
 }
 
 impl HomeWindow {
+    /// What sits left of the window buttons: the Offline pill (as the
+    /// editor's, opening Settings › Account) and, but in the picker, Help.
+    fn topbar_status(&self, picker: bool) -> Option<AnyElement> {
+        let pill = crate::shell::chrome::offline_pill(|_, cx| {
+            crate::open_settings_from_home(Some("account"), cx)
+        });
+        #[cfg(not(target_os = "macos"))]
+        let help = (!picker).then(|| {
+            // Over the title bar's drag stretch: without blocking the hit
+            // test there, Windows takes the press for the caption.
+            div()
+                .id("home-help")
+                .occlude()
+                .h(tokens::menu_bar_height())
+                .text_size(tokens::text_md())
+                .line_height(tokens::line_md())
+                .child(self.help.clone())
+        });
+        #[cfg(target_os = "macos")]
+        let help: Option<Div> = {
+            let _ = picker;
+            None
+        };
+        if pill.is_none() && help.is_none() {
+            return None;
+        }
+        Some(
+            h_flex()
+                .gap(px(6.))
+                .items_center()
+                .children(pill)
+                .children(help)
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_view(
         &mut self,
         window: &mut Window,
@@ -110,10 +146,7 @@ impl HomeWindow {
             .child(crate::shell::chrome::window_topbar_with(
                 crumb.into(),
                 true,
-                // As the editor's: the switch is in Settings › Account.
-                crate::shell::chrome::offline_pill(|_, cx| {
-                    crate::open_settings_from_home(Some("account"), cx)
-                }),
+                self.topbar_status(picker),
                 // Home is the app's only window; the picker sits over the
                 // editor.
                 move |window, cx| {

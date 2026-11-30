@@ -430,7 +430,6 @@ impl Shell {
             self.output
                 .push(PLAY_SOURCE, Feedback::Output(play_sandbox::origin(sandbox)));
         }
-        crate::activity::info("Play starting (real client)");
         self.play.attempt += 1;
         let attempt = self.play.attempt;
         self.play.phase = Phase::Starting("Checking for Roblox\u{2026}");
@@ -459,6 +458,7 @@ impl Shell {
                 if running {
                     shell.play.pending_launcher = Some(launcher);
                     shell.play.confirm_close = true;
+                    crate::activity::info("dialog opened: Roblox is already running");
                     cx.notify();
                 } else {
                     shell.play_continue(launcher, false, cx);
@@ -469,6 +469,9 @@ impl Shell {
     }
 
     fn play_cancel_close(&mut self, cx: &mut Context<Self>) {
+        if self.play.confirm_close {
+            crate::activity::info("dialog closed: Roblox is already running (Cancel)");
+        }
         self.play.confirm_close = false;
         self.play.pending_launcher = None;
         self.play.attempt += 1;
@@ -478,6 +481,9 @@ impl Shell {
     }
 
     fn play_close_and_continue(&mut self, cx: &mut Context<Self>) {
+        if self.play.confirm_close {
+            crate::activity::info("dialog closed: Roblox is already running (Close and Play)");
+        }
         self.play.confirm_close = false;
         match self.play.pending_launcher.take() {
             Some(launcher) => self.play_continue(launcher, true, cx),
@@ -487,6 +493,9 @@ impl Shell {
 
     /// Steps 3 to 8 of the module doc.
     fn play_continue(&mut self, launcher: Launcher, close_first: bool, cx: &mut Context<Self>) {
+        // Here rather than at the click: a start the user cancels at
+        // "Roblox is already running" never started.
+        crate::activity::info("Play starting (real client)");
         let attempt = self.play.attempt;
         let Some(sandbox) = self.play.sandbox else {
             return self.play_stop(

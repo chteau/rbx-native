@@ -174,7 +174,7 @@ impl Headless {
     /// the first input; [`Headless::open_at`] starts from a pose instead.
     pub fn load(path: &Path, textures: bool) -> Result<Self, String> {
         let dom = crate::load::read_place(path)?;
-        Headless::from_dom(&dom, textures).map_err(|err| format!("{err} in {path:?}"))
+        Headless::from_dom(&dom, textures).map_err(|err| format!("{err} in {}", path.display()))
     }
 
     /// [`Headless::load`] for an editor, which has more to show than the
@@ -183,7 +183,8 @@ impl Headless {
     /// [`Headless::unavailable`] says why nothing is drawn.
     pub fn load_or_undrawn(path: &Path) -> Result<Self, String> {
         let dom = crate::load::read_place(path)?;
-        Headless::from_dom_in(&dom, true, true).map_err(|err| format!("{err} in {path:?}"))
+        Headless::from_dom_in(&dom, true, true)
+            .map_err(|err| format!("{err} in {}", path.display()))
     }
 
     /// [`Headless::load`] on wgpu's no-op device: no adapter, no driver and
@@ -201,7 +202,7 @@ impl Headless {
             Some(noop_device()),
             false,
         )
-        .map_err(|err| format!("{err} in {path:?}"))
+        .map_err(|err| format!("{err} in {}", path.display()))
     }
 
     /// [`Headless::load`] for a tree already in memory, e.g. one plugin

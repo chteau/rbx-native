@@ -644,6 +644,56 @@ pub(crate) fn command_for_action(action: &dyn Action) -> Option<Command> {
         .find_map(|(candidate, command)| (candidate == id).then_some(command))
 }
 
+/// macOS's menu bar shows an item's key from the keymap. These menu
+/// commands' keys are handled by the editor's own key handlers, so their
+/// bindings sit under a context no element has: labels only, never a second
+/// dispatch (and `menu_bar::actions` ignores the menu item AppKit fires for
+/// the same key press, see [`label_only`]).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn menu_labels() -> Vec<KeymapEntry> {
+    use crate::menu_bar::{
+        MenuCopyInstance, MenuCutInstance, MenuDeleteInstance, MenuDuplicateInstance,
+        MenuFullbright, MenuGroup, MenuInsertFolder, MenuInsertObject, MenuInsertPart,
+        MenuNewPlace, MenuOpenPlace, MenuPasteInstance, MenuPasteIntoInstance, MenuRedo, MenuSave,
+        MenuSaveToFile, MenuToggleMicroProfiler, MenuUndo, MenuUngroup, MenuZoomIn, MenuZoomOut,
+    };
+    const LABEL_ONLY: Option<&str> = Some("RbxNativeMenuLabel");
+    vec![
+        entry(Command::NewPlace, MenuNewPlace, LABEL_ONLY),
+        entry(Command::OpenPlace, MenuOpenPlace, LABEL_ONLY),
+        entry(Command::InsertObject, MenuInsertObject, LABEL_ONLY),
+        entry(Command::Save, MenuSave, LABEL_ONLY),
+        entry(Command::SaveAs, MenuSaveToFile, LABEL_ONLY),
+        entry(Command::MicroProfiler, MenuToggleMicroProfiler, LABEL_ONLY),
+        entry(Command::Undo, MenuUndo, LABEL_ONLY),
+        entry(Command::Redo, MenuRedo, LABEL_ONLY),
+        entry(Command::Cut, MenuCutInstance, LABEL_ONLY),
+        entry(Command::Copy, MenuCopyInstance, LABEL_ONLY),
+        entry(Command::Paste, MenuPasteInstance, LABEL_ONLY),
+        entry(Command::PasteInto, MenuPasteIntoInstance, LABEL_ONLY),
+        entry(Command::Duplicate, MenuDuplicateInstance, LABEL_ONLY),
+        entry(Command::Delete, MenuDeleteInstance, LABEL_ONLY),
+        entry(Command::Group, MenuGroup, LABEL_ONLY),
+        entry(Command::Ungroup, MenuUngroup, LABEL_ONLY),
+        entry(Command::InsertPart, MenuInsertPart, LABEL_ONLY),
+        entry(Command::InsertFolder, MenuInsertFolder, LABEL_ONLY),
+        entry(Command::UiScaleIn, MenuZoomIn, LABEL_ONLY),
+        entry(Command::UiScaleOut, MenuZoomOut, LABEL_ONLY),
+        entry(Command::Fullbright, MenuFullbright, LABEL_ONLY),
+    ]
+}
+
+/// The command `action` is a label-only menu item for (see
+/// [`menu_labels`]): its key already ran the command, so the menu item
+/// AppKit fires for the same press must not run it again.
+pub(crate) fn label_only(action: &dyn Action) -> Option<Command> {
+    let id = action.as_any().type_id();
+    menu_labels()
+        .into_iter()
+        .find(|entry| entry.action == id)
+        .map(|entry| entry.command)
+}
+
 /// A command whose key lives in GPUI's keymap rather than a key handler.
 struct KeymapEntry {
     command: Command,
@@ -697,27 +747,8 @@ pub(crate) fn apply_bindings(cx: &mut App) {
             }),
         },
     ];
-    // macOS's menu bar shows an item's key from the keymap. The Edit keys
-    // are handled by the editor's own key handlers, so these bindings sit
-    // under a context no element has: labels only, never a second dispatch.
     #[cfg(target_os = "macos")]
-    {
-        use crate::menu_bar::{
-            MenuCopyInstance, MenuCutInstance, MenuDeleteInstance, MenuDuplicateInstance,
-            MenuPasteInstance, MenuPasteIntoInstance, MenuRedo, MenuUndo,
-        };
-        const LABEL_ONLY: Option<&str> = Some("RbxNativeMenuLabel");
-        builtin.extend([
-            entry(Command::Undo, MenuUndo, LABEL_ONLY),
-            entry(Command::Redo, MenuRedo, LABEL_ONLY),
-            entry(Command::Cut, MenuCutInstance, LABEL_ONLY),
-            entry(Command::Copy, MenuCopyInstance, LABEL_ONLY),
-            entry(Command::Paste, MenuPasteInstance, LABEL_ONLY),
-            entry(Command::PasteInto, MenuPasteIntoInstance, LABEL_ONLY),
-            entry(Command::Duplicate, MenuDuplicateInstance, LABEL_ONLY),
-            entry(Command::Delete, MenuDeleteInstance, LABEL_ONLY),
-        ]);
-    }
+    builtin.extend(menu_labels());
     REGISTERED.with(|list| {
         let list = list.borrow();
         let entries: Vec<&KeymapEntry> = builtin.iter().chain(list.iter()).collect();

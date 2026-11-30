@@ -106,6 +106,23 @@
 // line uses still print: `attach_parent_console` below.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+// `println!` and `eprintln!` that never panic, for every module below. Std's
+// panic when the write fails, and a console that went away (the terminal
+// that launched the editor was closed, a caller closed its end of the pipe)
+// must not take the editor down with it; on Windows that panic lands in a
+// window procedure, which cannot unwind, and aborts. Tests keep std's, whose
+// output the harness captures.
+#[cfg(not(test))]
+macro_rules! println {
+    () => { $crate::console::line(&mut ::std::io::stdout().lock(), format_args!("")) };
+    ($($arg:tt)*) => { $crate::console::line(&mut ::std::io::stdout().lock(), format_args!($($arg)*)) };
+}
+#[cfg(not(test))]
+macro_rules! eprintln {
+    () => { $crate::console::line(&mut ::std::io::stderr().lock(), format_args!("")) };
+    ($($arg:tt)*) => { $crate::console::line(&mut ::std::io::stderr().lock(), format_args!($($arg)*)) };
+}
+
 mod accent;
 mod activity;
 mod align;
@@ -119,6 +136,7 @@ mod change_class;
 mod class_icons;
 mod cli;
 mod command_bar;
+mod console;
 mod crash_log;
 mod credits;
 mod debugger;
@@ -296,11 +314,18 @@ fn main() {
             cache.trim_to_default();
         }
         home::untitled::sweep();
+        if let Some(folder) = recovery::folder() {
+            recovery::sweep_locks(&folder);
+        }
     });
     // Loaded once, up front: the CLI's `--quality` still wins when given (see
     // `parse`), and the Explorer's initial visibility set comes straight from
     // here since nothing on the command line can express it.
     let settings = Settings::load();
+    // Offline mode is one switch for the whole app, kept in `rbx_net` from
+    // here on: every window reads it there, and Settings › Account writes
+    // it there and to disk.
+    rbx_net::set_forced(settings.offline);
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let cli::Arguments {
         path,
@@ -405,6 +430,7 @@ fn main() {
         // others instead of leaving them on a dead address.
         cx.on_app_quit(|_| {
             crash_log::quit_cleanly();
+            recovery::release_all();
             rbx_presence::client::leave_all(PRESENCE_LEAVE_LIMIT);
             home::untitled::discard_all();
             crash_log::finish_session();
@@ -453,7 +479,7 @@ fn main() {
                     launcher::startup::check_in_background(has_key, cx);
                 }
                 home::Route::Wizard(plan) => {
-                    launcher::open_wizard(Rc::new(RefCell::new(Some(boot))), plan, None, cx);
+                    launcher::open_wizard(Rc::new(RefCell::new(Some(boot))), plan, None, false, cx);
                 }
                 home::Route::Home => launcher::open_home(Rc::new(RefCell::new(Some(boot))), cx),
             });
@@ -972,7 +998,8 @@ fn load_viewed(
     launch: &Launch,
     icon_pack: IconPack,
 ) -> Result<Place, String> {
-    let bytes = std::fs::read(path).map_err(|err| format!("failed to read {path:?}: {err}"))?;
+    let bytes =
+        std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
     let format = Format::sniff(&bytes);
     launch.say(format!(
         "read {} ({} bytes, {} place)",

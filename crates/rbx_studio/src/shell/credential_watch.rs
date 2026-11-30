@@ -62,6 +62,7 @@ impl Shell {
                     crate::menu_bar::follow_network(shell.script_templates.extras(), cx);
                     if back {
                         shell.viewport.read(cx).refetch_assets();
+                        shell.toolbox_back_online(cx);
                     }
                     cx.notify();
                 });
@@ -148,6 +149,7 @@ impl Shell {
                             Rc::new(RefCell::new(None)),
                             plan,
                             Some(on_finish),
+                            false,
                             cx,
                         );
                         let _ = weak.update(cx, |shell, _| {

@@ -214,6 +214,19 @@ impl Shell {
     }
 
     /// Searches the current category for the field's text.
+    /// The network is back: a search or Poly Haven's list that failed
+    /// while offline runs again, rather than keep saying it can't be
+    /// reached until the next search.
+    pub(super) fn toolbox_back_online(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.toolbox.load, Load::Failed(_)) {
+            self.toolbox_search(cx);
+        }
+        let kits = &self.toolbox.kits;
+        if matches!(kits.load, Load::Failed(_)) || kits.offline.is_some() {
+            self.kits_load(cx);
+        }
+    }
+
     pub(super) fn toolbox_search(&mut self, cx: &mut Context<Self>) {
         let text = self
             .toolbox

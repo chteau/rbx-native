@@ -51,7 +51,7 @@ pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu>
     vec![
         Menu::new("File").items(file_menu(betas)).owned(),
         Menu::new("Edit").items(edit_menu(templates)).owned(),
-        Menu::new("View").items(view_menu()).owned(),
+        Menu::new("View").items(view_menu(betas)).owned(),
         Menu::new("Plugins")
             .items(vec![
                 MenuItem::action("Manage Plugins", MenuManagePlugins),
@@ -63,17 +63,22 @@ pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu>
             .owned(),
         Menu::new("Test").items(test_menu(betas)).owned(),
         Menu::new("Window").items(window_menu(betas)).owned(),
-        Menu::new("Help")
-            .items(vec![
-                MenuItem::action("Documentation", MenuDocumentation),
-                MenuItem::action("Developer Forum", MenuDeveloperForum),
-                MenuItem::separator(),
-                // Where the session and crash logs are, for a bug report.
-                MenuItem::action("Open Logs Folder", MenuOpenLogs),
-                MenuItem::action("About RbxNative", MenuAbout),
-            ])
-            .owned(),
+        help_menu(),
     ]
+}
+
+/// Help: also Home's only menu, since it works with no place open.
+pub(super) fn help_menu() -> OwnedMenu {
+    Menu::new("Help")
+        .items(vec![
+            MenuItem::action("Documentation", MenuDocumentation),
+            MenuItem::action("Developer Forum", MenuDeveloperForum),
+            MenuItem::separator(),
+            // Where the session and crash logs are, for a bug report.
+            MenuItem::action("Open Logs Folder", MenuOpenLogs),
+            MenuItem::action("About RbxNative", MenuAbout),
+        ])
+        .owned()
 }
 
 /// `item` only when `on`, for a beta's entries.
@@ -234,8 +239,8 @@ fn edit_menu(templates: &[Template]) -> Vec<MenuItem> {
     edit
 }
 
-fn view_menu() -> Vec<MenuItem> {
-    vec![
+fn view_menu(betas: Betas) -> Vec<MenuItem> {
+    let mut view = vec![
         // The UI scale, Studio's Zoom In / Zoom Out.
         MenuItem::action("Zoom In", MenuZoomIn),
         MenuItem::action("Zoom Out", MenuZoomOut),
@@ -259,7 +264,18 @@ fn view_menu() -> Vec<MenuItem> {
         // are on show.
         MenuItem::action("Quick Open\u{2026}", MenuQuickOpen),
         MenuItem::action("Command Palette\u{2026}", MenuCommandPalette),
-    ]
+    ];
+    // Studio's View tab holds these debugging tools; they stay in Window
+    // too, with every other dock. Behind Local Run's beta, as there.
+    if betas.local_run {
+        view.extend([
+            MenuItem::separator(),
+            MenuItem::action("Remote Inspector", MenuToggleRemoteInspector),
+            MenuItem::action("Leak Finder", MenuToggleLeakFinder),
+            MenuItem::action("MicroProfiler", MenuToggleMicroProfiler),
+        ]);
+    }
+    view
 }
 
 fn test_menu(betas: Betas) -> Vec<MenuItem> {

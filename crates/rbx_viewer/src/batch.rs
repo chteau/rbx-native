@@ -28,7 +28,7 @@ pub(crate) fn run(options: &Options, out_dir: &Path) -> Result<(), String> {
         ));
     }
     std::fs::create_dir_all(out_dir)
-        .map_err(|err| format!("failed to create {out_dir:?}: {err}"))?;
+        .map_err(|err| format!("failed to create {}: {err}", out_dir.display()))?;
 
     let instance = gpu::instance();
     let adapter = gpu::adapter(&instance, None)?;
@@ -149,10 +149,10 @@ fn collect(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut inputs = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
-        let entries =
-            std::fs::read_dir(&dir).map_err(|err| format!("failed to read {dir:?}: {err}"))?;
+        let entries = std::fs::read_dir(&dir)
+            .map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
         for entry in entries {
-            let entry = entry.map_err(|err| format!("failed to read {dir:?}: {err}"))?;
+            let entry = entry.map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
             let path = entry.path();
             if path.is_dir() {
                 dirs.push(path);
