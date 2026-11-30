@@ -83,3 +83,26 @@ fn a_run_script_that_cannot_be_read_stops_before_the_place_is_opened() {
         "the place should not have been reached yet: {reported}"
     );
 }
+
+/// A terminal closed after the launch leaves stdout a pipe nobody reads:
+/// printing to it fails, and that must not be a panic (on Windows it was
+/// one inside a window procedure, which aborts the editor).
+#[test]
+fn printing_to_a_closed_stdout_is_not_a_crash() {
+    let config = std::env::temp_dir().join(format!("rbx_studio_cli_closed_{}", std::process::id()));
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_rbxstudio"))
+        .arg("--help")
+        .env("XDG_CONFIG_HOME", &config)
+        .env("APPDATA", &config)
+        .env_remove("RBX_API_KEY")
+        .env("RBX_NATIVE_KEYRING", "none")
+        .stdout(writer)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .expect("rbxstudio is built alongside this test");
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("panicked"), "{}", stderr(&output));
+}

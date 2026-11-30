@@ -180,10 +180,14 @@ pub(crate) async fn save(key: ApiKey, cx: &mut AsyncApp) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Removes the stored key and the active account's slot; the next launch
-/// opens the wizard again.
+/// Removes the stored key, the active account's slot and any plaintext
+/// `api_key` file the key could otherwise be read back from; the next
+/// launch opens the wizard again.
 pub(crate) async fn forget(cx: &mut AsyncApp) -> anyhow::Result<()> {
     delete_credentials(URL, cx).await?;
+    if let Some(path) = ApiKey::plaintext_file_path().filter(|path| path.exists()) {
+        std::fs::remove_file(path)?;
+    }
     let mut index = accounts();
     if let Some(id) = index.active {
         if let Err(err) = delete_credentials(&accounts::slot_url(id), cx).await {

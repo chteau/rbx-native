@@ -586,6 +586,9 @@ pub(crate) struct Shell {
     /// The saved layout whose delete was pressed once: the next press
     /// deletes it.
     layout_delete_armed: Option<String>,
+    /// The saved layout the switcher is renaming in place, and its field.
+    layout_renaming: Option<String>,
+    layout_rename: Entity<InputState>,
     /// This editor's window, which Close Place removes from outside it.
     window_handle: AnyWindowHandle,
     /// The game this place belongs to, when its window holds several (see
@@ -709,7 +712,7 @@ pub(crate) struct Shell {
     /// at, which its window opens under.
     torn_at: Option<(layout::Panel, Point<Pixels>)>,
     /// Kept only to stay subscribed: dropping these unregisters the listeners.
-    _subscriptions: [Subscription; 20],
+    _subscriptions: [Subscription; 21],
 }
 
 impl Shell {
@@ -748,7 +751,9 @@ impl Shell {
             output_rich_text,
             output_display,
             optimize_graph_on_open,
-            offline,
+            // The app-wide switch, applied once at launch (`main`): a window
+            // opened later must not put back the value it was booted with.
+            offline: _,
             mcp_server,
             increment_names,
             expand_on_select,
@@ -781,7 +786,6 @@ impl Shell {
         tokens::set_font_scale(font_scale);
         tokens::set_viewport_font_size(viewport_font_size);
         tokens::set_large_targets(large_targets);
-        rbx_net::set_forced(offline);
         rbx_net::watch();
         if let Some(reduced) = reduce_motion {
             tokens::set_reduced_motion(reduced);
@@ -902,6 +906,13 @@ impl Shell {
             },
         );
 
+        let layout_rename = cx.new(|cx| InputState::new(window, cx));
+        let layout_renamed = cx.subscribe(&layout_rename, |shell, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                shell.commit_switcher_rename(cx);
+            }
+        });
+
         let rig_user = cx.new(|cx| InputState::new(window, cx).placeholder("UserId, e.g. 156"));
         let rig_user_entered = cx.subscribe(&rig_user, |shell, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -994,8 +1005,15 @@ impl Shell {
         let initial_targets = Targets::read(&dom, &database, &Vec::from_iter(selected));
         let ui = ui_editor::UiEditor::new(window, cx);
         let recovery = recovery::Recovery::new(auto_recovery, recovery_minutes, &path);
-        let window_activated = cx.observe_window_activation(window, |shell, window, cx| {
-            shell.discord_window_activation(window.is_window_active(), cx);
+        let settings_only = launch.settings_only;
+        let window_activated = cx.observe_window_activation(window, move |shell, window, cx| {
+            let active = window.is_window_active();
+            shell.discord_window_activation(active, cx);
+            // The menu commands act on the editor in front: with two editor
+            // windows, File › Close Place in either closes that one.
+            if active && !settings_only && shell.fronts_its_window(cx) {
+                crate::menu_bar::retarget(&cx.entity(), cx);
+            }
         });
         let editor_closed = panel_window::close_with_editor(window, cx);
         // Every keystroke cancels a bare Alt tap, a bound one too: Alt+S runs
@@ -1151,6 +1169,8 @@ impl Shell {
             layout_name,
             layout_switcher_open: false,
             layout_delete_armed: None,
+            layout_renaming: None,
+            layout_rename,
             window_handle: window.window_handle(),
             game: None,
             argon_ui: argon_dock::ArgonDock::new(&argon_address_setting, window, cx),
@@ -1235,6 +1255,7 @@ impl Shell {
                 searched,
                 rig_user_entered,
                 layout_named,
+                layout_renamed,
                 window_activated,
                 alt_chorded,
                 editor_closed,

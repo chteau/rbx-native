@@ -394,15 +394,36 @@ fn window_holds_studios_docks_first_and_every_dock() {
     assert_eq!(window.last().map(String::as_str), Some("Reset Layout"));
 }
 
-/// No command is listed twice across the bar: one place for each, so the
-/// palette, which lists the bar, has no duplicate rows either.
+/// The debugging tools Studio's View tab holds, also in Window.
+const IN_VIEW_AND_WINDOW: [&str; 3] = ["Remote Inspector", "Leak Finder", "MicroProfiler"];
+
+/// No command is listed twice across the bar but the debugging tools View
+/// and Window both hold, as Studio's View tab and Window menu do.
 #[test]
 fn no_item_is_in_two_menus() {
     let mut seen = std::collections::HashSet::new();
     for menu in menus_with(&[], ALL_BETAS) {
         for name in action_names(&menu) {
-            assert!(seen.insert(name.clone()), "{name} is listed twice");
+            let shared = IN_VIEW_AND_WINDOW.contains(&name.as_str())
+                && ["View", "Window"].contains(&menu.name.as_ref());
+            assert!(
+                seen.insert(name.clone()) || shared,
+                "{name} is listed twice"
+            );
         }
+    }
+}
+
+#[test]
+fn view_holds_the_debugging_tools_too() {
+    let view = action_names(&menu("View"));
+    let window = action_names(&menu("Window"));
+    for tool in IN_VIEW_AND_WINDOW {
+        assert!(view.iter().any(|name| name == tool), "no {tool} in View");
+        assert!(
+            window.iter().any(|name| name == tool),
+            "no {tool} in Window"
+        );
     }
 }
 

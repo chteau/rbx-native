@@ -69,7 +69,11 @@ fn every_live_menu_item_is_a_row_and_no_placeholder_is() {
                 continue;
             }
             let label = format!("{}: {}", menu.name, name.trim_end_matches('…'));
-            let listed = commands.iter().any(|command| command.label == label);
+            // One listed under two menus is the first one's row.
+            let listed = commands.iter().any(|command| {
+                command.label == label
+                    || matches!(&command.run, Run::Action(listed) if listed.partial_eq(action.as_ref()))
+            });
             assert_eq!(listed, !disabled, "{label}");
         }
     }

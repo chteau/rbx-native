@@ -34,6 +34,7 @@ pub(super) struct RecoveryControls {
     /// The setting as the field last showed it, to notice a reset elsewhere.
     copy_name_seen: String,
     accounts_error: Option<SharedString>,
+    pub(super) key_removal: super::key_remove::KeyRemoval,
     /// The owner and key name last written to the accounts index, so a
     /// check is recorded once.
     labelled: Option<(SharedString, SharedString, SharedString)>,
@@ -86,6 +87,7 @@ impl RecoveryControls {
                 copy_name,
                 copy_name_seen,
                 accounts_error: None,
+                key_removal: Default::default(),
                 labelled: None,
             },
             Subscription::join(subscription, commit),
@@ -612,6 +614,7 @@ impl SettingsWindow {
                             .child(summary.meta.clone()),
                     ),
             )
+            .children(self.remove_key_button(cx))
             .child(
                 h_flex()
                     .id("open-publishing")
@@ -872,7 +875,12 @@ impl SettingsWindow {
         let play = self.play_sandbox_section(cx);
         vec![
             Section {
-                head: Some(key_card.into_any_element()),
+                head: Some(
+                    v_flex()
+                        .child(key_card)
+                        .children(self.remove_key_strip(cx))
+                        .into_any_element(),
+                ),
                 ..Section::new(
                     "Roblox",
                     vec![
