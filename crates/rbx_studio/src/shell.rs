@@ -2596,9 +2596,9 @@ impl Render for Shell {
             .children((!self.layout.command_bar_hidden()).then(|| {
                 div()
                     // Studio's keys (see `command_bar`), captured before the
-                    // field's own: its Enter would insert a line first.
+                    // field's own: its Ctrl+Enter would insert a line first.
                     .capture_action(cx.listener(|shell, enter: &Enter, _, cx| {
-                        if crate::command_bar::runs(enter) {
+                        if enter.secondary {
                             shell.run_typed_command(cx);
                             cx.stop_propagation();
                         }

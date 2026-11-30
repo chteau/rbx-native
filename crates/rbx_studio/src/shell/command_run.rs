@@ -37,7 +37,7 @@ pub(super) struct CommandRun {
 }
 
 impl Shell {
-    /// Enter in the Command Bar: runs the input's text and leaves it
+    /// Ctrl+Enter in the Command Bar: runs the input's text and leaves it
     /// there, as Studio's own bar does, so a command can be run again or
     /// tweaked.
     pub(super) fn run_typed_command(&mut self, cx: &mut Context<Self>) {
