@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30
+
+- **Team Presence is on by default now.** Seeing who else is in a place with you, where their camera and selection are, which script they have open, what they've edited lately and the "while you were away" catch-up, all of it used to wait behind a toggle you had to find. From 0.3.0 it starts on: open a place that already has a presence room and you just join it, and a place with no room still sends nothing until someone shares it. The data still goes through the hosted relay (a Cloudflare quick tunnel over the bundled cloudflared, no account), and every payload on the wire is sealed with a key derived from the place secret, so the relay only ever sees ciphertext. Turn it off in Collaborators whenever you want. Live co-editing, actually writing each other's edits as you go, stays behind Beta Features for now, since concurrent typing in one script still needs a real run to prove out. (@chteau)
+
 ## 2026-11-27
 
 - **Dropping a .rbxm on the editor inserts it (#442).** Dragging a .rbxm or .rbxmx from your file manager onto the window did nothing you could see: it went to the 3D importer, which only takes FBX/glTF/OBJ, and the "not a file Import takes" error landed in an Output dock that was shut in your layout. Now a model file goes in like a Toolbox insert: no upload so it works offline, one undo step, the new stuff gets selected and lands on whatever you're looking at. Binary and XML both, and several files at once. There's an Insert from File… now, where Studio 0.748 has it, in the Explorer right-click menu (into the row you clicked) and under File next to Import 3D (into the selection). A model inserted outside Workspace keeps the position it was saved at. A .rbxl dropped on the window opens it like File › Open, and a file that can't be read says why in Output, which opens itself when an insert or import fails so the error doesn't go unseen anymore. (@chteau)
