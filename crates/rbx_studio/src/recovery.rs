@@ -100,6 +100,7 @@ fn lock_path(copy: &Path) -> PathBuf {
 pub(crate) fn claim(folder: &Path, place: &Path) -> std::io::Result<(PathBuf, File)> {
     std::fs::create_dir_all(folder)?;
     let mut slot = 1;
+    let mut swept = 0;
     loop {
         let copy = copy_path(folder, place, slot);
         let lock = File::options()
@@ -108,6 +109,11 @@ pub(crate) fn claim(folder: &Path, place: &Path) -> std::io::Result<(PathBuf, Fi
             .truncate(false)
             .open(lock_path(&copy))?;
         match lock.try_lock() {
+            // A sweep that held the lock a moment ago deleted the file
+            // since it was opened: this lock is on a file with no name,
+            // which no other editor would ever find held. Taken again (a
+            // few times at most, should a file system not tell).
+            Ok(()) if swept < 3 && !is_same_file(&lock, &lock_path(&copy)) => swept += 1,
             Ok(()) => {
                 held().push(copy.clone());
                 return Ok((copy, lock));
@@ -221,12 +227,34 @@ pub(crate) fn sweep_locks(folder: &Path) {
 /// Deletes a lock file guarding no copy that no editor holds: one left by
 /// an editor that quit or died rather than closing its place.
 fn sweep_lock(lock: &Path, copy: &Path) {
-    let free = File::options()
-        .write(true)
-        .open(lock)
-        .is_ok_and(|file| file.try_lock().is_ok());
-    if free && !copy.exists() {
+    let Ok(file) = File::options().write(true).open(lock) else {
+        return;
+    };
+    // Deleted while the lock is still held here, so an editor claiming the
+    // slot right now either finds it taken or notices the file went (see
+    // `claim`), and never ends up holding a lock nobody else can see.
+    if file.try_lock().is_ok() && !copy.exists() {
         let _ = std::fs::remove_file(lock);
+    }
+}
+
+/// Whether `path` still names the file `open` is. A lock file deleted (and
+/// maybe made again) since it was opened does not.
+fn is_same_file(open: &File, path: &Path) -> bool {
+    let (Ok(open), Ok(named)) = (open.metadata(), std::fs::metadata(path)) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        open.dev() == named.dev() && open.ino() == named.ino()
+    }
+    // Windows keeps a deleted file's name until its last handle closes, and
+    // refuses to open it meanwhile: a name that opens is this file.
+    #[cfg(not(unix))]
+    {
+        let _ = (open, named);
+        true
     }
 }
 
@@ -380,6 +408,24 @@ mod tests {
         assert!(lock_path(&killed).exists());
         sweep_locks(&folder);
         assert!(!lock_path(&killed).exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A lock file swept between an editor opening it and locking it is
+    /// not a claim: the lock would be on a file with no name left.
+    #[test]
+    fn a_lock_file_deleted_under_an_open_handle_is_noticed() {
+        let folder = std::env::temp_dir().join(format!("rbx-recovery-race-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Race (recovery 1).rbxl.lock");
+        let open = File::create(&path).unwrap();
+        assert!(is_same_file(&open, &path));
+        if cfg!(unix) {
+            std::fs::remove_file(&path).unwrap();
+            assert!(!is_same_file(&open, &path));
+            File::create(&path).unwrap();
+            assert!(!is_same_file(&open, &path));
+        }
         let _ = std::fs::remove_dir_all(&folder);
     }
 
