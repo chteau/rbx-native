@@ -21,7 +21,7 @@ use gpui_kit::Rgba;
 use serde::Deserialize;
 
 use super::palette;
-use super::{Palette, DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID};
+use super::{Palette, DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID, ROBLOX_STUDIO_DARK_ID};
 use crate::packs::{is_plain_name, IconOverlay};
 use crate::settings::default_config_dir;
 
@@ -38,7 +38,13 @@ const LIGHT_WIDGETS_JSON: &str = include_str!("../../../../assets/themes/light/w
 /// The themes shipped inside the editor besides Default, which is their
 /// base: `(id, manifest.json, theme.json, widgets.json)`, in the order a
 /// chooser lists them. Their ids are reserved like Default's.
-const EMBEDDED: [(&str, &str, &str, &str); 2] = [
+const EMBEDDED: [(&str, &str, &str, &str); 3] = [
+    (
+        ROBLOX_STUDIO_DARK_ID,
+        include_str!("../../../../assets/themes/roblox-studio-dark/manifest.json"),
+        include_str!("../../../../assets/themes/roblox-studio-dark/theme.json"),
+        include_str!("../../../../assets/themes/roblox-studio-dark/widgets.json"),
+    ),
     (
         HIGH_CONTRAST_ID,
         include_str!("../../../../assets/themes/high-contrast/manifest.json"),
