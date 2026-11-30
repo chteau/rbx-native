@@ -184,7 +184,14 @@ pub(crate) async fn save(key: ApiKey, cx: &mut AsyncApp) -> anyhow::Result<()> {
 /// `api_key` file the key could otherwise be read back from; the next
 /// launch opens the wizard again.
 pub(crate) async fn forget(cx: &mut AsyncApp) -> anyhow::Result<()> {
-    delete_credentials(URL, cx).await?;
+    // macOS and Windows answer deleting an entry that isn't there with an
+    // error: a key that only ever lived in the plaintext file still has to
+    // come out of it.
+    if let Err(err) = delete_credentials(URL, cx).await {
+        if !matches!(read_credentials(URL, cx).await, Ok(None)) {
+            return Err(err);
+        }
+    }
     if let Some(path) = ApiKey::plaintext_file_path().filter(|path| path.exists()) {
         std::fs::remove_file(path)?;
     }
