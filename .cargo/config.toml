@@ -14,3 +14,12 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # does this by default, and MSVC only writes packed .pdb files.
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "split-debuginfo=unpacked"]
+
+# `cargo run-smooth [place.rbxl]`: the editor at opt-level 3 on top of the same
+# dev dependencies, for when you want to actually use a debug build. The
+# unoptimised editor rebuilds in seconds but its UI runs at about half the
+# frame rate while you orbit a big place (20 against 35-40 shown frames a
+# second on marked.rbxl). Only `rbx_studio` is rebuilt, so switching back and
+# forth with a plain `cargo run` costs one optimised compile of the editor.
+[alias]
+run-smooth = ["run", "-p", "rbx_studio", "--bin", "rbxstudio", "--config", "profile.dev.package.rbx_studio.opt-level=3", "--"]
