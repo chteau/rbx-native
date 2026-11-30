@@ -2,8 +2,8 @@
 //! dock layouts Settings › Layout keeps, one click away the way Blender's
 //! workspace tabs are, and the current arrangement saved as a new one from
 //! the same place. Every change goes through the calls that page uses
-//! (`save_named_layout`, `apply_named_layout`, `delete_named_layout`,
-//! `reset_layout`), so both persist the same way.
+//! (`save_named_layout`, `apply_named_layout`, `rename_named_layout`,
+//! `delete_named_layout`, `reset_layout`), so both persist the same way.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -62,6 +62,7 @@ impl Shell {
                 opened.update(cx, |shell, cx| {
                     shell.layout_switcher_open = open;
                     shell.disarm_layout_delete();
+                    shell.commit_switcher_rename(cx);
                     cx.notify();
                 });
             })
@@ -70,7 +71,8 @@ impl Shell {
     }
 
     /// Default, the unsaved arrangement last switched away from, every
-    /// saved layout (the one in use ticked, each with its delete), the name field that saves the docks as they are, and the
+    /// saved layout (the one in use ticked, each with its rename and
+    /// delete), the name field that saves the docks as they are, and the
     /// way to the full Settings page.
     fn layout_switcher_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let active = self.active_named_layout().map(str::to_owned);
@@ -104,7 +106,11 @@ impl Shell {
                 shell.restore_custom_layout(cx);
             }))
         });
+        let renaming = self.layout_renaming.clone();
         let saved = names.into_iter().map(|name| {
+            if renaming.as_deref() == Some(name.as_str()) {
+                return self.rename_row(&name, cx);
+            }
             let apply = name.clone();
             let delete = name.clone();
             let checked = active.as_deref() == Some(name.as_str());
@@ -118,6 +124,16 @@ impl Shell {
                 shell.layout_switcher_open = false;
                 shell.apply_named_layout(&apply, cx);
             }))
+            .child(
+                rename_layout_button(SharedString::from(format!("layout-rename-{name}")), &name)
+                    .on_click({
+                        let name = name.clone();
+                        cx.listener(move |shell, _, window, cx| {
+                            cx.stop_propagation();
+                            shell.start_switcher_rename(&name, window, cx);
+                        })
+                    }),
+            )
             .child(
                 delete_layout_button(
                     SharedString::from(format!("layout-delete-{name}")),
@@ -133,7 +149,9 @@ impl Shell {
                     })
                 }),
             )
+            .into_any_element()
         });
+        let saved: Vec<AnyElement> = saved.collect();
         let save = h_flex()
             .gap(px(6.))
             .px(px(4.))
@@ -187,6 +205,53 @@ impl Shell {
             .into_any_element()
     }
 
+    /// A saved layout's row while it's being renamed: its name in a field,
+    /// Enter (or a click elsewhere) keeping what was typed.
+    fn rename_row(&self, name: &str, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .id(SharedString::from(format!("layout-renaming-{name}")))
+            .px(px(4.))
+            .py(px(2.))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(24.))
+                    .px(px(8.))
+                    .items_center()
+                    .border_1()
+                    .border_color(tokens::accent_line())
+                    .rounded(tokens::radius())
+                    .bg(tokens::field_select())
+                    .text_size(tokens::text_sm())
+                    .child(Input::new(&self.layout_rename).appearance(false)),
+            )
+            .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .into_any_element()
+    }
+
+    /// Turns a saved layout's row into a field holding its name, focused.
+    fn start_switcher_rename(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.disarm_layout_delete();
+        self.layout_renaming = Some(name.to_owned());
+        self.layout_rename.update(cx, |state, cx| {
+            state.set_value(name.to_owned(), window, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Renames the layout to what the field holds; a blank or taken name
+    /// leaves it as it was (see `rename_named_layout`).
+    pub(super) fn commit_switcher_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(from) = self.layout_renaming.take() else {
+            return;
+        };
+        let to = self.layout_rename.read(cx).value().to_string();
+        self.rename_named_layout(&from, &to, cx);
+        cx.notify();
+    }
+
     /// Saves the docks under the typed name (replacing a layout saved under
     /// it) and empties the field, from Enter or the Save button.
     pub(super) fn save_layout_from_switcher(
@@ -217,6 +282,22 @@ fn heading(text: &'static str) -> impl IntoElement {
 
 fn rule() -> impl IntoElement {
     div().mx(px(4.)).my(px(3.)).h(px(1.)).bg(tokens::border())
+}
+
+/// A saved layout's rename: a pencil, as Settings › Layout has.
+fn rename_layout_button(id: SharedString, name: &str) -> Stateful<Div> {
+    let tip = format!("Rename \u{201c}{name}\u{201d}");
+    h_flex()
+        .id(id)
+        .flex_none()
+        .items_center()
+        .p(px(3.))
+        .rounded(tokens::radius())
+        .cursor_pointer()
+        .text_color(tokens::text3())
+        .hover(|this| this.bg(tokens::hover()).text_color(tokens::text_full()))
+        .tooltip(move |window, cx| super::tooltip::text(tip.clone(), window, cx))
+        .child(Icon::new(IconName::Pencil).size(px(11.)))
 }
 
 /// A saved layout's delete: a trash icon, or once pressed a "Delete?"

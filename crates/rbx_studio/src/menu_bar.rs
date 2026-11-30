@@ -201,6 +201,13 @@ pub(crate) fn install_app(cx: &mut App) {
 
 pub(crate) use actions::{retarget, untarget};
 
+/// Home's menu bar: Help alone, so About and the logs are reachable before
+/// any place is open. macOS has them in the system menu bar already.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn home_bar(cx: &mut App) -> Entity<MenuBar> {
+    MenuBar::new(vec![menus::help_menu()], cx)
+}
+
 /// Rebuilds the menus after the user's templates changed on disk: Model's
 /// template items carry an index into the list, so the old ones would now
 /// point at the wrong template.

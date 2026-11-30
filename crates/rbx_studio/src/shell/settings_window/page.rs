@@ -125,6 +125,19 @@ impl SettingsWindow {
     pub(super) fn search_field(&self, cx: &mut Context<Self>) -> AnyElement {
         let typed = !self.query(cx).is_empty();
         h_flex()
+            .id("settings-search")
+            // The whole box takes the click, not only the text line inside
+            // it: a press on the glyph or the padding focused the window's
+            // own handle (`track_focus` on the root) instead, so the default
+            // is prevented as the field itself does.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    window.prevent_default();
+                    this.search.update(cx, |state, cx| state.focus(window, cx));
+                }),
+            )
+            .cursor_text()
             .h(px(32.))
             .flex_none()
             .gap(px(8.))

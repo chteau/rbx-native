@@ -15,12 +15,15 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{file_name, lock, prune, redact, TAIL, TAIL_LINES};
 
 /// A session log grows to this before the log goes on in a new file.
 const ROLL_AT: u64 = 8 << 20;
+
+/// How often, at most, the file's size is pushed to the file system.
+const SYNC_EVERY: Duration = Duration::from_secs(1);
 
 /// How long [`finish`] waits for the reader to drain the pipe.
 const DRAIN_WAIT: Duration = Duration::from_millis(500);
@@ -34,18 +37,15 @@ struct Running {
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 /// Starts copying stderr into the session log. Once, before any thread that
-/// writes to stderr; a no-op when there's no logs folder.
+/// writes to stderr. Without a logs folder stderr still goes through the
+/// pipe, only to the crash log's tail: a write to the pipe never fails,
+/// whatever became of the console it is passed on to.
 pub(crate) fn start() {
-    let Some(folder) = super::folder() else {
-        return;
-    };
     let mut running = lock(&RUNNING);
     if running.is_some() {
         return;
     }
-    let Ok(mut log) = Log::open(folder) else {
-        return;
-    };
+    let mut log = super::folder().and_then(|folder| Log::open(folder).ok());
     let Ok((reader, writer)) = io::pipe() else {
         return;
     };
@@ -72,7 +72,9 @@ pub(crate) fn start() {
                 }
                 let text = redact(String::from_utf8_lossy(&line).trim_end());
                 line.clear();
-                log.line(&text);
+                if let Some(log) = log.as_mut() {
+                    log.line(&text);
+                }
                 let mut tail = lock(&TAIL_LINES);
                 if tail.len() == TAIL {
                     tail.pop_front();
@@ -107,6 +109,7 @@ struct Log {
     /// Files this session started, for a name that's still unique when a
     /// roll lands in the same second as the last one.
     files: u32,
+    synced: Instant,
 }
 
 impl Log {
@@ -118,6 +121,7 @@ impl Log {
             file,
             written: 0,
             files: 1,
+            synced: Instant::now(),
         })
     }
 
@@ -127,6 +131,13 @@ impl Log {
         }
         if writeln!(self.file, "{text}").is_ok() {
             self.written += text.len() as u64 + 1;
+        }
+        // Every line is in the file at once (`File` has no buffer), but
+        // NTFS only updates the size a folder listing shows when the file
+        // is flushed or closed: Explorer said 0 bytes all session long.
+        if self.synced.elapsed() >= SYNC_EVERY {
+            let _ = self.file.sync_data();
+            self.synced = Instant::now();
         }
     }
 

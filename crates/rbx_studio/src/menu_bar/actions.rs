@@ -61,8 +61,8 @@ impl Target {
     }
 }
 
-/// A macOS Edit item fired by its key equivalent: the editor's key
-/// handler already ran (see `native::picked_by_key`). Never elsewhere.
+/// A macOS menu item fired by its key equivalent: the editor's key handler
+/// already ran (see `native::picked_by_key`). Never elsewhere.
 fn by_key(command: Command) -> bool {
     #[cfg(target_os = "macos")]
     return super::native::picked_by_key(command);
@@ -77,6 +77,9 @@ fn by_key(command: Command) -> bool {
 /// its menu or its shortcut.
 fn on<A: gpui_kit::Action>(cx: &mut App, listener: impl Fn(&A, &mut App) + 'static) {
     cx.on_action(move |action: &A, cx| {
+        if crate::shortcuts::label_only(action).is_some_and(by_key) {
+            return;
+        }
         let name = action.name();
         let name = name.rsplit("::").next().unwrap_or(name);
         crate::activity::info(format_args!(

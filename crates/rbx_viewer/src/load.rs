@@ -51,7 +51,8 @@ fn unknown_part_type_warnings(dom: &WeakDom) -> Vec<String> {
 /// The one shared spot every entry point that opens a place file goes through,
 /// so `rbxview`, `rbxstudio` and their embedders never re-implement the sniff.
 pub fn read_place(path: &Path) -> Result<WeakDom, String> {
-    let bytes = std::fs::read(path).map_err(|err| format!("failed to read {path:?}: {err}"))?;
+    let bytes =
+        std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
     parse_place(&bytes, path)
 }
 
@@ -68,14 +69,14 @@ pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
     // instance.
     let mut dom = if rbx_xml::is_xml(bytes) {
         let text = std::str::from_utf8(bytes)
-            .map_err(|err| format!("{path:?} is not valid UTF-8 XML: {err}"))?;
-        let mut dom =
-            rbx_xml::deserialize(text).map_err(|err| format!("failed to parse {path:?}: {err}"))?;
+            .map_err(|err| format!("{} is not valid UTF-8 XML: {err}", path.display()))?;
+        let mut dom = rbx_xml::deserialize(text)
+            .map_err(|err| format!("failed to parse {}: {err}", path.display()))?;
         database.normalize_names(&mut dom);
         dom
     } else {
         let (mut dom, names) = rbx_binary::deserialize_with_names(bytes)
-            .map_err(|err| format!("failed to parse {path:?}: {err}"))?;
+            .map_err(|err| format!("failed to parse {}: {err}", path.display()))?;
         database.normalize_spellings(
             &mut dom,
             names
@@ -187,7 +188,7 @@ impl Loaded {
         }
         let database = ReflectionDatabase::embedded();
         Self::from_dom(&dom, &database, toggles, &mut Resident::default())
-            .map_err(|err| format!("nothing to show in {path:?}: {err}"))
+            .map_err(|err| format!("nothing to show in {}: {err}", path.display()))
     }
 
     /// The same pipeline as [`Loaded::read`], starting from a DOM and a

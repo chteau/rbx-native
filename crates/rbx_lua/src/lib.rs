@@ -11,6 +11,7 @@ pub mod csg;
 mod ctx;
 mod editable;
 pub use editable::{set_asset_owners, set_asset_source};
+pub use plugin::world::{set_model_loader, ModelLoader};
 mod datatypes;
 mod debugger;
 mod defaults;

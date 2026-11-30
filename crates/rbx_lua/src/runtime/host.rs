@@ -223,6 +223,7 @@ impl Hooks for CommandBarHooks {
             "HttpService" => http_member(lua, key),
             "CollectionService" => collection::member(lua, key),
             "Selection" => super::selection::member(lua, ctx, key),
+            "InsertService" => crate::plugin::world::asset_member(lua, ctx, class, key),
             "AssetService" => crate::editable::member(
                 lua,
                 &std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?),
@@ -258,6 +259,9 @@ impl Hooks for CommandBarHooks {
 
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
         if let Some(value) = crate::studio::game_member(lua, key)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = crate::plugin::world::asset_game_member(lua, key)? {
             return Ok(Some(value));
         }
         events::game_member(lua, key)

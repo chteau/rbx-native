@@ -418,6 +418,7 @@ impl HomeWindow {
             self.boot.clone(),
             crate::launcher::setup::SetupPlan::KEY_ONLY,
             None,
+            true,
             cx,
         )
         .is_some()

@@ -58,6 +58,9 @@ pub(super) struct Wizard {
     pub(super) save_error: Option<String>,
     pub(super) plan: super::setup::SetupPlan,
     pub(super) on_finish: Option<super::Finish>,
+    /// Opened from Home's "Set up a key": closing it goes back to Home
+    /// rather than quitting.
+    from_home: bool,
     pub(super) login: Option<Entity<crate::login_flow::LoginFlow>>,
     pub(super) login_subscriptions: Vec<Subscription>,
     pub(super) signed_in: Option<u64>,
@@ -70,6 +73,7 @@ impl Wizard {
         boot: Boot,
         plan: super::setup::SetupPlan,
         on_finish: Option<super::Finish>,
+        from_home: bool,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -107,6 +111,7 @@ impl Wizard {
             save_error: None,
             plan,
             on_finish,
+            from_home,
             login: None,
             login_subscriptions: Vec::new(),
             signed_in,
@@ -334,6 +339,8 @@ impl Render for Wizard {
         let reasons = if first { self.reasons_row() } else { None };
         let body = v_flex().gap(px(18.)).children(reasons).child(body);
         let on_finish = self.on_finish.clone();
+        let from_home = self.from_home;
+        let this = cx.entity().downgrade();
         v_flex()
             .size_full()
             .bg(ui::panel())
@@ -347,6 +354,9 @@ impl Render for Wizard {
                     Some(on_finish) => {
                         on_finish(cx);
                         window.remove_window();
+                    }
+                    None if from_home => {
+                        let _ = this.update(cx, |wizard, cx| wizard.finish(window, cx));
                     }
                     None => cx.quit(),
                 },

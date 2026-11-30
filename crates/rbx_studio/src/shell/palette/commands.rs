@@ -140,6 +140,14 @@ pub(in crate::shell) fn registry(
             if any.is::<MenuCommandPalette>() || any.is::<MenuQuickOpen>() {
                 continue;
             }
+            // A command two menus hold (View's and Window's debugging
+            // tools) is one row, under the first.
+            let listed = commands.iter().any(|command: &Command| {
+                matches!(&command.run, Run::Action(listed) if listed.partial_eq(action.as_ref()))
+            });
+            if listed {
+                continue;
+            }
             commands.push(command(
                 &menu.name,
                 name.trim_end_matches('…'),

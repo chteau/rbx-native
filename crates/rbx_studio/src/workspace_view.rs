@@ -427,9 +427,11 @@ pub(crate) struct WorkspaceView {
     /// The running game's camera projection the view follows, once it does
     /// (see [`Self::set_play_projection`]).
     play_ortho: Option<Option<(f32, rbx_viewer::OrthoAxis)>>,
-    /// The window's scale factor at the last mouse move, for the mouse
-    /// location a game reads.
+    /// The window's scale factor, for the mouse location a game reads.
     play_scale: f32,
+    /// Play (local) just began: the view takes the keyboard on its next
+    /// render, as Studio's game view does when Play starts.
+    play_focus_pending: bool,
     /// Where the cursor last stood across the view, for `B`-drag's dial.
     terrain_dial_x: Option<f32>,
     /// The modifiers of the last terrain input, which a release reports again.
@@ -564,6 +566,9 @@ impl WorkspaceView {
             let active = window.is_window_active();
             if !active {
                 view.drop_held();
+                if let Some(play) = view.play.as_mut() {
+                    play.release();
+                }
             }
             if view.pacing.set_active(active) {
                 view.retarget_pacing();
@@ -593,6 +598,7 @@ impl WorkspaceView {
             play_return: None,
             play_ortho: None,
             play_scale: 1.0,
+            play_focus_pending: false,
             viewport: Rc::new(Cell::new(Viewport::default())),
             sized: (0, 0),
             scale: 1.0,
@@ -747,9 +753,11 @@ impl WorkspaceView {
         let scale = window.scale_factor();
         if self.scale != scale {
             self.scale = scale;
+            self.pump.gui_scale(scale);
             self.refresh_gizmo();
             self.send_lines();
         }
+        self.play_scale = scale;
         let size = self.viewport.get().size;
         if self.sized != size {
             self.sized = size;
@@ -1054,9 +1062,10 @@ impl WorkspaceView {
         if let Some((w, h)) = self.screen {
             return [w as f32, h as f32];
         }
+        // Rounded as the overlay rounds its points (`Gui::set_scale`).
         let scale = self.play_scale.max(0.01);
         let (w, h) = self.viewport.get().size;
-        [w as f32 / scale, h as f32 / scale]
+        [(w as f32 / scale).round(), (h as f32 / scale).round()]
     }
 
     /// The emulated device's safe-area insets (left, top, right, bottom),
@@ -1180,7 +1189,9 @@ impl WorkspaceView {
             }
         }
         let chatting = self.core_gui.chatting();
-        if self.play.is_some() && self.core_gui.key(keystroke, pressed) {
+        let slash = play_input::key_code(&keystroke.key, layout == Layout::Azerty).as_deref()
+            == Some("Slash");
+        if self.play.is_some() && self.core_gui.key(keystroke, pressed, slash) {
             if self.core_gui.has_keys() {
                 if let Some(play) = self.play.as_mut() {
                     play.release();
@@ -1191,11 +1202,6 @@ impl WorkspaceView {
             return !chatting;
         }
         if let Some(play) = self.play.as_mut() {
-            // X reports the Shift a key was typed with on the key itself,
-            // and may report the modifier change after it.
-            if pressed {
-                play.shift(keystroke.modifiers.shift);
-            }
             // Ctrl+V (Cmd+V) pastes into a focused TextBox, as in Roblox.
             // What a key types comes as text (`game_text`).
             if pressed && keystroke.key == "v" && keystroke.modifiers.secondary() {
@@ -1203,7 +1209,7 @@ impl WorkspaceView {
                     play.text(&text);
                 }
             }
-            if play.key(&keystroke.key, pressed, layout == Layout::Azerty) {
+            if play.keystroke(keystroke, pressed, layout == Layout::Azerty) {
                 return false;
             }
         }
@@ -1338,6 +1344,7 @@ impl WorkspaceView {
             play.text("");
             self.play = Some(play);
             self.play_return = self.view;
+            self.play_focus_pending = true;
             return;
         }
         self.play = None;
@@ -1602,6 +1609,10 @@ impl Render for WorkspaceView {
             .play
             .is_some()
             .then(|| (self.focus.clone(), cx.entity().downgrade()));
+        if std::mem::take(&mut self.play_focus_pending) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
 
         div()
             // Only `on_hover` (used below, to clear the hover outline when
@@ -1617,6 +1628,14 @@ impl Render for WorkspaceView {
             })
             .on_action(cx.listener(Self::summon_handles))
             .on_action(cx.listener(Self::play_tab))
+            // A click anywhere on a running game, its core GUI's buttons
+            // too, hands it the keyboard: they stop the press before the
+            // view's own handlers see it.
+            .capture_any_mouse_down(cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                if view.play.is_some() {
+                    window.focus(&view.focus, cx);
+                }
+            }))
             .relative()
             .size_full()
             .bg(tokens::viewport_background())
@@ -1731,7 +1750,14 @@ impl Render for WorkspaceView {
             )
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, window, cx| {
                 view.note_input();
-                if view.play.is_some() {
+                if let Some(play) = view.play.as_mut() {
+                    // A move with no button down lets go of any the game
+                    // still holds: macOS sends a Ctrl-click's release as
+                    // the left button's, and a release can land in another
+                    // window.
+                    if event.pressed_button.is_none() {
+                        play.buttons_up();
+                    }
                     view.play_scale = window.scale_factor();
                     view.sync_play_lock(window);
                     view.mouse_moved(event.position);
@@ -1832,7 +1858,12 @@ impl Render for WorkspaceView {
             .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, _, _| {
                 view.note_input();
                 if let Some(play) = view.play.as_mut() {
-                    play.shift(event.modifiers.shift);
+                    // The chat bar and the menu sink Shift as a focused
+                    // TextBox does; the game would read it as the shift
+                    // lock switch and lock the camera to the mouse.
+                    if !view.core_gui.has_keys() || !event.modifiers.shift {
+                        play.shift(event.modifiers.shift);
+                    }
                     return;
                 }
                 view.pump.input(CameraInput::Key {

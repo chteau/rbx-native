@@ -90,6 +90,7 @@ fn every_knob_only_ever_improves_with_the_level() {
         assert!(low.shadow_pcf_radius_scale <= high.shadow_pcf_radius_scale);
         assert!(low.shadow_distance <= high.shadow_distance);
         assert!(!low.bloom || high.bloom);
+        assert!(!low.screen_effects || high.screen_effects);
         assert!(!low.color_correction || high.color_correction);
         assert!(low.local_lights_max <= high.local_lights_max);
         assert!(low.local_shadow_lights_max <= high.local_shadow_lights_max);
@@ -154,6 +155,9 @@ fn the_shadow_distance_steps_at_nine_and_at_sixteen() {
 fn the_bloom_arrives_at_five_and_the_grade_at_three() {
     assert!(!QualityLevel::Level(4).profile().bloom);
     assert!(QualityLevel::Level(5).profile().bloom);
+    // Sun rays and depth of field go with it.
+    assert!(!QualityLevel::Level(4).profile().screen_effects);
+    assert!(QualityLevel::Level(5).profile().screen_effects);
     assert!(!QualityLevel::Level(2).profile().color_correction);
     assert!(QualityLevel::Level(3).profile().color_correction);
 }
