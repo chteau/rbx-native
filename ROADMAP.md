@@ -1911,6 +1911,19 @@ both the plain fetch failure and the silent fall back to a default
   gradient that is the colour data itself, the Baseplate thumbnail
   pictures the scene. The viewport's overlays, which sit on the 3D view,
   are `viewport_*` tokens since the item below.
+- [x] **Roblox Studio Dark, Studio's own palette built in beside Default**
+  (`assets/themes/roblox-studio-dark`, Studio Settings › Appearance ›
+  Theme). A fourth built-in, reserved and layered over Default like the
+  others, whose every surface, text and accent is the exact RGB that
+  Studio 0.748 returns from the documented
+  `Settings().Studio.Theme:GetColor(StudioStyleGuideColor, Modifier)` API
+  in dark mode: MainBackground #191A1F on every panel and the menu bar,
+  InputFieldBackground #282931 in fields, Titlebar #202227 for borders,
+  MainText #BCBEC8, DimmedText #6A6F81, the #335FFF accent, and the full
+  Script* syntax set in the code editor. 130 `StudioStyleGuideColor`
+  items across all five modifiers were read straight from the Command Bar
+  (no binary touched) and the numbers are pinned by a test so a Studio
+  change is caught.
 - [x] **Choosing, installing and styling themes from inside the editor**
   (Settings › Appearance › Theme, `theme/github.rs`, `THEMES.md`). The
   cards above the dropdown list every theme, not just the three built-in
