@@ -58,6 +58,15 @@ pub(crate) const VIEW_RING_RADIUS: f32 = 1.13;
 /// The view ring and view handles' colour, sRGB (230, 230, 230).
 pub(crate) const VIEW_COLOR: [f32; 3] = [0.791, 0.791, 0.791];
 
+/// How far a classic Move arrow reaches, in the arm lengths Rotate's rings
+/// and Scale's balls are sized by. Measured in Studio 0.748 (Next-Gen
+/// Draggers off) on a 4-stud and an 8-stud part, 20 and 40 studs away in a
+/// 571-pixel-high view: the arrows are the same on screen whatever the
+/// part's size or distance, the shaft starting 35 px from the pivot and
+/// the tip 129.5 px from it (0.061 and 0.227 of the view's height), not on
+/// the part's faces.
+pub(crate) const CLASSIC_MOVE_REACH: f32 = 2.27;
+
 impl Skin {
     /// The axis colour, linearized like [`Axis::color`]: next-gen's sRGB
     /// (237, 77, 59), (71, 184, 79) and (68, 127, 253).
@@ -130,7 +139,13 @@ impl Handles {
     /// and its rings and view ring depend on where the camera is.
     pub fn skinned(self, skin: Skin, pose: Pose, orthographic: bool, rings: bool) -> Self {
         let arm = match skin {
-            Skin::Classic => self.arm,
+            Skin::Classic if rings => self.arm,
+            // Of the plain screen fraction, not of an arm a small view's
+            // floor (`MIN_ARM_PIXELS`) already lengthened: the floor stays
+            // the least an arrow reaches.
+            Skin::Classic => (super::arm_length(self.origin, pose, orthographic)
+                * CLASSIC_MOVE_REACH)
+                .max(self.arm),
             Skin::NextGen if orthographic => self.arm * ORTHOGRAPHIC_SCALE,
             Skin::NextGen => {
                 let depth = (self.origin - pose.position)

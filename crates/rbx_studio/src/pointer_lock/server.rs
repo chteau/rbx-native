@@ -59,6 +59,17 @@ impl Server {
         Some((reply.win_x, reply.win_y))
     }
 
+    /// Whether no mouse button is held any more, as the server sees it.
+    pub(super) fn buttons_up(&self, window: WindowId) -> bool {
+        use x11rb::protocol::xproto::KeyButMask;
+        let held = KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3;
+        self.connection
+            .query_pointer(window)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|reply| u16::from(reply.mask) & u16::from(held) == 0)
+    }
+
     pub(super) fn warp(&self, window: WindowId, to: At) {
         // Failures are dropped throughout: a window already gone, or a server
         // that dislikes the request, must not take the camera down with it.
@@ -108,6 +119,22 @@ impl Server {
             return None;
         }
         Some((i16::try_from(at.x).ok()?, i16::try_from(at.y).ok()?))
+    }
+
+    /// Whether no mouse button is physically held any more. A release that
+    /// lands after something else took GPUI's capture (a window raised over
+    /// this one mid-look) never reaches the view, and the look would stay on.
+    pub(super) fn buttons_up(&self, _window: WindowId) -> bool {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+        };
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .into_iter()
+            .all(|button| {
+                // SAFETY: no pointers involved.
+                let state = unsafe { GetAsyncKeyState(button.into()) };
+                state as u16 & 0x8000 == 0
+            })
     }
 
     pub(super) fn warp(&self, window: WindowId, to: At) {
@@ -212,6 +239,11 @@ impl Server {
         self.at.set(to);
     }
 
+    /// AppKit delivers every release to the window that saw the press.
+    pub(super) fn buttons_up(&self, _window: super::WindowId) -> bool {
+        false
+    }
+
     pub(super) fn hide(&self, _window: super::WindowId) {
         self.seen.set(Self::motion_events());
         // SAFETY: plain calls on the main display, no pointers.
@@ -246,6 +278,10 @@ impl Server {
     }
 
     pub(super) fn warp(&self, _window: super::WindowId, _to: super::At) {
+        match *self {}
+    }
+
+    pub(super) fn buttons_up(&self, _window: super::WindowId) -> bool {
         match *self {}
     }
 

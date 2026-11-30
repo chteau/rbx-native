@@ -3,7 +3,8 @@ use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_viewer::pick::Ray;
 
 use super::{
-    bounds, clear_overlaps, count_scripts, face_of, land, subtree, Aim, OPEN_AIR_DISTANCE,
+    bounds, clear_overlaps, count_scripts, face_of, graft_placed, land, subtree, Aim,
+    OPEN_AIR_DISTANCE,
 };
 
 fn vec3(x: f32, y: f32, z: f32) -> rbx_dom::Vector3Data {
@@ -47,6 +48,7 @@ fn a_part_lands_on_the_hit_point() {
     let mut dom = WeakDom::new();
     let part = add_part(&mut dom, None, (5., 10., 7.));
     let aim = Aim {
+        within: None,
         ray: Some(down_from(Vec3::new(0., 50., 0.))),
         part: None,
         distance: Some(20.),
@@ -62,6 +64,7 @@ fn a_part_in_open_air_lands_64_studs_along_the_ray() {
     let mut dom = WeakDom::new();
     let part = add_part(&mut dom, None, (5., 10., 7.));
     let aim = Aim {
+        within: None,
         ray: Some(Ray::new(Vec3::new(0., 5., 0.), Vec3::new(0., 0., -1.))),
         part: None,
         distance: None,
@@ -88,6 +91,7 @@ fn a_model_moves_its_parts_and_pivot_together() {
     )
     .unwrap();
     let aim = Aim {
+        within: None,
         ray: Some(down_from(Vec3::new(0., 20., 0.))),
         part: None,
         distance: Some(10.),
@@ -250,6 +254,7 @@ fn an_inserted_part_rests_where_the_view_points_on_the_grid() {
     // Where that line meets the SpawnLocation's top, y = 1.
     let distance = (origin.y - 1.) / -direction.y;
     let aim = Aim {
+        within: None,
         ray: Some(Ray::new(origin, direction)),
         part: None,
         distance: Some(distance),
@@ -287,12 +292,50 @@ fn a_part_inserted_where_one_sits_stacks_on_it() {
     dom.set_property(terrain, "CFrame", Variant::CFrame(cframe(0., 0., 0.)))
         .unwrap();
     let first = block(&mut dom, 1.5);
-    clear_overlaps(&mut dom, workspace, first);
+    clear_overlaps(&mut dom, workspace, &[first]);
     assert!(near(position(&dom, first)[1], 1.5));
     let second = block(&mut dom, 1.5);
-    clear_overlaps(&mut dom, workspace, second);
+    clear_overlaps(&mut dom, workspace, &[second]);
     assert!(near(position(&dom, second)[1], 2.5));
     let third = block(&mut dom, 1.5);
-    clear_overlaps(&mut dom, workspace, third);
+    clear_overlaps(&mut dom, workspace, &[third]);
     assert_eq!(position(&dom, third), [-1., 3.5, -1.]);
+}
+
+/// A Toolbox insert aimed at a wall: the Classic Sword landed with its
+/// handle on the wall's face, half inside it. It goes on top, as Insert
+/// Part's block does.
+#[test]
+fn a_toolbox_insert_aimed_at_a_wall_lands_on_top_of_it() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let wall = dom.new_instance("Part", "Wall", Some(workspace));
+    dom.set_property(wall, "size", Variant::Vector3(vec3(40., 20., 2.)))
+        .unwrap();
+    dom.set_property(wall, "CFrame", Variant::CFrame(cframe(0., 10., -40.)))
+        .unwrap();
+    let mut content = WeakDom::new();
+    let model = content.new_instance("Model", "ClassicSword", None);
+    add_part(&mut content, Some(model), (100., 3., 100.));
+    let aim = Aim {
+        within: Some(workspace),
+        ray: Some(Ray::new(Vec3::new(0., 5., 0.), Vec3::new(0., 0., -1.))),
+        part: Some(wall),
+        distance: Some(39.),
+        normal: Some(Vec3::Z),
+    };
+    let database = rbx_reflection::ReflectionDatabase::shared();
+    let roots = graft_placed(
+        &mut dom,
+        database,
+        &[&content],
+        workspace,
+        &aim,
+        false,
+        false,
+    );
+    let handle = dom.get(roots[0]).unwrap().children()[0];
+    let [x, y, z] = position(&dom, handle);
+    // On the wall's top (y 20), still where the view hit it.
+    assert!(near(x, 0.) && near(y, 21.) && near(z, -39.), "{x} {y} {z}");
 }

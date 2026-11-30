@@ -434,6 +434,7 @@ impl Shell {
             });
         Aim {
             ray: Some(ray),
+            within: export::workspace(&self.dom),
             part: hit.map(|(part, _, _)| part),
             distance: hit.map(|(_, distance, _)| distance),
             normal: hit.map(|(_, _, normal)| normal),
@@ -503,9 +504,17 @@ pub(super) fn graft_placed(
             }
         }
     } else {
+        // On top of what the view looks at, like Insert Part: landed on the
+        // hit point, then lifted out of the wall or the part it sank into.
+        let settle = |dom: &mut WeakDom, block: &[Ref]| {
+            land(dom, block, aim);
+            if let Some(within) = aim.within {
+                clear_overlaps(dom, within, block);
+            }
+        };
         match apart {
-            true => blocks.iter().for_each(|block| land(dom, block, aim)),
-            false => land(dom, &roots, aim),
+            true => blocks.iter().for_each(|block| settle(dom, block)),
+            false => settle(dom, &roots),
         }
     }
     roots
@@ -529,6 +538,8 @@ fn all_decals(contents: &[&WeakDom]) -> bool {
 #[derive(Default)]
 pub(super) struct Aim {
     ray: Option<Ray>,
+    /// Workspace, whose parts a landed insert is lifted clear of.
+    within: Option<Ref>,
     part: Option<Ref>,
     distance: Option<f32>,
     /// The hit surface's world normal.
@@ -567,13 +578,15 @@ pub(super) fn land(dom: &mut WeakDom, roots: &[Ref], aim: &Aim) {
     crate::kits::translate(dom, roots, offset);
 }
 
-/// Lifts `part` until its box overlaps no other part's under `within`,
-/// onto the top of each one it would sink into, as Studio stacks a part
-/// inserted where the last one sits.
-pub(super) fn clear_overlaps(dom: &mut WeakDom, within: Ref, part: Ref) {
+/// Lifts the parts under `roots`, as one block, until the block's box
+/// overlaps no other part's under `within`, onto the top of each one it
+/// would sink into, as Studio stacks a part inserted where the last one
+/// sits.
+pub(super) fn clear_overlaps(dom: &mut WeakDom, within: Ref, roots: &[Ref]) {
+    let own: Vec<Ref> = roots.iter().flat_map(|&root| subtree(dom, root)).collect();
     let others: Vec<(Vec3, Vec3)> = subtree(dom, within)
         .into_iter()
-        .filter(|&other| other != part)
+        .filter(|other| !own.contains(other))
         // Terrain's `Size` is a box around the whole map, not something a
         // part can sit on: lifting out of it put every insert 126 studs up.
         .filter(|&other| dom.get(other).is_some_and(|i| i.class() != "Terrain"))
@@ -581,7 +594,11 @@ pub(super) fn clear_overlaps(dom: &mut WeakDom, within: Ref, part: Ref) {
         .collect();
     // Each lift clears one more part at most, so this many always settle.
     for _ in 0..=others.len() {
-        let Some((min, max)) = pick::model_of(dom, part).map(bounds) else {
+        let Some((min, max)) = own
+            .iter()
+            .filter_map(|&part| pick::model_of(dom, part).map(bounds))
+            .reduce(|(a_min, a_max), (b_min, b_max)| (a_min.min(b_min), a_max.max(b_max)))
+        else {
             return;
         };
         const EPSILON: f32 = 1e-3;
@@ -596,7 +613,7 @@ pub(super) fn clear_overlaps(dom: &mut WeakDom, within: Ref, part: Ref) {
         else {
             return;
         };
-        crate::kits::translate(dom, &[part], Vec3::new(0., top - min.y, 0.));
+        crate::kits::translate(dom, roots, Vec3::new(0., top - min.y, 0.));
     }
 }
 

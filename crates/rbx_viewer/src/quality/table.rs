@@ -289,10 +289,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
 /// would just be VRAM nothing reads. Bump this if a band above ever needs more.
 pub(crate) const MAX_TEXTURE_SIZE: u32 = 1024;
 
-/// View distances, in studs. Roblox streams and culls instead of fading, so
-/// these are a stand-in for that (see `render_distance_visible` in
-/// lighting.wgsl); the top band never fades at all, which is what keeps a
-/// reference capture identical to one taken before this table existed.
+/// View distances, in studs: past one, whole parts are culled (see
+/// `MainCull`), as Roblox drops them. The top band culls nothing.
 pub(super) const NEAR_RENDER_STUDS: f32 = 500.0;
 pub(super) const MID_RENDER_STUDS: f32 = 1000.0;
 pub(super) const FAR_RENDER_STUDS: f32 = 2000.0;

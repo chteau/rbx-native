@@ -152,7 +152,7 @@ impl Shell {
             v_flex()
                 .id("snap-stack")
                 .flex_none()
-                .w(tokens::stack_width())
+                .w(ribbon::stack_width())
                 .h_full()
                 .justify_center()
                 .gap(px(6.))

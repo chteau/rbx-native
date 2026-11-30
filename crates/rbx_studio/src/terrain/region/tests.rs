@@ -78,7 +78,8 @@ fn transform_arrows_and_rings_move_and_turn() {
     let region = region();
     let (_, handles) = region_handles(&region, Mat3::IDENTITY, pose(), false);
     let eye = Vec3::new(0.0, 0.0, 100.0);
-    let tip = handles.origin() + Vec3::Y * handles.arm() * 0.8;
+    // Near the head, clear of the +Y face's ball.
+    let tip = handles.origin() + Vec3::Y * handles.arm() * 0.95;
     let mut drag = RegionDrag::press(
         &region,
         Mat3::IDENTITY,

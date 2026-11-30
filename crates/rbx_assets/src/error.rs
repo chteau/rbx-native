@@ -87,6 +87,9 @@ pub enum AssetError {
     #[error("native content package for path {0:?} does not contain the requested file")]
     NativeFileNotFound(String),
 
+    #[error("{0}; its stand-in rbxassetid://{1} failed too: {2}")]
+    StandInFailed(Box<AssetError>, u64, String),
+
     #[error("failed to read zip archive: {0}")]
     Zip(String),
 

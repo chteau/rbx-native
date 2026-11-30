@@ -202,7 +202,7 @@ impl Shell {
                 h_flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(if super::dense() { 2. } else { 4. }))
                     .p(px(5.))
                     .bg(tokens::field_select())
                     .rounded(tokens::radius_container())
@@ -270,6 +270,17 @@ impl Shell {
                 "Group",
                 "nothing groupable is selected",
             )
+            // See `solid_modeling_tiles`: the selection may have changed
+            // since this was drawn.
+            .on_click(cx.listener(|shell, _, _, cx| {
+                if super::super::group::has_groupable(
+                    &shell.dom,
+                    &shell.database,
+                    shell.selected_all(),
+                ) {
+                    shell.group_selected(cx);
+                }
+            }))
         }
         .into_any_element()
     }
@@ -283,7 +294,15 @@ impl Shell {
                 "Ungroup",
                 cx,
             )
-            .on_click(cx.listener(|shell, _, _, cx| shell.ungroup_selected(cx)))
+            .on_click(cx.listener(|shell, _, _, cx| {
+                if super::super::group::has_ungroupable(
+                    &shell.dom,
+                    &shell.database,
+                    shell.selected_all(),
+                ) {
+                    shell.ungroup_selected(cx);
+                }
+            }))
         } else {
             unavailable_tile(
                 "ribbon-ungroup",
@@ -291,6 +310,15 @@ impl Shell {
                 "Ungroup",
                 "no Model is selected",
             )
+            .on_click(cx.listener(|shell, _, _, cx| {
+                if super::super::group::has_ungroupable(
+                    &shell.dom,
+                    &shell.database,
+                    shell.selected_all(),
+                ) {
+                    shell.ungroup_selected(cx);
+                }
+            }))
         }
         .into_any_element()
     }

@@ -217,6 +217,16 @@ pub(crate) enum NeonGlow {
     Full,
 }
 
+impl std::fmt::Display for NeonGlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NeonGlow::Off => "none",
+            NeonGlow::Reduced => "reduced",
+            NeonGlow::Full => "full",
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "quality/tests.rs"]
 mod tests;

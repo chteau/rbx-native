@@ -121,10 +121,15 @@ impl Shell {
                             watch.set_offset(Point::default());
                         }
                         // Another page to build (or other chevrons), not
-                        // only to paint: the shell's view is cached.
+                        // only to paint: the shell's view is cached. After
+                        // this frame, as GPUI drops a refresh asked for
+                        // mid-draw, which left the last step's chevron up
+                        // until something else redrew.
                         if refitted || hidden(&watch) != shown {
-                            cx.notify(shell);
-                            window.refresh();
+                            window.defer(cx, move |window, cx| {
+                                cx.notify(shell);
+                                window.refresh();
+                            });
                         }
                     },
                     |_, _, _, _| {},

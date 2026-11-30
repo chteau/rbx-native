@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{compact_levels, compacted, groups, shown, Gates, Item, Tab};
+use super::{compact_levels, compacted, dense, groups, shown, Gates, Item, Tab};
 use crate::shell::layout::Panel;
 
 const ALL_ON: Gates = Gates {
@@ -299,4 +299,16 @@ fn more_free(tab: Tab, items: &[Item]) -> bool {
         .filter(|item| items.contains(item))
         .count()
         == items.len()
+}
+
+/// Every tab can still go dense once its extras have folded, so a window too
+/// narrow for full tiles keeps Studio's buttons on screen instead of
+/// scrolling them away; only the last step is dense.
+#[test]
+fn every_tab_ends_dense_after_its_fold() {
+    for tab in Tab::ALL {
+        let last = compact_levels(tab);
+        assert!(dense(tab, last), "{tab:?}");
+        assert!((0..last).all(|level| !dense(tab, level)), "{tab:?}");
+    }
 }

@@ -715,7 +715,10 @@ impl Renderer {
                 let faces = Faces::new(scaled, pose, orthographic).summoned(gizmo.summon);
                 Shape::Transform(handles, faces)
             }
-            // `Kind::Scale` never reaches here, it returned above.
+            // `Kind::Scale` never reaches here, it returned above. Summoned
+            // to the cursor, the arrows stand there rather than on the
+            // selection's faces.
+            _ if gizmo.summon.is_some() => Shape::Move(skinned),
             _ => Shape::Move(skinned),
         })
     }

@@ -156,7 +156,17 @@ impl Shell {
                         )
                         .into_any_element()
                 } else {
-                    unavailable_tile(id, icon, label, reason).into_any_element()
+                    unavailable_tile(id, icon, label, reason)
+                        // Drawn from the last frame: a selection set since
+                        // (a Command Bar run) may already allow it, and the
+                        // press is acted on rather than lost.
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            if can(&shell.dom, &shell.database, shell.selected_all(), command) {
+                                crate::activity::info(format_args!("ribbon: {label}"));
+                                shell.solid_modeling(command, cx);
+                            }
+                        }))
+                        .into_any_element()
                 }
             })
             .collect()

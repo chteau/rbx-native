@@ -131,6 +131,9 @@ fn transient(err: &AssetError) -> bool {
         // Everything `rbx_cloud` reports that is not a plain "not there":
         // transport, a rate limit, a key the next load may find configured.
         AssetError::Fetch(FetchError::Other { .. }) => true,
+        // As the path's own error was: its stand-in's download is retried
+        // only on a later run, like the path's.
+        AssetError::StandInFailed(path, ..) => transient(path),
         AssetError::Empty
         | AssetError::Fetch(FetchError::NotFound(_))
         | AssetError::Fetch(FetchError::Refused { .. })

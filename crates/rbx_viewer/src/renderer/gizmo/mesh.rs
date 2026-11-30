@@ -243,7 +243,7 @@ fn transform(
     for axis in Axis::ALL {
         for sign in [1.0f32, -1.0] {
             if shown(axis, sign) {
-                let tip = handles.origin() + handles.direction(axis) * handles.arm() * sign;
+                let tip = handles.arrow_tip(axis, sign);
                 pieces.push(((tip - eye).length(), Piece::Arm(axis, sign)));
                 pieces.push((
                     (faces.handle(axis, sign) - eye).length(),
@@ -266,7 +266,7 @@ fn transform(
         match piece {
             Piece::Arm(axis, sign) => arrow(
                 &mut vertices,
-                handles.origin(),
+                handles.arrow_base(axis, sign),
                 handles.direction(axis) * sign,
                 handles.arm(),
                 axis.color(),
@@ -312,7 +312,7 @@ fn arms_hovered(
         .flat_map(|axis| [(axis, 1.0f32), (axis, -1.0f32)])
         .filter(|&(axis, sign)| shown(axis, sign))
         .map(|(axis, sign)| {
-            let tip = handles.origin() + handles.direction(axis) * handles.arm() * sign;
+            let tip = handles.arrow_tip(axis, sign);
             ((tip - eye).length(), Some((axis, sign)))
         })
         .collect();
@@ -331,7 +331,7 @@ fn arms_hovered(
         let thick = hover == Some(axis) && handles.next_gen();
         arrow_shaped(
             &mut vertices,
-            handles.origin(),
+            handles.arrow_base(axis, sign),
             handles.direction(axis) * sign,
             handles.arm(),
             axis.color(),
