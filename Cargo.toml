@@ -21,6 +21,21 @@ license = "MIT"
 [profile.test]
 debug = "line-tables-only"
 
+# Dependencies keep line tables (backtraces and profilers still name file and
+# line) but not full debug info: nobody steps through them here, and it's
+# most of what the compiler writes for each one.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
+# Thin LTO across crates, so the editor can inline GPUI's and the DOM's small
+# functions the way it already does its own. Measured on a clean `--release`
+# build of `rbxstudio` with 4 jobs, it cost no more than no LTO at all (about
+# 1930 CPU-seconds against 2040 to 2190 over two runs, since code nothing calls
+# is dropped before it is compiled) for a binary 0.3% bigger. Fat LTO is the
+# one that takes far longer, for little more.
+[profile.release]
+lto = "thin"
+
 # GPUI Kit's own recommendation: the toolkit and its text/layout stack are far
 # too slow unoptimised, even for a debug build of the editor.
 [profile.dev.package]
@@ -31,10 +46,13 @@ gpui-kit-assets = { opt-level = 3 }
 gpui-pre-macros = { opt-level = 3 }
 gpui-pre-platform = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
-# Same reason on the editor's own side: an unoptimised offscreen frame (draw,
-# read back, swap to BGRA) costs over 100 ms, which no amount of debug symbols
-# is worth in a view that redraws continuously.
-rbx_studio = { opt-level = 3 }
+# The editor itself (`rbx_studio`) stays at opt-level 0 on purpose. It is one
+# very large crate, and once it's optimised, LLVM's cross-unit inlining means
+# an edit anywhere re-optimises most of it: a one-line change took ~145 s to
+# rebuild at opt-level 3 (~100 s at 1) against ~18 s unoptimised. What used to
+# need it optimised, the per-frame pixel loops (an unoptimised offscreen frame
+# swapped to BGRA cost over 100 ms), lives in `rbx_pixels`, which is.
+rbx_pixels = { opt-level = 3 }
 rbx_viewer = { opt-level = 3 }
 # The terrain mesher and codecs run on every brush step: unoptimised, one
 # chunk's re-mesh alone takes tens of milliseconds.

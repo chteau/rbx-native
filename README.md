@@ -118,10 +118,12 @@ fetches them for the page, using the same disk cache and optional Open Cloud
 key as the desktop tools. It only listens on localhost. You can add
 `?eye=x,y,z&at=x,y,z` to the URL to start at a given camera position.
 
-A debug build (`cargo build`) works too, but the renderer and the editor are
-compiled at `opt-level = 3` even in debug (see the workspace `Cargo.toml`).
-GPUI Kit's text and layout code and the offscreen frame are way too slow
-otherwise. So yes, `cargo build` still takes a while for those two crates.
+A debug build (`cargo build`) works too. The renderer, GPUI Kit's text and
+layout code and the editor's per-frame pixel loops (`rbx_pixels`) are compiled
+at `opt-level = 3` even in debug, since they're way too slow otherwise. The
+editor crate itself isn't: optimised, any edit to it meant re-optimising most
+of it, so a rebuild took minutes instead of seconds. See the workspace
+`Cargo.toml` for the numbers.
 
 ### Workspace crates
 
@@ -141,6 +143,7 @@ otherwise. So yes, `cargo build` still takes a while for those two crates.
 | `rbx_loren` | Loren, the optional built-in game framework by fabi: the `rbxstudio loren` CLI, its vendored Luau runtime, and the project graph, place and spec runs the editor reads. |
 | `rbx_viewer` | The wgpu renderer and `rbxview` (desktop and WebGPU). |
 | `rbx_studio` | The editor (`rbxstudio`), built on GPUI Kit. |
+| `rbx_pixels` | The editor's per-frame pixel loops (readback channel swap, viewport blur, canvas mattes, the blurred backdrop), optimised even in a debug build. |
 | `rbx_audit` | A security audit of every script in a place: unchecked remote arguments, missing remotes, bad requires and so on. |
 | `rbx_parser_cli` | The `rbxdump`, `rbxlua`, `rbxmerge` and `rbxaudit` tools. |
 
