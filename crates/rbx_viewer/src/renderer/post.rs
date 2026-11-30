@@ -89,6 +89,7 @@ pub(super) struct Post {
     /// resolve in place (it is the only pass that writes the final image) and
     /// simply stops the chain from being built or added in.
     bloom: bool,
+    screen_effects: bool,
     neon_glow: NeonGlow,
     color_correction: bool,
     /// Samples every scene pass is drawn at, which is [`QualityProfile::msaa_samples`]
@@ -223,6 +224,7 @@ impl Post {
             uniform_bind,
             effects,
             bloom: quality.bloom,
+            screen_effects: quality.screen_effects,
             neon_glow: quality.neon_glow,
             color_correction: quality.color_correction,
             samples: supported(device, quality.msaa_samples),
@@ -259,6 +261,7 @@ impl Post {
     /// Answers the sample count the surface pipelines now have to match.
     pub(super) fn set_quality(&mut self, device: &wgpu::Device, quality: &QualityProfile) -> u32 {
         self.bloom = quality.bloom;
+        self.screen_effects = quality.screen_effects;
         self.neon_glow = quality.neon_glow;
         self.color_correction = quality.color_correction;
         self.samples = supported(device, quality.msaa_samples);
@@ -359,6 +362,7 @@ impl Post {
         let depth_of_field = self
             .effects
             .depth_of_field
+            .filter(|_| self.screen_effects)
             .map_or(0, |_| bloom::blur(DOF_BLUR_SIZE, height).levels);
 
         blur.max(depth_of_field)

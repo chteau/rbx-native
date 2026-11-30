@@ -443,6 +443,23 @@ pub(crate) fn set_viewport(dom: &mut WeakDom, size: [f32; 2]) {
     }
 }
 
+/// `player`'s humanoid and the camera's yaw (0 faces -Z).
+pub(crate) fn camera_facing(dom: &WeakDom, player: Ref) -> Option<(Ref, f64)> {
+    let character = crate::humanoid::reference(dom, player, "Character")?;
+    let humanoid = *dom
+        .get(character)?
+        .children()
+        .iter()
+        .find(|r| dom.get(**r).is_some_and(|i| i.class() == "Humanoid"))?;
+    let (cframe, _) = camera(dom)?;
+    let r = cframe.rotation;
+    let look = [-f64::from(r[2]), -f64::from(r[8])];
+    if look[0].abs() + look[1].abs() < 1e-6 {
+        return None;
+    }
+    Some((humanoid, (-look[0]).atan2(-look[1])))
+}
+
 /// `Workspace.CurrentCamera`'s `CFrame` and `FieldOfView` (degrees).
 pub(crate) fn camera(dom: &WeakDom) -> Option<(CFrameData, f32)> {
     let workspace = dom

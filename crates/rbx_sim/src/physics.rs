@@ -136,6 +136,10 @@ struct Assembly {
     /// Its pose at the end of the last frame and how long it has been
     /// still.
     rest: std::cell::Cell<(Pose, Real)>,
+    /// Its colliders' total volume, which a character's drive divides its
+    /// mass by every substep: a mesh collider's volume is a sum over its
+    /// tetrahedra, far too slow to work out that often.
+    volume: Real,
 }
 
 /// What scripts can ask of physics between steps (`Physics` for the VM):
@@ -1484,8 +1488,16 @@ impl World {
                 },
             );
         }
+        let volume = self.bodies.get(body).map_or(0.0, |b| {
+            b.colliders()
+                .iter()
+                .filter_map(|c| self.colliders.get(*c))
+                .map(|c| c.volume())
+                .sum()
+        });
         self.assemblies.push(Assembly {
             body,
+            volume,
             parts: referents,
             anchored,
             remote,

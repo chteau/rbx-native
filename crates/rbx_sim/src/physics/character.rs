@@ -29,6 +29,14 @@ const WALK_GAIN: Real = 0.625;
 /// within two degrees of both, the 180 degree turn included.
 const TURN_GAIN: Real = 8.4;
 const TURN_LAG: Real = 0.45;
+/// Turning with the camera (shift lock, first person) is far quicker than
+/// walking's turn: in real Studio the root is on the camera's new facing by
+/// the end of the frame the camera swung, whatever the frame's length (34 to
+/// 340 ms seen), then stays on it. The 12 to 25 % it lands past the camera
+/// on that frame follows the frame time's jitter, which a fixed 60 Hz step
+/// doesn't have. Closing 63 % of the gap a 240 Hz substep leaves 2 % after
+/// one frame.
+const CAMERA_TURN_RATE: Real = 240.0;
 /// The floor sensor's footprint against the root's own half size: a root
 /// walking off a ledge loses the floor a frame before it starts to drop
 /// (HumanoidSensor `ledge_states`, `_ledge`).
@@ -74,6 +82,8 @@ pub struct Drive {
     pub yaw: Real,
     /// The facing to turn toward.
     pub turn: Option<Real>,
+    /// Whether that facing is the camera's (`RotationType.CameraRelative`).
+    pub camera_relative: bool,
     /// How fast the facing turns, rad/s.
     pub spin: Real,
     /// A jump's take-off speed and how far the root is lifted, used on the
@@ -257,7 +267,11 @@ impl World {
                     if left <= 1e-9 - std::f64::consts::PI {
                         left = std::f64::consts::PI;
                     }
-                    drive.spin += TURN_LAG * (TURN_GAIN * left - drive.spin);
+                    if drive.camera_relative {
+                        drive.spin = left * (1.0 - (-CAMERA_TURN_RATE * h).exp()) / h;
+                    } else {
+                        drive.spin += TURN_LAG * (TURN_GAIN * left - drive.spin);
+                    }
                     drive.yaw += drive.spin * h;
                 }
                 None => drive.spin = 0.0,
@@ -268,13 +282,10 @@ impl World {
                 }
                 _ => None,
             };
-            let volume: Real = self.bodies.get(handle).map_or(0.0, |b| {
-                b.colliders()
-                    .iter()
-                    .filter_map(|c| self.colliders.get(*c))
-                    .map(|c| c.volume())
-                    .sum()
-            });
+            let volume = self
+                .parts
+                .get(&drive.root)
+                .map_or(0.0, |p| self.assemblies[p.assembly].volume);
             let Some(body) = self.bodies.get_mut(handle) else {
                 continue;
             };
