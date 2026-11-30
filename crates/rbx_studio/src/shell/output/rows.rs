@@ -2,6 +2,7 @@
 //! ([`output_row`]) or a message from the running game ([`game_row`]).
 
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, Sizable};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::settings::OutputDisplay;
@@ -105,10 +106,23 @@ pub(super) fn output_row(
             .min_w_0()
             .truncate()
             .text_xs()
-            .child(entry.truncated_source()),
+            .when(entry.code, |this| this.font_family(tokens::font_mono()))
+            .child(source_text(entry, cx)),
     )
     .child(result_label.max_w(relative(0.7)))
     .into_any_element()
+}
+
+/// A Command Bar run's source in the script editor's syntax colours, from
+/// the active theme, so it reads the same as in the Command Bar.
+fn source_text(entry: &OutputEntry, cx: &App) -> StyledText {
+    let theme = &cx.theme().highlight_theme;
+    let highlights = entry
+        .source_runs()
+        .into_iter()
+        .filter_map(|(range, name)| Some((range, theme.style(name)?)))
+        .collect::<Vec<_>>();
+    StyledText::new(entry.truncated_source()).with_highlights(highlights)
 }
 
 /// A click that opens `location`'s script at its line (`Shell::play_reveal`).
