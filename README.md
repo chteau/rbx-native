@@ -53,7 +53,7 @@ what's out of scope on purpose.
 
 ### New in 0.3.0
 
-![Play (local): the noob in a place running on our own runtime, Core GUI and Output included](docs/screenshots/readme/local-run.webp)
+![Play (local): the noob in a place running on our own runtime, with the Core GUI and player list](docs/screenshots/readme/local-run.webp)
 
 - **Local Run.** Test › Play (local) plays your place right in the 3D view
   on our own runtime, written from scratch. No Roblox client, no Studio, no
