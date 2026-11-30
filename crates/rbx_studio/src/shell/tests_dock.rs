@@ -251,7 +251,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let planned = cx
                 .background_spawn(async move {
-                    let files = discover_specs(&dom, local_run_beta())?;
+                    let files = discover_specs(&dom)?;
                     Ok::<_, String>(
                         files
                             .iter()
@@ -344,7 +344,7 @@ impl Shell {
         };
         self.set_panel_open(Panel::Tests, true, cx);
         if spec == "run" {
-            let files = discover_specs(self.edit_dom(), local_run_beta()).unwrap_or_default();
+            let files = discover_specs(self.edit_dom()).unwrap_or_default();
             self.run_tests(files, Options::default(), cx);
         }
     }
@@ -354,7 +354,7 @@ impl Shell {
             return;
         }
         self.tests.planned = None;
-        match discover_specs(self.edit_dom(), local_run_beta()) {
+        match discover_specs(self.edit_dom()) {
             Ok(files) => self.run_tests(files, Options::default(), cx),
             Err(error) => {
                 self.tests.error = Some(error);
@@ -375,21 +375,12 @@ impl Shell {
     }
 }
 
-/// The rows for one plan node, and how many ids they used.
-fn local_run_beta() -> bool {
-    crate::beta::enabled(super::local_run::BETA_ID)
-}
-
-/// The specs the dock lists: the integration specs too when Local Run
-/// (`local_run`, its beta) can run them.
-pub(super) fn discover_specs(
-    dom: &rbx_dom::WeakDom,
-    local_run: bool,
-) -> Result<Vec<SpecFile>, String> {
+/// The specs the dock lists: the unit specs and the integration specs Local
+/// Run runs. Local Run graduated, so the integration specs are always
+/// listed.
+pub(super) fn discover_specs(dom: &rbx_dom::WeakDom) -> Result<Vec<SpecFile>, String> {
     let mut files = test_runner::discover(dom, &[])?;
-    if local_run {
-        files.extend(test_runner::discover_integration(dom, &[])?);
-    }
+    files.extend(test_runner::discover_integration(dom, &[])?);
     Ok(files)
 }
 

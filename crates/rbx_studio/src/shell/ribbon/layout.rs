@@ -73,33 +73,26 @@ pub(in crate::shell) enum Item {
     PluginTools,
 }
 
-/// The beta switches that add commands to the ribbon.
+/// The beta switches that add commands to the ribbon. Local Run and
+/// Pseudo-localization graduated and are always on; Update planning is
+/// still a beta.
 #[derive(Debug, Clone, Copy, Default)]
 pub(in crate::shell) struct Gates {
     pub(in crate::shell) update_planning: bool,
-    pub(in crate::shell) pseudo_loc: bool,
-    pub(in crate::shell) local_run: bool,
 }
 
 impl Gates {
     pub(in crate::shell) fn current() -> Self {
         Gates {
             update_planning: crate::beta::enabled(crate::update_planning::BETA_ID),
-            pseudo_loc: crate::beta::enabled(crate::shell::PSEUDO_LOC_BETA_ID),
-            local_run: crate::beta::enabled(crate::shell::LOCAL_RUN_BETA_ID),
         }
     }
 }
-
-/// Local Run's own debugging docks, only with its beta on.
-const LOCAL_RUN_DOCKS: [Panel; 3] = [Panel::RemoteInspector, Panel::LeakFinder, Panel::LoadTest];
 
 /// Whether `item` shows with these betas.
 pub(in crate::shell) fn shown(item: Item, gates: Gates) -> bool {
     match item {
         Item::UpdatePlanning => gates.update_planning,
-        Item::PseudoLoc => gates.pseudo_loc,
-        Item::Dock(panel) if LOCAL_RUN_DOCKS.contains(&panel) => gates.local_run,
         _ => true,
     }
 }

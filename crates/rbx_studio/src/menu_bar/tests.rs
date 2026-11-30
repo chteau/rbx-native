@@ -98,22 +98,45 @@ fn no_menu_opens_or_closes_on_a_separator() {
     }
 }
 
-/// Auto-Recovery's copies are reachable from File, as Studio's are, and
-/// the item is live rather than one more placeholder.
+/// Every live Action under a menu and its submenus, by name.
+fn live_actions(menu: &gpui_kit::OwnedMenu) -> Vec<(String, Box<dyn Action>)> {
+    fn walk(items: &[OwnedMenuItem], out: &mut Vec<(String, Box<dyn Action>)>) {
+        for item in items {
+            match item {
+                OwnedMenuItem::Action {
+                    name,
+                    action,
+                    disabled: false,
+                    ..
+                } => out.push((name.to_string(), action.boxed_clone())),
+                OwnedMenuItem::Submenu(sub) => walk(&sub.items, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&menu.items, &mut out);
+    out
+}
+
+/// A live command with this label runs `wanted`, found through submenus.
+fn runs(menu: &gpui_kit::OwnedMenu, label: &str, wanted: &dyn Action) -> bool {
+    live_actions(menu)
+        .iter()
+        .any(|(name, action)| name == label && action.partial_eq(wanted))
+}
+
+/// Auto-Recovery's copies are reachable from File, as Studio's are (now
+/// under File › Advanced, as Studio files them), and the item is live
+/// rather than one more placeholder.
 #[test]
 fn file_opens_the_auto_saves_folder() {
-    let file = menus(&[])
-        .into_iter()
-        .find(|menu| menu.name == "File")
-        .expect("a File menu");
-    let found = file.items.iter().any(|item| {
-        matches!(
-            item,
-            OwnedMenuItem::Action { name, action, disabled: false, .. }
-                if name == "Open Auto Saves" && action.partial_eq(&MenuOpenAutoSaves)
-        )
-    });
-    assert!(found);
+    let file = menu("File");
+    assert!(runs(&file, "Open Auto Saves", &MenuOpenAutoSaves));
+    assert_eq!(
+        submenu_titles(&file).last().map(String::as_str),
+        Some("Advanced")
+    );
 }
 
 /// Close Place is live and sits under the opens, where Studio files it.
@@ -147,40 +170,31 @@ fn file_closes_the_place_under_open() {
 /// placeholder, and not the local Save under another name.
 #[test]
 fn file_saves_and_publishes_to_roblox_as_two_live_commands() {
-    let file = menus(&[])
-        .into_iter()
-        .find(|menu| menu.name == "File")
-        .expect("a File menu");
-    let live = |label: &str, wanted: &dyn Action| {
-        file.items.iter().any(|item| {
-            matches!(
-                item,
-                OwnedMenuItem::Action { name, action, disabled: false, .. }
-                    if name == label && action.partial_eq(wanted)
-            )
-        })
-    };
-    assert!(live("Save to Roblox", &MenuSaveToRoblox));
-    assert!(live("Publish", &MenuPublishToRoblox));
-    assert!(live("Link to Roblox Place\u{2026}", &MenuLinkRobloxPlace));
-    assert!(live("Version History\u{2026}", &MenuVersionHistory));
-    assert!(live("Merge Place\u{2026}", &MenuMergePlace));
+    let file = menu("File");
+    assert!(runs(&file, "Save to Roblox", &MenuSaveToRoblox));
+    assert!(runs(&file, "Publish", &MenuPublishToRoblox));
+    // The cloud-place commands now live under File › Place.
+    assert!(runs(
+        &file,
+        "Link to Roblox Place\u{2026}",
+        &MenuLinkRobloxPlace
+    ));
+    assert!(runs(&file, "Version History\u{2026}", &MenuVersionHistory));
+    assert!(runs(&file, "Merge Place\u{2026}", &MenuMergePlace));
     // The whole place to a local file of the user's naming, and as glTF:
-    // live, and neither one Ctrl+S's own Save.
-    assert!(live("Save to File", &MenuSave));
-    assert!(live("Save to File As\u{2026}", &MenuSaveToFile));
-    assert!(live("Export as glTF\u{2026}", &MenuExportGltf));
-    assert!(live("Export as FBX\u{2026}", &MenuExportFbx));
+    // live, and neither one Ctrl+S's own Save. Export is its own submenu.
+    assert!(runs(&file, "Save to File", &MenuSave));
+    assert!(runs(&file, "Save to File As\u{2026}", &MenuSaveToFile));
+    assert!(runs(&file, "Export as glTF\u{2026}", &MenuExportGltf));
+    assert!(runs(&file, "Export as FBX\u{2026}", &MenuExportFbx));
 }
 
-/// The settings windows and the templates window open from File's tail,
-/// Studio's three in Studio's order, then Open Auto Saves last.
+/// The settings windows and the templates window are File's last
+/// top-level commands, in Studio's order, and the auto-saves sit in the
+/// Advanced submenu after them.
 #[test]
 fn file_ends_with_the_settings_then_auto_saves() {
-    let file = menus(&[])
-        .into_iter()
-        .find(|menu| menu.name == "File")
-        .expect("a File menu");
+    let file = menu("File");
     let names: Vec<String> = file
         .items
         .iter()
@@ -190,16 +204,21 @@ fn file_ends_with_the_settings_then_auto_saves() {
         })
         .collect();
     assert_eq!(
-        names[names.len() - 6..],
+        names[names.len() - 5..],
         [
             "Studio Settings\u{2026}",
             "Beta Features\u{2026}",
             "Customize Shortcuts\u{2026}",
             "Connect an AI Assistant\u{2026}",
             "Script Templates\u{2026}",
-            "Open Auto Saves"
         ]
     );
+    // Advanced is the last entry under File, and holds Open Auto Saves.
+    assert!(matches!(
+        file.items.last(),
+        Some(OwnedMenuItem::Submenu(sub)) if sub.name == "Advanced"
+    ));
+    assert!(runs(&file, "Open Auto Saves", &MenuOpenAutoSaves));
 }
 
 /// The user's templates close Edit after a separator (a long list must not
@@ -219,11 +238,22 @@ fn the_users_templates_close_the_edit_menu() {
             source: String::new(),
         },
     ];
-    let model = menus(&templates)
+    let edit = menus(&templates)
         .into_iter()
         .find(|menu| menu.name == "Edit")
         .expect("an Edit menu");
-    let names: Vec<String> = model
+    // The inserts and the user's templates moved into Edit › Insert, so
+    // the long template list can't push the editing commands off screen.
+    assert_eq!(submenu_titles(&edit).as_slice(), ["Insert"]);
+    let insert = edit
+        .items
+        .iter()
+        .find_map(|item| match item {
+            OwnedMenuItem::Submenu(sub) if sub.name == "Insert" => Some(sub),
+            _ => None,
+        })
+        .expect("an Insert submenu");
+    let names: Vec<String> = insert
         .items
         .iter()
         .filter_map(|item| match item {
@@ -232,17 +262,14 @@ fn the_users_templates_close_the_edit_menu() {
         })
         .collect();
     assert_eq!(
-        names[names.len() - 3..],
-        [
-            "Unmark Shared",
-            "Insert Enemy AI (Script)",
-            "Insert Signal (ModuleScript)"
-        ]
+        names[names.len() - 2..],
+        ["Insert Enemy AI (Script)", "Insert Signal (ModuleScript)"]
     );
-    let n = model.items.len();
-    assert!(matches!(model.items[n - 3], OwnedMenuItem::Separator));
+    // The templates follow a separator after the plain inserts.
+    let n = insert.items.len();
+    assert!(matches!(insert.items[n - 3], OwnedMenuItem::Separator));
 
-    let second = model
+    let second = insert
         .items
         .iter()
         .find_map(|item| match item {
@@ -334,10 +361,26 @@ fn menu(name: &str) -> gpui_kit::OwnedMenu {
 }
 
 fn action_names(menu: &gpui_kit::OwnedMenu) -> Vec<String> {
+    fn collect(items: &[OwnedMenuItem], out: &mut Vec<String>) {
+        for item in items {
+            match item {
+                OwnedMenuItem::Action { name, .. } => out.push(name.to_string()),
+                OwnedMenuItem::Submenu(sub) => collect(&sub.items, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(&menu.items, &mut out);
+    out
+}
+
+/// The submenu titles directly under a menu.
+fn submenu_titles(menu: &gpui_kit::OwnedMenu) -> Vec<String> {
     menu.items
         .iter()
         .filter_map(|item| match item {
-            OwnedMenuItem::Action { name, .. } => Some(name.to_string()),
+            OwnedMenuItem::Submenu(sub) => Some(sub.name.to_string()),
             _ => None,
         })
         .collect()
@@ -345,10 +388,45 @@ fn action_names(menu: &gpui_kit::OwnedMenu) -> Vec<String> {
 
 const ALL_BETAS: Betas = Betas {
     update_planning: true,
-    local_run: true,
-    pseudo_loc: true,
-    require_graph: true,
 };
+
+/// The long menus fold into Studio 0.748's submenus, and every command a
+/// submenu holds is still reachable (walked by `action_names`).
+#[test]
+fn long_menus_fold_into_studio_submenus() {
+    assert_eq!(
+        submenu_titles(&menu("File")),
+        ["Import", "Export", "Place", "Experience", "Advanced"]
+    );
+    assert_eq!(
+        submenu_titles(&menu("Window")),
+        [
+            "3D",
+            "Collaboration",
+            "Debug",
+            "Input",
+            "Localization",
+            "Performance",
+            "Script"
+        ]
+    );
+    assert_eq!(submenu_titles(&menu("Edit")), ["Insert"]);
+
+    // The grouped commands are still there, found through the submenus.
+    let file = action_names(&menu("File"));
+    for name in [
+        "Import 3D Model\u{2026}",
+        "Export as glTF\u{2026}",
+        "Merge Place\u{2026}",
+        "Data Stores\u{2026}",
+        "Open Auto Saves",
+    ] {
+        assert!(file.iter().any(|n| n == name), "File lost {name}");
+    }
+    assert!(action_names(&menu("Edit"))
+        .iter()
+        .any(|n| n == "Insert ModuleScript (Class)"));
+}
 
 /// Studio's Window menu opens on its five, in its order, and every dock
 /// this editor has is in it: a dock closed from its own tab comes back
@@ -427,15 +505,21 @@ fn view_holds_the_debugging_tools_too() {
     }
 }
 
-/// Every beta's items go with its beta.
+/// Update planning's item goes with its beta; the graduated features'
+/// items are always there, beta or no beta.
 #[test]
 fn beta_items_stay_out_with_their_beta_off() {
     let off: Vec<String> = menus_with(&[], Betas::default())
         .iter()
         .flat_map(action_names)
         .collect();
-    for gated in [
-        "Update Planning\u{2026}",
+    assert!(
+        !off.iter().any(|name| name == "Update Planning\u{2026}"),
+        "Update Planning shows with its beta off"
+    );
+    // Local Run, Pseudo-localization and the Require Graph graduated: their
+    // menu items are present with no beta set.
+    for graduated in [
         "Run (local)",
         "Localization",
         "MicroProfiler",
@@ -444,7 +528,10 @@ fn beta_items_stay_out_with_their_beta_off() {
         "Leak Finder",
         "Load Test",
     ] {
-        assert!(!off.iter().any(|name| name == gated), "{gated} shows");
+        assert!(
+            off.iter().any(|name| name == graduated),
+            "{graduated} is missing with no beta set"
+        );
     }
     let on = action_names(&menu("Test"));
     assert_eq!(on, ["Play", "Run (local)", "Stop", "Controller Emulator"]);

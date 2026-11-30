@@ -157,8 +157,7 @@ impl Shell {
     /// Whether this window's Leak Finder dock is open (shown or behind
     /// another tab).
     pub(in crate::shell) fn leak_finder_open(&self) -> bool {
-        crate::beta::enabled(super::local_run::BETA_ID)
-            && !matches!(self.layout.home_of(Panel::LeakFinder), Home::Closed)
+        !matches!(self.layout.home_of(Panel::LeakFinder), Home::Closed)
     }
 
     /// Each frame of the session this window owns: its dock tracks every

@@ -2917,9 +2917,13 @@ both the plain fetch failure and the silent fall back to a default
   `beta.json` and applied after a restart: `enabled` answers from the
   choices at launch. A banner counts the pending changes and offers
   "Restart now", which asks to save unsaved work first, then relaunches
-  the editor on the same place. Live co-editing and the MCP server ship behind
-  switches; `RBX_STUDIO_BETA_SAMPLE=1` also lists a sample
-  feature to try the page.
+  the editor on the same place. Live co-editing and Update planning ship
+  behind switches; `RBX_STUDIO_BETA_SAMPLE=1` also lists a sample
+  feature to try the page. Once a feature is proven it graduates out of
+  the list and turns on for everyone, its gating deleted: in 0.3.0 Local
+  Run, the Performance heatmap (totals and models), the Module require
+  graph and Pseudo-localization graduated, and an old `beta.json` that had
+  one turned off no longer hides it.
 - [x] **Your own templates on Home's New row.** File › Save as Template…
   asks for a name (the place's own, to start with) and writes the place as
   it is, open scripts' unsaved text included, to

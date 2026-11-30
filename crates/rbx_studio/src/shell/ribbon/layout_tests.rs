@@ -5,8 +5,6 @@ use crate::shell::layout::Panel;
 
 const ALL_ON: Gates = Gates {
     update_planning: true,
-    pseudo_loc: true,
-    local_run: true,
 };
 
 /// What Studio 0.748 itself shows on more than one tab: the transform tools
@@ -191,22 +189,28 @@ fn beta_commands_stay_hidden_with_their_beta_off() {
         .into_iter()
         .flat_map(|tab| tab_items(tab, off))
         .collect();
-    for hidden in [
-        Item::UpdatePlanning,
+    // Update planning is still a beta.
+    assert!(
+        !all.contains(&Item::UpdatePlanning),
+        "Update Planning shows with its beta off"
+    );
+    // Pseudo-localization and Local Run's docks graduated: always shown.
+    for graduated in [
         Item::PseudoLoc,
         Item::Dock(Panel::RemoteInspector),
         Item::Dock(Panel::LeakFinder),
         Item::Dock(Panel::LoadTest),
     ] {
-        assert!(!all.contains(&hidden), "{hidden:?} shows with its beta off");
+        assert!(
+            all.contains(&graduated),
+            "{graduated:?} is missing with no beta set"
+        );
     }
     assert!(all.contains(&Item::Test) && all.contains(&Item::Dock(Panel::Playtests)));
-    let only_planning = Gates {
+    let planning_on = Gates {
         update_planning: true,
-        ..Gates::default()
     };
-    assert!(tab_items(Tab::Home, only_planning).contains(&Item::UpdatePlanning));
-    assert!(!tab_items(Tab::Ui, only_planning).contains(&Item::PseudoLoc));
+    assert!(tab_items(Tab::Home, planning_on).contains(&Item::UpdatePlanning));
 }
 
 #[test]
