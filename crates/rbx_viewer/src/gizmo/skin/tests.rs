@@ -33,7 +33,15 @@ fn next_gen_handles_take_studios_measured_size() {
     };
     assert!((at(false) - 4.96).abs() < 0.02, "{}", at(false));
     assert!((at(true) - 3.87).abs() < 0.02, "{}", at(true));
-    assert_eq!(handles(Skin::Classic).arm(), 3.0);
+    // Classic Move's arrows reach 2.27 arms (Studio 0.748, measured); its
+    // rings keep the arm.
+    let classic = |rings| {
+        Handles::new(Vec3::ZERO, basis(None), 3.0)
+            .skinned(Skin::Classic, pose, false, rings)
+            .arm()
+    };
+    assert!((classic(false) - 3.0 * super::CLASSIC_MOVE_REACH).abs() < 1e-5);
+    assert_eq!(classic(true), 3.0);
     let flat = Handles::new(Vec3::ZERO, basis(None), 3.0).skinned(Skin::NextGen, pose, true, false);
     assert!((flat.arm() - 1.98).abs() < 1e-5);
 }

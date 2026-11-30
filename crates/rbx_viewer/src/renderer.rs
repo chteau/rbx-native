@@ -714,7 +714,7 @@ impl Renderer {
             // to the cursor, the arrows stand there rather than on the
             // selection's faces.
             _ if gizmo.summon.is_some() => Shape::Move(skinned),
-            _ => Shape::Move(skinned.standing_on(self.selection.models())),
+            _ => Shape::Move(skinned),
         })
     }
 

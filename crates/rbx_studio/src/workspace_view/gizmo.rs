@@ -346,21 +346,14 @@ impl WorkspaceView {
                 self.scale,
             ),
         );
-        // The renderer skins Move's and Rotate's alone the same way, and
-        // stands Move's arrows on the selection's faces unless summoned.
-        let skinned = |handles: Handles| {
-            handles.skinned(
+        // The renderer skins Move's and Rotate's alone the same way.
+        Some(match self.transform.tool {
+            Tool::Move | Tool::Rotate => handles.skinned(
                 crate::transform::skin(),
                 pose,
                 self.orthographic,
                 self.transform.tool == Tool::Rotate,
-            )
-        };
-        Some(match self.transform.tool {
-            Tool::Move if self.summoned().is_none() => {
-                skinned(handles).standing_on(self.targets.iter().map(|target| target.model))
-            }
-            Tool::Move | Tool::Rotate => skinned(handles),
+            ),
             _ => handles,
         })
     }

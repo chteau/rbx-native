@@ -614,27 +614,3 @@ fn the_arm_floor_is_the_same_logical_size_at_any_scale_factor() {
         assert_eq!(handle_length(Vec3::ZERO, eye, false, logical, 0.0), plain);
     }
 }
-
-/// Studio's classic Move puts each arrow on the face of the selection it
-/// points out of, an arm past it, so a 4-stud cube's arrows reach 2 studs
-/// further than an arm from its middle; next-gen keeps them on the pivot.
-#[test]
-fn classic_move_arrows_stand_on_the_selections_faces() {
-    let cube = Mat4::from_scale(Vec3::splat(4.0));
-    let basis = [Vec3::X, Vec3::Y, Vec3::Z];
-    let handles = Handles::new(Vec3::ZERO, basis, 3.0).standing_on([cube]);
-    assert_eq!(handles.arrow_base(Axis::X, 1.0), Vec3::new(2.0, 0.0, 0.0));
-    assert_eq!(handles.arrow_tip(Axis::X, -1.0), Vec3::new(-5.0, 0.0, 0.0));
-    let down = |x: f32| Ray::new(Vec3::new(x, 10.0, 0.0), Vec3::NEG_Y);
-    assert_eq!(handles.grab_arm(down(4.5)), Some((Axis::X, 1.0)));
-    assert_eq!(handles.grab_arm(down(-4.5)), Some((Axis::X, -1.0)));
-    // Past an arm from the face nothing is grabbed.
-    assert_eq!(handles.grab_arm(down(6.0)), None);
-    // A pivot off the middle stands each end on its own face.
-    let off = Handles::new(Vec3::new(1.0, 0.0, 0.0), basis, 3.0).standing_on([cube]);
-    assert_eq!(off.arrow_base(Axis::X, 1.0), Vec3::new(2.0, 0.0, 0.0));
-    assert_eq!(off.arrow_base(Axis::X, -1.0), Vec3::new(-2.0, 0.0, 0.0));
-    let eye = pose(Vec3::new(0.0, 0.0, 20.0));
-    let next_gen = handles.skinned(Skin::NextGen, eye, false, false);
-    assert_eq!(next_gen.arrow_base(Axis::X, 1.0), Vec3::ZERO);
-}
