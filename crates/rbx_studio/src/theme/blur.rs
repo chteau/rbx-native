@@ -44,7 +44,7 @@ pub(super) fn blurred(source: &Path, radius: f32, cache: &Path) -> Result<PathBu
         image = image.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle);
         sigma *= MAX_SIDE as f32 / longest as f32;
     }
-    let blurred = image::imageops::fast_blur(&image.to_rgba8(), sigma);
+    let blurred = rbx_pixels::blur(&image.to_rgba8(), sigma);
 
     std::fs::create_dir_all(cache).map_err(|err| err.to_string())?;
     // Written aside then renamed, so a half-written file is never reused.

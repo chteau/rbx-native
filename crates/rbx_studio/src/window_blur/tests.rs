@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::capture::{over, stack_below, visible_below, Candidate};
+use super::capture::{stack_below, visible_below, Candidate};
 use super::wallpaper::{canvas, parse_color, placement, unquote, Fit, Rect, Settings};
 use super::worker::{Throttle, MIN_INTERVAL};
 use super::x11::classify;
@@ -141,17 +141,6 @@ fn the_canvas_places_the_image_per_monitor() {
     assert_eq!(out.get_pixel(150, 25).0, [0, 0, 255, 255]);
     assert_eq!(out.get_pixel(2, 25).0, [30, 20, 10, 255]);
     assert_eq!(out.get_pixel(102, 25).0, [30, 20, 10, 255]);
-}
-
-#[test]
-fn premultiplied_pixels_go_over_the_ground() {
-    let mut under = [100, 100, 100, 255, 100, 100, 100, 255, 100, 100, 100, 255];
-    // Opaque, fully transparent, and half-covered premultiplied white.
-    let top = [10, 20, 30, 255, 0, 0, 0, 0, 128, 128, 128, 128];
-    over(&mut under, &top);
-    assert_eq!(&under[..4], &[10, 20, 30, 255]);
-    assert_eq!(&under[4..8], &[100, 100, 100, 255]);
-    assert_eq!(&under[8..], &[178, 178, 178, 255]);
 }
 
 #[test]

@@ -7,6 +7,7 @@
 use std::time::SystemTime;
 
 use image::RgbaImage;
+use rbx_pixels::{blur, over};
 use x11rb::connection::Connection;
 use x11rb::protocol::damage::{self, ConnectionExt as _};
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -301,7 +302,7 @@ impl Capture {
 
         let mut out = self.ground(rect, w, h);
         over(out.as_mut(), &image.data);
-        let blurred = image::imageops::fast_blur(&out, SIGMA / SCALE as f32);
+        let blurred = blur(&out, SIGMA / SCALE as f32);
         Ok(Some(Frame {
             bgra: blurred.into_raw(),
             width: w,
@@ -405,22 +406,5 @@ impl Capture {
         }
         self.conn.flush()?;
         Ok(())
-    }
-}
-
-/// Premultiplied BGRA `top` over the opaque `under`, in place.
-pub(super) fn over(under: &mut [u8], top: &[u8]) {
-    for (dst, src) in under
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(top.as_chunks::<4>().0)
-    {
-        let keep = 255 - src[3] as u32;
-        for channel in 0..3 {
-            dst[channel] =
-                (src[channel] as u32 + (dst[channel] as u32 * keep + 127) / 255).min(255) as u8;
-        }
-        dst[3] = 255;
     }
 }
