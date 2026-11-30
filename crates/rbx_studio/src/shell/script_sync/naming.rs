@@ -134,7 +134,11 @@ pub(super) fn is_script_class(db: &ReflectionDatabase, class: &str) -> bool {
 /// The [`ScriptKind`] of an existing script instance, reading `RunContext`
 /// for a `Script`. A `Script` with no (or an unrecognised) `RunContext`
 /// falls back to `Legacy`, matching how Studio treats a bare `Script`.
-pub(super) fn kind_of(db: &ReflectionDatabase, dom: &WeakDom, referent: rbx_dom::Ref) -> Option<ScriptKind> {
+pub(super) fn kind_of(
+    db: &ReflectionDatabase,
+    dom: &WeakDom,
+    referent: rbx_dom::Ref,
+) -> Option<ScriptKind> {
     let instance = dom.get(referent)?;
     let class = instance.class();
     if db.is_subclass_of(class, "ModuleScript") {

@@ -34,7 +34,7 @@ mod tree;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{Context, PathPromptOptions};
@@ -92,13 +92,10 @@ impl Shell {
     /// container (what Studio offers **Sync with Directory…** on).
     pub(super) fn can_start_sync(&self, referent: Ref) -> bool {
         self.sync.session.is_none()
-            && self
-                .dom
-                .get(referent)
-                .is_some_and(|instance| {
-                    instance.class() == "Folder"
-                        || naming::is_script_class(&self.database, instance.class())
-                })
+            && self.dom.get(referent).is_some_and(|instance| {
+                instance.class() == "Folder"
+                    || naming::is_script_class(&self.database, instance.class())
+            })
     }
 
     /// Whether `referent` is the root of the live sync — the row that then
@@ -153,11 +150,9 @@ impl Shell {
             return;
         }
         if let Some(name) = duplicate_name(&self.database, &self.dom, root) {
-            self.sync_log(
-                Feedback::Error(format!(
-                    "can't sync: two instances named \"{name}\" would map to the same file"
-                )),
-            );
+            self.sync_log(Feedback::Error(format!(
+                "can't sync: two instances named \"{name}\" would map to the same file"
+            )));
             return;
         }
         let dom_tree = tree::from_dom(&self.database, &self.dom, root);
@@ -165,7 +160,10 @@ impl Shell {
         let disk_tree = match tree::from_disk(&dir) {
             Ok(tree) => tree,
             Err(err) => {
-                self.sync_log(Feedback::Error(format!("can't read {}: {err}", dir.display())));
+                self.sync_log(Feedback::Error(format!(
+                    "can't read {}: {err}",
+                    dir.display()
+                )));
                 return;
             }
         };
@@ -179,14 +177,15 @@ impl Shell {
         let watcher = match watch::DirWatcher::new(&dir) {
             Ok(watcher) => watcher,
             Err(err) => {
-                self.sync_log(Feedback::Error(format!("can't watch {}: {err}", dir.display())));
+                self.sync_log(Feedback::Error(format!(
+                    "can't watch {}: {err}",
+                    dir.display()
+                )));
                 return;
             }
         };
 
-        let synced;
-        let refs;
-        if keep_disk {
+        let (synced, refs) = if keep_disk {
             // Keep Disk: the directory becomes the place.
             if conflict {
                 self.sync_log(Feedback::Output(
@@ -196,21 +195,18 @@ impl Shell {
             // Diff against the place as it stands, so a script in both is
             // updated in place rather than duplicated.
             let (new_refs, _) = self.apply_disk(root, &dom_refs, &dom_tree, &disk_tree, cx);
-            synced = disk_tree.clone();
-            refs = new_refs;
+            (disk_tree.clone(), new_refs)
         } else {
             if conflict {
                 self.sync_log(Feedback::Output(
                     "resolved conflict by keeping Studio".into(),
                 ));
             }
-            // Keep Studio: the place becomes the directory. Clear the stray
-            // files the old directory held first (an empty cache means "the
-            // disk holds nothing we put there").
+            // Keep Studio: the place becomes the directory, overwriting any
+            // stray files the old directory held.
             self.write_disk_now(&dir, &dom_tree, &disk_tree);
-            synced = dom_tree;
-            refs = dom_refs;
-        }
+            (dom_tree, dom_refs)
+        };
 
         let (disk_files, disk_dirs) = tree::materialize(&synced);
         self.sync.session = Some(Session {
@@ -273,7 +269,7 @@ impl Shell {
         session.disk_dirs = dirs;
     }
 
-    fn write_disk_now(&self, dir: &PathBuf, desired: &Tree, previous: &Tree) {
+    fn write_disk_now(&self, dir: &Path, desired: &Tree, previous: &Tree) {
         let (files, dirs) = tree::materialize(desired);
         let (old_files, old_dirs) = tree::materialize(previous);
         write_disk(dir, &files, &dirs, &old_files, &old_dirs);
@@ -375,8 +371,7 @@ impl Shell {
                     if let Entry::Script { kind, source } = entry {
                         let changed_on_disk = synced.get(path) != Some(entry);
                         let live = source::read(&self.dom, referent);
-                        let editor_changed =
-                            live.as_deref() != synced_source(synced.get(path));
+                        let editor_changed = live.as_deref() != synced_source(synced.get(path));
                         if changed_on_disk && editor_changed {
                             conflicts.push(path.last().cloned().unwrap_or_default());
                         }
@@ -485,11 +480,7 @@ fn walk_refs(
 /// The first instance name that two siblings share under `root` (so would map
 /// to the same file), if any — what Studio refuses to start a sync on.
 fn duplicate_name(db: &ReflectionDatabase, dom: &WeakDom, root: Ref) -> Option<String> {
-    fn check(
-        db: &ReflectionDatabase,
-        dom: &WeakDom,
-        referent: Ref,
-    ) -> Option<String> {
+    fn check(db: &ReflectionDatabase, dom: &WeakDom, referent: Ref) -> Option<String> {
         let instance = dom.get(referent)?;
         let mut seen = std::collections::HashSet::new();
         for &child in instance.children() {
@@ -517,7 +508,7 @@ fn duplicate_name(db: &ReflectionDatabase, dom: &WeakDom, root: Ref) -> Option<S
 /// that are gone, and prunes dirs that emptied. Non-`.luau` files are never
 /// touched, matching Studio (it preserves unmanaged files in a synced dir).
 fn write_disk(
-    dir: &PathBuf,
+    dir: &Path,
     files: &BTreeMap<PathBuf, String>,
     dirs: &BTreeSet<PathBuf>,
     old_files: &BTreeMap<PathBuf, String>,

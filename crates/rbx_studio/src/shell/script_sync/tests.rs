@@ -64,7 +64,10 @@ fn file_name_follows_the_suffix_table() {
     assert_eq!(naming::file_name("S", ScriptKind::Server), "S.server.luau");
     assert_eq!(naming::file_name("C", ScriptKind::Client), "C.client.luau");
     assert_eq!(naming::file_name("L", ScriptKind::Local), "L.local.luau");
-    assert_eq!(naming::file_name("Lg", ScriptKind::Legacy), "Lg.legacy.luau");
+    assert_eq!(
+        naming::file_name("Lg", ScriptKind::Legacy),
+        "Lg.legacy.luau"
+    );
     assert_eq!(naming::file_name("P", ScriptKind::Plugin), "P.plugin.luau");
 }
 
@@ -100,8 +103,14 @@ fn unknown_infix_is_a_module_keeping_the_extra_segment() {
 #[test]
 fn init_kind_only_fires_on_init_files() {
     assert_eq!(naming::init_kind("init.luau"), Some(ScriptKind::Module));
-    assert_eq!(naming::init_kind("init.server.luau"), Some(ScriptKind::Server));
-    assert_eq!(naming::init_kind("init.client.luau"), Some(ScriptKind::Client));
+    assert_eq!(
+        naming::init_kind("init.server.luau"),
+        Some(ScriptKind::Server)
+    );
+    assert_eq!(
+        naming::init_kind("init.client.luau"),
+        Some(ScriptKind::Client)
+    );
     assert_eq!(naming::init_kind("Other.luau"), None);
 }
 
@@ -119,9 +128,15 @@ fn kind_of_reads_run_context() {
     .unwrap();
     let bare = dom.new_instance("Script", "B", None);
 
-    assert_eq!(naming::kind_of(db(), &dom, module), Some(ScriptKind::Module));
+    assert_eq!(
+        naming::kind_of(db(), &dom, module),
+        Some(ScriptKind::Module)
+    );
     assert_eq!(naming::kind_of(db(), &dom, local), Some(ScriptKind::Local));
-    assert_eq!(naming::kind_of(db(), &dom, server), Some(ScriptKind::Server));
+    assert_eq!(
+        naming::kind_of(db(), &dom, server),
+        Some(ScriptKind::Server)
+    );
     // A Script with no RunContext is Legacy, as a bare Script is in Studio.
     assert_eq!(naming::kind_of(db(), &dom, bare), Some(ScriptKind::Legacy));
 }
@@ -135,14 +150,26 @@ fn sample_dom() -> (WeakDom, Ref) {
     let root = dom.new_instance("Folder", "Root", None);
 
     put_script(&mut dom, root, "Shared", ScriptKind::Module, "return {}");
-    put_script(&mut dom, root, "Main", ScriptKind::Server, "print('server')");
+    put_script(
+        &mut dom,
+        root,
+        "Main",
+        ScriptKind::Server,
+        "print('server')",
+    );
 
     let nested = dom.new_instance("Folder", "Client", Some(root));
     put_script(&mut dom, nested, "UI", ScriptKind::Local, "print('ui')");
 
     // A script that has children becomes a directory with an init file.
     let container = put_script(&mut dom, root, "System", ScriptKind::Module, "-- init");
-    put_script(&mut dom, container, "Helper", ScriptKind::Module, "return 1");
+    put_script(
+        &mut dom,
+        container,
+        "Helper",
+        ScriptKind::Module,
+        "return 1",
+    );
 
     (dom, root)
 }
@@ -150,7 +177,8 @@ fn sample_dom() -> (WeakDom, Ref) {
 fn put_script(dom: &mut WeakDom, parent: Ref, name: &str, kind: ScriptKind, src: &str) -> Ref {
     let referent = dom.new_instance(kind.class(), name, Some(parent));
     if let Some(value) = naming::run_context_value(db(), kind) {
-        dom.set_property(referent, "RunContext", Variant::Enum(value)).unwrap();
+        dom.set_property(referent, "RunContext", Variant::Enum(value))
+            .unwrap();
     }
     dom.set_property(referent, "Source", Variant::String(src.to_string()))
         .unwrap();

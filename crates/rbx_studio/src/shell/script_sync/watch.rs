@@ -7,7 +7,7 @@
 //! needs anyway.
 
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::mpsc::{channel, Receiver};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
@@ -19,15 +19,16 @@ pub(super) struct DirWatcher {
 impl DirWatcher {
     pub(super) fn new(dir: &Path) -> notify::Result<Self> {
         let (tx, rx) = channel();
-        let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(event) = res {
-                // A pure access (a read, our own re-scan) is not a change.
-                if event.kind.is_access() {
-                    return;
+        let mut watcher =
+            notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                if let Ok(event) = res {
+                    // A pure access (a read, our own re-scan) is not a change.
+                    if event.kind.is_access() {
+                        return;
+                    }
+                    let _ = tx.send(());
                 }
-                let _ = tx.send(());
-            }
-        })?;
+            })?;
         watcher.watch(dir, RecursiveMode::Recursive)?;
         Ok(Self {
             _watcher: watcher,
@@ -39,11 +40,8 @@ impl DirWatcher {
     /// last drain.
     pub(super) fn drain(&self) -> bool {
         let mut changed = false;
-        loop {
-            match self.events.try_recv() {
-                Ok(()) => changed = true,
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
+        while self.events.try_recv().is_ok() {
+            changed = true;
         }
         changed
     }
