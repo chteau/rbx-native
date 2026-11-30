@@ -28,6 +28,10 @@ lsp-types = "0.97"
 # second copy of the crate would not typecheck.
 image = "0.25.10"
 rbx_assets = { path = "../rbx_assets" }
+# The per-frame pixel loops (readback swap, viewport blur, canvas and widget
+# mattes, the blurred backdrop): their own crate so a dev build optimises
+# them while this one builds at opt-level 0.
+rbx_pixels = { path = "../rbx_pixels" }
 # Ctrl+S serializes with the same encoder `rbx_viewer::read_place` already
 # pulls in transitively; declared directly since `save` calls it by name.
 rbx_binary = { path = "../rbx_binary" }

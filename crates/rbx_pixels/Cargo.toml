@@ -1,0 +1,12 @@
+[package]
+name = "rbx_pixels"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The editor's per-frame pixel loops (channel swaps, compositing, blurs), kept in a crate of their own so a dev build can optimise them while the editor itself builds unoptimised."
+
+[dependencies]
+# GPUI's own version, so the images it hands over need no conversion. Only
+# `imageops`, which needs none of the codec features.
+image = { version = "0.25.10", default-features = false }

@@ -7240,6 +7240,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbx_pixels"
+version = "0.1.0"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "rbx_play"
 version = "0.1.0"
 dependencies = [
@@ -7377,6 +7384,7 @@ dependencies = [
  "rbx_mesh",
  "rbx_net",
  "rbx_permissions",
+ "rbx_pixels",
  "rbx_play",
  "rbx_presence",
  "rbx_reflection",
