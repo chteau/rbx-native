@@ -680,10 +680,18 @@ impl Shell {
                         };
                         match client.update_place_settings(universe_id, place_id, &update) {
                             Ok(_) => Ok(name),
-                            Err(err) => Err(format!(
-                                "The sandbox could not be renamed to \u{201c}{name}\u{201d} ({err}); \
-                                 its API key needs the universe.place:write scope."
-                            )),
+                            Err(err) => {
+                                let why = client
+                                    .refusal_reason(&err, universe_id, "universe.place:write")
+                                    .unwrap_or_else(|| {
+                                        "Its API key needs the universe.place:write scope."
+                                            .to_owned()
+                                    });
+                                Err(format!(
+                                    "The sandbox could not be renamed to \u{201c}{name}\u{201d} \
+                                     ({err}). {why}"
+                                ))
+                            }
                         }
                     });
                     Ok((restart, rename))
