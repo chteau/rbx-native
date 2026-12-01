@@ -220,12 +220,13 @@ impl Shell {
                 // Studio prints one, each on rows of their own.
                 rbx_lua::LineKind::Error => {
                     for row in lines.iter().flat_map(|line| failure::rows(line, false)) {
-                        self.output.push(&source, row);
+                        self.output.push_run(&source, row, Vec::new());
                     }
                 }
                 rbx_lua::LineKind::Warn => {
                     for line in lines {
-                        self.output.push(&source, Feedback::Warning(line.clone()));
+                        self.output
+                            .push_run(&source, Feedback::Warning(line.clone()), Vec::new());
                     }
                 }
             }
@@ -265,7 +266,8 @@ impl Shell {
     /// which is how Studio's bar reports a run of its own failing.
     fn show_run_error(&mut self, error: &str) {
         for row in failure::rows(error, true) {
-            self.output.push(&self.command_run.source, row);
+            self.output
+                .push_run(&self.command_run.source, row, Vec::new());
         }
         self.command_run.emitted = true;
         self.command_bar
