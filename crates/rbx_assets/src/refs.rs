@@ -122,8 +122,9 @@ pub fn in_text(text: &str, into: &mut BTreeSet<AssetRef>) {
     let mut from = 0;
     while let Some(at) = text[from..].find("://").map(|i| from + i) {
         let start = text[..at]
-            .rfind(|c: char| !c.is_ascii_alphanumeric())
-            .map_or(0, |i| i + 1);
+            .char_indices()
+            .rfind(|(_, c)| !c.is_ascii_alphanumeric())
+            .map_or(0, |(i, c)| i + c.len_utf8());
         let quote = text[..start]
             .chars()
             .next_back()
@@ -260,6 +261,16 @@ mod tests {
                 AssetRef::Native("textures/comment".into()),
                 AssetRef::Native("textures/it\"s.png".into()),
             ]
+        );
+    }
+
+    /// A character wider than a byte right before the scheme (a curly
+    /// quote, a `·`): the scan cut the text inside it and panicked.
+    #[test]
+    fn a_wide_character_before_the_scheme_does_not_split_it() {
+        assert_eq!(
+            text_refs("-- ·rbxasset://sounds/x.wav é://"),
+            vec![AssetRef::Native("sounds/x.wav".into())]
         );
     }
 
