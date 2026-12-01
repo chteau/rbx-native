@@ -47,7 +47,8 @@ Pre-alpha, but moving fast. The file format side (`rbx_dom`, `rbx_binary`,
 `rbx_xml`, `rbx_reflection`, `rbx_mesh`) is solid and round-trip tested on
 real files. The viewer (`rbx_viewer`) and the editor (`rbx_studio`, binary
 `rbxstudio`) work on real places: you can open them, edit them, script them,
-animate rigs and playtest. A lot is still approximated or missing though.
+animate rigs and playtest, with the Roblox client or without it. A lot is
+still approximated or missing though.
 [ROADMAP.md](ROADMAP.md) has the full list of what's done, what's faked and
 what's out of scope on purpose.
 
@@ -70,8 +71,20 @@ what's out of scope on purpose.
   their camera, selection and open script. Live co-editing stays a beta
 - **A Roblox Studio Dark theme**, Studio's own colours read straight from
   Studio, next to Default, Light and High contrast
+- **Every Home and Model button from Studio 0.748.** Attachment,
+  Constraint and Weld tools you click into the scene, the Geometric and
+  Physical dragger modes, Texture, and an Asset Manager dock with every
+  asset the place uses
 - **Menus like Studio 0.748**, with File, Edit and Window folded into
   Studio's own submenus
+- **EditableMesh and EditableImage for real**, in Play (local), the Command
+  Bar and plugins, and the 3D view redraws whatever a script changes
+- **One permission model for AI assistants and plugins.** Settings ›
+  Permissions shows what each one may do, and plugins ask before they put
+  scripts in your place, like in Studio
+- **A lot of Windows and macOS fixes** from the 0.3.0 test runs
+
+![Model › Constraint: the Attachment, Constraint and Weld tiles, and a rope just made between a beam and a ball](docs/screenshots/readme/model-tools.webp)
 
 [CHANGELOG.md](CHANGELOG.md) has the rest.
 

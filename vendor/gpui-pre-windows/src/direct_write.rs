@@ -614,6 +614,7 @@ impl DirectWriteState {
                 index_converter: StringIndexConverter::new(text),
                 runs: &mut runs,
                 width: 0.0,
+                next_utf16: 0,
             };
             text_layout.Draw(
                 Some((&raw mut renderer_context).cast::<c_void>().cast_const()),
@@ -621,7 +622,14 @@ impl DirectWriteState {
                 0.0,
                 0.0,
             )?;
-            let width = px(renderer_context.width);
+            // rbx-native fix: a line ending in tabs draws no run after them
+            // to carry their width (see `DrawGlyphRun`), so take the
+            // layout's own measure when it is wider.
+            let mut text_metrics = DWRITE_TEXT_METRICS::default();
+            text_layout.GetMetrics(&mut text_metrics)?;
+            let width = px(renderer_context
+                .width
+                .max(text_metrics.widthIncludingTrailingWhitespace));
 
             Ok(LineLayout {
                 font_size,
@@ -1395,6 +1403,10 @@ struct RendererContext<'t, 'a, 'b> {
     index_converter: StringIndexConverter<'a>,
     runs: &'b mut Vec<ShapedRun>,
     width: f32,
+    /// rbx-native fix: the UTF-16 offset just past the last drawn run;
+    /// what lies between it and the next run was skipped (see
+    /// `DrawGlyphRun`).
+    next_utf16: usize,
 }
 
 #[derive(Debug)]
@@ -1493,7 +1505,7 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
     fn DrawGlyphRun(
         &self,
         clientdrawingcontext: *const ::core::ffi::c_void,
-        _baselineoriginx: f32,
+        baselineoriginx: f32,
         _baselineoriginy: f32,
         _measuringmode: DWRITE_MEASURING_MODE,
         glyphrun: *const DWRITE_GLYPH_RUN,
@@ -1501,12 +1513,28 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
         _clientdrawingeffect: windows::core::Ref<windows::core::IUnknown>,
     ) -> windows::core::Result<()> {
         let glyphrun = unsafe { &*glyphrun };
+        let context = unsafe { &mut *(clientdrawingcontext.cast::<RendererContext>().cast_mut()) };
+        let desc = unsafe { &*glyphrundescription };
+        // rbx-native fix: DirectWrite places a tab stop by moving the next
+        // run's origin, and draws no glyph for the tab itself, so summing
+        // advances alone drew every tab zero-wide (a tab-indented script
+        // showed flush left). A left-to-right run starts at its origin when
+        // that is further right; for ordinary text the two are equal. The
+        // characters it skipped get placeholders below, at the gap's start.
+        let left_to_right = glyphrun.bidiLevel % 2 == 0;
+        let gap = left_to_right.then(|| {
+            let start = context.width;
+            context.width = context.width.max(baselineoriginx);
+            (start, context.width)
+        });
+        let skipped_from = context.next_utf16;
+        context.next_utf16 = (desc.textPosition + desc.stringLength) as usize;
         let glyph_count = glyphrun.glyphCount as usize;
         if glyph_count == 0 {
+            // Drew nothing: its characters are skipped ones for the next run.
+            context.next_utf16 = skipped_from;
             return Ok(());
         }
-        let desc = unsafe { &*glyphrundescription };
-        let context = unsafe { &mut *(clientdrawingcontext.cast::<RendererContext>().cast_mut()) };
         let Some(font_face) = glyphrun.fontFace.as_ref() else {
             return Ok(());
         };
@@ -1577,6 +1605,37 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                 "DirectWrite returned a null cluster map",
             )?
         };
+
+        // rbx-native fix: a glyph for each character DirectWrite skipped
+        // since the last run (tabs), spread over the gap it left, so that a
+        // caret, a click or a selection at a tab lands on it rather than on
+        // the text after it (`LineLayout::x_for_index` looks for the first
+        // glyph at or past an index). The space glyph draws nothing.
+        let run_start = desc.textPosition as usize;
+        if let Some((gap_start, gap_end)) = gap.filter(|_| run_start > skipped_from) {
+            if let Some(space) = context.text_system.glyph_for_char(font_id, ' ') {
+                let skipped = run_start - skipped_from;
+                let step = (gap_end - gap_start) / skipped as f32;
+                let mut placeholders = Vec::with_capacity(skipped);
+                for (k, utf16) in (skipped_from..run_start).enumerate() {
+                    context.index_converter.advance_to_utf16_ix(utf16);
+                    if context.index_converter.utf16_ix != utf16 {
+                        // The second half of a surrogate pair.
+                        continue;
+                    }
+                    placeholders.push(ShapedGlyph {
+                        id: space,
+                        position: point(px(gap_start + step * k as f32), px(0.0)),
+                        index: context.index_converter.utf8_ix,
+                        is_emoji: false,
+                    });
+                }
+                context.runs.push(ShapedRun {
+                    font_id,
+                    glyphs: placeholders,
+                });
+            }
+        }
 
         let cluster_analyzer = ClusterAnalyzer::new(cluster_map, glyph_count);
         let mut utf16_idx = desc.textPosition as usize;
