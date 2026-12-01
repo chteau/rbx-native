@@ -218,6 +218,19 @@ already do. Upstream always sent `SW_MAXIMIZE`, so the maximize button the
 editor and Home draw in their own title bars could maximize a window but
 never restore it; only a title-bar double click or the snap keys could.
 
+And in `src/direct_write.rs`, marked the same way: `DrawGlyphRun` starts a
+left-to-right glyph run at the `baselineOriginX` DirectWrite gives it when
+that is further right than the advances summed so far, and `layout_line`
+takes the layout's `widthIncludingTrailingWhitespace` when it is wider than
+that sum. DirectWrite places a tab stop by moving the next run's origin,
+not through the tab glyph's advance, so upstream drew every tab zero-wide:
+a tab-indented script showed flush left in the Script Editor while the
+caret's column still counted the tabs.
+DirectWrite also draws no glyph for a tab, so `DrawGlyphRun` puts an
+invisible one (the font's space) for each character it skipped across the
+gap: `LineLayout::x_for_index` looks for the first glyph at or past an
+index, and without them the caret at a tab was drawn after it.
+
 
 ## `luau0-src` (0.24.1+luau748, MIT, `mlua-rs/luau-src-rs`)
 
