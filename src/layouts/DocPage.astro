@@ -1,0 +1,39 @@
+---
+// One page of prose with a sidebar: the docs and the feature pages.
+import Base from "./Base.astro";
+import Nav from "../components/Nav.astro";
+import Pager, { type PagerLink } from "../components/Pager.astro";
+import Sidebar from "../components/Sidebar.astro";
+import "../styles/docs.css";
+import type { Section } from "../data/site";
+import type { ComponentProps } from "astro/types";
+
+interface Props {
+  title: string;
+  description: string;
+  heading: string;
+  // HTML for the line under the heading, when it isn't the description.
+  sub?: string;
+  section: Section;
+  bodyClass: string;
+  sidebar: ComponentProps<typeof Sidebar>;
+  prev?: PagerLink;
+  next?: PagerLink;
+}
+const { title, description, heading, sub, section, bodyClass, sidebar, prev, next } = Astro.props;
+---
+<Base title={title} description={description} bodyClass={bodyClass}>
+<slot name="head" slot="head" />
+<Nav current={section} />
+<div class="doc-wrap">
+<Sidebar {...sidebar} />
+<article>
+<slot name="crumb" />
+<h1>{heading}</h1>
+{sub ? <p class="sub" set:html={sub} /> : <p class="sub">{description}</p>}
+<slot />
+{(prev || next) && <Pager prev={prev} next={next} />}
+</article>
+</div>
+<script src="../scripts/docs.js"></script>
+</Base>

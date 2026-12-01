@@ -1,0 +1,14 @@
+---
+export interface PagerLink {
+  href: string;
+  label: string;
+  // The small line above the label.
+  kicker: string;
+}
+interface Props {
+  prev?: PagerLink;
+  next?: PagerLink;
+}
+const { prev, next } = Astro.props;
+---
+<div class="pager">{prev ? <a href={prev.href}><small>{prev.kicker}</small>{prev.label}</a> : <span></span>}{next ? <a class="r" href={next.href}><small>{next.kicker}</small>{next.label}</a> : <span></span>}</div>
