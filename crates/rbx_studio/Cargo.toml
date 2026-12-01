@@ -113,11 +113,6 @@ resvg = "0.46"
 # GPUI's own handle type: the X11 window id the pointer lock warps in comes out
 # of it, so a second copy of the crate would not typecheck.
 raw-window-handle = "0.6"
-# Already in the tree under GPUI's X11 backend; `xfixes` hides the cursor,
-# `randr` is where the display's refresh rate comes from, and `render` plus
-# `damage` draw a blurred theme's backdrop on GNOME (`window_blur`), and
-# `resource_manager` reads `Xft.dpi` the way GPUI does (`display`).
-x11rb = { version = "0.13", features = ["damage", "randr", "render", "resource_manager", "xfixes"] }
 
 # Dock layout state serialization, uses same version serde_json brings in.
 serde = { version = "1", features = ["derive"] }
@@ -181,6 +176,13 @@ futures = "0.3"
 # Cargo.lock through rbx_play.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# Already in the tree under GPUI's X11 backend; `xfixes` hides the cursor,
+# `randr` is where the display's refresh rate comes from, and `render` plus
+# `damage` draw a blurred theme's backdrop on GNOME (`window_blur`), and
+# `resource_manager` reads `Xft.dpi` the way GPUI does (`display`). Linux
+# only: every use is `cfg(target_os = "linux")`, and elsewhere cargo's
+# `unused_dependencies` lint flags it.
+x11rb = { version = "0.13", features = ["damage", "randr", "render", "resource_manager", "xfixes"] }
 # The sound preview's output: the PulseAudio protocol in pure Rust (PipeWire
 # speaks it too), so nothing links against libasound or libpulse.
 pulseaudio = "0.3"
