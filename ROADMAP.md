@@ -1,12 +1,12 @@
 # rbx-native: Roadmap
 
-rbx-native is a from-scratch, native Linux/Windows replacement for Roblox
-Studio. This document tracks what's implemented, what's planned, and, since
-Roblox's actual game engine is closed-source, what's outright impossible to
-match versus what can be approximated with a deliberate workaround. It's the
-single source of truth for project direction; if something here looks stale,
-[CHANGELOG.md](CHANGELOG.md) has the day-by-day record of what actually
-landed and why.
+rbx-native is a from-scratch, native Linux, Windows and macOS replacement
+for Roblox Studio. This document tracks what's implemented, what's planned,
+and, since Roblox's actual game engine is closed-source, what's outright
+impossible to match versus what can be approximated with a deliberate
+workaround. It's the single source of truth for project direction; if
+something here looks stale, [CHANGELOG.md](CHANGELOG.md) has the
+day-by-day record of what actually landed and why.
 
 Feasibility legend: ✅ done · 📋 planned, not
 started · ⚠️ possible only via a workaround · ❌ not possible without
@@ -3530,10 +3530,11 @@ both the plain fetch failure and the silent fall back to a default
     `UseFixedSimulation` is likewise unchecked.
 
 ### Local Run (`rbx_sim`, `rbx_lua::server`, `shell::local_run`)
-Our own Roblox runtime, written from scratch, behind the "Local Run" beta
-(off by default). Nothing in it is copied or translated from Roblox code:
-behaviour is measured against a real server and client and written down as
-goldens. Plan and status in `docs/research/local-run/PLAN.md`.
+Our own Roblox runtime, written from scratch. It graduated out of Beta
+Features in 0.3.0 and is always on. Nothing in it is copied or translated
+from Roblox code: behaviour is measured against a real server and client
+and written down as goldens. Plan and status in
+`docs/research/local-run/PLAN.md`.
 - [x] **Play (local), Run (local) and Server & Clients** in the Test tab:
   the place plays in the 3D view with no Roblox client, Run is the server
   alone, Server & Clients is a server plus 1 to 8 players in detachable
@@ -3705,8 +3706,8 @@ goldens. Plan and status in `docs/research/local-run/PLAN.md`.
   catches reflection drift (renamed/dropped enums, defaults), not a new
   binary chunk that only a fresh Studio save would contain.
 - [x] macOS build CI, a `macos-latest` job beside the Windows one:
-  clippy, build and test. macOS is still not a supported target; the job
-  only keeps the workspace from rotting there.
+  clippy, build and test. macOS is a supported target now, tested on
+  Apple Silicon; the job keeps it from breaking between test runs.
 - [x] Releases and an auto-updater. A `v*` tag runs
   `.github/workflows/release.yml`: it fails unless the tag matches
   rbx_studio's Cargo.toml version and CHANGELOG.md has notes for it, builds
@@ -4457,9 +4458,9 @@ These aren't missing features, they require Roblox's own closed-source
 game engine (rendering, physics, replication, anti-cheat) to exist at all,
 and no amount of reverse engineering changes that:
 
-- **Playing a game on Roblox's own engine without Roblox.** Local Run (a
-  beta) plays places on our own clean-room runtime, physics and
-  replication included, close to the real thing but never bit-exact; the
+- **Playing a game on Roblox's own engine without Roblox.** Local Run plays
+  places on our own clean-room runtime, physics and replication included,
+  close to the real thing but never bit-exact; the
   [sandbox Play](#play--test-workflow) stays the reference.
 - **Team Create**: proprietary real-time collaboration, no public
   equivalent API.
