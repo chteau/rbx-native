@@ -1269,3 +1269,84 @@ fn falling_into_the_void_kills_and_respawns_the_character() {
     assert!(has(&lines, Peer::Server, "died 1"), "{lines:#?}");
     assert!(has(&lines, Peer::Server, "spawned 2"), "{lines:#?}");
 }
+
+#[test]
+fn walking_input_cancels_a_client_move_to_without_move_to_finished() {
+    // Studio, with W held over a LocalScript's `MoveTo`: the walk input
+    // wins, the character never heads for the goal (not even once W is let
+    // go), `WalkToPoint` keeps the goal and `MoveToFinished` never fires.
+    let mut s = session(
+        place(
+            "",
+            "local UIS = game:GetService('UserInputService') \
+             local me = game:GetService('Players').LocalPlayer \
+             local c = me.Character or me.CharacterAdded:Wait() \
+             local h, root = c:WaitForChild('Humanoid'), c:WaitForChild('HumanoidRootPart') \
+             h.MoveToFinished:Connect(function(r) print('finished', r) end) \
+             UIS.InputBegan:Connect(function(io) if io.KeyCode == Enum.KeyCode.W then \
+               task.wait(1) local goal = root.Position + Vector3.new(30, 0, 0) h:MoveTo(goal) \
+               print('moveto') task.wait(12) \
+               print('walk to point kept', (h.WalkToPoint - goal).Magnitude < 0.01) end end)",
+        ),
+        1,
+    );
+    s.run_for(1.5);
+    let key = |down| Input::Key {
+        code: "W".into(),
+        down,
+    };
+    s.input(0, key(true));
+    let mut lines = Vec::new();
+    let mut x_at_move_to = None;
+    for frame in 0..60 * 15 {
+        if frame == 120 {
+            s.input(0, key(false));
+        }
+        s.step();
+        printed(&mut s, &mut lines);
+        if x_at_move_to.is_none() && has(&lines, Peer::Client(0), "moveto") {
+            x_at_move_to = Some(root_position(&s, Peer::Client(0))[0]);
+        }
+    }
+    let x_at_move_to = x_at_move_to.expect("MoveTo ran");
+    let x = root_position(&s, Peer::Client(0))[0];
+    assert!((x - x_at_move_to).abs() < 1.0, "{x_at_move_to} -> {x}");
+    assert!(
+        has(&lines, Peer::Client(0), "walk to point kept true"),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.iter().any(|(_, l)| l.starts_with("finished")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn a_client_move_to_it_cannot_reach_times_out_after_8_seconds() {
+    // With the default controls sending a zero `Move` every frame, a goal
+    // behind a wall ends with `MoveToFinished(false)` 8 s on; a second
+    // `MoveTo` on the way restarts the 8 s.
+    let mut s = session(
+        place(
+            "",
+            "local me = game:GetService('Players').LocalPlayer \
+             local c = me.Character or me.CharacterAdded:Wait() \
+             local h, root = c:WaitForChild('Humanoid'), c:WaitForChild('HumanoidRootPart') \
+             task.wait(1) local wall = Instance.new('Part') wall.Anchored = true \
+             wall.Size = Vector3.new(2, 40, 40) wall.Position = root.Position + Vector3.new(8, 17, 0) \
+             wall.Parent = workspace local goal = root.Position + Vector3.new(30, 0, 0) \
+             local t = time() h:MoveTo(goal) \
+             print('first', h.MoveToFinished:Wait(), math.round(time() - t)) \
+             t = time() h:MoveTo(goal) task.wait(4) h:MoveTo(goal) \
+             print('again', h.MoveToFinished:Wait(), math.round(time() - t))",
+        ),
+        1,
+    );
+    let mut lines = Vec::new();
+    for _ in 0..60 * 26 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(has(&lines, Peer::Client(0), "first false 8"), "{lines:#?}");
+    assert!(has(&lines, Peer::Client(0), "again false 12"), "{lines:#?}");
+}
