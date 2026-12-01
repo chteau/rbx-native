@@ -229,6 +229,13 @@ mod cooldown {
 
     use rbx_play::tunnel::{Cooldown, TunnelError, TunnelProvider, COOLDOWN_MAX, COOLDOWN_START};
 
+    // The fake tunnels below are tiny shell scripts. Windows has no `sh`
+    // unless Git for Windows happens to put one on `PATH` (GitHub's runners
+    // do, a stock machine running `check.ps1` doesn't), so there they're
+    // the same scripts in Windows PowerShell, which every install ships.
+    // `cmd /C` is no use here: its quoting can't survive the escaping
+    // `Command` applies to an argument holding a path with spaces.
+    #[cfg(not(windows))]
     fn script(body: &str) -> TunnelProvider {
         TunnelProvider::Custom {
             program: "sh".into(),
@@ -237,13 +244,59 @@ mod cooldown {
         }
     }
 
-    const REFUSED: &str = "echo 'ERR failed to request quick Tunnel: quick tunnel provisioning failed with status 429' >&2; exit 1";
+    #[cfg(windows)]
+    fn script(body: &str) -> TunnelProvider {
+        TunnelProvider::Custom {
+            program: "powershell".into(),
+            args: vec![
+                "-NoProfile".to_owned(),
+                "-NonInteractive".to_owned(),
+                "-Command".to_owned(),
+                body.to_owned(),
+            ],
+            url_pattern: r"https://[a-z0-9]+\.example\.test".to_owned(),
+        }
+    }
+
+    /// A script that prints `line` to stderr and exits 1, as cloudflared
+    /// does when it gives up.
+    fn fails_with(line: &str) -> String {
+        if cfg!(windows) {
+            format!("[Console]::Error.WriteLine('{line}'); exit 1")
+        } else {
+            format!("echo '{line}' >&2; exit 1")
+        }
+    }
+
+    /// A script that creates `path`, proof that it ran at all.
+    fn touches(path: &std::path::Path) -> String {
+        if cfg!(windows) {
+            format!(
+                "New-Item -ItemType File -Path '{}' | Out-Null",
+                path.display()
+            )
+        } else {
+            format!("touch {}", path.display())
+        }
+    }
+
+    /// A script that prints `url` to stdout and stays up, as a tunnel does.
+    fn serves(url: &str) -> String {
+        if cfg!(windows) {
+            format!("[Console]::Out.WriteLine('{url}'); [Console]::Out.Flush(); Start-Sleep 30")
+        } else {
+            format!("echo {url}; sleep 30")
+        }
+    }
+
+    const REFUSED: &str =
+        "ERR failed to request quick Tunnel: quick tunnel provisioning failed with status 429";
 
     #[test]
     fn a_429_turns_tunnels_off_for_a_while_and_doubles() {
         let dir = tempfile::tempdir().unwrap();
         let cooldown = Cooldown::new(dir.path().join("state/tunnel_cooldown"));
-        let refused = script(REFUSED)
+        let refused = script(&fails_with(REFUSED))
             .start_gated(1, Duration::from_secs(10), &cooldown)
             .err()
             .expect("refused");
@@ -255,7 +308,7 @@ mod cooldown {
 
         // Another start (or a relaunch, reading the same file) runs nothing.
         let marker = dir.path().join("ran");
-        let again = script(&format!("touch {}", marker.display()))
+        let again = script(&touches(&marker))
             .start_gated(1, Duration::from_secs(10), &Cooldown::new(cooldown.path()))
             .err()
             .expect("refused");
@@ -276,7 +329,7 @@ mod cooldown {
     fn other_failures_and_successes_leave_no_cooldown() {
         let dir = tempfile::tempdir().unwrap();
         let cooldown = Cooldown::new(dir.path().join("tunnel_cooldown"));
-        let failed = script("echo 'some other error' >&2; exit 1")
+        let failed = script(&fails_with("some other error"))
             .start_gated(1, Duration::from_secs(10), &cooldown)
             .err()
             .expect("refused");
@@ -285,7 +338,7 @@ mod cooldown {
 
         cooldown.refused();
         std::fs::write(cooldown.path(), "0 600\n").unwrap();
-        let tunnel = script("echo https://abc.example.test; sleep 30")
+        let tunnel = script(&serves("https://abc.example.test"))
             .start_gated(1, Duration::from_secs(10), &cooldown)
             .unwrap();
         assert_eq!(tunnel.public_url, "https://abc.example.test");
