@@ -124,13 +124,33 @@ pub fn in_text(text: &str, into: &mut BTreeSet<AssetRef>) {
         let start = text[..at]
             .rfind(|c: char| !c.is_ascii_alphanumeric())
             .map_or(0, |i| i + 1);
-        let end = text[at..]
-            .find(|c: char| c.is_whitespace() || "\"'`)]}<>,;\\".contains(c))
-            .map_or(text.len(), |i| at + i);
-        if let Ok(found) = AssetRef::parse(&text[start..end]) {
+        let quote = text[..start]
+            .chars()
+            .next_back()
+            .filter(|c| matches!(c, '"' | '\'' | '`'));
+        let parsed = match quote {
+            // In a string literal the whole literal is the path: classic
+            // gear writes `"rbxasset://sounds\\Rocket whoosh 01.wav"`, and a
+            // stop at the backslash or the space asked for `sounds`.
+            Some(quote) => {
+                let (literal, len) = quoted(&text[start..], quote);
+                from = (start + len).max(at + 3);
+                AssetRef::parse(&literal).map(|found| match found {
+                    AssetRef::Native(path) => AssetRef::Native(path.replace('\\', "/")),
+                    other => other,
+                })
+            }
+            None => {
+                let end = text[at..]
+                    .find(|c: char| c.is_whitespace() || "\"'`)]}<>,;\\".contains(c))
+                    .map_or(text.len(), |i| at + i);
+                from = at + 3;
+                AssetRef::parse(&text[start..end])
+            }
+        };
+        if let Ok(found) = parsed {
             into.extend(Some(found).filter(|r| *r != AssetRef::Empty));
         }
-        from = at + 3;
     }
     for call in ID_CALLS {
         let mut from = 0;
@@ -150,6 +170,33 @@ pub fn in_text(text: &str, into: &mut BTreeSet<AssetRef>) {
             }
         }
     }
+}
+
+/// The rest of a `quote`-delimited Lua string literal that `text` starts
+/// inside of: its value with `\\` and escaped quotes decoded (any other
+/// escape kept as written), and how many bytes of `text` it spans. It ends
+/// at the closing quote or, unterminated, at the line's end.
+fn quoted(text: &str, quote: char) -> (String, usize) {
+    let mut value = String::new();
+    let mut chars = text.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\n' | '\r' => return (value, i),
+            c if c == quote => return (value, i),
+            '\\' => match chars.next() {
+                Some((_, next)) if next == '\\' || next == '"' || next == '\'' => {
+                    value.push(next);
+                }
+                Some((_, next)) => {
+                    value.push('\\');
+                    value.push(next);
+                }
+                None => value.push('\\'),
+            },
+            c => value.push(c),
+        }
+    }
+    (value, text.len())
 }
 
 #[cfg(test)]
@@ -187,6 +234,31 @@ mod tests {
                 AssetRef::Id(4444),
                 AssetRef::Native("textures/sky/sky512_bk.tex".into()),
                 AssetRef::Thumb("type=Asset&id=5555&w=150&h=150".into()),
+            ]
+        );
+    }
+
+    /// Classic gear scripts (the 2008 Rocket Launcher and friends) write
+    /// their sounds as `"rbxasset://sounds\\collide.wav"` and with spaces in
+    /// the name: the whole quoted string is the path, so the offline pack
+    /// asked for `rbxasset://sounds` and `sounds/Rocket` before.
+    #[test]
+    fn a_quoted_asset_string_in_a_script_keeps_its_backslashes_and_spaces() {
+        let source = r#"
+            local boom = "rbxasset://sounds\\collide.wav"
+            local shot = 'rbxasset://sounds/Rocket shot.wav'
+            local swoosh = "rbxasset://sounds\\Rocket whoosh 01.wav"
+            local odd = "rbxasset://textures/it\"s.png"
+            -- rbxasset://textures/comment word
+        "#;
+        assert_eq!(
+            text_refs(source),
+            vec![
+                AssetRef::Native("sounds/Rocket shot.wav".into()),
+                AssetRef::Native("sounds/Rocket whoosh 01.wav".into()),
+                AssetRef::Native("sounds/collide.wav".into()),
+                AssetRef::Native("textures/comment".into()),
+                AssetRef::Native("textures/it\"s.png".into()),
             ]
         );
     }
