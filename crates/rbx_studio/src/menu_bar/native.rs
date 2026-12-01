@@ -7,7 +7,22 @@ use gpui_kit::*;
 
 use super::{menus, MenuAbout, MenuQuit, MenuStudioSettings, Template};
 
-actions!(menu_bar, [MenuHide, MenuHideOthers, MenuShowAll]);
+actions!(
+    menu_bar,
+    [
+        MenuHide,
+        MenuHideOthers,
+        MenuShowAll,
+        /// What a disabled item points at in the system bar. Nothing
+        /// handles it, and that's the point: AppKit asks GPUI whether each
+        /// item may be chosen (`validateMenuItem:`), GPUI answers from
+        /// whether its action has a handler and never looks at the item's
+        /// own `disabled`, so an offline Publish or a `MenuPlaceholder`
+        /// (handled, by a no-op) stayed enabled. An action with no
+        /// handler is the one answer AppKit greys out.
+        MenuUnavailable,
+    ]
+);
 
 pub(super) fn install(cx: &mut App) {
     cx.on_action(|_: &MenuHide, cx| cx.hide());
@@ -68,14 +83,26 @@ fn item(owned: OwnedMenuItem) -> MenuItem {
             os_action,
             checked,
             disabled,
-        } => MenuItem::Action {
-            name: name.into(),
-            disabled: disabled
-                || (crate::offline::needs_roblox(action.as_ref()) && crate::offline::blocked()),
-            action,
-            os_action,
-            checked,
-        },
+        } => {
+            let disabled = disabled
+                || (crate::offline::needs_roblox(action.as_ref()) && crate::offline::blocked());
+            if disabled {
+                return MenuItem::Action {
+                    name: name.into(),
+                    action: Box::new(MenuUnavailable),
+                    os_action: None,
+                    checked,
+                    disabled,
+                };
+            }
+            MenuItem::Action {
+                name: name.into(),
+                disabled,
+                action,
+                os_action,
+                checked,
+            }
+        }
     }
 }
 
@@ -123,4 +150,43 @@ pub(super) fn picked_by_key(command: crate::shortcuts::Command) -> bool {
         key_char: None,
     };
     crate::shortcuts::pressed(command, &keystroke)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{MenuItem, OwnedMenuItem};
+
+    use super::super::{MenuDocumentation, MenuPlaceholder};
+    use super::{item, MenuUnavailable};
+
+    fn owned(action: Box<dyn gpui_kit::Action>, disabled: bool) -> OwnedMenuItem {
+        OwnedMenuItem::Action {
+            name: "Item".into(),
+            action,
+            os_action: None,
+            checked: false,
+            disabled,
+        }
+    }
+
+    #[test]
+    fn a_disabled_item_points_at_nothing_the_app_handles() {
+        match item(owned(Box::new(MenuPlaceholder), true)) {
+            MenuItem::Action {
+                action, disabled, ..
+            } => {
+                assert!(disabled);
+                assert!(action.partial_eq(&MenuUnavailable));
+            }
+            _ => panic!("an action stays an action"),
+        }
+    }
+
+    #[test]
+    fn an_enabled_item_keeps_its_action() {
+        match item(owned(Box::new(MenuDocumentation), false)) {
+            MenuItem::Action { action, .. } => assert!(action.partial_eq(&MenuDocumentation)),
+            _ => panic!("an action stays an action"),
+        }
+    }
 }
