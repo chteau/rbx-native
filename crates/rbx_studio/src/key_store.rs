@@ -16,6 +16,8 @@
 //! it. `RBX_API_KEY` still wins over it, for scripted launches.
 
 pub(crate) mod accounts;
+#[cfg(target_os = "macos")]
+mod legacy_keychain;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -66,7 +68,18 @@ pub(crate) async fn delete_credentials(url: &str, cx: &mut AsyncApp) -> anyhow::
     match backend() {
         Backend::Disabled => Ok(()),
         Backend::File(path) => Ok(keyring::file_delete(&path, url)?),
-        Backend::System => cx.update(|cx| cx.delete_credentials(url)).await,
+        Backend::System => {
+            let result = cx.update(|cx| cx.delete_credentials(url)).await;
+            // An entry an earlier build wrote can't go through GPUI's
+            // `SecItemDelete` (see `legacy_keychain`).
+            #[cfg(target_os = "macos")]
+            if let Err(err) = &result {
+                if legacy_keychain::is_owned_elsewhere(err) && legacy_keychain::delete(url)? {
+                    return Ok(());
+                }
+            }
+            result
+        }
     }
 }
 
