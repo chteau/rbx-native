@@ -22,7 +22,16 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # name avoids that; the `finally` block cleans it up on any exit path.
 $logFile = Join-Path ([System.IO.Path]::GetTempPath()) "rbx-native-test.$PID.log"
 try {
+    # Windows PowerShell 5.1 (the one every Windows install ships) wraps each
+    # stderr line of a native command redirected with `2>&1` in an
+    # ErrorRecord, and under "Stop" the first one, cargo's "Compiling ...",
+    # aborts the script before a single test runs. Only for this step, since
+    # the exit code below is what decides failure; the `ForEach-Object` turns
+    # the records back into plain lines so the log and the filter see text.
+    # PowerShell 7 (`pwsh`, also on Linux and macOS) is unaffected either way.
+    $ErrorActionPreference = "Continue"
     cargo test --workspace @args 2>&1 |
+        ForEach-Object { "$_" } |
         Tee-Object -FilePath $logFile |
         Select-String -Pattern '^(test result|running|error|warning: unused)'
     $testExitCode = $LASTEXITCODE
