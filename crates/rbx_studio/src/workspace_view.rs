@@ -199,6 +199,14 @@ pub(crate) enum ViewportAction {
     /// just began and a hover box hanging over the gesture would look
     /// broken.
     Hover { ray: Option<Ray>, alt: bool },
+    /// A Move drag (an arrow, a plane square or the part's own body) was
+    /// let go after moving something: Join Surfaces welds what it now
+    /// rests against.
+    MoveEnded,
+    /// `M`, `H` or `R` with the Attachment, Constraint or Weld tool on: its
+    /// Multiple Constraint Mode, its key help, a quarter turn of the next
+    /// attachment about the surface's normal.
+    ConstraintKey(char),
     /// The middle button went down over the view. `Shell` answers with
     /// [`WorkspaceView::set_pan_distance`], the distance to what's under it.
     PanStart(Ray),
@@ -470,6 +478,9 @@ pub(crate) struct WorkspaceView {
     /// What the Performance view says about the part under the cursor,
     /// shown beside it while nothing is held, see `Shell::perf_readout`.
     heat_readout: Option<SharedString>,
+    /// The Attachment, Constraint and Weld tools' key help, bottom right,
+    /// as Studio shows it while one is on.
+    key_help: Option<Vec<(SharedString, SharedString)>>,
     /// Studio's dragger guides: what they show now, and what they keep
     /// between one event and the next (see [`guides`]).
     guides: guides::State,
@@ -652,6 +663,7 @@ impl WorkspaceView {
             dragged: false,
             drag_readout: None,
             heat_readout: None,
+            key_help: None,
             guides: guides::State::default(),
             summon: summon::Summon::default(),
             snapped: None,
@@ -1224,6 +1236,22 @@ impl WorkspaceView {
             if self.turn_key(&keystroke.key, keystroke.modifiers, cx) {
                 return false;
             }
+            // Studio's Attachment, Constraint and Weld tools end on Escape,
+            // back to Select.
+            if self.transform.tool == transform::Tool::Constraint && !chorded(keystroke.modifiers) {
+                match keystroke.key.as_str() {
+                    "escape" => cx.emit(ViewportAction::Tool(transform::Action::Use(
+                        transform::Tool::Select,
+                    ))),
+                    key @ ("m" | "h" | "r") => cx.emit(ViewportAction::ConstraintKey(
+                        key.chars().next().unwrap_or_default(),
+                    )),
+                    _ => {}
+                }
+                if matches!(keystroke.key.as_str(), "escape" | "m" | "h" | "r") {
+                    return false;
+                }
+            }
             let (key, modifiers) = tool_key(&keystroke.key, keystroke.modifiers, layout);
             match transform::action_for(key, modifiers) {
                 Some(transform::Action::ToggleJoint) if !self.transform.posing => {}
@@ -1476,6 +1504,17 @@ impl WorkspaceView {
     }
 
     /// The Performance view's line about the hovered part, `None` to hide it.
+    pub(crate) fn set_key_help(
+        &mut self,
+        help: Option<Vec<(SharedString, SharedString)>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.key_help != help {
+            self.key_help = help;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn set_heat_readout(&mut self, text: Option<SharedString>, cx: &mut Context<Self>) {
         if self.heat_readout != text {
             self.heat_readout = text;
@@ -1641,7 +1680,10 @@ impl Render for WorkspaceView {
             .bg(tokens::viewport_background())
             // The Explorer's own pick cursor, so both places a pick can land
             // read the same while one is armed.
-            .when(self.ref_picking, |this| this.cursor(CursorStyle::Crosshair))
+            .when(
+                self.ref_picking || self.transform.tool == transform::Tool::Constraint,
+                |this| this.cursor(CursorStyle::Crosshair),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseDownEvent, window, cx| {
@@ -2026,6 +2068,9 @@ impl Render for WorkspaceView {
                     )
                 },
             )
+            .when_some(self.key_help.clone(), |this, keys| {
+                this.child(key_help_card(keys))
+            })
             .when_some(
                 self.dragging().then(|| self.guides.label.clone()).flatten(),
                 |this, (at, text)| this.child(guides::label_element(at, text)),
@@ -2301,4 +2346,41 @@ fn unavailable_notice(why: SharedString) -> impl IntoElement {
                      backend, start RbxNative with WGPU_BACKEND set to dx12 or vulkan.",
                 )),
         )
+}
+
+/// A tool's keys, a chip and what it does a row each, in the view's
+/// bottom right corner.
+fn key_help_card(keys: Vec<(SharedString, SharedString)>) -> impl IntoElement {
+    div()
+        .absolute()
+        .right(px(12.))
+        .bottom(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .p(px(8.))
+        .rounded(tokens::radius())
+        .bg(tokens::viewport_badge())
+        .text_size(crate::tokens::viewport_text(12.))
+        .text_color(tokens::viewport_badge_text())
+        .children(keys.into_iter().map(|(key, what)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .min_w(px(22.))
+                        .px(px(5.))
+                        .rounded(tokens::radius())
+                        .border_1()
+                        .border_color(Rgba {
+                            a: 0.35,
+                            ..tokens::viewport_badge_text()
+                        })
+                        .text_center()
+                        .child(key),
+                )
+                .child(what)
+        }))
 }

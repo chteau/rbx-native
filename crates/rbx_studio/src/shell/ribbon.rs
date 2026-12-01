@@ -37,7 +37,7 @@ use super::Shell;
 mod commands;
 mod items;
 pub(super) mod layout;
-mod model_tiles;
+pub(super) mod model_tiles;
 mod overflow;
 mod toggles;
 
@@ -954,6 +954,7 @@ fn tool_icon(tool: Tool) -> IconName {
         Tool::Sun => IconName::Sun,
         Tool::Pivot => IconName::LocateFixed,
         Tool::Terrain => IconName::Mountain,
+        Tool::Constraint => IconName::Spline,
     }
 }
 
@@ -970,6 +971,7 @@ pub(super) fn tool_accent(tool: Tool) -> Rgba {
         Tool::Pivot => tokens::tool_pivot(),
         // Scale's green: the closest of the existing tool hues to terrain.
         Tool::Terrain => tokens::tool_scale(),
+        Tool::Constraint => tokens::tool_pivot(),
     }
 }
 
@@ -992,23 +994,6 @@ pub(super) fn selected(tile: Stateful<Div>, accent: Rgba) -> Stateful<Div> {
 /// own at rest, so the icons read as members of one shared card rather than
 /// six tiles glued together, the border and the wash [`selected`] paints
 /// are what a hover or an active tool adds on top of this.
-/// A cluster icon whose tool can't be used right now: greyed, and a hover
-/// or press lights nothing. Its tooltip says why, and a click on it does
-/// nothing (`Shell::transform_action` refuses the tool too). Built on
-/// [`cluster_frame`] rather than over [`cluster_icon`]: an element takes
-/// one hover style, and a second one panics in a debug build.
-pub(super) fn refused_icon(
-    nav: &Roving,
-    id: impl Into<ElementId>,
-    icon: IconName,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let el = cluster_frame(id, icon)
-        .cursor_not_allowed()
-        .text_color(tokens::text_disabled());
-    nav.claim(el, cx)
-}
-
 pub(super) fn cluster_icon(
     nav: &Roving,
     id: impl Into<ElementId>,
@@ -1054,6 +1039,31 @@ pub(super) fn tile(
     cx: &mut App,
 ) -> Stateful<Div> {
     nav.claim(base_tile(id, icon, label, true), cx)
+}
+
+/// The arrow half of a split tile: a narrow strip beside it whose click
+/// opens the tile's menu of kinds, as Studio's Attachment, Constraint and
+/// Weld tiles have.
+pub(super) fn arrow_strip(nav: &Roving, id: impl Into<ElementId>, cx: &mut App) -> Stateful<Div> {
+    let el = div()
+        .id(id.into())
+        .flex_none()
+        .w(px(14.))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_tile())
+        .cursor_pointer()
+        .text_color(tokens::text_muted())
+        .hover(|this| {
+            tokens::hover_fx(this)
+                .bg(tokens::hover())
+                .text_color(tokens::text_full())
+        })
+        .focus_visible(|this| this.shadow(tokens::focus_ring(tokens::dock())))
+        .child(Icon::new(IconName::ChevronDown).size(px(10.)));
+    nav.claim(el, cx)
 }
 
 /// A disabled control is deliberately **not** claimed into the roving
@@ -1102,7 +1112,7 @@ pub(super) fn unavailable_tile(
         .tooltip(move |window, cx| super::tooltip::text(format!("{label} — {reason}"), window, cx))
 }
 
-fn base_tile(
+pub(super) fn base_tile(
     id: impl Into<ElementId>,
     icon: IconName,
     label: impl Into<SharedString>,

@@ -29,6 +29,7 @@ pub(super) fn dock_face(panel: Panel) -> (IconName, &'static str) {
         Panel::RemoteInspector => (IconName::Network, "Remote Inspector"),
         Panel::LeakFinder => (IconName::Bug, "Leak Finder"),
         Panel::LoadTest => (IconName::Users, "Load Test"),
+        Panel::AssetManager => (IconName::Images, "Assets"),
         Panel::ScriptAnalysis => (IconName::Bug, "Analysis"),
         Panel::CallStack => (IconName::Layers, "Call Stack"),
         Panel::Watch => (IconName::Eye, "Watch"),

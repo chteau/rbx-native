@@ -59,6 +59,9 @@ pub(crate) enum Tool {
     /// brush or the selection region. Like Sun, no handles of its own and
     /// never touches the selection.
     Terrain,
+    /// Model's Attachment, Constraint and Weld tools (`shell::constraint_tool`):
+    /// each click lands on a part or an attachment, never a selection.
+    Constraint,
 }
 
 impl Tool {
@@ -82,6 +85,7 @@ impl Tool {
             Tool::Sun => "Sun",
             Tool::Pivot => "Edit Pivot",
             Tool::Terrain => "Terrain Editor",
+            Tool::Constraint => "Constraint",
         }
     }
 
@@ -97,7 +101,7 @@ impl Tool {
             Tool::Scale => Command::ToolScale,
             Tool::Rotate => Command::ToolRotate,
             Tool::Transform => Command::ToolTransform,
-            Tool::Sun | Tool::Pivot | Tool::Terrain => return None,
+            Tool::Sun | Tool::Pivot | Tool::Terrain | Tool::Constraint => return None,
         };
         shortcuts::hint(command)
     }
@@ -106,7 +110,7 @@ impl Tool {
     /// and Sun, which have none of their own.
     pub(crate) fn kind(self) -> Option<Kind> {
         match self {
-            Tool::Select | Tool::Sun | Tool::Terrain => None,
+            Tool::Select | Tool::Sun | Tool::Terrain | Tool::Constraint => None,
             Tool::Move => Some(Kind::Move),
             Tool::Scale => Some(Kind::Scale),
             Tool::Rotate => Some(Kind::Rotate),
@@ -334,7 +338,7 @@ impl Transform {
     /// acts as the joint gizmo's mode, so a rig part never gets resize
     /// handles; Sun and Terrain, and everything outside posing, act as chosen.
     pub(crate) fn effective(self) -> Tool {
-        if self.posing && !matches!(self.tool, Tool::Sun | Tool::Terrain) {
+        if self.posing && !matches!(self.tool, Tool::Sun | Tool::Terrain | Tool::Constraint) {
             self.joint.tool()
         } else {
             self.tool

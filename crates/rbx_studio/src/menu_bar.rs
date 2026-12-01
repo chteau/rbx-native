@@ -150,6 +150,7 @@ actions!(
         MenuToggleRemoteInspector,
         MenuToggleLeakFinder,
         MenuToggleLoadTest,
+        MenuToggleAssetManager,
         MenuZoomIn,
         MenuZoomOut,
         MenuShowUi,

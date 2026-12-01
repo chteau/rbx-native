@@ -29,7 +29,7 @@ const TERRAIN_ONLY: [&str; 2] = ["Air", "Water"];
 /// Every `BasePart` the selection reaches: the selected parts themselves and
 /// the parts under selected models, as Studio's Material and Color do.
 /// Each once, in tree order.
-pub(super) fn target_parts(
+pub(in crate::shell) fn target_parts(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     selection: &[Ref],

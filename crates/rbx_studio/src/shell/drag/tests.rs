@@ -109,7 +109,7 @@ fn drift_after_a_long_turn(once: bool) -> f32 {
                 (
                     referent,
                     CFRAME_PROPERTY,
-                    super::cframe(orientation, position),
+                    super::cframe_text(orientation, position),
                 )
             })
             .collect();

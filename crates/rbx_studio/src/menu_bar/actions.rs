@@ -365,6 +365,7 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
         (Panel::RemoteInspector, &MenuToggleRemoteInspector),
         (Panel::LeakFinder, &MenuToggleLeakFinder),
         (Panel::LoadTest, &MenuToggleLoadTest),
+        (Panel::AssetManager, &MenuToggleAssetManager),
     ] {
         toggle.install(panel, shell, cx);
     }
@@ -576,6 +577,7 @@ panel_toggle!(MenuToggleScriptAnalysis);
 panel_toggle!(MenuToggleRemoteInspector);
 panel_toggle!(MenuToggleLeakFinder);
 panel_toggle!(MenuToggleLoadTest);
+panel_toggle!(MenuToggleAssetManager);
 
 /// The View, Plugins, Test, Window and Help items Studio's bar has and the
 /// old File/Edit/Model/View bar didn't.

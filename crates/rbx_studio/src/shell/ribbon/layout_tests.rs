@@ -11,8 +11,9 @@ const ALL_ON: Gates = Gates {
 /// and snap (Home, Avatar, Model), Part and the part-property tiles (Home,
 /// Model), Character (Home, Avatar), GUI (Home, UI) and Script (Home,
 /// Script).
-const STUDIO_REPEATS: [Item; 12] = [
+const STUDIO_REPEATS: [Item; 13] = [
     Item::Tools,
+    Item::Dragger,
     Item::Snap,
     Item::Part,
     Item::Character,
@@ -156,7 +157,14 @@ fn only_studios_own_repeats_span_tabs() {
 
 #[test]
 fn studios_tabs_open_on_its_first_buttons() {
-    assert_eq!(tab_items(Tab::Home, ALL_ON)[..2], [Item::Tools, Item::Snap]);
+    assert_eq!(
+        tab_items(Tab::Home, ALL_ON)[..3],
+        [Item::Tools, Item::Dragger, Item::Snap]
+    );
+    assert_eq!(
+        tab_items(Tab::Model, ALL_ON)[..3],
+        [Item::Tools, Item::Dragger, Item::Snap]
+    );
     assert_eq!(
         groups(Tab::Home, ALL_ON)[1],
         [
@@ -315,4 +323,26 @@ fn every_tab_ends_dense_after_its_fold() {
         assert!(dense(tab, last), "{tab:?}");
         assert!((0..last).all(|level| !dense(tab, level)), "{tab:?}");
     }
+}
+
+/// Studio 0.748's Model tab: Attachment, Constraint and Weld after Part
+/// and Effect, Texture between Color and Group; Home's Assets beside
+/// Toolbox.
+#[test]
+fn models_joint_tools_texture_and_homes_assets_sit_where_studio_has_them() {
+    let model = groups(Tab::Model, ALL_ON);
+    let effect = model
+        .iter()
+        .position(|g| g == &[Item::Part, Item::Effect])
+        .unwrap();
+    assert_eq!(model[effect + 1], [Item::Joints]);
+    let flags = &model[effect + 2];
+    let color = flags.iter().position(|&i| i == Item::Color).unwrap();
+    assert_eq!(flags[color + 1], Item::Texture);
+    let home = tab_items(Tab::Home, ALL_ON);
+    let toolbox = home
+        .iter()
+        .position(|&i| i == Item::Dock(Panel::Toolbox))
+        .unwrap();
+    assert_eq!(home[toolbox + 1], Item::Dock(Panel::AssetManager));
 }

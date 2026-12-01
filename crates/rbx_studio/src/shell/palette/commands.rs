@@ -212,7 +212,7 @@ fn tool_command(tool: Tool) -> Option<crate::shortcuts::Command> {
         Tool::Scale => Some(Command::ToolScale),
         Tool::Rotate => Some(Command::ToolRotate),
         Tool::Transform => Some(Command::ToolTransform),
-        Tool::Sun | Tool::Pivot | Tool::Terrain => None,
+        Tool::Sun | Tool::Pivot | Tool::Terrain | Tool::Constraint => None,
     }
 }
 
