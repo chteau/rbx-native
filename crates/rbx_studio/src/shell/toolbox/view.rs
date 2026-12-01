@@ -299,7 +299,7 @@ impl Shell {
 }
 
 /// A row of [`segment`]s on the field colour, as the category chips sit.
-pub(super) fn segments(items: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+pub(in crate::shell) fn segments(items: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     h_flex()
         .w_full()
         .p(px(2.))
@@ -310,7 +310,7 @@ pub(super) fn segments(items: impl IntoIterator<Item = Stateful<Div>>) -> Div {
 }
 
 /// One chip of a segmented row, accent-washed when `on`.
-pub(super) fn segment(id: String, label: &'static str, on: bool) -> Stateful<Div> {
+pub(in crate::shell) fn segment(id: String, label: &'static str, on: bool) -> Stateful<Div> {
     div()
         .id(SharedString::from(id))
         .flex_1()

@@ -20,7 +20,7 @@
 
 mod kits;
 mod kits_view;
-mod view;
+pub(super) mod view;
 pub(crate) use view::unreachable;
 
 use std::collections::{HashMap, HashSet};

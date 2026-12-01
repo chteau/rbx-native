@@ -66,6 +66,9 @@ impl Shell {
         match action {
             Action::Use(tool) if !self.transform.keyable(tool) => return,
             Action::Use(tool) => {
+                if self.transform.tool == Tool::Constraint && tool != Tool::Constraint {
+                    self.constraint_tool_left(cx);
+                }
                 self.transform.tool = tool;
                 match tool {
                     Tool::Move => self.transform.joint = JointTool::Move,

@@ -98,6 +98,16 @@ impl PartSurface {
         })
     }
 
+    /// This part taken as its box, Studio's Use Bounding Boxes: a drag lands
+    /// on the box round a ball, a wedge or a mesh rather than on its shape.
+    pub fn boxed(self) -> Self {
+        PartSurface {
+            solid: Solid::Box,
+            drawn: Drawn::Shape(ShapeKind::Box, self.model),
+            model: self.model,
+        }
+    }
+
     /// Where `ray` first meets the surface drawn, and the surface's outward
     /// unit normal there, a Roblox raycast's `Distance` and `Normal`: a
     /// wedge's slope, a ball's curve, a downloaded mesh's triangle. `None`

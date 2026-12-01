@@ -7,6 +7,7 @@ mod align;
 mod animation;
 mod argon_diff_window;
 mod argon_sync;
+mod asset_manager;
 mod attributes_panel;
 mod avatar_dock;
 mod brick_color;
@@ -18,6 +19,7 @@ mod close_place;
 mod coedit;
 mod command;
 mod command_run;
+mod constraint_tool;
 mod controller_emulator;
 mod credential_watch;
 mod debugging;
@@ -27,6 +29,7 @@ mod dock_drag;
 mod docks;
 mod documents;
 mod drag;
+mod dragger_modes;
 mod edit;
 mod explorer_edit;
 mod explorer_icons;
@@ -87,6 +90,7 @@ mod script_sync;
 mod solid_modeling;
 mod studio_presence;
 mod team_presence;
+mod texture_tile;
 
 pub(crate) use chrome::panel_topbar;
 pub(crate) use coedit::BETA_ID as COEDIT_BETA_ID;
@@ -436,6 +440,7 @@ pub(crate) struct Shell {
     bytecode: bytecode_dock::BytecodeDock,
     /// The Toolbox dock's search and inserts; see `shell::toolbox`.
     toolbox: toolbox::ToolboxDock,
+    asset_manager: asset_manager::AssetManager,
     /// The Find in Place dock's fields and results; see `shell::find_in_place`.
     find_place: find_in_place::FindInPlace,
     /// The MicroProfiler dock's held frames and ScriptProfiler view; see
@@ -617,6 +622,11 @@ pub(crate) struct Shell {
     /// The Sun tool's body and gesture, and the drag under way, see
     /// `crate::sun`. Whether the tool is active at all is `transform.tool`.
     sun: crate::sun::SunTool,
+    /// Model's Attachment, Constraint and Weld tools (see `constraint_tool`).
+    constraint_tool: constraint_tool::ConstraintTool,
+    /// Physical mode's welded parts carried by the drag in progress, at
+    /// their grab placements (see `dragger_modes`).
+    drag_mates: Vec<(Ref, glam::Mat4)>,
     /// The Terrain Editor's tool, settings and gesture in progress.
     terrain: terrain::TerrainEditor,
     /// Its panel's sliders and fields, built the first time it draws.
@@ -1119,6 +1129,7 @@ impl Shell {
             tests: tests_dock::TestsDock::default(),
             bytecode: bytecode_dock::BytecodeDock::default(),
             toolbox: toolbox::ToolboxDock::default(),
+            asset_manager: asset_manager::AssetManager::default(),
             find_place: find_in_place::FindInPlace::default(),
             profiler: profiler_dock::ProfilerDock::default(),
             remote_inspector: Default::default(),
@@ -1193,6 +1204,8 @@ impl Shell {
             align: AlignOptions::default(),
             align_open: false,
             sun: crate::sun::SunTool::default(),
+            constraint_tool: constraint_tool::ConstraintTool::default(),
+            drag_mates: Vec::new(),
             terrain: terrain::TerrainEditor::default(),
             terrain_fields: None,
             terrain_scroll: ScrollHandle::new(),

@@ -102,6 +102,7 @@ fn step(cursor: Ray, grabbed: Vec3) -> Settle {
         grabbed,
         grid: 0.0,
         snap_to_parts: false,
+        bounding_boxes: false,
         pose: overhead(),
         orthographic: false,
         last: None,

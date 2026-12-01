@@ -23,6 +23,12 @@ use crate::shell::layout::Panel;
 pub(in crate::shell) enum Item {
     /// Select, Move, Scale, Rotate, Transform and the Local toggle.
     Tools,
+    /// Geometric (or Physical): the dragger modes menu.
+    Dragger,
+    /// Model's Attachment, Constraint and Weld split tiles.
+    Joints,
+    /// Model's Texture.
+    Texture,
     /// Studio's Geometric options and its two increments: the snap stack.
     Snap,
     Part,
@@ -173,13 +179,14 @@ pub(in crate::shell) fn groups(tab: Tab, gates: Gates) -> Vec<Vec<Item>> {
     use Item::*;
     let groups = match tab {
         Tab::Home => vec![
-            vec![Tools, Snap],
+            vec![Tools, Dragger, Snap],
             vec![Part, Terrain, Character, Gui, Script, Import],
             vec![Material, Color, Group, Ungroup, Lock, Anchor],
             vec![
                 Dock(Panel::Explorer),
                 Dock(Panel::Properties),
                 Dock(Panel::Toolbox),
+                Dock(Panel::AssetManager),
                 Dock(Panel::Viewport),
                 Dock(Panel::Layers),
                 Dock(Panel::Loren),
@@ -217,10 +224,11 @@ pub(in crate::shell) fn groups(tab: Tab, gates: Gates) -> Vec<Vec<Item>> {
             vec![Dock(Panel::Argon), Dock(Panel::Wally)],
         ],
         Tab::Model => vec![
-            vec![Tools, Snap],
+            vec![Tools, Dragger, Snap],
             vec![Pivot],
             vec![Part, Effect],
-            vec![Material, Color, Group, Ungroup, Lock, Anchor],
+            vec![Joints],
+            vec![Material, Color, Texture, Group, Ungroup, Lock, Anchor],
             vec![Align],
             vec![SolidModeling],
             vec![Sun],

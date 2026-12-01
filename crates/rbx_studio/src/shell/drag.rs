@@ -52,7 +52,14 @@ impl Shell {
                 held,
                 locked,
             } => self.pick_in_viewport(*ray, *cycling, *extend, *held, *locked, cx),
+            ViewportAction::Hover { ray, .. }
+                if self.transform.tool == transform::Tool::Constraint =>
+            {
+                self.constraint_hover(*ray, cx)
+            }
             ViewportAction::Hover { ray, alt } => self.hover_in_viewport(*ray, *alt, cx),
+            ViewportAction::MoveEnded => self.join_surfaces(cx),
+            ViewportAction::ConstraintKey(key) => self.constraint_key(*key, cx),
             ViewportAction::PanStart(ray) => self.pan_from(*ray, cx),
             ViewportAction::Scrolled(scroll) => self.scroll_canvas(scroll, cx),
             ViewportAction::Moved {
@@ -225,6 +232,10 @@ impl Shell {
         // The viewport holds a handle onto the render thread's own mesh data
         // (see `WorkspaceView::meshes`): what keeps a `MeshPart`'s pick on the
         // triangles actually drawn rather than the box around them.
+        if self.transform.tool == transform::Tool::Constraint {
+            self.constraint_click(ray, cx);
+            return;
+        }
         let meshes = self.viewport.read(cx).meshes().clone();
         let posed = self.pose_in();
         let hits = pick::parts_along(&self.dom, &self.database, &meshes, ray);
@@ -328,31 +339,58 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let posed = self.pose_in();
+        let modes = {
+            let settings = self.dragger();
+            settings.physical || settings.collisions
+        };
+        let mut held: Vec<(Ref, Mat4)> = self
+            .viewport
+            .read(cx)
+            .held()
+            .iter()
+            .map(|target| (target.referent, target.model))
+            .collect();
+        if first {
+            let refs: Vec<Ref> = held.iter().map(|&(r, _)| r).collect();
+            self.grab_mates(&refs);
+        }
+        // Physical carries what is welded to the held parts: they land and
+        // collide as one, and the drag never lands on itself.
+        held.extend(self.drag_mates.iter().copied());
         let settled = settle.and_then(|settle| {
             // Same render-thread mesh handle `pick_in_viewport` reads, a
             // settle's own surface search needs to agree with what a click
             // would have hit.
-            let viewport = self.viewport.read(cx);
-            let meshes = viewport.meshes().clone();
-            let held: Vec<(Ref, Mat4)> = viewport
-                .held()
-                .iter()
-                .map(|target| (target.referent, target.model))
-                .collect();
+            let meshes = self.viewport.read(cx).meshes().clone();
             let settled = settle::settled(&self.dom, &self.database, &meshes, &held, settle)?;
-            Some((settled, held))
+            Some((settled, held.clone()))
         });
-        let writes: Vec<(Ref, &str, String)> = match &settled {
-            Some((settled, held)) => held
+        // Collisions and Physical work on whole placements: a settled step's
+        // carry, or a free move's travel from the anchor's grab position.
+        let constrained = modes.then(|| {
+            let carry = match &settled {
+                Some((settled, _)) => settled.carry,
+                None => {
+                    let &(anchor, model) = held.first()?;
+                    let &(_, to) = moves.iter().find(|&&(r, _)| r == anchor)?;
+                    Mat4::from_translation(to - model.w_axis.truncate())
+                }
+            };
+            Some(self.constrain_step(&held, carry))
+        });
+        let writes: Vec<(Ref, &str, String)> = match (constrained.flatten(), &settled) {
+            (Some(writes), _) => writes,
+            (None, Some((settled, held))) => held
                 .iter()
                 .map(|&(referent, model)| {
                     let carried = settled.carry * model;
                     let [x, y, z] = gizmo::basis(Some(Mat3::from_mat4(carried)));
-                    let placement = cframe(Mat3::from_cols(x, y, z), carried.w_axis.truncate());
+                    let placement =
+                        cframe_text(Mat3::from_cols(x, y, z), carried.w_axis.truncate());
                     (referent, CFRAME_PROPERTY, placement)
                 })
                 .collect(),
-            None => moves
+            (None, None) => moves
                 .iter()
                 .map(|&(referent, position)| (referent, CFRAME_PROPERTY, vector(position)))
                 .collect(),
@@ -404,7 +442,11 @@ impl Shell {
         let writes: Vec<(Ref, &str, String)> = parts
             .iter()
             .map(|&(referent, orientation, position)| {
-                (referent, CFRAME_PROPERTY, cframe(orientation, position))
+                (
+                    referent,
+                    CFRAME_PROPERTY,
+                    cframe_text(orientation, position),
+                )
             })
             .collect();
         self.write_drag(first, &writes, cx);
@@ -567,7 +609,7 @@ fn apply(
 /// R00 … R22)` takes, the rotation row by row (`creator-docs`,
 /// `reference/engine/datatypes/CFrame.yaml`), which `properties::edit::parse`
 /// reads back.
-fn cframe(orientation: Mat3, position: Vec3) -> String {
+pub(super) fn cframe_text(orientation: Mat3, position: Vec3) -> String {
     let rows = (0..3).flat_map(|row| (0..3).map(move |column| orientation.col(column)[row]));
     [position.x, position.y, position.z]
         .into_iter()

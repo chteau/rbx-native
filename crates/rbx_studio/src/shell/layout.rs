@@ -176,6 +176,9 @@ pub(crate) enum Panel {
     /// Bot players on a headless Local Run server and what the server goes
     /// through (`shell::loadtest_dock`). Shut until asked for.
     LoadTest,
+    /// The assets a place uses and its owner's inventory
+    /// (`shell::asset_manager`), Home › Assets. Shut until asked for.
+    AssetManager,
     /// One plugin's `DockWidgetPluginGui`, a dock like any other. Not in
     /// [`Panel::ALL`]: it joins a layout when its plugin first opens it.
     Plugin(PluginDock),
@@ -185,7 +188,7 @@ impl Panel {
     /// In the order a fresh layout seats them, which is what makes the
     /// Viewport, Argon and Wally docks tabs beside Output rather than
     /// docks of their own.
-    pub(crate) const ALL: [Panel; 27] = [
+    pub(crate) const ALL: [Panel; 28] = [
         Panel::Explorer,
         Panel::Properties,
         Panel::Output,
@@ -213,6 +216,7 @@ impl Panel {
         Panel::RemoteInspector,
         Panel::LeakFinder,
         Panel::LoadTest,
+        Panel::AssetManager,
     ];
 
     /// Where this panel lives in a layout nobody has rearranged, also
@@ -241,7 +245,8 @@ impl Panel {
             | Panel::MicroProfiler
             | Panel::RemoteInspector
             | Panel::LeakFinder
-            | Panel::LoadTest => Edge::Bottom,
+            | Panel::LoadTest
+            | Panel::AssetManager => Edge::Bottom,
             Panel::Plugin(dock) => dock.home(),
         }
     }
@@ -276,6 +281,7 @@ impl Panel {
             Panel::RemoteInspector => "Remote Inspector",
             Panel::LeakFinder => "Leak Finder",
             Panel::LoadTest => "Load Test",
+            Panel::AssetManager => "Asset Manager",
             Panel::Plugin(dock) => dock.key(),
         }
     }
@@ -313,6 +319,7 @@ impl Panel {
                 | Panel::RemoteInspector
                 | Panel::LeakFinder
                 | Panel::LoadTest
+                | Panel::AssetManager
         )
     }
 

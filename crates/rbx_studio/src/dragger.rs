@@ -11,6 +11,7 @@
 //! so. Pure geometry, no GPU and no DOM: the view and `Shell` feed in what
 //! each of them knows, and the renderer draws the [`Guides`] that come out.
 
+pub(crate) mod contact;
 pub(crate) mod free;
 pub(crate) mod label;
 pub(crate) mod round;

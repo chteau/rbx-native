@@ -3,7 +3,6 @@
 //! feature's module; this is the rest, and the dispatch.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -11,8 +10,8 @@ use super::commands::{RibbonCommand, EFFECT_INSERTS, PART_INSERTS};
 use super::layout::{shown, Gates, Item};
 use super::toggles::dock_face;
 use super::{
-    cloud_tile, cluster_icon, insert_item, model_tiles, refused_icon, script_items, selected, tile,
-    tool_accent, tool_icon, unavailable_tile,
+    cloud_tile, insert_item, model_tiles, script_items, selected, tile, tool_accent, tool_icon,
+    unavailable_tile,
 };
 use crate::shell::chrome::Trigger;
 use crate::shell::menu::{self, MenuId};
@@ -23,7 +22,10 @@ use crate::transform::Tool;
 impl Shell {
     pub(super) fn ribbon_item(&mut self, item: Item, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let one = match item {
-            Item::Tools => self.tools_cluster(cx),
+            Item::Tools => return self.tool_tiles(cx),
+            Item::Dragger => self.dragger_tile(cx),
+            Item::Joints => return self.constraint_tiles(cx),
+            Item::Texture => self.texture_tile(cx),
             Item::Snap => self.snap_stack(cx).into_any_element(),
             Item::Part => self.part_menu(cx),
             Item::Terrain => return self.terrain_tiles(cx),
@@ -163,54 +165,38 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The five transform tools and the Local toggle, in one bordered
-    /// cluster, icon only: each keeps its own tooltip, so nothing loses its
-    /// accessible name by dropping a caption nobody needs to read twice.
-    fn tools_cluster(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The five transform tools, a labelled tile each as in Studio 0.748,
+    /// then the Local toggle. A tool that can't be used now is greyed with
+    /// its reason on hover.
+    fn tool_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let active = self.transform.effective();
-        let cluster: Vec<AnyElement> = Tool::TRANSFORM
+        Tool::TRANSFORM
             .map(|tool| {
                 let refusal = self.transform.refusal(tool);
                 let id = ("tool", tool as usize);
                 match refusal {
-                    Some(_) => refused_icon(&self.ribbon_nav, id, tool_icon(tool), cx),
-                    None => cluster_icon(&self.ribbon_nav, id, tool_icon(tool), cx),
+                    Some(_) => super::base_tile(id, tool_icon(tool), tool.label(), false),
+                    None => tile(&self.ribbon_nav, id, tool_icon(tool), tool.label(), cx),
                 }
                 .when(active == tool, |this| selected(this, tool_accent(tool)))
                 .tooltip(move |window, cx| {
                     let text = match (refusal, tool.shortcut()) {
-                        (Some(reason), _) => format!("{} — {reason}", tool.label()),
+                        (Some(reason), _) => format!("{} \u{2014} {reason}", tool.label()),
                         (None, Some(key)) => format!("{} ({key})", tool.label()),
                         (None, None) => tool.label().to_owned(),
                     };
                     tooltip::text(text, window, cx)
                 })
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.transform_action(crate::transform::Action::Use(tool), cx);
-                }))
+                .when(refusal.is_none(), |this| {
+                    this.on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.transform_action(crate::transform::Action::Use(tool), cx);
+                    }))
+                })
                 .into_any_element()
             })
             .into_iter()
             .chain([self.local_tile(cx).into_any_element()])
-            .collect();
-
-        v_flex()
-            .flex_none()
-            .h_full()
-            .justify_center()
-            .child(
-                h_flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(if super::dense() { 2. } else { 4. }))
-                    .p(px(5.))
-                    .bg(tokens::field_select())
-                    .rounded(tokens::radius_container())
-                    .border_1()
-                    .border_color(tokens::border())
-                    .children(cluster),
-            )
-            .into_any_element()
+            .collect()
     }
 
     /// Part's menu. Every item routes through `RibbonCommand::Insert`, the

@@ -339,6 +339,7 @@ fn window_menu() -> Vec<MenuItem> {
                 )),
                 Some(MenuItem::action("Leak Finder", MenuToggleLeakFinder)),
                 Some(MenuItem::action("Load Test", MenuToggleLoadTest)),
+                Some(MenuItem::action("Asset Manager", MenuToggleAssetManager)),
             ],
         ),
         submenu(
