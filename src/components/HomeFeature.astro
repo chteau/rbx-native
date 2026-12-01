@@ -1,0 +1,23 @@
+---
+// One row of "What's in it" on the home page. The text goes in the slot.
+interface Props {
+  title: string;
+  // An icon from /assets/icons, without the extension.
+  icon: string;
+  // A clip from /assets/clips (with its .webp poster), or a still image.
+  clip?: string;
+  image?: string;
+  // The clip's aria-label, or the image's alt text.
+  label: string;
+}
+const { title, icon, clip, image, label } = Astro.props;
+---
+<article class="feature">
+    <div class="feature-text reveal">
+      <h3><span class="line"><span><img src={`/assets/icons/${icon}.svg`} alt="" width="22" height="22">{title}</span></span></h3>
+      <slot />
+    </div>
+    <div class="frame wipe reveal">{clip
+      ? <video data-clip src={`/assets/clips/${clip}.mp4`} poster={`/assets/clips/${clip}.webp`} muted loop playsinline preload="none" aria-label={label}></video>
+      : <img src={`/assets/clips/${image}.webp`} loading="lazy" alt={label}>}</div>
+  </article>

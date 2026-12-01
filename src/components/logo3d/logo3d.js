@@ -1,8 +1,10 @@
 // The real logo, extruded. Plain 2D canvas with a small projection, no libs.
 // The two halves fly in and lock, it looks at the mouse, the selection box
 // from the viewport hops between them, and clicking knocks them apart.
-(() => {
-  const canvas = document.getElementById("logo3d");
+import { HALF_A, HALF_B } from "../../data/mark";
+
+// Draws on `canvas` until the returned function is called.
+export function mountLogo(canvas) {
   const ctx = canvas.getContext("2d");
   const moving = document.documentElement.classList.contains("motion");
 
@@ -12,9 +14,8 @@
   const FLOOR = -4.5;
   const LIGHT = [0.3, 0.55, -0.78];
 
-  // Outline of one half from the <path> in the page, curves flattened.
-  function outline(id) {
-    const d = document.getElementById(id).getAttribute("d");
+  // Outline of one half from its path data, curves flattened.
+  function outline(d) {
     const points = [];
     let x = 0, y = 0;
     for (const [, cmd, args] of d.matchAll(/([MLQ])([^MLQZ]*)/g)) {
@@ -33,8 +34,8 @@
     return points.map(([px, py]) => [(px - 11.9) * UNIT, (8.5 - py) * UNIT]);
   }
 
-  function makeHalf(id, dir, spinSign) {
-    const pts = outline(id);
+  function makeHalf(d, dir, spinSign) {
+    const pts = outline(d);
     const n = pts.length;
     let area = 0, cx = 0, cy = 0;
     pts.forEach((p, i) => {
@@ -58,8 +59,8 @@
   }
 
   const halves = [
-    makeHalf("half-a", [-1, -0.43], -1),
-    makeHalf("half-b", [1, 0.43], 1),
+    makeHalf(HALF_A, [-1, -0.43], -1),
+    makeHalf(HALF_B, [1, 0.43], 1),
   ];
 
   const backOut = (t) => {
@@ -210,16 +211,15 @@
     }
   }
 
-  canvas.addEventListener("click", () => {
+  const knock = () => {
     if (moving && clock - knockedAt > 1.5) knockedAt = clock;
-  });
-
-  if (moving) {
-    addEventListener("pointermove", (e) => {
-      wantYaw = (e.clientX / innerWidth - 0.5) * 0.7;
-      wantPitch = (e.clientY / innerHeight - 0.5) * 0.28;
-    }, { passive: true });
-  }
+  };
+  const look = (e) => {
+    wantYaw = (e.clientX / innerWidth - 0.5) * 0.7;
+    wantPitch = (e.clientY / innerHeight - 0.5) * 0.28;
+  };
+  canvas.addEventListener("click", knock);
+  if (moving) addEventListener("pointermove", look, { passive: true });
 
   let before = 0, running = false;
   function tick(ms) {
@@ -245,15 +245,27 @@
     }
   }
 
-  new ResizeObserver(() => {
+  const resized = new ResizeObserver(() => {
     fit();
     if (!running) draw(clock);
-  }).observe(canvas);
+  });
+  resized.observe(canvas);
   fit();
+  const shown = new IntersectionObserver(([e]) => run(e.isIntersecting && !document.hidden));
+  const visibility = () => run(!document.hidden && canvas.getBoundingClientRect().bottom > 0);
   if (moving) {
-    new IntersectionObserver(([e]) => run(e.isIntersecting && !document.hidden)).observe(canvas);
-    document.addEventListener("visibilitychange", () => run(!document.hidden && canvas.getBoundingClientRect().bottom > 0));
+    shown.observe(canvas);
+    document.addEventListener("visibilitychange", visibility);
   } else {
     draw(0);
   }
-})();
+
+  return () => {
+    run(false);
+    resized.disconnect();
+    shown.disconnect();
+    canvas.removeEventListener("click", knock);
+    removeEventListener("pointermove", look);
+    document.removeEventListener("visibilitychange", visibility);
+  };
+}

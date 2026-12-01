@@ -1,0 +1,15 @@
+---
+import Base from "../../layouts/Base.astro";
+import Nav from "../../components/Nav.astro";
+import ThemeBuilder from "../../components/theme-builder/ThemeBuilder.jsx";
+import "../../styles/builder.css";
+---
+<Base title="Theme builder - RbxNative" description="Make an RbxNative theme with a live preview of the editor, and download it as a .zip ready to install." bodyClass="tb-page">
+<Nav current="theme-builder" />
+
+<ThemeBuilder client:load />
+
+<!-- builder.js zips the theme and renders its preview image with these. -->
+<script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script is:inline src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+</Base>
