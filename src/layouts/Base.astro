@@ -1,0 +1,28 @@
+---
+import "../styles/style.css";
+
+interface Props {
+  title: string;
+  description: string;
+  bodyClass?: string;
+  // Adds the `motion` class before first paint, unless the visitor asked for reduced motion.
+  motion?: boolean;
+}
+const { title, description, bodyClass, motion = false } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+<slot name="head" />
+<meta name="theme-color" content="#0a0a0b">
+<link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+{motion && <script is:inline>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("motion");</script>}
+</head>
+<body class={bodyClass}>
+<slot />
+</body>
+</html>

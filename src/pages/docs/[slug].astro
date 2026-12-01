@@ -1,0 +1,33 @@
+---
+import { render } from "astro:content";
+import DocPage from "../../layouts/DocPage.astro";
+import { docsInOrder } from "../../lib/collections";
+import { projectLinks } from "../../data/site";
+
+export async function getStaticPaths() {
+  const docs = await docsInOrder();
+  return docs.map((doc, i) => ({ params: { slug: doc.id }, props: { doc, prev: docs[i - 1], next: docs[i + 1], docs } }));
+}
+
+const { doc, prev, next, docs } = Astro.props;
+const { Content } = await render(doc);
+const href = (id: string) => `/docs/${id}.html`;
+---
+<DocPage
+  title={`${doc.data.title} - RbxNative docs`}
+  description={doc.data.description}
+  heading={doc.data.heading ?? doc.data.title}
+  sub={doc.data.sub}
+  section={doc.id === "install" ? "install" : "docs"}
+  bodyClass="docs"
+  sidebar={{
+    groups: [
+      { heading: "Docs", links: docs.map((d) => ({ href: href(d.id), label: d.data.title, current: d.id === doc.id })) },
+      { heading: "Project", links: projectLinks },
+    ],
+  }}
+  prev={prev && { href: href(prev.id), label: prev.data.title, kicker: "Previous" }}
+  next={next && { href: href(next.id), label: next.data.title, kicker: "Next" }}
+>
+<Content />
+</DocPage>

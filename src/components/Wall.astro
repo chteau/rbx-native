@@ -1,0 +1,40 @@
+---
+// The contributor wall. pages.yml runs .github/scripts/contributors.py before
+// the build, which writes src/data/wall.json from GitHub and contributors.json.
+// Without that file (a local build) there's no wall.
+interface Person {
+  name: string;
+  url?: string;
+  avatar?: string;
+  note?: string;
+  maintainer: boolean;
+  roles: string[];
+}
+interface Props {
+  // Only the first few, for the home page.
+  limit?: number;
+}
+
+const ROLE_NAMES: Record<string, string> = {
+  code: "Code", testing: "Testing", design: "Design", ideas: "Ideas", docs: "Docs",
+  translation: "Translation", framework: "Framework", maintainer: "Maintainer",
+};
+const roleName = (role: string) => ROLE_NAMES[role] ?? role.charAt(0).toUpperCase() + role.slice(1);
+
+const data = Object.values(import.meta.glob<{ default: Person[] }>("../data/wall.json", { eager: true }))[0];
+const people = data?.default.slice(0, Astro.props.limit);
+---
+{people && (
+<ul class="wall">{people.map((person) => {
+  const face = person.avatar
+    ? <img src={`${person.avatar}&s=144`} alt="" width="72" height="72" loading="lazy">
+    : <span class="initial" aria-hidden="true">{person.name.slice(0, 1).toUpperCase()}</span>;
+  return (
+    <li class:list={["person", { maintainer: person.maintainer }]}>{person.url
+      ? <a href={person.url}>{face}<strong>{person.name}</strong></a>
+      : <Fragment>{face}<strong>{person.name}</strong></Fragment>}{person.note && <p>{person.note}</p>}<ul class="roles">{
+      [...(person.maintainer ? ["maintainer"] : []), ...person.roles].map((role) => <li>{roleName(role)}</li>)
+    }</ul></li>
+  );
+})}</ul>
+)}

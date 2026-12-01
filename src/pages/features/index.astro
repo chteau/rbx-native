@@ -1,0 +1,56 @@
+---
+import DocPage from "../../layouts/DocPage.astro";
+import "../../styles/features.css";
+import { areas } from "../../data/areas";
+import { featuresInOrder } from "../../lib/collections";
+
+const features = await featuresInOrder();
+---
+<DocPage
+  title="All features - RbxNative features"
+  description={`Every feature in RbxNative, one page each. ${features.length} of them so far.`}
+  heading="Features"
+  sub={`Everything RbxNative does, one page each. ${features.length} so far.`}
+  section="features"
+  bodyClass="docs feat"
+  sidebar={{
+    groups: [{
+      heading: "Areas",
+      links: [...areas.map((a) => ({ href: `#${a.id}`, label: a.name })), { href: "#coming", label: "Coming next" }],
+    }],
+  }}
+>
+<p class="lead">Every feature that's shipped in RbxNative, each with its own page: what it does, how to open it, how it compares to Studio, and what it can't do yet. Features marked beta are off by default, switch them on in File › Beta Features.</p>
+<p>New here? The <a href="/docs/index.html">docs</a> get you from nothing to a place open in the editor.</p>
+{areas.map((area) => (
+  <Fragment>
+<h2 id={area.id}>{area.name}</h2>
+<ul class="feat-list">
+{features.filter((f) => f.data.area === area.id).map((f) => (
+<li><a href={`${f.id}.html`}>{f.data.title}{f.data.beta && <Fragment> <em class="tag">beta</em></Fragment>}</a><span>{f.data.summary ?? f.data.description}</span></li>
+))}
+</ul>
+  </Fragment>
+))}
+<h2 id="coming">Coming next</h2>
+<p>Not released yet, so no pages for these.</p>
+<h2>0.3.0, in final testing</h2>
+<ul>
+<li><strong>Local Run</strong>: play your place without the Roblox client, on our own runtime written from scratch. Server and client scripts, physics, Humanoids, your avatar, GUIs and sounds. Not a beta any more, it's on for everyone. The real <a href="play.html">Play</a> stays the reference.</li>
+<li><strong>Server &amp; Clients</strong>: a server and 1 to 8 players, each in its own tab you can detach, like Studio's Clients and Servers.</li>
+<li><strong>Offline mode</strong>: make a place available offline and keep working with no connection, assets and avatar included.</li>
+<li><strong>Tools for debugging a run</strong>: a Remote Inspector, a Leak Finder, the MicroProfiler and ScriptProfiler, bot players for load tests, record and replay, and whole-game integration tests from the <a href="test-runner.html">test runner</a>.</li>
+<li><strong>EditableMesh and EditableImage</strong>: every AssetService constructor, in Play (local), the <a href="command-bar.html">Command Bar</a> and plugins.</li>
+<li><strong>A top bar laid out like Studio 0.748</strong>: same tabs and look, Studio's order, plus the Attachment, Constraint and Weld tools, the dragger modes and an Asset Manager.</li>
+<li><strong>Script Sync</strong>: sync any script folder with a directory on disk, like Studio's.</li>
+<li><strong>One permission model</strong> for AI assistants and plugins, in Settings › Permissions.</li>
+</ul>
+<h2>After that, 0.3.1</h2>
+<ul>
+<li><strong>A movable top bar</strong>: top, left, right, bottom or floating.</li>
+<li><strong>Custom toolbars</strong>: any command, docked or floating.</li>
+<li><strong>A Studio-like theme</strong>, with our own full-colour icon set.</li>
+</ul>
+<p>Then translations, English and French first.</p>
+<p>The <a href="https://github.com/chteau/rbx-native/blob/dev/ROADMAP.md">roadmap</a> has the full list of what's planned.</p>
+</DocPage>

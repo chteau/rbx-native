@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.astro/
+# Written by .github/scripts/contributors.py in pages.yml.
+src/data/wall.json

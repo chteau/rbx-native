@@ -1,0 +1,205 @@
+---
+import Base from "../layouts/Base.astro";
+import Footer from "../components/Footer.astro";
+import HomeFeature from "../components/HomeFeature.astro";
+import Nav from "../components/Nav.astro";
+import Sprite from "../components/Sprite.astro";
+import Wall from "../components/Wall.astro";
+import Logo3D from "../components/logo3d/Logo3D.jsx";
+import "../styles/contributors.css";
+
+const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", "Linux first"];
+---
+<Base title="RbxNative, a Roblox editor for Linux" description="A Roblox editor that runs natively on Linux, written from scratch in Rust. Pre-alpha, open source, MIT." motion>
+<Fragment slot="head">
+<meta property="og:title" content="RbxNative, a Roblox editor for Linux">
+<meta property="og:description" content="Written from scratch in Rust. No Wine, no VM. Pre-alpha, open source, MIT.">
+<meta property="og:image" content="https://rbxnative.chteau.bzh/assets/og.jpg">
+<meta property="og:url" content="https://rbxnative.chteau.bzh/">
+<meta name="twitter:card" content="summary_large_image">
+</Fragment>
+
+<Sprite />
+
+<Nav home />
+
+<header class="hero" id="top">
+  <div class="toy"><Logo3D client:load /></div>
+  <div class="hero-text">
+    <h1>
+      <span class="line"><span>A Roblox</span></span>
+      <span class="line"><span>editor that</span></span>
+      <span class="line"><span>runs on Linux.</span></span>
+    </h1>
+    <div class="pitch">
+      <div>
+        <p class="lead">No Wine, no VM, it's a real native app written from scratch in Rust.</p>
+        <p>It's pre-alpha. It opens real places and you can build, script, animate and playtest in it, but plenty is still missing or approximated, so expect bugs.</p>
+      </div>
+      <div>
+        <p class="get" id="downloads"><a class="primary" data-os="linux" href="/docs/install.html#linux">Download for Linux</a> <a class="primary" data-os="macos" href="/docs/install.html#macos">Download for macOS</a> <a class="primary" data-os="windows" href="/docs/install.html#windows">Download for Windows</a> <a class="secondary" href="/docs/index.html">Read the docs</a></p>
+        <p class="note" id="download-note">Each system has its own quirks, they're in the <a href="/docs/install.html#systems">install guide</a>.</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="band" aria-hidden="true"><div class="band-track">
+  {[1, 2, 3, 4].map(() => (
+    <Fragment>{tickerWords.map((word) => <Fragment><span>{word}</span><svg><use href="#mark"/></svg></Fragment>)}</Fragment>
+  ))}
+</div></div>
+
+<figure class="showcase" id="showcase">
+  <img src="/assets/shot-viewport.webp" width="1600" height="566" alt="The RbxNative editor with a small village open: Properties on the left, the 3D viewport in the middle, Explorer on the right.">
+  <figcaption>A test village. The whole thing came from one script pasted in the Command Bar.</figcaption>
+</figure>
+
+<section class="block" id="features">
+  <h2 class="reveal"><span class="line"><span>What's in it</span></span></h2>
+  <HomeFeature title="Files" icon="folder" clip="files" label="Opening a place from Home">
+      <p>Opens and saves real Roblox files, <code>.rbxl</code>, <code>.rbxlx</code>, <code>.rbxm</code> and <code>.rbxmx</code>, binary and XML, without dropping properties on the way through. No converter, no export step, the same file Studio opens.</p>
+      <p>New places start from the same Baseplate, Classic and Flat Terrain templates Studio uses, recent ones sit on the Home screen, and auto-recovery keeps a copy in the background in case anything crashes.</p>
+  </HomeFeature>
+  <HomeFeature title="Editor" icon="model" clip="editor" label="Selecting and moving parts in the editor">
+      <p>Everything you reach for in Studio is where you expect it: Explorer, Properties, the ribbon, move, scale and rotate gizmos with snapping and pivot editing, all on a native GPU viewport with real lighting, shadows and materials.</p>
+      <p>Every dock can be dragged, split, stacked and saved as a named layout. Pick a built-in theme or make your own in the <a href="/theme-builder/">theme builder</a>.</p>
+  </HomeFeature>
+  <HomeFeature title="Scripting" icon="script" clip="scripting" label="Typing Luau with autocomplete">
+      <p>A script editor made for Luau. <code>luau-lsp</code> ships inside, so autocomplete, hover docs, go to definition and live diagnostics know Roblox's whole API out of the box.</p>
+      <p>Multiple cursors, an outline, find across the place, StyLua formatting, and a real debugger: breakpoints, stepping, locals.</p>
+  </HomeFeature>
+  <HomeFeature title="Graph mode" icon="module-script" image="graph" label="A script shown as connected nodes in graph mode">
+      <p>Flip any script into nodes and back. It's not a separate language: the graph is read from the Luau source and writes Luau back, so you can switch mid-edit, and code someone typed by hand opens as a graph too.</p>
+      <p>Great for learning, or for reading a script you didn't write.</p>
+  </HomeFeature>
+  <HomeFeature title="Console" icon="module-script" clip="console" label="Running Luau in the Command Bar">
+      <p>The Command Bar runs Luau against the open place, with highlighting and history. Output filters by context and kind and lets you expand printed tables, even ones printed from inside a running game.</p>
+      <p>Script Analysis lists every warning and error across the place, so you fix things before you hit Play.</p>
+  </HomeFeature>
+  <HomeFeature title="Animation" icon="animation" clip="animation" label="Posing a rig in the Animation Editor">
+      <p>A full Animation Editor: pose rigs with joint gizmos, keyframes on a timeline, easing per key, and save as KeyframeSequence or CurveAnimation.</p>
+      <p>Play back animations already published to Roblox by their id, and auto-rig your own meshes so they're ready to animate.</p>
+  </HomeFeature>
+  <HomeFeature title="UI" icon="screen-gui" clip="ui" label="Editing a frame on the UI Editor canvas">
+      <p>A canvas for ScreenGuis: draw frames, drag and resize them with snapping guides, and tweak every property on the side, with the same scale and offset maths Roblox uses.</p>
+      <p>Already designed it somewhere else? Import frames straight from Figma.</p>
+  </HomeFeature>
+  <HomeFeature title="Terrain" icon="terrain" clip="terrain" label="Painting smooth terrain with a brush">
+      <p>Real smooth terrain, read and written in Roblox's own voxel format. Sculpt it with add, subtract, smooth, flatten and paint brushes, in sphere, box or cylinder shapes, or fill whole regions at once.</p>
+      <p>Grass, rock, sand, water and the rest render with their real materials, right in the viewport.</p>
+  </HomeFeature>
+  <HomeFeature title="Plugins" icon="tool" clip="plugins" label="Browsing Popular plugins">
+      <p>Studio plugins run inside RbxNative. Install them from the Creator Store in Manage Plugins, and their toolbar buttons, widgets and dialogs show up just like in Studio.</p>
+      <p>Building Tools by F3X and Archimedes both work, and so do most of the top free community plugins we tested.</p>
+  </HomeFeature>
+  <HomeFeature title="Play" icon="spawn-location" image="play" label="The Roblox client running inside the editor during a playtest">
+      <p>Hit Play and the real Roblox client opens right inside the editor, on Linux through <a href="https://sober.vinegarhq.org">Sober</a> or Roséline.</p>
+      <p>Prints from the game land in Output, device and network simulators let you test on a phone screen or a bad connection, and test purchases go through without spending Robux.</p>
+  </HomeFeature>
+  <HomeFeature title="Cloud" icon="replicated-storage" image="cloud" label="The version history window">
+      <p>Publish, browse and restore version history, look inside and edit DataStores and MemoryStores, change game settings. All through Open Cloud with your own API key.</p>
+      <p>None of it needs Studio or a browser tab.</p>
+  </HomeFeature>
+</section>
+
+<section class="block split" id="team-create">
+  <div>
+    <h2 class="reveal"><span class="line"><span>Team Create</span></span></h2>
+    <div class="relay reveal" aria-hidden="true">
+      <span>Studio</span>
+      <i class="wire"><b></b><b></b><b></b><em>relay</em></i>
+      <span class="ours"><svg width="24" height="17"><use href="#mark"/></svg>RbxNative</span>
+    </div>
+  </div>
+  <div>
+    <p class="lead">Real Team Create isn't happening, that part belongs to Roblox. What exists instead is a Studio plugin that talks to RbxNative through a relay.</p>
+    <p>Each side sees the other's camera, selection and open script, end-to-end encrypted. Live co-editing is a beta toggle in the plugin, off by default.</p>
+    <p>RbxNative has its side built in, only people in Studio need the plugin.</p>
+    <p class="get"><a class="primary" href="https://create.roblox.com/store/asset/96675894010955">Get the Studio plugin</a> <a class="secondary" href="/assets/TeamPresence.rbxmx" download>Download .rbxmx</a></p>
+    <p>The Creator Store one installs from Studio's Toolbox. The .rbxmx goes in Studio's plugins folder (Plugins tab, Plugins Folder), then restart Studio. Either way, allow the HTTP requests when it asks. <a href="/docs/team-create.html">Setup guide</a></p>
+  </div>
+</section>
+
+<section class="block split" id="install">
+  <div>
+    <h2 class="reveal"><span class="line"><span>Install</span></span></h2>
+    <p>To build it yourself you need Rust 1.96 or newer from <a href="https://rustup.rs">rustup.rs</a>. First build takes a while, it's a big project.</p>
+    <p>X11 is the main target. Wayland works but without pointer lock. Play needs Sober or Roséline installed. Most things work without a Roblox account.</p>
+    <p><a href="/docs/install.html">Full install guide</a>, <a href="/docs/index.html">all the docs</a>. Stuck? Ask on <a href="https://discord.gg/5KSmhcqHt5">Discord</a>.</p>
+  </div>
+  <pre class="wipe reveal"><code><span class="c"># Debian/Ubuntu</span>
+sudo apt install libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libfontconfig1-dev
+
+git clone https://github.com/chteau/rbx-native
+cd rbx-native
+cargo build --release -p rbx_studio --bin rbxstudio
+./target/release/rbxstudio</code></pre>
+</section>
+
+<section class="block split" id="changes">
+  <div>
+    <h2 class="reveal"><span class="line"><span>Latest changes</span></span></h2>
+    <p class="note" id="changes-note">2026-11-09</p>
+    <p><a href="/changelog.html">Full changelog</a></p>
+  </div>
+  <ul class="changes" id="changes-list">
+    <li class="reveal">Middle mouse pans the viewport now</li>
+    <li class="reveal"><code>Lighting.ClockTime</code> reads the right value instead of 0</li>
+    <li class="reveal">Parts with no parent stay out of the Explorer and the saved file</li>
+    <li class="reveal"><code>Selection</code> works from the Command Bar</li>
+    <li class="reveal">Select tool can drag parts</li>
+    <li class="reveal">Play updates Sober first when it's out of date</li>
+  </ul>
+</section>
+
+<section class="block split front" id="team">
+  <div>
+    <h2 class="reveal"><span class="line"><span>Made by</span></span></h2>
+    <p class="note">The original team. Everyone else who helped is on the contributors page.</p>
+  </div>
+  <div>
+<Wall limit={4} />
+    <p class="more"><a href="/contributors.html">All contributors</a></p>
+  </div>
+</section>
+
+<section class="block split" id="support">
+  <div>
+    <h2 class="reveal"><span class="line"><span>Support</span></span></h2>
+  </div>
+  <div>
+    <p class="reveal">RbxNative is free and stays free. If it saves you time, you can donate Robux in our Roblox experience. Nothing unlocks, all of it goes to the maintainers.</p>
+    <p class="get"><a class="primary" href="https://www.roblox.com/games/80837532461766">Support on Roblox</a></p>
+  </div>
+</section>
+
+<section class="credit" id="license">
+  <h2 class="reveal">
+    <span class="line"><span>MIT means</span></span>
+    <span class="line"><span>credit.</span></span>
+  </h2>
+  <div class="credit-text">
+    <p class="lead">Fork it, ship it, sell it, do what you want. But keep the copyright and license notice in anything that uses this code. <a href="https://github.com/chteau/rbx-native/blob/dev/LICENSE">Read it here</a>, it's short.</p>
+    <p>AI coding tools get used a lot on this project, no point hiding it. Nothing lands without a human going through the code and testing it against real Studio.</p>
+  </div>
+</section>
+
+<Footer home />
+
+<dialog id="get" aria-labelledby="get-title">
+  <div class="get-box">
+    <header><h2 id="get-title">RbxNative</h2><span class="get-tag"></span><button class="get-close" type="button" aria-label="Close">&times;</button></header>
+    <p class="get-warn" hidden><strong>Experimental build.</strong> RbxNative is made for Linux first. The <span class="get-warn-os"></span> build is still experimental, expect crashes and missing bits. Bug reports help a ton: <a href="https://github.com/chteau/rbx-native/issues">open an issue</a>.</p>
+    <h3>Download</h3>
+    <div class="get-files"></div>
+    <h3>Or one line in <span class="get-shell">a terminal</span></h3>
+    <p class="get-hint">Grabs the latest release, checks it against the signed checksums, installs it and keeps it updated.</p>
+    <div class="get-line"><code></code><button class="get-copy" type="button">Copy</button></div>
+    <p class="get-foot"><a class="get-guide" href="/docs/install.html">What's different on this system</a> &middot; <a href="/docs/install.html#terminal">Read the script first</a></p>
+  </div>
+</dialog>
+
+<script src="../scripts/downloads.js"></script>
+<script src="../scripts/home.js"></script>
+</Base>

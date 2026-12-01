@@ -23,12 +23,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - name: Contributor wall
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/contributors.py contributors.html contributors.json index.html
+        run: python3 .github/scripts/contributors.py src/data/contributors.json src/data/wall.json
+      - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4

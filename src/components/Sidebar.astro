@@ -1,0 +1,18 @@
+---
+export interface SideLink {
+  href: string;
+  label: string;
+  current?: boolean;
+}
+interface Props {
+  // A link above the first group.
+  top?: SideLink;
+  groups: { heading: string; links: SideLink[] }[];
+}
+const { top, groups } = Astro.props;
+---
+<aside class="doc-side">{top && <a class="all" href={top.href}>{top.label}</a>}{groups.map((group) => (
+  <Fragment><span>{group.heading}</span>{group.links.map((link) => link.current
+    ? <a href={link.href} class="on" aria-current="page">{link.label}</a>
+    : <a href={link.href}>{link.label}</a>)}</Fragment>
+))}</aside>

@@ -1,0 +1,47 @@
+---
+import { render } from "astro:content";
+import DocPage from "../../layouts/DocPage.astro";
+import "../../styles/features.css";
+import { areas } from "../../data/areas";
+import { featuresInOrder } from "../../lib/collections";
+
+export async function getStaticPaths() {
+  const features = await featuresInOrder();
+  return features.map((feature, i) => ({
+    params: { slug: feature.id },
+    props: { feature, prev: features[i - 1], next: features[i + 1], features },
+  }));
+}
+
+const { feature, prev, next, features } = Astro.props;
+const { Content } = await render(feature);
+const area = areas.find((a) => a.id === feature.data.area)!;
+const href = (id: string) => `/features/${id}.html`;
+---
+<DocPage
+  title={`${feature.data.title} - RbxNative features`}
+  description={feature.data.description}
+  heading={feature.data.heading ?? feature.data.title}
+  sub={feature.data.sub}
+  section="features"
+  bodyClass="docs feat"
+  sidebar={{
+    top: { href: "/features/index.html", label: "All features" },
+    groups: [
+      {
+        heading: area.name,
+        links: features
+          .filter((f) => f.data.area === area.id)
+          .map((f) => ({ href: href(f.id), label: f.data.title, current: f.id === feature.id })),
+      },
+      { heading: "Docs", links: [{ href: "/docs/index.html", label: "Getting started" }] },
+    ],
+  }}
+  prev={prev
+    ? { href: href(prev.id), label: prev.data.title, kicker: "Previous" }
+    : { href: "/features/index.html", label: "All features", kicker: "Back to" }}
+  next={next && { href: href(next.id), label: next.data.title, kicker: "Next" }}
+>
+<p class="crumb" slot="crumb"><a href="/features/index.html">Features</a> / <a href={`/features/index.html#${area.id}`}>{area.name}</a></p>
+<Content />
+</DocPage>
