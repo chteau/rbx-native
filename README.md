@@ -14,6 +14,7 @@
         <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Badge" />
         <img src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux Badge" />
         <img src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows Badge" />
+        <img src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Badge" />
         <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License Badge" />
         <br/>
         <a href="https://discord.gg/5KSmhcqHt5"><img src="https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord" /></a>
@@ -21,13 +22,24 @@
     <br/>
 </div>
 
-rbx-native is a Roblox Studio replacement for Linux and Windows, written from
-scratch in Rust. It reads and writes place and model files (binary and XML),
-renders them with wgpu, runs Luau, talks to Open Cloud, and the editor tries
-to look and feel as close to Studio as I can get it.
+rbx-native is a Roblox Studio replacement for Linux, Windows and macOS,
+written from scratch in Rust. It reads and writes place and model files
+(binary and XML), renders them with wgpu, runs Luau, talks to Open Cloud,
+and the editor tries to look and feel as close to Studio as I can get it.
+It can also play your game on its own runtime, no Roblox client needed and
+no internet either.
 
 This is an unofficial community project. It isn't affiliated with or endorsed
 by Roblox Corporation, and "Roblox" is their trademark.
+
+![The editor with a small place open: Explorer, Properties, the ribbon and the 3D view](docs/screenshots/readme/editor.webp)
+
+| | |
+|---|---|
+| ![The Roblox Studio Dark theme](docs/screenshots/readme/studio-dark.webp) | ![The script editor with a server script open](docs/screenshots/readme/script-editor.webp) |
+| The built-in Roblox Studio Dark theme, Studio's own colours | The script editor, with luau-lsp behind it |
+| ![Sync with Directory in the Explorer's right-click menu](docs/screenshots/readme/script-sync.webp) | ![Home, with the templates and recent places](docs/screenshots/readme/home.webp) |
+| Script Sync: right-click a folder, Sync with Directory | Home: templates, recent places, no account needed |
 
 ## Status
 
@@ -38,6 +50,30 @@ real files. The viewer (`rbx_viewer`) and the editor (`rbx_studio`, binary
 animate rigs and playtest. A lot is still approximated or missing though.
 [ROADMAP.md](ROADMAP.md) has the full list of what's done, what's faked and
 what's out of scope on purpose.
+
+### New in 0.3.0
+
+![Play (local): the noob in a place running on our own runtime, with the Core GUI and player list](docs/screenshots/readme/local-run.webp)
+
+- **Local Run.** Test › Play (local) plays your place right in the 3D view
+  on our own runtime, written from scratch. No Roblox client, no Studio, no
+  sandbox publish, and it works offline. Run (local) and Server & Clients
+  are there too. It's always on now, no beta to turn on. Real Play is still
+  the reference, this is for testing fast
+- **Offline mode.** With no internet the whole app keeps working from the
+  cache, and what needs Roblox is greyed out and says so. Test › Offline ›
+  Make available offline packs a place's assets so it plays with no network
+- **Script Sync**, Studio's built-in one. Right-click a folder in the
+  Explorer, Sync with Directory, and the scripts stay synced both ways with
+  plain `.luau` files on disk. No Rojo or Argon project needed
+- **Team Presence is on by default.** You see who else is in the place,
+  their camera, selection and open script. Live co-editing stays a beta
+- **A Roblox Studio Dark theme**, Studio's own colours read straight from
+  Studio, next to Default, Light and High contrast
+- **Menus like Studio 0.748**, with File, Edit and Window folded into
+  Studio's own submenus
+
+[CHANGELOG.md](CHANGELOG.md) has the rest.
 
 ## About AI
 
@@ -52,13 +88,30 @@ something's broken anyway, open an issue.
 |---|---|
 | Linux (X11) | Main target. I use it on this every day. |
 | Windows | **Supported, the editor runs.** CI runs clippy, the build and the tests on `windows-latest` for every change. Known gaps are listed under [Platform](ROADMAP.md#platform) in the roadmap. If something breaks on your machine, please open an issue. |
-| macOS | **Alpha, tested on Apple Silicon.** The editor runs, but Play works differently than on Linux and Windows: macOS has no way to put another app's window inside ours, so the game can't show up in the 3D view. Play opens Roblox full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
+| macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (local) runs in the 3D view like everywhere else, since it's our own runtime. Play with the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
 | Wayland | Works, but without pointer lock (the cursor isn't captured). |
 
 ## Installing
 
-There's a Flatpak, built from source the way Flathub wants it. Until it's on
-Flathub you build it yourself, see
+Every [release](https://github.com/chteau/rbx-native/releases) has a Windows
+setup, a macOS `.dmg` and a Linux AppImage, next to plain zips and tarballs.
+Or one line in a terminal:
+
+```sh
+# macOS and Linux
+curl -fsSL https://rbxnative.chteau.bzh/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://rbxnative.chteau.bzh/install.ps1 | iex
+```
+
+Both check the signed checksums and take `--uninstall`. Every kind of
+install updates itself.
+
+There's also a Flatpak, built from source the way Flathub wants it. Until
+it's on Flathub you build it yourself, see
 [packaging/flatpak/README.md](packaging/flatpak/README.md). A few things that
 need to run programs on the host (the network simulator, the controller
 emulator, device simulation in Sober) aren't in the Flatpak build, the app
@@ -143,6 +196,10 @@ on top of the same dev dependencies.
 | `rbx_materials` | The texture packs (colour, normal, metalness, roughness) behind each `Enum.Material`. |
 | `rbx_import` | Reads `.fbx`/`.obj`/`.gltf`/`.glb`, checks the triangle count against Roblox's limit and gets the file ready for upload. |
 | `rbx_cloud` | The Open Cloud client and the `rbxcloud` CLI. |
+| `rbx_net` | Offline mode: one gate every web request goes through, so nothing hangs with no internet. |
+| `rbx_sim` | Local Run's runtime: server and client scripts, Rapier physics and characters, replication between them. |
+| `rbx_play` | Play with the real Roblox client: launching it, putting its window in the 3D view where the OS allows it, and the network simulator. |
+| `rbx_presence` | Team Presence: who's in the place with you, through an end-to-end sealed relay. |
 | `rbx_loren` | Loren, the optional built-in game framework by fabi: the `rbxstudio loren` CLI, its vendored Luau runtime, and the project graph, place and spec runs the editor reads. |
 | `rbx_viewer` | The wgpu renderer and `rbxview` (desktop and WebGPU). |
 | `rbx_studio` | The editor (`rbxstudio`), built on GPUI Kit. |

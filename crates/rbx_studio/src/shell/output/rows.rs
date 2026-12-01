@@ -53,6 +53,7 @@ pub(super) fn output_row(
         None => icon,
     };
     let source = entry.source().to_string();
+    let bare = entry.is_bare_warning();
 
     let mut row = h_flex()
         .id(format!("output-entry-{index}"))
@@ -62,7 +63,9 @@ pub(super) fn output_row(
         .px_2()
         .py_1()
         .on_click(cx.listener(move |shell, _, window, cx| {
-            shell.recall_command(&source, window, cx);
+            if !bare {
+                shell.recall_command(&source, window, cx);
+            }
         }))
         // Top-aligned so a wrapped message keeps its icon and source on its
         // first line. The zero-width space makes the icon's box one text
@@ -100,6 +103,9 @@ pub(super) fn output_row(
     // The source is one line and gives way first; the result keeps up to
     // 70% of the row and wraps inside it. A long source used to hold its
     // full width and squeeze the result to nothing in a narrow dock.
+    if bare {
+        return row.child(result_label.flex_1()).into_any_element();
+    }
     row.child(
         div()
             .flex_1()

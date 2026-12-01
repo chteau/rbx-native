@@ -136,6 +136,31 @@ fn a_pushed_warning_is_not_treated_as_an_error() {
     assert!(!entry.is_error());
 }
 
+/// An editor warning has no command behind it: its row is the bare message,
+/// and the internal source it's filed under doesn't answer a search.
+#[test]
+fn an_editor_warning_is_a_bare_row_that_search_reads_by_message() {
+    let mut log = OutputLog::default();
+    log.push_warning("asset 1: fetching asset 1 failed");
+    log.push("print(1)", Feedback::Warning("careful".into()));
+
+    let entries: Vec<_> = log
+        .filtered(OutputFilter::All, ContextFilter::All, "")
+        .collect();
+    assert!(entries[0].is_bare_warning());
+    assert!(!entries[1].is_bare_warning());
+    assert_eq!(
+        log.filtered(OutputFilter::All, ContextFilter::All, "warning")
+            .count(),
+        0
+    );
+    assert_eq!(
+        log.filtered(OutputFilter::All, ContextFilter::All, "fetching")
+            .count(),
+        1
+    );
+}
+
 /// One row, one bucket: a warning is not a run's output and not an error,
 /// which is the whole point of giving it a bucket of its own.
 #[test]
