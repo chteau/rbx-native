@@ -95,12 +95,23 @@ impl WeakDom {
     /// hung under its parent and, where that parent was copied too, in the
     /// exact place among its siblings the source holds it. Nothing here is
     /// recorded in this DOM's own change log: a mirror's edits are not edits.
+    ///
+    /// Every present instance goes in before any absent one comes out. The
+    /// snapshots are taken once the whole log has run, so a parent destroyed
+    /// at the end of it is already absent when the first child moved out of
+    /// it names it; taken out in log order, it would take a later-moved
+    /// sibling's subtree with it, and that sibling would come back with
+    /// children the mirror no longer has.
     pub fn mirror(&mut self, snapshots: Vec<Snapshot>) {
-        for snapshot in snapshots {
-            match snapshot.instance {
-                Some(instance) => self.mirror_present(snapshot.referent, snapshot.parent, instance),
-                None => self.mirror_absent(snapshot.referent),
+        let (present, absent): (Vec<_>, Vec<_>) =
+            snapshots.into_iter().partition(|s| s.instance.is_some());
+        for snapshot in present {
+            if let Some(instance) = snapshot.instance {
+                self.mirror_present(snapshot.referent, snapshot.parent, instance);
             }
+        }
+        for snapshot in absent {
+            self.mirror_absent(snapshot.referent);
         }
     }
 
@@ -295,6 +306,35 @@ mod tests {
             let short_lived = part(dom, "Gone", Some(fixture.model));
             dom.remove(short_lived);
         });
+    }
+
+    // #474: a Command Bar loop moved each Tool out of a Model, then
+    // destroyed the Model. The first move already named the Model, absent by
+    // the time the snapshots were taken, and taking it out there took the
+    // second Tool's children with it before that Tool's own move landed.
+    #[test]
+    fn children_moved_out_then_their_parent_destroyed_keep_their_subtrees() {
+        let (mut dom, fixture) = place();
+        let [a, b, _] = fixture.children;
+        dom.new_instance("Decal", "Decal", Some(a));
+        dom.new_instance("Decal", "Decal", Some(b));
+        dom.take_changes();
+        let mut mirror = dom.clone();
+        let before = dom.clone();
+
+        dom.set_parent(a, Some(fixture.storage));
+        dom.set_parent(b, Some(fixture.storage));
+        dom.remove(fixture.model);
+        let log = dom.take_changes();
+        mirror.mirror(dom.snapshot(&log));
+        assert_in_step(&mirror, &dom);
+
+        let after = std::mem::replace(&mut dom, before);
+        mirror.mirror(dom.snapshot(&log));
+        assert_in_step(&mirror, &dom);
+
+        mirror.mirror(after.snapshot(&log));
+        assert_in_step(&mirror, &after);
     }
 
     // What the hand-off costs: one instance for a write, the parents too

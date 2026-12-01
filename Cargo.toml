@@ -54,6 +54,12 @@ rustybuzz = { opt-level = 3 }
 # swapped to BGRA cost over 100 ms), lives in `rbx_pixels`, which is.
 rbx_pixels = { opt-level = 3 }
 rbx_viewer = { opt-level = 3 }
+# wgpu's shader validator recurses once per nested block, and unoptimised its
+# frames are big enough to overflow a macOS background thread's stack (512 KiB)
+# while the headless renderer behind Settings' preview compiles our shaders.
+# Dependencies rarely rebuild, so this costs nothing per edit.
+naga = { opt-level = 3 }
+wgpu-core = { opt-level = 3 }
 # The terrain mesher and codecs run on every brush step: unoptimised, one
 # chunk's re-mesh alone takes tens of milliseconds.
 rbx_terrain = { opt-level = 3 }
