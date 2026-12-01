@@ -3998,9 +3998,10 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   still to do (see Local Run under "What's been implemented").
 - Integration tests, the Remote Inspector, bot players and the Leak Finder
   landed with Local Run, see its section under "What's been implemented".
-- [ ] Play on Windows (RobloxPlayerBeta) and macOS: never run. Windows
-  embeds through `SetParent` (type-checked for the MSVC target only); on
-  macOS the client keeps its own window.
+- [x] Play on Windows (RobloxPlayerBeta) and macOS: run in the 0.3.0
+  Windows and Mac test rounds. Windows embeds the client through
+  `SetParent`; on macOS the client keeps its own window and opens full
+  screen (see Platform support in the README).
 - [ ] 📋 **Network Simulator on Windows and macOS: never run**, neither
   shaper has run on a real Windows PC or Mac (only their platform-free
   parts are unit-tested, and a scripted pf/dnctl stand-in on Linux):
