@@ -8,6 +8,7 @@
 //! `universe-places`, operation `write`), which [`check`] undoes.
 
 use crate::introspect::KeyInfo;
+use crate::universes::Owner;
 
 /// Where a key is created: the Creator Dashboard's API Keys tab.
 pub const DASHBOARD_API_KEYS_URL: &str =
@@ -180,31 +181,103 @@ impl KeyReport {
 pub fn check(info: &KeyInfo) -> KeyReport {
     let checks = PERMISSIONS
         .iter()
-        .map(|&permission| {
-            let (name, operation) = permission
-                .scope
-                .rsplit_once(':')
-                .expect("every PERMISSIONS scope is name:operation");
-            let grant = info
-                .scopes
-                .iter()
-                .find(|s| s.name == name && s.operations.iter().any(|o| o == operation))
-                .map_or(Grant::Missing, |s| {
-                    // `"*"` fails to parse and is dropped by introspect, so
-                    // an unrestricted scope and a scope that cannot be
-                    // restricted both arrive with no ids.
-                    if s.universe_ids.is_empty() {
-                        Grant::Everywhere
-                    } else {
-                        Grant::Universes(s.universe_ids.clone())
-                    }
-                });
-            ScopeCheck { permission, grant }
+        .map(|&permission| ScopeCheck {
+            permission,
+            grant: grant(info, permission.scope),
         })
         .collect();
     KeyReport {
         usable: info.enabled && !info.expired,
         checks,
+    }
+}
+
+/// How `info` holds `scope` (`name:operation`).
+pub fn grant(info: &KeyInfo, scope: &str) -> Grant {
+    let (name, operation) = scope.rsplit_once(':').unwrap_or((scope, ""));
+    info.scopes
+        .iter()
+        .find(|s| s.name == name && s.operations.iter().any(|o| o == operation))
+        .map_or(Grant::Missing, |s| {
+            // `"*"` fails to parse and is dropped by introspect, so an
+            // unrestricted scope and a scope that cannot be restricted both
+            // arrive with no ids.
+            if s.universe_ids.is_empty() {
+                Grant::Everywhere
+            } else {
+                Grant::Universes(s.universe_ids.clone())
+            }
+        })
+}
+
+/// Why Roblox answered 401/403 to a call on `universe_id` that needs
+/// `scope`, from the key's introspection and the experience's owner (when
+/// it could be read). A key can hold the scope and still be refused: it is
+/// limited to other experiences, or the experience is a group's and the
+/// key was made on a personal account.
+pub fn explain_refusal(
+    info: &KeyInfo,
+    owner: Option<&Owner>,
+    universe_id: u64,
+    scope: &str,
+) -> String {
+    if !info.enabled || info.expired {
+        return "This API key is disabled or expired. Turn it back on or make a new one on the \
+                Creator Dashboard."
+            .to_owned();
+    }
+    match grant(info, scope) {
+        Grant::Missing => format!(
+            "This API key doesn't have the {scope} permission. Add it to the key on the Creator \
+             Dashboard."
+        ),
+        Grant::Universes(ids) if !ids.contains(&universe_id) => format!(
+            "This API key has {scope}, but only for {} other experience{}, not this one \
+             ({universe_id}). On the Creator Dashboard, add this experience to that permission.",
+            ids.len(),
+            if ids.len() == 1 { "" } else { "s" },
+        ),
+        _ => match owner {
+            Some(Owner::Group(group)) => format!(
+                "This API key has {scope} for this experience, but the experience belongs to \
+                 group {group}. A key made on your own account can't change a group's \
+                 experience: make the key under the group (Creator Dashboard, switch to the \
+                 group, API Keys)."
+            ),
+            _ => format!(
+                "This API key has {scope} for this experience, but Roblox still refused. Check \
+                 the key's accepted IP addresses, and that your account can edit this \
+                 experience."
+            ),
+        },
+    }
+}
+
+impl crate::client::Client {
+    /// [`explain_refusal`] for this client's key when `err` is a 401/403;
+    /// `None` for any other failure, or when the key can't be introspected.
+    pub fn refusal_reason(
+        &self,
+        err: &crate::error::CloudError,
+        universe_id: u64,
+        scope: &str,
+    ) -> Option<String> {
+        use crate::error::CloudError::{Http, Refused};
+        if !matches!(
+            err,
+            Http {
+                status: 401 | 403,
+                ..
+            } | Refused {
+                status: 401 | 403,
+                ..
+            }
+        ) {
+            return None;
+        }
+        let info = self.introspect().ok()?;
+        let owner = self.universe(universe_id).ok().map(|u| u.owner);
+        Some(explain_refusal(&info, owner.as_ref(), universe_id, scope))
     }
 }
 
@@ -330,5 +403,39 @@ mod tests {
         assert!(check(&key).ready());
         key.expired = true;
         assert!(!check(&key).ready());
+    }
+
+    fn key(scopes: Vec<Scope>) -> KeyInfo {
+        KeyInfo {
+            name: "k".into(),
+            authorized_user_id: 1,
+            scopes,
+            enabled: true,
+            expired: false,
+            expiration_time_utc: String::new(),
+        }
+    }
+
+    fn universe_write(ids: Vec<u64>) -> Scope {
+        Scope {
+            name: "universe".into(),
+            operations: vec!["write".into()],
+            universe_ids: ids,
+        }
+    }
+
+    #[test]
+    fn a_refusal_names_what_the_key_is_actually_missing() {
+        let say = |info: &KeyInfo, owner| explain_refusal(info, owner, 7, "universe:write");
+        assert!(say(&key(vec![]), None).contains("doesn't have the universe:write"));
+        let elsewhere = say(&key(vec![universe_write(vec![1, 2])]), None);
+        assert!(elsewhere.contains("only for 2 other experiences, not this one (7)"));
+        let group = say(&key(vec![universe_write(vec![])]), Some(&Owner::Group(9)));
+        assert!(group.contains("belongs to group 9"));
+        let here = say(&key(vec![universe_write(vec![7])]), Some(&Owner::User(1)));
+        assert!(here.contains("still refused"));
+        let mut off = key(vec![universe_write(vec![])]);
+        off.expired = true;
+        assert!(say(&off, None).contains("disabled or expired"));
     }
 }
