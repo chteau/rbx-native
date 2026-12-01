@@ -174,26 +174,38 @@ fn main() {
             );
             println!("[{t:7.3} S] track: {}", character(&session, Peer::Server));
         }
-        for (peer, output) in session.take_output() {
-            let side = match peer {
-                Peer::Server => "S",
-                Peer::Client(_) => "C",
-            };
-            for (line, kind) in output.lines().iter().zip(output.kinds()) {
-                let tag = match kind {
-                    LineKind::Print => "",
-                    LineKind::Warn => "warn: ",
-                    LineKind::Error => "error: ",
-                };
-                println!("[{t:7.3} {side}] {tag}{line}");
-            }
-        }
+        print_output(&mut session, t);
         if session.clients.is_empty() {
             break;
         }
     }
+    // Stop, the way the editor's Stop button ends Play (local): every
+    // player leaves and the server closes, so `PlayerRemoving` and
+    // `game:BindToClose` run and what they print shows up here.
+    let t = session.time();
+    session.shutdown();
+    print_output(&mut session, t);
     println!(
         "-- {seconds}s in {:.2}s wall",
         started.elapsed().as_secs_f64()
     );
+}
+
+/// Prints every Output line the session has gathered since the last call,
+/// `S` for the server's and `C` for the client's.
+fn print_output(session: &mut Session, t: f64) {
+    for (peer, output) in session.take_output() {
+        let side = match peer {
+            Peer::Server => "S",
+            Peer::Client(_) => "C",
+        };
+        for (line, kind) in output.lines().iter().zip(output.kinds()) {
+            let tag = match kind {
+                LineKind::Print => "",
+                LineKind::Warn => "warn: ",
+                LineKind::Error => "error: ",
+            };
+            println!("[{t:7.3} {side}] {tag}{line}");
+        }
+    }
 }
