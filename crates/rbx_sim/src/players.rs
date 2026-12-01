@@ -46,6 +46,8 @@ pub struct Member {
     /// `CharacterAppearanceLoaded` waiting for a frame: (frame, character).
     appearance: Vec<(u64, Ref)>,
     respawn_at: Option<u64>,
+    /// The character whose death `respawn_at` is for.
+    dead: Option<Ref>,
     joined: bool,
     /// Whether a character has spawned yet: a `ScreenGui` that isn't reset
     /// on spawn is copied on the first spawn only.
@@ -553,6 +555,7 @@ impl Players {
             template,
             appearance: Vec::new(),
             respawn_at: None,
+            dead: None,
             joined: false,
             spawned: false,
         });
@@ -611,24 +614,27 @@ impl Players {
             member.appearance.retain(|(at, _)| *at > frame);
             // A dead character respawns RespawnTime later (PlayersCharacter
             // `respawn`: 60 frames for 1 s).
-            let character = reference(dom, player, "Character");
-            let died = character.and_then(|c| {
-                humanoids
-                    .characters
-                    .values()
-                    .find(|h| h.model == c && h.state == crate::humanoid::State::Dead)
-                    .and_then(|h| h.died_at)
-            });
+            // Once it has died the respawn stands, whatever then happens to
+            // the body (it falls apart, into the void, or a script destroys
+            // it); only another character taking its place calls it off
+            // (a script's own `LoadCharacter` got there first).
+            let character = reference(dom, player, "Character").filter(|c| dom.get(*c).is_some());
+            let died = character.and_then(|c| humanoids.died_at(c));
             match (died, member.respawn_at) {
                 (Some(died), None) if auto => {
                     let seconds = players.map_or(5.0, |p| number(dom, db, p, "RespawnTime"));
                     member.respawn_at = Some(died + (seconds * 60.0).round().max(0.0) as u64);
+                    member.dead = character;
                 }
-                (Some(_), Some(at)) if frame >= at => {
+                (_, Some(_)) if character.is_some() && character != member.dead => {
                     member.respawn_at = None;
+                    member.dead = None;
+                }
+                (_, Some(at)) if frame >= at => {
+                    member.respawn_at = None;
+                    member.dead = None;
                     out.push(Due::Load(player));
                 }
-                (None, Some(_)) => member.respawn_at = None,
                 _ => {}
             }
         }
