@@ -111,6 +111,9 @@ impl OutputLog {
         printed: Vec<Vec<PrintPart>>,
     ) {
         self.push(source, feedback);
+        if let Some(entry) = self.entries.last_mut() {
+            entry.code = true;
+        }
         let has_table = printed
             .iter()
             .flatten()

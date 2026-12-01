@@ -1,6 +1,7 @@
 //! One row of the Output log: what was run or said, and how the panel
 //! labels it.
 
+use std::ops::Range;
 use std::time::SystemTime;
 
 use gpui_kit::SharedString;
@@ -9,6 +10,7 @@ use rbx_lua::PrintPart;
 use super::game;
 use super::row_kind::{format_timestamp, RowKind};
 use crate::command_bar::Feedback;
+use crate::script_editor::{highlight, luau};
 
 /// Past this many characters a logged command's source is cut with an
 /// ellipsis. Shorter than `command_bar::feedback`'s own 200: here the source
@@ -44,6 +46,9 @@ pub(crate) struct OutputEntry {
     /// Said by a plugin (see `shell::plugins`): Studio's **User Plugin**
     /// context.
     pub(super) plugin: bool,
+    /// A Command Bar run, whose source is Luau and draws highlighted (see
+    /// [`OutputEntry::source_runs`]); other rows' sources are plain labels.
+    pub(super) code: bool,
 }
 
 impl OutputEntry {
@@ -56,6 +61,7 @@ impl OutputEntry {
             game: None,
             printed: Vec::new(),
             plugin: false,
+            code: false,
         }
     }
 
@@ -120,6 +126,27 @@ impl OutputEntry {
 
     pub(super) fn truncated_source(&self) -> SharedString {
         truncate(&self.source, SOURCE_MAX_LEN)
+    }
+
+    /// [`OutputEntry::truncated_source`]'s highlight runs, by the script
+    /// editor's highlight names. Lexed from the full source, so a `--`
+    /// comment ends at its newline even though the row shows it flattened.
+    pub(super) fn source_runs(&self) -> Vec<(Range<usize>, &'static str)> {
+        if !self.code {
+            return Vec::new();
+        }
+        let tokens = luau::tokenize(&self.source);
+        let shown = self.truncated_source().trim_end_matches('…').len();
+        // Each '\n' became two spaces, so an offset moves by one per newline
+        // before it.
+        let flat = |at: usize| at + self.source[..at].matches('\n').count();
+        highlight::runs(&tokens, &(0..self.source.len()))
+            .into_iter()
+            .filter_map(|(range, name)| {
+                let range = flat(range.start)..flat(range.end).min(shown);
+                (range.start < range.end).then_some((range, name?))
+            })
+            .collect()
     }
 
     pub(super) fn timestamp_label(&self) -> SharedString {

@@ -560,3 +560,37 @@ fn the_log_follows_new_lines_only_from_its_bottom() {
     assert!(!follows_tail(px(-120.), px(300.)));
     assert!(!follows_tail(px(0.), px(300.)));
 }
+
+#[test]
+fn a_command_bar_run_highlights_its_flattened_source_and_a_note_does_not() {
+    let mut log = OutputLog::default();
+    log.push_run("-- hi\nprint(\"x\")", output("x"), Vec::new());
+    log.push("MCP server", output("listening"));
+    let shown = log.entries()[0].truncated_source();
+    let runs = log.entries()[0].source_runs();
+    let named = |name: &str| {
+        runs.iter()
+            .find(|(_, n)| *n == name)
+            .map(|(range, _)| &shown[range.clone()])
+    };
+    // The comment stops at its newline, which the row shows as two spaces.
+    assert_eq!(named("comment"), Some("-- hi"));
+    assert_eq!(named("string"), Some("\"x\""));
+    assert!(log.entries()[1].source_runs().is_empty());
+}
+
+#[test]
+fn a_cut_source_keeps_its_runs_inside_the_shown_text() {
+    let mut log = OutputLog::default();
+    log.push_run(
+        &format!("print(\"{}\")", "a".repeat(200)),
+        output("a"),
+        Vec::new(),
+    );
+    let entry = &log.entries()[0];
+    let shown = entry.truncated_source().trim_end_matches('…').len();
+    assert!(entry
+        .source_runs()
+        .iter()
+        .all(|(range, _)| range.end <= shown));
+}
