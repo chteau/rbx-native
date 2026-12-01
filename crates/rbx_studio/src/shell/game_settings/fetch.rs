@@ -61,7 +61,10 @@ pub(super) fn save(
     let mut next = remote.clone();
     let mut saved: Vec<&str> = Vec::new();
     let refused = |next: &Remote, saved: &[&str], e: &CloudError, scope: &str| {
-        let mut text = describe(e, scope);
+        let mut text = client
+            .refusal_reason(e, universe, scope)
+            .map(|why| format!("{why} ({e})"))
+            .unwrap_or_else(|| describe(e, scope));
         if !saved.is_empty() {
             text.push_str(&format!(" Saved before that: {}.", saved.join(", ")));
         }
