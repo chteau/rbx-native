@@ -1,29 +1,21 @@
 #!/usr/bin/env python3
-"""Fills contributors.html's wall from GitHub and contributors.json.
+"""Writes the contributor wall's data from GitHub and contributors.json.
 
 GitHub gives everyone with a commit on rbx-native, contributors.json adds
 roles, the maintainer mark and the people who never commit (testers,
-design). Maintainers come first, then everyone else by commits. Fills two
-pages: contributors.html gets everyone, index.html the first four. Runs in
-pages.yml before the upload, so the published pages are plain HTML and
-nobody's browser calls the GitHub API. Without GITHUB_TOKEN it still works, just under
-the anonymous rate limit.
+design). Maintainers come first, then everyone else by commits. The output,
+src/data/wall.json, is what src/components/Wall.astro draws: everyone on
+contributors.html, the first four on the home page. Runs in pages.yml before
+the build, so the published pages are plain HTML and nobody's browser calls
+the GitHub API. Without GITHUB_TOKEN it still works, just under the anonymous
+rate limit.
 """
-import html
 import json
 import os
 import sys
 import urllib.request
 
 REPO = "chteau/rbx-native"
-MARK = "<!-- wall -->"
-FRONT_MARK = "<!-- wall:front -->"
-FRONT = 4
-ROLE_NAMES = {
-    "code": "Code", "testing": "Testing", "design": "Design", "ideas": "Ideas",
-    "docs": "Docs", "translation": "Translation", "framework": "Framework",
-    "maintainer": "Maintainer",
-}
 
 
 def github(path):
@@ -46,22 +38,7 @@ def code_contributors():
         page += 1
 
 
-def card(person):
-    name = html.escape(person["name"])
-    link = person.get("url")
-    if person.get("avatar"):
-        face = f'<img src="{html.escape(person["avatar"])}&s=144" alt="" width="72" height="72" loading="lazy">'
-    else:
-        face = f'<span class="initial" aria-hidden="true">{html.escape(person["name"][:1].upper())}</span>'
-    shown = (["maintainer"] if person.get("maintainer") else []) + person["roles"]
-    roles = "".join(f"<li>{ROLE_NAMES.get(r, html.escape(r.title()))}</li>" for r in shown)
-    note = f'<p>{html.escape(person["note"])}</p>' if person.get("note") else ""
-    head = f'<a href="{html.escape(link)}">{face}<strong>{name}</strong></a>' if link else f"{face}<strong>{name}</strong>"
-    kind = "person maintainer" if person.get("maintainer") else "person"
-    return f'<li class="{kind}">{head}{note}<ul class="roles">{roles}</ul></li>'
-
-
-def main(page_path, list_path, front_path=None):
+def main(list_path, out_path):
     listed = json.load(open(list_path))
     skip = {s.lower() for s in listed.get("skip", [])}
     people, by_login = [], {}
@@ -95,19 +72,12 @@ def main(page_path, list_path, front_path=None):
         person["roles"] = list(dict.fromkeys(entry.get("roles") or person["roles"]))
         person["maintainer"] = bool(entry.get("maintainer"))
     people.sort(key=lambda p: (not p.get("maintainer"), -p["weight"], p["name"].lower()))
-    fill(page_path, MARK, people)
-    if front_path:
-        fill(front_path, FRONT_MARK, people[:FRONT])
+    keep = ("name", "url", "avatar", "note", "maintainer", "roles")
+    wall = [{"maintainer": False, **{k: p[k] for k in keep if k in p}} for p in people]
+    with open(out_path, "w") as out:
+        json.dump(wall, out, indent=1)
     print(f"contributors: {len(people)} on the wall")
 
 
-def fill(path, mark, people):
-    page = open(path).read()
-    if mark not in page:
-        sys.exit(f"contributors: no {mark} in {path}")
-    wall = '<ul class="wall">' + "".join(card(p) for p in people) + "</ul>"
-    open(path, "w").write(page.replace(mark, wall))
-
-
 if __name__ == "__main__":
-    main(*(sys.argv[1:] or ["contributors.html", "contributors.json", "index.html"]))
+    main(*(sys.argv[1:] or ["src/data/contributors.json", "src/data/wall.json"]))

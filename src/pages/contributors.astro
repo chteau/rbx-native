@@ -1,0 +1,18 @@
+---
+import Base from "../layouts/Base.astro";
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import Wall from "../components/Wall.astro";
+import "../styles/contributors.css";
+---
+<Base title="Contributors - RbxNative" description="The people who build, test and shape RbxNative." motion>
+<Nav />
+
+<main class="people">
+<h1>Contributors</h1>
+<p class="sub">RbxNative is made by everyone who wrote code, tested a build, or drew something. The four with the indigo border are the maintainers, the original team. Thanks.</p>
+<Wall />
+<p class="join">Want to be here? Send a PR on <a href="https://github.com/chteau/rbx-native">GitHub</a>, or test a build and report back on <a href="https://discord.gg/5KSmhcqHt5">Discord</a>. Not listed but should be? Say so on Discord.</p>
+</main>
+<Footer />
+</Base>
