@@ -46,7 +46,7 @@
 <li><a href="select-by-query.html">Select by query</a><span>Select every part that matches a query, then edit them all at once.</span></li>
 <li><a href="quick-open.html">Quick Open and command palette</a><span>Jump to any instance or any command from the keyboard.</span></li>
 <li><a href="layers-notes.html">Layers and 3D notes</a><span>Hide, lock and solo groups of instances, and pin notes in the 3D view.</span></li>
-<li><a href="toolbox.html">Toolbox</a><span>Search the Creator Store and drop models, meshes, images and audio in.</span></li>
+<li><a href="toolbox.html">Toolbox</a><span>Search the Creator Store and drop models, meshes, images and audio in. Free CC0 kits from Poly Haven and Kenney too.</span></li>
 <li><a href="import-3d.html">Import 3D models and images</a><span>Upload FBX, OBJ and glTF files as real Roblox assets.</span></li>
 <li><a href="export.html">Export to glTF, FBX and files</a><span>Get your place or selection out as glTF, FBX, .rbxm or .rbxl.</span></li>
 <li><a href="freeze-rotation.html">Freeze Rotation</a><span>Zero out an instance's rotation without it moving, like Blender's Apply Rotation.</span></li>
@@ -63,7 +63,7 @@
 <li><a href="find-in-place.html">Find in Place</a><span>Search and replace in every script of the place, with one undo.</span></li>
 <li><a href="command-bar.html">Command Bar and Output</a><span>Run Luau against the live place, and read Output like in Studio.</span></li>
 <li><a href="test-runner.html">Luau test runner</a><span>Run a place's TestEZ specs headlessly, in the editor or in CI.</span></li>
-<li><a href="security-audit.html">Security Audit</a><span>Find remote handlers that trust the client too much.</span></li>
+<li><a href="security-audit.html">Security Audit</a><span>Find remote handlers that trust the client too much, plus a pre-publish check for broken ids, deprecated calls and more.</span></li>
 <li><a href="require-graph.html">Module require graph <em class="tag">beta</em></a><span>Draw every require in the place, and spot cycles and broken ones.</span></li>
 <li><a href="script-templates.html">Script templates</a><span>Your own starter scripts in the Model and Script menus.</span></li>
 <li><a href="argon.html">Argon live sync</a><span>Sync with your code editor through Argon, built in.</span></li>
@@ -107,7 +107,7 @@
 <li><a href="device-simulator.html">Device Simulator</a><span>Preview phones, tablets, consoles and headsets, in Edit and in Play.</span></li>
 <li><a href="network-simulator.html">Network Simulator</a><span>Make your playtest really lag, on purpose.</span></li>
 <li><a href="controller-emulator.html">Controller Emulator</a><span>A virtual gamepad that the real client sees.</span></li>
-<li><a href="playtest-replays.html">Recorded playtests</a><span>Every playtest is recorded, then replayed in Edit mode.</span></li>
+<li><a href="playtest-replays.html">Recorded playtests</a><span>Every playtest is recorded, then replayed in Edit mode. Export one to send a teammate the exact repro.</span></li>
 <li><a href="server-authority.html">Server Authority places</a><span>Editor support for Roblox's Server Authority mode.</span></li>
 </ul>
 <h2 id="collab">Collaboration</h2>
@@ -128,7 +128,7 @@
 </ul>
 <h2 id="ai">AI and MCP</h2>
 <ul class="feat-list">
-<li><a href="mcp-server.html">MCP server for AI assistants</a><span>Let Claude, Cursor or VS Code read and edit the place you have open.</span></li>
+<li><a href="mcp-server.html">MCP server for AI assistants</a><span>Let Claude, Cursor or VS Code read and edit the place you have open, set up from Settings, with building skills.</span></li>
 </ul>
 <h2 id="plugins">Plugins</h2>
 <ul class="feat-list">
@@ -153,26 +153,25 @@
 <li><a href="browser-viewer.html">Viewer in the browser</a><span>The same renderer, running on WebGPU in a browser tab.</span></li>
 </ul>
 <h2 id="coming">Coming next</h2>
-<p>Not shipped yet, so no pages for these. They're on branches being worked on right now.</p>
-<h2>Coming in 0.2.2</h2>
+<p>Not released yet, so no pages for these.</p>
+<h2>0.3.0, in final testing</h2>
 <ul>
-<li><strong>AI assistants page in Settings</strong>: connect Claude Code, Claude Desktop, Cursor or VS Code from one page, with a copyable setup and a self-test. The <a href="mcp-server.html">MCP server</a> becomes a normal setting, on by default, instead of a beta.</li>
-<li><strong>MCP building skills</strong>: guides an assistant reads before it builds: low-poly modeling with Parts and unions, modular kits on a stud grid, colour palettes and materials, lighting presets per mood, level design with real Roblox measurements, and bringing CC0 kits in. Kenney's kits are the style reference.</li>
-<li><strong>A performance pass</strong>: less CPU at rest, faster Explorer and Properties on big places, nothing blocking the window, so it runs smooth on low-end PCs too.</li>
-<li><strong>Pre-publish check</strong>: one button before you publish. It runs the <a href="security-audit.html">Security Audit</a> plus broken asset ids, deprecated calls like <code>wait()</code>, unanchored parts that fall at start, DataStore calls without <code>pcall</code>, and huge unions or part counts.</li>
-<li><strong>Free model kits in the Toolbox</strong>: browse CC0 models from Poly Haven, or add Kenney packs you downloaded, and import them in one click, scaled to studs with pivots set and credited. The AI can pull them in too.</li>
-<li><strong>Shareable bug repros</strong>: export a <a href="playtest-replays.html">recorded playtest</a>, send it, and your teammate watches exactly what happened.</li>
+<li><strong>Local Run</strong>: play your place without the Roblox client, on our own runtime written from scratch. Server and client scripts, physics, Humanoids, your avatar, GUIs and sounds. Not a beta any more, it's on for everyone. The real <a href="play.html">Play</a> stays the reference.</li>
+<li><strong>Server &amp; Clients</strong>: a server and 1 to 8 players, each in its own tab you can detach, like Studio's Clients and Servers.</li>
+<li><strong>Offline mode</strong>: make a place available offline and keep working with no connection, assets and avatar included.</li>
+<li><strong>Tools for debugging a run</strong>: a Remote Inspector, a Leak Finder, the MicroProfiler and ScriptProfiler, bot players for load tests, record and replay, and whole-game integration tests from the <a href="test-runner.html">test runner</a>.</li>
+<li><strong>EditableMesh and EditableImage</strong>: every AssetService constructor, in Play (local), the <a href="command-bar.html">Command Bar</a> and plugins.</li>
+<li><strong>A top bar laid out like Studio 0.748</strong>: same tabs and look, Studio's order, plus the Attachment, Constraint and Weld tools, the dragger modes and an Asset Manager.</li>
+<li><strong>Script Sync</strong>: sync any script folder with a directory on disk, like Studio's.</li>
+<li><strong>One permission model</strong> for AI assistants and plugins, in Settings › Permissions.</li>
 </ul>
-<h2>Coming in 0.3.0 (beta)</h2>
+<h2>After that, 0.3.1</h2>
 <ul>
-<li><strong>Local Run</strong>: our own runtime for Roblox games, from scratch, so you can run a place without the Roblox client: server and client scripts, physics, Humanoids, your avatar, GUIs, sounds and several local players. It'll ship as a beta next to the real Play, which stays the reference.</li>
-<li><strong>Offline mode</strong>: make a place available offline and keep working, assets and avatar included, with no connection.</li>
-<li><strong>Several players and the server in one window</strong>: each one in its own tab, all running at once.</li>
-<li><strong>Integration tests</strong>: the <a href="test-runner.html">Luau test runner</a> running whole-game tests on Local Run, server and clients included, from the same CI command.</li>
-<li><strong>Remote inspector</strong>: every RemoteEvent and RemoteFunction call per player, with size, rate and the script that fired it.</li>
-<li><strong>Bot players</strong>: 20 to 50 scripted players on a local server to see when it falls over, before launch.</li>
-<li><strong>Leak finder</strong>: connections never disconnected, instances piling up and tables that keep growing over a session.</li>
+<li><strong>A movable top bar</strong>: top, left, right, bottom or floating.</li>
+<li><strong>Custom toolbars</strong>: any command, docked or floating.</li>
+<li><strong>A Studio-like theme</strong>, with our own full-colour icon set.</li>
 </ul>
+<p>Then translations, English and French first.</p>
 <p>The <a href="https://github.com/chteau/rbx-native/blob/dev/ROADMAP.md">roadmap</a> has the full list of what's planned.</p>
 </article>
 </div>
