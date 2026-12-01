@@ -212,6 +212,18 @@ pub struct Humanoids {
     found: BTreeSet<Ref>,
     journal: crate::journal::Journal,
     health_seen: HashMap<Ref, f64>,
+    /// The frame each character model died on, kept after its humanoid
+    /// stops being run (its rig fell into the void, its root was
+    /// destroyed): `Players` still respawns it (see [`Humanoids::died_at`]).
+    deaths: BTreeMap<Ref, u64>,
+    /// Live humanoids no longer run because their rig is gone, to their
+    /// model: they die once their neck is gone as well.
+    rigless: BTreeMap<Ref, Ref>,
+    /// Live humanoids that had a neck when they stopped being run because
+    /// their root changed: run again, they keep that, though the neck may
+    /// be gone by then (a fall into the void takes the parts over a few
+    /// frames), so losing it still kills them.
+    necked: BTreeSet<Ref>,
     pub events: Vec<Event>,
     /// Instances to destroy (broken joints), in order.
     pub destroy: Vec<Ref>,
@@ -471,12 +483,64 @@ impl Humanoids {
             }
         }
         let found = &self.found;
+        let deaths = &mut self.deaths;
+        let rigless = &mut self.rigless;
+        let necked = &mut self.necked;
         self.characters.retain(|h, c| {
-            found.contains(h) && rig_of(dom, db, *h).is_some_and(|(_, r)| r == c.root)
+            let rig = rig_of(dom, db, *h);
+            let keep = found.contains(h) && rig.is_some_and(|(_, r)| r == c.root);
+            if !keep {
+                if let (State::Dead, Some(at)) = (c.state, c.died_at) {
+                    deaths.entry(c.model).or_insert(at);
+                } else if found.contains(h) && c.had_neck {
+                    if rig.is_some() {
+                        necked.insert(*h);
+                    } else {
+                        // Its root is gone, alive: watched until it is back
+                        // or its neck goes too.
+                        rigless.insert(*h, c.model);
+                    }
+                }
+            }
+            keep
         });
+        self.necked.retain(|h| found.contains(h));
+        // A live humanoid whose parts are gone (FallenPartsDestroyHeight
+        // takes a character that falls off the map, head and all, often
+        // over a few frames) dies with its neck, as in `health`.
+        let mut lost = Vec::new();
+        self.rigless.retain(|h, model| {
+            if !found.contains(h) || rig_of(dom, db, *h).is_some() {
+                return false;
+            }
+            if flag(dom, db, *h, "RequiresNeck") && !has_neck(dom, db, *model) {
+                lost.push((*h, *model));
+                return false;
+            }
+            true
+        });
+        for (humanoid, model) in lost {
+            set(dom, db, humanoid, "Health", Variant::Float64(0.0));
+            self.health_written(dom, db, humanoid, "Health");
+            self.events.push(signal(humanoid, "Died", Vec::new()));
+            self.deaths.entry(model).or_insert(self.frame);
+        }
+        // A model that is gone needs no respawn noted any more: the
+        // player's own record of the death (`Players::due`) took it.
+        self.deaths.retain(|model, _| dom.get(*model).is_some());
         for humanoid in self.found.clone() {
             self.register(dom, db, humanoid);
         }
+    }
+
+    /// The frame the character `model` died on, whether its humanoid is
+    /// still run (dead, lying there) or not any more (its rig is gone).
+    pub fn died_at(&self, model: Ref) -> Option<u64> {
+        self.characters
+            .values()
+            .find(|h| h.model == model && h.state == State::Dead)
+            .and_then(|h| h.died_at)
+            .or_else(|| self.deaths.get(&model).copied())
     }
 
     /// A script moved `part`: when it is a character's root, the facing it
@@ -546,7 +610,7 @@ impl Humanoids {
         for part in parts {
             set(dom, db, part, "CanCollide", Variant::Bool(false));
         }
-        let had_neck = has_neck(dom, db, model);
+        let had_neck = has_neck(dom, db, model) || self.necked.remove(&humanoid);
         self.characters.insert(
             humanoid,
             Character {
@@ -594,6 +658,13 @@ impl Humanoids {
         if to == State::Dead {
             if let Some(c) = self.characters.get_mut(&humanoid) {
                 c.died_at.get_or_insert(frame);
+                // Died fires on every peer, not only the one that saw
+                // Health reach 0: a server script's kill brick on a
+                // character its client simulates hears it too. Before the
+                // state change, as where Health itself runs out (`health`).
+                if c.state != State::Dead {
+                    self.events.push(signal(humanoid, "Died", Vec::new()));
+                }
             }
         }
         self.change(humanoid, to);
