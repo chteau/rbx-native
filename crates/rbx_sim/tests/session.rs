@@ -1183,3 +1183,89 @@ fn a_command_runs_in_the_peer_it_is_sent_to() {
         "{lines:#?}"
     );
 }
+
+#[test]
+fn a_server_kill_fires_died_on_the_server_and_respawns_the_character() {
+    // The character is simulated by its own client, but a server script
+    // that zeroes its Health still sees Died there, and Players respawns
+    // it RespawnTime later (the kill-brick pattern).
+    let mut s = session(
+        place(
+            "local Players = game:GetService('Players') Players.RespawnTime = 3 \
+             local spawns = 0 \
+             Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function(c) \
+               spawns += 1 print('spawned', spawns) local h = c:WaitForChild('Humanoid') \
+               h.Died:Connect(function() print('server died', spawns) end) \
+               if spawns == 1 then task.wait(0.5) h.Health = 0 end end) end)",
+            "local me = game:GetService('Players').LocalPlayer \
+             local h = (me.Character or me.CharacterAdded:Wait()):WaitForChild('Humanoid') \
+             h.Died:Connect(function() print('client died') end)",
+        ),
+        1,
+    );
+    let mut lines = Vec::new();
+    for _ in 0..480 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    let count = |peer: Peer, text: &str| {
+        lines
+            .iter()
+            .filter(|(p, l)| *p == peer && l.starts_with(text))
+            .count()
+    };
+    assert_eq!(count(Peer::Server, "server died"), 1, "{lines:#?}");
+    assert!(has(&lines, Peer::Server, "server died 1"), "{lines:#?}");
+    assert_eq!(count(Peer::Client(0), "client died"), 1, "{lines:#?}");
+    assert!(has(&lines, Peer::Server, "spawned 2"), "{lines:#?}");
+}
+
+#[test]
+fn a_dead_character_respawns_even_once_its_root_is_gone() {
+    // Its joints break and the root (which doesn't collide) falls into the
+    // void and is destroyed well before RespawnTime: Players respawns the
+    // player all the same.
+    let mut s = session(
+        place(
+            "local Players = game:GetService('Players') Players.RespawnTime = 2 \
+             local spawns = 0 \
+             Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function(c) \
+               spawns += 1 print('spawned', spawns) local h = c:WaitForChild('Humanoid') \
+               if spawns == 1 then task.wait(0.5) h.Health = 0 task.wait(0.2) \
+                 c.HumanoidRootPart:Destroy() print('root gone') end end) end)",
+            "",
+        ),
+        1,
+    );
+    let mut lines = Vec::new();
+    for _ in 0..360 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(has(&lines, Peer::Server, "root gone"), "{lines:#?}");
+    assert!(has(&lines, Peer::Server, "spawned 2"), "{lines:#?}");
+}
+
+#[test]
+fn falling_into_the_void_kills_and_respawns_the_character() {
+    let mut s = session(
+        place(
+            "local Players = game:GetService('Players') Players.RespawnTime = 1 \
+             workspace.FallenPartsDestroyHeight = -20 \
+             local spawns = 0 \
+             Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function(c) \
+               spawns += 1 print('spawned', spawns) local h = c:WaitForChild('Humanoid') \
+               h.Died:Connect(function() print('died', spawns) end) \
+               if spawns == 1 then task.wait(0.5) c:PivotTo(CFrame.new(5000, -10, 0)) end end) end)",
+            "",
+        ),
+        1,
+    );
+    let mut lines = Vec::new();
+    for _ in 0..480 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(has(&lines, Peer::Server, "died 1"), "{lines:#?}");
+    assert!(has(&lines, Peer::Server, "spawned 2"), "{lines:#?}");
+}
