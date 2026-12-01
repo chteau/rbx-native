@@ -1,0 +1,17 @@
+---
+import Base from "../layouts/Base.astro";
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import "../styles/changelog.css";
+---
+<Base title="Changelog - RbxNative" description="What changed in each RbxNative release." motion>
+<Nav current="changelog" />
+
+<main class="log">
+<h1>Changelog</h1>
+<p class="sub">Every release, straight from <a href="https://github.com/chteau/rbx-native/releases">GitHub</a>. RbxNative updates itself, so you usually don't need to do anything. Changes that aren't in a release yet are in <a href="https://github.com/chteau/rbx-native/blob/dev/CHANGELOG.md">CHANGELOG.md</a>.</p>
+<div id="releases" aria-live="polite"><p class="state">Loading releases...</p></div>
+</main>
+<Footer />
+<script src="../scripts/changelog.js"></script>
+</Base>

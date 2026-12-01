@@ -261,7 +261,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 
 /* The 3D view is a capture of the real one: the theme does not paint it. */
 .e-center { display: flex; flex-direction: column; min-height: 0; }
-.e-view { flex: 1; background: var(--c-viewport_background) url(viewport.webp) center / cover no-repeat; }
+.e-view { flex: 1; background: var(--c-viewport_background) url(/theme-builder/viewport.webp) center / cover no-repeat; }
 
 /* Explorer */
 .e-tree { padding: 0 4px 0 0; overflow: hidden; }

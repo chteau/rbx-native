@@ -1,0 +1,24 @@
+---
+import DiscordIcon from "./DiscordIcon.astro";
+import { DISCORD, GITHUB, navLinks, type Section } from "../data/site";
+
+interface Props {
+  // The section this page belongs to, marked as the current one.
+  current?: Section;
+  // The home page's bar: transparent until scrolled, with in-page anchors and the star count.
+  home?: boolean;
+}
+const { current, home = false } = Astro.props;
+---
+<nav class:list={["nav", home ? "home" : "solid"]} id={home ? "nav" : undefined}>
+  {home
+    ? <a class="brand" href="#top"><svg width="24" height="17" aria-hidden="true"><use href="#mark"/></svg>RbxNative</a>
+    : <a class="brand" href="/index.html"><img src="/assets/logo.svg" alt="" width="24" height="17">RbxNative</a>}
+  <div class="nav-links">
+    {navLinks.map((link) => (
+      <a class={link.class} aria-current={link.section && link.section === current ? "page" : undefined} href={home && link.home ? link.home : link.href}>{link.label}</a>
+    ))}
+    <a href={GITHUB}>GitHub{home && <span id="stars"></span>}</a>
+    <a class="nav-dc" href={DISCORD} aria-label="Discord"><DiscordIcon /><span>Discord</span></a>
+  </div>
+</nav>

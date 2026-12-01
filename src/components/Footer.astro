@@ -1,0 +1,15 @@
+---
+import { footLinks } from "../data/site";
+
+interface Props {
+  // The home page lists a few more links.
+  home?: boolean;
+}
+const { home = false } = Astro.props;
+---
+<footer>
+  <div class="foot-links">
+    {footLinks.filter((link) => home || !link.homeOnly).map((link) => <a href={link.href}>{link.label}</a>)}
+    <span>Unofficial community project. Not affiliated with or endorsed by Roblox Corporation, "Roblox" is their trademark.</span>
+  </div>
+</footer>

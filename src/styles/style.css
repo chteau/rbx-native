@@ -2,10 +2,10 @@
    One motion idea runs through the page: things come out from behind an edge.
    Everything under .motion is skipped for prefers-reduced-motion. */
 
-@font-face { font-family: Manrope; font-weight: 500; font-display: swap; src: url(assets/fonts/Manrope-Medium.ttf); }
-@font-face { font-family: Manrope; font-weight: 600; font-display: swap; src: url(assets/fonts/Manrope-SemiBold.ttf); }
-@font-face { font-family: Manrope; font-weight: 700; font-display: swap; src: url(assets/fonts/Manrope-Bold.ttf); }
-@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url(assets/fonts/JetBrainsMono-Regular.ttf); }
+@font-face { font-family: Manrope; font-weight: 500; font-display: swap; src: url(/assets/fonts/Manrope-Medium.ttf); }
+@font-face { font-family: Manrope; font-weight: 600; font-display: swap; src: url(/assets/fonts/Manrope-SemiBold.ttf); }
+@font-face { font-family: Manrope; font-weight: 700; font-display: swap; src: url(/assets/fonts/Manrope-Bold.ttf); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url(/assets/fonts/JetBrainsMono-Regular.ttf); }
 
 :root {
   color-scheme: dark;
