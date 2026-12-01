@@ -212,6 +212,12 @@ Cancel then reached the 3D view under it as a fresh hover at the click
 point, which looked like the click went through. Tested in `events.rs`'s
 `rbx_native_tests`.
 
+And in `src/window.rs`, `zoom` restores a maximized window (`SW_RESTORE`)
+and maximizes any other, the toggle macOS's `zoom:` and the Linux backends
+already do. Upstream always sent `SW_MAXIMIZE`, so the maximize button the
+editor and Home draw in their own title bars could maximize a window but
+never restore it; only a title-bar double click or the snap keys could.
+
 
 ## `luau0-src` (0.24.1+luau748, MIT, `mlua-rs/luau-src-rs`)
 
