@@ -7,7 +7,7 @@ order: 40
 
 A Code | Graph toggle above each script shows it as a node graph, in the spirit of Unreal Blueprint. It's meant for people new to scripting and for accessibility. {.lead}
 
-<figure class="shot"><img src="../assets/features/graph-mode.webp" alt="A script shown as a node graph" width="1030" height="450" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/graph-mode.webp" alt="A script shown as a node graph" width="1030" height="450" loading="lazy"></figure>
 
 ## How it works
 

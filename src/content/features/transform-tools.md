@@ -7,7 +7,7 @@ order: 40
 
 Select, Move, Scale, Rotate and Transform are on the ribbon and on `1` to `5`. Transform gives you arrows, scale balls and rotate rings on the same selection at once. {.lead}
 
-<figure class="shot"><img src="../assets/clips/editor.webp" alt="Moving parts with the gizmo in the viewport" width="1280" height="720" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/editor.webp" alt="Moving parts with the gizmo in the viewport" width="1280" height="720" loading="lazy"></figure>
 
 ## How to use it
 

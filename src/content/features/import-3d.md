@@ -12,4 +12,4 @@ Model › Import 3D Model (or drop a file on the window) uploads an `.fbx`, `.ob
 - Needs an Open Cloud key with asset upload permission.
 - Meshes over Roblox's 20,000 triangle limit are refused up front, naming the mesh.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

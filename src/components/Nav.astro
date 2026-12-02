@@ -13,7 +13,7 @@ const { current, home = false } = Astro.props;
 <nav class:list={["nav", home ? "home" : "solid"]} id={home ? "nav" : undefined}>
   {home
     ? <a class="brand" href="#top"><svg width="24" height="17" aria-hidden="true"><use href="#mark"/></svg>RbxNative</a>
-    : <a class="brand" href="/index.html"><img src="/assets/logo.svg" alt="" width="24" height="17">RbxNative</a>}
+    : <a class="brand" href="/"><img src="/assets/logo.svg" alt="" width="24" height="17">RbxNative</a>}
   <div class="nav-links">
     {navLinks.map((link) => (
       <a class={link.class} aria-current={link.section && link.section === current ? "page" : undefined} href={home && link.home ? link.home : link.href}>{link.label}</a>

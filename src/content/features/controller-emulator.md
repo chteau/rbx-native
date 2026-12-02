@@ -17,4 +17,4 @@ Test › Controller opens an emulator for a Generic Gamepad, PS4, PS5, Xbox or G
 - Not in the Flatpak build.
 - The Windows side hasn't been tried on a real PC yet.
 
-More in the docs: [Playtesting](../docs/playtesting.html). {.see}
+More in the docs: [Playtesting](/docs/playtesting/). {.see}

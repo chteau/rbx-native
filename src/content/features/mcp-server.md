@@ -26,4 +26,4 @@ RbxNative has an MCP server like the one built into Roblox Studio. Point your AI
 
 In 0.2.1 it's under File › Beta Features › MCP server. From 0.2.2 it's a normal setting, on by default, with its own AI assistants page in Settings. The docs page has the setup for each client.
 
-More in the docs: [AI assistants](../docs/ai-assistants.html). {.see}
+More in the docs: [AI assistants](/docs/ai-assistants/). {.see}

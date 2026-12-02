@@ -13,4 +13,4 @@ The same editor builds for Windows (x64) and macOS (Apple Silicon). Both are exp
 - macOS: a `.dmg` or `install.sh`. Play runs the game in the Roblox app. The app is signed but not notarized, so the first open needs right-click, Open.
 - No GPU that can draw (like some Windows on ARM VMs) falls back instead of crashing.
 
-More in the docs: [Install](../docs/install.html). {.see}
+More in the docs: [Install](/docs/install/). {.see}

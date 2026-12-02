@@ -7,7 +7,7 @@ order: 20
 
 Manage Plugins › Popular plugins (also Plugins › Popular on the ribbon) lists free Creator Store plugins verified to run in RbxNative, with their store icon, creator, votes and a "Runs in RbxNative" badge. {.lead}
 
-<figure class="shot"><img src="../assets/features/plugins-manage.webp" alt="Manage Plugins listing installed plugins" width="690" height="660" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/plugins-manage.webp" alt="Manage Plugins listing installed plugins" width="690" height="660" loading="lazy"></figure>
 
 ## How to use it
 
@@ -21,4 +21,4 @@ Manage Plugins › Popular plugins (also Plugins › Popular on the ribbon) list
 - Downloads need your Open Cloud key, Roblox refuses anonymous plugin downloads.
 - Paid plugins are never offered. No plugin code ships with RbxNative, the catalog is just ids.
 
-More in the docs: [Plugins](../docs/plugins.html). {.see}
+More in the docs: [Plugins](/docs/plugins/). {.see}

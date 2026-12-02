@@ -15,4 +15,4 @@ order: 30
 - `rbxmerge`: three-way place merge, usable as a git merge driver.
 - `rbxcloud`: Open Cloud from a terminal.
 
-More in the docs: [Command line](../docs/command-line.html). {.see}
+More in the docs: [Command line](/docs/command-line/). {.see}

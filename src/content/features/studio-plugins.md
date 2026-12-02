@@ -7,7 +7,7 @@ order: 10
 
 Plugins from Studio's Plugins folder (including a Vinegar prefix on Linux) and from RbxNative's own folder run in their own sandboxed Luau VM, with the plugin API they need. {.lead}
 
-<figure class="shot"><img src="../assets/clips/plugins.webp" alt="A Roblox Studio plugin running inside RbxNative" width="1280" height="800" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/plugins.webp" alt="A Roblox Studio plugin running inside RbxNative" width="1280" height="800" loading="lazy"></figure>
 
 ## What works
 
@@ -24,4 +24,4 @@ Every plugin widget is its own dock tab. Drag it to any edge, tab it with Explor
 
 - Only an allow-listed part of the plugin API is there. The manager shows the last error that stopped a plugin from loading.
 
-More in the docs: [Plugins](../docs/plugins.html). {.see}
+More in the docs: [Plugins](/docs/plugins/). {.see}

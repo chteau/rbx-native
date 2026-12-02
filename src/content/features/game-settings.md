@@ -23,4 +23,4 @@ Home › Game Settings (or File › Game Settings) has Studio's tabs and edits t
 
 - Genre and thumbnail order stay a Creator Hub link.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

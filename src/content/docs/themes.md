@@ -4,7 +4,7 @@ description: "Restyle the whole editor."
 order: 70
 ---
 
-A theme can change the palette, sizes, the toolkit's widgets, the class icons and a few effects. Default, Light and High contrast are built in. {.lead}
+A theme can change the palette, sizes, the toolkit's widgets, the class icons and a few effects. Default, Light, High contrast and Roblox Studio Dark are built in. {.lead}
 
 ## Installing one
 
@@ -19,7 +19,7 @@ Put the folder in `themes/` and name it in `appearance.json`, `"default"` goes b
 
 ## Making one
 
-The [theme builder](../theme-builder/index.html) does it in the browser: pick colours, sizes, fonts and effects on a live copy of the editor, then download a .zip with the theme's folder inside, preview image included. Unzip it into `themes/` and pick it in Settings › Appearance. It can open a theme .zip too, to change one.
+The [theme builder](/theme-builder/) does it in the browser: pick colours, sizes, fonts and effects on a live copy of the editor, then download a .zip with the theme's folder inside, preview image included. Unzip it into `themes/` and pick it in Settings › Appearance. It can open a theme .zip too, to change one.
 
 ## Writing one by hand
 

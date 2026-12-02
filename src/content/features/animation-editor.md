@@ -7,7 +7,7 @@ order: 10
 
 Avatar › Animation opens the Animation Editor as its own tab, laid out like Blender's Animation workspace: the rig on its own stage with a floor grid, a dope sheet of the joints and a playback bar. {.lead}
 
-<figure class="shot"><img src="../assets/clips/animation.webp" alt="Keying a rig in the Animation Editor" width="1280" height="800" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/animation.webp" alt="Keying a rig in the Animation Editor" width="1280" height="800" loading="lazy"></figure>
 
 ## How to use it
 

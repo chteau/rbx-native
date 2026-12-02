@@ -7,7 +7,7 @@ order: 10
 
 Launching RbxNative without a file opens Home: New, Recent and your games. {.lead}
 
-<figure class="shot"><img src="../assets/features/home-templates.webp" alt="Home&#x27;s New row with templates" width="1160" height="200" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/home-templates.webp" alt="Home&#x27;s New row with templates" width="1160" height="200" loading="lazy"></figure>
 
 ## How to use it
 
@@ -20,4 +20,4 @@ Launching RbxNative without a file opens Home: New, Recent and your games. {.lea
 
 - Save as Template was asked for on the DevForum since 2019, Studio still doesn't have it.
 
-More in the docs: [Install](../docs/install.html). {.see}
+More in the docs: [Install](/docs/install/). {.see}

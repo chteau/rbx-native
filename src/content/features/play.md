@@ -7,7 +7,7 @@ order: 10
 
 Play publishes a copy of your place to a private sandbox experience, opens it in the Roblox client (Sober or Roséline on Linux, the Roblox app on macOS and Windows) and embeds the game window right over the 3D view. {.lead}
 
-<figure class="shot"><img src="../assets/clips/play.webp" alt="A playtest running embedded in the editor" width="1280" height="760" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/play.webp" alt="A playtest running embedded in the editor" width="1280" height="760" loading="lazy"></figure>
 
 ## How to use it
 
@@ -28,5 +28,6 @@ Play publishes a copy of your place to a private sandbox experience, opens it in
 - You need to be signed in to Roblox, and on Linux you need Sober or Roséline installed.
 - Places up to 150 MB.
 - If Sober can't join (like while it waits on an update), Play says so and uses Roséline if you have it.
+- No client installed, or no network? [Play (local)](/features/local-run/) needs neither.
 
-More in the docs: [Playtesting](../docs/playtesting.html). {.see}
+More in the docs: [Playtesting](/docs/playtesting/). {.see}

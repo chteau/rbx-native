@@ -16,4 +16,4 @@ The 3D viewer builds for WebAssembly and runs on WebGPU with the same renderer, 
 
 - Needs a browser with WebGPU. It's a viewer, not the editor.
 
-More in the docs: [Command line](../docs/command-line.html). {.see}
+More in the docs: [Command line](/docs/command-line/). {.see}

@@ -18,4 +18,4 @@ A place here is a local file you can branch in git like any other. `rbxmerge` me
 
 - Studio has no way to merge two copies of a place.
 
-More in the docs: [Command line](../docs/command-line.html). {.see}
+More in the docs: [Command line](/docs/command-line/). {.see}

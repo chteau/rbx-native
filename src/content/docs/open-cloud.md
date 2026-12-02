@@ -37,9 +37,9 @@ Three are needed for the basics. Everything else switches one feature on, and th
 Want everything to just work? Add every API like this. You can leave the Restrict toggles off, or turn them on and pick your games so the key can't touch anything else.
 
 <details class="shots"><summary>Scopes screenshots</summary>
-<figure class="shot"><img src="../assets/docs/key-scopes-1.webp" width="1291" height="799" loading="lazy" alt="Creator Dashboard key permissions: assets, developer-products, game-passes, groups, legacy-assets and legacy-groups with their operations added"></figure>
-<figure class="shot"><img src="../assets/docs/key-scopes-2.webp" width="1295" height="879" loading="lazy" alt="Key permissions continued: legacy-universes, memory-stores, universe-datastores and messaging-service with their operations added"></figure>
-<figure class="shot"><img src="../assets/docs/key-scopes-3.webp" width="1295" height="904" loading="lazy" alt="Key permissions continued: universe-places, ordered-data-stores, universe-place-instances, luau-execution-sessions, universe and inventory with their operations added"></figure>
+<figure class="shot"><img src="/assets/docs/key-scopes-1.webp" width="1291" height="799" loading="lazy" alt="Creator Dashboard key permissions: assets, developer-products, game-passes, groups, legacy-assets and legacy-groups with their operations added"></figure>
+<figure class="shot"><img src="/assets/docs/key-scopes-2.webp" width="1295" height="879" loading="lazy" alt="Key permissions continued: legacy-universes, memory-stores, universe-datastores and messaging-service with their operations added"></figure>
+<figure class="shot"><img src="/assets/docs/key-scopes-3.webp" width="1295" height="904" loading="lazy" alt="Key permissions continued: universe-places, ordered-data-stores, universe-place-instances, luau-execution-sessions, universe and inventory with their operations added"></figure>
 </details>
 
 ## Adding it

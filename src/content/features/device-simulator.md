@@ -19,4 +19,4 @@ The Test ribbon's Device menu letterboxes the 3D view to a device in a bezel and
 - Pixel density isn't simulated, the client has no way to report one.
 - The Flatpak build leaves out device simulation in Sober.
 
-More in the docs: [Playtesting](../docs/playtesting.html). {.see}
+More in the docs: [Playtesting](/docs/playtesting/). {.see}

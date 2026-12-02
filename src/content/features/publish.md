@@ -18,4 +18,4 @@ File › Save to Roblox and Publish to Roblox upload the open place as a new sav
 
 - Needs your Open Cloud key. A refused upload says why in Roblox's own words.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

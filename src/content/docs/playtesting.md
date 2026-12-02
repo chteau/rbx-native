@@ -4,7 +4,7 @@ description: "Hit Play and the game runs embedded in the editor."
 order: 40
 ---
 
-Roblox's client doesn't run natively on Linux, so Play goes through [Sober](https://sober.vinegarhq.org) or Roséline. Install one of them separately. {.lead}
+There are two ways to test. Play (local) runs the place on our own runtime, [Local Run](/features/local-run/), and needs nothing extra, not even a network. Play runs it in the real Roblox client, which doesn't run natively on Linux, so there it goes through [Sober](https://sober.vinegarhq.org) or Roséline. Install one of them separately. {.lead}
 
 ## Setup
 

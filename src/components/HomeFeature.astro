@@ -1,23 +1,28 @@
 ---
-// One row of "What's in it" on the home page. The text goes in the slot.
+// One feature with a picture in "What's in it" on the home page. The text goes in the slot.
 interface Props {
   title: string;
   // An icon from /assets/icons, without the extension.
-  icon: string;
+  icon?: string;
   // A clip from /assets/clips (with its .webp poster), or a still image.
   clip?: string;
   image?: string;
   // The clip's aria-label, or the image's alt text.
   label: string;
+  // Its page under /features/.
+  href?: string;
+  // The big one: picture and text side by side.
+  wide?: boolean;
 }
-const { title, icon, clip, image, label } = Astro.props;
+const { title, icon, clip, image, label, href, wide } = Astro.props;
 ---
-<article class="feature">
-    <div class="feature-text reveal">
-      <h3><span class="line"><span><img src={`/assets/icons/${icon}.svg`} alt="" width="22" height="22">{title}</span></span></h3>
-      <slot />
-    </div>
-    <div class="frame wipe reveal">{clip
-      ? <video data-clip src={`/assets/clips/${clip}.mp4`} poster={`/assets/clips/${clip}.webp`} muted loop playsinline preload="none" aria-label={label}></video>
-      : <img src={`/assets/clips/${image}.webp`} loading="lazy" alt={label}>}</div>
-  </article>
+<article class:list={["feature", { wide }]}>
+  <div class="frame wipe reveal">{clip
+    ? <video data-clip src={`/assets/clips/${clip}.mp4`} poster={`/assets/clips/${clip}.webp`} muted loop playsinline preload="none" aria-label={label}></video>
+    : <img src={`/assets/clips/${image}.webp`} loading="lazy" alt={label}>}</div>
+  <div class="feature-text">
+    <h3 class="reveal"><span class="line"><span>{icon && <img src={`/assets/icons/${icon}.svg`} alt="" width="20" height="20">}{title}</span></span></h3>
+    <slot />
+    {href && <p class="feature-more"><a href={href}>More on {title}</a></p>}
+  </div>
+</article>

@@ -4,7 +4,7 @@ description: "The tools that come with a source build."
 order: 80
 ---
 
-Releases ship the editor as `rbxnative` (`RbxNative.exe` on Windows, inside `RbxNative.app` on macOS). `cargo build --release` from a [source checkout](install.html#source) builds the rest, and names the editor `rbxstudio`. {.lead}
+Releases ship the editor as `rbxnative` (`RbxNative.exe` on Windows, inside `RbxNative.app` on macOS). `cargo build --release` from a [source checkout](/docs/install/#source) builds the rest, and names the editor `rbxstudio`. {.lead}
 
 | Binary | What it does |
 |---|---|
@@ -17,4 +17,4 @@ Releases ship the editor as `rbxnative` (`RbxNative.exe` on Windows, inside `Rbx
 
 ## MCP server {#mcp}
 
-The MCP server is on by default (Settings, AI assistants). Point your AI client at `rbxnative --mcp`. It can read and edit the place the editor has open, through the same tools Roblox's Studio MCP server names. [Setup for Claude, Cursor and VS Code](ai-assistants.html).
+The MCP server is on by default (Settings, AI assistants). Point your AI client at `rbxnative --mcp`. It can read and edit the place the editor has open, through the same tools Roblox's Studio MCP server names. [Setup for Claude, Cursor and VS Code](/docs/ai-assistants/).

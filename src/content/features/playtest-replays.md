@@ -8,7 +8,7 @@ summary: "Every playtest is recorded, then replayed in Edit mode. Export one to 
 
 Play records each player's position and camera, plus joins, deaths, respawns, damage, chat, warnings and errors. Sessions are saved as small `.rbxrec` files in your editor's config folder, never in the place. {.lead}
 
-<figure class="shot"><img src="../assets/features/playtest-replays.webp" alt="The Playtests dock with a recorded session on the timeline" width="1280" height="721" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/playtest-replays.webp" alt="The Playtests dock with a recorded session on the timeline" width="1280" height="721" loading="lazy"></figure>
 
 ## How to use it
 

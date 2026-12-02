@@ -7,7 +7,7 @@ order: 70
 
 `Ctrl+Shift+F` (`Ctrl+Shift+H` to replace) opens a dock that searches every script, open or not. {.lead}
 
-<figure class="shot"><img src="../assets/features/find-in-place.webp" alt="Find in Place results grouped per script" width="1280" height="320" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/find-in-place.webp" alt="Find in Place results grouped per script" width="1280" height="320" loading="lazy"></figure>
 
 ## How to use it
 

@@ -8,7 +8,7 @@ summary: "Find remote handlers that trust the client too much, plus a pre-publis
 
 View › Security Audit (also a ribbon toggle) checks every script in the place. {.lead}
 
-<figure class="shot"><img src="../assets/features/security-audit.webp" alt="The Security Audit dock listing findings" width="1280" height="721" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/security-audit.webp" alt="The Security Audit dock listing findings" width="1280" height="721" loading="lazy"></figure>
 
 ## What it flags
 

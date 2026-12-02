@@ -7,7 +7,7 @@ order: 80
 
 ## Command Bar
 
-<figure class="shot"><img src="../assets/clips/console.webp" alt="The Command Bar and the Output dock" width="1280" height="720" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/console.webp" alt="The Command Bar and the Output dock" width="1280" height="720" loading="lazy"></figure>
 
 - Multi-line: `Enter` adds a line, `Ctrl+Enter` runs, `Ctrl+Up`/`Down` walk the history, and the text stays after a run.
 - It yields: `task.wait`, `spawn` and `delay` resume on later frames while the editor stays usable.

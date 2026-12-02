@@ -6,12 +6,13 @@ import { projectLinks } from "../../data/site";
 
 export async function getStaticPaths() {
   const docs = await docsInOrder();
-  return docs.map((doc, i) => ({ params: { slug: doc.id }, props: { doc, prev: docs[i - 1], next: docs[i + 1], docs } }));
+  return docs.map((doc, i) => ({ params: { slug: doc.id === "index" ? undefined : doc.id }, props: { doc, prev: docs[i - 1], next: docs[i + 1], docs } }));
 }
 
 const { doc, prev, next, docs } = Astro.props;
 const { Content } = await render(doc);
-const href = (id: string) => `/docs/${id}.html`;
+// docs/index.md is the docs home, /docs/.
+const href = (id: string) => (id === "index" ? "/docs/" : `/docs/${id}/`);
 ---
 <DocPage
   title={`${doc.data.title} - RbxNative docs`}

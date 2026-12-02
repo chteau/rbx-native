@@ -10,7 +10,7 @@ Real Team Create isn't happening, that part belongs to Roblox. What exists is a 
 
 RbxNative has its side built in, only people in Studio need the plugin.
 
-<a class="primary" href="https://create.roblox.com/store/asset/96675894010955">Get the Studio plugin</a> <a class="secondary" href="../assets/TeamPresence.rbxmx" download>Download .rbxmx</a> {.get}
+<a class="primary" href="https://create.roblox.com/store/asset/96675894010955">Get the Studio plugin</a> <a class="secondary" href="/assets/TeamPresence.rbxmx" download>Download .rbxmx</a> {.get}
 
 1. Install it from the [Creator Store](https://create.roblox.com/store/asset/96675894010955) (it shows up in Studio's Toolbox, Plugins), or drop TeamPresence.rbxmx in Studio's plugins folder (Plugins tab, Plugins Folder) and restart Studio.
 2. Switch on Share my presence in the plugin's Collaborators panel. It opens by itself the first time, after that it's Plugins tab, Presence. In RbxNative it's View, Collaborators.

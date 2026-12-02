@@ -10,10 +10,10 @@ Unions made in Studio show up properly: the editor runs its own CSG boolean over
 ## How it works
 
 - Nested unions, negates and the inline parts Studio writes today are followed.
+- Union, Negate, Intersect and Separate on the Model tab make new ones, with Studio's shortcuts, and Studio opens them.
 - When the boolean fails, the recovered pieces still draw in their own colours.
 - Exports to glTF and FBX carve unions the same way.
 
 ## Limits
 
-- There's no Union or Negate tool to make new unions yet.
-- CSG with MeshPart operands isn't supported yet.
+- Union, Intersect and Negate on MeshParts is a beta: turn on Solid Modeling On Meshes in File › Beta Features.

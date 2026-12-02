@@ -7,7 +7,7 @@ order: 60
 
 File › Open Game (or a game card's "Open every place as one game" on Home) opens every place of an experience in one window. {.lead}
 
-<figure class="shot"><img src="../assets/features/whole-game.webp" alt="The Places bar switching between places of one game" width="1280" height="721" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/whole-game.webp" alt="The Places bar switching between places of one game" width="1280" height="721" loading="lazy"></figure>
 
 ## How to use it
 
