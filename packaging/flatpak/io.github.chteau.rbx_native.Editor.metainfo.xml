@@ -92,6 +92,16 @@
   </screenshots>
 
   <releases>
+    <release version="0.3.0" date="2026-12-02">
+      <description>
+        <p>Local Run, our own Roblox runtime: Run and Play (local) with physics, Humanoids, replication and the Core GUI, no Roblox client needed, plus an offline mode for the whole app. Also Script Sync with a folder on disk, a Roblox Studio Dark theme, EditableMesh and EditableImage, CSG on meshes, Team Presence on by default, Studio 0.749's API, and new Roblox API picked up without a new build.</p>
+      </description>
+    </release>
+    <release version="0.2.4" date="2026-11-28">
+      <description>
+        <p>Setting up a key from Home no longer closes the app, the move, scale and rotate handles keep their size on HiDPI screens, and the 3D view stays on screen in a small window or when the display reports no DPI.</p>
+      </description>
+    </release>
     <release version="0.2.3" date="2026-11-25">
       <description>
         <p>Union, Negate, Intersect and Separate, Reimport and Auto-Reimport, video uploads, Check Avatar Item drawing its findings on the item with more of Studio's mesh and cage checks, Studio's new camera and draggers as betas, adornments and selection cues that match Studio, and credits for every asset we ship.</p>

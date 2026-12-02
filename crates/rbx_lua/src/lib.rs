@@ -37,6 +37,8 @@ pub mod server;
 mod studio;
 pub mod tape;
 pub mod test_runner;
+mod unreleased;
+mod unsimulated;
 
 pub use debugger::{Breakpoint, Frame, Paused, Resume, Variable, STOPPED};
 pub use luau::{

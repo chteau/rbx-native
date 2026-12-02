@@ -94,6 +94,27 @@ fn windows_resources() {
     println!("cargo:rustc-link-arg-bin=rbxstudio={}", res.display());
 }
 
+/// The main thread's stack, in bytes: what Linux and macOS give a program's
+/// main thread by default.
+const MAIN_STACK: u32 = 8 * 1024 * 1024;
+
+/// Gives `rbxstudio.exe`'s main thread the stack Linux and macOS give theirs.
+/// Windows reserves 1 MiB unless the linker is told otherwise, and opening a
+/// place passed on the command line overflowed it in a debug build (`thread
+/// 'main' has overflowed its stack` just after the scene was built), where
+/// the same open from Home, or on Linux, was fine.
+fn windows_main_stack() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let arg = if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        format!("/STACK:{MAIN_STACK}")
+    } else {
+        format!("-Wl,--stack,{MAIN_STACK}")
+    };
+    println!("cargo:rustc-link-arg-bin=rbxstudio={arg}");
+}
+
 /// Names the app "RbxNative" on macOS: AppKit titles the app menu after
 /// the bundle's `CFBundleName`, and an unbundled binary has none, so the
 /// menu read "rbxstudio" (setting the process name at run time doesn't
@@ -134,6 +155,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed={BUNDLE_VARIABLE}");
     windows_resources();
+    windows_main_stack();
     mac_info_plist();
     cloudflared();
     slirp4netns();

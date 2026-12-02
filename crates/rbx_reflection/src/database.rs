@@ -17,8 +17,8 @@ use crate::parse::parse_dump;
 /// Supports property resolution via superclass inheritance and enum value lookup.
 #[derive(Debug, Clone)]
 pub struct ReflectionDatabase {
-    classes: HashMap<String, ClassDescriptor>,
-    enums: HashMap<String, EnumDescriptor>,
+    pub(crate) classes: HashMap<String, ClassDescriptor>,
+    pub(crate) enums: HashMap<String, EnumDescriptor>,
     /// Shared rather than copied: a database is cloned per Command Bar run.
     pub(crate) defaults: Arc<Defaults>,
     /// The dump's name for a legacy ContentId (see `content_id`).

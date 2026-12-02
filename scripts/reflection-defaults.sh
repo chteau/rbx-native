@@ -59,11 +59,32 @@ curl -fsSL "$URL" | jq -r --arg rev "$RBX_DOM_REV" '
   # Creator Store mesh); rbx-dom keeps the two apart, so `MeshSize` read 0.
   def legacy_aliases: {MeshPart: {MeshID: "MeshId", MeshSize: "InitialSize"}};
   # Classes the pinned rbx-dom predates, with the defaults a fresh
-  # `Instance.new` reads back in Studio 0.748 (version-8d7a1009c17e4ff8).
+  # `Instance.new` reads back in Studio 0.748 (version-8d7a1009c17e4ff8), or
+  # 0.749 (version-7f4fdf0456f844a4) where a comment says so.
   # A newer pin that has the class wins over these.
   def seq($v): {keypoints: [{time: 0.0, value: $v, envelope: 0.0}, {time: 1.0, value: $v, envelope: 0.0}]};
+  # The warp and detail layers both particle emitters gained in Studio 0.749
+  # (version-7f4fdf0456f844a4), as a fresh one reads them back there. The
+  # two textures are the defaults Roblox ships, named by asset id.
+  def warp_and_detail: {
+    AlphaErosion: {NumberSequence: seq(0.0)}, BaseWarpStrength: {NumberSequence: seq(1.0)},
+    DetailContent: {Content: {Uri: "rbxassetid://122825750317644"}}, DetailEnabled: {Bool: false},
+    DetailRotSpeed: {NumberRange: [0.0, 0.0]}, DetailRotation: {NumberRange: [0.0, 0.0]},
+    DetailScrollSpeedX: {NumberSequence: seq(0.0)}, DetailScrollSpeedY: {NumberSequence: seq(0.0)},
+    DetailSize: {NumberSequence: seq(1.0)}, DetailSquash: {NumberSequence: seq(0.0)},
+    DetailWarpStrength: {NumberSequence: seq(1.0)},
+    WarpContent: {Content: {Uri: "rbxassetid://109051681185542"}}, WarpEnabled: {Bool: false},
+    WarpRotSpeed: {NumberRange: [0.0, 0.0]}, WarpRotation: {NumberRange: [0.0, 0.0]},
+    WarpScrollSpeedX: {NumberSequence: seq(0.0)}, WarpScrollSpeedY: {NumberSequence: seq(0.0)},
+    WarpSize: {NumberSequence: seq(1.0)}, WarpSquash: {NumberSequence: seq(0.0)}
+  };
   def measured: {
-    ParticleEmitter2D: {Defaults: {
+    # Creatable by game scripts from Studio 0.749 on.
+    AnimationPlayer: {Defaults: {
+      AnimationContent: {Content: "None"}, AutoPlay: {Bool: true}, Enabled: {Bool: true},
+      IsPlaying: {Bool: false}, Loop: {Bool: true}, Speed: {Float32: 1.0}, TimePosition: {Float64: 0.0}
+    }},
+    ParticleEmitter2D: {Defaults: (warp_and_detail + {
       Acceleration: {Vector2: [0.0, 0.0]}, Blend: {Float32: 0.0}, Brightness: {Float32: 1.0},
       Color: {ColorSequence: {keypoints: [{time: 0.0, color: [1.0, 1.0, 1.0]}, {time: 1.0, color: [1.0, 1.0, 1.0]}]}},
       Drag: {Float32: 0.0}, EmissionAngle: {Float32: 0.0}, EmissionMode: {Enum: 1},
@@ -76,13 +97,25 @@ curl -fsSL "$URL" | jq -r --arg rev "$RBX_DOM_REV" '
       SpreadAngle: {Float32: 0.0}, Squash: {NumberSequence: seq(0.0)},
       TextureContent: {Content: {Uri: "rbxasset://textures/particles/sparkles_main.dds"}},
       TimeScale: {Float32: 1.0}, Transparency: {NumberSequence: seq(0.0)}, ZIndex: {Int32: 1}
-    }}
+    })}
   };
   # Properties the pinned rbx-dom predates on classes it has, as a new
-  # Camera and Play's camera read them back in Studio 0.748, Orthographic
-  # Camera beta on or off. rbx-dom's own value wins.
+  # Camera and the camera Play makes read them back in Studio 0.748, Orthographic
+  # Camera beta on or off. The value rbx-dom has wins.
   def measured_properties: {
-    Camera: {ProjectionType: {Enum: 0}, OrthographicSize: {Float32: 35.0}, OrthographicMode: {Enum: 0}}
+    Camera: {ProjectionType: {Enum: 0}, OrthographicSize: {Float32: 35.0}, OrthographicMode: {Enum: 0}},
+    # The properties new in Studio 0.749, as a fresh instance reads them back
+    # (StarterGui.InteractionMode from the Command Bar, as game scripts
+    # are refused it).
+    Atmosphere: {StartDistance: {Float32: 0.0}},
+    AudioRecorder: {Layout: {Enum: 1}},
+    ParticleEmitter: warp_and_detail,
+    StarterGui: {InteractionMode: {Enum: 0}},
+    TextChatCommand: {DeliverMessage: {Bool: false}, MatchMode: {Enum: 0}},
+    # Body colours rbx-dom leaves out: a fresh one reads (0, 0, 0), as
+    # GetAppliedDescription on a bare rig does live.
+    HumanoidDescription: ({Color3: [0, 0, 0]} as $black | {HeadColor: $black, LeftArmColor: $black,
+      LeftLegColor: $black, RightArmColor: $black, RightLegColor: $black, TorsoColor: $black})
   };
   {
     Source: ("rojo-rbx/rbx-dom@" + $rev),

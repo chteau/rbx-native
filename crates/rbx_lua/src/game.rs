@@ -33,6 +33,9 @@ impl LuaGame {
                 return Ok(service);
             }
         }
+        if crate::unreleased::switched_off(class) {
+            return Ok(Value::Nil);
+        }
         let found = LuaGame::service(&self.ctx.dom(), class);
         let referent = match found {
             Some(referent) => referent,
@@ -186,8 +189,12 @@ impl UserData for LuaGame {
                     return Ok(method);
                 }
             }
-            match found {
-                Some(referent) => LuaInstance::new(referent, this.ctx.clone()).into_lua(lua),
+            if let Some(referent) = found {
+                return LuaInstance::new(referent, this.ctx.clone()).into_lua(lua);
+            }
+            let signal = || crate::engine::events::game_signal(key.as_str()).0;
+            match crate::unsimulated::index(lua, this.ctx.database(), "DataModel", &key, signal)? {
+                Some(value) => Ok(value),
                 None => Err(mlua::Error::runtime(format!(
                     "{key} is not a valid member of DataModel"
                 ))),

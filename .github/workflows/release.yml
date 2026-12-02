@@ -123,6 +123,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # rbx_bytecode's build.rs reads the graph with `cargo metadata
+      # --offline`, which wants packages a cold runner never fetched for its
+      # own target (a Linux-only crate on Windows), so fetch them all first.
+      - name: cargo fetch
+        shell: bash
+        run: cargo fetch --locked
+
       # RBX_NATIVE_RELEASE is what makes this a build that updates itself.
       - name: cargo build --release
         shell: bash

@@ -21,6 +21,7 @@ use crate::hooks::Hooks;
 use crate::instance::LuaInstance;
 use crate::plugin::api::Arg;
 use crate::plugin::arg;
+use crate::unreleased::Caller;
 
 /// The frame signals a server has. `PreRender`/`RenderStepped` exist on
 /// the server too but never fire there (Roblox fires them on clients only).
@@ -760,6 +761,12 @@ impl Hooks for ServerHooks {
             return wait_for_child(lua).map(|f| Some(Value::Function(f)));
         }
         not_scriptable(ctx, referent, class, key)?;
+        if let Some(error) = crate::unreleased::game_property(class, key, false) {
+            return Err(error);
+        }
+        if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Game)? {
+            return Ok(Some(value));
+        }
         // Nothing registers `GetCore`'s values on a server, and the call
         // waits forever there (rbx_sim's CoreGuiApi `server_get_core`).
         if class == "StarterGui" && key == "GetCore" && !self.client.get() {
@@ -857,6 +864,9 @@ impl Hooks for ServerHooks {
         };
         let value = replaced.as_ref().unwrap_or(value);
         not_scriptable(ctx, referent, class, key)?;
+        if let Some(error) = crate::unreleased::game_property(class, key, true) {
+            return Err(error);
+        }
         self.mark.set(ctx.dom().changes().len());
         let mut written = false;
         if let Some(stored) = self

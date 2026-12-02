@@ -202,6 +202,28 @@ mod tests {
     }
 
     #[test]
+    fn a_class_only_a_newer_api_dump_has_is_offered() {
+        const DUMP: &str = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/API-Dump.json"
+        ));
+        let mut newer: serde_json::Value = serde_json::from_str(DUMP).unwrap();
+        newer["Classes"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "Name": "FutureWidget", "Superclass": "Instance", "Tags": [], "Members": []
+            }));
+        let mut database = database();
+        database
+            .merge_newer(ReflectionDatabase::from_json_str(&newer.to_string()).unwrap())
+            .unwrap();
+        let listed = choices(&database, Some("Workspace"), "futurew");
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].class == "FutureWidget" && listed[0].legal);
+    }
+
+    #[test]
     fn avatar_settings_is_not_offered() {
         let listed = choices(&database(), Some(DATA_MODEL), "avatar");
         assert!(listed.iter().all(|choice| choice.class != "AvatarSettings"));
