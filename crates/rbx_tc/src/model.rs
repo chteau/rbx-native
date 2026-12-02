@@ -302,13 +302,21 @@ impl Model {
                 props,
                 parent,
             } => {
-                if let Some(old) = self.refs.remove(id) {
-                    self.ids.remove(&old);
-                    dom.remove(old);
-                }
-                let r = dom.new_instance(class, class, None);
-                self.refs.insert(*id, r);
-                self.ids.insert(r, *id);
+                // The server sends some objects twice (a service, then again
+                // with its child count): keep the first so its children stay.
+                let r = match self.refs.get(id).copied().filter(|r| dom.get(*r).is_some_and(|i| i.class() == class)) {
+                    Some(r) => r,
+                    None => {
+                        if let Some(old) = self.refs.remove(id) {
+                            self.ids.remove(&old);
+                            dom.remove(old);
+                        }
+                        let r = dom.new_instance(class, class, None);
+                        self.refs.insert(*id, r);
+                        self.ids.insert(r, *id);
+                        r
+                    }
+                };
                 for (name, v) in props {
                     self.set(dom, r, name, v);
                 }
@@ -397,6 +405,17 @@ fn shared_variant(b: &[u8]) -> Variant {
 mod tests {
     use super::*;
     use crate::items::Decoder;
+
+    #[test]
+    fn an_object_sent_twice_keeps_its_children() {
+        let (mut m, mut dom) = (Model::new(), WeakDom::new());
+        let new = |id, class: &str, parent| Item::New { id, class: class.into(), props: vec![], parent };
+        for it in [new(1, "Workspace", None), new(5, "Script", Some(2)), new(2, "Folder", Some(1)), new(2, "Folder", Some(1))] {
+            m.apply(&mut dom, &it);
+        }
+        let folder = m.dom_ref(2).unwrap();
+        assert_eq!(dom.get(folder).unwrap().children().len(), 1);
+    }
 
     #[test]
     fn builds_a_tree_from_a_real_session() {
