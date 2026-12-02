@@ -137,13 +137,13 @@ fn install_into(
 }
 
 fn download(url: &str, progress: &Progress) -> Result<Vec<u8>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = rbx_net::config()
         .timeout_global(Some(Duration::from_secs(60)))
         .build()
         .into();
     let mut response = agent
         .get(url)
-        .header("User-Agent", "rbx-native")
+        .header("User-Agent", rbx_net::USER_AGENT)
         .call()
         .map_err(|err| format!("could not download {url}: {err}"))?;
     let announced = response

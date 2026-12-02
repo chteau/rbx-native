@@ -43,6 +43,8 @@ pub(in crate::shell) struct Command {
     /// Display text from `shortcuts::hint`, e.g. `Ctrl+S`.
     pub(in crate::shell) hint: Option<String>,
     pub(in crate::shell) run: Run,
+    /// Whether running it needs Roblox's servers: greyed out offline.
+    pub(in crate::shell) needs_roblox: bool,
     /// `name` and `label` lower-cased and split into words once, here,
     /// rather than on every keystroke for every row: Quick Open ranks every
     /// instance in the place (see `change_class::rank_split`).
@@ -72,7 +74,13 @@ impl Command {
         hint: Option<String>,
         run: Run,
     ) -> Self {
+        let needs_roblox = match &run {
+            Run::Action(action) => crate::offline::needs_roblox(action.as_ref()),
+            Run::Ribbon(command) => command.needs_roblox(),
+            _ => false,
+        };
         Self {
+            needs_roblox,
             name_key: Key::new(&name),
             label_key: Key::new(&label),
             label,
@@ -81,6 +89,11 @@ impl Command {
             hint,
             run,
         }
+    }
+
+    /// Whether the row is greyed out right now.
+    pub(in crate::shell) fn cut_off(&self) -> bool {
+        self.needs_roblox && crate::offline::blocked()
     }
 
     /// What the row reads: an instance by its name (its path is the
@@ -110,16 +123,27 @@ pub(in crate::shell) fn registry(
         )
     };
     let mut commands = Vec::new();
-    for menu in menus {
-        for item in &menu.items {
-            let OwnedMenuItem::Action {
-                name,
-                action,
-                disabled: false,
-                ..
-            } = item
-            else {
-                continue;
+    // Walks a menu and its submenus: a command in a submenu is still a
+    // palette row, filed under the top-level menu's name.
+    fn walk(
+        items: &[OwnedMenuItem],
+        category: &str,
+        commands: &mut Vec<Command>,
+        command: &impl Fn(&str, &str, Option<String>, Run) -> Command,
+    ) {
+        for item in items {
+            let (name, action) = match item {
+                OwnedMenuItem::Action {
+                    name,
+                    action,
+                    disabled: false,
+                    ..
+                } => (name, action),
+                OwnedMenuItem::Submenu(sub) => {
+                    walk(&sub.items, category, commands, command);
+                    continue;
+                }
+                _ => continue,
             };
             // The palette does not list its own openers: from inside it,
             // either would only do what typing or deleting `>` does.
@@ -127,13 +151,24 @@ pub(in crate::shell) fn registry(
             if any.is::<MenuCommandPalette>() || any.is::<MenuQuickOpen>() {
                 continue;
             }
+            // A command two menus hold (View's and Window's debugging
+            // tools) is one row, under the first.
+            let listed = commands.iter().any(|command: &Command| {
+                matches!(&command.run, Run::Action(listed) if listed.partial_eq(action.as_ref()))
+            });
+            if listed {
+                continue;
+            }
             commands.push(command(
-                &menu.name,
+                category,
                 name.trim_end_matches('…'),
                 hint(action.as_ref()),
                 Run::Action(action.boxed_clone()),
             ));
         }
+    }
+    for menu in menus {
+        walk(&menu.items, &menu.name, &mut commands, &command);
     }
     commands.extend(Tool::TRANSFORM.into_iter().map(|tool| {
         let hint = tool_command(tool).and_then(crate::shortcuts::hint);
@@ -177,7 +212,7 @@ fn tool_command(tool: Tool) -> Option<crate::shortcuts::Command> {
         Tool::Scale => Some(Command::ToolScale),
         Tool::Rotate => Some(Command::ToolRotate),
         Tool::Transform => Some(Command::ToolTransform),
-        Tool::Sun | Tool::Pivot | Tool::Terrain => None,
+        Tool::Sun | Tool::Pivot | Tool::Terrain | Tool::Constraint => None,
     }
 }
 

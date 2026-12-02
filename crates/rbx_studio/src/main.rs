@@ -106,7 +106,25 @@
 // line uses still print: `attach_parent_console` below.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+// `println!` and `eprintln!` that never panic, for every module below. Std's
+// panic when the write fails, and a console that went away (the terminal
+// that launched the editor was closed, a caller closed its end of the pipe)
+// must not take the editor down with it; on Windows that panic lands in a
+// window procedure, which cannot unwind, and aborts. Tests keep std's, whose
+// output the harness captures.
+#[cfg(not(test))]
+macro_rules! println {
+    () => { $crate::console::line(&mut ::std::io::stdout().lock(), format_args!("")) };
+    ($($arg:tt)*) => { $crate::console::line(&mut ::std::io::stdout().lock(), format_args!($($arg)*)) };
+}
+#[cfg(not(test))]
+macro_rules! eprintln {
+    () => { $crate::console::line(&mut ::std::io::stderr().lock(), format_args!("")) };
+    ($($arg:tt)*) => { $crate::console::line(&mut ::std::io::stderr().lock(), format_args!($($arg)*)) };
+}
+
 mod accent;
+mod activity;
 mod align;
 mod anim_editor;
 mod argon_client;
@@ -118,6 +136,7 @@ mod change_class;
 mod class_icons;
 mod cli;
 mod command_bar;
+mod console;
 mod crash_log;
 mod credits;
 mod debugger;
@@ -136,12 +155,14 @@ mod key_store;
 mod kits;
 mod launcher;
 mod layers;
+mod live_dump;
 mod localization;
 mod login_flow;
 mod luau_lsp;
 mod mcp;
 mod menu_bar;
 mod notes;
+mod offline;
 mod pacing;
 mod packs;
 mod place_templates;
@@ -278,6 +299,12 @@ fn main() {
     crash_log::init();
     // Before anything can ask whether a beta feature is on.
     beta::init();
+    // `InsertService:LoadAsset` and `game:GetObjects` in Edit download what
+    // the Toolbox would insert, for the Command Bar and for a plugin that
+    // runs before any command has; nothing is ever uploaded.
+    rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
+        mcp::toolbox_fetch(id).map(|(dom, _)| dom)
+    }));
     // Clears the last update's leftovers and starts the launch check, on its
     // own thread: nothing here waits for the network.
     updater::startup();
@@ -287,11 +314,22 @@ fn main() {
         if let Ok(cache) = rbx_assets::AssetCache::new(None) {
             cache.trim_to_default();
         }
+        home::untitled::sweep();
+        if let Some(folder) = recovery::folder() {
+            recovery::sweep_locks(&folder);
+        }
     });
     // Loaded once, up front: the CLI's `--quality` still wins when given (see
     // `parse`), and the Explorer's initial visibility set comes straight from
     // here since nothing on the command line can express it.
     let settings = Settings::load();
+    // Offline mode is one switch for the whole app, kept in `rbx_net` from
+    // here on: every window reads it there, and Settings › Account writes
+    // it there and to disk.
+    rbx_net::set_forced(settings.offline);
+    // Before anything builds the reflection database, which the cached
+    // newer API dump has to reach first.
+    live_dump::startup();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let cli::Arguments {
         path,
@@ -318,6 +356,9 @@ fn main() {
         quality,
         ..settings
     };
+    // From here on stderr is the app's, not the command line's: copied into
+    // the session log, which Help › Open Logs Folder finds.
+    crash_log::start_session();
     // Before any place is built: the first build starts at this level
     // instead of the top, which a small GPU may not even fit.
     rbx_viewer::prefer_level(quality);
@@ -336,6 +377,7 @@ fn main() {
         verbose,
         configure: None,
         settings_only: false,
+        test_peer: false,
         repro: None,
     };
 
@@ -361,7 +403,22 @@ fn main() {
     let app = gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .with_quit_mode(gpui_kit::QuitMode::LastWindowClosed);
+    // macOS hands a place opened from Finder or `open -a` to the app as an
+    // open-document event, not as an argument: the launch's own arrives
+    // before `run` starts, later ones while it runs.
+    let (opened_tx, mut opened) = futures::channel::mpsc::unbounded::<PathBuf>();
+    app.on_open_urls(move |urls| {
+        for url in urls {
+            if let Some(path) = url::Url::parse(&url)
+                .ok()
+                .and_then(|url| url.to_file_path().ok())
+            {
+                let _ = opened_tx.unbounded_send(path);
+            }
+        }
+    });
     app.run(move |cx| {
+        let path = path.or_else(|| opened.try_recv().ok());
         gpui_kit::init(cx);
         install_fonts(cx);
         theme::startup(&theme, &overrides, cx);
@@ -371,12 +428,16 @@ fn main() {
         workspace_view::install_key_bindings(cx);
         menu_bar::install_key_bindings(cx);
         menu_bar::install_app(cx);
+        activity::track_windows(cx);
         // Quitting ends every thread with the process: give team presence a
         // moment to leave its room first, so a host's goodbye reaches the
         // others instead of leaving them on a dead address.
         cx.on_app_quit(|_| {
             crash_log::quit_cleanly();
+            recovery::release_all();
             rbx_presence::client::leave_all(PRESENCE_LEAVE_LIMIT);
+            home::untitled::discard_all();
+            crash_log::finish_session();
             async {}
         })
         .detach();
@@ -416,15 +477,19 @@ fn main() {
                     if let Err(failed) = open_editor(&path, boot, cx) {
                         let (message, _) = *failed;
                         eprintln!("rbxstudio: {message}");
+                        crash_log::finish_session();
                         std::process::exit(1);
                     }
                     launcher::startup::check_in_background(has_key, cx);
                 }
                 home::Route::Wizard(plan) => {
-                    launcher::open_wizard(Rc::new(RefCell::new(Some(boot))), plan, None, cx);
+                    launcher::open_wizard(Rc::new(RefCell::new(Some(boot))), plan, None, false, cx);
                 }
                 home::Route::Home => launcher::open_home(Rc::new(RefCell::new(Some(boot))), cx),
             });
+            while let Some(path) = futures::StreamExt::next(&mut opened).await {
+                cx.update(|cx| launcher::open_document(path, cx));
+            }
         })
         .detach();
     });
@@ -444,7 +509,8 @@ fn themed(settings: Settings, mode: ThemeMode) -> Settings {
 /// File › Close Place's way back: Home again, with a boot read from disk as
 /// `main` reads it (the session saved its settings as they changed). The
 /// launch aids (`--select`, `--run`) were for the first place only.
-pub(crate) fn open_home_again(cx: &mut App) {
+/// `maximized` when the editor it replaces was, so Home comes back the same.
+pub(crate) fn open_home_again(maximized: bool, cx: &mut App) {
     let user = packs::UserContent::load();
     let settings = themed(Settings::load(), user.theme.palette.mode);
     let boot = EditorBoot {
@@ -452,7 +518,7 @@ pub(crate) fn open_home_again(cx: &mut App) {
         launch: Launch::default(),
         user,
     };
-    launcher::open_home(Rc::new(RefCell::new(Some(boot))), cx);
+    launcher::open_home_maximized(Rc::new(RefCell::new(Some(boot))), maximized, cx);
 }
 
 /// File › New / Open…: a new editor window on `path`, with the boot read
@@ -535,7 +601,10 @@ pub(crate) fn open_editor(
             )))
         }
     };
-    if let Err(err) = home::remember(home::RecentPlace {
+    // An untitled place joins the Recent list once it's saved somewhere.
+    if home::untitled::is_untitled(path) {
+        home::untitled::opened(path);
+    } else if let Err(err) = home::remember(home::RecentPlace {
         path: dunce::canonicalize(path).unwrap_or(path.to_path_buf()),
         universe_id: None,
         place_id: None,
@@ -668,16 +737,25 @@ enum SettingsHost {
 
 impl Global for SettingsHost {}
 
+/// The page Home asked its Settings to open on while the host loaded.
+struct HomeSettingsPage(&'static str);
+
+impl Global for HomeSettingsPage {}
+
 /// Studio Settings with no place open. The Settings window is built around
 /// an editor (it applies every change to one live), so Home gets a hidden
 /// one over an empty place that starts no plugins, presence or MCP, never
 /// takes the menus, and goes when Settings closes. The window opens first
 /// and its pages fill in once that place has loaded off the UI thread.
-pub(crate) fn open_settings_from_home(cx: &mut App) {
+/// `page` names the page to show (as `Page::from_key` reads it).
+pub(crate) fn open_settings_from_home(page: Option<&'static str>, cx: &mut App) {
     match cx.try_global::<SettingsHost>() {
         Some(SettingsHost::Ready { shell, .. }) => {
             if let Some(shell) = shell.upgrade() {
-                shell.update(cx, |shell, cx| shell.open_settings(cx));
+                shell.update(cx, |shell, cx| match page {
+                    Some(page) => shell.open_settings_on(page, cx),
+                    None => shell.open_settings(cx),
+                });
                 return;
             }
         }
@@ -686,9 +764,19 @@ pub(crate) fn open_settings_from_home(cx: &mut App) {
             let Some(window) = *window else {
                 return;
             };
+            if let Some(page) = page {
+                cx.set_global(HomeSettingsPage(page));
+            }
             if shell::bring_settings_forward(window.into(), cx) {
                 return;
             }
+        }
+        None => {}
+    }
+    match page {
+        Some(page) => cx.set_global(HomeSettingsPage(page)),
+        None if cx.has_global::<HomeSettingsPage>() => {
+            cx.remove_global::<HomeSettingsPage>();
         }
         None => {}
     }
@@ -762,9 +850,20 @@ fn host_settings(
     options.focus = false;
     let mut host = None;
     let opened = cx.open_window(options, |window, cx| {
-        let shell = cx.new(|cx| Shell::new("Settings", place, settings, launch, user, window, cx));
+        let page = cx
+            .has_global::<HomeSettingsPage>()
+            .then(|| cx.remove_global::<HomeSettingsPage>().0);
+        let shell = cx.new(|cx| {
+            let mut shell = Shell::new("Settings", place, settings, launch, user, window, cx);
+            shell.settings_open_on = page;
+            shell
+        });
         host = Some(shell.downgrade());
-        cx.new(|cx| Root::new(crate::window_blur::wrap(shell, cx), window, cx))
+        let id = shell.entity_id();
+        let view = crate::window_blur::wrap(shell, cx);
+        // Never shown: the log's Settings line is the window that is.
+        activity::unnamed(id);
+        cx.new(|cx| Root::new(view, window, cx))
     });
     let (Ok(hidden), Some(shell)) = (opened, host) else {
         cx.remove_global::<SettingsHost>();
@@ -903,7 +1002,8 @@ fn load_viewed(
     launch: &Launch,
     icon_pack: IconPack,
 ) -> Result<Place, String> {
-    let bytes = std::fs::read(path).map_err(|err| format!("failed to read {path:?}: {err}"))?;
+    let bytes =
+        std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
     let format = Format::sniff(&bytes);
     launch.say(format!(
         "read {} ({} bytes, {} place)",
@@ -990,6 +1090,7 @@ fn read_script(path: &Path) -> String {
         Ok(source) => source,
         Err(err) => {
             eprintln!("rbxstudio: failed to read {}: {err}", path.display());
+            crash_log::finish_session();
             std::process::exit(1);
         }
     }

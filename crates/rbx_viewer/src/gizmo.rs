@@ -36,14 +36,17 @@ pub(crate) use skin::{Profile, HOVER_THICKNESS, PLANE_HALF, VIEW_COLOR, VIEW_RIN
 /// Chosen to read like Studio's: comfortably grabbable without burying a
 /// small part inside its own handles.
 const SCREEN_FRACTION: f32 = 0.2;
+/// A classic Move arrow's shape below is Studio 0.748's, measured (see
+/// `skin::CLASSIC_MOVE_REACH`): a 3 px shaft from 35 px out and a 20 px cone
+/// 11 px across, of a 129.5 px reach.
 /// Where a dragger's shaft starts, in arm lengths. The gap around the origin
 /// is what leaves the part itself clickable for a free cursor drag.
-pub const SHAFT_START: f32 = 0.24;
+pub const SHAFT_START: f32 = 0.27;
 /// Where the shaft ends and the arrowhead begins, in arm lengths.
-pub(crate) const HEAD_START: f32 = 0.72;
+pub(crate) const HEAD_START: f32 = 0.845;
 /// The shaft's and the arrowhead's radii, in arm lengths.
-pub(crate) const SHAFT_RADIUS: f32 = 0.03;
-pub(crate) const HEAD_RADIUS: f32 = 0.105;
+pub(crate) const SHAFT_RADIUS: f32 = 0.0116;
+pub(crate) const HEAD_RADIUS: f32 = 0.0425;
 /// How far off a dragger's centre line a ray still counts as grabbing it, in
 /// arm lengths. Wider than the arrowhead on purpose: a handle that can only
 /// be grabbed by its exact silhouette is one the user misses repeatedly.
@@ -223,6 +226,17 @@ impl Handles {
             skin: Skin::Classic,
             eye: Vec3::ZERO,
         }
+    }
+
+    /// Where the arrow on `axis`'s `sign` end starts measuring its arm from:
+    /// the pivot, whatever the selection's size, as in Studio.
+    pub fn arrow_base(&self, _axis: Axis, _sign: f32) -> Vec3 {
+        self.origin
+    }
+
+    /// The tip of the arrow on `axis`'s `sign` end.
+    pub fn arrow_tip(&self, axis: Axis, sign: f32) -> Vec3 {
+        self.arrow_base(axis, sign) + self.direction(axis) * sign * self.arm
     }
 
     pub fn origin(&self) -> Vec3 {

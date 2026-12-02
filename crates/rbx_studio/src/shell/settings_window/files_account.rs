@@ -34,6 +34,7 @@ pub(super) struct RecoveryControls {
     /// The setting as the field last showed it, to notice a reset elsewhere.
     copy_name_seen: String,
     accounts_error: Option<SharedString>,
+    pub(super) key_removal: super::key_remove::KeyRemoval,
     /// The owner and key name last written to the accounts index, so a
     /// check is recorded once.
     labelled: Option<(SharedString, SharedString, SharedString)>,
@@ -86,6 +87,7 @@ impl RecoveryControls {
                 copy_name,
                 copy_name_seen,
                 accounts_error: None,
+                key_removal: Default::default(),
                 labelled: None,
             },
             Subscription::join(subscription, commit),
@@ -394,11 +396,39 @@ impl SettingsWindow {
         } else {
             div().into_any_element()
         };
+        let api_on = updater::api_dump();
+        let api_description: SharedString = match rbx_reflection::ReflectionDatabase::active_dump() {
+            _ if !api_on => "Off: scripts, Properties and Insert Object only know the API this build shipped with. Applies from the next launch.".into(),
+            rbx_reflection::ActiveDump::Bundled => "Downloads Roblox\u{2019}s newest API dump once a day, so new classes and members work without a new build. You\u{2019}re on the bundled one until the next launch.".into(),
+            rbx_reflection::ActiveDump::Fetched { version, added } => {
+                format!("On {version}, downloaded from Roblox and merged over the bundled one, adding {added}.").into()
+            }
+        };
+        let shell = self.shell.clone();
+        let weak = cx.entity().downgrade();
+        let api = Row::new(
+            "Newer Roblox API",
+            toggle("api-dump", api_on, move |_, _, cx| {
+                if let Err(error) = updater::set_api_dump(!api_on) {
+                    shell.update(cx, |shell, _| {
+                        shell
+                            .output
+                            .push_warning(&format!("could not save updates.json: {error}"));
+                    });
+                }
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            }),
+        )
+        .describe(api_description)
+        .changed(!api_on, |_, _| {
+            let _ = updater::set_api_dump(true);
+        });
         Section::new(
             "Updates",
             vec![
                 automatic,
                 Row::new("Check for updates", control).describe(description),
+                api,
             ],
         )
     }
@@ -537,6 +567,14 @@ impl SettingsWindow {
                     },
                     owner: Some(account.owner.clone().into()),
                 },
+                // Offline, or Roblox out of reach: still this account's
+                // card, saying why it wasn't checked, not a nameless one.
+                Some(account) if launcher::key_unreachable(check) => launcher::KeySummary {
+                    name: account.key_name.clone().into(),
+                    tag: None,
+                    meta: format!("{} \u{b7} {}", account.owner, summary.meta).into(),
+                    owner: Some(account.owner.clone().into()),
+                },
                 _ => summary,
             }
         };
@@ -604,6 +642,7 @@ impl SettingsWindow {
                             .child(summary.meta.clone()),
                     ),
             )
+            .children(self.remove_key_button(cx))
             .child(
                 h_flex()
                     .id("open-publishing")
@@ -864,7 +903,12 @@ impl SettingsWindow {
         let play = self.play_sandbox_section(cx);
         vec![
             Section {
-                head: Some(key_card.into_any_element()),
+                head: Some(
+                    v_flex()
+                        .child(key_card)
+                        .children(self.remove_key_strip(cx))
+                        .into_any_element(),
+                ),
                 ..Section::new(
                     "Roblox",
                     vec![
@@ -888,6 +932,27 @@ impl SettingsWindow {
                             "Your friends see you in Studio, with the place when it\u{2019}s linked.",
                         )
                         .changed(presence, |shell, cx| shell.set_studio_presence(false, cx)),
+                        {
+                            let offline = rbx_net::forced();
+                            let detected = rbx_net::status() == rbx_net::Status::Detected;
+                            let control = if rbx_net::env_forced() {
+                                readout("On (RBX_NATIVE_OFFLINE)").into_any_element()
+                            } else {
+                                toggle(
+                                    "offline-mode",
+                                    offline,
+                                    self.set(move |shell, cx| shell.set_offline(!offline, cx)),
+                                )
+                                .into_any_element()
+                            };
+                            Row::new("Offline mode", control)
+                            .describe(if detected {
+                                "Roblox can\u{2019}t be reached right now, so RbxNative is offline already. Publishing, cloud places, DataStores and Play (real client) wait for the network; Play (local) and cached assets keep working."
+                            } else {
+                                "Work without the network: nothing reaches Roblox or the web. Publishing, cloud places, DataStores and Play (real client) are off; Play (local) and cached assets keep working."
+                            })
+                            .changed(offline, |shell, cx| shell.set_offline(false, cx))
+                        },
                     ],
                 )
             },

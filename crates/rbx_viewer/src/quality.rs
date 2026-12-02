@@ -125,9 +125,14 @@ pub(crate) struct QualityProfile {
     /// How far from the eye the sun's shadow map still reaches, in studs. One
     /// map, no cascades, so this trades directly against its sharpness.
     pub(crate) shadow_distance: f32,
-    /// False keeps the post chain but skips the bloom passes, which is what
-    /// takes the glow off a Neon part.
+    /// False keeps the post chain but skips the bloom passes, and with them
+    /// any Neon glow whatever `neon_glow` says.
     pub(crate) bloom: bool,
+    /// False ignores the place's `SunRaysEffect` and `DepthOfFieldEffect`,
+    /// the screen-space passes Roblox drops on its low levels along with
+    /// bloom (its docs only say they "may render differently" there; they
+    /// step with `bloom` here). `BlurEffect` stays: games use it for menus.
+    pub(crate) screen_effects: bool,
     /// False ignores the place's `ColorCorrectionEffect`.
     pub(crate) color_correction: bool,
     /// How many of the place's `PointLight`s, `SpotLight`s and `SurfaceLight`s
@@ -147,6 +152,9 @@ pub(crate) struct QualityProfile {
     /// False stops the environment terms sampling the sky probe: a `Reflectance`
     /// part or a metal falls back to one flat sky colour instead of a reflection.
     pub(crate) env_reflections: bool,
+    /// The share of the environment's specular a surface's material shows, 0
+    /// to 1 (see `table::env_specular`). `Reflectance` keeps its whole sky.
+    pub(crate) env_specular: f32,
     /// How far geometry is still drawn at full strength, in studs; beyond it the
     /// last stretch fades into the sky. `f32::INFINITY` never fades.
     pub(crate) render_distance: f32,
@@ -194,6 +202,29 @@ pub(crate) struct QualityProfile {
     /// `renderer/water.wgsl`) rather than only the sky, which is itself the
     /// flat sky colour where `env_reflections` is off.
     pub(crate) water_reflections: bool,
+    /// How much of Studio's Neon glow is drawn, which steps at levels of its
+    /// own rather than with `bloom` (see `table::neon_glow`).
+    pub(crate) neon_glow: NeonGlow,
+}
+
+/// Studio's three looks for an opaque Neon part's glow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NeonGlow {
+    /// None at all, and none of it on the face either.
+    Off,
+    /// Fainter near the part, with more of the weaker channels in it.
+    Reduced,
+    Full,
+}
+
+impl std::fmt::Display for NeonGlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NeonGlow::Off => "none",
+            NeonGlow::Reduced => "reduced",
+            NeonGlow::Full => "full",
+        })
+    }
 }
 
 #[cfg(test)]

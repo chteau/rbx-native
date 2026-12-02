@@ -121,6 +121,27 @@ fn a_part_reads_its_transparency_and_reflectance_off_the_dom() {
 }
 
 #[test]
+fn a_block_packs_the_surface_patterns_it_shows_three_bits_a_face() {
+    let properties: std::collections::BTreeMap<String, Variant> = [
+        ("TopSurface", Variant::Enum(3)),
+        ("BottomSurface", Variant::Enum(4)),
+        ("FrontSurface", Variant::Enum(2)),
+        // A hinge is a fitting, not a pattern: left flat.
+        ("RightSurface", Variant::Enum(6)),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_owned(), value))
+    .collect();
+    assert_eq!(surfaces(&properties), 3 << 3 | 4 << 12 | 2 << 15);
+    assert_eq!(surfaces(&Default::default()), 0);
+    let mut smooth = properties.clone();
+    smooth.insert("Material".to_owned(), Variant::Enum(272));
+    assert_eq!(surfaces(&smooth), 0, "SmoothPlastic shows no surfaces");
+    smooth.insert("Material".to_owned(), Variant::Enum(256));
+    assert_eq!(surfaces(&smooth), surfaces(&properties));
+}
+
+#[test]
 fn a_transparency_between_zero_and_one_only_marks_a_part_translucent() {
     let mut scene = Scene::from_dom(&test_place(), &ReflectionDatabase::embedded()).unwrap();
 
@@ -155,6 +176,7 @@ fn bounds_wrap_the_corners_of_a_rotated_box() {
         color: [0.0; 3],
         alpha: 1.0,
         reflectance: 0.0,
+        surfaces: 0,
         size: Vec3::splat(2.0),
         casts_shadow: true,
         id: PartId::whole(Ref::new(0)),
@@ -200,6 +222,7 @@ fn only_the_invisible_and_the_opted_out_stop_casting() {
         color: [0.0; 3],
         alpha,
         reflectance: 0.0,
+        surfaces: 0,
         size: Vec3::ONE,
         casts_shadow: flag,
         id: PartId::whole(Ref::new(0)),
@@ -354,15 +377,15 @@ fn absorbing_the_same_union_twice_merges_it_once() {
     assert_eq!(scene.parts().len(), parts_before);
 }
 
-/// Only a place that actually holds glass pays for the copy a refracting
-/// surface reads (see `renderer::post::Targets::want_refraction`), so the
-/// question has to be answered from the scene rather than assumed.
+/// Only a place that actually holds glass or see-through Neon pays for the
+/// copy those surfaces read (see `renderer::post::Targets::want_refraction`),
+/// so the question has to be answered from the scene rather than assumed.
 #[test]
-fn a_place_knows_whether_anything_in_it_is_glass() {
+fn a_place_knows_whether_anything_in_it_reads_behind() {
     let database = ReflectionDatabase::embedded();
     assert!(!Scene::from_dom(&test_place(), &database)
         .unwrap()
-        .has_glass());
+        .reads_behind());
 
     let mut dom = test_place();
     let part = dom
@@ -380,7 +403,18 @@ fn a_place_knows_whether_anything_in_it_is_glass() {
         .properties_mut()
         .insert("Material".to_string(), Variant::Enum(1568));
 
-    assert!(Scene::from_dom(&dom, &database).unwrap().has_glass());
+    assert!(Scene::from_dom(&dom, &database).unwrap().reads_behind());
+
+    // See-through Neon blends over the copy too; opaque Neon doesn't.
+    let mut set = |key: &str, value| {
+        dom.get_mut(part)
+            .unwrap()
+            .properties_mut()
+            .insert(key.to_string(), value);
+        Scene::from_dom(&dom, &database).unwrap().reads_behind()
+    };
+    assert!(!set("Material", Variant::Enum(288)));
+    assert!(set("Transparency", Variant::Float32(0.4)));
 }
 
 // A plugin's 0/0 once put a whole model at NaN, and the scene's bounds, the

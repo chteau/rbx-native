@@ -8,7 +8,7 @@ use gpui_kit::{rgb, rgba, Rgba, WindowBackgroundAppearance};
 
 use super::pack::{self, inside, Manifest, ThemePack};
 use super::palette::{self, build};
-use super::{Palette, DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID};
+use super::{Palette, DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID, ROBLOX_STUDIO_DARK_ID};
 use crate::accent::contrast;
 
 fn scratch() -> PathBuf {
@@ -450,7 +450,14 @@ fn installed_lists_the_built_in_themes_first_then_valid_themes_by_name() {
         .collect();
     assert_eq!(
         ids,
-        [DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID, "alpha", "zeta"]
+        [
+            DEFAULT_ID,
+            ROBLOX_STUDIO_DARK_ID,
+            HIGH_CONTRAST_ID,
+            LIGHT_ID,
+            "alpha",
+            "zeta"
+        ]
     );
 }
 
@@ -616,6 +623,7 @@ fn the_built_in_themes_keep_three_to_one_for_controls() {
 fn the_built_in_themes_load_in_their_own_mode_and_ship_a_preview() {
     for (id, mode) in [
         (DEFAULT_ID, ThemeMode::Dark),
+        (ROBLOX_STUDIO_DARK_ID, ThemeMode::Dark),
         (HIGH_CONTRAST_ID, ThemeMode::Dark),
         (LIGHT_ID, ThemeMode::Light),
     ] {
@@ -644,7 +652,7 @@ fn a_light_theme_without_widgets_gets_light_widgets() {
 #[test]
 fn the_built_in_themes_cannot_be_shadowed_or_uninstalled() {
     let themes = scratch();
-    for id in [LIGHT_ID, HIGH_CONTRAST_ID] {
+    for id in [LIGHT_ID, HIGH_CONTRAST_ID, ROBLOX_STUDIO_DARK_ID] {
         let dir = theme(&themes, id, Some(r##"{"colors":{"dock":"#FF0000"}}"##));
         assert_eq!(
             ThemePack::load_from(&themes, id).unwrap().palette,
@@ -660,7 +668,7 @@ fn the_built_in_themes_cannot_be_shadowed_or_uninstalled() {
 /// the toolkit's widgets never drift from the chrome around them.
 #[test]
 fn the_built_in_widgets_paint_their_theme_s_palette() {
-    for id in [LIGHT_ID, HIGH_CONTRAST_ID] {
+    for id in [LIGHT_ID, HIGH_CONTRAST_ID, ROBLOX_STUDIO_DARK_ID] {
         let pack = ThemePack::embedded(id).unwrap();
         let widgets = serde_json::to_value(&pack.widgets).unwrap();
         for (key, token) in pack::PALETTE_WIDGETS {
@@ -725,4 +733,71 @@ fn high_contrast_code_clears_aaa() {
             assert!(ratio >= 7., "{name} on {ground} is {ratio:.2}:1, below 7:1");
         }
     }
+}
+
+/// Roblox Studio Dark is Studio's own palette, colour for colour. These are
+/// the exact 0-255 RGB values the documented `Settings().Studio.Theme:GetColor`
+/// API returned for Studio 0.748 in dark mode (MainBackground, InputFieldBackground,
+/// Titlebar, MainText/DimmedText/Disabled, MainButton + its Hover, and the
+/// Script* syntax roles). If Studio's numbers ever move, this test is the
+/// anchor that says so.
+#[test]
+fn roblox_studio_dark_is_studios_exact_palette() {
+    let pack = ThemePack::embedded(ROBLOX_STUDIO_DARK_ID).unwrap();
+    assert_eq!(pack.id, ROBLOX_STUDIO_DARK_ID);
+    assert_eq!(pack.palette.mode, ThemeMode::Dark);
+    assert!(pack.warnings.is_empty(), "{:?}", pack.warnings);
+    assert!(super::is_reserved(ROBLOX_STUDIO_DARK_ID));
+
+    let color = |name: &str| pack.palette.color(name);
+    // MainBackground #191A1F — the window, menu bar and every panel.
+    assert_eq!(color("black"), rgb(0x191A1F));
+    assert_eq!(color("dock"), rgb(0x191A1F));
+    // chrome/tile/menu_bar follow dock/black through Default's references.
+    assert_eq!(color("chrome"), rgb(0x191A1F));
+    assert_eq!(color("tile"), rgb(0x191A1F));
+    assert_eq!(color("menu_bar"), rgb(0x191A1F));
+    assert_eq!(color("field_select"), rgb(0x282931)); // InputFieldBackground
+    assert_eq!(color("border"), rgb(0x202227)); // Titlebar
+    assert_eq!(color("text"), rgb(0xBCBEC8)); // MainText
+    assert_eq!(color("text2"), rgb(0x6A6F81)); // DimmedText
+    assert_eq!(color("text3"), rgb(0x494D5A)); // MainText[Disabled]
+    assert_eq!(color("check_on"), rgb(0x335FFF)); // MainButton (accent)
+    assert_eq!(color("accent_hover"), rgb(0x528BFF)); // MainButton[Hover]
+    assert_eq!(color("warning"), rgb(0xF57630)); // WarningText
+    assert_eq!(color("text_error"), rgb(0xE75750)); // ErrorText
+    assert_eq!(color("viewport_background"), rgb(0x202227)); // ViewPortBackground
+
+    // The widgets paint the same numbers.
+    let widgets = serde_json::to_value(&pack.widgets).unwrap();
+    assert_eq!(widgets["colors"]["background"], "#191A1F");
+    assert_eq!(widgets["colors"]["title_bar.background"], "#191A1F");
+    assert_eq!(widgets["colors"]["primary.background"], "#335FFF");
+    assert_eq!(widgets["colors"]["list.active.background"], "#13235D"); // Item[Selected]
+
+    // The Script Editor: ScriptBackground as the code area, and Studio's own
+    // syntax colours. Read through the typed highlight the way the kit does;
+    // the colours round-trip through HSL, so allow a single 8-bit step.
+    let highlight = pack.widgets.highlight.as_ref().expect("a highlight block");
+    let near = |a: Rgba, hex: u32| {
+        let b = rgb(hex);
+        let step = |x: f32, y: f32| ((x - y) * 255.).abs() <= 1.;
+        assert!(
+            step(a.r, b.r) && step(a.g, b.g) && step(a.b, b.b),
+            "{a:?} is not within one step of #{hex:06X}"
+        );
+    };
+    near(
+        Rgba::from(highlight.editor_background.expect("an editor background")),
+        0x202227, // ScriptBackground
+    );
+    let syntax = serde_json::to_value(&highlight.syntax).unwrap();
+    let ink = |name: &str| -> Rgba {
+        let hsla: gpui_kit::Hsla = serde_json::from_value(syntax[name]["color"].clone()).unwrap();
+        hsla.into()
+    };
+    near(ink("string"), 0x8EE9B6); // ScriptString
+    near(ink("comment"), 0x6A6F81); // ScriptComment
+    near(ink("keyword"), 0xEB7973); // ScriptKeyword
+    near(ink("number"), 0xF2BA2A); // ScriptNumber
 }

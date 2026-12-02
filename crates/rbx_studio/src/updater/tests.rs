@@ -355,6 +355,8 @@ fn prefs_default_to_automatic() {
     assert_eq!(prefs, Prefs::default());
     let off: Prefs = serde_json::from_str(r#"{"automatic":false}"#).unwrap();
     assert!(!off.automatic);
+    // A file from before the API dump switch keeps it on.
+    assert!(off.api_dump);
 }
 
 #[test]
@@ -391,4 +393,12 @@ fn only_this_repos_release_pages_are_opened() {
     ] {
         assert_eq!(release::notes_page(bad), list);
     }
+}
+
+#[test]
+fn every_request_names_the_release_version() {
+    assert_eq!(
+        rbx_net::USER_AGENT,
+        concat!("rbx-native/", env!("CARGO_PKG_VERSION"))
+    );
 }

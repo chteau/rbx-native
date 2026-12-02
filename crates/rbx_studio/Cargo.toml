@@ -1,6 +1,6 @@
 [package]
 name = "rbx_studio"
-version = "0.2.4"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -28,6 +28,10 @@ lsp-types = "0.97"
 # second copy of the crate would not typecheck.
 image = "0.25.10"
 rbx_assets = { path = "../rbx_assets" }
+# The per-frame pixel loops (readback swap, viewport blur, canvas and widget
+# mattes, the blurred backdrop): their own crate so a dev build optimises
+# them while this one builds at opt-level 0.
+rbx_pixels = { path = "../rbx_pixels" }
 # Ctrl+S serializes with the same encoder `rbx_viewer::read_place` already
 # pulls in transitively; declared directly since `save` calls it by name.
 rbx_binary = { path = "../rbx_binary" }
@@ -35,6 +39,9 @@ rbx_binary = { path = "../rbx_binary" }
 # opening a place straight from Roblox. Already in the tree through
 # `rbx_viewer`'s asset fetches.
 rbx_cloud = { path = "../rbx_cloud" }
+# Each material's default physical properties (Mass, CurrentPhysicalProperties).
+rbx_materials = { path = "../rbx_materials" }
+rbx_sim = { path = "../rbx_sim" }
 # Play/Test without Studio: probe, channel, tunnel, launcher, embedding.
 rbx_play = { path = "../rbx_play" }
 # The Security Audit dock runs the whole-place remote/script audit.
@@ -46,6 +53,8 @@ rbx_bytecode = { path = "../rbx_bytecode" }
 rbx_loren = { path = "../rbx_loren" }
 # Find in Place's regex option; already in the tree through rbx_loren and rbx_play.
 regex = "1"
+# Script Sync's file watcher; already in the tree (transitive).
+notify = "7"
 # Canonical place paths without Windows' `\\?\` prefix, which Home's Recent
 # list used to show; already in the tree.
 dunce = "1"
@@ -80,6 +89,8 @@ rbx_viewer = { path = "../rbx_viewer" }
 # files with this crate's already-tested `is_xml`/`serialize`.
 rbx_xml = { path = "../rbx_xml" }
 rbx_wasm = { path = "../rbx_wasm" }
+# One permission model for MCP clients and plugins.
+rbx_permissions = { path = "../rbx_permissions" }
 # Lossless Luau parser the script graph is built from.
 full_moon = { version = "3", features = ["luau"] }
 # Format Document in the script editor and the Command Bar. Built on the same
@@ -102,11 +113,6 @@ resvg = "0.46"
 # GPUI's own handle type: the X11 window id the pointer lock warps in comes out
 # of it, so a second copy of the crate would not typecheck.
 raw-window-handle = "0.6"
-# Already in the tree under GPUI's X11 backend; `xfixes` hides the cursor,
-# `randr` is where the display's refresh rate comes from, and `render` plus
-# `damage` draw a blurred theme's backdrop on GNOME (`window_blur`), and
-# `resource_manager` reads `Xft.dpi` the way GPUI does (`display`).
-x11rb = { version = "0.13", features = ["damage", "randr", "render", "resource_manager", "xfixes"] }
 
 # Dock layout state serialization, uses same version serde_json brings in.
 serde = { version = "1", features = ["derive"] }
@@ -116,6 +122,7 @@ serde = { version = "1", features = ["derive"] }
 # dock's plain-JSON search calls) is the same feature `rbx_cloud` already
 # turns on for its own `ureq`.
 ureq = { version = "3", features = ["json"] }
+rbx_net = { path = "../rbx_net" }
 # `luau-lsp` names files by `file://` URI; converting a path both ways,
 # Windows drive letters and percent-escapes included, is exactly this. Already
 # in the tree (under `ureq`), at this version.
@@ -169,6 +176,13 @@ futures = "0.3"
 # Cargo.lock through rbx_play.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# Already in the tree under GPUI's X11 backend; `xfixes` hides the cursor,
+# `randr` is where the display's refresh rate comes from, and `render` plus
+# `damage` draw a blurred theme's backdrop on GNOME (`window_blur`), and
+# `resource_manager` reads `Xft.dpi` the way GPUI does (`display`). Linux
+# only: every use is `cfg(target_os = "linux")`, and elsewhere cargo's
+# `unused_dependencies` lint flags it.
+x11rb = { version = "0.13", features = ["damage", "randr", "render", "resource_manager", "xfixes"] }
 # The sound preview's output: the PulseAudio protocol in pure Rust (PipeWire
 # speaks it too), so nothing links against libasound or libpulse.
 pulseaudio = "0.3"
@@ -181,6 +195,8 @@ cpal = "0.15"
 # (`shell::chrome`) and macOS's About panel (`menu_bar::native`). Both
 # already in Cargo.lock through GPUI's macOS back end.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The session log's stderr redirect (`crash_log::session`), as on Linux.
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
@@ -208,6 +224,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Kernel",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

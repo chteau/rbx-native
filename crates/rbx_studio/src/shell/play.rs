@@ -334,7 +334,12 @@ fn embed_give_up(watch: &ClientWatch) -> Option<EmbedError> {
 fn wait_healthy(url: &str, token: &str) -> bool {
     let deadline = Instant::now() + HEALTH_BUDGET;
     loop {
-        if ureq::get(url).header(TOKEN_HEADER, token).call().is_ok() {
+        if rbx_net::agent()
+            .get(url)
+            .header(TOKEN_HEADER, token)
+            .call()
+            .is_ok()
+        {
             return true;
         }
         if Instant::now() >= deadline {
@@ -355,7 +360,7 @@ fn session_id() -> String {
 impl Shell {
     /// The ribbon's Play tile.
     pub(in crate::shell) fn play_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.play.phase != Phase::Idle {
+        if self.play.phase != Phase::Idle || self.offline_refuses("Play (real client)", cx) {
             return;
         }
         self.play.main_window = crate::pointer_lock::window_id(window);
@@ -453,6 +458,7 @@ impl Shell {
                 if running {
                     shell.play.pending_launcher = Some(launcher);
                     shell.play.confirm_close = true;
+                    crate::activity::info("dialog opened: Roblox is already running");
                     cx.notify();
                 } else {
                     shell.play_continue(launcher, false, cx);
@@ -463,6 +469,9 @@ impl Shell {
     }
 
     fn play_cancel_close(&mut self, cx: &mut Context<Self>) {
+        if self.play.confirm_close {
+            crate::activity::info("dialog closed: Roblox is already running (Cancel)");
+        }
         self.play.confirm_close = false;
         self.play.pending_launcher = None;
         self.play.attempt += 1;
@@ -472,6 +481,9 @@ impl Shell {
     }
 
     fn play_close_and_continue(&mut self, cx: &mut Context<Self>) {
+        if self.play.confirm_close {
+            crate::activity::info("dialog closed: Roblox is already running (Close and Play)");
+        }
         self.play.confirm_close = false;
         match self.play.pending_launcher.take() {
             Some(launcher) => self.play_continue(launcher, true, cx),
@@ -481,6 +493,9 @@ impl Shell {
 
     /// Steps 3 to 8 of the module doc.
     fn play_continue(&mut self, launcher: Launcher, close_first: bool, cx: &mut Context<Self>) {
+        // Here rather than at the click: a start the user cancels at
+        // "Roblox is already running" never started.
+        crate::activity::info("Play starting (real client)");
         let attempt = self.play.attempt;
         let Some(sandbox) = self.play.sandbox else {
             return self.play_stop(
@@ -665,10 +680,18 @@ impl Shell {
                         };
                         match client.update_place_settings(universe_id, place_id, &update) {
                             Ok(_) => Ok(name),
-                            Err(err) => Err(format!(
-                                "The sandbox could not be renamed to \u{201c}{name}\u{201d} ({err}); \
-                                 its API key needs the universe.place:write scope."
-                            )),
+                            Err(err) => {
+                                let why = client
+                                    .refusal_reason(&err, universe_id, "universe.place:write")
+                                    .unwrap_or_else(|| {
+                                        "Its API key needs the universe.place:write scope."
+                                            .to_owned()
+                                    });
+                                Err(format!(
+                                    "The sandbox could not be renamed to \u{201c}{name}\u{201d} \
+                                     ({err}). {why}"
+                                ))
+                            }
                         }
                     });
                     Ok((restart, rename))
@@ -1346,6 +1369,7 @@ impl Shell {
         self.play.confirm_close = false;
         self.play.pending_launcher = None;
         let message = reason.message();
+        crate::activity::info(format_args!("Play ended: {message}"));
         let feedback = if reason.is_failure() {
             Feedback::Error(message)
         } else {

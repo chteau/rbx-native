@@ -283,7 +283,7 @@ impl WorkspaceView {
             Tool::Move => handles.grab(ray).or_else(|| handles.grab_plane(ray)),
             Tool::Rotate => handles.grab_ring(ray),
             Tool::Transform | Tool::Pivot => handles.grab(ray).or_else(|| handles.grab_ring(ray)),
-            Tool::Select | Tool::Scale | Tool::Sun | Tool::Terrain => None,
+            Tool::Select | Tool::Scale | Tool::Sun | Tool::Terrain | Tool::Constraint => None,
         }
     }
 
@@ -398,7 +398,7 @@ impl WorkspaceView {
         // An armed `Ref` row takes the press whatever the tool: no handle,
         // body grab or brush may start under a click that is choosing an
         // instance, and a pick is one instance, so no extend either.
-        if self.ref_picking {
+        if self.ref_picking || self.transform.tool == Tool::Constraint {
             cx.emit(ViewportAction::Pick {
                 ray,
                 cycling: modifiers.alt,
@@ -606,7 +606,8 @@ impl WorkspaceView {
             | Tool::Transform
             | Tool::Sun
             | Tool::Pivot
-            | Tool::Terrain => None,
+            | Tool::Terrain
+            | Tool::Constraint => None,
         };
         let end = end.map(End::of);
         if end.is_some() || grip.is_some() {
@@ -628,7 +629,7 @@ impl WorkspaceView {
         let anchor = self.targets.anchor()?;
         match self.transform.tool {
             // Edit Pivot's handles are `grab_pivot`'s.
-            Tool::Select | Tool::Sun | Tool::Pivot | Tool::Terrain => None,
+            Tool::Select | Tool::Sun | Tool::Pivot | Tool::Terrain | Tool::Constraint => None,
             Tool::Move => self
                 .grab_axis(&handles, ray)
                 .or_else(|| next_gen::grab_plane(&handles, anchor, ray)),
@@ -843,6 +844,7 @@ impl WorkspaceView {
                                 grid,
                                 snap_to_parts: self.guides.settings.snap_to_parts
                                     && !modifiers.shift,
+                                bounding_boxes: self.guides.settings.use_bounding_boxes,
                                 pose,
                                 orthographic: self.orthographic,
                                 last: self.landed_on(),
@@ -1009,7 +1011,16 @@ impl WorkspaceView {
                 phase: super::JointPhase::Release,
             });
         }
+        let moved = self.dragged;
         if let Some(drag) = self.drop_drag() {
+            if moved
+                && matches!(
+                    drag,
+                    Drag::Axis { .. } | Drag::Plane { .. } | Drag::Slide { .. }
+                )
+            {
+                cx.emit(ViewportAction::MoveEnded);
+            }
             self.snapped = None;
             // Every handle back on, wherever the handles now stand.
             self.show_gizmo(self.transform.gizmo());

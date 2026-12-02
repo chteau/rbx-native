@@ -33,7 +33,18 @@ fn next_gen_handles_take_studios_measured_size() {
     };
     assert!((at(false) - 4.96).abs() < 0.02, "{}", at(false));
     assert!((at(true) - 3.87).abs() < 0.02, "{}", at(true));
-    assert_eq!(handles(Skin::Classic).arm(), 3.0);
+    // Classic Move's arrows reach 2.27 plain arms (Studio 0.748, measured),
+    // or the arm a small view's floor gave when that is longer; its rings
+    // keep the arm.
+    let plain = crate::gizmo::arm_length(Vec3::ZERO, pose, false);
+    let classic = |arm, rings| {
+        Handles::new(Vec3::ZERO, basis(None), arm)
+            .skinned(Skin::Classic, pose, false, rings)
+            .arm()
+    };
+    assert!((classic(plain, false) - plain * super::CLASSIC_MOVE_REACH).abs() < 1e-4);
+    assert_eq!(classic(plain * 3.0, false), plain * 3.0);
+    assert_eq!(classic(3.0, true), 3.0);
     let flat = Handles::new(Vec3::ZERO, basis(None), 3.0).skinned(Skin::NextGen, pose, true, false);
     assert!((flat.arm() - 1.98).abs() < 1e-5);
 }

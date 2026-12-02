@@ -53,6 +53,10 @@ pub(crate) enum MenuId {
     WallyOverflow,
     ScriptAnalysisOverflow,
     FindInPlaceOverflow,
+    MicroProfilerOverflow,
+    RemoteInspectorOverflow,
+    LeakFinderOverflow,
+    LoadTestOverflow,
     WatchOverflow,
     CallStackOverflow,
     TerrainOverflow,
@@ -67,6 +71,7 @@ pub(crate) enum MenuId {
     TestsOverflow,
     BytecodeOverflow,
     ToolboxOverflow,
+    AssetManagerOverflow,
     LayersOverflow,
     LorenOverflow,
     AvatarPreset,
@@ -77,10 +82,22 @@ pub(crate) enum MenuId {
     InsertPart,
     InsertScript,
     InsertGui,
+    InsertEffect,
+    ScriptFind,
     RibbonMaterial,
     RibbonImport,
+    RibbonMore,
+    RibbonAttachment,
+    RibbonConstraint,
+    RibbonWeld,
+    RibbonDragger,
+    RibbonTexture,
     InsertOptions,
     UiResolution,
+    /// Test › Offline: update or remove the place's offline pack.
+    OfflinePack,
+    TestPlayers,
+    TestData,
     UiInsert,
     UiConstraint,
     ViewportScreen,
@@ -122,6 +139,10 @@ impl MenuId {
             MenuId::WallyOverflow => "menu-wally",
             MenuId::ScriptAnalysisOverflow => "menu-script-analysis",
             MenuId::FindInPlaceOverflow => "menu-find-in-place",
+            MenuId::MicroProfilerOverflow => "menu-micro-profiler",
+            MenuId::RemoteInspectorOverflow => "menu-remote-inspector",
+            MenuId::LeakFinderOverflow => "menu-leak-finder",
+            MenuId::LoadTestOverflow => "menu-load-test",
             MenuId::WatchOverflow => "menu-watch",
             MenuId::CallStackOverflow => "menu-call-stack",
             MenuId::TerrainOverflow => "menu-terrain",
@@ -135,6 +156,7 @@ impl MenuId {
             MenuId::TestsOverflow => "menu-tests",
             MenuId::BytecodeOverflow => "menu-bytecode",
             MenuId::ToolboxOverflow => "menu-toolbox",
+            MenuId::AssetManagerOverflow => "menu-asset-manager",
             MenuId::LayersOverflow => "menu-layers",
             MenuId::LorenOverflow => "menu-loren",
             MenuId::AvatarPreset => "menu-avatar-preset",
@@ -145,10 +167,21 @@ impl MenuId {
             MenuId::InsertPart => "menu-insert-part",
             MenuId::InsertScript => "menu-insert-script",
             MenuId::InsertGui => "menu-insert-gui",
+            MenuId::InsertEffect => "menu-insert-effect",
+            MenuId::ScriptFind => "menu-script-find",
             MenuId::RibbonMaterial => "menu-ribbon-material",
             MenuId::RibbonImport => "menu-ribbon-import",
+            MenuId::RibbonMore => "menu-ribbon-more",
+            MenuId::RibbonAttachment => "menu-ribbon-attachment",
+            MenuId::RibbonConstraint => "menu-ribbon-constraint",
+            MenuId::RibbonWeld => "menu-ribbon-weld",
+            MenuId::RibbonDragger => "menu-ribbon-dragger",
+            MenuId::RibbonTexture => "menu-ribbon-texture",
             MenuId::InsertOptions => "menu-insert-options",
             MenuId::UiResolution => "menu-ui-resolution",
+            MenuId::OfflinePack => "menu-offline-pack",
+            MenuId::TestPlayers => "menu-test-players",
+            MenuId::TestData => "menu-test-data",
             MenuId::UiInsert => "menu-ui-insert",
             MenuId::UiConstraint => "menu-ui-constraint",
             MenuId::ViewportScreen => "menu-viewport-screen",
@@ -208,6 +241,8 @@ impl MenuNav {
 /// plain item stays a one-liner at the call site.
 pub(super) struct Item {
     icon: Option<IconName>,
+    /// A class's own icon in place of `icon`, for a row that inserts one.
+    class_icon: Option<crate::explorer::ClassIcon>,
     label: SharedString,
     enabled: bool,
     checked: bool,
@@ -220,6 +255,7 @@ pub(super) struct Item {
 pub(super) fn item(label: impl Into<SharedString>) -> Item {
     Item {
         icon: None,
+        class_icon: None,
         label: label.into(),
         enabled: true,
         checked: false,
@@ -247,6 +283,12 @@ impl Item {
         self
     }
 
+    /// `class`'s Explorer icon, for a row that makes one.
+    pub(super) fn class_icon(mut self, class: &str, pack: crate::class_icons::IconPack) -> Self {
+        self.class_icon = Some(crate::explorer::resolve_icon(class, pack));
+        self
+    }
+
     /// A row with no real handler behind it yet. It still draws, seeing
     /// what Studio offers here, greyed, beats a menu that quietly omits it
     /// (the same rule `menu_bar`'s disabled items follow).
@@ -270,7 +312,11 @@ impl Item {
         mut self,
         action: impl Fn(&mut Shell, &mut Context<Shell>) + 'static,
     ) -> Self {
-        self.action = Some(Rc::new(action));
+        let label = self.label.clone();
+        self.action = Some(Rc::new(move |shell, cx| {
+            crate::activity::info(format_args!("menu: {label}"));
+            action(shell, cx)
+        }));
         self
     }
 }
@@ -519,9 +565,14 @@ fn row(shell: Entity<Shell>, index: usize, item: &Item, highlighted: bool) -> im
     let enabled = item.is_enabled();
     let action = item.action.clone();
 
-    row_chrome(
+    row_chrome_with(
         ("menu-item", index),
-        item.icon,
+        match item.class_icon.clone() {
+            Some(icon) => Some(super::rows::class_icon(icon)),
+            None => item
+                .icon
+                .map(|icon| Icon::new(icon).size(px(12.)).into_any_element()),
+        },
         item.label.clone(),
         enabled,
         item.checked,
@@ -566,6 +617,19 @@ pub(super) fn row_chrome(
     enabled: bool,
     checked: bool,
 ) -> Stateful<Div> {
+    let icon = icon.map(|icon| Icon::new(icon).size(px(12.)).into_any_element());
+    row_chrome_with(id, icon, label, enabled, checked)
+}
+
+/// [`row_chrome`] with any leading element, a class's sprite as much as a
+/// Lucide glyph.
+fn row_chrome_with(
+    id: impl Into<ElementId>,
+    icon: Option<AnyElement>,
+    label: SharedString,
+    enabled: bool,
+    checked: bool,
+) -> Stateful<Div> {
     h_flex()
         .id(id.into())
         .w_full()
@@ -592,7 +656,7 @@ pub(super) fn row_chrome(
                     .text_color(tokens::text_disabled())
             }
         })
-        .when_some(icon, |this, icon| this.child(Icon::new(icon).size(px(12.))))
+        .when_some(icon, |this, icon| this.child(icon))
         .child(div().flex_1().child(label))
         .when(checked, |this| {
             this.child(Icon::new(IconName::Check).size(px(10.)))

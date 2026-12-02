@@ -161,7 +161,7 @@ impl HomeWindow {
     /// Opens `path` in the editor and closes Home, deferred a frame, so the
     /// dialog closing paints first and the blocking load doesn't run inside
     /// a click handler.
-    pub(super) fn open_path_later(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(in crate::launcher) fn open_path_later(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.opening = true;
         self.dialog = Some(Dialog::Opening {
             name: file_name(&path),
@@ -222,9 +222,7 @@ impl HomeWindow {
         if std::mem::replace(&mut self.opening, true) {
             return;
         }
-        let created = home::places_dir()
-            .ok_or_else(|| "no config directory to create the place in".to_string())
-            .and_then(|places| crate::place_templates::instantiate(&template, &places));
+        let created = crate::place_templates::instantiate(&template, &home::untitled::dir());
         match created {
             Ok(path) => self.open_path_later(path, cx),
             Err(reason) => {
@@ -244,9 +242,8 @@ impl HomeWindow {
         if std::mem::replace(&mut self.opening, true) {
             return;
         }
-        let created = home::new_place_path(template)
-            .ok_or_else(|| "no config directory to create the place in".to_string())
-            .and_then(|path| template.create(&path).map(|()| path));
+        let path = home::new_place_path(template);
+        let created = template.create(&path).map(|()| path);
         match created {
             Ok(path) => self.open_path_later(path, cx),
             Err(reason) => {
@@ -353,7 +350,7 @@ impl HomeWindow {
     /// Add by place ID or URL: parse locally, resolve the universe, then
     /// the same open flow as a card.
     pub(super) fn add_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_state == LinkState::Resolving {
+        if self.link_state == LinkState::Resolving || crate::offline::blocked() {
             return;
         }
         let text = self.link.read(cx).value().to_string();
@@ -421,6 +418,7 @@ impl HomeWindow {
             self.boot.clone(),
             crate::launcher::setup::SetupPlan::KEY_ONLY,
             None,
+            true,
             cx,
         )
         .is_some()

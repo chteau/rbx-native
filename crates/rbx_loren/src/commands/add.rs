@@ -27,8 +27,9 @@ impl Fetch for GithubFetch {
             None => (spec, "HEAD"),
         };
         let url = format!("https://codeload.github.com/{repo}/zip/{git_ref}");
-        let bytes = ureq::get(&url)
-            .header("User-Agent", "rbx-native")
+        let bytes = rbx_net::agent()
+            .get(&url)
+            .header("User-Agent", rbx_net::USER_AGENT)
             .call()
             .map_err(|err| err.to_string())?
             .into_body()

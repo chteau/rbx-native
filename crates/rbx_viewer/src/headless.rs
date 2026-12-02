@@ -174,7 +174,7 @@ impl Headless {
     /// the first input; [`Headless::open_at`] starts from a pose instead.
     pub fn load(path: &Path, textures: bool) -> Result<Self, String> {
         let dom = crate::load::read_place(path)?;
-        Headless::from_dom(&dom, textures).map_err(|err| format!("{err} in {path:?}"))
+        Headless::from_dom(&dom, textures).map_err(|err| format!("{err} in {}", path.display()))
     }
 
     /// [`Headless::load`] for an editor, which has more to show than the
@@ -183,7 +183,8 @@ impl Headless {
     /// [`Headless::unavailable`] says why nothing is drawn.
     pub fn load_or_undrawn(path: &Path) -> Result<Self, String> {
         let dom = crate::load::read_place(path)?;
-        Headless::from_dom_in(&dom, true, true).map_err(|err| format!("{err} in {path:?}"))
+        Headless::from_dom_in(&dom, true, true)
+            .map_err(|err| format!("{err} in {}", path.display()))
     }
 
     /// [`Headless::load`] on wgpu's no-op device: no adapter, no driver and
@@ -201,13 +202,47 @@ impl Headless {
             Some(noop_device()),
             false,
         )
-        .map_err(|err| format!("{err} in {path:?}"))
+        .map_err(|err| format!("{err} in {}", path.display()))
     }
 
     /// [`Headless::load`] for a tree already in memory, e.g. one plugin
     /// widget's GUI, drawn on its own with [`Headless::render_gui`].
     pub fn from_dom(dom: &WeakDom, textures: bool) -> Result<Self, String> {
         Headless::from_dom_in(dom, textures, false)
+    }
+
+    /// [`Headless::load_or_undrawn`] for a tree in memory, on one GPU device
+    /// every caller shares (opened by the first): a test's Server and Player
+    /// windows each draw their own peer's world without a device apiece.
+    pub fn from_dom_shared(dom: &WeakDom) -> Result<Self, String> {
+        static SHARED: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> =
+            std::sync::OnceLock::new();
+        let shared = SHARED.get_or_init(|| {
+            let instance = gpu::instance();
+            gpu::adapter(&instance, None)
+                .and_then(|adapter| gpu::device(&adapter))
+                .ok()
+        });
+        let Some(device) = shared.clone() else {
+            return Headless::from_dom_in(dom, true, true);
+        };
+        let toggles = Toggles {
+            textures: true,
+            materials: true,
+            ..undrawn_toggles()
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Headless::build(
+                dom,
+                toggles,
+                ReflectionDatabase::embedded(),
+                View::default(),
+                QualityLevel::MAX,
+                Some(device),
+                true,
+            )
+        }))
+        .unwrap_or_else(|_| Headless::from_dom_in(dom, true, true))
     }
 
     /// [`Headless::from_dom`], opening undrawn when no GPU can draw if
@@ -437,9 +472,16 @@ impl Headless {
     /// Opens the view standing at `eye` and looking toward `look_at`, both in
     /// studs, at `fov_degrees`, and flies on from there, what a host opening a
     /// place at its own `Camera` uses. Nothing orbits afterwards.
+    ///
+    /// An orthographic view keeps its zoom: a game camera moved every frame
+    /// in Play stays at its `OrthographicSize`, whatever the distance
+    /// between `eye` and `look_at`.
     pub fn open_at(&mut self, eye: [f32; 3], look_at: [f32; 3], fov_degrees: f32) {
         let mut pose = camera::look_at_pose(Vec3::from(eye), Vec3::from(look_at));
         pose.fov_degrees = fov_degrees;
+        if let (true, Viewpoint::Free(current)) = (self.view.orthographic, self.from) {
+            pose.ortho_scale = current.ortho_scale;
+        }
         let mut controller =
             Controller::new(Start::Pose(pose), &self.bounds, None, DEFAULT_SENSITIVITY);
         controller.set_feel(self.feel);
@@ -501,7 +543,15 @@ impl Headless {
         let before = self.drawn_level();
         self.quality = level;
         if self.drawn_level() != before {
-            self.offscreen.set_quality(&self.profile());
+            let profile = self.profile();
+            self.offscreen.set_quality(&profile);
+            // Once per change, manual or automatic: the level decides how
+            // Neon glows, and a tester's report needs both.
+            eprintln!(
+                "rbxview: drawing at Level{:02}, Neon glow {}",
+                self.drawn_level(),
+                profile.neon_glow
+            );
         }
     }
 
@@ -602,7 +652,8 @@ impl Headless {
     }
 
     /// Whether the orthographic view is the place camera's own, which Studio
-    /// draws over black with no sky; the editor's own toggle keeps the sky.
+    /// clips at the eye and draws over a near-flat sky (the sky along the
+    /// look vector); the editor's own toggle keeps the whole sky behind it.
     pub fn set_place_orthographic(&mut self, place: bool) {
         self.offscreen.set_place_orthographic(place);
     }
@@ -841,6 +892,15 @@ impl Headless {
             .with_renderer(|renderer, _, _| renderer.set_gui_screen(screen));
     }
 
+    /// Lays the `ScreenGui` overlay out in points, `scale` frame pixels
+    /// each (the display's scale factor), when no screen is emulated: what
+    /// a game's `AbsoluteSize` and mouse read, so its GUI draws where it is
+    /// clicked at any scale.
+    pub fn set_gui_scale(&mut self, scale: f32) {
+        self.offscreen
+            .with_renderer(|renderer, _, _| renderer.set_gui_scale(scale));
+    }
+
     /// The safe-area insets of the device [`Headless::set_gui_screen`]
     /// emulates, in its pixels: every `ScreenGui` whose `ScreenInsets` is
     /// not `None` lays its children out clear of them.
@@ -1074,6 +1134,19 @@ impl Headless {
         std::mem::take(&mut self.warnings)
     }
 
+    /// The font families whose text fell back to the system's sans-serif,
+    /// as `rbxasset://` references, see `Loaded::missing_fonts`.
+    pub(crate) fn missing_fonts(&self) -> Vec<String> {
+        let mut families: Vec<String> = Vec::new();
+        for face in self.loaded.missing_fonts() {
+            let family = crate::assets::describe(&face.family);
+            if !families.contains(&family) {
+                families.push(family);
+            }
+        }
+        families
+    }
+
     /// Every file mesh the current scene resolved, for a hit test against
     /// the triangles actually drawn, see [`crate::pick::parts_along`]. A
     /// handle onto the renderer's own copies rather than a duplicate of them,
@@ -1124,6 +1197,13 @@ impl Headless {
         if self.ooms != gpu::ooms() {
             self.recover();
         }
+        self.apply_ortho_span(width, height);
+        self.size = (width, height);
+        self.offscreen.set_elapsed(self.start.elapsed());
+        self.offscreen.queue_frame((width, height), self.from)
+    }
+
+    fn apply_ortho_span(&mut self, width: u32, height: u32) {
         if let Some((size, axis)) = self.ortho_span.take() {
             let half_height = axis.half_height(size, width as f32 / height.max(1) as f32);
             self.controller.set_ortho_scale(half_height);
@@ -1131,9 +1211,6 @@ impl Headless {
                 pose.ortho_scale = half_height;
             }
         }
-        self.size = (width, height);
-        self.offscreen.set_elapsed(self.start.elapsed());
-        self.offscreen.queue_frame((width, height), self.from)
     }
 
     /// The frame already drawn but not yet handed back, without drawing another:

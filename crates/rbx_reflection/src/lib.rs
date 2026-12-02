@@ -11,10 +11,16 @@ mod defaults;
 mod embedded;
 mod enums;
 mod error;
+mod member;
+mod overlay;
 mod parse;
 mod stored;
 
-pub use class::{ClassDescriptor, FunctionDescriptor, PropertyDescriptor};
+pub use class::{ClassDescriptor, FunctionDescriptor, MemberDescriptor, PropertyDescriptor};
 pub use database::ReflectionDatabase;
+#[cfg(feature = "embedded-dump")]
+pub use embedded::ActiveDump;
 pub use enums::EnumDescriptor;
 pub use error::ReflectionError;
+pub use member::Member;
+pub use overlay::MergeReport;

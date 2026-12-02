@@ -119,9 +119,18 @@ enum Command {
     /// The device screen the `ScreenGui` overlay is laid out as, see
     /// `Headless::set_gui_screen`.
     GuiScreen(Option<(u32, u32)>),
+    /// The display's scale factor the overlay lays out in points by, see
+    /// `Headless::set_gui_scale`.
+    GuiScale(f32),
     /// Whether the `ScreenGui` overlay is drawn, see
     /// `Headless::set_screen_gui_shown`.
     ScreenGuiShown(bool),
+    /// The running game's `PlayerGui` drawn instead of `StarterGui`, see
+    /// `rbx_viewer::set_player_gui` (per render thread).
+    PlayerGui(Option<rbx_dom::Ref>),
+    /// A running game's `Emit`/`Clear` calls, see
+    /// `rbx_viewer::particle_burst` (per render thread).
+    Bursts(Vec<(rbx_dom::Ref, Option<u32>)>),
     /// The pseudo-localization preview's locale, `None` for text as written,
     /// see `Headless::set_pseudo_locale`.
     PseudoLocale(Option<rbx_viewer::PseudoLocale>),
@@ -159,6 +168,9 @@ enum Command {
     /// Lets go of the viewer (`true`) or rebuilds it from the mirror
     /// (`false`); see [`Pump::park`].
     Park(bool),
+    /// Rebuilds the scene from the mirror, which asks again for every asset
+    /// that failed for this machine's reasons (offline, a dropped request).
+    Refetch,
     Stop,
 }
 
@@ -317,6 +329,14 @@ impl Pump {
         let _ = self.commands.send(Command::Orthographic(orthographic));
     }
 
+    pub(super) fn player_gui(&self, player_gui: Option<rbx_dom::Ref>) {
+        let _ = self.commands.send(Command::PlayerGui(player_gui));
+    }
+
+    pub(super) fn bursts(&self, bursts: Vec<(rbx_dom::Ref, Option<u32>)>) {
+        let _ = self.commands.send(Command::Bursts(bursts));
+    }
+
     /// Draws with flat, shadowless light, or with the place's own again.
     pub(super) fn fullbright(&self, fullbright: bool) {
         let _ = self.commands.send(Command::Fullbright(fullbright));
@@ -377,6 +397,10 @@ impl Pump {
         let _ = self.commands.send(Command::GuiScreen(screen));
     }
 
+    pub(super) fn gui_scale(&self, scale: f32) {
+        let _ = self.commands.send(Command::GuiScale(scale));
+    }
+
     pub(super) fn screen_gui_shown(&self, shown: bool) {
         let _ = self.commands.send(Command::ScreenGuiShown(shown));
     }
@@ -432,6 +456,13 @@ impl Pump {
     /// is applied, in order, once it is back.
     pub(super) fn park(&self, parked: bool) {
         let _ = self.commands.send(Command::Park(parked));
+    }
+
+    /// Fetches again what failed while the network was gone: the scene is
+    /// rebuilt from the mirror, and a rebuild asks for every asset that
+    /// failed for this machine's reasons (see `Headless::reload`).
+    pub(super) fn refetch(&self) {
+        let _ = self.commands.send(Command::Refetch);
     }
 
     /// The next message waiting, without ever blocking the UI thread.
@@ -965,6 +996,12 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::Quality(mode) => rendering.quality.set(mode, rendering.viewer),
         Command::Orthographic(orthographic) => rendering.viewer.set_orthographic(orthographic),
         Command::Fullbright(fullbright) => rendering.viewer.set_fullbright(fullbright),
+        Command::PlayerGui(player_gui) => rbx_viewer::set_player_gui(player_gui),
+        Command::Bursts(bursts) => {
+            for (emitter, burst) in bursts {
+                rbx_viewer::particle_burst(emitter, burst);
+            }
+        }
         Command::CameraFeel(feel) => rendering.viewer.set_camera_feel(feel),
         // Studio's own default field of view.
         Command::LookAt { eye, target, fov } => rendering.viewer.open_at(eye, target, fov),
@@ -988,6 +1025,7 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::TerrainPreview(chunks) => rendering.viewer.preview_terrain(chunks),
         Command::Gizmo(gizmo) => rendering.viewer.set_gizmo(gizmo),
         Command::GuiScreen(screen) => rendering.viewer.set_gui_screen(screen),
+        Command::GuiScale(scale) => rendering.viewer.set_gui_scale(scale),
         Command::ScreenGuiShown(shown) => rendering.viewer.set_screen_gui_shown(shown),
         Command::PseudoLocale(locale) => {
             *rendering.pseudo = locale;
@@ -1040,6 +1078,10 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::Canvas(request) => rendering.canvas.set(request),
         // The last word wins: shown again in the same batch is not parked.
         Command::Park(parked) => *rendering.park = parked,
+        Command::Refetch => match rendering.viewer.reload(rendering.mirror) {
+            Ok(()) => *rendering.rebuilt = true,
+            Err(err) => eprintln!("rbxstudio: refetch failed: {err}"),
+        },
         Command::Stop => return false,
     }
 

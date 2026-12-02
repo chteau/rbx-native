@@ -34,7 +34,7 @@ use crate::tokens;
 pub(super) const PRIMARY_ROWS: [(&str, &str); 4] = [
     ("Save to File", "Writes back to this file"),
     ("Save to Roblox", "A new version, not live yet"),
-    ("Publish to Roblox", "A new version, live for players"),
+    ("Publish", "A new version, live for players"),
     ("Delete", "Removes the selection"),
 ];
 
@@ -47,6 +47,20 @@ fn primary_detail(name: &str) -> Option<&'static str> {
 /// How far down the window a dropdown starts (the title bar, the menu row
 /// and the popup's own offset), plus the anchor's 8px margin below it.
 const BAR_BOTTOM: Pixels = px(80.);
+
+/// How tall a dropdown may grow: down to the window's bottom or the
+/// screen's usable bottom, whichever comes first, never below one row.
+pub(super) fn menu_room(
+    viewport: Pixels,
+    window_top: Pixels,
+    screen_bottom: Option<Pixels>,
+) -> Pixels {
+    let bottom = match screen_bottom {
+        Some(screen) => viewport.min(screen - window_top),
+        None => viewport,
+    };
+    (bottom - BAR_BOTTOM).max(tokens::primary_target())
+}
 
 /// `action_context` is where an item's action dispatches from, the handle
 /// focus was on before the bar took it, so a command reads the same world it
@@ -61,82 +75,127 @@ pub(super) fn dropdown(
     // Room under the bar. The File menu is taller than a 1080p window at
     // 125 %, and the anchor's snap then pushed it up over the bar itself;
     // capped here it stays under its title and scrolls instead.
-    let room = window.viewport_size().height - BAR_BOTTOM;
-    PopupMenu::build(window, cx, move |menu, _, _| {
-        let menu = items.iter().fold(menu, |menu, item| match item {
-            OwnedMenuItem::Action {
-                name,
-                action,
-                checked,
-                disabled,
-                ..
-            } if primary_detail(name).is_some()
-                || crate::shortcuts::command_for_action(action.as_ref()).is_some() =>
-            {
-                let (label, shortcut_action) = (name.clone(), action.boxed_clone());
-                let detail = primary_detail(name);
-                let row_height = if detail.is_some() {
-                    tokens::primary_target()
-                } else {
-                    px(0.)
-                };
-                let context = action_context.clone();
-                menu.item(
-                    PopupMenuItem::element(move |window, _| {
-                        let hint = context
-                            .as_ref()
-                            .and_then(|handle| {
-                                Kbd::binding_for_action_in(shortcut_action.as_ref(), handle, window)
-                            })
-                            .or_else(|| {
-                                Kbd::binding_for_action(shortcut_action.as_ref(), None, window)
-                            });
-                        let fallback = match hint {
-                            Some(_) => None,
-                            None => crate::shortcuts::command_for_action(shortcut_action.as_ref())
-                                .and_then(crate::shortcuts::hint),
-                        };
-                        h_flex()
-                            .debug_selector(|| format!("menu-row-{label}"))
-                            .w_full()
-                            .min_h(row_height)
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(v_flex().child(label.clone()).children(detail.map(|detail| {
-                                div().text_xs().text_color(tokens::text3()).child(detail)
-                            })))
-                            .children(
-                                hint.map(|kbd| kbd.p_0().border_0().bg(gpui::transparent_white())),
-                            )
-                            .children(fallback.map(|text| {
-                                div().text_sm().text_color(tokens::text3()).child(text)
-                            }))
-                    })
-                    .action(action.boxed_clone())
-                    .checked(*checked)
-                    .disabled(*disabled),
-                )
-            }
-            OwnedMenuItem::Action {
-                name,
-                action,
-                checked,
-                disabled,
-                ..
-            } => menu.menu_with_check_and_disabled(
-                name.clone(),
-                *checked,
-                action.boxed_clone(),
-                *disabled,
-            ),
-            OwnedMenuItem::Separator => menu.separator(),
-            // `menus()` builds neither, and there is nothing sensible to draw
-            // for an OS-managed menu on this platform.
-            OwnedMenuItem::Submenu(_) | OwnedMenuItem::SystemMenu(_) => menu,
-        });
+    // A window taller than its screen (a 1456×819 Mac keeps the size it was
+    // opened at elsewhere) would let the menu run off the bottom, so the
+    // screen's usable bottom caps it too.
+    let room = menu_room(
+        window.viewport_size().height,
+        window.bounds().origin.y,
+        window
+            .display(cx)
+            .map(|display| display.visible_bounds().bottom()),
+    );
+    // Read once as the menu opens: a command that needs Roblox reads
+    // "You're offline" beside its name, greyed out.
+    let offline = crate::offline::blocked();
+    PopupMenu::build(window, cx, move |menu, window, cx| {
+        let menu = add_items(menu, &items, &action_context, offline, window, cx);
         menu.scrollable(true)
             .max_h(room)
             .when_some(action_context, |menu, context| menu.action_context(context))
+    })
+}
+
+/// Folds `items` onto `menu`, drawing a nested dropdown for each submenu.
+/// Separate so a submenu's items go through the same translation (the
+/// primary-row elements, the offline readout and the keyboard hints) as the
+/// top level.
+fn add_items(
+    menu: PopupMenu,
+    items: &[OwnedMenuItem],
+    action_context: &Option<FocusHandle>,
+    offline: bool,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    items.iter().fold(menu, |menu, item| match item {
+        OwnedMenuItem::Action {
+            name,
+            action,
+            checked,
+            disabled,
+            ..
+        } if primary_detail(name).is_some()
+            || crate::shortcuts::command_for_action(action.as_ref()).is_some()
+            || (offline && crate::offline::needs_roblox(action.as_ref())) =>
+        {
+            let (label, shortcut_action) = (name.clone(), action.boxed_clone());
+            let cut_off = offline && crate::offline::needs_roblox(action.as_ref());
+            // Offline, the reason sits where the shortcut would, on the
+            // row's own line: a second line under every greyed command
+            // made the File menu taller than a 1080p screen.
+            let detail = (!cut_off).then(|| primary_detail(name)).flatten();
+            let row_height = if detail.is_some() {
+                tokens::primary_target()
+            } else {
+                px(0.)
+            };
+            let context = action_context.clone();
+            menu.item(
+                PopupMenuItem::element(move |window, _| {
+                    let hint = context
+                        .as_ref()
+                        .and_then(|handle| {
+                            Kbd::binding_for_action_in(shortcut_action.as_ref(), handle, window)
+                        })
+                        .or_else(|| {
+                            Kbd::binding_for_action(shortcut_action.as_ref(), None, window)
+                        });
+                    let hint = hint.filter(|_| !cut_off);
+                    let fallback = match hint {
+                        Some(_) => None,
+                        None if cut_off => Some(crate::offline::TIP.to_owned()),
+                        None => crate::shortcuts::command_for_action(shortcut_action.as_ref())
+                            .and_then(crate::shortcuts::hint),
+                    };
+                    h_flex()
+                        .debug_selector(|| format!("menu-row-{label}"))
+                        .w_full()
+                        .min_h(row_height)
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(v_flex().child(label.clone()).children(detail.map(|detail| {
+                            div().text_xs().text_color(tokens::text3()).child(detail)
+                        })))
+                        .children(
+                            hint.map(|kbd| kbd.p_0().border_0().bg(gpui::transparent_white())),
+                        )
+                        .children(
+                            fallback.map(|text| {
+                                div().text_sm().text_color(tokens::text3()).child(text)
+                            }),
+                        )
+                })
+                .action(action.boxed_clone())
+                .checked(*checked)
+                .disabled(*disabled || cut_off),
+            )
+        }
+        OwnedMenuItem::Action {
+            name,
+            action,
+            checked,
+            disabled,
+            ..
+        } => menu.menu_with_check_and_disabled(
+            name.clone(),
+            *checked,
+            action.boxed_clone(),
+            *disabled,
+        ),
+        OwnedMenuItem::Separator => menu.separator(),
+        OwnedMenuItem::Submenu(sub) => {
+            let title = sub.name.clone();
+            let sub_items = sub.items.clone();
+            let context = action_context.clone();
+            menu.submenu(title, window, cx, move |menu, window, cx| {
+                let menu = add_items(menu, &sub_items, &context, offline, window, cx);
+                menu.when_some(context.clone(), |menu, handle| menu.action_context(handle))
+            })
+        }
+        // There is nothing sensible to draw for an OS-managed menu on this
+        // platform.
+        OwnedMenuItem::SystemMenu(_) => menu,
     })
 }

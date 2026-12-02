@@ -49,8 +49,27 @@ impl Shell {
             let from_env = fixture.as_deref() == Some("env") || key_from_env();
             self.credential_watch.notice = Some(merged(None, reports, from_env));
         }
+        let mut net = rbx_net::status();
         self.credential_watch.poll = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(POLL).await;
+            // The title bar's Offline pill follows the network the same way,
+            // and so does everything greyed out while offline.
+            let now = rbx_net::status();
+            if now != net {
+                let back = net.offline() && !now.offline();
+                net = now;
+                let followed = this.update(cx, |shell, cx| {
+                    crate::menu_bar::follow_network(shell.script_templates.extras(), cx);
+                    if back {
+                        shell.viewport.read(cx).refetch_assets();
+                        shell.toolbox_back_online(cx);
+                    }
+                    cx.notify();
+                });
+                if followed.is_err() {
+                    return;
+                }
+            }
             let reports = rbx_cloud::expiry::take_reports();
             if !(reports.key || reports.session) {
                 continue;
@@ -130,6 +149,7 @@ impl Shell {
                             Rc::new(RefCell::new(None)),
                             plan,
                             Some(on_finish),
+                            false,
                             cx,
                         );
                         let _ = weak.update(cx, |shell, _| {

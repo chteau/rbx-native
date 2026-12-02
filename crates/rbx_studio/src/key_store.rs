@@ -16,6 +16,8 @@
 //! it. `RBX_API_KEY` still wins over it, for scripted launches.
 
 pub(crate) mod accounts;
+#[cfg(target_os = "macos")]
+mod legacy_keychain;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -66,7 +68,18 @@ pub(crate) async fn delete_credentials(url: &str, cx: &mut AsyncApp) -> anyhow::
     match backend() {
         Backend::Disabled => Ok(()),
         Backend::File(path) => Ok(keyring::file_delete(&path, url)?),
-        Backend::System => cx.update(|cx| cx.delete_credentials(url)).await,
+        Backend::System => {
+            let result = cx.update(|cx| cx.delete_credentials(url)).await;
+            // An entry an earlier build wrote can't go through GPUI's
+            // `SecItemDelete` (see `legacy_keychain`).
+            #[cfg(target_os = "macos")]
+            if let Err(err) = &result {
+                if legacy_keychain::is_owned_elsewhere(err) && legacy_keychain::delete(url)? {
+                    return Ok(());
+                }
+            }
+            result
+        }
     }
 }
 
@@ -180,10 +193,21 @@ pub(crate) async fn save(key: ApiKey, cx: &mut AsyncApp) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Removes the stored key and the active account's slot; the next launch
-/// opens the wizard again.
+/// Removes the stored key, the active account's slot and any plaintext
+/// `api_key` file the key could otherwise be read back from; the next
+/// launch opens the wizard again.
 pub(crate) async fn forget(cx: &mut AsyncApp) -> anyhow::Result<()> {
-    delete_credentials(URL, cx).await?;
+    // macOS and Windows answer deleting an entry that isn't there with an
+    // error: a key that only ever lived in the plaintext file still has to
+    // come out of it.
+    if let Err(err) = delete_credentials(URL, cx).await {
+        if !matches!(read_credentials(URL, cx).await, Ok(None)) {
+            return Err(err);
+        }
+    }
+    if let Some(path) = ApiKey::plaintext_file_path().filter(|path| path.exists()) {
+        std::fs::remove_file(path)?;
+    }
     let mut index = accounts();
     if let Some(id) = index.active {
         if let Err(err) = delete_credentials(&accounts::slot_url(id), cx).await {
@@ -215,6 +239,12 @@ pub(crate) fn accounts() -> accounts::Accounts {
     index_path()
         .map(|path| accounts::Accounts::load(&path))
         .unwrap_or_default()
+}
+
+/// The active account's owner, as the last key check that reached Roblox
+/// read it: what a card shows while the key can't be checked.
+pub(crate) fn active_owner() -> Option<String> {
+    accounts().active_owner().map(str::to_owned)
 }
 
 /// Names the active account after a successful key check, writing the

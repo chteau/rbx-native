@@ -41,6 +41,12 @@ use crate::command_bar::Feedback;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(30);
 
+/// How long the plugin folders may take to read before the Output says
+/// why: a plain read takes milliseconds, so this is the system asking.
+const PROMPT_HINT_AFTER: Duration = Duration::from_secs(2);
+
+const STILL_LOOKING: &str = "Still reading the plugin folders. If your system asks whether RbxNative may access your Documents folder (where Roblox Studio keeps its plugins), answer it to load Studio's plugins; the editor works meanwhile.";
+
 /// Everything the editor keeps about plugins.
 #[derive(Default)]
 pub(crate) struct Plugins {
@@ -93,13 +99,58 @@ impl Shell {
     /// Errors become Output warnings under the plugin's name; nothing here
     /// can fail the editor.
     pub(super) fn plugins_start(&mut self, cx: &mut Context<Self>) {
+        let found = discover_all(manager::load_prefs().load_studio);
+        self.plugins_start_found(found, cx);
+    }
+
+    /// [`Shell::plugins_start`] as the editor opens: the folders are read
+    /// off the UI thread. On macOS, Studio's folder is under Documents, and
+    /// the first look there from a new build waits on the system's "access
+    /// your Documents folder" prompt; read on the UI thread, that froze the
+    /// window (and Home's "Opening" bar) until the prompt, often hidden
+    /// behind it, was found and answered. A look still waiting after a
+    /// moment says so in the Output.
+    pub(super) fn plugins_start_soon(&mut self, cx: &mut Context<Self>) {
+        let load_studio = manager::load_prefs().load_studio;
+        let found = cx.background_spawn(async move { discover_all(load_studio) });
+        let slow = cx.background_executor().timer(PROMPT_HINT_AFTER);
+        cx.spawn(async move |this, cx| {
+            let found = futures::FutureExt::fuse(found);
+            let slow = futures::FutureExt::fuse(slow);
+            futures::pin_mut!(found, slow);
+            let found = futures::select! {
+                found = found => found,
+                () = slow => {
+                    let _ = this.update(cx, |shell, cx| {
+                        shell.output.push_plugin(
+                            "Plugins",
+                            Feedback::Info(STILL_LOOKING.to_owned()),
+                        );
+                        cx.notify();
+                    });
+                    found.await
+                }
+            };
+            let _ = this.update(cx, |shell, cx| shell.plugins_start_found(found, cx));
+        })
+        .detach();
+    }
+
+    fn plugins_start_found(&mut self, found: Vec<discover::Found>, cx: &mut Context<Self>) {
         self.plugins.epoch.get_or_insert_with(Instant::now);
         let prefs = manager::load_prefs();
         self.plugins.disabled = prefs.disabled.iter().cloned().collect();
-        let found = discover_all(prefs.load_studio);
         let settings_dir =
             crate::settings::default_config_dir().map(|dir| dir.join("plugin-settings"));
         let mut host = PluginHost::new(self.database.clone(), settings_dir);
+        rbx_lua::set_asset_source(rbx_sim::asset_source(std::sync::Arc::new(
+            super::local_run::EditFetcher,
+        )));
+        rbx_lua::set_asset_owners(
+            super::local_run::owners::shared(),
+            super::local_run::owners::cache_dir(),
+        );
+        host.set_permissions(self.permissions.clone());
         let mut wasm = Vec::new();
         self.plugins.built_in.clear();
         for plugin in &found {
@@ -199,6 +250,8 @@ impl Shell {
         };
         if commit_before {
             self.commit_plugin_step();
+            // A plugin reading a `ScriptDocument` reads the text as typed.
+            self.flush_script_edits(cx);
         }
         let context = self.plugin_context();
         // Everything logged so far was already reflected; the host reports
@@ -215,6 +268,7 @@ impl Shell {
             &outcome.changes,
         );
         self.apply_plugin_outcome(outcome, cx);
+        self.reflect_editables(cx);
         if commit_after {
             self.commit_plugin_step();
         }
@@ -297,6 +351,12 @@ impl Shell {
                 .view_bounds
                 .get()
                 .map(|b| [f32::from(b.size.width), f32::from(b.size.height)]),
+            theme: match crate::theme::active().mode {
+                gpui_kit::component::ThemeMode::Light => "Light",
+                _ => "Dark",
+            }
+            .to_owned(),
+            scripts: self.scripts.tabs.all().to_vec(),
         }
     }
 

@@ -1,5 +1,5 @@
 //! Studio Settings (`File › Studio Settings…`, `Alt+S`): every preference
-//! the editor keeps, on twelve pages behind a nav, the way real Studio's own
+//! the editor keeps, on thirteen pages behind a nav, the way real Studio's own
 //! `File > Studio Settings` gathers its preferences into one dialog.
 //! Keyboard shortcuts stay a window of their own, as real Studio's
 //! `File > Customize Shortcuts` is.
@@ -28,11 +28,13 @@ mod argon;
 mod beta;
 mod dragger;
 mod files_account;
+mod key_remove;
 pub(super) mod kit;
 mod nav;
 pub(super) mod open;
 mod page;
 mod panels;
+mod permissions;
 mod search;
 mod setters;
 mod viewport;
@@ -64,6 +66,9 @@ pub(crate) struct SettingsWindow {
     search: Entity<InputState>,
     /// Layout's name field for a new named layout.
     layout_name: Entity<InputState>,
+    /// The saved layout being renamed in place, and its name field.
+    renaming_layout: Option<String>,
+    layout_rename: Entity<InputState>,
     sliders: viewport::Sliders,
     /// Viewport › Advanced's calibration fields.
     calibration: viewport::CalibrationFields,
@@ -74,6 +79,7 @@ pub(crate) struct SettingsWindow {
     appearance: appearance::AppearanceControls,
     recovery: files_account::RecoveryControls,
     ai: ai::AiControls,
+    permissions: permissions::PermissionsView,
     /// The colour popover, while open.
     picker: Option<appearance::Picker>,
     /// Where the Custom accent swatch was laid out, to open the popover
@@ -85,6 +91,9 @@ pub(crate) struct SettingsWindow {
     pending_picker: Option<Rgba>,
     /// Account's key check, started the first time that page is shown.
     key: Option<Entity<crate::launcher::KeyCheck>>,
+    /// Whether the app was offline when last looked, to notice it coming
+    /// back.
+    offline: bool,
     /// Viewport › Advanced's disclosure.
     advanced_open: bool,
     page_scroll: ScrollHandle,
@@ -97,15 +106,37 @@ pub(crate) struct SettingsWindow {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Where the Settings window last was, so the next one opens there rather
+/// than centred again.
+struct LastBounds(Bounds<Pixels>);
+
+impl Global for LastBounds {}
+
+/// `last`, when it still lies on one of `displays` (one may have been
+/// unplugged since), else nothing.
+fn on_a_display(last: Bounds<Pixels>, displays: &[Bounds<Pixels>]) -> Option<Bounds<Pixels>> {
+    displays
+        .iter()
+        .any(|display| display.contains(&last.center()))
+        .then_some(last)
+}
+
 impl SettingsWindow {
     fn options(cx: &App) -> WindowOptions {
+        let displays: Vec<Bounds<Pixels>> = cx.displays().iter().map(|d| d.bounds()).collect();
+        let bounds = cx
+            .try_global::<LastBounds>()
+            .and_then(|last| on_a_display(last.0, &displays))
+            .unwrap_or_else(|| {
+                Bounds::centered(
+                    None,
+                    size(tokens::scaled_width(WIDTH), tokens::scaled_width(HEIGHT)),
+                    cx,
+                )
+            });
         WindowOptions {
             app_id: Some(crate::APP_ID.to_owned()),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(tokens::scaled_width(WIDTH), tokens::scaled_width(HEIGHT)),
-                cx,
-            ))),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
             is_resizable: true,
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
@@ -122,6 +153,12 @@ impl SettingsWindow {
 
     fn build(shell: Entity<Shell>, window: &mut Window, cx: &mut App) -> Entity<Self> {
         let view = cx.new(|cx| SettingsWindow::new(shell, window, cx));
+        view.update(cx, |this, cx| {
+            this._subscriptions
+                .push(cx.observe_window_bounds(window, |_, window, cx| {
+                    cx.set_global(LastBounds(window.window_bounds().get_bounds()));
+                }));
+        });
         let closing = view.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             closing.update(cx, |this, cx| this.commit_typed(cx)).ok();
@@ -163,6 +200,7 @@ impl SettingsWindow {
             ),
         ];
         fields.extend(bands);
+        fields.push((&self.sliders.quality_field, self.sliders.manual_level(cx)));
         fields
     }
 
@@ -175,7 +213,7 @@ impl SettingsWindow {
     }
 
     fn new(shell: Entity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (sliders, mut subscriptions) = viewport::Sliders::new(&shell, cx);
+        let (sliders, mut subscriptions) = viewport::Sliders::new(&shell, window, cx);
         let (increments, typed) = dragger::Increments::new(&shell, window, cx);
         subscriptions.extend(typed);
         let (calibration, calibrated) = viewport::CalibrationFields::new(&shell, window, cx);
@@ -210,6 +248,16 @@ impl SettingsWindow {
                 }
             },
         ));
+        let layout_rename = cx.new(|cx| InputState::new(window, cx));
+        subscriptions.push(cx.subscribe_in(
+            &layout_rename,
+            window,
+            |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.commit_layout_rename(cx);
+                }
+            },
+        ));
         // Anything that changes a setting elsewhere, the dock, a menu,
         // notifies the shell; this window has nothing of its own to redraw
         // from. A menu item naming a page (Help › About RbxNative) while
@@ -218,6 +266,18 @@ impl SettingsWindow {
             let requested = shell.update(cx, |shell, _| shell.settings_open_on.take());
             if let Some(page) = requested.and_then(Page::from_key) {
                 this.page = page;
+            }
+            // Back online: a key check that couldn't reach Roblox runs
+            // again, instead of saying so until the window is reopened.
+            let offline = rbx_net::is_offline();
+            let back = std::mem::replace(&mut this.offline, offline) && !offline;
+            if back
+                && this
+                    .key
+                    .as_ref()
+                    .is_some_and(|key| key.read(cx).unreached())
+            {
+                this.key = None;
             }
             cx.notify();
         }));
@@ -237,6 +297,8 @@ impl SettingsWindow {
             page,
             search,
             layout_name,
+            renaming_layout: None,
+            layout_rename,
             sliders,
             calibration,
             search_counts: Vec::new(),
@@ -245,12 +307,14 @@ impl SettingsWindow {
             appearance,
             recovery,
             ai: ai::AiControls::new(),
+            permissions: permissions::PermissionsView::default(),
             picker: None,
             custom_swatch: Default::default(),
             pending_picker: std::env::var("RBX_STUDIO_SETTINGS_PICKER")
                 .ok()
                 .and_then(|hex| crate::accent::parse_hex(&hex)),
             key: None,
+            offline: rbx_net::is_offline(),
             advanced_open: std::env::var(ADVANCED_VARIABLE).is_ok(),
             page_scroll: ScrollHandle::new(),
             focus: {
@@ -294,7 +358,7 @@ impl SettingsWindow {
             Page::Account => self.account_page(cx),
             Page::Ai => self.ai_page(cx),
             Page::About => self.about_page(),
-            Page::Beta => Vec::new(),
+            Page::Beta | Page::Permissions => Vec::new(),
         }
     }
 }
@@ -384,5 +448,21 @@ impl Render for SettingsWindow {
                     .child(page),
             )
             .children(picker)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{point, px, size, Bounds};
+
+    use super::on_a_display;
+
+    #[test]
+    fn settings_reopens_where_it_was_unless_that_display_is_gone() {
+        let laptop = Bounds::new(point(px(0.), px(0.)), size(px(1536.), px(864.)));
+        let moved = Bounds::new(point(px(40.), px(30.)), size(px(900.), px(640.)));
+        assert_eq!(on_a_display(moved, &[laptop]), Some(moved));
+        let on_unplugged = Bounds::new(point(px(2000.), px(30.)), size(px(900.), px(640.)));
+        assert_eq!(on_a_display(on_unplugged, &[laptop]), None);
     }
 }

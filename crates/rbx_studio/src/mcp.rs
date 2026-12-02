@@ -40,7 +40,8 @@ use rbx_dom::WeakDom;
 use crate::properties::Properties;
 
 pub(crate) use tools::{
-    apply_edit, image_content, inserted, text_content, toolbox_fetch, Insertion, ScriptEdit,
+    apply_edit, image_content, inserted, read_model, text_content, toolbox_fetch, Insertion,
+    ScriptEdit,
 };
 
 /// The command-line flag that turns `rbxstudio` into the [`bridge`].
@@ -73,6 +74,9 @@ pub(crate) struct Session<'a> {
     /// The Explorer selection in the edited place, which a tool whose
     /// `instance_path` is left out works on, as Studio's do.
     pub(crate) selection: Vec<rbx_dom::Ref>,
+    /// What MCP clients may do (Settings › Permissions). The shell always
+    /// sets it; `None` (a unit test of one tool) checks nothing.
+    pub(crate) permissions: Option<&'a rbx_permissions::Policy>,
 }
 
 /// A running playtest as the input tools reach it, from any thread.
@@ -156,6 +160,7 @@ impl<'a> Session<'a> {
             play: None,
             inserting: None,
             selection: Vec::new(),
+            permissions: None,
         }
     }
 }

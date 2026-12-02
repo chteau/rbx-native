@@ -20,8 +20,9 @@ struct PostUniform {
     correction: vec4<f32>,
     // TintColor, as the raw components Studio shows: a gain, not a radiance.
     tint: vec4<f32>,
-    // x: 1 where a ColorGradingEffect resolved to TonemapperPreset.Retro, 0 for
-    // Default (or no effect at all). y: 1 where a BlurEffect is enabled, 0
+    // x: the tone curve: 0 a clamp (Default under Voxel or Compatibility, and
+    // a ColorGradingEffect's TonemapperPreset.Retro under any), 2 `filmic`
+    // (Default under ShadowMap or Future). y: 1 where a BlurEffect is enabled, 0
     // otherwise. z: the camera's near plane in studs, which is the whole of what
     // view_distance needs. w: 1 where a DepthOfFieldEffect is enabled.
     misc: vec4<f32>,
@@ -73,6 +74,29 @@ struct VertexOutput {
     @location(0) uv: vec2<f32>,
 }
 
+/// The real client's tone curve under ShadowMap and Future, a rational
+/// function fitted to its frames of a grey ramp lit at six known strengths
+/// (see `crate::lighting`'s `FILMIC_SUN`). It lifts nothing below about 0.1,
+/// rolls the highlights off and only reaches white near 2.
+fn filmic(x: vec3<f32>) -> vec3<f32> {
+    let curve = x * (FILMIC_A * x + FILMIC_B) / (x * (FILMIC_C * x + FILMIC_D) + FILMIC_E);
+    return min(curve, vec3<f32>(1.0));
+}
+
+/// Where the real client's curve tops out, sRGB 253: in Studio 0.748
+/// (Future) Neon greys 192 to 255 and plain white parts under a strong light
+/// all read 253 with no glow (levels 1 to 5). A glow on top still lifts
+/// them, to 254 with the reduced one and 255 with the full one, so the glow
+/// is let past the cap, by [`GLOW_PAST_CAP`] times itself.
+const TONE_CAP: f32 = 0.9823;
+const GLOW_PAST_CAP: f32 = 0.016;
+
+const FILMIC_A: f32 = 2.4536;
+const FILMIC_B: f32 = 0.0353;
+const FILMIC_C: f32 = 2.1029;
+const FILMIC_D: f32 = 0.7171;
+const FILMIC_E: f32 = 0.1414;
+
 /// One oversized triangle rather than two: no vertex buffer, and no seam down
 /// the diagonal where two triangles would meet.
 @vertex
@@ -103,17 +127,104 @@ fn box_sample(uv: vec2<f32>) -> vec3<f32> {
     return sum * 0.25;
 }
 
-/// What glows: the part of a pixel that clears the Threshold, with its hue kept.
-///
-/// The cut is on the brightest channel rather than on luma, which is what makes
-/// a saturated neon glow as readily as a white one.
+/// The brightest an opaque Neon part's colour goes into its glow, per
+/// channel. Roblox writes a Neon part's glow into its own buffer with its
+/// colour clamped, which is why the glow keeps the weaker channels the face
+/// itself all but loses: (255, 140, 0) glows orange, not red, and
+/// (0, 85, 255) glows a lighter blue than its own radiance would. Fitted in
+/// Studio 0.748 (Future, `EditQualityLevel` 12 to 21, the template's Bloom
+/// Intensity 1, Size 24, Threshold 2) on those two and a grey ramp: the
+/// green of the orange glow sits at 0.28 of its red (radiance alone gives
+/// 0.07), grey 192 glows as white does, grey 160 not at all, and Threshold
+/// 0.95 doubles the glow. Here the glow shares the HDR target with the
+/// colour, so the surface marks itself with alpha 0.
+const NEON_CAP: f32 = 3.0;
+/// The same in Studio's reduced glow (levels 6 to 11), where the glow is
+/// all or nothing past the Threshold: grey 176 glows as brightly as white,
+/// and orange's green sits at 0.56 of its red.
+const NEON_CAP_REDUCED: f32 = 1.53;
+/// How far past the Threshold the reduced glow reaches its full strength.
+const NEON_RAMP_REDUCED: f32 = 0.3;
+/// Overall strength of each tier against an ordinary bloom's, fitted with
+/// the radii in `renderer::post::bloom` on Studio's glow averaged over its
+/// pixel grid at five frame heights.
+const NEON_GAIN: f32 = 1.08;
+const NEON_GAIN_REDUCED: f32 = 0.45;
+
+/// How much of the glow lands back on an opaque Neon part's own face, against
+/// what lands just past its edge, in each tier. Studio's glow reaches the
+/// face less than a blur of it does: in Studio 0.748 the green of a
+/// (0, 85, 255) part's middle reads 99 with no glow, 153 to 166 with the full
+/// one (rising with the frame height) and 122 to 128 with the reduced one,
+/// with the halo off its edge as bright as the fitted glow makes it.
+const NEON_FACE_GLOW: f32 = 0.7;
+const NEON_FACE_GLOW_REDUCED: f32 = 0.55;
+
+/// How much of each channel of the full Neon glow there is against its
+/// brightest one, a little more of the weaker ones than the clamped colour
+/// has (the reduced glow keeps the clamped colour's own mix): in
+/// Studio the glow lifts the green in the middle of a (0, 85, 255) part from
+/// 99 to 156 and of a (255, 140, 0) one from 231 to 250, 0.16 as much light
+/// where the clamped colours have 0.12.
+const NEON_HUE_POWER: f32 = 0.85;
+
+fn hue(clamped: vec3<f32>, top: f32) -> vec3<f32> {
+    return pow(clamped / max(top, 1e-4), vec3<f32>(NEON_HUE_POWER));
+}
+
+/// How everything but opaque Neon glows, against the Threshold. Studio 0.748
+/// starts a plain surface glowing below its Threshold and stops it growing
+/// not far above: with Threshold 2 and Intensity 1, a sky pushed up by
+/// ExposureCompensation starts to glow at 1.5 (brightest channel near 1.3)
+/// and its glow stops at 2.5 (near 4.2), where a cut at the Threshold
+/// itself glowed only from 2 and kept growing. Fitted over 460 sky pixels at
+/// ExposureCompensation 0.5 to 3, in linear light.
+const PLAIN_KNEE: f32 = 0.75;
+const PLAIN_SOFT: f32 = 0.9;
+const PLAIN_GAIN: f32 = 1.256;
+
+/// What of one texel glows: the part of it past the Threshold, its hue kept,
+/// the cut on its brightest channel rather than on luma so a saturated neon
+/// glows as readily as a white one. Opaque Neon (alpha 0) glows by Studio's
+/// own rule instead, by `post.bloom.w`: 0 none (levels up to 5), 1 the
+/// reduced glow, 2 the full one.
+fn glows(texel: vec4<f32>) -> vec3<f32> {
+    let brightest = max(texel.r, max(texel.g, texel.b));
+    let excess = max(brightest - post.bloom.y, 0.0);
+    let over = max(brightest - post.bloom.y * PLAIN_KNEE, 0.0);
+    let cut = over / (1.0 + PLAIN_SOFT * over / max(post.bloom.y, 1e-4));
+    let plain = texel.rgb * (cut / max(brightest, 1e-4)) * PLAIN_GAIN;
+    var neon = vec3<f32>(0.0);
+    if post.bloom.w > 1.5 {
+        let clamped = min(texel.rgb, vec3<f32>(NEON_CAP));
+        let top = max(clamped.r, max(clamped.g, clamped.b));
+        neon = hue(clamped, top) * max(top - post.bloom.y, 0.0) * NEON_GAIN;
+    } else if post.bloom.w > 0.5 {
+        let clamped = min(texel.rgb, vec3<f32>(NEON_CAP_REDUCED));
+        let top = max(clamped.r, max(clamped.g, clamped.b));
+        neon = clamped / max(top, 1e-4) * min(excess / NEON_RAMP_REDUCED, 1.0) * NEON_GAIN_REDUCED;
+    }
+    return mix(neon, plain, texel.a);
+}
+
+/// The first bloom level, half the frame: each texel of the 4x4 block round
+/// the destination texel cut on its own (a filtered tap would blend a Neon
+/// face's unclamped radiance with what is beside it and glow past its rule
+/// at every silhouette), weighted as the four bilinear taps of a box
+/// downsample would have.
 @fragment
 fn fs_threshold(in: VertexOutput) -> @location(0) vec4<f32> {
-    let color = box_sample(in.uv);
-    let brightest = max(color.r, max(color.g, color.b));
-    let excess = max(brightest - post.bloom.y, 0.0);
-
-    return vec4<f32>(color * (excess / max(brightest, 1e-4)), 1.0);
+    let size = vec2<i32>(textureDimensions(source));
+    let corner = vec2<i32>(floor(in.uv * vec2<f32>(size) - 2.0));
+    var weights = array<f32, 4>(1.0, 3.0, 3.0, 1.0);
+    var sum = vec3<f32>(0.0);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let at = clamp(corner + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
+            sum += glows(textureLoad(source, at, 0)) * weights[x] * weights[y];
+        }
+    }
+    return vec4<f32>(sum / 64.0, 1.0);
 }
 
 @fragment
@@ -139,30 +250,44 @@ fn fs_upsample(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(sum / total, 1.0);
 }
 
-const SUN_RAY_TAPS: i32 = 12;
-/// Per-tap falloff: the last of 12 taps carries about a sixth of the first
-/// one's weight, which is soft enough that the march does not read as a row of
-/// discrete dots even at the boosted `Intensity` a proof screenshot uses.
-const SUN_RAY_DECAY: f32 = 0.85;
+const SUN_RAY_TAPS: i32 = 24;
+/// The glow's colour at Intensity 1 and how fast it fades, as a fraction of
+/// the frame's height per unit of Spread. Measured on the real client (the
+/// `sun_rays` fidelity scene against the same view without the effect): at
+/// Intensity 0.3 and Spread 0.8 it adds (0.46, 0.17, 0) in linear light a
+/// third of the frame from the sun and still (0.19, 0.06, 0) at the far
+/// edge, washing the sky and the floor alike, darker only where something
+/// stands between the pixel and the sun. Refitted once the sky panels stopped
+/// being mirrored (fidelity pass 5): the near floor takes less of the glow
+/// than the sky, so only what is past 250 studs counts as open.
+const SUN_RAY_TINT: vec3<f32> = vec3<f32>(4.1, 1.5, 0.0);
+const SUN_RAY_REACH: f32 = 0.81;
+const SUN_RAY_OPEN_STUDS: f32 = 250.0;  // fitted on `sun_rays`
 
-/// Standard god-rays: march toward sun with decreasing-weight average of HDR
-/// color. Self-occlusion is free: dark pixels (occluded) contribute less than
-/// bright sky. Spread is a fraction of pixel-to-sun distance, keeping mapping
-/// in normalized units rather than inventing a pixel-radius conversion.
+/// A glow from the sun over the whole frame, fading with the distance to it,
+/// times how much of the straight line from the pixel to the sun is open in
+/// the depth buffer, which is what leaves the shafts behind whatever stands in
+/// the way. Open is sky or anything past [`SUN_RAY_OPEN_STUDS`]: the real
+/// client washes a far floor as it does the sky, and only what stands near
+/// casts a shaft (the `sun_rays` scene). Each pixel starts its march at its own fraction of a
+/// step (interleaved gradient noise), so the taps' fixed spacing never lines
+/// up into bands across the frame; what is left is a fine grain.
 fn sun_rays(uv: vec2<f32>) -> vec3<f32> {
-    let step = (post.sun_rays.xy - uv) * (post.sun_rays.w / f32(SUN_RAY_TAPS));
+    let size = vec2<f32>(textureDimensions(scene_depth));
+    let to_sun = post.sun_rays.xy - uv;
+    let distance = length(to_sun * vec2<f32>(size.x / size.y, 1.0));
+    let last = vec2<i32>(size) - vec2<i32>(1);
 
-    var sample_uv = uv;
-    var sum = vec3<f32>(0.0);
-    var weight = 1.0;
-    var total = 0.0;
-    for (var tap = 0; tap < SUN_RAY_TAPS; tap++) {
-        sample_uv += step;
-        sum += textureSample(source, source_sampler, sample_uv).rgb * weight;
-        total += weight;
-        weight *= SUN_RAY_DECAY;
+    let pixel = uv * size;
+    let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    var open = 0.0;
+    for (var tap = 1; tap <= SUN_RAY_TAPS; tap++) {
+        let at = uv + to_sun * ((f32(tap) - jitter) / f32(SUN_RAY_TAPS));
+        let texel = clamp(vec2<i32>(at * size), vec2<i32>(0), last);
+        open += select(0.0, 1.0, view_distance(textureLoad(scene_depth, texel, 0)) > SUN_RAY_OPEN_STUDS);
     }
-    return sum / total;
+    let reach = SUN_RAY_REACH * max(post.sun_rays.w, 0.05);
+    return SUN_RAY_TINT * exp(-distance / reach) * (open / f32(SUN_RAY_TAPS));
 }
 
 /// Studs the depth-of-field blur ramps in over past the sharp zone's own edge, as
@@ -229,11 +354,8 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     // partial-strength mix, so bloom (below) still adds its glow on top of
     // the now-blurred base rather than on top of the sharp geometry pass.
     let blurred = textureSample(blur, blur_sampler, in.uv).rgb;
-    var color = select(
-        textureSample(source, source_sampler, in.uv).rgb,
-        blurred,
-        post.misc.y > 0.5,
-    );
+    let scene = textureSample(source, source_sampler, in.uv);
+    var color = select(scene.rgb, blurred, post.misc.y > 0.5);
 
     // DepthOfFieldEffect: the same single blurred copy of the frame, mixed back
     // in per pixel by how far the depth buffer says that pixel is from the focus
@@ -249,8 +371,12 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     // Guarded, not just multiplied by zero: below quality level 5 the chain is
     // never drawn, and what that texture holds is then no business of ours.
+    var glow = vec3<f32>(0.0);
     if post.bloom.x > 0.0 {
-        color += textureSample(bloom, bloom_sampler, in.uv).rgb * post.bloom.x;
+        glow = textureSample(bloom, bloom_sampler, in.uv).rgb * post.bloom.x;
+        let face = select(NEON_FACE_GLOW_REDUCED, NEON_FACE_GLOW, post.bloom.w > 1.5);
+        glow *= mix(face, 1.0, scene.a);
+        color += glow;
     }
 
     // Zero here covers every reason the effect must not draw this frame at
@@ -262,22 +388,14 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
         color += sun_rays(in.uv) * post.sun_rays.z;
     }
 
-    // Roblox publishes no formula for either preset. `Default` is exactly the
-    // plain clamp this renderer always used, so a place with no
-    // ColorGradingEffect (or one that resolves to Default) is unchanged; the
-    // only "curve" it has ever had is the `*Srgb` target's own gamma encode on
-    // write, which happens after this shader and cannot be toggled per effect.
-    // That rules out approximating `Retro` by "removing" a sqrt this pipeline
-    // never applied, it would just collapse back to Default. A Reinhard
-    // rolloff (`color / (1 + color)`) is used instead: a real, well-known
-    // legacy tonemap that reads flatter than the clamp, which is the
-    // principled approximation this renderer can actually justify.
+    // A plain clamp under Voxel and Compatibility, and under Retro whatever
+    // the Technology (the real client's Retro ramps match its Voxel ones to
+    // the step); the fitted filmic curve under ShadowMap and Future.
     let hdr = max(color, vec3<f32>(0.0));
-    var mapped = select(
-        clamp(hdr, vec3<f32>(0.0), vec3<f32>(1.0)),
-        hdr / (vec3<f32>(1.0) + hdr),
-        post.misc.x > 0.5,
-    );
+    var mapped = clamp(hdr, vec3<f32>(0.0), vec3<f32>(1.0));
+    if post.misc.x > 1.5 {
+        mapped = min(filmic(hdr), vec3<f32>(TONE_CAP) + glow * GLOW_PAST_CAP);
+    }
 
     let layer = textureLoad(adornments, vec2<i32>(in.clip_position.xy), 0);
     if layer.a > 0.0 {

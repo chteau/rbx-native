@@ -51,6 +51,11 @@ pub(crate) struct KeyCheck {
 }
 
 impl KeyCheck {
+    /// The last check never reached Roblox.
+    pub(crate) fn unreached(&self) -> bool {
+        matches!(self.status, Status::Network)
+    }
+
     pub(super) fn new(cx: &mut Context<Self>) -> Self {
         KeyCheck {
             secret: String::new(),
@@ -292,6 +297,12 @@ pub(crate) fn checking(check: &KeyCheck) -> bool {
     matches!(check.status, Status::Running)
 }
 
+/// Whether the check never reached Roblox (offline, or no answer): it says
+/// nothing new about the key.
+pub(crate) fn unreachable(check: &KeyCheck) -> bool {
+    matches!(check.status, Status::Network)
+}
+
 pub(crate) fn summary(check: &KeyCheck, tail: &str) -> Summary {
     let summary = |name: &str, tag, meta: String| Summary {
         name: name.to_owned().into(),
@@ -326,6 +337,11 @@ pub(crate) fn summary(check: &KeyCheck, tail: &str) -> Summary {
             "Your key",
             Some(Tag::Refused),
             format!("Roblox answered {status}. Replace it with a working key."),
+        ),
+        Status::Network if rbx_net::is_offline() => summary(
+            "Your key",
+            None,
+            "You\u{2019}re offline, so it wasn\u{2019}t checked with Roblox.".into(),
         ),
         Status::Network => summary(
             "Your key",

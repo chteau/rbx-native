@@ -124,8 +124,7 @@ pub struct QuickLogin {
 
 impl QuickLogin {
     pub fn new() -> Self {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .user_agent(concat!("rbx-native/", env!("CARGO_PKG_VERSION")))
+        let agent: ureq::Agent = rbx_net::config()
             .http_status_as_error(false)
             .timeout_global(Some(std::time::Duration::from_secs(15)))
             .build()

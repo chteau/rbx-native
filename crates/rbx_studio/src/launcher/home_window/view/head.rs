@@ -109,7 +109,15 @@ impl HomeWindow {
                 |this| this.child(div().ml_auto().child(self.recent_view_toggle(cx))),
             )
             .when(new_experience, |this| {
-                this.child(if self.session.is_some() {
+                this.child(if crate::offline::blocked() {
+                    ui::disabled_button("games-new-experience", "New experience")
+                        .h(px(32.))
+                        .ml_auto()
+                        .tooltip(|window, cx| {
+                            crate::shell::tooltip::text(crate::offline::TIP, window, cx)
+                        })
+                        .into_any_element()
+                } else if self.session.is_some() {
                     ui::icon_button(
                         "games-new-experience",
                         "plus",
@@ -138,7 +146,22 @@ impl HomeWindow {
                 })
             })
             .when(add_by_link, |this| {
-                this.child(
+                let left = px(search_left + search_width + HEAD_GAP);
+                // Resolving a link asks Roblox which game it is. Greyed the
+                // way New experience is: a dimmed button (`opacity`) read as
+                // enabled on Windows.
+                this.child(if crate::offline::blocked() {
+                    ui::disabled_button("games-add-link", "Add by link")
+                        .h(px(32.))
+                        .absolute()
+                        .left(left)
+                        .top(px(2.))
+                        .cursor_not_allowed()
+                        .tooltip(|window, cx| {
+                            crate::shell::tooltip::text(crate::offline::TIP, window, cx)
+                        })
+                        .into_any_element()
+                } else {
                     ui::icon_button(
                         "games-add-link",
                         "link",
@@ -148,7 +171,7 @@ impl HomeWindow {
                     )
                     .h(px(32.))
                     .absolute()
-                    .left(px(search_left + search_width + HEAD_GAP))
+                    .left(left)
                     .top(px(2.))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.link_open = !this.link_open;
@@ -157,8 +180,9 @@ impl HomeWindow {
                             focus.focus(window, cx);
                         }
                         cx.notify();
-                    })),
-                )
+                    }))
+                    .into_any_element()
+                })
             })
     }
 }

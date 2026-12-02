@@ -233,8 +233,9 @@ impl Shell {
     /// alone, that text is what would be destroyed, and its own commit is
     /// what reaches the DOM next.
     pub(super) fn resync_scripts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Tabs belong to the edited place, stashed while a live view shows.
-        if self.live_shown() {
+        // Tabs belong to the edited place, stashed while a live view (or a
+        // Play (local) peer) shows.
+        if self.live_shown() || self.play.live.local.edited().is_some() {
             return;
         }
         self.notice_luau_lsp_dom_change(cx);
@@ -365,6 +366,10 @@ impl Shell {
         let changes = self.dom.take_changes();
         self.record_history_change(changes);
         self.mark_synced(reference, text);
+        // A `Source` write never goes through `reflect_changes` (it skips the
+        // viewport on purpose), so Script Sync is nudged here too, the one
+        // place a live script edit lands in the DOM.
+        self.forward_to_sync(cx);
         cx.notify();
     }
 

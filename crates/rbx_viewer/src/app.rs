@@ -197,6 +197,8 @@ impl Viewer<'_> {
         // delivered, which is the only thing the manager can measure here.
         let level = self.automatic.as_mut().and_then(|auto| auto.record(dt));
         if let Some(level) = level {
+            // Once per change, so a tester can say which level they saw.
+            eprintln!("rbxview: automatic quality now Q{level}");
             self.profile = QualityLevel::Level(level).profile();
         }
 

@@ -47,7 +47,7 @@ pub use particles::gui_particle_burst;
 use particles::Sims;
 use space::Space;
 use text::Typesetter;
-pub use text::{GuiTextEdit, GuiTextLine, GuiTextMap};
+pub use text::{measure_text, GuiTextEdit, GuiTextLine, GuiTextMap};
 pub(crate) use viewport::Look as FrameLook;
 use viewport::Viewports;
 
@@ -98,6 +98,10 @@ pub(super) struct Gui {
     /// The screen the overlay is laid out as, when it is not the frame: a
     /// device emulated in a smaller view (see [`Gui::set_screen`]).
     screen_size: Option<(u32, u32)>,
+    /// Frame pixels per GUI pixel with no screen emulated: the display's
+    /// scale factor, since a game's GUI lays out in points (see
+    /// [`Gui::set_scale`]).
+    scale: f32,
     /// The emulated device's safe-area insets, in the layout's pixels.
     safe_insets: SafeInsets,
     /// The frame the overlay last drew onto, for taking a point on it back
@@ -181,6 +185,7 @@ impl Gui {
             canvas_overflows: Vec::new(),
             built: None,
             screen_size: None,
+            scale: 1.0,
             safe_insets: SafeInsets::default(),
             drawn: (0, 0),
             boxes: Vec::new(),
@@ -254,6 +259,7 @@ impl Gui {
             gui.fonts(&mut faces);
         }
         self.text.adopt(fonts, &faces);
+        text::share_faces(fonts, &faces);
 
         self.planned = screens.to_vec();
         self.screens = pseudo::localized(&self.planned, self.pseudo);
@@ -300,7 +306,9 @@ impl Gui {
     ) {
         // Billboard pixels are the same pixels a `ScreenGui` lays out in: a
         // simulated device's screen when there is one, the frame otherwise.
-        let screen_height = self.screen_size.map_or(frame_height, |(_, h)| h);
+        let screen_height = self
+            .screen_size
+            .map_or_else(|| self.layout_of((1, frame_height)).1, |(_, h)| h);
         self.sims.tick();
         self.sims_ticked = true;
         self.space
@@ -338,7 +346,7 @@ impl Gui {
             self.windows.clear();
             return;
         }
-        let layout = self.screen_size.unwrap_or(size);
+        let layout = self.screen_size.unwrap_or_else(|| self.layout_of(size));
         self.drawn = size;
         self.lay_out(device, queue, layout, None, materials);
         self.animate(device, queue);
@@ -360,6 +368,27 @@ impl Gui {
             self.screen_size = screen;
             self.built = None;
         }
+    }
+
+    /// Lays the overlay out in GUI pixels `scale` frame pixels wide, the
+    /// display's scale factor: a `ScreenGui` measures points, as Roblox's
+    /// does on a Retina or 125 % display, the same pixels a game's mouse
+    /// and `AbsoluteSize` read. An emulated screen keeps its own size.
+    pub(super) fn set_scale(&mut self, scale: f32) {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        if scale != self.scale {
+            self.scale = scale;
+            self.built = None;
+        }
+    }
+
+    /// The GUI pixels a `size` frame holds with no screen emulated.
+    fn layout_of(&self, size: (u32, u32)) -> (u32, u32) {
+        points(size, self.scale)
     }
 
     /// Draws every text pseudo-localized in `locale`, overflowing boxes
@@ -634,7 +663,9 @@ impl Gui {
     pub(super) fn scroll_target(&self, point: [f32; 2], axis: usize) -> Option<ScrollTarget> {
         // From the frame's pixels to the layout's, which differ while a
         // screen is emulated.
-        let layout = self.screen_size.unwrap_or(self.drawn);
+        let layout = self
+            .screen_size
+            .unwrap_or_else(|| self.layout_of(self.drawn));
         let point = [0, 1].map(|axis| {
             let (from, to) = (
                 [self.drawn.0, self.drawn.1][axis],
@@ -644,6 +675,12 @@ impl Gui {
         });
         gui_scroll_target(&self.windows, point, axis)
     }
+}
+
+/// The points a `width`×`height`-pixel frame holds, `scale` pixels each.
+fn points((width, height): (u32, u32), scale: f32) -> (u32, u32) {
+    let points = |pixels: u32| ((pixels as f32 / scale).round() as u32).max(1);
+    (points(width), points(height))
 }
 
 /// Whether the screen overlay draws `screen`: an enabled `ScreenGui`, never
@@ -656,6 +693,15 @@ fn on_overlay(screen: &GuiScreen) -> bool {
 mod tests {
     use rbx_dom::{UDim, UDim2, Variant, WeakDom};
     use rbx_reflection::ReflectionDatabase;
+
+    /// The Mac re-test's Retina view (1928×912 pixels) lays out as the
+    /// 964×456 points its game read, the Windows one at 125 % likewise.
+    #[test]
+    fn the_overlay_lays_out_in_points() {
+        assert_eq!(super::points((1928, 912), 2.0), (964, 456));
+        assert_eq!(super::points((1920, 1080), 1.25), (1536, 864));
+        assert_eq!(super::points((801, 600), 1.0), (801, 600));
+    }
 
     use super::*;
     use crate::quality::QualityLevel;

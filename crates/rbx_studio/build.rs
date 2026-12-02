@@ -23,9 +23,12 @@ use std::path::PathBuf;
 
 use sha2::{Digest as _, Sha256};
 
+#[path = "build/winres.rs"]
+mod winres;
+
 /// Bumping this means updating every hash below from the release page
 /// (`gh release view -R JohnnyMorganz/luau-lsp <version> --json assets`).
-const VERSION: &str = "1.70.0";
+const VERSION: &str = "1.70.1";
 
 /// `(target_os, target_arch, asset, sha256)`. The macOS asset is universal.
 const ASSETS: &[(&str, &str, &str, &str)] = &[
@@ -33,31 +36,31 @@ const ASSETS: &[(&str, &str, &str, &str)] = &[
         "linux",
         "x86_64",
         "luau-lsp-linux-x86_64.zip",
-        "4ff08890ea0d4b6d9de25fdff1a4c87e0dc9f2e45d782c894e83475e51d55813",
+        "1a2ea1ae4f98f8946cefd970a4b54853e11ab4775e6932faa7f60cf920346567",
     ),
     (
         "linux",
         "aarch64",
         "luau-lsp-linux-arm64.zip",
-        "24c185fb7c4fe5feae9c9c95de83ae3eb1cd284766ce2d151aea75235501034a",
+        "6062345b95124ca937b8c324b74bc3fddb1d6919ba133c58f8b17945ce1acbc2",
     ),
     (
         "macos",
         "x86_64",
         "luau-lsp-macos.zip",
-        "b0491a64f441a37f187b34f01c932ddcfc7f3603cefd043cd5a385da33ba7de8",
+        "7d3936e8dec6dc77547abd061d2e950da392562a5f94858b880f23dba50d84cd",
     ),
     (
         "macos",
         "aarch64",
         "luau-lsp-macos.zip",
-        "b0491a64f441a37f187b34f01c932ddcfc7f3603cefd043cd5a385da33ba7de8",
+        "7d3936e8dec6dc77547abd061d2e950da392562a5f94858b880f23dba50d84cd",
     ),
     (
         "windows",
         "x86_64",
         "luau-lsp-win64.zip",
-        "26e6d32069cb5dd74f06bbdc2f3033d3ba66da76d3dbdfc3dcc2b085ddaa274a",
+        "64225b9738102a30de6ee09fb28e5a3827edc402ecf2a6364af570312468159f",
     ),
 ];
 
@@ -72,11 +75,11 @@ fn bundling() -> bool {
     env::var(BUNDLE_VARIABLE).map_or(true, |value| value != "0")
 }
 
-/// Gives `rbxstudio.exe` its icon (Explorer, taskbar, Alt+Tab) on MSVC
-/// targets: `windows/rbxstudio.ico` turned into a compiled resource file,
-/// which `link.exe` takes as an input like an object file. Written by hand
-/// so the build needs neither `rc.exe` nor another crate.
-fn windows_icon() {
+/// Gives `rbxstudio.exe` its icon (Explorer, taskbar, Alt+Tab) and version
+/// on MSVC targets: `windows/rbxstudio.ico` and the package version turned
+/// into a compiled resource file, which `link.exe` takes as an input like
+/// an object file.
+fn windows_resources() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
         || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
     {
@@ -86,8 +89,30 @@ fn windows_icon() {
     println!("cargo:rerun-if-changed={source}");
     let ico = fs::read(source).expect("windows/rbxstudio.ico is in the tree");
     let res = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("rbxstudio.res");
-    fs::write(&res, icon_res(&ico)).expect("OUT_DIR is writable");
+    let version = env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    fs::write(&res, winres::res(&ico, &version)).expect("OUT_DIR is writable");
     println!("cargo:rustc-link-arg-bin=rbxstudio={}", res.display());
+}
+
+/// The main thread's stack, in bytes: what Linux and macOS give a program's
+/// main thread by default.
+const MAIN_STACK: u32 = 8 * 1024 * 1024;
+
+/// Gives `rbxstudio.exe`'s main thread the stack Linux and macOS give theirs.
+/// Windows reserves 1 MiB unless the linker is told otherwise, and opening a
+/// place passed on the command line overflowed it in a debug build (`thread
+/// 'main' has overflowed its stack` just after the scene was built), where
+/// the same open from Home, or on Linux, was fine.
+fn windows_main_stack() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let arg = if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        format!("/STACK:{MAIN_STACK}")
+    } else {
+        format!("-Wl,--stack,{MAIN_STACK}")
+    };
+    println!("cargo:rustc-link-arg-bin=rbxstudio={arg}");
 }
 
 /// Names the app "RbxNative" on macOS: AppKit titles the app menu after
@@ -126,64 +151,11 @@ fn mac_info_plist() {
     );
 }
 
-/// The `.res` for one icon group (`ICON 1`) holding every image of `ico`.
-fn icon_res(ico: &[u8]) -> Vec<u8> {
-    const RT_ICON: u16 = 3;
-    const RT_GROUP_ICON: u16 = 14;
-    let u16_at = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]);
-    let u32_at = |at: usize| u32::from_le_bytes(ico[at..at + 4].try_into().unwrap());
-    assert_eq!(
-        (u16_at(0), u16_at(2)),
-        (0, 1),
-        "rbxstudio.ico is not an .ico"
-    );
-    let count = u16_at(4);
-
-    let mut out = Vec::new();
-    // A `.res` file starts with an empty entry.
-    entry(&mut out, 0, 0, 0, &[]);
-    let mut group = Vec::new();
-    group.extend_from_slice(&[0, 0, 1, 0]);
-    group.extend_from_slice(&count.to_le_bytes());
-    for index in 0..count {
-        let at = 6 + 16 * usize::from(index);
-        let size = u32_at(at + 8) as usize;
-        let offset = u32_at(at + 12) as usize;
-        let id = index + 1;
-        entry(&mut out, RT_ICON, id, 0x1010, &ico[offset..offset + size]);
-        // GRPICONDIRENTRY: the ICONDIRENTRY's first 12 bytes, then the id.
-        group.extend_from_slice(&ico[at..at + 12]);
-        group.extend_from_slice(&id.to_le_bytes());
-    }
-    entry(&mut out, RT_GROUP_ICON, 1, 0x1030, &group);
-    out
-}
-
-/// One `RESOURCEHEADER` with a numeric type and name, then `data`, padded
-/// to 4 bytes.
-fn entry(out: &mut Vec<u8>, kind: u16, name: u16, flags: u16, data: &[u8]) {
-    let language: u16 = if kind == 0 { 0 } else { 0x0409 };
-    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    out.extend_from_slice(&32u32.to_le_bytes());
-    out.extend_from_slice(&[0xFF, 0xFF]);
-    out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&[0xFF, 0xFF]);
-    out.extend_from_slice(&name.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&flags.to_le_bytes());
-    out.extend_from_slice(&language.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(data);
-    while !out.len().is_multiple_of(4) {
-        out.push(0);
-    }
-}
-
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed={BUNDLE_VARIABLE}");
-    windows_icon();
+    windows_resources();
+    windows_main_stack();
     mac_info_plist();
     cloudflared();
     slirp4netns();
@@ -215,9 +187,12 @@ fn main() {
                 PathBuf::from(&path).display()
             )
         }),
-        None => download(&format!(
-            "https://github.com/JohnnyMorganz/luau-lsp/releases/download/{VERSION}/{asset}"
-        )),
+        None => download(
+            &format!(
+                "https://github.com/JohnnyMorganz/luau-lsp/releases/download/{VERSION}/{asset}"
+            ),
+            sha256,
+        ),
     };
     let actual = hex_sha256(&bytes);
     assert_eq!(
@@ -227,12 +202,19 @@ fn main() {
     fs::write(&out, bytes).expect("OUT_DIR is writable");
 }
 
-fn download(url: &str) -> Vec<u8> {
-    // CI runners drop the odd connection; a few spaced retries ride it out.
+/// `url`'s bytes, once they hash to `sha256`. CI runners drop the odd
+/// connection, and GitHub's CDN now and then answers 200 with the wrong
+/// bytes; a few spaced retries ride both out. The callers still check the
+/// hash, which then only fails for a file that really changed upstream.
+fn download(url: &str, sha256: &str) -> Vec<u8> {
     const ATTEMPTS: u32 = 4;
     let mut attempt = 1;
     loop {
-        match fetch(url) {
+        let result = fetch(url).and_then(|bytes| match hex_sha256(&bytes) {
+            actual if actual == sha256 => Ok(bytes),
+            actual => Err(format!("got {} bytes hashing to {actual}", bytes.len()).into()),
+        });
+        match result {
             Ok(bytes) => return bytes,
             Err(error) if attempt < ATTEMPTS => {
                 println!("cargo:warning=download attempt {attempt} of {url} failed: {error}");
@@ -336,9 +318,12 @@ fn cloudflared() {
                 PathBuf::from(&path).display()
             )
         }),
-        None => download(&format!(
-            "https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/{asset}"
-        )),
+        None => download(
+            &format!(
+                "https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/{asset}"
+            ),
+            sha256,
+        ),
     };
     assert_eq!(
         hex_sha256(&bytes),
@@ -424,9 +409,12 @@ fn slirp4netns() {
                 PathBuf::from(&path).display()
             )
         }),
-        None => download(&format!(
-            "https://github.com/rootless-containers/slirp4netns/releases/download/v{SLIRP4NETNS_VERSION}/{asset}"
-        )),
+        None => download(
+            &format!(
+                "https://github.com/rootless-containers/slirp4netns/releases/download/v{SLIRP4NETNS_VERSION}/{asset}"
+            ),
+            sha256,
+        ),
     };
     assert_eq!(
         hex_sha256(&bytes),

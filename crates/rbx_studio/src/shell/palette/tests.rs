@@ -30,29 +30,61 @@ fn find<'a>(commands: &'a [Command], label: &str) -> &'a Command {
         .unwrap_or_else(|| panic!("no {label} in the palette"))
 }
 
+/// What greys out offline is read off each row's command, so the menu's
+/// uploads and the ribbon's cloud settings both carry it, and nothing local.
+#[test]
+fn the_rows_that_need_roblox_are_the_cloud_commands() {
+    let commands = all();
+    for label in [
+        "File: Save to Roblox",
+        "File: Publish",
+        "File: Version History",
+        "File: Experience Settings",
+        "Home: Data Stores",
+    ] {
+        assert!(find(&commands, label).needs_roblox, "{label}");
+    }
+    for label in ["File: Save to File", "Edit: Undo", "Home: Terrain"] {
+        assert!(!find(&commands, label).needs_roblox, "{label}");
+    }
+}
+
 #[test]
 fn every_live_menu_item_is_a_row_and_no_placeholder_is() {
     let commands = all();
     let menus = menus(&[]);
-    for menu in &menus {
-        for item in &menu.items {
-            let gpui_kit::OwnedMenuItem::Action {
-                name,
-                action,
-                disabled,
-                ..
-            } = item
-            else {
-                continue;
+    // A command in a submenu is a palette row too, filed under the
+    // top-level menu's name.
+    fn check(items: &[gpui_kit::OwnedMenuItem], category: &str, commands: &[Command]) {
+        for item in items {
+            let (name, action, disabled) = match item {
+                gpui_kit::OwnedMenuItem::Action {
+                    name,
+                    action,
+                    disabled,
+                    ..
+                } => (name, action, *disabled),
+                gpui_kit::OwnedMenuItem::Submenu(sub) => {
+                    check(&sub.items, category, commands);
+                    continue;
+                }
+                _ => continue,
             };
             let any = action.as_any();
             if any.is::<MenuCommandPalette>() || any.is::<MenuQuickOpen>() {
                 continue;
             }
-            let label = format!("{}: {}", menu.name, name.trim_end_matches('…'));
-            let listed = commands.iter().any(|command| command.label == label);
+            let label = format!("{}: {}", category, name.trim_end_matches('…'));
+            // One listed under two menus is the first one's row.
+            let listed = commands.iter().any(|command| {
+                command.label == label
+                    || matches!(&command.run, Run::Action(listed) if listed.partial_eq(action.as_ref()))
+            });
             assert_eq!(listed, !disabled, "{label}");
         }
+    }
+    for menu in &menus {
+        check(&menu.items, &menu.name, &commands);
     }
     assert!(commands.iter().all(|command| match &command.run {
         Run::Action(action) => !action.as_any().is::<MenuPlaceholder>(),
@@ -81,14 +113,14 @@ fn tools_and_docks_are_rows_too() {
 }
 
 #[test]
-fn a_users_template_is_listed_under_model() {
+fn a_users_template_is_listed_under_edit() {
     let template = crate::script_templates::Template {
         name: "Service".into(),
         class: "ModuleScript",
         source: String::new(),
     };
     let commands = registry(&menus(&[template]), []);
-    find(&commands, "Model: Insert Service (ModuleScript)");
+    find(&commands, "Edit: Insert Service (ModuleScript)");
 }
 
 #[gpui_kit::test]
@@ -154,7 +186,7 @@ fn an_empty_query_lists_everything_recent_first() {
     assert_eq!(rows[..2], ["Edit: Redo", "File: Save to File"]);
     // Then registry order, the recent ones not repeated.
     assert_eq!(rows[2], "File: New");
-    assert_eq!(rows[3], "File: Open");
+    assert_eq!(rows[3], "File: Open from File");
 }
 
 #[test]
@@ -286,6 +318,11 @@ fn focus_moves_into_every_dock_that_can_hold_it() {
             (Panel::Localization, None),
             (Panel::Toolbox, Some(Entry::ToolboxSearch)),
             (Panel::FindInPlace, Some(Entry::FindQuery)),
+            (Panel::MicroProfiler, None),
+            (Panel::RemoteInspector, None),
+            (Panel::LeakFinder, None),
+            (Panel::LoadTest, None),
+            (Panel::AssetManager, None),
         ]
     );
 }

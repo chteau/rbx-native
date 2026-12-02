@@ -54,16 +54,6 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: "Countdown icons on autopilot: timers over the current icon, uploaded for review early, swapped in at their time by the editor or a background helper the OS runs while the PC is on. Not yet tried against Roblox: the icon swap needs the key's legacy-universe:manage permission.",
     },
     Feature {
-        id: crate::shell::PSEUDO_LOC_BETA_ID,
-        name: "Pseudo-localization",
-        description: "Previews every GUI text longer and accented (and optionally right to left) in the 3D view and the UI Editor, lists what no longer fits, and writes the place's user-facing strings into a LocalizationTable. The preview never touches the place; overflow is measured, not yet suggested fixes.",
-    },
-    Feature {
-        id: crate::shell::PERF_BETA_ID,
-        name: "Performance heatmap: totals and models",
-        description: "Adds Total and Physics to the Viewport dock's Performance view and ranks the costliest models with a breakdown of what each costs: triangles, texture memory, instances, physics, shadows and overdraw. The weights are an estimate, not Roblox's own costs.",
-    },
-    Feature {
         id: LUAU_EXPORTS_BETA_ID,
         name: "Luau Exports and Cyclic Requires",
         description: "export local, export const and export function in a ModuleScript, like Studio's beta of the same name: the module returns a table of what it exports, and two modules that export can require each other. Mixing export with a top-level return is a compile error there too.",
@@ -109,11 +99,19 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: "Reimport for imported 3D models, like Studio's beta of the same name: the Explorer's menu can reimport a model from its file, pick the file, and turn on Auto-Reimport, which reimports whenever the file is saved, for this session. Each reimport uploads the file again, so the meshes get new asset ids.",
     },
     Feature {
-        id: crate::shell::REQUIRE_GRAPH_BETA_ID,
-        name: "Module require graph",
-        description: "View › Require Graph draws every script and ModuleScript with an edge for each require it can resolve statically, and lists cycles, client scripts requiring server-only modules, requires it can't follow, and modules nothing requires.",
+        id: SOLID_MESHES_BETA_ID,
+        name: "Solid Modeling On Meshes",
+        description: "Union, Intersect and Negate take MeshParts, like Studio's beta of the same name: a mesh carves as its own triangles, and one that isn't closed is refused in Studio's words. Studio makes a MeshPart that saves only as a box and can't be separated; this makes a union, so the shape saves and Separate gives the MeshPart back. Off, a MeshPart carves as its box.",
+    },
+    Feature {
+        id: IF_LOCAL_BETA_ID,
+        name: "If Local/Const Bindings",
+        description: "if local, if const and while local/while const, like Studio's beta of the same name: a binding scoped to the block that runs only when its value is truthy. One name and one value for now, as in Studio. Script Analysis knows the syntax too.",
     },
 ];
+
+/// Studio's "If Local/Const Bindings" beta, see `rbx_lua::set_if_local`.
+pub(crate) const IF_LOCAL_BETA_ID: &str = "if-local";
 
 /// `RBX_STUDIO_BETA_SAMPLE=1` lists this one too, so the page can be
 /// exercised (and captured) while [`FEATURES`] is empty. It gates nothing.
@@ -212,6 +210,9 @@ pub(crate) fn features() -> Vec<Feature> {
 /// Studio's "Luau Exports and Cyclic Requires" beta, see
 /// `rbx_lua::set_luau_exports`.
 pub(crate) const LUAU_EXPORTS_BETA_ID: &str = "luau-exports";
+/// Studio's "Solid Modeling On Meshes" beta, see
+/// `rbx_lua::csg::set_mesh_source`.
+pub(crate) const SOLID_MESHES_BETA_ID: &str = "solid-modeling-on-meshes";
 
 /// Reads `beta.json` once, at launch; later calls do nothing. Before it
 /// runs, every feature is off.
@@ -219,7 +220,15 @@ pub(crate) fn init() {
     let choices = stored_path()
         .map(|path| Choices::load(&path))
         .unwrap_or_default();
+    rbx_lua::set_if_local(choices.is_on(IF_LOCAL_BETA_ID));
     rbx_lua::set_luau_exports(choices.is_on(LUAU_EXPORTS_BETA_ID));
+    // A mesh in view is already in the disk cache, so the read is local.
+    rbx_lua::csg::set_mesh_source(
+        choices.is_on(SOLID_MESHES_BETA_ID).then(|| {
+            Box::new(|uri: &str| rbx_viewer::asset_bytes(uri)) as rbx_lua::csg::MeshSource
+        }),
+    );
+    rbx_lua::set_orthographic_camera(choices.is_on(crate::camera::ORTHOGRAPHIC_BETA_ID));
     rbx_viewer::set_variant_alpha_modes(
         choices.is_on(crate::properties::MATERIAL_VARIANT_ALPHA_MODE_BETA_ID),
     );

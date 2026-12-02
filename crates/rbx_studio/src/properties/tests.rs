@@ -103,7 +103,7 @@ fn the_title_is_the_class_and_the_quoted_name() {
 
     assert_eq!(
         properties.title(part()).as_deref(),
-        Some("Part \"Baseplate\"")
+        Some("Properties - Part \"Baseplate\"")
     );
     assert_eq!(properties.title(Ref::new(99)), None);
 }
@@ -1298,4 +1298,41 @@ fn every_dump_property_gets_a_real_editor_or_is_text_by_design() {
         checked > 50,
         "expected to have exercised plenty of real dump properties, only checked {checked}"
     );
+}
+
+#[test]
+fn studio_0749s_unswitched_members_get_no_row_but_audio_recorder_layout_does() {
+    let mut dom = WeakDom::new();
+    let atmosphere = dom.new_instance("Atmosphere", "Atmosphere", None);
+    let emitter = dom.new_instance("ParticleEmitter", "ParticleEmitter", None);
+    let command = dom.new_instance("TextChatCommand", "TextChatCommand", None);
+    let starter_gui = dom.new_instance("StarterGui", "StarterGui", None);
+    let recorder = dom.new_instance("AudioRecorder", "AudioRecorder", None);
+    let properties = Properties::new(ReflectionDatabase::embedded());
+    let names = |reference: Ref| -> Vec<String> {
+        properties
+            .rows(&dom, &[reference], None)
+            .into_iter()
+            .map(|row| row.name)
+            .collect()
+    };
+    let atmosphere = names(atmosphere);
+    assert!(atmosphere.contains(&"Density".to_owned()));
+    assert!(!atmosphere.contains(&"StartDistance".to_owned()));
+    let emitter = names(emitter);
+    assert!(emitter.contains(&"Rate".to_owned()));
+    assert!(!emitter
+        .iter()
+        .any(|n| n.starts_with("Warp") || n.starts_with("Detail") || n == "AlphaErosion"));
+    let command = names(command);
+    assert!(command.contains(&"PrimaryAlias".to_owned()));
+    assert!(!command.contains(&"MatchMode".to_owned()));
+    assert!(!command.contains(&"DeliverMessage".to_owned()));
+    assert!(!names(starter_gui).contains(&"InteractionMode".to_owned()));
+    let layout = properties
+        .rows(&dom, &[recorder], None)
+        .into_iter()
+        .find(|row| row.name == "Layout")
+        .expect("Studio lists AudioRecorder.Layout under State");
+    assert_eq!(layout.value, "1 (Stereo)");
 }

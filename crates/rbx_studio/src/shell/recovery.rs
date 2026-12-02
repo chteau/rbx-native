@@ -52,6 +52,14 @@ pub(super) struct Recovery {
     saves: u64,
 }
 
+impl Drop for Recovery {
+    fn drop(&mut self) {
+        if let (Some(copy), Some(_)) = (&self.copy, &self._lock) {
+            recovery::release(copy);
+        }
+    }
+}
+
 impl Recovery {
     pub(super) fn new(enabled: bool, minutes: u32, place: &Path) -> Self {
         Recovery {
@@ -74,10 +82,9 @@ impl Recovery {
     /// dropped. `saves` carries over, so a copy of the old place still being
     /// written knows a save landed and deletes itself.
     fn moved_to(&self, place: &Path) -> Self {
-        Recovery {
-            saves: self.saves,
-            ..Recovery::new(self.enabled, self.minutes, place)
-        }
+        let mut moved = Recovery::new(self.enabled, self.minutes, place);
+        moved.saves = self.saves;
+        moved
     }
 
     pub(super) fn enabled(&self) -> bool {
@@ -99,12 +106,6 @@ impl Recovery {
 
     pub(super) fn unsaved(&self) -> bool {
         self.unsaved
-    }
-
-    /// Puts back what [`Recovery::unsaved`] said before a write that only
-    /// brought this copy in line with the place on Roblox.
-    pub(super) fn set_unsaved(&mut self, unsaved: bool) {
-        self.unsaved = unsaved;
     }
 }
 
@@ -219,9 +220,10 @@ impl Shell {
     /// on a background one. `save::save` writes through a temp file, so a
     /// copy is never left half-written.
     fn write_recovery(&mut self, cx: &mut Context<Self>) {
-        // The live game's tree is not the place; the next write after Play
-        // has it back.
-        if self.live_shown() {
+        // The live game's tree is not the place, nor is a Local Run's (whose
+        // GUI carries run-time values such as `AbsolutePosition` that a
+        // place file can't hold); the next write after Play has it back.
+        if self.live_shown() || self.local_run_shown() {
             return;
         }
         let state = &self.recovery;

@@ -150,7 +150,7 @@ impl GameWorkspace {
         self.slots.get(index)?.shell.as_ref()
     }
 
-    pub(super) fn active_shell(&self) -> Option<&Entity<Shell>> {
+    pub(in crate::shell) fn active_shell(&self) -> Option<&Entity<Shell>> {
         self.shell(self.active)
     }
 
@@ -306,7 +306,10 @@ impl GameWorkspace {
                 AfterClose::Quit => remove(cx),
                 AfterClose::Exit => cx.quit(),
                 AfterClose::Home => {
-                    crate::open_home_again(cx);
+                    let maximized = handle
+                        .update(cx, |_, window, _| window.is_maximized())
+                        .unwrap_or(false);
+                    crate::open_home_again(maximized, cx);
                     remove(cx);
                 }
                 AfterClose::Restart => {
@@ -402,6 +405,26 @@ pub(crate) fn open_game(
 }
 
 impl Shell {
+    /// Whether this editor is the one its window shows: the place in front
+    /// in a game window, the tab in front in a test window.
+    pub(in crate::shell) fn fronts_its_window(&self, cx: &Context<Self>) -> bool {
+        let shown_tab = self
+            .play
+            .live
+            .local
+            .peer
+            .as_ref()
+            .is_none_or(|link| link.tab_shown);
+        let in_front = match self.game.as_ref().and_then(WeakEntity::upgrade) {
+            Some(game) => game
+                .read(cx)
+                .active_shell()
+                .is_some_and(|shell| shell.entity_id() == cx.entity_id()),
+            None => true,
+        };
+        shown_tab && in_front
+    }
+
     /// The game this place belongs to and its window, for a game-wide menu
     /// command; says where those live when this place is on its own.
     pub(crate) fn game_of(

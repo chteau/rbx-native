@@ -9,9 +9,11 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
 
+use super::bloom::{self, Blur};
 use super::Post;
 use crate::camera::{DepthRange, NEAR_PLANE};
 use crate::lighting::Tonemap;
+use crate::quality::NeonGlow;
 
 /// The seven `vec4`s `PostUniform` declares, in order.
 #[repr(C)]
@@ -48,7 +50,7 @@ impl Post {
     /// [`Post::prepare`]), which zeroes the whole `sun_rays` block.
     pub(super) fn raw(
         &self,
-        tent: f32,
+        glow: Blur,
         sun_screen: Option<Vec2>,
         orthographic: Option<DepthRange>,
     ) -> PostRaw {
@@ -58,11 +60,24 @@ impl Post {
             .filter(|_| self.color_correction);
         // Both halves have to be present at once: a screen position with no
         // effect (or vice versa) means nothing to the shader.
-        let sun_rays = self.effects.sun_rays.zip(sun_screen);
-        let depth_of_field = self.effects.depth_of_field;
+        let sun_rays = self
+            .effects
+            .sun_rays
+            .filter(|_| self.screen_effects)
+            .zip(sun_screen);
+        let depth_of_field = self.effects.depth_of_field.filter(|_| self.screen_effects);
 
         PostRaw {
-            bloom: [self.intensity(), self.effects.bloom.threshold, tent, 0.0],
+            bloom: [
+                self.intensity() * bloom::strength(glow.levels),
+                self.effects.bloom.threshold,
+                glow.tent,
+                match self.neon_glow {
+                    NeonGlow::Off => 0.0,
+                    NeonGlow::Reduced => 1.0,
+                    NeonGlow::Full => 2.0,
+                },
+            ],
             correction: [
                 correction.map_or(0.0, |grade| grade.brightness),
                 correction.map_or(0.0, |grade| grade.contrast),
@@ -73,7 +88,10 @@ impl Post {
                 [grade.tint.x, grade.tint.y, grade.tint.z, 0.0]
             }),
             misc: [
-                f32::from(u8::from(self.effects.tonemap == Tonemap::Retro)),
+                match self.effects.tonemap {
+                    Tonemap::Default | Tonemap::Retro => 0.0,
+                    Tonemap::Filmic => 2.0,
+                },
                 f32::from(u8::from(self.effects.blur.is_some())),
                 // The one number the depth reconstruction needs: reversed-Z with
                 // an infinite far plane puts a pixel `d` studs out at depth

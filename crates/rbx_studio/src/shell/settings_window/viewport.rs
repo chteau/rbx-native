@@ -26,6 +26,8 @@ const MANUAL_START: u8 = 10;
 /// render puts the setting's value back on it.
 pub(super) struct Sliders {
     quality: Entity<SliderState>,
+    /// The Manual level typed rather than slid.
+    pub(super) quality_field: NumberField,
     sensitivity: Entity<SliderState>,
     speed: Entity<SliderState>,
     smoothing: Entity<SliderState>,
@@ -37,6 +39,7 @@ type Field = fn(&mut CameraFeel) -> &mut f32;
 impl Sliders {
     pub(super) fn new(
         shell: &Entity<Shell>,
+        window: &mut Window,
         cx: &mut Context<SettingsWindow>,
     ) -> (Self, Vec<Subscription>) {
         let (mode, feel) = {
@@ -57,7 +60,18 @@ impl Sliders {
             })
         };
         let (low, high) = FEEL_SCALE_RANGE;
+        let (quality_field, quality_typed) =
+            NumberField::new(f32::from(level), window, cx, |this, text, cx| {
+                let range = (f32::from(QualityLevel::MIN), f32::from(QualityLevel::MAX));
+                if let Some(typed) = committed(text, range, true) {
+                    let mode = QualityLevel::Level(typed.round() as u8);
+                    this.shell
+                        .update(cx, |shell, cx| shell.set_quality(mode, cx));
+                }
+                this.sliders.manual_level(cx)
+            });
         let sliders = Sliders {
+            quality_field,
             quality: rail(
                 cx,
                 f32::from(QualityLevel::MIN),
@@ -69,16 +83,16 @@ impl Sliders {
             speed: rail(cx, low, high, 0.1, feel.speed),
             smoothing: rail(cx, 0., 1., 0.05, feel.smoothing),
         };
-        let mut subscriptions =
-            vec![
-                cx.subscribe(&sliders.quality, |this, _, event: &SliderEvent, cx| {
-                    if let SliderEvent::Change(SliderValue::Single(value)) = event {
-                        let mode = QualityLevel::Level(value.round() as u8);
-                        this.shell
-                            .update(cx, |shell, cx| shell.set_quality(mode, cx));
-                    }
-                }),
-            ];
+        let mut subscriptions = vec![
+            quality_typed,
+            cx.subscribe(&sliders.quality, |this, _, event: &SliderEvent, cx| {
+                if let SliderEvent::Change(SliderValue::Single(value)) = event {
+                    let mode = QualityLevel::Level(value.round() as u8);
+                    this.shell
+                        .update(cx, |shell, cx| shell.set_quality(mode, cx));
+                }
+            }),
+        ];
         let feel_fields: [(&Entity<SliderState>, Field); 3] = [
             (&sliders.sensitivity, |feel| &mut feel.sensitivity),
             (&sliders.speed, |feel| &mut feel.speed),
@@ -100,6 +114,11 @@ impl Sliders {
             );
         }
         (sliders, subscriptions)
+    }
+
+    /// The level Manual pins: the slider's, which follows the setting.
+    pub(super) fn manual_level(&self, cx: &App) -> f32 {
+        self.quality.read(cx).value().end().round()
     }
 
     /// Puts each setting's current value back on its slider.
@@ -135,7 +154,9 @@ impl SettingsWindow {
         self.sliders.sync(mode, feel, window, cx);
         let defaults = CameraFeel::default();
 
-        let manual_level = self.sliders.quality.read(cx).value().end().round() as u8;
+        let manual_level = self.sliders.manual_level(cx) as u8;
+        let quality_input = self.sliders.quality_field.input.clone();
+        let quality_focused = quality_input.read(cx).focus_handle(cx).is_focused(window);
         let quality = h_flex()
             .gap(px(8.))
             .items_center()
@@ -163,7 +184,7 @@ impl SettingsWindow {
                         .gap(px(10.))
                         .items_center()
                         .child(slider(&self.sliders.quality, cx))
-                        .child(readout(manual_level.to_string())),
+                        .child(number(&quality_input, "", quality_focused)),
                 )
             });
         let fps_control = segmented(

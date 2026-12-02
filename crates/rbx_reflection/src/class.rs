@@ -20,6 +20,11 @@ pub struct PropertyDescriptor {
     /// False when the dump's write security is `NotAccessibleSecurity`
     /// (`MeshPart.MeshId`): no script, plugin or command bar may set it.
     pub script_writable: bool,
+    /// True when the dump's write security is `RobloxScriptSecurity`
+    /// (`Highlight.LineThickness`): game scripts may not set it.
+    pub roblox_write: bool,
+    /// The same for reading (`AvatarCollisionRules.LegacyCollisionMode`).
+    pub roblox_read: bool,
 }
 
 impl PropertyDescriptor {
@@ -56,6 +61,10 @@ pub struct ClassDescriptor {
     /// The class's own `Function` members (`FindPartOnRay`, `isA`), each
     /// with whether the dump tags it `Deprecated`.
     pub functions: Vec<FunctionDescriptor>,
+    /// The class's own `Event` members (`Touched`, `Changed`).
+    pub events: Vec<MemberDescriptor>,
+    /// The class's own `Callback` members (`OnInvoke`), set, never read.
+    pub callbacks: Vec<MemberDescriptor>,
     /// Class tags from the API dump (e.g. `Service`, `NotCreatable`,
     /// `NotBrowsable`). Empty when the class carries none.
     pub tags: Vec<String>,
@@ -66,4 +75,30 @@ pub struct ClassDescriptor {
 pub struct FunctionDescriptor {
     pub name: String,
     pub deprecated: bool,
+    /// The dump's `ReturnType` name (`void`, `Array`, `Instance`), `Tuple`
+    /// for a list of several.
+    pub return_type: String,
+    /// See [`MemberDescriptor::scriptable`].
+    pub scriptable: bool,
+}
+
+impl FunctionDescriptor {
+    /// Whether the method hands back a table: an `Array`, `Dictionary`,
+    /// `Map` or `Objects`, never an optional one (`Dictionary?`).
+    pub fn returns_table(&self) -> bool {
+        matches!(
+            self.return_type.as_str(),
+            "Array" | "Dictionary" | "Map" | "Objects"
+        )
+    }
+}
+
+/// An `Event` or `Callback` member of a class.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberDescriptor {
+    pub name: String,
+    /// Whether a game script or plugin may touch it at all: false for a
+    /// member the dump tags `NotScriptable` or keeps to Roblox's own code
+    /// (`RobloxScriptSecurity`, `RobloxSecurity`, `LocalUserSecurity`).
+    pub scriptable: bool,
 }

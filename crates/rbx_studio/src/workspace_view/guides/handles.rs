@@ -205,24 +205,24 @@ impl WorkspaceView {
         along: f32,
         scale: f32,
     ) -> Option<Point<Pixels>> {
-        let base = handles.origin();
-        let arrow = |direction: Vec3| -> Option<Arrow> {
+        let base = handles.arrow_base(held, sign);
+        let arrow = |axis: Axis, sign: f32| -> Option<Arrow> {
             Some(Arrow {
-                direction,
-                base: self.screen(base)?,
-                tip: self.screen(base + direction * handles.arm())?,
+                direction: handles.direction(axis) * sign,
+                base: self.screen(handles.arrow_base(axis, sign))?,
+                tip: self.screen(handles.arrow_tip(axis, sign))?,
             })
         };
         let direction = handles.direction(held) * sign;
         let others: Vec<Arrow> = Axis::ALL
             .into_iter()
             .filter(|&axis| axis != held)
-            .flat_map(|axis| [1.0, -1.0].map(|sign| handles.direction(axis) * sign))
-            .filter_map(arrow)
+            .flat_map(|axis| [1.0, -1.0].map(|sign| (axis, sign)))
+            .filter_map(|(axis, sign)| arrow(axis, sign))
             .collect();
         let viewport = self.viewport.get();
         let middle = Vec2::new(viewport.size.0 as f32, viewport.size.1 as f32) * 0.5;
-        let lagging = label::lagging(arrow(direction)?, &others, middle)?;
+        let lagging = label::lagging(arrow(held, sign)?, &others, middle)?;
         let arm = handles.arm();
         let pose = self.view?;
         // Sized where the handles stood at the grab, as Studio sizes it.
@@ -232,7 +232,9 @@ impl WorkspaceView {
             base,
             direction,
             (handles.shaft_start(), arm),
-            along,
+            // From the arrow's own base, which a classic arrow has on the
+            // selection's face.
+            along - (base - handles.origin()).length(),
             lagging.direction,
             offset,
         );

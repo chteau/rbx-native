@@ -26,6 +26,9 @@ const FACE_LANDMARKS: usize = 8;
 /// A failed avatar item check drawn on the model (see `shell::ugc`'s
 /// Check Avatar Item).
 const UGC_VALIDATION: usize = 9;
+/// The Attachment, Constraint and Weld tools' attachments and links (see
+/// `shell::constraint_tool`).
+const CONSTRAINT_GUIDES: usize = 10;
 
 impl WorkspaceView {
     /// Forwards the Explorer's selection, forcing one frame even at rest.
@@ -73,6 +76,11 @@ impl WorkspaceView {
     /// the dragger guides' (see `guides`). An empty list clears them.
     pub(crate) fn set_lines(&mut self, segments: Vec<Segment>) {
         self.pump.lines(LIGHT_GUIDES, segments);
+    }
+
+    /// The joint tools' dots and links. An empty list clears them.
+    pub(crate) fn set_constraint_guides(&mut self, segments: Vec<Segment>) {
+        self.pump.lines(CONSTRAINT_GUIDES, segments);
     }
 
     /// The Animation Editor's stage: its floor grid on a line layer of its

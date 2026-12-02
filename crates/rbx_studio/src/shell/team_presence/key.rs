@@ -1,9 +1,8 @@
-//! What turning presence on puts into the place (the key and the relay,
-//! with no save button), and keeping this editor on the key saved on
-//! Roblox (see `rbx_presence::converge`): a place opened without a key
-//! takes the saved one before making its own, and when the beacon says
-//! another editor uses a different key the saved place is read again and
-//! its key adopted.
+//! What sharing a place puts into it (the key and the relay), and keeping
+//! this editor on the key saved on Roblox (see `rbx_presence::converge`):
+//! a place opened without a key joins with the saved one, and when the
+//! beacon says another editor uses a different key the saved place is read
+//! again and its key adopted.
 
 use std::time::{Duration, Instant};
 
@@ -73,19 +72,13 @@ fn fetch_saved_key(
     Ok((newest, rbx_presence::secret::read(&dom)))
 }
 
-/// Whether filling in the presence key is an edit to save. Copying in the
-/// key the place already has on Roblox (`saved`, none here yet) only
-/// catches this copy up: no undo step, and quitting asks nothing. A fresh
-/// key or a new relay is the user's to save or publish.
-fn is_edit(had: bool, saved: bool) -> bool {
-    had || !saved
-}
-
 impl Shell {
     /// Makes sure the place holds the key and the relay, writing what is
-    /// missing in one undoable edit: the key from the saved place when one
-    /// was found (`saved`), else a fresh one, and the owner setup's relay.
-    /// Returns the key, or `None` when the place has no `ServerStorage`.
+    /// missing: the key from the saved place when one was found (`saved`),
+    /// else a fresh one, and the owner setup's relay. Only for a place the
+    /// user shares (see `TeamPresence::sharing`). No undo step: taking it
+    /// back would leave the room without a key. Returns the key, or `None`
+    /// when the place has no `ServerStorage`.
     pub(super) fn presence_setup(
         &mut self,
         saved: Option<String>,
@@ -96,13 +89,7 @@ impl Shell {
         if let (Some(secret), Some(_)) = (&had, &relay) {
             return Some(secret.clone());
         }
-        let edit = is_edit(had.is_some(), saved.is_some());
-        let unsaved = self.recovery.unsaved();
-        if edit {
-            self.push_history();
-        } else {
-            self.dom.take_changes();
-        }
+        self.dom.take_changes();
         let minted = had.is_none() && saved.is_none();
         let secret = had
             .clone()
@@ -117,11 +104,6 @@ impl Shell {
         let changes = self.dom.take_changes();
         self.rebuild_explorer(cx);
         self.reflect_changes(&changes, cx);
-        if edit {
-            self.record_history_change(changes);
-        } else {
-            self.recovery.set_unsaved(unsaved);
-        }
         if !written {
             self.output.push(
                 "Presence",
@@ -263,15 +245,21 @@ impl Shell {
             Err(why) => Err(why),
         };
         if on_connect {
-            if let Ok(Some(key)) = &saved {
+            if let Ok(Some(key)) = saved {
                 if rbx_presence::secret::read(&self.dom).is_none() {
-                    self.presence_setup(Some(key.clone()), cx);
+                    self.team_presence.room_key = Some(key);
+                    self.output.push(
+                        "Presence",
+                        Feedback::Info(
+                            "Using the presence key saved in this place on Roblox.".into(),
+                        ),
+                    );
                 }
             }
             self.connect_presence(cx);
             return;
         }
-        let Some(ours) = rbx_presence::secret::read(&self.dom) else {
+        let Some(ours) = self.room_key() else {
             return;
         };
         let next = saved.map(|key| rbx_presence::converge::on_conflict(&ours, key.as_deref()));
@@ -282,9 +270,14 @@ impl Shell {
         cx.notify();
     }
 
-    /// Switches the place to the saved key (one undoable edit) and
-    /// reconnects with it.
+    /// Switches the place to the saved key (one undoable edit; only the
+    /// joined key when the open copy holds none) and reconnects with it.
     fn adopt_saved_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        if rbx_presence::secret::read(&self.dom).is_none() {
+            self.team_presence.room_key = Some(key.to_owned());
+            self.connect_presence(cx);
+            return;
+        }
         self.push_history();
         if rbx_presence::secret::write(&mut self.dom, key).is_none() {
             return;
@@ -306,15 +299,8 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_edit, owner_relay};
+    use super::owner_relay;
     use rbx_presence::relay::{RelayConfig, RelayKind};
-
-    #[test]
-    fn taking_the_key_saved_on_roblox_leaves_the_place_saved() {
-        assert!(!is_edit(false, true));
-        assert!(is_edit(false, false));
-        assert!(is_edit(true, false));
-    }
 
     #[test]
     fn a_blank_url_is_auto_and_only_auto_goes_without_one() {

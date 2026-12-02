@@ -126,6 +126,12 @@ impl Accounts {
         Some(removed)
     }
 
+    /// The active account's owner name, once a check has read it.
+    pub(crate) fn active_owner(&self) -> Option<&str> {
+        let owner = self.get(self.active?)?.owner.as_str();
+        (!owner.is_empty()).then_some(owner)
+    }
+
     /// Names the active account; empty strings leave a field as it was.
     pub(crate) fn label_active(&mut self, owner: &str, key_name: &str, ready_meta: &str) -> bool {
         let Some(id) = self.active else {

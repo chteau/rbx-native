@@ -1,4 +1,4 @@
-//! The Localization dock (beta): the pseudo-localization preview's switches
+//! The Localization dock: the pseudo-localization preview's switches
 //! and the text objects it no longer fits, and the place's user-facing
 //! strings with the `LocalizationTable` they can be written into.
 //!
@@ -29,9 +29,6 @@ use super::layout::Panel;
 use super::menu::{self, MenuId};
 use super::Shell;
 
-/// The stable name `beta.json` stores.
-pub(crate) const BETA_ID: &str = "pseudo-localization";
-
 const STARTUP_VARIABLE: &str = "RBX_STUDIO_PSEUDO_LOC";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -61,14 +58,12 @@ impl Shell {
         let Some(value) = std::env::var_os(STARTUP_VARIABLE) else {
             return;
         };
-        if crate::beta::enabled(BETA_ID) {
-            let mirror = value == "rtl";
-            if value == "strings" {
-                self.localization.tab = Tab::Strings;
-            }
-            self.set_pseudo_locale(Some(PseudoLocale { mirror }), cx);
-            self.set_panel_open(Panel::Localization, true, cx);
+        let mirror = value == "rtl";
+        if value == "strings" {
+            self.localization.tab = Tab::Strings;
         }
+        self.set_pseudo_locale(Some(PseudoLocale { mirror }), cx);
+        self.set_panel_open(Panel::Localization, true, cx);
     }
 
     pub(super) fn pseudo_locale(&self) -> Option<PseudoLocale> {

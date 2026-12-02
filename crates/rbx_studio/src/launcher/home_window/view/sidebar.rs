@@ -227,12 +227,19 @@ impl HomeWindow {
                 (owner.clone(), "Key ready", ui::green())
             }
             KeyState::Ready { owner, .. } => (owner.clone(), "Key needs attention", ui::red()),
-            KeyState::Checking => ("Your key".to_string(), "Checking\u{2026}", tokens::text3()),
-            _ => (
-                "Your key".to_string(),
-                "Couldn\u{2019}t check",
-                tokens::text3(),
-            ),
+            other => {
+                let status = match other {
+                    KeyState::Checking => "Checking\u{2026}",
+                    _ if rbx_net::is_offline() => "Can\u{2019}t check offline",
+                    _ => "Couldn\u{2019}t check",
+                };
+                let name = self.known_owner.clone();
+                (
+                    name.unwrap_or_else(|| "Your key".to_string()),
+                    status,
+                    tokens::text3(),
+                )
+            }
         };
         let initial = name
             .chars()
@@ -290,7 +297,9 @@ impl HomeWindow {
                     ),
             )
             .child(ui::icon("chevron-right", 14.).text_color(tokens::text3()))
-            .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx)))
+            // The account is Settings › Account's, as in the editor; Roblox
+            // publishing (the key alone) is a button there.
+            .on_click(|_, _, cx| crate::open_settings_from_home(Some("account"), cx))
             .into_any_element()
     }
 }

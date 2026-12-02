@@ -28,13 +28,15 @@ const KIND_FORCE_FIELD: u32 = 3u;
 const KIND_GLASS: u32 = 4u;
 const KIND_WATER: u32 = 5u;
 // The instance buffer's kind word also carries `scene::material::VariantAlpha`
-// above the kind's own byte (see `renderer::instance`).
+// above the kind's own byte, then the face flags, then a block's surfaces
+// (see `renderer::instance`).
 const KIND_MASK: u32 = 0xffu;
 const VARIANT_ALPHA_SHIFT: u32 = 8u;
-const VARIANT_ALPHA_MASK: u32 = 0xffu;
+const VARIANT_ALPHA_MASK: u32 = 0x3u;
 // A block or a wedge: tiled from a corner of each face (see `anchored_face`).
-const FACE_ANCHORED: u32 = 0x10000u;
-const FACE_CURVED: u32 = 0x20000u;
+const FACE_ANCHORED: u32 = 0x400u;
+const FACE_CURVED: u32 = 0x800u;
+const SURFACES_SHIFT: u32 = 12u;
 const VARIANT_ALPHA_OVERLAY: u32 = 1u;
 const VARIANT_ALPHA_TRANSPARENCY: u32 = 2u;
 const VARIANT_ALPHA_TINT_MASK: u32 = 3u;
@@ -44,14 +46,31 @@ const VARIANT_ALPHA_TINT_MASK: u32 = 3u;
 // half (both measured in Studio 0.748).
 const VARIANT_ALPHA_CUTOFF: f32 = 0.5;
 
-// Neon is unlit and over-bright. Roblox writes the part's own colour into the
-// frame and a far brighter value into the glow it blooms from, two outputs one
-// render target cannot carry, so this is the glow, and the frame gets whatever
-// is left after the tone map clamps it.
-//
-// Calibrated to clear a bloom threshold and lift adjacent surfaces by ~18 sRGB
-// steps. Trades off neon brightness (255) against surface clipping at threshold.
-const NEON_HDR: f32 = 6.0;
+// Neon is unlit and over-bright, and it squares its colour: its radiance is
+// this times the linear colour squared. Fitted on a grey ramp of opaque Neon
+// parts in Studio 0.748 (ShadowMap, quality 21) over the fitted tone curve:
+// Color3 64, 96, 128 and 160 land on sRGB 45, 135, 214 and 246, which a
+// radiance linear in the colour (64 on 176) cannot follow. A saturated
+// channel clears white whatever the others do, which is why Studio's own
+// (255, 140, 0) part reads (255, 251, 33) in the middle and only its glow is
+// orange. Its glow is capped, see `post.wgsl`'s `NEON_CAP`.
+const NEON_EMISSIVE: f32 = 12.5;
+// A see-through Neon part is another thing in Studio: no glow at all (see
+// `Post::seed_bloom`), and it blends over the scene in the square root of
+// radiance rather than in radiance, `(alpha * root + (1 - alpha) *
+// sqrt(behind))^2`, where `root` is the square root of the radiance opaque
+// Neon would have, capped at this. Fitted in Studio 0.748 (Future, quality 21)
+// on Neon grey 60 and 128, (255, 140, 0) and (0, 85, 255) at Transparency 0.4
+// over a black wall and a lit grey one, and (255, 170, 0) at 0.4 and 0.7 over
+// black: every channel of every middle lands within 6 levels, most within 2.
+// That is why a dark see-through Neon stays dark over a light background
+// rather than adding its colour on top of it.
+const NEON_SEE_THROUGH_CAP: f32 = 1.7;
+// Below this a Neon fragment is drawn see-through. Not 1: an opaque part's
+// alpha of 1, interpolated across a triangle, lands a hair under it on some
+// fragments, which then took the see-through branch and speckled the face
+// with its brighter, gamma-encoded colour at grazing angles.
+const NEON_OPAQUE: f32 = 0.999;
 // A ForceField is a tinted shell rather than a surface; the tint is the part's
 // colour and the reflection is what sells the "energy" look.
 const FORCE_FIELD_REFLECTANCE: f32 = 0.2;
@@ -104,6 +123,10 @@ const FORCE_FIELD_INTERSECTION_STUDS: f32 = 1.0;
 // `exp2(shininess * (dot(n, h) - 1))`.
 const SHININESS_MIN: f32 = 1.0;
 const SHININESS_MAX: f32 = 11.0;
+// The least of Plastic's strength, and of a metal's reflection, a
+// `SurfaceAppearance` keeps at full roughness (see `mapped_shade`).
+const APPEARANCE_SPEC_FLOOR: f32 = 0.5;
+const APPEARANCE_METAL_FLOOR: f32 = 0.2;
 
 /// Everything a surface shader knows before its material is applied.
 struct MaterialInput {
@@ -238,8 +261,22 @@ struct Mapped {
     // `MaterialInput`'s, passed through.
     pattern: f32,
     edge: f32,
+    // A `SurfaceAppearance`'s maps (see `mapped_shade`).
+    appearance: bool,
     // The colour map's alpha, which only a `Transparency` variant cuts on.
     coverage: f32,
+}
+
+/// How much of Plastic's normal map reaches the shading: the real client's
+/// plastic shows no grain from a few studs away (the `noob` fidelity scene:
+/// a torso 8 studs off and the floor around it carry 0.04 and 0.06 grey
+/// levels of fine detail there against 1.9 and 0.95 at 0.4 here).
+const PLASTIC_GRAIN: f32 = 0.03;
+
+/// Plastic's normal: its map's tilt scaled down to [`PLASTIC_GRAIN`].
+fn plastic_normal(mapped: Mapped) -> vec3<f32> {
+    let flat = normalize(mapped.geometric_normal);
+    return normalize(mix(flat, mapped.normal, PLASTIC_GRAIN));
 }
 
 /// Whether a material shades procedurally whatever maps it is handed: Neon is
@@ -255,7 +292,7 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         // Exposed like every other surface in the frame: the bloom threshold is
         // compared against exposed radiance, so an unexposed neon would glow by
         // a different rule than everything around it.
-        return mapped.base_albedo * NEON_HDR * lighting.tuning.x;
+        return mapped.base_albedo * mapped.base_albedo * NEON_EMISSIVE * lighting.tuning.x;
     }
 
     if mapped.kind == KIND_PLASTIC || mapped.kind == KIND_FORCE_FIELD {
@@ -265,7 +302,7 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         // `tangent_normal` hands straight back.
         var surface = plastic(
             mapped.base_albedo,
-            mapped.normal,
+            plastic_normal(mapped),
             mapped.world_position,
             mapped.reflectance,
         );
@@ -286,11 +323,23 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
     // every textured material is scaled from Plastic's own strength so the two
     // never look like they belong to different renderers. The two used to
     // drift, this file kept its own stale copy of the number.
-    surface.spec_strength = lighting.calibration.y * (1.0 - mapped.roughness);
+    //
+    // A `SurfaceAppearance` keeps some of it however rough it is, roughness
+    // blurring its reflection more than taking it away: the real client's
+    // Overlay cone tinted orange shows a sky sheen (blue 51 in
+    // `surface_appearance`, 16 when it faded with roughness).
+    let glossy = 1.0 - mapped.roughness;
+    surface.spec_strength = lighting.calibration.y
+        * select(glossy, max(glossy, APPEARANCE_SPEC_FLOOR), mapped.appearance);
     // A metal reflects its own colour where a dielectric reflects white, and
-    // the smoother it is the more of the sky it shows.
+    // the smoother it is the more of the sky it shows. A rough metal in a
+    // `SurfaceAppearance` still mirrors some (the grid metalness cone's white
+    // lines are as dim as the real client's at this share, not paint white).
     surface.spec_tint = mix(vec3<f32>(1.0), surface.albedo, mapped.metalness);
-    surface.reflectance = max(mapped.reflectance, mapped.metalness * (1.0 - mapped.roughness));
+    surface.reflectance = max(
+        mapped.reflectance,
+        mapped.metalness * select(glossy, max(glossy, APPEARANCE_METAL_FLOOR), mapped.appearance)
+    );
     if mapped.kind == KIND_GLASS {
         surface.reflectance = max(surface.reflectance, GLASS_REFLECTANCE);
     }
@@ -538,10 +587,16 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
         let rim = max(force_field_rim(input.world_normal, to_eye), surface.edge);
         alpha = force_field_alpha(alpha, rim, input.pattern);
     }
+    if input.kind == KIND_NEON && alpha < NEON_OPAQUE {
+        return neon_see_through(input.albedo, alpha, frag);
+    }
     // A pass with no copy behind it binds one unread texel (a
     // `ViewportFrame`'s own, a place with no glass in it at all): there is
     // nothing to bend, so the pane blends the ordinary way instead.
     let source = vec2<i32>(textureDimensions(refraction_source));
+    if input.kind == KIND_NEON {
+        return vec4<f32>(shaded.color, uniforms.glow.x);
+    }
     if input.kind != KIND_GLASS || alpha >= 1.0 || source.x <= 1 {
         return vec4<f32>(shaded.color, alpha);
     }
@@ -560,6 +615,26 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     // src * alpha` — with the bent copy standing in for `dst`, which is what
     // makes this refraction rather than a second layer of haze.
     return vec4<f32>(behind * (1.0 - alpha) + shaded.color * alpha, 1.0);
+}
+
+/// See-through Neon over the opaque scene behind it, see
+/// [`NEON_SEE_THROUGH_CAP`]. The exposure is applied to both terms, as the copy
+/// behind already carries it.
+fn neon_see_through(albedo: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32> {
+    let root = min(albedo * sqrt(NEON_EMISSIVE), vec3<f32>(NEON_SEE_THROUGH_CAP))
+        * sqrt(lighting.tuning.x);
+    let source = vec2<i32>(textureDimensions(refraction_source));
+    if source.x <= 1 {
+        // No copy behind (a `ViewportFrame`'s own pass): exact over black, and
+        // the background kept at Studio's `(1 - alpha)^2`, losing only the
+        // cross term between the two.
+        let kept = alpha * (2.0 - alpha);
+        return vec4<f32>(alpha * alpha * root * root / kept, kept);
+    }
+    let texel = clamp(vec2<i32>(frag.xy), vec2<i32>(0), source - vec2<i32>(1));
+    let behind = sqrt(max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0)));
+    let mixed = alpha * root + (1.0 - alpha) * behind;
+    return vec4<f32>(mixed * mixed, 1.0);
 }
 
 /// What a shaded fragment is, where the caller needs the surface as well as
@@ -646,4 +721,75 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     }
     mapped.normal = normalize(mapped.normal);
     return mapped;
+}
+
+// A block face's `*Surface` pattern (`scene::Part::surfaces`), drawn as the
+// real client does on its 2022 materials (the `studs` fidelity scene): a
+// rounded square per stud, raised for Studs, sunk and shaded for Inlet, the two
+// in a checker for Universal, and a groove along the diagonals of every
+// two-stud square for Weld and Glue. Sizes are read off that scene's pictures.
+const SURFACE_GLUE: u32 = 1u;
+const SURFACE_WELD: u32 = 2u;
+const SURFACE_STUDS: u32 = 3u;
+const SURFACE_INLET: u32 = 4u;
+// Half the stud's width and its corner radius, in studs.
+const STUD_HALF: f32 = 0.3;
+const STUD_CORNER: f32 = 0.08;
+// How wide its sloped rim is, and how far that rim turns the normal.
+const STUD_BEVEL: f32 = 0.07;
+const STUD_TILT: f32 = 0.9;
+// What is left of the colour at the bottom of an inlet or a groove.
+const RECESS_SHADE: f32 = 0.4;
+const GROOVE_HALF: f32 = 0.05;
+
+/// `Enum.NormalId` of a face from its object-space axis.
+fn normal_id(axis: vec3<f32>) -> u32 {
+    let positive = axis.x + axis.y + axis.z > 0.0;
+    let along = select(select(2u, 1u, axis.y != 0.0), 0u, axis.x != 0.0);
+    return select(along + 3u, along, positive);
+}
+
+fn surface_relief(input: ptr<function, MaterialInput>, surfaces: u32, extent: vec3<f32>) {
+    let axis = dominant_axis((*input).object_normal);
+    let pattern = (surfaces >> (3u * normal_id(axis))) & 7u;
+    if pattern == 0u {
+        return;
+    }
+    let frame = face_frame(axis);
+    let corner = 0.5 * vec2<f32>(dot(abs(frame.u), extent), dot(abs(frame.v), extent));
+    let p = vec2<f32>(dot((*input).object_studs, frame.u), dot((*input).object_studs, frame.v)) + corner;
+
+    if pattern == SURFACE_GLUE || pattern == SURFACE_WELD {
+        let square = fract(p * 0.5) - 0.5;
+        let groove = 2.0 * min(abs(square.x - square.y), abs(square.x + square.y)) / sqrt(2.0);
+        if groove < GROOVE_HALF {
+            (*input).albedo *= RECESS_SHADE;
+        }
+        return;
+    }
+
+    let cell = floor(p);
+    let checker = (i32(cell.x) + i32(cell.y)) % 2 == 0;
+    let raised = pattern == SURFACE_STUDS || (pattern != SURFACE_INLET && checker);
+    let local = fract(p) - 0.5;
+    let q = abs(local) - vec2<f32>(STUD_HALF - STUD_CORNER);
+    let outside = max(q, vec2<f32>(0.0));
+    let d = length(outside) + min(max(q.x, q.y), 0.0) - STUD_CORNER;
+    if d > 0.0 {
+        return;
+    }
+    if d < -STUD_BEVEL {
+        if !raised {
+            (*input).albedo *= RECESS_SHADE;
+        }
+        return;
+    }
+    // Outward from the stud's centre, across its rim.
+    var across = sign(local) * select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), q.x > q.y);
+    if outside.x > 0.0 && outside.y > 0.0 {
+        across = sign(local) * normalize(outside);
+    }
+    let slope = select(-STUD_TILT, STUD_TILT, raised);
+    let tangent = (*input).rotation * (frame.u * across.x + frame.v * across.y);
+    (*input).world_normal = normalize(normalize((*input).world_normal) + tangent * slope);
 }
