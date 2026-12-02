@@ -93,10 +93,23 @@ constant; it is a varint of one to three bytes) and add a `Build`.
 - A union's carved tree is `ChildData2` (shared string); the viewer reads it
   as type `0x1c`, which `model::typed` sets.
 
+## Terrain (captured, not decoded)
+
+Sculpting, generating and subtracting terrain arrive on the replication lane
+as packet `0x8d` (the join itself sends none): `8d 01 <u32 stream id> 02 <u32
+compressed length> <u32 uncompressed length>` then a zstd frame. The frame
+holds `04 <x> <y> <z> 00` (chunk position, signed bytes; chunks 16 voxels
+wide at generate time were `fc..fe, ff, 00/01`) followed by run records of the
+same shape as a saved `SmoothGrid` (`80 ff` = 256 air voxels, `48 ce` = grass
+with an occupancy byte), and further chunks in the same frame start after the
+`00 04 dx dy dz 00` seen at the boundaries. A stroke resends the same chunk
+every few milliseconds, so a few seconds of dragging is dozens of messages.
+`0xa5` (4 in a session) carries other, smaller blobs. The run-count
+bookkeeping per chunk did not add up to a power of two, so the exact chunk
+volume is unresolved. Captures: `rbx-native-targets/tc-watch/dump-1`
+(generate, subtract and add, in that order) and `watch*.log`.
+
 ## Known gaps
 
-Terrain sculpting by others: the only property change seen was
-`Terrain.AcquisitionMethod`; the voxels travel some other way (not on the
-replication lane's items, nothing else was captured because the second
-account was not available for it). Two sessions of one account evict each
+Terrain sculpting by others (above). Two sessions of one account evict each
 other (close code `0x101`/`0x114`).

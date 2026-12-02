@@ -200,12 +200,23 @@ impl Session {
                         let q = items_tx.clone();
                         tokio::spawn(async move {
                             while let Ok(m) = rtcio::read_msg(&mut r).await {
-                                if std::env::var_os("RBX_TC_DEBUG").is_some() {
+                                if std::env::var_os("RBX_TC_DEBUG").is_some() && m.len() > 7 {
                                     eprintln!(
                                         "  {hdr:?} msg {:#04x} {} bytes {:02x?}",
                                         m.first().copied().unwrap_or(0),
                                         m.len(),
-                                        &m[..m.len().min(12)]
+                                        &m[..m.len().min(40)]
+                                    );
+                                }
+                                if let (Some(dir), Some(0x8d | 0xa5)) =
+                                    (std::env::var_os("RBX_TC_DUMP"), m.first().copied())
+                                {
+                                    static N: std::sync::atomic::AtomicUsize =
+                                        std::sync::atomic::AtomicUsize::new(0);
+                                    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let _ = std::fs::write(
+                                        std::path::Path::new(&dir).join(format!("{n:05}.bin")),
+                                        &m,
                                     );
                                 }
                                 if hdr == Some((rtcio::CH_REPLICATION, [0, 0, 0, 1])) {
