@@ -15,7 +15,7 @@
 
 mod hooks;
 mod key;
-mod model;
+pub(super) mod model;
 mod panel;
 mod viewport;
 
@@ -957,17 +957,21 @@ impl Shell {
 
     /// Recomputes the collaborators; when they differ, updates the viewport
     /// layer too. Returns whether anything changed.
-    fn refresh_collaborators(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn refresh_collaborators(&mut self, cx: &mut Context<Self>) -> bool {
         let presence = &self.team_presence;
         let own = self.presence_user_id().unwrap_or(0);
-        let next = model::collaborators(
-            presence.snapshot.as_ref(),
-            presence.members.as_deref(),
-            &presence.departed,
-            own,
-            &self.dom,
-            now_ms(),
-        );
+        let next = if self.native_tc.is_some() {
+            self.native_collaborators()
+        } else {
+            model::collaborators(
+                presence.snapshot.as_ref(),
+                presence.members.as_deref(),
+                &presence.departed,
+                own,
+                &self.dom,
+                now_ms(),
+            )
+        };
         if next == presence.collaborators {
             return false;
         }
