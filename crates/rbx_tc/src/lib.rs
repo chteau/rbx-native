@@ -5,6 +5,7 @@
 //! Tokens and keys are never logged.
 
 pub mod joinscript;
+pub mod matchmaker;
 pub mod rtcio;
 pub mod rupp;
 pub mod transport;

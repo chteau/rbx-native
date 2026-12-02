@@ -126,6 +126,19 @@ pub fn stored_api_key() -> Option<ApiKey> {
     (!key.is_empty()).then(|| ApiKey::new(key))
 }
 
+/// The web sign-in `rbxstudio` saved (`.ROBLOSECURITY`), for the same
+/// processes as [`stored_api_key`]. Never log it.
+pub fn stored_session() -> Option<crate::heartbeats::SessionCookie> {
+    const URL: &str = "https://www.roblox.com/rbx-native";
+    let secret = match backend() {
+        Backend::Disabled => return None,
+        Backend::File(path) => file_read(&path, URL).ok()??.1,
+        Backend::System => system_secret(URL)?,
+    };
+    let cookie = std::str::from_utf8(&secret).ok()?.trim();
+    (!cookie.is_empty()).then(|| crate::heartbeats::SessionCookie::new(cookie))
+}
+
 #[cfg(target_os = "linux")]
 fn system_secret(url: &str) -> Option<Vec<u8>> {
     futures_lite::future::block_on(async {
