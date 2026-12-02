@@ -98,6 +98,11 @@ impl Replica {
         }
     }
 
+    /// What `user` has selected, per their client's announcements.
+    pub fn selection_of(&self, user: u64) -> &[rbx_dom::Ref] {
+        self.model.selection_of(user)
+    }
+
     pub fn is_ready(&self) -> bool {
         self.ready
     }
@@ -199,6 +204,31 @@ impl Replica {
             self.shadow = editor.clone();
         }
         local.notes
+    }
+
+    /// Tells the others what this client has selected: `Player.CloudEditSelectionChanged`
+    /// on its own `Player` instance.
+    pub fn announce_selection(&mut self, player: rbx_dom::Ref, selected: &[rbx_dom::Ref]) {
+        let (Some(schema), true) = (self.schema.clone(), self.ready) else {
+            return;
+        };
+        let Some(id) = self.model.server_id(player) else {
+            return;
+        };
+        let list = selected
+            .iter()
+            .filter_map(|r| self.model.server_id(*r))
+            .map(|i| crate::value::Value::Ref(Some(i)))
+            .collect();
+        if let Ok(item) = encode::event(
+            &schema,
+            id,
+            "Player",
+            "CloudEditSelectionChanged",
+            &[crate::value::Value::Array(list)],
+        ) {
+            let _ = self.outbox.send(encode::frame(&[item]));
+        }
     }
 
     /// Sends a raw message (for tests and tools).

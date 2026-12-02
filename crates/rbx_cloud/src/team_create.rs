@@ -44,6 +44,19 @@ pub fn team_create_enabled(cookie: &SessionCookie, universe_id: u64) -> Result<b
     enabled_at(DEVELOP, cookie, universe_id)
 }
 
+/// The universe's start place (`GET /v1/universes/{id}`), for universes the
+/// signed-in user can see on the develop API.
+pub fn universe_root_place(cookie: &SessionCookie, universe_id: u64) -> Result<u64, CloudError> {
+    #[derive(Deserialize)]
+    struct Root {
+        #[serde(rename = "rootPlaceId")]
+        id: u64,
+    }
+    let url = format!("{DEVELOP}/v1/universes/{universe_id}");
+    let body = web::send(cookie, Method::Get, &url, &[])?;
+    Ok(serde_json::from_slice::<Root>(&body)?.id)
+}
+
 /// Turns Team Create on or off for a universe the signed-in user can edit
 /// (`PATCH /v1/universes/{id}/teamcreate {"isEnabled":…}`).
 pub fn set_team_create_enabled(

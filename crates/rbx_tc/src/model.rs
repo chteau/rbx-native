@@ -17,11 +17,19 @@ pub struct Model {
     ignored: std::collections::HashSet<Ref>,
     /// Properties naming a shared string that has not arrived yet.
     unresolved: HashMap<[u8; 16], Vec<(Ref, String)>>,
+    /// What each other user has selected, by user id: their clients announce
+    /// it as `Player.CloudEditSelectionChanged`.
+    selections: HashMap<u64, Vec<Ref>>,
 }
 
 impl Model {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The instances `user` last said they selected.
+    pub fn selection_of(&self, user: u64) -> &[Ref] {
+        self.selections.get(&user).map_or(&[], Vec::as_slice)
     }
 
     pub fn dom_ref(&self, id: u64) -> Option<Ref> {
@@ -127,7 +135,7 @@ impl Model {
         };
         match self.variant(v) {
             Some(var) => {
-                let _ = dom.set_property(r, prop, var);
+                let _ = dom.set_property(r, prop, typed(prop, var));
             }
             None => {
                 let _ = dom.remove_property(r, prop);
@@ -184,6 +192,25 @@ impl Model {
                     self.set(dom, r, prop, value);
                 }
             }
+            Item::Event { id, name, args } if name == "Player.CloudEditSelectionChanged" => {
+                let user =
+                    self.dom_ref(*id)
+                        .and_then(|p| match dom.get(p)?.properties().get("UserId") {
+                            Some(Variant::Int64(n)) => u64::try_from(*n).ok(),
+                            Some(Variant::Int32(n)) => u64::try_from(*n).ok(),
+                            _ => None,
+                        });
+                if let (Some(user), Some(Value::Array(list))) = (user, args.first()) {
+                    let picked = list
+                        .iter()
+                        .filter_map(|v| match v {
+                            Value::Ref(Some(i)) => self.dom_ref(*i),
+                            _ => None,
+                        })
+                        .collect();
+                    self.selections.insert(user, picked);
+                }
+            }
             Item::Reparent { id, parent } => {
                 if let Some(r) = self.dom_ref(*id) {
                     self.attach(dom, r, Some(*parent).filter(|p| *p != 0));
@@ -191,12 +218,25 @@ impl Model {
             }
             Item::Shared { hash, bytes } => {
                 for (r, prop) in self.unresolved.remove(hash).unwrap_or_default() {
-                    let _ = dom.set_property(r, &prop, shared_variant(bytes));
+                    let _ = dom.set_property(r, &prop, typed(&prop, shared_variant(bytes)));
                 }
                 self.shared.insert(*hash, bytes.clone());
             }
             _ => {}
         }
+    }
+}
+
+/// A union's carved tree is a shared string in the file format, and the
+/// renderer looks for it under that type.
+fn typed(prop: &str, v: Variant) -> Variant {
+    match v {
+        Variant::Unknown { type_id: 0x06, raw }
+            if matches!(prop, "ChildData" | "ChildData2" | "MeshData" | "MeshData2") =>
+        {
+            Variant::Unknown { type_id: 0x1c, raw }
+        }
+        v => v,
     }
 }
 
@@ -239,5 +279,46 @@ mod tests {
             .collect();
         eprintln!("roots {root_classes:?}");
         assert!(root_classes.iter().any(|c| c == "Workspace"));
+    }
+
+    #[test]
+    fn unions_trees_get_the_shared_string_type_and_selections_are_kept() {
+        let mut dom = WeakDom::new();
+        let mut m = Model::new();
+        let root = dom.new_instance("Workspace", "Workspace", None);
+        m.bind(1, root);
+        let player = dom.new_instance("Player", "P", Some(root));
+        dom.set_property(player, "UserId", Variant::Int64(77))
+            .unwrap();
+        m.bind(2, player);
+        m.apply(
+            &mut dom,
+            &Item::Event {
+                id: 2,
+                name: "Player.CloudEditSelectionChanged".into(),
+                args: vec![Value::Array(vec![
+                    Value::Ref(Some(1)),
+                    Value::Ref(Some(99)),
+                ])],
+            },
+        );
+        assert_eq!(m.selection_of(77), &[root], "unknown ids are dropped");
+        assert!(m.selection_of(5).is_empty());
+        let v = typed(
+            "ChildData2",
+            Variant::Unknown {
+                type_id: 0x06,
+                raw: vec![0xff, 1],
+            },
+        );
+        assert!(matches!(v, Variant::Unknown { type_id: 0x1c, .. }));
+        let v = typed(
+            "Source",
+            Variant::Unknown {
+                type_id: 0x06,
+                raw: vec![0xff],
+            },
+        );
+        assert!(matches!(v, Variant::Unknown { type_id: 0x06, .. }));
     }
 }

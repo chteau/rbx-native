@@ -77,6 +77,45 @@ fn main() {
     .unwrap();
     dom.set_property(me, "IsIdle", Variant::Bool(false))
         .unwrap();
-    pump(&mut r, &mut dom, 6);
+    let uid = dom.get(me).unwrap().properties().get("UserId").cloned();
+    let players = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).unwrap().class() == "Players")
+        .expect("Players");
+    let player = dom
+        .get(players)
+        .unwrap()
+        .children()
+        .to_vec()
+        .into_iter()
+        .find(|p| dom.get(*p).unwrap().properties().get("UserId") == uid.as_ref())
+        .expect("own Player");
+    let ws = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).unwrap().class() == "Workspace")
+        .unwrap();
+    let kids = dom.get(ws).unwrap().children().to_vec();
+    dom.set_property(
+        player,
+        "CloudEditCameraCoordinateFrame",
+        Variant::CFrame(CFrameData {
+            position: Vector3Data {
+                x: 1.0,
+                y: 50.0,
+                z: 3.0,
+            },
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        }),
+    )
+    .unwrap();
+    pump(&mut r, &mut dom, 2);
+    r.announce_selection(player, &kids[..kids.len().min(2)]);
+    pump(&mut r, &mut dom, 3);
+    r.announce_selection(player, &[]);
+    pump(&mut r, &mut dom, 3);
     println!("still connected");
 }

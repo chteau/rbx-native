@@ -21,6 +21,8 @@ pub(super) struct NativeTc {
     replica: Replica,
     place: u64,
     told_loaded: bool,
+    /// The selection last announced, so only changes are sent.
+    announced: Vec<rbx_dom::Ref>,
 }
 
 impl Shell {
@@ -68,9 +70,20 @@ impl Shell {
                     color,
                     client: None,
                     status: Status::Sending,
-                    selection: Vec::new(),
+                    selection: self
+                        .native_tc
+                        .as_ref()
+                        .map(|tc| tc.replica.selection_of(user_id).to_vec())
+                        .unwrap_or_default(),
                     unresolved: 0,
-                    script: None,
+                    script: match i.properties().get("CurDocGUID") {
+                        Some(Variant::String(guid)) if !guid.is_empty() => {
+                            self.script_with_guid(guid).and_then(|r| {
+                                Some((rbx_presence::paths::path_of(&self.dom, r)?, Some(r)))
+                            })
+                        }
+                        _ => None,
+                    },
                     camera: match i.properties().get("CFrame") {
                         Some(Variant::CFrame(c)) => {
                             let mut m = [0.0; 12];
@@ -90,6 +103,40 @@ impl Shell {
             .collect();
         out.sort_by_cached_key(|c| c.name.to_lowercase());
         out
+    }
+
+    /// The `Player` instance of user `own`.
+    fn own_player(&self, own: u64) -> Option<rbx_dom::Ref> {
+        let players = self
+            .dom
+            .root_refs()
+            .iter()
+            .copied()
+            .find(|r| self.dom.get(*r).is_some_and(|i| i.class() == "Players"))?;
+        self.dom.get(players)?.children().iter().copied().find(|p| {
+            self.dom
+                .get(*p)
+                .is_some_and(|i| match i.properties().get("UserId") {
+                    Some(rbx_dom::Variant::Int32(n)) => u64::try_from(*n).ok() == Some(own),
+                    Some(rbx_dom::Variant::Int64(n)) => u64::try_from(*n).ok() == Some(own),
+                    _ => false,
+                })
+        })
+    }
+
+    /// The script whose `ScriptGuid` is `guid`: what a collaborator's
+    /// `CurDocGUID` names.
+    fn script_with_guid(&self, guid: &str) -> Option<rbx_dom::Ref> {
+        let mut stack: Vec<_> = self.dom.root_refs().to_vec();
+        while let Some(r) = stack.pop() {
+            let i = self.dom.get(r)?;
+            if matches!(i.properties().get("ScriptGuid"), Some(rbx_dom::Variant::String(g)) if g == guid)
+            {
+                return Some(r);
+            }
+            stack.extend_from_slice(i.children());
+        }
+        None
     }
 
     /// Tells the user, once per place, that it has Team Create on and can be
@@ -161,6 +208,13 @@ impl Shell {
             rotation: std::array::from_fn(|k| c[3 + k] as f32),
         });
         if self.dom.get(me).and_then(|i| i.properties().get("CFrame")) != Some(&next) {
+            // Studio keeps the same pose on the user's Player, where the
+            // other clients' cameras are drawn from.
+            if let Some(player) = self.own_player(own) {
+                let _ =
+                    self.dom
+                        .set_property(player, "CloudEditCameraCoordinateFrame", next.clone());
+            }
             let _ = self.dom.set_property(me, "CFrame", next);
             let _ = self.dom.set_property(me, "IsIdle", Variant::Bool(false));
             // Not an edit of the place: nothing to undo or save.
@@ -194,6 +248,7 @@ impl Shell {
             replica,
             place,
             told_loaded: false,
+            announced: Vec::new(),
         });
         self.native_tc_watch = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -228,6 +283,13 @@ impl Shell {
         // Typing still on its debounce is a local edit too.
         self.flush_script_edits(cx);
         self.publish_own_presence();
+        let now = self.selection.all().to_vec();
+        if now != tc.announced {
+            if let Some(player) = self.presence_user_id().and_then(|own| self.own_player(own)) {
+                tc.replica.announce_selection(player, &now);
+            }
+            tc.announced = now;
+        }
         for note in tc.replica.push(&self.dom) {
             self.output.push_warning(&format!("Team Create: {note}"));
         }

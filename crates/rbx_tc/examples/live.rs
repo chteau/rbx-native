@@ -17,6 +17,11 @@ async fn main() {
         .expect("usage: live <place id> [seconds]");
     let secs: u64 = a.get(2).and_then(|p| p.parse().ok()).unwrap_or(15);
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
+    let place = if std::env::var("UNIVERSE").is_err() {
+        place
+    } else {
+        rbx_cloud::universe_root_place(&cookie, place).expect("universe")
+    };
     let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -30,8 +35,9 @@ async fn main() {
             _ = tokio::time::sleep_until(end) => break,
             ev = s.events.recv() => match ev {
                 Some(Event::Items(v)) => { for i in &v { if let Item::Event{name,args,..}=i { println!("EV {name} {args:?}"); }
+                    if std::env::var("OBSERVE").is_ok() { let t = format!("{i:?}"); println!("ITEM {}", &t[..t.len().min(700)]); }
                     if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(&mut dom, i); } }
-                Some(Event::Schema(sc)) => { for c in &sc.classes { if matches!(c.name.as_str(), "Terrain" | "PartOperation" | "UnionOperation" | "MeshPart") { for p in &c.props { println!("SCHEMAPROP {}.{} {:#x}", c.name, p.name, p.ty); } } for e in &c.events { println!("SCHEMAEV {}.{} {:?}", c.name, e.name, e.args); } } }
+                Some(Event::Schema(_)) => {}
                 Some(Event::Undecoded(e)) => println!("undecoded: {e}"),
                 Some(Event::Closed(r)) => { println!("closed: {r}"); break }
                 None => break,

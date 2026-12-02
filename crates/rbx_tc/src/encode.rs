@@ -319,6 +319,35 @@ pub fn change(
     Ok(out)
 }
 
+/// A remote event fired on instance `id` (`Class.Event`), its arguments
+/// written as the schema types them.
+pub fn event(s: &Schema, id: u64, class: &str, name: &str, args: &[Value]) -> Result<Vec<u8>> {
+    let (g, ev) = s
+        .global_events
+        .iter()
+        .enumerate()
+        .find_map(|(g, &(ci, ei))| {
+            let c = &s.classes[usize::from(ci)];
+            let e = &c.events[usize::from(ei)];
+            (c.name == class && e.name == name).then_some((g, e))
+        })
+        .ok_or_else(|| format!("{class}.{name} is not an event of this server"))?;
+    if ev.args.len() != args.len() {
+        return Err(format!("{class}.{name} takes {} arguments", ev.args.len()));
+    }
+    let mut out = vec![0x07];
+    put_ref(&mut out, id);
+    out.extend_from_slice(
+        &u16::try_from(g)
+            .map_err(|_| "event index range")?
+            .to_le_bytes(),
+    );
+    for (&ty, v) in ev.args.iter().zip(args) {
+        put_value(&mut out, s, ty, v, true)?;
+    }
+    Ok(out)
+}
+
 pub fn delete(id: u64) -> Vec<u8> {
     let mut out = vec![0x01];
     put_ref(&mut out, id);
