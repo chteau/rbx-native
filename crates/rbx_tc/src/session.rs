@@ -32,6 +32,8 @@ pub static BUILD_0_749: Build = Build {
 
 #[derive(Debug)]
 pub enum Event {
+    /// The replication schema arrived (once per connection).
+    Schema(Arc<crate::schema::Schema>),
     Items(Vec<Item>),
     /// A message that did not decode; the session keeps running.
     Undecoded(String),
@@ -125,11 +127,19 @@ impl Session {
         let c = conn.clone();
         tokio::spawn(async move {
             let mut dec = Decoder::default();
+            let mut told_schema = false;
             let (items_tx, mut items_rx) = mpsc::unbounded_channel::<Vec<u8>>();
             let tx2 = tx.clone();
             tokio::spawn(async move {
                 while let Some(m) = items_rx.recv().await {
-                    match dec.message(&m) {
+                    let r = dec.message(&m);
+                    if !told_schema {
+                        if let Some(sc) = &dec.schema {
+                            told_schema = true;
+                            let _ = tx2.send(Event::Schema(Arc::new(sc.clone())));
+                        }
+                    }
+                    match r {
                         Ok(items) if !items.is_empty() => {
                             let _ = tx2.send(Event::Items(items));
                         }

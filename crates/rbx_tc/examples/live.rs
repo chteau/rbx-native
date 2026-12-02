@@ -13,19 +13,20 @@ async fn main() {
     let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749).await.unwrap_or_else(|e| panic!("{e}"));
     println!("joined");
     let mut m = Model::new();
+    let mut dom = rbx_dom::WeakDom::new();
     let end = tokio::time::Instant::now() + Duration::from_secs(secs);
     let (mut n, mut other) = (0, 0);
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(end) => break,
             ev = s.events.recv() => match ev {
-                Some(Event::Items(v)) => { for i in &v { if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(i); } }
+                Some(Event::Items(v)) => { for i in &v { if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(&mut dom, i); } }
                 Some(Event::Undecoded(e)) => println!("undecoded: {e}"),
                 Some(Event::Closed(r)) => { println!("closed: {r}"); break }
                 None => break,
             }
         }
     }
-    println!("{n} items, {other} other, {} root instances", m.dom.root_refs().len());
+    println!("{n} items, {other} other, {} root instances", dom.root_refs().len());
     s.close();
 }

@@ -8,7 +8,6 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct Model {
-    pub dom: WeakDom,
     refs: HashMap<u64, Ref>,
     ids: HashMap<Ref, u64>,
     /// Children seen before their parent, by the parent's server id.
@@ -25,6 +24,19 @@ impl Model {
 
     pub fn dom_ref(&self, id: u64) -> Option<Ref> {
         self.refs.get(&id).copied()
+    }
+
+    /// Records that `r` now stands for server instance `id`.
+    pub fn bind(&mut self, id: u64, r: Ref) {
+        self.refs.insert(id, r);
+        self.ids.insert(r, id);
+    }
+
+    /// Forgets `r` (deleted locally).
+    pub fn unbind(&mut self, r: Ref) {
+        if let Some(id) = self.ids.remove(&r) {
+            self.refs.remove(&id);
+        }
     }
 
     pub fn server_id(&self, r: Ref) -> Option<u64> {
@@ -49,7 +61,7 @@ impl Model {
             }
             // A nil or not-yet-known reference is an absent property in this DOM.
             Value::Ref(id) => Variant::Ref(self.dom_ref((*id)?)?),
-            Value::Binary(b) => Variant::Unknown { type_id: 0x08, raw: b.clone() },
+            Value::Binary(b) => shared_variant(b),
             Value::Raw { ty, bytes } => Variant::Unknown { type_id: *ty, raw: bytes.clone() },
             Value::Shared(h) => match self.shared.get(h) {
                 Some(b) => shared_variant(b),
@@ -59,7 +71,7 @@ impl Model {
         })
     }
 
-    fn set(&mut self, r: Ref, prop: &str, v: &Value) {
+    fn set(&mut self, dom: &mut WeakDom, r: Ref, prop: &str, v: &Value) {
         if let Value::Shared(h) = v {
             if !self.shared.contains_key(h) {
                 self.unresolved.entry(*h).or_default().push((r, prop.to_string()));
@@ -67,51 +79,52 @@ impl Model {
         }
         if prop == "Name" {
             if let Value::String(s) = v {
-                let _ = self.dom.set_name(r, s);
+                let _ = dom.set_name(r, s);
             }
             return;
         }
+        let prop = if prop == "AttributesReplicate" { "AttributesSerialize" } else { prop };
         match self.variant(v) {
             Some(var) => {
-                let _ = self.dom.set_property(r, prop, var);
+                let _ = dom.set_property(r, prop, var);
             }
             None => {
-                let _ = self.dom.remove_property(r, prop);
+                let _ = dom.remove_property(r, prop);
             }
         }
     }
 
-    fn attach(&mut self, r: Ref, parent: Option<u64>) {
+    fn attach(&mut self, dom: &mut WeakDom, r: Ref, parent: Option<u64>) {
         match parent {
-            None => self.dom.unparent(r),
+            None => dom.unparent(r),
             Some(p) => match self.dom_ref(p) {
-                Some(pr) => self.dom.set_parent(r, Some(pr)),
+                Some(pr) => dom.set_parent(r, Some(pr)),
                 None => self.waiting.entry(p).or_default().push(r),
             },
         }
     }
 
-    pub fn apply(&mut self, item: &Item) {
+    pub fn apply(&mut self, dom: &mut WeakDom, item: &Item) {
         match item {
             Item::New { id, class, props, parent } => {
                 if let Some(old) = self.refs.remove(id) {
                     self.ids.remove(&old);
-                    self.dom.remove(old);
+                    dom.remove(old);
                 }
-                let r = self.dom.new_instance(class, class, None);
+                let r = dom.new_instance(class, class, None);
                 self.refs.insert(*id, r);
                 self.ids.insert(r, *id);
                 for (name, v) in props {
-                    self.set(r, name, v);
+                    self.set(dom, r, name, v);
                 }
-                self.attach(r, *parent);
+                self.attach(dom, r, *parent);
                 for child in self.waiting.remove(id).unwrap_or_default() {
-                    self.dom.set_parent(child, Some(r));
+                    dom.set_parent(child, Some(r));
                 }
             }
             Item::Delete { id } => {
                 if let Some(r) = self.refs.remove(id) {
-                    for gone in self.dom.remove(r) {
+                    for gone in dom.remove(r) {
                         if let Some(i) = self.ids.remove(&gone) {
                             self.refs.remove(&i);
                         }
@@ -120,17 +133,17 @@ impl Model {
             }
             Item::Change { id, prop, value, .. } => {
                 if let Some(r) = self.dom_ref(*id) {
-                    self.set(r, prop, value);
+                    self.set(dom, r, prop, value);
                 }
             }
             Item::Reparent { id, parent } => {
                 if let Some(r) = self.dom_ref(*id) {
-                    self.attach(r, Some(*parent).filter(|p| *p != 0));
+                    self.attach(dom, r, Some(*parent).filter(|p| *p != 0));
                 }
             }
             Item::Shared { hash, bytes } => {
                 for (r, prop) in self.unresolved.remove(hash).unwrap_or_default() {
-                    let _ = self.dom.set_property(r, &prop, shared_variant(bytes));
+                    let _ = dom.set_property(r, &prop, shared_variant(bytes));
                 }
                 self.shared.insert(*hash, bytes.clone());
             }
@@ -156,15 +169,15 @@ mod tests {
     fn builds_a_tree_from_a_real_session() {
         let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
         let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
-        let (mut d, mut m) = (Decoder::default(), Model::new());
+        let (mut d, mut m, mut dom) = (Decoder::default(), Model::new(), WeakDom::new());
         for l in log.lines().filter(|l| l.contains("S>C MSG 4 [0, 0, 0, 1]")) {
             let hex = l.rsplit(' ').next().unwrap();
             let b: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
             for it in d.message(&b).unwrap() {
-                m.apply(&it);
+                m.apply(&mut dom, &it);
             }
         }
-        let root_classes: Vec<_> = m.dom.root_refs().iter().map(|r| m.dom.get(*r).unwrap().class().to_string()).collect();
+        let root_classes: Vec<_> = dom.root_refs().iter().map(|r| dom.get(*r).unwrap().class().to_string()).collect();
         eprintln!("roots {root_classes:?}");
         assert!(root_classes.iter().any(|c| c == "Workspace"));
     }

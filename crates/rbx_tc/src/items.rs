@@ -16,6 +16,8 @@ pub enum Item {
     JoinBegin,
     /// Tag 13 marks the end of the initial place data.
     Tag(u32),
+    /// The instance namespace the server assigned this client (`0x81`).
+    Scope(u32),
     /// A shared string the server just sent, by hash.
     Shared { hash: [u8; 16], bytes: Vec<u8> },
     /// A kind we skip over without interpreting.
@@ -46,6 +48,15 @@ impl Decoder {
             packet::NEW_SCHEMA => {
                 self.schema = Some(Schema::parse(&packet::zstd(&body[8..])?)?);
                 Ok(vec![])
+            }
+            0x81 => {
+                let mut r = Reader::new(body);
+                r.take(7)?;
+                let scope = r.varint()?;
+                Ok(match u32::try_from(scope) {
+                    Ok(s) if s > 1 => vec![Item::Scope(s)],
+                    _ => vec![],
+                })
             }
             packet::DATA => {
                 let mut items = self.data(body)?;
