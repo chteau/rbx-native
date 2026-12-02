@@ -100,7 +100,7 @@ pub(super) struct TeamPresence {
     pub(super) collaborators: Vec<Collaborator>,
     edits: EditLog,
     /// Our own camera, from the last `PoseSynced`.
-    camera: Option<[f64; 12]>,
+    pub(super) camera: Option<[f64; 12]>,
     /// "While you were away": the value-less edit summary fetched once on
     /// connect, until dismissed. `None` when there is nothing to catch up on.
     pub(super) catchup: Option<rbx_presence::catchup::Summary>,
@@ -521,6 +521,7 @@ impl Shell {
     }
 
     fn connect_presence(&mut self, cx: &mut Context<Self>) {
+        self.offer_team_create(cx);
         self.disconnect_presence(cx);
         let place = crate::home::link_of(&self.path).map(|link| link.place_id);
         let user = self.presence_user_id();

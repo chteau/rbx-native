@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::Context;
+use gpui_kit::*;
 use rbx_tc::{replica::Replica, session::BUILD_0_749};
 
 use super::Shell;
@@ -71,13 +71,101 @@ impl Shell {
                     selection: Vec::new(),
                     unresolved: 0,
                     script: None,
-                    camera: None,
+                    camera: match i.properties().get("CFrame") {
+                        Some(Variant::CFrame(c)) => {
+                            let mut m = [0.0; 12];
+                            m[0] = f64::from(c.position.x);
+                            m[1] = f64::from(c.position.y);
+                            m[2] = f64::from(c.position.z);
+                            for (k, v) in c.rotation.iter().enumerate() {
+                                m[3 + k] = f64::from(*v);
+                            }
+                            Some(m)
+                        }
+                        _ => None,
+                    },
                     edits: Vec::new(),
                 })
             })
             .collect();
         out.sort_by_cached_key(|c| c.name.to_lowercase());
         out
+    }
+
+    /// Tells the user, once per place, that it has Team Create on and can be
+    /// joined natively.
+    pub(super) fn offer_team_create(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = crate::home::link_of(&self.path) else {
+            return;
+        };
+        if self.native_tc.is_some() || self.native_tc_offered == Some(link.place_id) {
+            return;
+        }
+        let Some(cookie) = self.studio_presence.session.clone() else {
+            return;
+        };
+        self.native_tc_offered = Some(link.place_id);
+        cx.spawn(async move |this, cx| {
+            let on = cx
+                .background_spawn(async move {
+                    rbx_cloud::team_create_enabled(&cookie, link.universe_id)
+                })
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                if on.unwrap_or(false) && shell.native_tc.is_none() {
+                    shell.output.push_warning(
+                        "Team Create is on for this place. File \u{203a} Place \u{203a} Join Team Create edits it live with the others, no Studio needed.",
+                    );
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Writes this editor's camera and activity into its own `Collaborator`
+    /// instance, which is how the other clients draw it.
+    fn publish_own_presence(&mut self) {
+        use rbx_dom::{CFrameData, Variant, Vector3Data};
+        let Some(c) = self.team_presence.camera else {
+            return;
+        };
+        let own = self.presence_user_id().unwrap_or(0);
+        let Some(service) = self.dom.root_refs().iter().copied().find(|r| {
+            self.dom
+                .get(*r)
+                .is_some_and(|i| i.class() == "CollaboratorsService")
+        }) else {
+            return;
+        };
+        let Some(me) = self
+            .dom
+            .get(service)
+            .map(|s| s.children().to_vec())
+            .unwrap_or_default()
+            .into_iter()
+            .find(|r| {
+                self.dom.get(*r).is_some_and(|i| {
+                    matches!(i.properties().get("UserId"), Some(Variant::Int32(n)) if u64::try_from(*n).ok() == Some(own))
+                })
+            })
+        else {
+            return;
+        };
+        let next = Variant::CFrame(CFrameData {
+            position: Vector3Data {
+                x: c[0] as f32,
+                y: c[1] as f32,
+                z: c[2] as f32,
+            },
+            rotation: std::array::from_fn(|k| c[3 + k] as f32),
+        });
+        if self.dom.get(me).and_then(|i| i.properties().get("CFrame")) != Some(&next) {
+            let _ = self.dom.set_property(me, "CFrame", next);
+            let _ = self.dom.set_property(me, "IsIdle", Variant::Bool(false));
+            // Not an edit of the place: nothing to undo or save.
+            self.dom.take_changes();
+        }
     }
 
     /// Place › Join Team Create: connects to the linked place's session.
@@ -139,6 +227,7 @@ impl Shell {
         };
         // Typing still on its debounce is a local edit too.
         self.flush_script_edits(cx);
+        self.publish_own_presence();
         for note in tc.replica.push(&self.dom) {
             self.output.push_warning(&format!("Team Create: {note}"));
         }

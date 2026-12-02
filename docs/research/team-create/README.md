@@ -78,9 +78,20 @@ build, capture a Studio join with `tools/tc-capture`, split `90` and `8a` at
 the length prefix of their JSON (take the prefix's own bytes out of the
 constant; it is a varint of one to three bytes) and add a `Build`.
 
-## Known gaps
+## Presence
 
-Other users' cameras and selections (they arrive as `CloudEdit*` events),
-terrain, union geometry (`a5`), and script drafts. Two sessions of one account
-evict each other (close code `0x114`), so a second Studio on the same account
-cannot watch a native session.
+Every client has a `Collaborator` instance under `CollaboratorsService`
+(`UserId`, `Username`, `CollaboratorColor3`, then `CFrame` = camera, `IsIdle`,
+`Status`, `CurDocGUID` + `CurScriptLineNumber` = open script). The server keeps
+a client's writes to its own instance (verified: no close, `presence_test`
+example). The editor writes `CFrame`/`IsIdle` and reads everyone's `CFrame`.
+
+## Known gaps (not observed on the wire, so not built)
+
+Selections (no property on `Collaborator`; the capture had only one client),
+script drafts (`HasAssociatedDrafts`), terrain voxels (`Terrain` has no
+`SmoothGrid` in the schema, so they stream some other way) and union geometry
+(`MeshData2`/`ChildData2` are shared strings that decode, but the sandbox place
+has no union to check). Capturing a second client, ideally real Studio on
+another account, is the way to learn them. Two sessions of one account evict
+each other (close code `0x114`).

@@ -29,8 +29,9 @@ async fn main() {
         tokio::select! {
             _ = tokio::time::sleep_until(end) => break,
             ev = s.events.recv() => match ev {
-                Some(Event::Items(v)) => { for i in &v { if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(&mut dom, i); } }
-                Some(Event::Schema(_)) => {}
+                Some(Event::Items(v)) => { for i in &v { if let Item::Event{name,args,..}=i { println!("EV {name} {args:?}"); }
+                    if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(&mut dom, i); } }
+                Some(Event::Schema(sc)) => { for c in &sc.classes { if matches!(c.name.as_str(), "Terrain" | "PartOperation" | "UnionOperation" | "MeshPart") { for p in &c.props { println!("SCHEMAPROP {}.{} {:#x}", c.name, p.name, p.ty); } } for e in &c.events { println!("SCHEMAEV {}.{} {:?}", c.name, e.name, e.args); } } }
                 Some(Event::Undecoded(e)) => println!("undecoded: {e}"),
                 Some(Event::Closed(r)) => { println!("closed: {r}"); break }
                 None => break,
