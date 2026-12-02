@@ -21,10 +21,18 @@ async fn main() {
             _ = tokio::time::sleep_until(end) => break,
             ev = s.events.recv() => match ev {
                 Some(Event::Items(v)) => { for i in &v { if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(&mut dom, i); } }
+                Some(Event::Schema(_)) => {}
                 Some(Event::Undecoded(e)) => println!("undecoded: {e}"),
                 Some(Event::Closed(r)) => { println!("closed: {r}"); break }
                 None => break,
             }
+        }
+    }
+    if let Some(ws) = dom.root_refs().iter().copied().find(|r| dom.get(*r).unwrap().class() == "Workspace") {
+        for c in dom.get(ws).unwrap().children() {
+            let i = dom.get(*c).unwrap();
+            println!("  Workspace/{} [{}] props {}", i.name(), i.class(), i.properties().len());
+            if i.name().starts_with("NativeTC") { println!("    {:?}", i.properties().iter().filter(|(k, _)| matches!(k.as_str(), "Source" | "Transparency" | "Color3uint8" | "size" | "Anchored")).collect::<Vec<_>>()); }
         }
     }
     println!("{n} items, {other} other, {} root instances", dom.root_refs().len());

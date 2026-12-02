@@ -48,7 +48,9 @@ fn main() {
     dom.set_property(sc, "Source", Variant::String("print('hello from rbx-native')".into())).unwrap();
     pump(&mut r, &mut dom, 4);
     println!("script made");
-    dom.remove(part);
-    pump(&mut r, &mut dom, 4);
-    println!("deleted");
+    if std::env::args().nth(2).as_deref() != Some("keep") {
+        dom.remove(part);
+        pump(&mut r, &mut dom, 4);
+        println!("deleted");
+    }
 }

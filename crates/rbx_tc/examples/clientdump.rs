@@ -13,7 +13,7 @@ fn main() {
         if c2s && m.len() < 40 && m[0] == 0x83 && m.get(1) == Some(&0x23) {
             continue;
         }
-        if c2s && !matches!(m[0], 0x83 | 0xa9) {
+        if c2s && !matches!(m[0], 0x83 | 0xa9 | 0x97 | 0x81) {
             continue;
         }
         let ms = l.split_whitespace().next().unwrap();
