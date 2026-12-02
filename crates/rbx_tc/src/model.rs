@@ -1,0 +1,146 @@
+//! The live place: replicator items applied to an `rbx_dom` tree. Server
+//! referents map to DOM refs here; children that arrive before their parent
+//! wait at the root until it shows up.
+
+use crate::{items::Item, value::Value};
+use rbx_dom::{CFrameData, Color3Data, Ref, Variant, Vector2Data, Vector3Data, WeakDom};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub struct Model {
+    pub dom: WeakDom,
+    refs: HashMap<u64, Ref>,
+    ids: HashMap<Ref, u64>,
+    /// Children seen before their parent, by the parent's server id.
+    waiting: HashMap<u64, Vec<Ref>>,
+}
+
+impl Model {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn dom_ref(&self, id: u64) -> Option<Ref> {
+        self.refs.get(&id).copied()
+    }
+
+    pub fn server_id(&self, r: Ref) -> Option<u64> {
+        self.ids.get(&r).copied()
+    }
+
+    fn variant(&self, v: &Value) -> Option<Variant> {
+        Some(match v {
+            Value::Bool(b) => Variant::Bool(*b),
+            Value::Int(i) => i32::try_from(*i).map_or(Variant::Int64(*i), Variant::Int32),
+            Value::Float32(f) => Variant::Float32(*f),
+            Value::Float64(f) => Variant::Float64(*f),
+            Value::String(s) => Variant::String(s.clone()),
+            Value::Enum(e) => Variant::Enum(*e),
+            Value::EnumItem { value, .. } => Variant::Enum(*value),
+            Value::Color3([r, g, b]) => Variant::Color3(Color3Data { r: *r, g: *g, b: *b }),
+            Value::Color3u8([r, g, b]) => Variant::Color3uint8 { r: *r, g: *g, b: *b },
+            Value::Vector2([x, y]) => Variant::Vector2(Vector2Data { x: *x, y: *y }),
+            Value::Vector3([x, y, z]) => Variant::Vector3(Vector3Data { x: *x, y: *y, z: *z }),
+            Value::CFrame { pos, rot } => {
+                Variant::CFrame(CFrameData { position: Vector3Data { x: pos[0], y: pos[1], z: pos[2] }, rotation: *rot })
+            }
+            // A nil or not-yet-known reference is an absent property in this DOM.
+            Value::Ref(id) => Variant::Ref(self.dom_ref((*id)?)?),
+            Value::Binary(b) => Variant::Unknown { type_id: 0x08, raw: b.clone() },
+            Value::Raw { ty, bytes } => Variant::Unknown { type_id: *ty, raw: bytes.clone() },
+            Value::Shared(h) => Variant::Unknown { type_id: 0x06, raw: h.to_vec() },
+            Value::Array(_) | Value::Dict(_) => return None,
+        })
+    }
+
+    fn set(&mut self, r: Ref, prop: &str, v: &Value) {
+        if prop == "Name" {
+            if let Value::String(s) = v {
+                let _ = self.dom.set_name(r, s);
+            }
+            return;
+        }
+        match self.variant(v) {
+            Some(var) => {
+                let _ = self.dom.set_property(r, prop, var);
+            }
+            None => {
+                let _ = self.dom.remove_property(r, prop);
+            }
+        }
+    }
+
+    fn attach(&mut self, r: Ref, parent: Option<u64>) {
+        match parent {
+            None => self.dom.unparent(r),
+            Some(p) => match self.dom_ref(p) {
+                Some(pr) => self.dom.set_parent(r, Some(pr)),
+                None => self.waiting.entry(p).or_default().push(r),
+            },
+        }
+    }
+
+    pub fn apply(&mut self, item: &Item) {
+        match item {
+            Item::New { id, class, props, parent } => {
+                if let Some(old) = self.refs.remove(id) {
+                    self.ids.remove(&old);
+                    self.dom.remove(old);
+                }
+                let r = self.dom.new_instance(class, class, None);
+                self.refs.insert(*id, r);
+                self.ids.insert(r, *id);
+                for (name, v) in props {
+                    self.set(r, name, v);
+                }
+                self.attach(r, *parent);
+                for child in self.waiting.remove(id).unwrap_or_default() {
+                    self.dom.set_parent(child, Some(r));
+                }
+            }
+            Item::Delete { id } => {
+                if let Some(r) = self.refs.remove(id) {
+                    for gone in self.dom.remove(r) {
+                        if let Some(i) = self.ids.remove(&gone) {
+                            self.refs.remove(&i);
+                        }
+                    }
+                }
+            }
+            Item::Change { id, prop, value, .. } => {
+                if let Some(r) = self.dom_ref(*id) {
+                    self.set(r, prop, value);
+                }
+            }
+            Item::Reparent { id, parent } => {
+                if let Some(r) = self.dom_ref(*id) {
+                    self.attach(r, Some(*parent).filter(|p| *p != 0));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::items::Decoder;
+
+    #[test]
+    fn builds_a_tree_from_a_real_session() {
+        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
+        let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
+        let (mut d, mut m) = (Decoder::default(), Model::new());
+        for l in log.lines().filter(|l| l.contains("S>C MSG 4 [0, 0, 0, 1]")) {
+            let hex = l.rsplit(' ').next().unwrap();
+            let b: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+            for it in d.message(&b).unwrap() {
+                m.apply(&it);
+            }
+        }
+        let root_classes: Vec<_> = m.dom.root_refs().iter().map(|r| m.dom.get(*r).unwrap().class().to_string()).collect();
+        eprintln!("roots {root_classes:?}");
+        assert!(root_classes.iter().any(|c| c == "Workspace"));
+    }
+}

@@ -1,0 +1,31 @@
+//! Live check: `live <place id> [seconds]` joins, builds the model and prints
+//! a summary of the tree. Reads the sign-in from the keyring; prints no tokens.
+
+use rbx_tc::{items::Item, model::Model, session::{Event, Session, BUILD_0_749}};
+use std::time::Duration;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let place: u64 = a.get(1).and_then(|p| p.parse().ok()).expect("usage: live <place id> [seconds]");
+    let secs: u64 = a.get(2).and_then(|p| p.parse().ok()).unwrap_or(15);
+    let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
+    let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749).await.unwrap_or_else(|e| panic!("{e}"));
+    println!("joined");
+    let mut m = Model::new();
+    let end = tokio::time::Instant::now() + Duration::from_secs(secs);
+    let (mut n, mut other) = (0, 0);
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(end) => break,
+            ev = s.events.recv() => match ev {
+                Some(Event::Items(v)) => { for i in &v { if !matches!(i, Item::Other(_)) { n += 1 } else { other += 1 } m.apply(i); } }
+                Some(Event::Undecoded(e)) => println!("undecoded: {e}"),
+                Some(Event::Closed(r)) => { println!("closed: {r}"); break }
+                None => break,
+            }
+        }
+    }
+    println!("{n} items, {other} other, {} root instances", m.dom.root_refs().len());
+    s.close();
+}
