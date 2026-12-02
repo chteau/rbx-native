@@ -66,12 +66,22 @@ impl Session {
         let mut main = rtcio::open_lane(&conn, rtcio::CH_REPLICATION, [0, 0, 0, 0]).await?;
         let _ = &mut main;
         let mut lane = rtcio::open_lane(&conn, rtcio::CH_REPLICATION, [0, 0, 0, 1]).await?;
+        let exp = std::env::var("RBX_TC_EXP").unwrap_or_default();
+        let mut mid = build.ticket_mid.to_vec();
+        if exp.contains('t') {
+            for (i, b) in mid.iter_mut().enumerate().skip(5).take(74) {
+                if *b != b'!' && *b != b'.' {
+                    *b = b"0123456789abcdef"[(i * 7 + std::process::id() as usize) % 16];
+                }
+            }
+        }
         let random = std::process::id() ^ 0x1234_5678;
+        let mask = if exp.contains('m') { 0 } else { build.mask };
         for m in [
             h::hello(s["ClientTicket"].as_str().ok_or("no ClientTicket")?)?,
             h::protocol_sync(build.sync_head, &s, &build.sync_tail),
-            h::place_verification(random, build.mask),
-            h::submit_ticket(&s, build.ticket_mid, &build.ticket_tail)?,
+            h::place_verification(random, mask),
+            h::submit_ticket(&s, &mid, &build.ticket_tail)?,
             h::PREFERRED_SPAWN.to_vec(),
         ] {
             rtcio::send(&mut lane, &m).await?;
@@ -134,9 +144,15 @@ impl Session {
                 match c.accept_uni().await {
                     Ok(mut r) => {
                         let hdr = rtcio::read_header(&mut r).await;
+                        if std::env::var_os("RBX_TC_DEBUG").is_some() {
+                            eprintln!("server lane {hdr:?}");
+                        }
                         let q = items_tx.clone();
                         tokio::spawn(async move {
                             while let Ok(m) = rtcio::read_msg(&mut r).await {
+                                if std::env::var_os("RBX_TC_DEBUG").is_some() {
+                                    eprintln!("  {hdr:?} msg {:#04x} {} bytes {:02x?}", m.first().copied().unwrap_or(0), m.len(), &m[..m.len().min(12)]);
+                                }
                                 if hdr == Some((rtcio::CH_REPLICATION, [0, 0, 0, 1])) {
                                     let _ = q.send(m);
                                 }
