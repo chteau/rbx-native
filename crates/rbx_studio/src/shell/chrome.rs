@@ -198,15 +198,18 @@ impl Shell {
         let title = self.title.clone();
         // Collaborators' faces sit just left of the window buttons, outside
         // the block the title is centred against, so the title stays put.
-        let strip = self.presence_strip(cx).map(|strip| {
-            div()
+        let presence = self.presence_strip(cx);
+        let offline = offline_indicator(cx);
+        let strip = (presence.is_some() || offline.is_some()).then(|| {
+            h_flex()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .right(WINDOW_ACTIONS_WIDTH + px(8.))
-                .flex()
+                .gap(px(8.))
                 .items_center()
-                .child(strip)
+                .children(offline)
+                .children(presence)
         });
 
         topbar_frame(title).child(
@@ -240,14 +243,67 @@ impl Shell {
                     "Close",
                     true,
                     cx.listener(|shell, _, window, cx| {
-                        if shell.request_quit(cx) {
+                        // Server & Clients' window closes with the session;
+                        // a peer popped out of it closes as its tab does.
+                        if shell.local_run_close_apart(cx) {
+                        } else if shell.play.live.local.peer.is_some() {
+                            shell.local_run_stop(cx);
+                        } else if shell.request_quit(cx) {
                             window.remove_window();
                         }
                     }),
                 )),
         )
     }
+}
 
+/// The editor's [`offline_pill`]: a click opens Settings › Account, where
+/// the switch is.
+fn offline_indicator(cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let shell = cx.entity().downgrade();
+    offline_pill(move |_, cx| {
+        let _ = shell.update(cx, |shell, cx| shell.open_settings_on("account", cx));
+    })
+}
+
+/// The "Offline" pill in a title bar while nothing reaches Roblox: why, on
+/// hover, and `on_click` to get to the switch.
+pub(crate) fn offline_pill(
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> Option<AnyElement> {
+    let status = rbx_net::status();
+    if !status.offline() {
+        return None;
+    }
+    let reason = SharedString::from(status.reason());
+    Some(
+        h_flex()
+            .id("offline-indicator")
+            .flex_none()
+            .h(px(22.))
+            .px(px(8.))
+            .gap(px(5.))
+            .items_center()
+            .rounded_full()
+            .border_1()
+            .border_color(tokens::border2())
+            .text_size(tokens::text_xs())
+            .text_color(tokens::text2())
+            .cursor_pointer()
+            .hover(|this| this.bg(tokens::hover()))
+            // It sits over the title bar's drag stretch: without blocking
+            // the hit test there, Windows answers the press as the caption
+            // and moves the window instead of delivering the click.
+            .occlude()
+            .tooltip(move |window, cx| crate::shell::tooltip::text(reason.clone(), window, cx))
+            .on_click(move |_, window, cx| on_click(window, cx))
+            .child(crate::launcher::ui::icon("wifi-off", 12.))
+            .child("Offline")
+            .into_any_element(),
+    )
+}
+
+impl Shell {
     /// **Row A**: which document the centre column shows.
     ///
     /// One Tab stop for the whole strip, arrows within it, Enter/Space to
@@ -255,7 +311,11 @@ impl Shell {
     /// the strip with the arrows doesn't tear down and rebuild an editor on
     /// the way past (see `shell::roving`). Delete closes the focused editor,
     /// the same pattern's answer to a closable tab.
-    pub(super) fn document_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// In a Server & Clients test window, the peers' tabs take its place.
+    pub(super) fn document_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(tabs) = self.local_run_peer_tabs(cx) {
+            return tabs;
+        }
         let active = self.document;
         let place = self.title.clone();
         let tabs = self.documents.tabs();
@@ -334,9 +394,11 @@ impl Shell {
                 self.document_add_items(),
                 cx,
             ))
+            .into_any_element()
     }
 
-    /// **Row B**: the ribbon's category tabs, in the black strip above it.
+    /// **Row B**: the ribbon's category tabs, in the black strip above it,
+    /// and the dock layout switcher at its right end.
     pub(super) fn ribbon_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.ribbon_tab;
         self.ribbon_tabs_nav
@@ -390,6 +452,8 @@ impl Shell {
                         self.ribbon_tabs_nav.item(index, tab, cx)
                     }),
             )
+            .child(div().flex_1())
+            .child(self.layout_switcher(cx))
     }
 }
 
@@ -576,12 +640,33 @@ pub(crate) fn window_topbar(
     resizable: bool,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    window_topbar_with(title, resizable, None, on_close)
+}
+
+/// [`window_topbar`] with `status` just left of the buttons, where the
+/// editor's Offline pill sits.
+pub(crate) fn window_topbar_with(
+    title: SharedString,
+    resizable: bool,
+    status: Option<AnyElement>,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     topbar_frame(title).child(
         h_flex()
+            .relative()
             .flex_none()
             .w(WINDOW_ACTIONS_WIDTH)
             .h_full()
             .justify_end()
+            .children(status.map(|status| {
+                h_flex()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right(WINDOW_ACTIONS_WIDTH + px(8.))
+                    .items_center()
+                    .child(status)
+            }))
             .child(titlebar_button(
                 None,
                 "window-minimize",

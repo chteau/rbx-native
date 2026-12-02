@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::class::{ClassDescriptor, FunctionDescriptor, PropertyDescriptor};
+use crate::class::{ClassDescriptor, FunctionDescriptor, MemberDescriptor, PropertyDescriptor};
 use crate::enums::EnumDescriptor;
 
 // The dump marks classes with no parent (e.g. `Instance`) with this sentinel
@@ -37,6 +37,9 @@ struct RawMember {
     name: String,
     #[serde(rename = "ValueType")]
     value_type: Option<RawValueType>,
+    // A function's: one `{Name}`, or a list of them for a tuple.
+    #[serde(rename = "ReturnType", default)]
+    return_type: serde_json::Value,
     // Only Property members carry this; Function/Event/Callback members
     // share the same struct but have no Category, so it must default rather
     // than fail deserialization for them.
@@ -83,6 +86,8 @@ struct RawEnumItem {
     name: String,
     #[serde(rename = "Value")]
     value: u32,
+    #[serde(rename = "LegacyNames", default)]
+    legacy_names: Vec<String>,
 }
 
 /// Parses a Roblox API dump JSON into class and enum descriptors.
@@ -97,6 +102,17 @@ pub(crate) fn parse_dump(
     Ok((classes, enums))
 }
 
+impl RawMember {
+    /// See [`MemberDescriptor::scriptable`].
+    fn scriptable(&self) -> bool {
+        let roblox_only = matches!(
+            self.security.as_str(),
+            Some("RobloxScriptSecurity" | "RobloxSecurity" | "LocalUserSecurity")
+        );
+        !roblox_only && !self.tags.iter().any(|tag| tag == "NotScriptable")
+    }
+}
+
 fn convert_class(raw: RawClass) -> ClassDescriptor {
     let superclass = raw.superclass.filter(|name| name != ROOT_SUPERCLASS);
 
@@ -107,8 +123,25 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
         .map(|member| FunctionDescriptor {
             name: member.name.clone(),
             deprecated: member.tags.iter().any(|tag| tag == "Deprecated"),
+            return_type: match &member.return_type {
+                serde_json::Value::Array(_) => "Tuple".to_owned(),
+                single => single["Name"].as_str().unwrap_or("void").to_owned(),
+            },
+            scriptable: member.scriptable(),
         })
         .collect();
+    let members_of = |kind: &str| {
+        raw.members
+            .iter()
+            .filter(|member| member.member_type == kind)
+            .map(|member| MemberDescriptor {
+                name: member.name.clone(),
+                scriptable: member.scriptable(),
+            })
+            .collect()
+    };
+    let events = members_of("Event");
+    let callbacks = members_of("Callback");
     // Function/Event/Callback members share the same list; only properties
     // carry a ValueType and matter for serialized instance data.
     let properties = raw
@@ -124,6 +157,8 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 can_load: member.serialization.can_load,
                 can_save: member.serialization.can_save,
                 script_writable: member.security["Write"] != "NotAccessibleSecurity",
+                roblox_write: member.security["Write"] == "RobloxScriptSecurity",
+                roblox_read: member.security["Read"] == "RobloxScriptSecurity",
             })
         })
         .collect();
@@ -133,11 +168,18 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
         superclass,
         properties,
         functions,
+        events,
+        callbacks,
         tags: raw.tags,
     }
 }
 
 fn convert_enum(raw: RawEnum) -> EnumDescriptor {
+    let legacy = raw
+        .items
+        .iter()
+        .flat_map(|item| item.legacy_names.iter().map(|n| (n.clone(), item.value)))
+        .collect();
     EnumDescriptor {
         name: raw.name,
         items: raw
@@ -145,5 +187,6 @@ fn convert_enum(raw: RawEnum) -> EnumDescriptor {
             .into_iter()
             .map(|item| (item.name, item.value))
             .collect(),
+        legacy,
     }
 }

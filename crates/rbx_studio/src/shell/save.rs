@@ -52,8 +52,10 @@ impl Shell {
         if crate::shortcuts::pressed(crate::shortcuts::Command::Fullbright, keystroke) {
             self.set_fullbright(!self.fullbright, cx);
         }
-        if let Some(Action::Save) = save::action_for(&keystroke.key, keystroke.modifiers) {
-            self.save(cx);
+        match save::action_for(&keystroke.key, keystroke.modifiers) {
+            Some(Action::Save) => self.save(cx),
+            Some(Action::SaveAs) => self.export_place(super::Export::Place, cx),
+            None => {}
         }
         if let Some(scale) = crate::scale::action_for_keystroke(keystroke) {
             self.set_font_scale(scale.apply(crate::tokens::font_scale()), cx);
@@ -63,7 +65,8 @@ impl Shell {
         // cannot be out of reach of one (WCAG 2.1.2).
         if keystroke.key == "escape"
             && (self.close_roblox_dialog()
-                | self.cancel_close_place()
+                | self.cancel_close_place(cx)
+                | self.cancel_live_prompt()
                 | self.cancel_rig_dialog()
                 | self.close_publish_result()
                 | self.close_animation_publish()
@@ -126,8 +129,24 @@ impl Shell {
             return Err(message.to_owned());
         }
         let path = self.path.clone();
+        // A new place's first save gives it a home in the places folder.
+        if crate::home::untitled::is_untitled(&path) {
+            let places = crate::home::places_dir()
+                .ok_or_else(|| "no config directory to save the place in".to_string())?;
+            std::fs::create_dir_all(&places)
+                .map_err(|err| format!("{}: {err}", places.display()))?;
+            self.save_as(&crate::home::untitled::save_target(&path, &places), cx)?;
+            crate::home::untitled::discard(&path);
+            return Ok(());
+        }
         self.write_to(&path, cx)?;
         self.saved();
+        let linked = crate::home::link_of(&path).is_some();
+        if let Some(note) = offline_save_note(crate::offline::blocked(), linked) {
+            let note = Feedback::Output(note.to_owned());
+            self.output.push(SOURCE, note.clone());
+            self.command_bar.set_feedback(note);
+        }
         Ok(())
     }
 
@@ -293,6 +312,16 @@ fn record_outcome(
     feedback
 }
 
+/// What Ctrl+S adds on a place linked to Roblox while offline. It writes
+/// the file on this computer, as it always does here (uploads are File ›
+/// Save to Roblox and Publish to Roblox); Studio's Ctrl+S on a cloud place
+/// saves to Roblox, so this says the upload didn't happen.
+fn offline_save_note(offline: bool, linked: bool) -> Option<&'static str> {
+    (offline && linked).then_some(
+        "Saved on this computer only: you\u{2019}re offline. Save to Roblox once you\u{2019}re back online.",
+    )
+}
+
 /// The `source` a save's row carries, where a Command Bar run's carries the
 /// command that was typed.
 const SOURCE: &str = "Save";
@@ -304,7 +333,14 @@ mod tests {
     use crate::command_bar::Feedback;
     use crate::shell::output::{ContextFilter, OutputFilter, OutputLog};
 
-    use super::record_outcome;
+    use super::{offline_save_note, record_outcome};
+
+    #[test]
+    fn ctrl_s_offline_on_a_linked_place_says_roblox_did_not_get_it() {
+        assert!(offline_save_note(true, true).is_some_and(|n| n.contains("Save to Roblox")));
+        assert_eq!(offline_save_note(true, false), None);
+        assert_eq!(offline_save_note(false, true), None);
+    }
 
     /// The Command Bar hides its own label while the Output dock is open
     /// (`Feedback::shown_inline`), on the premise that every outcome is a row

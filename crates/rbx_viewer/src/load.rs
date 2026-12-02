@@ -17,7 +17,7 @@ use rbx_reflection::ReflectionDatabase;
 pub(crate) use fetcher::Source;
 pub(crate) use resident::{Answered, Resident};
 
-use crate::fonts::Library;
+use crate::fonts::{Face, Library};
 use crate::lighting::{self, Lighting, LocalLight};
 use crate::renderer::World;
 use crate::scene::{unknown_part_types, Scene};
@@ -51,7 +51,8 @@ fn unknown_part_type_warnings(dom: &WeakDom) -> Vec<String> {
 /// The one shared spot every entry point that opens a place file goes through,
 /// so `rbxview`, `rbxstudio` and their embedders never re-implement the sniff.
 pub fn read_place(path: &Path) -> Result<WeakDom, String> {
-    let bytes = std::fs::read(path).map_err(|err| format!("failed to read {path:?}: {err}"))?;
+    let bytes =
+        std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
     parse_place(&bytes, path)
 }
 
@@ -68,14 +69,14 @@ pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
     // instance.
     let mut dom = if rbx_xml::is_xml(bytes) {
         let text = std::str::from_utf8(bytes)
-            .map_err(|err| format!("{path:?} is not valid UTF-8 XML: {err}"))?;
-        let mut dom =
-            rbx_xml::deserialize(text).map_err(|err| format!("failed to parse {path:?}: {err}"))?;
+            .map_err(|err| format!("{} is not valid UTF-8 XML: {err}", path.display()))?;
+        let mut dom = rbx_xml::deserialize(text)
+            .map_err(|err| format!("failed to parse {}: {err}", path.display()))?;
         database.normalize_names(&mut dom);
         dom
     } else {
         let (mut dom, names) = rbx_binary::deserialize_with_names(bytes)
-            .map_err(|err| format!("failed to parse {path:?}: {err}"))?;
+            .map_err(|err| format!("failed to parse {}: {err}", path.display()))?;
         database.normalize_spellings(
             &mut dom,
             names
@@ -187,7 +188,7 @@ impl Loaded {
         }
         let database = ReflectionDatabase::embedded();
         Self::from_dom(&dom, &database, toggles, &mut Resident::default())
-            .map_err(|err| format!("nothing to show in {path:?}: {err}"))
+            .map_err(|err| format!("nothing to show in {}: {err}", path.display()))
     }
 
     /// The same pipeline as [`Loaded::read`], starting from a DOM and a
@@ -283,6 +284,22 @@ impl Loaded {
         &self.scene
     }
 
+    /// The faces the GUI text wants that never landed, whose text the
+    /// typesetter sets in the system's sans-serif instead. A family missing
+    /// from every source (Builder Sans is in no Studio content package, only
+    /// in an installed client) lands here, not in the warnings.
+    pub(crate) fn missing_fonts(&self) -> Vec<Face> {
+        self.scene
+            .gui_fonts()
+            .into_iter()
+            .filter(|face| {
+                self.fonts
+                    .entry_of(face)
+                    .is_none_or(|entry| !self.fonts.faces.contains_key(&entry.asset))
+            })
+            .collect()
+    }
+
     /// Re-reads every `Decal`/`Texture` hanging off `part` into the decor
     /// plan, against the placement this scene now draws that part at,
     /// keeping the plan in step the way `Renderer::sync_part` keeps the GPU
@@ -305,7 +322,11 @@ impl Loaded {
         // `_any`: a part an isolation hides still gets its plan kept in
         // step, or its decals would come back where it stood before the edit
         // once the isolation ends. Assembly is what leaves them undrawn.
-        let Some(placement) = self.scene.placement_of_any(part) else {
+        let Some(placement) = self
+            .scene
+            .placement_of_any(part)
+            .or_else(|| Some(self.scene.decal_mesh(part)?.0))
+        else {
             return;
         };
         let faces = textures::faces(dom, database, part, &placement);

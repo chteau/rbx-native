@@ -58,8 +58,7 @@ impl Image<'_> {
 }
 
 pub(crate) fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(concat!("rbx-native/", env!("CARGO_PKG_VERSION")))
+    rbx_net::config()
         .http_status_as_error(false)
         .timeout_global(Some(std::time::Duration::from_secs(15)))
         .build()

@@ -71,10 +71,11 @@ pub(in crate::shell) fn toggle(
 /// A segmented control: `items` as `(label, selected, on_click)`, items
 /// `h` tall (26, or 24 beside a slider).
 pub(in crate::shell) fn segmented(
-    id: &'static str,
+    id: impl Into<SharedString>,
     h: f32,
     items: Vec<(&'static str, bool, OnPick)>,
 ) -> Div {
+    let id: SharedString = id.into();
     h_flex()
         .flex_none()
         .gap(px(2.))
@@ -89,7 +90,7 @@ pub(in crate::shell) fn segmented(
                 .enumerate()
                 .map(|(i, (label, selected, on_click))| {
                     h_flex()
-                        .id((id, i))
+                        .id((id.clone(), i))
                         .h(px(h))
                         .px(px(11.))
                         .items_center()
@@ -187,6 +188,18 @@ pub(in crate::shell) fn ticked_slider(
 ) -> impl IntoElement {
     let fraction = state.read(cx).percentage().end;
     let [track, knob] = rail(fraction);
+    // The thumb swallows a press without moving, and at either end it
+    // covers the rail's last few pixels (and hangs past them): a click at
+    // the end of the track never reached the last value. A press on the
+    // knob moves it to the pointer, as one on the bare rail does.
+    let knob = knob.on_mouse_down(MouseButton::Left, {
+        let state = state.clone();
+        move |event, window, cx| {
+            state.update(cx, |state, cx| {
+                state.update_value_by_position(Axis::Horizontal, event.position, false, window, cx)
+            });
+        }
+    });
     Behaviour::new(state).flex_none().w(px(width)).child(
         SliderTrack::new(state)
             .relative()

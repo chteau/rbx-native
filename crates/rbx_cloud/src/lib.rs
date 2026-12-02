@@ -10,6 +10,7 @@
 mod api_key;
 mod archive;
 mod asset_metadata;
+mod asset_owners;
 mod assets;
 mod avatar;
 mod client;
@@ -48,6 +49,7 @@ mod web;
 pub use api_key::ApiKey;
 pub use archive::{archived_experiences, set_experience_archived};
 pub use asset_metadata::AssetMetadata;
+pub use asset_owners::AssetOwners;
 pub use assets::{AssetContent, AssetPresence};
 pub use avatar::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales};
 pub use client::Client;
@@ -77,12 +79,12 @@ pub use new_experience::{
     create_experience, creator_groups, name_experience, own_experiences, CreatedExperience,
     CreatorGroup, OwnExperience,
 };
-pub use places::{place_id_from_link, PlaceSummary};
+pub use places::{place_id_from_link, remember_universe_of_place, PlaceSummary, UserInfo};
 pub use publish::PublishMode;
 pub use retry::rate_limit_waits;
 pub use scopes::{
-    check as check_scopes, Grant, KeyReport, Permission, ScopeCheck, DASHBOARD_API_KEYS_URL,
-    PERMISSIONS,
+    check as check_scopes, explain_refusal, grant, Grant, KeyReport, Permission, ScopeCheck,
+    DASHBOARD_API_KEYS_URL, PERMISSIONS,
 };
 pub use security::{mesh_image_apis, set_mesh_image_apis_allowed, MeshImageApis};
 pub use store_items::StoreItem;

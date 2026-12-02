@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{Function, IntoLua, Lua, Result, Table, Thread, Value};
+use mlua::{FromLua, Function, IntoLua, Lua, Result, Table, Thread, Value};
 use rbx_dom::{Ref, Variant};
 
 use crate::ctx::Ctx;
@@ -16,6 +16,7 @@ use crate::hooks::Hooks;
 use crate::instance::tree::full_name;
 use crate::instance::LuaInstance;
 use crate::output::{LineKind, Output};
+use crate::unreleased::Caller;
 use crate::LuaError;
 
 pub(super) struct CommandBar {
@@ -79,6 +80,124 @@ impl Host for CommandBar {
 /// so these hang off real instances.
 pub(super) struct CommandBarHooks;
 
+/// The services Studio's edit DataModel holds from the start (Studio 0.748,
+/// `game:GetChildren()` from its command bar), which `game.<Name>` reaches
+/// there without a `GetService` first.
+const STUDIO_EDIT_SERVICES: [&str; 112] = [
+    "AnalyticsService",
+    "AnimationClipProvider",
+    "AssetService",
+    "AvatarCreationService",
+    "BadgeService",
+    "BrowserService",
+    "CaptureService",
+    "ChangeHistoryService",
+    "Chat",
+    "CollectionService",
+    "ContentProvider",
+    "ContextActionService",
+    "ControllerService",
+    "CookiesService",
+    "CoreGui",
+    "Debris",
+    "DebuggerManager",
+    "DraftsService",
+    "DraggerService",
+    "EncodingService",
+    "FriendService",
+    "GamePassService",
+    "GamepadService",
+    "GenerationService",
+    "GroupService",
+    "GuiService",
+    "GuidRegistryService",
+    "HSRDataContentProvider",
+    "HapticService",
+    "HttpRbxApiService",
+    "HttpService",
+    "InsertService",
+    "InstanceExtensionsService",
+    "InstanceFileSyncService",
+    "JointsService",
+    "KeyboardService",
+    "KeyframeSequenceProvider",
+    "Lighting",
+    "LocalizationService",
+    "LogService",
+    "LuaWebService",
+    "MarketplaceService",
+    "MaterialService",
+    "MemStorageService",
+    "MeshContentProvider",
+    "MicroProfilerService",
+    "MouseService",
+    "NotificationService",
+    "PackageService",
+    "Packages",
+    "PathfindingService",
+    "PermissionsService",
+    "PhysicsService",
+    "PlacesService",
+    "Players",
+    "PluginDebugService",
+    "PluginGuiService",
+    "PluginManagementService",
+    "PointsService",
+    "PolicyService",
+    "ProcessInstancePhysicsService",
+    "PublishService",
+    "ReflectionService",
+    "RemoteCommandService",
+    "RemoteDebuggerServer",
+    "ReplicatedFirst",
+    "ReplicatedStorage",
+    "RunService",
+    "ScriptContext",
+    "ScriptDebuggerService",
+    "ScriptEditorService",
+    "ScriptService",
+    "Selection",
+    "SelectionHighlightManager",
+    "SerializationService",
+    "ServerScriptService",
+    "ServerStorage",
+    "ServiceVisibilityService",
+    "SharedTableRegistry",
+    "SlimContentProvider",
+    "SolidModelContentProvider",
+    "SoundService",
+    "SpawnerService",
+    "StarterGui",
+    "StarterPack",
+    "StarterPlayer",
+    "Stats",
+    "StudioCaptureService",
+    "StudioDeviceSimulatorService",
+    "StudioService",
+    "StudioTestService",
+    "StylingService",
+    "TeamCreateService",
+    "TeleportService",
+    "TestService",
+    "TextBoxService",
+    "TextChatService",
+    "TextService",
+    "TimerService",
+    "TouchInputService",
+    "TweenService",
+    "UGCValidationService",
+    "UniqueIdLookupService",
+    "UserInputService",
+    "UserService",
+    "VRService",
+    "VideoCaptureService",
+    "VideoScreenCaptureService",
+    "VideoService",
+    "VirtualInputManager",
+    "VisualizationModeService",
+    "Workspace",
+];
+
 impl Hooks for CommandBarHooks {
     fn index(
         &self,
@@ -94,10 +213,30 @@ impl Hooks for CommandBarHooks {
         if let Some(value) = edit::member(lua, class, key)? {
             return Ok(Some(value));
         }
+        if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Plugin)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = crate::studio::member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
+        // The game's own: the child, or a wait for it (the bar can yield).
+        if key == "WaitForChild" {
+            return crate::server::wait_for_child(lua).map(|f| Some(Value::Function(f)));
+        }
         match class {
             "HttpService" => http_member(lua, key),
             "CollectionService" => collection::member(lua, key),
             "Selection" => super::selection::member(lua, ctx, key),
+            "InsertService" => crate::plugin::world::asset_member(lua, ctx, class, key),
+            "AssetService" => crate::editable::member(
+                lua,
+                &std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?),
+                key,
+            ),
+            "MeshPart" => {
+                let env = std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?);
+                crate::editable::mesh_part_member(lua, &env, referent, key)
+            }
             _ => Ok(None),
         }
     }
@@ -118,7 +257,17 @@ impl Hooks for CommandBarHooks {
         Ok(None)
     }
 
+    fn implicit_service(&self, name: &str) -> bool {
+        STUDIO_EDIT_SERVICES.contains(&name)
+    }
+
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
+        if let Some(value) = crate::studio::game_member(lua, key)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = crate::plugin::world::asset_game_member(lua, key)? {
+            return Ok(Some(value));
+        }
         events::game_member(lua, key)
     }
 }
@@ -146,12 +295,19 @@ fn http_member(lua: &Lua, key: &str) -> Result<Option<Value>> {
 /// path resolves against the requiring module (`require::by_string`). The
 /// global one is the command bar's; code run over MCP gets its own (see
 /// `report`).
-pub(super) fn install_require(lua: &Lua) -> Result<()> {
+pub(crate) fn install_require(lua: &Lua) -> Result<()> {
     let resolve = lua.create_function(|lua, (script, target): (Value, Value)| {
         let module = match &target {
             Value::String(path) => {
                 let path = path.to_str()?.to_string();
                 require::by_string(&engine(lua).ctx.dom(), Requirer::of(&script), &path)?
+            }
+            Value::Integer(_) | Value::Number(_) => {
+                let id = f64::from_lua(target.clone(), lua)?;
+                crate::hooks::hooks(lua)
+                    .ok_or_else(|| mlua::Error::runtime("Unable to require an asset id here"))?
+                    .require_asset(id)
+                    .map_err(mlua::Error::runtime)?
             }
             other => require::module_ref(lua, other)?,
         };
@@ -193,8 +349,5 @@ pub(crate) fn compile_in(lua: &Lua, module: &Value, fallback: Table) -> Result<F
     let meta = lua.create_table()?;
     meta.set("__index", fallback)?;
     scope.set_metatable(Some(meta))?;
-    lua.load(source)
-        .set_name(format!("={name}"))
-        .set_environment(scope)
-        .into_function()
+    crate::luau::load_scoped(lua, source, format!("={name}"), scope)
 }

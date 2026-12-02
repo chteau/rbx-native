@@ -6,6 +6,9 @@ members = ["crates/*"]
 # through rbx_wasm) asks for 1.96, so cargo says so up front instead of
 # failing deep in a dependency.
 [workspace.package]
+# The app's release version: the editor and rbx_net (whose User-Agent every
+# HTTP request sends) both take it from here.
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.96"
 license = "MIT"
@@ -18,6 +21,21 @@ license = "MIT"
 [profile.test]
 debug = "line-tables-only"
 
+# Dependencies keep line tables (backtraces and profilers still name file and
+# line) but not full debug info: nobody steps through them here, and it's
+# most of what the compiler writes for each one.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
+# Thin LTO across crates, so the editor can inline GPUI's and the DOM's small
+# functions the way it already does its own. Measured on a clean `--release`
+# build of `rbxstudio` with 4 jobs, it cost no more than no LTO at all (about
+# 1930 CPU-seconds against 2040 to 2190 over two runs, since code nothing calls
+# is dropped before it is compiled) for a binary 0.3% bigger. Fat LTO is the
+# one that takes far longer, for little more.
+[profile.release]
+lto = "thin"
+
 # GPUI Kit's own recommendation: the toolkit and its text/layout stack are far
 # too slow unoptimised, even for a debug build of the editor.
 [profile.dev.package]
@@ -28,11 +46,20 @@ gpui-kit-assets = { opt-level = 3 }
 gpui-pre-macros = { opt-level = 3 }
 gpui-pre-platform = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
-# Same reason on the editor's own side: an unoptimised offscreen frame (draw,
-# read back, swap to BGRA) costs over 100 ms, which no amount of debug symbols
-# is worth in a view that redraws continuously.
-rbx_studio = { opt-level = 3 }
+# The editor itself (`rbx_studio`) stays at opt-level 0 on purpose. It is one
+# very large crate, and once it's optimised, LLVM's cross-unit inlining means
+# an edit anywhere re-optimises most of it: a one-line change took ~145 s to
+# rebuild at opt-level 3 (~100 s at 1) against ~18 s unoptimised. What used to
+# need it optimised, the per-frame pixel loops (an unoptimised offscreen frame
+# swapped to BGRA cost over 100 ms), lives in `rbx_pixels`, which is.
+rbx_pixels = { opt-level = 3 }
 rbx_viewer = { opt-level = 3 }
+# wgpu's shader validator recurses once per nested block, and unoptimised its
+# frames are big enough to overflow a macOS background thread's stack (512 KiB)
+# while the headless renderer behind Settings' preview compiles our shaders.
+# Dependencies rarely rebuild, so this costs nothing per edit.
+naga = { opt-level = 3 }
+wgpu-core = { opt-level = 3 }
 # The terrain mesher and codecs run on every brush step: unoptimised, one
 # chunk's re-mesh alone takes tens of milliseconds.
 rbx_terrain = { opt-level = 3 }
@@ -49,6 +76,12 @@ font-types = { opt-level = 3 }
 fontdb = { opt-level = 3 }
 zeno = { opt-level = 3 }
 unicode-linebreak = { opt-level = 3 }
+# A playing video decodes every frame (a 720p VP9 frame takes ~3 ms
+# optimised, far longer without), and speech is synthesised on load.
+vp8-decoder = { opt-level = 3 }
+rusty_vp9 = { opt-level = 3 }
+opus-pure = { opt-level = 3 }
+flite-rs = { opt-level = 3 }
 
 # GPUI Kit's editor keeps its selection list private, and Ctrl+D (add the
 # next match of the selection as another selection) needs to add one from
@@ -66,3 +99,11 @@ gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # Same alpha blending fix for Windows (DirectX): `vendor/gpui-pre-windows`.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+# Luau as live Roblox ships it (see `vendor/README.md` and
+# `rbx_lua::LUAU_VERSION`): mlua's unreleased master is the first with the
+# Luau 0.747 C API (the `integer` type is gone, so the type tags moved), and
+# `vendor/luau0-src` is luau0-src 0.24.0 with its Luau sources swapped for
+# upstream 0.748's. Back to crates.io once mlua releases a Luau >= 0.748.
+mlua = { git = "https://github.com/mlua-rs/mlua", rev = "3c0fd85882" }
+mlua-sys = { git = "https://github.com/mlua-rs/mlua", rev = "3c0fd85882" }
+luau0-src = { path = "vendor/luau0-src" }

@@ -129,6 +129,9 @@ pub(crate) struct Installed {
 struct Prefs {
     #[serde(default = "yes")]
     automatic: bool,
+    /// Whether the newer Roblox API dump is downloaded and used.
+    #[serde(default = "yes")]
+    api_dump: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installed: Option<Installed>,
 }
@@ -141,6 +144,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             automatic: true,
+            api_dump: true,
             installed: None,
         }
     }
@@ -191,6 +195,23 @@ pub(crate) fn automatic() -> bool {
 pub(crate) fn set_automatic(on: bool) -> Result<(), String> {
     Prefs::update(|prefs| prefs.automatic = on)?;
     *AUTOMATIC.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
+    Ok(())
+}
+
+static API_DUMP: Mutex<Option<bool>> = Mutex::new(None);
+
+/// Whether the newer Roblox API dump is fetched and laid over the bundled
+/// one (see `live_dump`).
+pub(crate) fn api_dump() -> bool {
+    *API_DUMP
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(|| Prefs::load().api_dump)
+}
+
+pub(crate) fn set_api_dump(on: bool) -> Result<(), String> {
+    Prefs::update(|prefs| prefs.api_dump = on)?;
+    *API_DUMP.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
     Ok(())
 }
 
@@ -344,7 +365,7 @@ const MAX_PACKAGE: u64 = 512 << 20;
 /// `timeout_global`: a connection that stalls mid-body would otherwise hold
 /// the check (and its "Checking…" row) for the rest of the session.
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    rbx_net::config()
         .user_agent(concat!("rbxstudio/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(30)))

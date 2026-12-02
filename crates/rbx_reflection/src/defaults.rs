@@ -7,7 +7,7 @@
 //! database (MIT). rbx-dom generates that database from Studio itself; the
 //! API dump records only types.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Arc, RwLock};
 
 use rbx_dom::Variant;
@@ -36,7 +36,7 @@ pub(crate) struct Rename {
     pub(crate) canonical: String,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 struct ClassDefaults {
     /// A name a file may store, and the property it is a spelling of.
     #[serde(rename = "Aliases", default)]
@@ -81,6 +81,27 @@ impl Defaults {
             classes,
             renames: RwLock::default(),
         })
+    }
+
+    /// Records `value` as `class`'s default for `property`, unless the file
+    /// already has one.
+    pub(crate) fn fill(&mut self, class: &str, property: &str, value: Variant) {
+        self.classes
+            .entry(class.to_owned())
+            .or_default()
+            .values
+            .entry(property.to_owned())
+            .or_insert(value);
+    }
+}
+
+/// The renames cache starts over: it is rebuilt on demand.
+impl Clone for Defaults {
+    fn clone(&self) -> Self {
+        Defaults {
+            classes: self.classes.clone(),
+            renames: RwLock::default(),
+        }
     }
 }
 

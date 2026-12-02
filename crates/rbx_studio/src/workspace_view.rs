@@ -12,8 +12,10 @@
 pub(crate) mod camera_row;
 mod canvas;
 mod changes;
+pub(crate) mod core_gui;
 pub(crate) mod device;
 mod frame;
+mod game_text;
 mod gizmo;
 mod guides;
 mod hover;
@@ -25,6 +27,7 @@ mod notes;
 mod orientation;
 pub(crate) use orientation::snapped_forward;
 mod pivot;
+mod play_input;
 mod plugin_handles;
 mod plugin_mouse;
 mod presence;
@@ -57,9 +60,10 @@ use crate::{display, pacing, tokens};
 pub(crate) use canvas::{Canvas, CanvasUpdated};
 use frame::{blurred, device_pixels, render_image, Viewport};
 use gizmo::Drag;
-use input::{camera_key, chorded, tool_key, Layout};
+use input::{camera_key, chorded, tool_key, wheel_notches, Layout};
 pub(crate) use joints::JointPhase;
 pub(crate) use notes::NoteMark;
+pub(crate) use play_input::PlayInput;
 pub(crate) use pump::canvas::{FrameRequest, Request as CanvasRequest};
 use pump::Pump;
 pub(crate) use pump::TerrainChunks;
@@ -195,6 +199,14 @@ pub(crate) enum ViewportAction {
     /// just began and a hover box hanging over the gesture would look
     /// broken.
     Hover { ray: Option<Ray>, alt: bool },
+    /// A Move drag (an arrow, a plane square or the part's own body) was
+    /// let go after moving something: Join Surfaces welds what it now
+    /// rests against.
+    MoveEnded,
+    /// `M`, `H` or `R` with the Attachment, Constraint or Weld tool on: its
+    /// Multiple Constraint Mode, its key help, a quarter turn of the next
+    /// attachment about the surface's normal.
+    ConstraintKey(char),
     /// The middle button went down over the view. `Shell` answers with
     /// [`WorkspaceView::set_pan_distance`], the distance to what's under it.
     PanStart(Ray),
@@ -405,6 +417,29 @@ pub(crate) struct WorkspaceView {
     drag: Option<Drag>,
     /// Whether `B` is held, the Terrain Editor's brush dial key.
     terrain_b: bool,
+    /// Play (local) is on: the keyboard and mouse go to the game (see
+    /// `play_input`).
+    pub(crate) play: Option<PlayInput>,
+    /// Play (local)'s default core GUI over the view (see `core_gui`).
+    pub(crate) core_gui: core_gui::CoreGuiView,
+    /// What an input method is composing over a running game, committed
+    /// before a key that ends the typing (see `game_text`).
+    composing: game_text::Composition,
+    /// A key went down over a running game since the last text: the text
+    /// is that key's. Text with no key before it (Windows' `VK_PACKET`, an
+    /// on-screen keyboard, a remote desktop sending characters) taps its
+    /// key for the game too.
+    keyed: bool,
+    /// The free camera from before Play (local), put back on Stop.
+    play_return: Option<Pose>,
+    /// The running game's camera projection the view follows, once it does
+    /// (see [`Self::set_play_projection`]).
+    play_ortho: Option<Option<(f32, rbx_viewer::OrthoAxis)>>,
+    /// The window's scale factor, for the mouse location a game reads.
+    play_scale: f32,
+    /// Play (local) just began: the view takes the keyboard on its next
+    /// render, as Studio's game view does when Play starts.
+    play_focus_pending: bool,
     /// Where the cursor last stood across the view, for `B`-drag's dial.
     terrain_dial_x: Option<f32>,
     /// The modifiers of the last terrain input, which a release reports again.
@@ -443,6 +478,9 @@ pub(crate) struct WorkspaceView {
     /// What the Performance view says about the part under the cursor,
     /// shown beside it while nothing is held, see `Shell::perf_readout`.
     heat_readout: Option<SharedString>,
+    /// The Attachment, Constraint and Weld tools' key help, bottom right,
+    /// as Studio shows it while one is on.
+    key_help: Option<Vec<(SharedString, SharedString)>>,
     /// Studio's dragger guides: what they show now, and what they keep
     /// between one event and the next (see [`guides`]).
     guides: guides::State,
@@ -525,7 +563,12 @@ impl WorkspaceView {
         // Nothing held survives losing focus: the release events would be
         // delivered elsewhere, leaving the camera drifting for good and the
         // cursor hidden with no way to bring it back.
-        let blur = cx.on_blur(&focus, window, |view, _, _| view.drop_held());
+        let blur = cx.on_blur(&focus, window, |view, _, _| {
+            view.drop_held();
+            if let Some(play) = view.play.as_mut() {
+                play.release();
+            }
+        });
         // Alt-tabbing away never blurs the focus handle, so the window's own
         // activation is watched too, and, since it's the authoritative OS
         // focus signal (unlike the in-app `focus` handle above), it's also
@@ -534,6 +577,9 @@ impl WorkspaceView {
             let active = window.is_window_active();
             if !active {
                 view.drop_held();
+                if let Some(play) = view.play.as_mut() {
+                    play.release();
+                }
             }
             if view.pacing.set_active(active) {
                 view.retarget_pacing();
@@ -556,6 +602,14 @@ impl WorkspaceView {
             drag_stepped_at: None,
             hover_resolved_at: None,
             debug_wheel: scroll::debug_wheel(),
+            play: None,
+            core_gui: core_gui::CoreGuiView::default(),
+            composing: game_text::Composition::default(),
+            keyed: false,
+            play_return: None,
+            play_ortho: None,
+            play_scale: 1.0,
+            play_focus_pending: false,
             viewport: Rc::new(Cell::new(Viewport::default())),
             sized: (0, 0),
             scale: 1.0,
@@ -609,6 +663,7 @@ impl WorkspaceView {
             dragged: false,
             drag_readout: None,
             heat_readout: None,
+            key_help: None,
             guides: guides::State::default(),
             summon: summon::Summon::default(),
             snapped: None,
@@ -710,9 +765,11 @@ impl WorkspaceView {
         let scale = window.scale_factor();
         if self.scale != scale {
             self.scale = scale;
+            self.pump.gui_scale(scale);
             self.refresh_gizmo();
             self.send_lines();
         }
+        self.play_scale = scale;
         let size = self.viewport.get().size;
         if self.sized != size {
             self.sized = size;
@@ -963,7 +1020,17 @@ impl WorkspaceView {
     /// held, and drains everything else so a move that preceded the press can
     /// never make it jump.
     fn mouse_moved(&mut self, position: Point<Pixels>) {
+        if self.play.is_some() {
+            self.play_moved(position);
+            return;
+        }
         if self.lock.holds() {
+            // The release went somewhere else: left on, the hidden pointer
+            // would keep turning the view with every move.
+            if self.lock.buttons_up() {
+                self.end_look();
+                return;
+            }
             if let Some((dx, dy)) = self.lock.moved() {
                 self.pump.input(CameraInput::MouseLook { dx, dy });
             }
@@ -980,11 +1047,184 @@ impl WorkspaceView {
         });
     }
 
-    fn key(&mut self, keystroke: &Keystroke, pressed: bool, cx: &mut Context<Self>) {
-        if self.terrain_key(&keystroke.key, pressed, cx) {
+    /// Play (local): the motion goes to the game, measured against the held
+    /// pointer while the game locks it.
+    fn play_moved(&mut self, position: Point<Pixels>) {
+        let delta = if self.lock.holds() {
+            self.lock.moved()
+        } else {
+            // The first motion over the view still says where the pointer
+            // is (a GUI button under it), with no delta.
+            let previous = self.cursor.replace(position).unwrap_or(position);
+            Some((
+                f32::from(position.x - previous.x),
+                f32::from(position.y - previous.y),
+            ))
+        };
+        let at = self.play_position(position);
+        if let (Some(play), Some((dx, dy))) = (self.play.as_mut(), delta) {
+            play.moved(at, [dx, dy]);
+        }
+    }
+
+    /// The view's size in the pixels a game's mouse is measured in, what
+    /// its `ScreenGui`s lay out in: an emulated device's screen, drawn
+    /// scaled to fit, or the view itself.
+    pub(crate) fn play_viewport_size(&self) -> [f32; 2] {
+        if let Some((w, h)) = self.screen {
+            return [w as f32, h as f32];
+        }
+        // Rounded as the overlay rounds its points (`Gui::set_scale`).
+        let scale = self.play_scale.max(0.01);
+        let (w, h) = self.viewport.get().size;
+        [(w as f32 / scale).round(), (h as f32 / scale).round()]
+    }
+
+    /// The emulated device's safe-area insets (left, top, right, bottom),
+    /// which the renderer keeps `ScreenGui`s clear of.
+    pub(crate) fn play_safe_insets(&self) -> [f32; 4] {
+        self.device
+            .as_ref()
+            .map(|d| [d.insets.left, d.insets.top, d.insets.right, d.insets.bottom])
+            .unwrap_or_default()
+    }
+
+    /// Where `position` (window, logical pixels) sits in the view: what a
+    /// game reads as the mouse location, in `play_viewport_size`'s pixels.
+    fn play_position(&self, position: Point<Pixels>) -> [f32; 2] {
+        let shown = self.viewport.get();
+        let scale = self.play_scale.max(0.01);
+        let [w, h] = self.play_viewport_size();
+        let to_game = |at: Pixels, origin: u32, shown: u32, game: f32| {
+            let local = f32::from(at) - origin as f32 / scale;
+            local * game / (shown as f32 / scale).max(1.0)
+        };
+        [
+            to_game(position.x, shown.origin.0, shown.size.0, w),
+            to_game(position.y, shown.origin.1, shown.size.1, h),
+        ]
+    }
+
+    /// Play (local): holds or frees the pointer as the game's
+    /// `MouseBehavior` asks (shift lock, first person, a right-drag).
+    fn sync_play_lock(&mut self, window: &Window) {
+        let Some(wants) = self.play.as_ref().map(PlayInput::wants_lock) else {
+            return;
+        };
+        if wants && !self.lock.holds() {
+            if let (Some(id), Some(centre)) = (
+                pointer_lock::look_window(window),
+                self.viewport.get().centre(),
+            ) {
+                self.lock.hold(id, centre);
+            }
+        } else if !wants && self.lock.holds() {
+            self.lock.release();
+            self.cursor = None;
+        }
+    }
+
+    /// A mouse button over the view in Play (local): the game's, not a tool's.
+    fn play_button(
+        &mut self,
+        button: u8,
+        down: bool,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.play.is_none() {
+            return false;
+        }
+        // The game hit-tests a press where its mouse last was: a click
+        // with no motion over the view first (the window just came to the
+        // front, a tool that clicks without moving) still lands where it
+        // was made.
+        if down && !self.lock.holds() {
+            self.play_scale = window.scale_factor();
+            self.play_moved(position);
+        }
+        let Some(play) = self.play.as_mut() else {
+            return false;
+        };
+        play.button(button, down);
+        if down {
+            window.focus(&self.focus, cx);
+        }
+        true
+    }
+
+    /// Text the platform typed into the view while a game runs (see
+    /// `game_text`): the open chat bar's, else the game's focused TextBox's.
+    fn game_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let keyless = !std::mem::take(&mut self.keyed);
+        let typed = game_text::typed(text);
+        if typed.is_empty() {
             return;
         }
+        if self.core_gui.paste(&typed) {
+            cx.notify();
+        } else if !self.core_gui.has_keys() {
+            let azerty = Layout::of(cx.keyboard_layout().name()) == Layout::Azerty;
+            if let Some(play) = self.play.as_mut() {
+                play.text(&typed);
+                if keyless {
+                    play.tap_typed(&typed, azerty);
+                }
+            }
+        }
+    }
+
+    /// A key over the view. `true` when the key was the chat bar's or the
+    /// menu's to open or work, so the platform mustn't type it as well
+    /// (the `/` that opens the chat isn't in the message).
+    fn key(&mut self, keystroke: &Keystroke, pressed: bool, cx: &mut Context<Self>) -> bool {
+        // A composition still open is the box's text before Return or Tab
+        // takes the focus away, so `FocusLost` reads it whole.
+        if pressed && self.play.is_some() {
+            if let Some(text) = self.composing.before_key(&keystroke.key) {
+                self.game_text(&text, cx);
+            }
+        }
+        self.keyed = pressed;
+        if self.terrain_key(&keystroke.key, pressed, cx) {
+            return false;
+        }
         let layout = Layout::of(cx.keyboard_layout().name());
+        if self.play.is_some() && pressed && keystroke.key == "v" && keystroke.modifiers.secondary()
+        {
+            if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                if self.core_gui.paste(&text) {
+                    cx.notify();
+                    return true;
+                }
+            }
+        }
+        let chatting = self.core_gui.chatting();
+        let slash = play_input::key_code(&keystroke.key, layout == Layout::Azerty).as_deref()
+            == Some("Slash");
+        if self.play.is_some() && self.core_gui.key(keystroke, pressed, slash) {
+            if self.core_gui.has_keys() {
+                if let Some(play) = self.play.as_mut() {
+                    play.release();
+                }
+            }
+            cx.notify();
+            // A key typed into an open chat bar comes as text too.
+            return !chatting;
+        }
+        if let Some(play) = self.play.as_mut() {
+            // Ctrl+V (Cmd+V) pastes into a focused TextBox, as in Roblox.
+            // What a key types comes as text (`game_text`).
+            if pressed && keystroke.key == "v" && keystroke.modifiers.secondary() {
+                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    play.text(&text);
+                }
+            }
+            if play.keystroke(keystroke, pressed, layout == Layout::Azerty) {
+                return false;
+            }
+        }
         // Only on the press: a tool switch is an edge, not a state the way the
         // camera's own movement keys are.
         if pressed {
@@ -994,14 +1234,30 @@ impl WorkspaceView {
             // so that `Alt`, the drag's Hold Orientation, with `R` turns
             // the part rather than jumping to the rotate increment field.
             if self.turn_key(&keystroke.key, keystroke.modifiers, cx) {
-                return;
+                return false;
+            }
+            // Studio's Attachment, Constraint and Weld tools end on Escape,
+            // back to Select.
+            if self.transform.tool == transform::Tool::Constraint && !chorded(keystroke.modifiers) {
+                match keystroke.key.as_str() {
+                    "escape" => cx.emit(ViewportAction::Tool(transform::Action::Use(
+                        transform::Tool::Select,
+                    ))),
+                    key @ ("m" | "h" | "r") => cx.emit(ViewportAction::ConstraintKey(
+                        key.chars().next().unwrap_or_default(),
+                    )),
+                    _ => {}
+                }
+                if matches!(keystroke.key.as_str(), "escape" | "m" | "h" | "r") {
+                    return false;
+                }
             }
             let (key, modifiers) = tool_key(&keystroke.key, keystroke.modifiers, layout);
             match transform::action_for(key, modifiers) {
                 Some(transform::Action::ToggleJoint) if !self.transform.posing => {}
                 Some(action) => {
                     cx.emit(ViewportAction::Tool(action));
-                    return;
+                    return false;
                 }
                 None => {}
             }
@@ -1019,14 +1275,15 @@ impl WorkspaceView {
             && crate::shortcuts::released(crate::shortcuts::Command::SummonHandles, keystroke)
         {
             self.release_summon();
-            return;
+            return false;
         }
         if pressed && chorded(keystroke.modifiers) {
-            return;
+            return false;
         }
         if let Some(key) = camera_key(&keystroke.key, layout) {
             self.pump.input(CameraInput::Key { key, pressed });
         }
+        false
     }
 
     /// Switches transform tool, or its world/local orientation, pushed down
@@ -1106,6 +1363,54 @@ impl WorkspaceView {
         Some(self.pump.capture(at))
     }
 
+    /// Hands the keyboard and mouse to Play (local)'s game, or (`false`)
+    /// back to the free camera where it was.
+    pub(crate) fn set_play_local(&mut self, playing: bool) {
+        self.core_gui.clear();
+        if playing {
+            let mut play = PlayInput::default();
+            play.text("");
+            self.play = Some(play);
+            self.play_return = self.view;
+            self.play_focus_pending = true;
+            return;
+        }
+        self.play = None;
+        self.lock.release();
+        self.cursor = None;
+        self.end_play_projection();
+        if let Some(pose) = self.play_return.take() {
+            let eye = pose.position.to_array();
+            let ahead = crate::camera::free_flight_direction(pose.yaw, pose.pitch);
+            let target = [0, 1, 2].map(|i| eye[i] + ahead[i]);
+            self.pump.look_at(eye, target, pose.fov_degrees);
+        }
+    }
+
+    /// A running game's camera projection: `Some((OrthographicSize,
+    /// OrthographicMode))` while its client camera is Orthographic, which
+    /// Studio's Play view follows with the Orthographic Camera beta, flat
+    /// and clipped at the eye like an orthographic place camera in Edit.
+    pub(crate) fn set_play_projection(&mut self, span: Option<(f32, rbx_viewer::OrthoAxis)>) {
+        if self.play_ortho == Some(span) {
+            return;
+        }
+        self.play_ortho = Some(span);
+        self.pump.orthographic(span.is_some());
+        self.pump.place_ortho(span);
+    }
+
+    /// The edit view's own projection again, after a game's camera: on
+    /// Stop, or when the view leaves a player for the server's free camera.
+    /// The shell puts the place camera's span back once its tree is the
+    /// edit one.
+    pub(crate) fn end_play_projection(&mut self) {
+        if self.play_ortho.take().is_some() {
+            self.pump.orthographic(self.orthographic);
+            self.pump.place_ortho(None);
+        }
+    }
+
     /// Moves the free camera to `eye`, looking at `target`, keeping its
     /// field of view: the Animation Editor framing the rig it binds, and a
     /// snapped view.
@@ -1118,6 +1423,19 @@ impl WorkspaceView {
     /// `workspace.CurrentCamera`'s `CFrame` or `FieldOfView`.
     pub(crate) fn look_at_with(&self, eye: [f32; 3], target: [f32; 3], fov: f32) {
         self.pump.look_at(eye, target, fov);
+    }
+
+    /// Draws the running game's `player_gui` instead of `StarterGui` (`None`:
+    /// the edit view's again); the GUI is re-planned on the next change.
+    pub(crate) fn set_player_gui(&self, player_gui: Option<rbx_dom::Ref>) {
+        self.pump.player_gui(player_gui);
+    }
+
+    /// A running game's `ParticleEmitter:Emit`/`Clear` calls, for this view.
+    pub(crate) fn particle_bursts(&self, bursts: Vec<(rbx_dom::Ref, Option<u32>)>) {
+        if !bursts.is_empty() {
+            self.pump.bursts(bursts);
+        }
     }
 
     /// The renderer's tuned constants, taken between two frames like the
@@ -1142,6 +1460,12 @@ impl WorkspaceView {
 
     /// Draws Edit mode with flat, shadowless light (the Fullbright view), or
     /// with the place's own `Lighting` again; renderer-only, never saved.
+    /// Back online: what failed to download while offline is asked for
+    /// again, without reopening the place.
+    pub(crate) fn refetch_assets(&self) {
+        self.pump.refetch();
+    }
+
     pub(crate) fn set_fullbright(&mut self, fullbright: bool, cx: &mut Context<Self>) {
         self.pump.fullbright(fullbright);
         cx.notify();
@@ -1180,6 +1504,17 @@ impl WorkspaceView {
     }
 
     /// The Performance view's line about the hovered part, `None` to hide it.
+    pub(crate) fn set_key_help(
+        &mut self,
+        help: Option<Vec<(SharedString, SharedString)>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.key_help != help {
+            self.key_help = help;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn set_heat_readout(&mut self, text: Option<SharedString>, cx: &mut Context<Self>) {
         if self.heat_readout != text {
             self.heat_readout = text;
@@ -1309,6 +1644,14 @@ impl Render for WorkspaceView {
             device_pixels(cap.width, scale),
             device_pixels(cap.height, scale),
         );
+        let text_input = self
+            .play
+            .is_some()
+            .then(|| (self.focus.clone(), cx.entity().downgrade()));
+        if std::mem::take(&mut self.play_focus_pending) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
 
         div()
             // Only `on_hover` (used below, to clear the hover outline when
@@ -1317,18 +1660,37 @@ impl Render for WorkspaceView {
             // handler here.
             .id("workspace-viewport")
             .track_focus(&self.focus)
-            .key_context(summon::CONTEXT)
+            .key_context(if self.play.is_some() {
+                summon::PLAY_CONTEXT
+            } else {
+                summon::CONTEXT
+            })
             .on_action(cx.listener(Self::summon_handles))
+            .on_action(cx.listener(Self::play_tab))
+            // A click anywhere on a running game, its core GUI's buttons
+            // too, hands it the keyboard: they stop the press before the
+            // view's own handlers see it.
+            .capture_any_mouse_down(cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                if view.play.is_some() {
+                    window.focus(&view.focus, cx);
+                }
+            }))
             .relative()
             .size_full()
             .bg(tokens::viewport_background())
             // The Explorer's own pick cursor, so both places a pick can land
             // read the same while one is armed.
-            .when(self.ref_picking, |this| this.cursor(CursorStyle::Crosshair))
+            .when(
+                self.ref_picking || self.transform.tool == transform::Tool::Constraint,
+                |this| this.cursor(CursorStyle::Crosshair),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseDownEvent, window, cx| {
                     view.note_input();
+                    if view.play_button(1, true, event.position, window, cx) {
+                        return;
+                    }
                     window.focus(&view.focus, cx);
                     let scale = window.scale_factor();
                     // A plugin's handle takes the press before any tool.
@@ -1345,6 +1707,9 @@ impl Render for WorkspaceView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseUpEvent, window, cx| {
+                    if view.play_button(1, false, event.position, window, cx) {
+                        return;
+                    }
                     let scale = window.scale_factor();
                     if !view.plugin_release(cx)
                         && !view.plugin_mouse_release(1, event.position, scale, cx)
@@ -1357,7 +1722,10 @@ impl Render for WorkspaceView {
             // keep following the cursor with nothing to let go of it.
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|view, _: &MouseUpEvent, window, cx| {
+                cx.listener(|view, event: &MouseUpEvent, window, cx| {
+                    if view.play_button(1, false, event.position, window, cx) {
+                        return;
+                    }
                     if !view.plugin_release(cx) {
                         view.end_drag(window, cx);
                     }
@@ -1367,21 +1735,35 @@ impl Render for WorkspaceView {
                 MouseButton::Middle,
                 cx.listener(|view, event: &MouseDownEvent, window, cx| {
                     view.note_input();
+                    if view.play_button(3, true, event.position, window, cx) {
+                        return;
+                    }
                     view.begin_pan(event.position, window.scale_factor(), window, cx);
                 }),
             )
             .on_mouse_up(
                 MouseButton::Middle,
-                cx.listener(|view, _: &MouseUpEvent, _, _| view.end_look()),
+                cx.listener(|view, event: &MouseUpEvent, window, cx| {
+                    if !view.play_button(3, false, event.position, window, cx) {
+                        view.end_look();
+                    }
+                }),
             )
             .on_mouse_up_out(
                 MouseButton::Middle,
-                cx.listener(|view, _: &MouseUpEvent, _, _| view.end_look()),
+                cx.listener(|view, event: &MouseUpEvent, window, cx| {
+                    if !view.play_button(3, false, event.position, window, cx) {
+                        view.end_look();
+                    }
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|view, event: &MouseDownEvent, window, cx| {
                     view.note_input();
+                    if view.play_button(2, true, event.position, window, cx) {
+                        return;
+                    }
                     view.plugin_mouse_press(2, event.position, window.scale_factor(), cx);
                     // Studio's Alt + right drag: the beta camera dollies.
                     view.pump.input(CameraInput::Dolly(event.modifiers.alt));
@@ -1391,6 +1773,9 @@ impl Render for WorkspaceView {
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|view, event: &MouseUpEvent, window, cx| {
+                    if view.play_button(2, false, event.position, window, cx) {
+                        return;
+                    }
                     view.plugin_mouse_release(2, event.position, window.scale_factor(), cx);
                     view.end_look();
                 }),
@@ -1399,12 +1784,27 @@ impl Render for WorkspaceView {
             // button would stay logically held with nothing to release it.
             .on_mouse_up_out(
                 MouseButton::Right,
-                cx.listener(|view, _: &MouseUpEvent, _, _| {
-                    view.end_look();
+                cx.listener(|view, event: &MouseUpEvent, window, cx| {
+                    if !view.play_button(2, false, event.position, window, cx) {
+                        view.end_look();
+                    }
                 }),
             )
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, window, cx| {
                 view.note_input();
+                if let Some(play) = view.play.as_mut() {
+                    // A move with no button down lets go of any the game
+                    // still holds: macOS sends a Ctrl-click's release as
+                    // the left button's, and a release can land in another
+                    // window.
+                    if event.pressed_button.is_none() {
+                        play.buttons_up();
+                    }
+                    view.play_scale = window.scale_factor();
+                    view.sync_play_lock(window);
+                    view.mouse_moved(event.position);
+                    return;
+                }
                 if !view.looking && view.plugin_move(event.position, window.scale_factor(), cx) {
                     return;
                 }
@@ -1462,6 +1862,10 @@ impl Render for WorkspaceView {
                 let scale = window.scale_factor();
                 let notch = f32::from(event.delta.pixel_delta(px(1.)).y);
                 view.plugin_mouse_wheel(notch, event.position, scale, cx);
+                if let Some(play) = view.play.as_mut() {
+                    play.wheel(wheel_notches(event.delta));
+                    return;
+                }
                 view.wheel(event.position, event.delta, event.modifiers.shift, scale);
             }))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
@@ -1474,7 +1878,15 @@ impl Render for WorkspaceView {
                     }
                     return;
                 }
-                view.key(&event.keystroke, true, cx);
+                // A fresh press of a key the game still holds: its release
+                // went missing (X reports a letter let go after Shift as
+                // another key), so it is let go first.
+                if !event.is_held {
+                    view.key(&event.keystroke, false, cx);
+                }
+                if view.key(&event.keystroke, true, cx) {
+                    cx.stop_propagation();
+                }
             }))
             // Always, the measurement box's focus or not: a camera key held
             // as the box took the keyboard is still released here, or the
@@ -1487,6 +1899,15 @@ impl Render for WorkspaceView {
             // on their own, and Shift is Studio's precision modifier.
             .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, _, _| {
                 view.note_input();
+                if let Some(play) = view.play.as_mut() {
+                    // The chat bar and the menu sink Shift as a focused
+                    // TextBox does; the game would read it as the shift
+                    // lock switch and lock the camera to the mouse.
+                    if !view.core_gui.has_keys() || !event.modifiers.shift {
+                        play.shift(event.modifiers.shift);
+                    }
+                    return;
+                }
                 view.pump.input(CameraInput::Key {
                     key: rbx_viewer::CameraKey::Slow,
                     pressed: event.modifiers.shift,
@@ -1558,7 +1979,13 @@ impl Render for WorkspaceView {
                             max_scale,
                         ));
                     },
-                    |_, _: (), _, _| {},
+                    // While a game runs, what the keyboard types comes as
+                    // the platform's text, for its TextBoxes and chat.
+                    move |_, _: (), window, cx| {
+                        if let Some((focus, view)) = text_input {
+                            window.handle_input(&focus, game_text::GameText(view), cx);
+                        }
+                    },
                 )
                 .absolute()
                 // Pinned rather than left to `absolute`'s default: with no inset
@@ -1578,7 +2005,9 @@ impl Render for WorkspaceView {
             // Only for the moment after the wheel changes the speed: anything
             // that stays belongs in the Viewport dock, not over the scene.
             .when_some(
-                self.speed_shown_until.map(|_| label::speed(self.speed)),
+                self.speed_shown_until
+                    .filter(|_| self.play.is_none())
+                    .map(|_| label::speed(self.speed)),
                 |this, speed| {
                     this.child(
                         div()
@@ -1639,6 +2068,9 @@ impl Render for WorkspaceView {
                     )
                 },
             )
+            .when_some(self.key_help.clone(), |this, keys| {
+                this.child(key_help_card(keys))
+            })
             .when_some(
                 self.dragging().then(|| self.guides.label.clone()).flatten(),
                 |this, (at, text)| this.child(guides::label_element(at, text)),
@@ -1646,21 +2078,30 @@ impl Render for WorkspaceView {
             .when_some(self.measure_element(window, cx), |this, measure| {
                 this.child(measure)
             })
-            .children(self.camera_row(cx))
+            .children(self.core_gui_element(window, cx))
+            // A player's view is the game's: no editor camera controls.
+            .when(self.play.is_none(), |this| {
+                this.children(self.camera_row(cx))
+            })
             // No pose yet (the very first frame or two, before the render
             // thread's first `Ready` lands, see `self.view`'s own doc) draws
             // nothing rather than a widget with no orientation to show.
-            .when_some(self.view.filter(|_| self.axis_indicator), |this, pose| {
-                this.child(
-                    orientation_indicator(pose, self.indicator.clone()).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|view, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            view.snap_to_face(event.position, cx);
-                        }),
-                    ),
-                )
-            })
+            // A player's view is the game's: no editor widget over its GUI.
+            .when_some(
+                self.view
+                    .filter(|_| self.axis_indicator && self.play.is_none()),
+                |this, pose| {
+                    this.child(
+                        orientation_indicator(pose, self.indicator.clone()).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                view.snap_to_face(event.position, cx);
+                            }),
+                        ),
+                    )
+                },
+            )
     }
 }
 
@@ -1905,4 +2346,41 @@ fn unavailable_notice(why: SharedString) -> impl IntoElement {
                      backend, start RbxNative with WGPU_BACKEND set to dx12 or vulkan.",
                 )),
         )
+}
+
+/// A tool's keys, a chip and what it does a row each, in the view's
+/// bottom right corner.
+fn key_help_card(keys: Vec<(SharedString, SharedString)>) -> impl IntoElement {
+    div()
+        .absolute()
+        .right(px(12.))
+        .bottom(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .p(px(8.))
+        .rounded(tokens::radius())
+        .bg(tokens::viewport_badge())
+        .text_size(crate::tokens::viewport_text(12.))
+        .text_color(tokens::viewport_badge_text())
+        .children(keys.into_iter().map(|(key, what)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .min_w(px(22.))
+                        .px(px(5.))
+                        .rounded(tokens::radius())
+                        .border_1()
+                        .border_color(Rgba {
+                            a: 0.35,
+                            ..tokens::viewport_badge_text()
+                        })
+                        .text_center()
+                        .child(key),
+                )
+                .child(what)
+        }))
 }

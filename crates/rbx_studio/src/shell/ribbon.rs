@@ -10,23 +10,21 @@
 //!   ones that belong to the tile beside them (Copy's paste/cut/duplicate)
 //!   or that are really a readout (the snap increments).
 //!
-//! A tile is only clickable when this editor has a real handler behind it.
-//! Everything Studio's ribbon offers that this editor doesn't do yet stays
-//! visibly disabled with a tooltip saying so, rather than vanishing,
-//! seeing the shape of what belongs here is worth more than a shorter
-//! ribbon, and it's the same rule `menu_bar`'s greyed items already follow.
-//! What Studio's own ribbon doesn't show (Team Test, the UI tab's Anchor,
-//! Align and Auto Scale) isn't drawn at all: a greyed tile there would only
-//! promise something that isn't coming.
+//! Which tiles each tab shows, and in what order, is `layout`'s: Roblox
+//! Studio 0.748's ribbon, with this editor's own commands beside their
+//! nearest Studio neighbour. A Studio command this editor doesn't have
+//! isn't drawn at all; a tile that is drawn but has nothing to act on yet
+//! (Copy with nothing selected, Play mid-test) greys with the reason on
+//! hover, the same rule `menu_bar`'s greyed items follow.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::chrome::Document;
-use super::layout::Panel;
 use super::roving::Roving;
+
+use std::cell::Cell;
 
 use crate::script_templates::ScriptTemplates;
 use crate::tokens;
@@ -37,20 +35,23 @@ use super::play::{session::StopReason, Phase};
 use super::Shell;
 
 mod commands;
-mod model_tiles;
+mod items;
+pub(super) mod layout;
+pub(super) mod model_tiles;
+mod overflow;
+mod toggles;
 
-pub(super) use commands::{
-    palette_entries, RibbonCommand, GUI_INSERTS, PART_INSERTS, SUN_BODIES, SUN_MODES,
-};
+#[cfg(test)]
+pub(super) use commands::PART_INSERTS;
+pub(super) use commands::{palette_entries, RibbonCommand, GUI_INSERTS, SUN_BODIES, SUN_MODES};
 use commands::{Insert, SCRIPT_INSERTS};
 pub(super) use model_tiles::is_locked;
+pub(super) use overflow::RibbonScroll;
 
-/// The ribbon's category tabs. The frame names six; this editor has real
-/// commands for Home, UI and Model, a page of its own for running a place
-/// (Test, which the frame has no tab for). A tile with nothing behind it
-/// stays on the page, greyed, with the reason on hover, the same answer the
-/// menu bar's greyed items give.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The ribbon's category tabs: Studio's, in Studio's order, plus Test,
+/// which holds what Studio 0.748 keeps in its quick-access row and Test
+/// menu (Play, Stop, the device and controller emulators).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) enum Tab {
     #[default]
     Home,
@@ -92,105 +93,24 @@ impl Shell {
         // open page, so the group is opened here and closed once the page
         // has actually been built (see `shell::roving`).
         self.ribbon_nav.begin(&self.tab_order, None, cx);
-        let groups: Vec<Vec<AnyElement>> = match self.ribbon_tab {
-            Tab::Home => vec![
-                self.clipboard_tiles(cx),
-                self.transform_tools(cx),
-                self.insert_tiles(cx),
-                self.terrain_tiles(cx),
-                self.settings_tiles(cx),
-                self.panel_tiles(cx),
-            ],
-            Tab::Avatar => {
-                let settings = vec![self.avatar_settings_tile(cx)];
-                let mut tiles = self.rig_tiles(cx);
-                tiles.push(self.animation_tile(cx));
-                tiles.push(
-                    tile(
-                        &self.ribbon_nav,
-                        "ribbon-accessory",
-                        IconName::Package,
-                        "Accessory",
-                        cx,
-                    )
-                    .tooltip(|window, cx| {
-                        super::tooltip::text(
-                            "Accessory \u{2014} fit a mesh to a body as an accessory or layered clothing, test it, and generate it",
-                            window,
-                            cx,
-                        )
-                    })
-                    .on_click(cx.listener(|shell, _, _, cx| shell.open_ugc_fitting(None, None, cx)))
-                    .into_any_element(),
-                );
-                tiles.push(self.avatar_setup_tile(cx));
-                let items = vec![
-                    tile(
-                        &self.ribbon_nav,
-                        "ribbon-check-item",
-                        IconName::ShieldCheck,
-                        "Check Item",
-                        cx,
-                    )
-                    .tooltip(|window, cx| {
-                        super::tooltip::text(
-                            "Check Item \u{2014} check an avatar item against Roblox\u{2019}s Marketplace limits",
-                            window,
-                            cx,
-                        )
-                    })
-                    .on_click(cx.listener(|shell, _, _, cx| shell.open_ugc_validator(None, None, cx)))
-                    .into_any_element(),
-                    tile(
-                        &self.ribbon_nav,
-                        "ribbon-upload-item",
-                        IconName::CloudUpload,
-                        "Upload Item",
-                        cx,
-                    )
-                    .tooltip(|window, cx| {
-                        super::tooltip::text(
-                            "Upload Item \u{2014} upload an avatar item and finish it on the Creator Hub",
-                            window,
-                            cx,
-                        )
-                    })
-                    .on_click(cx.listener(|shell, _, _, cx| shell.open_ugc_upload(None, None, cx)))
-                    .into_any_element(),
-                    tile(
-                        &self.ribbon_nav,
-                        "ribbon-face-preview",
-                        IconName::ScanFace,
-                        "Face Preview",
-                        cx,
-                    )
-                    .tooltip(|window, cx| {
-                        super::tooltip::text(
-                            "Face Preview \u{2014} pose a dynamic head\u{2019}s FACS controls and see its landmarks",
-                            window,
-                            cx,
-                        )
-                    })
-                    .on_click(cx.listener(|shell, _, _, cx| shell.open_face_preview(cx)))
-                    .into_any_element(),
-                ];
-                vec![settings, tiles, items]
+        let mut groups: Vec<Vec<AnyElement>> = Vec::new();
+        let tab = self.ribbon_tab;
+        let page = layout::groups(tab, layout::Gates::current());
+        let level = self.ribbon_scroll.level(tab);
+        let dense = layout::dense(tab, level);
+        DENSE.with(|cell| cell.set(dense));
+        for group in layout::compacted(tab, page, level) {
+            if group == [layout::Item::PluginToolbars] {
+                groups.extend(self.plugin_toolbar_groups(cx));
+                continue;
             }
-            Tab::Ui => vec![
-                vec![self.insert_gui(cx).into_any_element()],
-                vec![self.style_editor_tile(cx)],
-            ],
-            Tab::Script => vec![self.script_tiles(cx)],
-            Tab::Model => vec![
-                self.edit_tiles(cx),
-                self.solid_modeling_tiles(cx),
-                self.pivot_tiles(cx),
-                self.sun_tiles(cx),
-                self.import_tiles(cx),
-            ],
-            Tab::Test => vec![self.test_tiles(cx), self.viewport_tiles(cx)],
-            Tab::Plugins => self.plugin_ribbon_groups(cx),
-        };
+            groups.push(
+                group
+                    .into_iter()
+                    .flat_map(|item| self.ribbon_item(item, cx))
+                    .collect(),
+            );
+        }
 
         // One separator between groups, none at either end, the frame's own
         // rhythm, and the reason the groups are built as a list of lists
@@ -205,29 +125,30 @@ impl Shell {
                     .flex_none()
                     .h_full()
                     .items_stretch()
-                    .gap(px(5.))
+                    .gap(px(if dense { 2. } else { 5. }))
                     .children(group)
                     .into_any_element(),
             );
         }
+        DENSE.with(|cell| cell.set(false));
 
         self.ribbon_nav.finish();
 
-        h_flex()
+        let strip = h_flex()
             .id("ribbon")
             .w_full()
             .h(tokens::ribbon_height())
             .flex_none()
             .items_stretch()
-            // Scrolls rather than clips. At 2x the UI scale the Home page
-            // is wider than the window, and a ribbon that simply loses its
-            // last buttons is WCAG 1.4.4's "loss of content", the precise
-            // thing the scale exists to avoid.
+            // Scrolls rather than clips, with a chevron at each end that has
+            // more (see `overflow`). A narrow window or a 2x UI scale makes a
+            // page wider than the window, and a ribbon that simply loses its
+            // last buttons is WCAG 1.4.4's "loss of content".
             .overflow_x_scroll()
             .pt(px(9.))
-            .px(px(16.))
+            .px(px(if dense { 8. } else { 16. }))
             .pb(px(11.))
-            .gap(px(14.))
+            .gap(px(if dense { 6. } else { 14. }))
             .bg(tokens::chrome())
             .border_b(px(1.))
             .border_color(tokens::border())
@@ -241,227 +162,10 @@ impl Shell {
                     cx.notify();
                 }
             }))
-            .children(children)
+            .children(children);
+        self.ribbon_with_overflow(strip, cx)
     }
 
-    /// The four transform tools, the local-axis toggle, Align, and the snap
-    /// increments they all obey.
-    ///
-    /// The tools, Local and Align sit inside one bordered cluster, icon
-    /// only, each still has its own tooltip, so nothing here loses its
-    /// accessible name by dropping a caption nobody needs to read twice.
-    /// The snap readouts stay their own thing beside it: they are values,
-    /// not tools.
-    fn transform_tools(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let active = self.transform.effective();
-        let cluster: Vec<AnyElement> = Tool::TRANSFORM
-            .map(|tool| {
-                let refusal = self.transform.refusal(tool);
-                let id = ("tool", tool as usize);
-                match refusal {
-                    Some(_) => refused_icon(&self.ribbon_nav, id, tool_icon(tool), cx),
-                    None => cluster_icon(&self.ribbon_nav, id, tool_icon(tool), cx),
-                }
-                .when(active == tool, |this| selected(this, tool_accent(tool)))
-                .tooltip(move |window, cx| {
-                    let text = match (refusal, tool.shortcut()) {
-                        (Some(reason), _) => format!("{} — {reason}", tool.label()),
-                        (None, Some(key)) => format!("{} ({key})", tool.label()),
-                        (None, None) => tool.label().to_owned(),
-                    };
-                    super::tooltip::text(text, window, cx)
-                })
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.transform_action(crate::transform::Action::Use(tool), cx);
-                }))
-                .into_any_element()
-            })
-            .into_iter()
-            .chain([
-                self.local_tile(cx).into_any_element(),
-                self.align_control(cx).into_any_element(),
-            ])
-            .collect();
-
-        vec![
-            v_flex()
-                .flex_none()
-                .h_full()
-                .justify_center()
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(4.))
-                        .p(px(5.))
-                        .bg(tokens::field_select())
-                        .rounded(tokens::radius_container())
-                        .border_1()
-                        .border_color(tokens::border())
-                        .children(cluster),
-                )
-                .into_any_element(),
-            self.snap_stack(cx).into_any_element(),
-        ]
-    }
-
-    /// §5.7, the three insert menus. Every item routes through
-    /// `Shell::insert_instance` (or, for the Part menu's Block/Sphere/
-    /// Cylinder, `Shell::insert_part`: see `insert_item`), the same paths
-    /// the Model menu already uses, so a ribbon click and a menu-bar click
-    /// are the same code path.
-    fn insert_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let part = menu::dropdown_in_group(
-            self,
-            MenuId::InsertPart,
-            super::chrome::Trigger::new(tile(
-                &self.ribbon_nav,
-                "ribbon-insert-part",
-                IconName::Box,
-                "Part",
-                cx,
-            )),
-            PART_INSERTS.iter().map(insert_item).collect(),
-            cx,
-        );
-        let script = menu::dropdown_in_group(
-            self,
-            MenuId::InsertScript,
-            super::chrome::Trigger::new(tile(
-                &self.ribbon_nav,
-                "ribbon-insert-script",
-                IconName::FileCode,
-                "Script",
-                cx,
-            )),
-            script_items(&self.script_templates),
-            cx,
-        );
-
-        vec![
-            part.into_any_element(),
-            script.into_any_element(),
-            self.insert_gui(cx).into_any_element(),
-            {
-                let showing = self.is_panel_showing(Panel::Toolbox);
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-toolbox",
-                    IconName::Package,
-                    "Toolbox",
-                    cx,
-                )
-                .when(showing, |this| {
-                    this.bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                })
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Toolbox \u{2014} insert items from the Creator Store",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.set_panel_open(Panel::Toolbox, !showing, cx);
-                }))
-                .into_any_element()
-            },
-        ]
-    }
-
-    /// Home's Settings group, Studio's own: Game Settings.
-    /// The viewport's own real controls, quality, orthographic, the axis
-    /// indicator, are mostly in the viewport dock's settings menu, because
-    /// they belong to the open document rather than to a Studio-named ribbon
-    /// group; Settings opens the same page, and Show UI is the one switch
-    /// Studio keeps on its ribbon.
-    fn viewport_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let shown = self.show_screen_gui;
-        let fullbright = self.fullbright;
-        let mut tiles =
-            vec![
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-viewport-settings",
-                    IconName::Settings,
-                    "Settings",
-                    cx,
-                )
-                .tooltip(|window, cx| {
-                    super::tooltip::text("Settings \u{2014} the viewport's settings", window, cx)
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.open_settings_on("viewport", cx)))
-                .into_any_element(),
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-show-ui",
-                    IconName::Eye,
-                    "Show UI",
-                    cx,
-                )
-                .when(shown, |this| {
-                    this.bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                })
-                .tooltip(move |window, cx| super::tooltip::text(show_ui_tooltip(shown), window, cx))
-                .on_click(cx.listener(|shell, _, _, cx| {
-                    shell.set_screen_gui_shown(!shell.show_screen_gui, cx)
-                }))
-                .into_any_element(),
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-fullbright",
-                    IconName::Sun,
-                    "Fullbright",
-                    cx,
-                )
-                .when(fullbright, |this| {
-                    this.bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                })
-                .tooltip(move |window, cx| {
-                    super::tooltip::text(fullbright_tooltip(fullbright), window, cx)
-                })
-                .on_click(cx.listener(move |shell, _, _, cx| shell.set_fullbright(!fullbright, cx)))
-                .into_any_element(),
-            ];
-        if crate::beta::enabled(super::PSEUDO_LOC_BETA_ID) {
-            let on = self.pseudo_locale().is_some();
-            tiles.push(
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-pseudo-loc",
-                    IconName::Globe,
-                    "Pseudo-loc",
-                    cx,
-                )
-                .when(on, |this| {
-                    this.bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                })
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Pseudo-localize \u{2014} draw every GUI text longer and accented, and mark what no longer fits",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    let locale = (!on).then(rbx_viewer::PseudoLocale::default);
-                    shell.set_pseudo_locale(locale, cx);
-                    if locale.is_some() {
-                        shell.set_panel_open(Panel::Localization, true, cx);
-                    }
-                }))
-                .into_any_element(),
-            );
-        }
-        tiles
-    }
-
-    /// Avatar's Avatar Setup tile: Studio's tool turns a character mesh into
-    /// a rig, which is what the auto-rigger does.
     /// Studio's first Avatar button, in a group of its own: the orange
     /// figure with a gear that opens the Avatar Settings dock.
     fn avatar_settings_tile(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -505,231 +209,25 @@ impl Shell {
             .into_any_element()
     }
 
+    /// Avatar's Setup tile: Studio's tool turns a character mesh into a
+    /// rig, which is what the auto-rigger does.
     fn avatar_setup_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         tile(
             &self.ribbon_nav,
             "ribbon-avatar-setup",
             IconName::Settings,
-            "Avatar Setup",
+            "Setup",
             cx,
         )
         .tooltip(|window, cx| {
             super::tooltip::text(
-                "Avatar Setup \u{2014} auto-rig a character mesh into an R15 rig",
+                "Setup \u{2014} auto-rig a character mesh into an R15 rig",
                 window,
                 cx,
             )
         })
         .on_click(cx.listener(|shell, _, _, cx| shell.choose_autorig(cx)))
         .into_any_element()
-    }
-
-    /// The Script tab: Find and Replace open the Find in Place panel, from
-    /// any document, Analysis toggles the Script Analysis panel. Format has
-    /// nothing behind it.
-    fn script_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let finder = |id: &'static str,
-                      icon,
-                      label: &'static str,
-                      tip: &'static str,
-                      replace: bool,
-                      cx: &mut Context<Self>| {
-            tile(&self.ribbon_nav, id, icon, label, cx)
-                .tooltip(move |window, cx| {
-                    super::tooltip::text(format!("{label} \u{2014} {tip}"), window, cx)
-                })
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    shell.open_find_in_place(replace, window, cx)
-                }))
-                .into_any_element()
-        };
-        let analysis = self.is_panel_showing(Panel::ScriptAnalysis);
-        vec![
-            finder(
-                "ribbon-script-find",
-                IconName::Search,
-                "Find",
-                "search every script in the place",
-                false,
-                cx,
-            ),
-            finder(
-                "ribbon-script-replace",
-                IconName::Type,
-                "Replace",
-                "replace across every script in the place",
-                true,
-                cx,
-            ),
-            unavailable_tile(
-                "ribbon-script-format",
-                IconName::Code,
-                "Format",
-                "a Luau formatter isn't bundled",
-            )
-            .into_any_element(),
-            tile(
-                &self.ribbon_nav,
-                "ribbon-script-analysis",
-                IconName::Bug,
-                "Analysis",
-                cx,
-            )
-            .when(analysis, |this| {
-                this.bg(tokens::accent_soft())
-                    .text_color(tokens::check_on())
-            })
-            .tooltip(|window, cx| {
-                super::tooltip::text("Analysis \u{2014} the Script Analysis panel", window, cx)
-            })
-            .on_click(cx.listener(move |shell, _, _, cx| {
-                shell.set_panel_open(Panel::ScriptAnalysis, !analysis, cx);
-            }))
-            .into_any_element(),
-            {
-                let bytecode = self.is_panel_showing(Panel::Bytecode);
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-script-bytecode",
-                    IconName::Code,
-                    "Bytecode",
-                    cx,
-                )
-                .when(bytecode, |this| {
-                    this.bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                })
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Bytecode \u{2014} what Luau compiles this script to",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.set_panel_open(Panel::Bytecode, !bytecode, cx);
-                }))
-                .into_any_element()
-            },
-        ]
-    }
-
-    fn settings_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut tiles = vec![
-            tile(
-                &self.ribbon_nav,
-                "ribbon-game-settings",
-                IconName::Settings,
-                "Game Settings",
-                cx,
-            )
-            .tooltip(|window, cx| {
-                super::tooltip::text(
-                    "Game Settings — the experience's settings and this place's own",
-                    window,
-                    cx,
-                )
-            })
-            .on_click(cx.listener(|shell, _, _, cx| RibbonCommand::GameSettings.run(shell, cx)))
-            .into_any_element(),
-            tile(
-                &self.ribbon_nav,
-                "ribbon-data-stores",
-                IconName::Database,
-                "Data Stores",
-                cx,
-            )
-            .tooltip(|window, cx| {
-                super::tooltip::text(
-                    "Data Stores — browse and edit the experience's data stores",
-                    window,
-                    cx,
-                )
-            })
-            .on_click(cx.listener(|shell, _, _, cx| RibbonCommand::DataStores.run(shell, cx)))
-            .into_any_element(),
-        ];
-        if crate::beta::enabled(crate::update_planning::BETA_ID) {
-            tiles.push(
-                tile(
-                    &self.ribbon_nav,
-                    "ribbon-update-planning",
-                    IconName::CalendarClock,
-                    "Update Planning",
-                    cx,
-                )
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Update Planning \u{2014} countdown icons swapped in on schedule",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(
-                    cx.listener(|shell, _, _, cx| RibbonCommand::UpdatePlanning.run(shell, cx)),
-                )
-                .into_any_element(),
-            );
-        }
-        tiles
-    }
-
-    /// One toggle per dock, and the reason they exist: a dock closed from
-    /// its own tab has no tab left to bring it back with. The View menu
-    /// carries the same toggles, through the same call, a window you can
-    /// shut and not reopen is a window you have lost.
-    fn panel_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut tiles = vec![
-            (Panel::Explorer, IconName::ListTree, "Explorer"),
-            (Panel::Properties, IconName::SlidersHorizontal, "Properties"),
-            (Panel::Output, IconName::Terminal, "Output"),
-            (Panel::Viewport, IconName::MonitorCog, "Viewport"),
-            (Panel::InputActions, IconName::Gamepad2, "Input Actions"),
-            (
-                Panel::SecurityAudit,
-                IconName::ShieldAlert,
-                "Security Audit",
-            ),
-            (Panel::PrePublish, IconName::ListChecks, "Pre-publish"),
-            (Panel::Playtests, IconName::Film, "Playtests"),
-            (Panel::Layers, IconName::Layers, "Layers"),
-            (Panel::Loren, IconName::Layers, "Loren"),
-            (Panel::FindInPlace, IconName::Search, "Find in Place"),
-        ];
-        if crate::beta::enabled(super::PSEUDO_LOC_BETA_ID) {
-            tiles.push((Panel::Localization, IconName::Globe, "Localization"));
-        }
-        // Argon and Wally have no tab of their own to reopen from outside
-        // the Script Editor, because they're nowhere to be seen outside it
-        // either, see `Shell::hidden_panels`.
-        if self.document == Document::Scripts {
-            tiles.push((Panel::Argon, IconName::RefreshCw, "Argon"));
-            tiles.push((Panel::Wally, IconName::Package, "Wally"));
-            tiles.push((
-                Panel::ScriptAnalysis,
-                IconName::ListChecks,
-                "Script Analysis",
-            ));
-            tiles.push((Panel::Watch, IconName::Eye, "Watch"));
-            tiles.push((Panel::CallStack, IconName::Layers, "Call Stack"));
-            tiles.push((Panel::Tests, IconName::CircleCheck, "Tests"));
-            tiles.push((Panel::Bytecode, IconName::Code, "Bytecode"));
-        }
-        tiles
-            .into_iter()
-            .map(|(panel, icon, label)| {
-                let showing = self.is_panel_showing(panel);
-                tile(&self.ribbon_nav, label, icon, label, cx)
-                    .when(showing, |this| {
-                        this.bg(tokens::accent_soft())
-                            .text_color(tokens::check_on())
-                    })
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.set_panel_open(panel, !showing, cx);
-                    }))
-                    .into_any_element()
-            })
-            .collect()
     }
 
     /// The UI tab's Style Editor, as in Studio: the UI Editor on its
@@ -766,7 +264,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-insert-gui",
                 IconName::AppWindow,
-                "UI",
+                "GUI",
                 cx,
             )),
             vec![
@@ -777,111 +275,6 @@ impl Shell {
             ],
             cx,
         )
-    }
-
-    /// Group/Ungroup are live (`shell::group`, the same Ctrl+G/Ctrl+U
-    /// handlers the Model menu calls). Material, Color, Lock and Anchor live
-    /// in `model_tiles`, and act on the whole selection's parts.
-    /// Cut/Copy/Paste/Duplicate run the same `shell::clipboard` entry points
-    /// as `menu_bar`'s Edit menu and `Ctrl+X`/`C`/`V`/`D`.
-    ///
-    /// Each is greyed exactly while its own handler would return early
-    /// without doing anything, `clipboard::has_copyable` is that handler's
-    /// own guard, so the button and the command cannot disagree about when
-    /// there is something to act on. A control that is greyed is also out
-    /// of the roving group (see `unavailable_tile`), so arrowing along the
-    /// ribbon skips it rather than stopping on a dead end; the ribbon
-    /// already rebuilds that group every render, which is why its count is
-    /// allowed to change with the clipboard.
-    fn clipboard_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        const NOTHING_SELECTED: &str = "nothing is selected";
-        const CLIPBOARD_EMPTY: &str = "the clipboard is empty";
-
-        let nav = &self.ribbon_nav;
-        let copyable =
-            super::clipboard::has_copyable(&self.dom, &self.database, self.selected_all());
-
-        let copy = if copyable {
-            tile(nav, "ribbon-copy", IconName::Copy, "Copy", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.copy_selected(cx)))
-        } else {
-            unavailable_tile("ribbon-copy", IconName::Copy, "Copy", NOTHING_SELECTED)
-        };
-        let paste = if self.clipboard.is_empty() {
-            unavailable_row(
-                "ribbon-paste",
-                IconName::ClipboardPaste,
-                "Paste",
-                CLIPBOARD_EMPTY,
-            )
-        } else {
-            live_stack_row(nav, "ribbon-paste", IconName::ClipboardPaste, "Paste", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.paste_clipboard(cx)))
-        };
-        let cut = if copyable {
-            live_stack_row(nav, "ribbon-cut", IconName::Scissors, "Cut", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.cut_selected(cx)))
-        } else {
-            unavailable_row("ribbon-cut", IconName::Scissors, "Cut", NOTHING_SELECTED)
-        };
-        let duplicate = if copyable {
-            live_stack_row(nav, "ribbon-duplicate", IconName::CopyPlus, "Duplicate", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.duplicate_selected(cx)))
-        } else {
-            unavailable_row(
-                "ribbon-duplicate",
-                IconName::CopyPlus,
-                "Duplicate",
-                NOTHING_SELECTED,
-            )
-        };
-
-        vec![
-            copy.into_any_element(),
-            stack(vec![paste, cut, duplicate]).into_any_element(),
-        ]
-    }
-
-    /// Group and Ungroup grey on the same rule the clipboard tiles follow
-    /// (see [`Shell::clipboard_tiles`]): `group::has_groupable` and
-    /// `has_ungroupable` are the guards `group_selected` and
-    /// `ungroup_selected` return early on, so a live tile always has work to
-    /// do. Group needs one common, reparentable parent; Ungroup needs one
-    /// `Model` among the selection and ignores whatever else is there.
-    fn edit_tiles(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let nav = &self.ribbon_nav;
-        let selected = self.selected_all();
-        let group = if super::group::has_groupable(&self.dom, &self.database, selected) {
-            tile(nav, "ribbon-group", IconName::Group, "Group", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.group_selected(cx)))
-        } else {
-            unavailable_tile(
-                "ribbon-group",
-                IconName::Group,
-                "Group",
-                "nothing groupable is selected",
-            )
-        };
-        let ungroup = if super::group::has_ungroupable(&self.dom, &self.database, selected) {
-            tile(nav, "ribbon-ungroup", IconName::Ungroup, "Ungroup", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.ungroup_selected(cx)))
-        } else {
-            unavailable_tile(
-                "ribbon-ungroup",
-                IconName::Ungroup,
-                "Ungroup",
-                "no Model is selected",
-            )
-        };
-
-        vec![
-            group.into_any_element(),
-            ungroup.into_any_element(),
-            self.material_tile(cx),
-            self.color_tile(cx),
-            self.flag_tile(model_tiles::Flag::Locked, cx),
-            self.flag_tile(model_tiles::Flag::Anchored, cx),
-        ]
     }
 }
 
@@ -899,7 +292,60 @@ impl Shell {
     /// Studio's "Current: Client / Server" switch: which game tree the
     /// Explorer and Properties show while a test runs.
     fn view_tile(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        use super::local_run::windows::Role;
         use super::play::live::View;
+        // Server & Clients: the Server window can show the first player's
+        // client; a player window shows its own.
+        match self.local_run_role() {
+            Some(Role::Server { client_view }) => {
+                let (icon, label) = if client_view {
+                    (IconName::Globe, "Current: Client")
+                } else {
+                    (IconName::Server, "Current: Server")
+                };
+                return tile(&self.ribbon_nav, "ribbon-view", icon, label, cx)
+                    .tooltip(|window, cx| {
+                        super::tooltip::text(
+                            "Switch this window between the server and Player1's client.",
+                            window,
+                            cx,
+                        )
+                    })
+                    .on_click(
+                        cx.listener(|shell, _, _, cx| shell.local_run_toggle_server_view(cx)),
+                    );
+            }
+            Some(Role::Player) => {
+                return unavailable_tile(
+                    "ribbon-view",
+                    IconName::Globe,
+                    "Client",
+                    "a player's window shows their client; the Server window shows the server",
+                );
+            }
+            _ => {}
+        }
+        // Play (local): the server, then each local player's client.
+        if let Some((peer, label)) = self.local_run_view() {
+            let icon = match peer {
+                rbx_sim::Peer::Server => IconName::Server,
+                rbx_sim::Peer::Client(_) => IconName::Globe,
+            };
+            let tile = base_tile("ribbon-view", icon, SharedString::from(label.clone()), true);
+            return self
+                .ribbon_nav
+                .claim(tile, cx)
+                .tooltip(move |window, cx| {
+                    super::tooltip::text(
+                        format!(
+                            "Showing {label}. Click for the next of the server and each player."
+                        ),
+                        window,
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_next_view(cx)));
+        }
         let view = self.play.live.view;
         let (icon, label) = match view {
             View::Client => (IconName::Globe, "Client"),
@@ -977,7 +423,19 @@ impl Shell {
     fn test_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let nav = &self.ribbon_nav;
         let idle = self.play.phase == Phase::Idle;
-        let play = if idle {
+        let local_active = self.local_run_active();
+        let play = if local_active {
+            unavailable_tile(
+                "ribbon-play",
+                IconName::Play,
+                "Play",
+                "Local Run is running",
+            )
+        } else if idle && rbx_net::is_offline() {
+            let why = "You\u{2019}re offline, and Play needs Roblox\u{2019}s servers. Play (local) works offline.";
+            base_tile("ribbon-play", IconName::Play, "Play", false)
+                .tooltip(move |window, cx| super::tooltip::text(why, window, cx))
+        } else if idle {
             tile(nav, "ribbon-play", IconName::Play, "Play", cx)
                 .on_click(cx.listener(|shell, _, window, cx| shell.play_start(window, cx)))
         } else {
@@ -988,7 +446,27 @@ impl Shell {
                 "a test is already running",
             )
         };
-        let stop = if idle {
+        // Playing someone else's session: only its host ends it.
+        let stop = if self.local_run_remote_viewer() {
+            tile(nav, "ribbon-stop", IconName::LogOut, "Leave", cx)
+                .tooltip(|window, cx| {
+                    super::tooltip::text(
+                        "Leave this session; only its host can end it.",
+                        window,
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
+        } else if self.local_run_role().is_some() {
+            tile(nav, "ribbon-stop", IconName::Square, "End Session", cx)
+                .tooltip(|window, cx| {
+                    super::tooltip::text("Close the server and all client windows.", window, cx)
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
+        } else if local_active {
+            tile(nav, "ribbon-stop", IconName::Square, "Stop", cx)
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
+        } else if idle {
             unavailable_tile(
                 "ribbon-stop",
                 IconName::Square,
@@ -1010,39 +488,326 @@ impl Shell {
                 "no test server yet",
             )
         };
-        let mut tiles = vec![
-            primary("ribbon-play", play).into_any_element(),
-            // Stop is a tile of its own rather than a third stack row: three
-            // rows in an 80px ribbon are ~25px each, and Stop is the control a
-            // person reaches for in a hurry.
-            stack(vec![
-                unavailable_row(
-                    "ribbon-run",
-                    IconName::SquarePlay,
-                    "Run",
-                    "a server-only run needs Roblox's engine; Play runs the place on Roblox",
-                ),
-                unavailable_row(
-                    "ribbon-pause",
-                    IconName::Pause,
-                    "Pause",
-                    "there is no local run to pause",
-                ),
-            ])
-            .into_any_element(),
-            primary("ribbon-stop", stop).into_any_element(),
-            invite.into_any_element(),
-            self.view_tile(cx).into_any_element(),
-            self.network_tile(cx),
-            self.device_tile(cx),
-            self.controller_tile(cx).into_any_element(),
-        ];
+        let (mut play, mut stop, mut invite) = (Some(play), Some(stop), Some(invite));
+        let mut stacks = Some(self.local_run_stacks(cx).map(Some));
+        let mut tiles = Vec::new();
+        for slot in test_tile_order() {
+            let mut stack_at = |i: usize| stacks.as_mut().and_then(|s| s[i].take());
+            let element = match slot {
+                TestTile::Play => play
+                    .take()
+                    .map(|t| primary("ribbon-play", t).into_any_element()),
+                TestTile::PlayLocal => stack_at(0),
+                TestTile::ServerClients => stack_at(1),
+                TestTile::Replay => stack_at(2),
+                // Stop is a tile of its own rather than a third stack row:
+                // three rows in an 80px ribbon are ~25px each, and Stop is
+                // the control a person reaches for in a hurry.
+                TestTile::Stop => stop
+                    .take()
+                    .map(|t| primary("ribbon-stop", t).into_any_element()),
+                TestTile::Invite => invite.take().map(IntoElement::into_any_element),
+                TestTile::View => Some(self.view_tile(cx).into_any_element()),
+                TestTile::Players => Some(self.players_tile(cx)),
+                TestTile::Data => Some(self.data_tile(cx)),
+                TestTile::Offline => Some(self.offline_tile(cx)),
+                TestTile::Network => Some(self.network_tile(cx)),
+                TestTile::Device => Some(self.device_tile(cx)),
+                TestTile::Controller => Some(self.controller_tile(cx).into_any_element()),
+            };
+            tiles.extend(element);
+        }
         tiles.extend(self.stats_readout().map(IntoElement::into_any_element));
         tiles
+    }
+
+    /// Local Run's three stacks, only built with its beta on: Play (local)
+    /// over Run, Server & Clients over Pause, Replay over Save run.
+    fn local_run_stacks(&self, cx: &mut Context<Self>) -> [AnyElement; 3] {
+        let nav = &self.ribbon_nav;
+        let idle = self.play.phase == Phase::Idle;
+        let local_active = self.local_run_active();
+        // Paused, the Run row steps the game one frame at a time.
+        let run = if local_active && self.local_run_paused() {
+            live_stack_row(nav, "ribbon-run", IconName::SkipForward, "Step", cx)
+                .tooltip(|window, cx| {
+                    super::tooltip::text("Run one frame (1/60 s) of the paused game.", window, cx)
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_step_frame(cx)))
+        } else if local_active {
+            unavailable_row(
+                "ribbon-run",
+                IconName::SquarePlay,
+                "Run",
+                "Local Run is already running",
+            )
+        } else if idle {
+            live_stack_row(nav, "ribbon-run", IconName::SquarePlay, "Run", cx)
+                .on_click(cx.listener(|shell, _, _, cx| shell.run_local(cx)))
+        } else {
+            unavailable_row(
+                "ribbon-run",
+                IconName::SquarePlay,
+                "Run",
+                "a test is already running",
+            )
+        };
+        let play_local = if local_active || self.play.live.local.starting {
+            unavailable_row(
+                "ribbon-play-local",
+                IconName::PersonStanding,
+                "Play (local)",
+                "Local Run is already running",
+            )
+        } else if idle {
+            live_stack_row(
+                nav,
+                "ribbon-play-local",
+                IconName::PersonStanding,
+                "Play (local)",
+                cx,
+            )
+            .on_click(cx.listener(|shell, _, _, cx| shell.play_local(cx)))
+        } else {
+            unavailable_row(
+                "ribbon-play-local",
+                IconName::PersonStanding,
+                "Play (local)",
+                "a test is already running",
+            )
+        };
+        let server_clients = if idle && !local_active {
+            live_stack_row(
+                nav,
+                "ribbon-server-clients",
+                IconName::Users,
+                "Server & Clients",
+                cx,
+            )
+            .tooltip(|window, cx| {
+                super::tooltip::text(
+                    "Start a local server and Test \u{203a} Players test players, each in a window of their own, as Studio's Server & Clients does.",
+                    window,
+                    cx,
+                )
+            })
+            .on_click(cx.listener(|shell, _, _, cx| shell.server_and_clients(cx)))
+        } else {
+            unavailable_row(
+                "ribbon-server-clients",
+                IconName::Users,
+                "Server & Clients",
+                "a test is already running",
+            )
+        };
+        let pause = if local_active {
+            let paused = self.local_run_paused();
+            live_stack_row(nav, "ribbon-pause", IconName::Pause, "Pause", cx)
+                .when(paused, |this| {
+                    this.bg(tokens::accent_soft())
+                        .text_color(tokens::check_on())
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_pause(cx)))
+        } else {
+            unavailable_row(
+                "ribbon-pause",
+                IconName::Pause,
+                "Pause",
+                "there is no local run to pause",
+            )
+        };
+        // Every Local Run is recorded: Replay plays it back frame for
+        // frame, Save run keeps its recording.
+        let recorded = self.local_run_has_recording();
+        let replay = if recorded && !self.local_run_replaying() {
+            live_stack_row(nav, "ribbon-replay", IconName::Film, "Replay", cx)
+                .tooltip(|window, cx| {
+                    super::tooltip::text(
+                        "Play the last Local Run back exactly, frame for frame, and see where it first differs.",
+                        window,
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_replay(cx)))
+        } else {
+            unavailable_row(
+                "ribbon-replay",
+                IconName::Film,
+                "Replay",
+                if recorded {
+                    "a replay is running"
+                } else {
+                    "run the place locally first"
+                },
+            )
+        };
+        let save_recording = if recorded {
+            live_stack_row(nav, "ribbon-save-recording", IconName::Save, "Save run", cx)
+                .tooltip(|window, cx| {
+                    super::tooltip::text(
+                        "Save the recording of the last Local Run, to replay later or in CI.",
+                        window,
+                        cx,
+                    )
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_save_recording(cx)))
+        } else {
+            unavailable_row(
+                "ribbon-save-recording",
+                IconName::Save,
+                "Save run",
+                "run the place locally first",
+            )
+        };
+        [
+            stack(vec![play_local, run]).into_any_element(),
+            stack(vec![server_clients, pause]).into_any_element(),
+            stack(vec![replay, save_recording]).into_any_element(),
+        ]
     }
 }
 
 impl Shell {
+    /// Test › Players: how many local players the next Play (local)
+    /// starts, picked from a menu as in Studio.
+    fn players_tile(&self, cx: &mut Context<Self>) -> AnyElement {
+        use super::local_run::windows::Role;
+        const LABELS: [&str; super::local_run::MAX_PLAYERS] = [
+            "1 Player",
+            "2 Players",
+            "3 Players",
+            "4 Players",
+            "5 Players",
+            "6 Players",
+            "7 Players",
+            "8 Players",
+        ];
+        let count = self.play.live.local.players;
+        let label = LABELS[count.clamp(1, LABELS.len()) - 1];
+        // Server & Clients: a player window's Exit, Add Clients elsewhere.
+        match self.local_run_role() {
+            Some(Role::Player) => {
+                return tile(
+                    &self.ribbon_nav,
+                    "ribbon-players",
+                    IconName::LogOut,
+                    "Exit",
+                    cx,
+                )
+                .tooltip(|window, cx| super::tooltip::text("Exit client window.", window, cx))
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_exit_client(cx)))
+                .into_any_element();
+            }
+            Some(_) => {
+                return tile(
+                    &self.ribbon_nav,
+                    "ribbon-players",
+                    IconName::UserPlus,
+                    "Add Client",
+                    cx,
+                )
+                .tooltip(|window, cx| {
+                    super::tooltip::text("Add a client to the current session.", window, cx)
+                })
+                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_add_client(cx)))
+                .into_any_element();
+            }
+            None => {}
+        }
+        if let Some(count) = self.local_run_player_count().filter(|n| *n > 1) {
+            const RUNNING: [&str; super::local_run::MAX_PLAYERS - 1] = [
+                "Players: 2",
+                "Players: 3",
+                "Players: 4",
+                "Players: 5",
+                "Players: 6",
+                "Players: 7",
+                "Players: 8",
+            ];
+            let label = RUNNING[count.clamp(2, RUNNING.len() + 1) - 2];
+            return tile(
+                &self.ribbon_nav,
+                "ribbon-players",
+                IconName::Users,
+                label,
+                cx,
+            )
+            .tooltip(|window, cx| {
+                super::tooltip::text("Click to have the last player leave the game.", window, cx)
+            })
+            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_remove_player(cx)))
+            .into_any_element();
+        }
+        if self.local_run_active() {
+            return unavailable_tile(
+                "ribbon-players",
+                IconName::Users,
+                label,
+                "takes effect on the next Play (local)",
+            )
+            .into_any_element();
+        }
+        let trigger = tile(
+            &self.ribbon_nav,
+            "ribbon-players",
+            IconName::Users,
+            label,
+            cx,
+        );
+        let items = (1..=LABELS.len())
+            .map(|players| {
+                menu::item(LABELS[players - 1])
+                    .checked(players == count)
+                    .on_click(move |shell, cx| shell.set_local_run_players(players, cx))
+            })
+            .collect();
+        menu::dropdown_in_group(
+            self,
+            MenuId::TestPlayers,
+            super::chrome::Trigger::new(trigger)
+                .tooltip("Local players for Play (local) and Server & Clients"),
+            items,
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// Test › Data: whether Local Run keeps this place's DataStores between
+    /// runs, starts them empty, uses the experience's real ones, or has API
+    /// access off, picked from a menu as in Studio, so Live is never one
+    /// stray click away.
+    fn data_tile(&self, cx: &mut Context<Self>) -> AnyElement {
+        use super::local_run::data;
+        let mode = data::mode(&self.path);
+        let trigger = tile(
+            &self.ribbon_nav,
+            "ribbon-data",
+            IconName::Database,
+            mode.label(),
+            cx,
+        );
+        let items = data::DataMode::ALL
+            .into_iter()
+            .map(|choice| {
+                menu::item(choice.label())
+                    .checked(choice == mode)
+                    .hint(choice.hint())
+                    .on_click(move |shell, cx| {
+                        data::set_mode(&shell.path, choice);
+                        cx.notify();
+                    })
+            })
+            .collect();
+        menu::dropdown_in_group(
+            self,
+            MenuId::TestData,
+            super::chrome::Trigger::new(trigger).tooltip("Which DataStores local runs use"),
+            items,
+            cx,
+        )
+        .into_any_element()
+    }
+
     /// Test › Controller: the Controller Emulator window.
     fn controller_tile(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         tile(
@@ -1054,6 +819,43 @@ impl Shell {
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.open_controller_emulator(cx)))
     }
+}
+
+/// The Test tab's tiles, in order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum TestTile {
+    Play,
+    PlayLocal,
+    ServerClients,
+    Replay,
+    Stop,
+    Invite,
+    View,
+    Players,
+    Data,
+    Offline,
+    Network,
+    Device,
+    Controller,
+}
+
+pub(super) fn test_tile_order() -> Vec<TestTile> {
+    use TestTile::*;
+    vec![
+        Play,
+        PlayLocal,
+        ServerClients,
+        Replay,
+        Stop,
+        Invite,
+        View,
+        Players,
+        Data,
+        Offline,
+        Network,
+        Device,
+        Controller,
+    ]
 }
 
 /// The Play and Stop tiles in isolation, for the 44x44 layout check.
@@ -1152,6 +954,7 @@ fn tool_icon(tool: Tool) -> IconName {
         Tool::Sun => IconName::Sun,
         Tool::Pivot => IconName::LocateFixed,
         Tool::Terrain => IconName::Mountain,
+        Tool::Constraint => IconName::Spline,
     }
 }
 
@@ -1168,6 +971,7 @@ pub(super) fn tool_accent(tool: Tool) -> Rgba {
         Tool::Pivot => tokens::tool_pivot(),
         // Scale's green: the closest of the existing tool hues to terrain.
         Tool::Terrain => tokens::tool_scale(),
+        Tool::Constraint => tokens::tool_pivot(),
     }
 }
 
@@ -1190,23 +994,6 @@ pub(super) fn selected(tile: Stateful<Div>, accent: Rgba) -> Stateful<Div> {
 /// own at rest, so the icons read as members of one shared card rather than
 /// six tiles glued together, the border and the wash [`selected`] paints
 /// are what a hover or an active tool adds on top of this.
-/// A cluster icon whose tool can't be used right now: greyed, and a hover
-/// or press lights nothing. Its tooltip says why, and a click on it does
-/// nothing (`Shell::transform_action` refuses the tool too). Built on
-/// [`cluster_frame`] rather than over [`cluster_icon`]: an element takes
-/// one hover style, and a second one panics in a debug build.
-pub(super) fn refused_icon(
-    nav: &Roving,
-    id: impl Into<ElementId>,
-    icon: IconName,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let el = cluster_frame(id, icon)
-        .cursor_not_allowed()
-        .text_color(tokens::text_disabled());
-    nav.claim(el, cx)
-}
-
 pub(super) fn cluster_icon(
     nav: &Roving,
     id: impl Into<ElementId>,
@@ -1234,7 +1021,7 @@ fn cluster_frame(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
     div()
         .id(id.into())
         .flex_none()
-        .size(tokens::scaled_width(38.))
+        .size(tokens::scaled_width(if dense() { 32. } else { 38. }))
         .flex()
         .items_center()
         .justify_center()
@@ -1254,6 +1041,31 @@ pub(super) fn tile(
     nav.claim(base_tile(id, icon, label, true), cx)
 }
 
+/// The arrow half of a split tile: a narrow strip beside it whose click
+/// opens the tile's menu of kinds, as Studio's Attachment, Constraint and
+/// Weld tiles have.
+pub(super) fn arrow_strip(nav: &Roving, id: impl Into<ElementId>, cx: &mut App) -> Stateful<Div> {
+    let el = div()
+        .id(id.into())
+        .flex_none()
+        .w(px(14.))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_tile())
+        .cursor_pointer()
+        .text_color(tokens::text_muted())
+        .hover(|this| {
+            tokens::hover_fx(this)
+                .bg(tokens::hover())
+                .text_color(tokens::text_full())
+        })
+        .focus_visible(|this| this.shadow(tokens::focus_ring(tokens::dock())))
+        .child(Icon::new(IconName::ChevronDown).size(px(10.)));
+    nav.claim(el, cx)
+}
+
 /// A disabled control is deliberately **not** claimed into the roving
 /// group: the APG's toolbar pattern focuses the first non-disabled control
 /// on entry and arrows skip the rest, and a keyboard user landing on a
@@ -1267,6 +1079,29 @@ pub(super) fn tile(
 ///
 /// Offering the click and doing nothing is the worst of the options, which
 /// is what this exists to stop.
+/// A tile whose command needs Roblox: greyed out with "You're offline"
+/// while offline (and out of the roving group, as [`unavailable_tile`]),
+/// an ordinary [`tile`] with `tip` otherwise.
+fn cloud_tile(
+    nav: &Roving,
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    tip: &'static str,
+    run: fn(&mut Shell, &mut Context<Shell>),
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    if crate::offline::blocked() {
+        return base_tile(id, icon, label, false)
+            .tooltip(|window, cx| super::tooltip::text(crate::offline::TIP, window, cx))
+            .into_any_element();
+    }
+    tile(nav, id, icon, label, cx)
+        .tooltip(move |window, cx| super::tooltip::text(tip, window, cx))
+        .on_click(cx.listener(move |shell, _, _, cx| run(shell, cx)))
+        .into_any_element()
+}
+
 pub(super) fn unavailable_tile(
     id: impl Into<ElementId>,
     icon: IconName,
@@ -1277,10 +1112,10 @@ pub(super) fn unavailable_tile(
         .tooltip(move |window, cx| super::tooltip::text(format!("{label} — {reason}"), window, cx))
 }
 
-fn base_tile(
+pub(super) fn base_tile(
     id: impl Into<ElementId>,
     icon: IconName,
-    label: &'static str,
+    label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
     tile_frame(id, icon_zone(icon, px(20.)), label, enabled)
@@ -1303,10 +1138,7 @@ pub(super) fn tile_with_badge(
         .items_center()
         .child(icon_zone(icon, px(20.)))
         .child(badge);
-    let tile = tile_frame(id, row, label, true)
-        .w_auto()
-        .min_w(tokens::tile_width())
-        .px(px(6.));
+    let tile = tile_frame(id, row, label, true).px(px(6.));
     nav.claim(tile, cx)
 }
 
@@ -1314,17 +1146,19 @@ pub(super) fn tile_with_badge(
 fn tile_frame(
     id: impl Into<ElementId>,
     top: impl IntoElement,
-    label: &'static str,
+    label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let logged = label.clone();
     v_flex()
         .id(id.into())
         .relative()
         .flex_none()
-        .w(tokens::tile_width())
+        .min_w(tile_min_width())
         .h_full()
         .gap(px(6.))
-        .px(px(1.))
+        .px(tile_padding())
         .py(px(5.))
         .items_center()
         .justify_center()
@@ -1349,6 +1183,7 @@ fn tile_frame(
                             .text_color(tokens::text_full())
                     })
                     .active(|this| this.bg(tokens::ribbon_tab_active()))
+                    .on_click(move |_, _, _| log_click(&logged))
             } else {
                 this.cursor_not_allowed()
                     .text_color(tokens::text_disabled())
@@ -1356,7 +1191,46 @@ fn tile_frame(
         })
         .group("ribbon-tile")
         .child(top)
-        .child(div().w_full().text_center().truncate().child(label))
+        // The whole label, the tile as wide as it needs: Studio sizes its
+        // buttons to their names rather than cutting them short.
+        .child(
+            div()
+                .w_full()
+                .text_center()
+                .whitespace_nowrap()
+                .child(label),
+        )
+}
+
+/// The session log's line for a ribbon button run, beside the handler that
+/// runs it.
+fn log_click(label: &str) {
+    crate::activity::info(format_args!("ribbon: {label}"));
+}
+
+thread_local! {
+    /// Whether the page being built is drawn dense (`layout::dense`). The
+    /// tile and stack builders are free functions every page's code calls,
+    /// so they read it here rather than each caller passing it through.
+    static DENSE: Cell<bool> = const { Cell::new(false) };
+}
+
+fn dense() -> bool {
+    DENSE.with(Cell::get)
+}
+
+/// A tile's least width, and its side padding: narrower on a dense page.
+fn tile_min_width() -> Pixels {
+    tokens::tile_width() * if dense() { 0.8 } else { 1. }
+}
+
+/// A stack's width, narrower on a dense page.
+pub(super) fn stack_width() -> Pixels {
+    tokens::stack_width() * if dense() { 0.84 } else { 1. }
+}
+
+fn tile_padding() -> Pixels {
+    px(if dense() { 3. } else { 5. })
 }
 
 /// A ribbon button's icon, and its hover lift.
@@ -1389,7 +1263,7 @@ fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
 pub(super) fn stack(rows: Vec<Stateful<Div>>) -> Div {
     v_flex()
         .flex_none()
-        .w(tokens::stack_width())
+        .min_w(stack_width())
         .h_full()
         .gap(px(4.))
         .children(rows)
@@ -1427,7 +1301,8 @@ pub(super) fn live_stack_row(
                 .bg(tokens::hover())
                 .text_color(tokens::text_full())
         })
-        .active(|this| this.bg(tokens::ribbon_tab_active()));
+        .active(|this| this.bg(tokens::ribbon_tab_active()))
+        .on_click(move |_, _, _| log_click(label));
     nav.claim(row, cx)
 }
 
@@ -1447,7 +1322,7 @@ fn base_row(id: &'static str, icon: IconName, label: &'static str) -> Stateful<D
         .text_size(tokens::text_xs())
         .line_height(tokens::line_xs())
         .child(Icon::new(icon).size(tokens::text_xs()))
-        .child(div().flex_1().truncate().child(label))
+        .child(div().flex_1().whitespace_nowrap().child(label))
 }
 
 /// Between two groups: the frame's hairline, inset from the ribbon's own

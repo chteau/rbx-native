@@ -27,6 +27,15 @@ const TONEMAPPER_PRESET_RETRO: u32 = 1;
 const DEFAULT_BLOOM_INTENSITY: f32 = 0.4;
 const DEFAULT_BLOOM_SIZE: f32 = 24.0;
 const DEFAULT_BLOOM_THRESHOLD: f32 = 0.95;
+/// What blooms with no enabled `BloomEffect` at all: Studio 0.748 draws a
+/// place without one, or with its one disabled, to the pixel as it draws the
+/// same place with Intensity 1, Size 24, Threshold 2, Neon and bright plain
+/// parts alike, at full and at reduced glow.
+const ENGINE_BLOOM: Bloom = Bloom {
+    intensity: 1.0,
+    size: 24.0,
+    threshold: 2.0,
+};
 /// `BlurEffect.Size`, Roblox's own default, the same unit (pixels at 1080p)
 /// as `BloomEffect.Size`, which is why both share `renderer::post::bloom`'s
 /// resolution-aware radius function.
@@ -121,17 +130,19 @@ pub(crate) struct SunRays {
 /// `ColorGradingEffect.TonemapperPreset`: how the final HDR colour is folded
 /// into the displayable range.
 ///
-/// Roblox publishes no formula for either curve, only that `Retro` "emulates
-/// the pre-2019 Roblox lighting system", so both are principled
-/// approximations, not a reproduction. `Default` is exactly this renderer's
-/// existing tonemap (a plain clamp; see `renderer::post`'s resolve shader), so
-/// a place with no `ColorGradingEffect`, or one that resolves to `Default`,
-/// looks pixel-identical to before this enum existed.
+/// `Retro` ("emulates the pre-2019 Roblox lighting system") is the Voxel
+/// look under any `Technology`: the real client's ramps under it match its
+/// Voxel ones to the step, sun and ambient scales included (the
+/// `tone_*_retro` fidelity scenes). `Default` is the Technology's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Tonemap {
     #[default]
     Default,
     Retro,
+    /// What `Default` resolves to under `Technology` `ShadowMap` or `Future`
+    /// (see `crate::lighting`'s `FILMIC_SUN`): the real client's own curve,
+    /// fitted to its frames.
+    Filmic,
 }
 
 /// `DepthOfFieldEffect`: where the sharp zone is, and how blurred each side of
@@ -185,11 +196,7 @@ pub(crate) struct Effects {
 
 impl Default for Bloom {
     fn default() -> Self {
-        Bloom {
-            intensity: DEFAULT_BLOOM_INTENSITY,
-            size: DEFAULT_BLOOM_SIZE,
-            threshold: DEFAULT_BLOOM_THRESHOLD,
-        }
+        ENGINE_BLOOM
     }
 }
 
@@ -259,7 +266,11 @@ pub(super) fn read(dom: &WeakDom, database: &ReflectionDatabase, lighting: Ref) 
         // multi-instance rule explicitly: "Only one BlurEffect can be applied
         // at once (the instance with the greatest Size takes priority)",
         // create.roblox.com/docs, BlurEffect.Size. Not "first enabled".
-        blur: strongest_blur(dom, database, lighting).map(blur),
+        // Size 0 is no blur at all (a blur a script tweens in from 0 sits
+        // there enabled until it runs).
+        blur: strongest_blur(dom, database, lighting)
+            .map(blur)
+            .filter(|blur| blur.size > 0.0),
         color_correction: enabled(dom, lighting, |instance| {
             database.is_subclass_of(instance.class(), COLOR_CORRECTION_CLASS)
         })
@@ -329,17 +340,15 @@ fn strongest_blur<'a>(
 }
 
 fn bloom(properties: &std::collections::BTreeMap<String, Variant>) -> Bloom {
-    let fallback = Bloom::default();
-
     Bloom {
         intensity: number(properties.get("Intensity"))
-            .unwrap_or(fallback.intensity)
+            .unwrap_or(DEFAULT_BLOOM_INTENSITY)
             .max(0.0),
         size: number(properties.get("Size"))
-            .unwrap_or(fallback.size)
+            .unwrap_or(DEFAULT_BLOOM_SIZE)
             .max(0.0),
         // Negative thresholds are legal in Studio and mean "everything glows".
-        threshold: number(properties.get("Threshold")).unwrap_or(fallback.threshold),
+        threshold: number(properties.get("Threshold")).unwrap_or(DEFAULT_BLOOM_THRESHOLD),
     }
 }
 

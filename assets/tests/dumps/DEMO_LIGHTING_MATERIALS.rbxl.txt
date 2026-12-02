@@ -45,7 +45,7 @@ Workspace "Workspace" (0)
   PrimalPhysicsSolver = 0
   RejectCharacterDeletions = 0 (Default)
   RenderingCacheOptimizations = 0 (Default)
-  ReplicateInstanceDestroySetting = 0 (Default)
+  ReplicateInstanceDestroySetting = 0
   Retargeting = 0 (Default)
   SandboxedInstanceMode = 0 (Default)
   ScaleFactor = 1

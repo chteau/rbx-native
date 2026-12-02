@@ -77,6 +77,15 @@ impl Shell {
     /// timer.
     pub(super) fn run_command(&mut self, source: &str, cx: &mut Context<Self>) {
         self.command_bar.remember(source);
+        // During a local run the line is the game's, as in Studio's Play:
+        // its output comes back tagged with the peer it ran on.
+        if self.local_run_command(source, cx) {
+            let echo = Feedback::Output(String::new());
+            self.output.push_run(source, echo.clone(), Vec::new());
+            self.command_bar.set_feedback(echo);
+            cx.notify();
+            return;
+        }
         let _ = self.run_with(source, cx, |runtime, source| {
             runtime.start(source);
         });
@@ -133,6 +142,10 @@ impl Shell {
         }
         if let Some(runtime) = self.command_run.runtime.as_mut() {
             runtime.set_selection(self.selection.all().to_vec());
+            runtime.set_theme(match crate::theme::active().mode {
+                gpui_kit::component::ThemeMode::Light => "Light",
+                _ => "Dark",
+            });
             start(runtime, source);
         }
         if let Some(wait) = self.command_step(cx) {
@@ -193,19 +206,29 @@ impl Shell {
             let lines = &step.output.lines()[range.clone()];
             let feedback = stream::feedback_for(kind, lines);
             match kind {
-                rbx_lua::LineKind::Print => self.output.push_run(
-                    &source,
-                    feedback.clone(),
-                    step.output.printed()[range].to_vec(),
-                ),
+                // A row per `print`, as Studio's Output has.
+                rbx_lua::LineKind::Print => {
+                    for (line, printed) in lines.iter().zip(&step.output.printed()[range]) {
+                        self.output.push_run(
+                            &source,
+                            Feedback::Output(line.clone()),
+                            vec![printed.clone()],
+                        );
+                    }
+                }
                 // A thread the run spawned failed: its error and stack, as
                 // Studio prints one, each on rows of their own.
                 rbx_lua::LineKind::Error => {
                     for row in lines.iter().flat_map(|line| failure::rows(line, false)) {
-                        self.output.push(&source, row);
+                        self.output.push_run(&source, row, Vec::new());
                     }
                 }
-                rbx_lua::LineKind::Warn => self.output.push(&source, feedback.clone()),
+                rbx_lua::LineKind::Warn => {
+                    for line in lines {
+                        self.output
+                            .push_run(&source, Feedback::Warning(line.clone()), Vec::new());
+                    }
+                }
             }
             self.command_bar.set_feedback(feedback);
             self.command_run.emitted = true;
@@ -228,6 +251,7 @@ impl Shell {
             }
         };
         self.reflect_command_changes(changes, cx);
+        self.reflect_editables(cx);
         if let Some(selection) = selection {
             self.reselect(selection, cx);
         }
@@ -242,7 +266,8 @@ impl Shell {
     /// which is how Studio's bar reports a run of its own failing.
     fn show_run_error(&mut self, error: &str) {
         for row in failure::rows(error, true) {
-            self.output.push(&self.command_run.source, row);
+            self.output
+                .push_run(&self.command_run.source, row, Vec::new());
         }
         self.command_run.emitted = true;
         self.command_bar

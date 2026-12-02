@@ -136,6 +136,31 @@ fn a_pushed_warning_is_not_treated_as_an_error() {
     assert!(!entry.is_error());
 }
 
+/// An editor warning has no command behind it: its row is the bare message,
+/// and the internal source it's filed under doesn't answer a search.
+#[test]
+fn an_editor_warning_is_a_bare_row_that_search_reads_by_message() {
+    let mut log = OutputLog::default();
+    log.push_warning("asset 1: fetching asset 1 failed");
+    log.push("print(1)", Feedback::Warning("careful".into()));
+
+    let entries: Vec<_> = log
+        .filtered(OutputFilter::All, ContextFilter::All, "")
+        .collect();
+    assert!(entries[0].is_bare_warning());
+    assert!(!entries[1].is_bare_warning());
+    assert_eq!(
+        log.filtered(OutputFilter::All, ContextFilter::All, "warning")
+            .count(),
+        0
+    );
+    assert_eq!(
+        log.filtered(OutputFilter::All, ContextFilter::All, "fetching")
+            .count(),
+        1
+    );
+}
+
 /// One row, one bucket: a warning is not a run's output and not an error,
 /// which is the whole point of giving it a bucket of its own.
 #[test]
@@ -534,4 +559,38 @@ fn the_log_follows_new_lines_only_from_its_bottom() {
     // Scrolled up to read: left where it is.
     assert!(!follows_tail(px(-120.), px(300.)));
     assert!(!follows_tail(px(0.), px(300.)));
+}
+
+#[test]
+fn a_command_bar_run_highlights_its_flattened_source_and_a_note_does_not() {
+    let mut log = OutputLog::default();
+    log.push_run("-- hi\nprint(\"x\")", output("x"), Vec::new());
+    log.push("MCP server", output("listening"));
+    let shown = log.entries()[0].truncated_source();
+    let runs = log.entries()[0].source_runs();
+    let named = |name: &str| {
+        runs.iter()
+            .find(|(_, n)| *n == name)
+            .map(|(range, _)| &shown[range.clone()])
+    };
+    // The comment stops at its newline, which the row shows as two spaces.
+    assert_eq!(named("comment"), Some("-- hi"));
+    assert_eq!(named("string"), Some("\"x\""));
+    assert!(log.entries()[1].source_runs().is_empty());
+}
+
+#[test]
+fn a_cut_source_keeps_its_runs_inside_the_shown_text() {
+    let mut log = OutputLog::default();
+    log.push_run(
+        &format!("print(\"{}\")", "a".repeat(200)),
+        output("a"),
+        Vec::new(),
+    );
+    let entry = &log.entries()[0];
+    let shown = entry.truncated_source().trim_end_matches('…').len();
+    assert!(entry
+        .source_runs()
+        .iter()
+        .all(|(range, _)| range.end <= shown));
 }

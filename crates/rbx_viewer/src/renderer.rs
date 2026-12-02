@@ -22,6 +22,7 @@ mod material;
 mod mesh;
 mod outline;
 mod particles;
+pub use particles::particle_burst;
 mod pass;
 mod patch;
 mod pipeline;
@@ -82,7 +83,7 @@ use trail::Trails;
 use translucent::Translucent;
 
 pub use cue::OverlayColors;
-pub use gui::{gui_particle_burst, GuiBox, GuiTextEdit, GuiTextLine, GuiTextMap};
+pub use gui::{gui_particle_burst, measure_text, GuiBox, GuiTextEdit, GuiTextLine, GuiTextMap};
 use isolation::Surroundings;
 pub use isolation::ISOLATION_BACKDROP;
 pub use lines::{Fill, Segment};
@@ -228,18 +229,15 @@ pub(crate) struct Renderer {
     /// What every surface pipeline above was built for: the HDR format, and the
     /// profile's `msaa_samples` as far as the adapter allows (see `post`).
     target: Target,
-    /// Whether anything in the scene is `Glass`, and so whether the frame
-    /// pays for the copy a refracting surface reads, see
-    /// `post::Targets::capture_refraction`.
+    /// Whether anything in the scene reads the scene behind it (see
+    /// `scene::reads_behind`), and so whether the frame pays for the copy it
+    /// reads, see `post::Targets::capture_refraction`. An edit can only turn
+    /// it on; the next rebuild works out whether it is still needed.
     refracting: bool,
     /// Whether the frame is drawn as an isolated view (see
     /// [`Renderer::set_isolated`]): no environment, neutral light, a flat
     /// backdrop. Which *parts* are drawn is the scene's to say, not this.
     isolated: bool,
-    /// The orthographic view is the place camera's own (`ProjectionType`
-    /// Orthographic), which Studio draws over black with no sky, unlike the
-    /// editor's own orthographic toggle.
-    place_ortho: bool,
     /// See [`Renderer::set_fullbright`].
     fullbright: bool,
     /// What the sun's shadow map is fitted to instead of `bounds` while
@@ -380,6 +378,7 @@ impl Renderer {
                 &layout,
                 &decor.groups,
                 quality,
+                scene.resolved_file_meshes(),
             ),
             sky,
             stars,
@@ -457,9 +456,8 @@ impl Renderer {
             quality: *quality,
             calibration: Default::default(),
             target,
-            refracting: scene.has_glass(),
+            refracting: scene.reads_behind(),
             isolated: false,
-            place_ortho: false,
             fullbright: false,
             stage: None,
         }
@@ -527,15 +525,11 @@ impl Renderer {
         self.camera = self.camera.with_orthographic(orthographic);
     }
 
-    /// See the `place_ortho` field.
+    /// Whether the orthographic view is the place camera's own, which Studio
+    /// draws only in front of the camera, over a near-flat sky, unlike the
+    /// editor's own orthographic toggle.
     pub(crate) fn set_place_orthographic(&mut self, place: bool) {
-        self.place_ortho = place;
-    }
-
-    /// Whether this frame leaves the sky out for a place camera's
-    /// orthographic view.
-    fn sky_hidden(&self) -> bool {
-        self.place_ortho && self.camera.is_orthographic()
+        self.camera = self.camera.with_place(place);
     }
 
     /// The `ScrollingFrame` of the screen overlay the wheel over `point` (in
@@ -552,6 +546,11 @@ impl Renderer {
     /// See `Gui::set_screen`.
     pub(crate) fn set_gui_screen(&mut self, screen: Option<(u32, u32)>) {
         self.gui.set_screen(screen);
+    }
+
+    /// See `Gui::set_scale`.
+    pub(crate) fn set_gui_scale(&mut self, scale: f32) {
+        self.gui.set_scale(scale);
     }
 
     pub(crate) fn set_screen_gui_shown(&mut self, shown: bool) {
@@ -716,7 +715,10 @@ impl Renderer {
                 let faces = Faces::new(scaled, pose, orthographic).summoned(gizmo.summon);
                 Shape::Transform(handles, faces)
             }
-            // `Kind::Scale` never reaches here, it returned above.
+            // `Kind::Scale` never reaches here, it returned above. Summoned
+            // to the cursor, the arrows stand there rather than on the
+            // selection's faces.
+            _ if gizmo.summon.is_some() => Shape::Move(skinned),
             _ => Shape::Move(skinned),
         })
     }
@@ -833,6 +835,7 @@ impl Renderer {
                 self.quality.force_field_intersections,
                 self.camera.orthographic_range(from),
             ),
+            0.0,
         );
         // The main pass's own visibility test: tight to the camera's frustum
         // and this level's render distance. The shadow pass below never uses
@@ -892,17 +895,18 @@ impl Renderer {
 
         let rotation_only = self.camera.view_rotation_projection(from, aspect);
         if let Some(sky) = &self.sky {
-            sky.camera.write(queue, &rotation_only, viewport, 0.0, 0.0);
+            sky.camera
+                .write(queue, &rotation_only, viewport, 0.0, 0.0, 1.0);
         }
         if let Some(stars) = &self.stars {
             stars
                 .camera
-                .write(queue, &rotation_only, viewport, 0.0, 0.0);
+                .write(queue, &rotation_only, viewport, 0.0, 0.0, 1.0);
         }
         if let Some(bodies) = &self.bodies {
             bodies
                 .camera
-                .write(queue, &rotation_only, viewport, 0.0, 0.0);
+                .write(queue, &rotation_only, viewport, 0.0, 0.0, 1.0);
         }
         // The same matrix the sun disc itself is drawn with, so the god-rays
         // in the resolve can never point anywhere the disc is not.
@@ -971,6 +975,7 @@ impl Renderer {
         self.shadows
             .render_points(queue, &mut encoder, (&self.meshes, terrain), &points);
         self.scene_pass(&mut encoder, targets, &cull);
+        self.post.seed_bloom(&mut encoder);
         // Between the two halves, never inside either: the copy's source is
         // a colour attachment of both. A no-op in a place with no glass,
         // which has no copy to take.
@@ -1145,7 +1150,7 @@ impl Renderer {
         let (light, lamp) = if lighting.sun_direction.y >= 0.0 {
             (lighting.sun_direction, Lamp::Sun)
         } else {
-            (-lighting.sun_direction, Lamp::Fill)
+            (lighting.fill_direction(), Lamp::Fill)
         };
         let frustum = self
             .camera

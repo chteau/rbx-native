@@ -86,9 +86,8 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
-fn send(request: &HttpRequest) -> Result<HttpResponse, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .user_agent(concat!("rbx-native/", env!("CARGO_PKG_VERSION")))
+pub(crate) fn send(request: &HttpRequest) -> Result<HttpResponse, String> {
+    let agent: ureq::Agent = rbx_net::config()
         .http_status_as_error(false)
         .timeout_global(Some(std::time::Duration::from_secs(30)))
         .build()

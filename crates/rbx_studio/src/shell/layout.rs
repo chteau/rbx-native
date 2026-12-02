@@ -162,6 +162,23 @@ pub(crate) enum Panel {
     /// Find and replace over every script in the place
     /// (`shell::find_in_place`). Shut until asked for.
     FindInPlace,
+    /// Per-frame script/physics/render time, profilebegin scopes and the
+    /// ScriptProfiler of a Local Run (`shell::profiler_dock`). Shut until
+    /// asked for (Ctrl+F6).
+    MicroProfiler,
+    /// Every remote call of a Local Run, its rates and limits
+    /// (`shell::remote_inspector`). Shut until asked for.
+    RemoteInspector,
+    /// What keeps growing in a Local Run, per peer: connections,
+    /// nil-parented instances, tables, heap (`shell::leak_finder`). Shut
+    /// until asked for.
+    LeakFinder,
+    /// Bot players on a headless Local Run server and what the server goes
+    /// through (`shell::loadtest_dock`). Shut until asked for.
+    LoadTest,
+    /// The assets a place uses and its owner's inventory
+    /// (`shell::asset_manager`), Home › Assets. Shut until asked for.
+    AssetManager,
     /// One plugin's `DockWidgetPluginGui`, a dock like any other. Not in
     /// [`Panel::ALL`]: it joins a layout when its plugin first opens it.
     Plugin(PluginDock),
@@ -171,7 +188,7 @@ impl Panel {
     /// In the order a fresh layout seats them, which is what makes the
     /// Viewport, Argon and Wally docks tabs beside Output rather than
     /// docks of their own.
-    pub(crate) const ALL: [Panel; 23] = [
+    pub(crate) const ALL: [Panel; 28] = [
         Panel::Explorer,
         Panel::Properties,
         Panel::Output,
@@ -195,6 +212,11 @@ impl Panel {
         Panel::Localization,
         Panel::Toolbox,
         Panel::FindInPlace,
+        Panel::MicroProfiler,
+        Panel::RemoteInspector,
+        Panel::LeakFinder,
+        Panel::LoadTest,
+        Panel::AssetManager,
     ];
 
     /// Where this panel lives in a layout nobody has rearranged, also
@@ -219,7 +241,12 @@ impl Panel {
             | Panel::Loren
             | Panel::AvatarSettings
             | Panel::Localization
-            | Panel::FindInPlace => Edge::Bottom,
+            | Panel::FindInPlace
+            | Panel::MicroProfiler
+            | Panel::RemoteInspector
+            | Panel::LeakFinder
+            | Panel::LoadTest
+            | Panel::AssetManager => Edge::Bottom,
             Panel::Plugin(dock) => dock.home(),
         }
     }
@@ -250,6 +277,11 @@ impl Panel {
             Panel::Localization => "Localization",
             Panel::Toolbox => "Toolbox",
             Panel::FindInPlace => "Find in Place",
+            Panel::MicroProfiler => "MicroProfiler",
+            Panel::RemoteInspector => "Remote Inspector",
+            Panel::LeakFinder => "Leak Finder",
+            Panel::LoadTest => "Load Test",
+            Panel::AssetManager => "Asset Manager",
             Panel::Plugin(dock) => dock.key(),
         }
     }
@@ -283,6 +315,11 @@ impl Panel {
                 | Panel::Localization
                 | Panel::Toolbox
                 | Panel::FindInPlace
+                | Panel::MicroProfiler
+                | Panel::RemoteInspector
+                | Panel::LeakFinder
+                | Panel::LoadTest
+                | Panel::AssetManager
         )
     }
 
@@ -341,8 +378,8 @@ pub(crate) enum Home {
     Docked { edge: Edge, group: usize },
     /// Torn out into a window of its own.
     Floating,
-    /// Shut, and reachable only from the View menu or the ribbon's Home
-    /// tab. A closed panel keeps nothing, reopening puts it back on its
+    /// Shut, and reachable only from the Window menu or a ribbon
+    /// tile. A closed panel keeps nothing, reopening puts it back on its
     /// own default edge (see [`Layout::seat`]), because a layout that
     /// remembered where a panel was before it was closed would have to keep
     /// a slot open for it.
@@ -383,7 +420,7 @@ pub(crate) struct Layout {
     /// `restore` can tell "this file predates the panel", put it back,
     /// from "the user closed it", leave it shut.
     closed: Vec<Panel>,
-    /// View › Command Bar turned off. Not a [`Panel`] (it is a strip under
+    /// Window › Command Bar turned off. Not a [`Panel`] (it is a strip under
     /// the docks), so the settings file keeps it as [`COMMAND_BAR_KEY`] in
     /// `closed`, which leaves that file's shape alone.
     command_bar_hidden: bool,

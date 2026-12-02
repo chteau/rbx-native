@@ -52,6 +52,11 @@ pub(super) fn entry(panel: Panel) -> Option<Entry> {
         | Panel::Loren
         | Panel::AvatarSettings
         | Panel::Localization
+        | Panel::MicroProfiler
+        | Panel::RemoteInspector
+        | Panel::LeakFinder
+        | Panel::LoadTest
+        | Panel::AssetManager
         | Panel::Plugin(_) => None,
     }
 }

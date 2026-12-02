@@ -27,10 +27,6 @@ use rbx_viewer::perf::{Metric, Metrics, Report};
 
 use super::Shell;
 
-/// The beta switch for the Total and Physics measures and the model
-/// ranking (`rbx_viewer::perf`'s `models`).
-pub(crate) const BETA_ID: &str = "perf-models";
-
 /// How long the thread waits for an edit before looking for assets that had
 /// not downloaded yet.
 const RETRY: Duration = Duration::from_secs(2);

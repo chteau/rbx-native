@@ -7,6 +7,7 @@ mod align;
 mod animation;
 mod argon_diff_window;
 mod argon_sync;
+mod asset_manager;
 mod attributes_panel;
 mod avatar_dock;
 mod brick_color;
@@ -18,6 +19,7 @@ mod close_place;
 mod coedit;
 mod command;
 mod command_run;
+mod constraint_tool;
 mod controller_emulator;
 mod credential_watch;
 mod debugging;
@@ -27,6 +29,7 @@ mod dock_drag;
 mod docks;
 mod documents;
 mod drag;
+mod dragger_modes;
 mod edit;
 mod explorer_edit;
 mod explorer_icons;
@@ -41,10 +44,12 @@ mod history;
 mod image_size;
 pub(crate) mod import3d;
 mod input_panel;
+mod insert_file;
 mod keys;
 mod layers;
 mod layers_panel;
 mod layout;
+pub(super) mod layout_switcher;
 mod light_guides;
 mod localization;
 mod loren_dupes;
@@ -52,12 +57,14 @@ mod loren_panel;
 mod luau_lsp;
 mod mcp;
 mod menu;
+mod menu_commands;
 mod open_place;
 mod output;
 mod palette;
 mod panel_window;
 mod panels;
 mod perf_view;
+mod permissions;
 mod pivot;
 mod place_merge;
 mod play;
@@ -79,22 +86,22 @@ mod rig;
 mod roblox_login;
 mod roblox_publish;
 mod roving;
+mod script_sync;
 mod solid_modeling;
 mod studio_presence;
 mod team_presence;
+mod texture_tile;
 
 pub(crate) use chrome::panel_topbar;
 pub(crate) use coedit::BETA_ID as COEDIT_BETA_ID;
 pub(crate) use export::Export;
 pub(crate) use find_in_place::OpenFindInPlace;
 pub(crate) use layout::{edge_from_key, edge_key, Edge, Panel, SavedEdge, SavedGroup, SavedLayout};
-pub(crate) use localization::BETA_ID as PSEUDO_LOC_BETA_ID;
-pub(crate) use perf_view::BETA_ID as PERF_BETA_ID;
 pub(crate) use play::copy_name::DEFAULT as PLAY_COPY_NAME_DEFAULT;
 pub(crate) use playtests::DEFAULT_RATE_HZ as PLAYTEST_RATE_DEFAULT;
 pub(crate) use plugins::install_text_box_keys;
+pub(crate) use profiler_dock::OpenMicroProfiler;
 pub(crate) use reimport::BETA_ID as AUTO_REIMPORT_BETA_ID;
-pub(crate) use require_graph::BETA_ID as REQUIRE_GRAPH_BETA_ID;
 pub(crate) use roving::install as install_key_bindings;
 pub(crate) use script_folds::FoldMemory;
 pub(crate) use settings_window::open::{
@@ -112,7 +119,12 @@ mod argon_dock;
 mod datastores;
 mod find_in_place;
 mod game_settings;
+mod leak_finder;
+mod loadtest_dock;
+pub(crate) mod local_run;
 mod prepublish;
+mod profiler_dock;
+mod remote_inspector;
 mod require_graph;
 mod rows;
 mod save;
@@ -279,6 +291,8 @@ pub(crate) struct Shell {
     document_nav: roving::Roving,
     ribbon_tabs_nav: roving::Roving,
     ribbon_nav: roving::Roving,
+    /// The ribbon strip's scroll position, for its overflow chevrons.
+    ribbon_scroll: ribbon::RibbonScroll,
     /// The Properties panel's own group. Without it every section header
     /// and every checkbox is its own Tab stop, measured at 32 presses to
     /// get from the panel back to the ribbon, which defeats the entire
@@ -324,6 +338,9 @@ pub(crate) struct Shell {
     require_graph_window: Option<WindowHandle<gpui_kit::component::Root>>,
     /// The Controller Emulator, while open, see `controller_emulator`.
     controller_window: Option<WindowHandle<gpui_kit::component::Root>>,
+    /// What the Controller Emulator's pad reports while its window is
+    /// open, for Play (local)'s client.
+    controller_pad: std::rc::Rc<std::cell::Cell<Option<rbx_play::gamepad::PadState>>>,
     /// Version History, while open, see `roblox_publish::history`.
     version_history: Option<WindowHandle<gpui_kit::component::Root>>,
     /// Game Settings, while open, see `game_settings`.
@@ -423,8 +440,20 @@ pub(crate) struct Shell {
     bytecode: bytecode_dock::BytecodeDock,
     /// The Toolbox dock's search and inserts; see `shell::toolbox`.
     toolbox: toolbox::ToolboxDock,
+    asset_manager: asset_manager::AssetManager,
     /// The Find in Place dock's fields and results; see `shell::find_in_place`.
     find_place: find_in_place::FindInPlace,
+    /// The MicroProfiler dock's held frames and ScriptProfiler view; see
+    /// `shell::profiler_dock`.
+    profiler: profiler_dock::ProfilerDock,
+    /// The Remote inspector's filters and picked call; see
+    /// `shell::remote_inspector`.
+    remote_inspector: remote_inspector::RemoteInspectorDock,
+    /// The Leak finder dock's snapshots; see `shell::leak_finder`.
+    leaks: leak_finder::LeakDock,
+    /// The Load test dock's settings and the run it shows; see
+    /// `shell::loadtest_dock`.
+    load_test: loadtest_dock::LoadTestDock,
     properties_scroll: ScrollHandle,
     /// The Style Editor panel's open fields and last error; see
     /// `shell::style_panel`.
@@ -481,6 +510,8 @@ pub(crate) struct Shell {
     optimize_graph_on_open: bool,
     /// Whether the MCP server should listen; see `Settings::mcp_server`.
     mcp_enabled: bool,
+    /// What MCP clients and plugins may do; see `permissions`.
+    permissions: rbx_permissions::Shared,
     /// The Script Editor's text size at 1x; see `Settings::script_font_size`.
     script_font_size: f32,
     output_scroll: ScrollHandle,
@@ -513,6 +544,8 @@ pub(crate) struct Shell {
     /// The live connection to an `argon serve` instance, if any, see
     /// `shell::argon_sync`.
     argon: argon_sync::Sync,
+    /// Studio's native Script Sync, see `shell::script_sync`.
+    sync: script_sync::Sync,
     /// Argon's plugin settings, per level, see `settings::argon`. Written
     /// back through `Shell::save_settings` like every other preference.
     argon_settings: crate::settings::argon::ArgonSettings,
@@ -550,6 +583,16 @@ pub(crate) struct Shell {
     /// keyboard (set when Player is picked).
     rig_user: Entity<InputState>,
     rig_user_focus: bool,
+    /// The layout switcher's "Save current as" name field, and whether its
+    /// popover is open.
+    layout_name: Entity<InputState>,
+    layout_switcher_open: bool,
+    /// The saved layout whose delete was pressed once: the next press
+    /// deletes it.
+    layout_delete_armed: Option<String>,
+    /// The saved layout the switcher is renaming in place, and its field.
+    layout_renaming: Option<String>,
+    layout_rename: Entity<InputState>,
     /// This editor's window, which Close Place removes from outside it.
     window_handle: AnyWindowHandle,
     /// The game this place belongs to, when its window holds several (see
@@ -579,6 +622,11 @@ pub(crate) struct Shell {
     /// The Sun tool's body and gesture, and the drag under way, see
     /// `crate::sun`. Whether the tool is active at all is `transform.tool`.
     sun: crate::sun::SunTool,
+    /// Model's Attachment, Constraint and Weld tools (see `constraint_tool`).
+    constraint_tool: constraint_tool::ConstraintTool,
+    /// Physical mode's welded parts carried by the drag in progress, at
+    /// their grab placements (see `dragger_modes`).
+    drag_mates: Vec<(Ref, glam::Mat4)>,
     /// The Terrain Editor's tool, settings and gesture in progress.
     terrain: terrain::TerrainEditor,
     /// Its panel's sliders and fields, built the first time it draws.
@@ -612,6 +660,13 @@ pub(crate) struct Shell {
     /// The named layout most recently saved or applied, which is the one
     /// marked Active when several names hold the docks' arrangement.
     last_named_layout: Option<String>,
+    /// The last unsaved arrangement switched away from, so the layout
+    /// switcher can put it back instead of it being lost.
+    custom_layout: Option<layout::SavedLayout>,
+    /// The parts the ribbon's Part insert added in a row, the last still
+    /// selected, which the next one aims past to stack on them (see
+    /// `insert_part_in_view`).
+    last_part_insert: Vec<Ref>,
     output_collapsed: bool,
     /// Settings › AI assistants › MCP server's listener; see `shell::mcp`.
     mcp: Option<crate::mcp::endpoint::Server>,
@@ -642,7 +697,7 @@ pub(crate) struct Shell {
     /// `shell::credential_watch`.
     credential_watch: credential_watch::CredentialWatch,
     /// The page the next Settings window opens on; see `open_settings_on`.
-    settings_open_on: Option<&'static str>,
+    pub(crate) settings_open_on: Option<&'static str>,
     drag: Option<Drag>,
     /// The dock currently being dragged by its tab, which is what puts the
     /// drop strips on screen (see `shell::dock_drag`). `None` the rest of
@@ -666,7 +721,7 @@ pub(crate) struct Shell {
     /// at, which its window opens under.
     torn_at: Option<(layout::Panel, Point<Pixels>)>,
     /// Kept only to stay subscribed: dropping these unregisters the listeners.
-    _subscriptions: [Subscription; 19],
+    _subscriptions: [Subscription; 21],
 }
 
 impl Shell {
@@ -705,6 +760,9 @@ impl Shell {
             output_rich_text,
             output_display,
             optimize_graph_on_open,
+            // The app-wide switch, applied once at launch (`main`): a window
+            // opened later must not put back the value it was booted with.
+            offline: _,
             mcp_server,
             increment_names,
             expand_on_select,
@@ -737,6 +795,7 @@ impl Shell {
         tokens::set_font_scale(font_scale);
         tokens::set_viewport_font_size(viewport_font_size);
         tokens::set_large_targets(large_targets);
+        rbx_net::watch();
         if let Some(reduced) = reduce_motion {
             tokens::set_reduced_motion(reduced);
         }
@@ -774,6 +833,19 @@ impl Shell {
         // nearest ancestor that survived, or the window itself.
         let root_focus = cx.focus_handle();
         let focus_lost = cx.on_focus_lost(window, |shell, window, cx| {
+            // A Server & Clients tab not on show leaves the focus to the one
+            // that is: it shares the window. One popped out into its own
+            // window has that window's watch (`local_run::tabs`).
+            if shell
+                .play
+                .live
+                .local
+                .peer
+                .as_ref()
+                .is_some_and(|p| !p.tab_shown || p.detached)
+            {
+                return;
+            }
             let target = window
                 .focus_lost_restore_target(cx)
                 .unwrap_or_else(|| shell.root_focus.clone());
@@ -829,6 +901,24 @@ impl Shell {
         let wally_query_changed = cx.subscribe(&wally_query, |shell, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 shell.wally_query_changed(cx);
+            }
+        });
+
+        let layout_name = cx.new(|cx| InputState::new(window, cx).placeholder("New layout name"));
+        let layout_named = cx.subscribe_in(
+            &layout_name,
+            window,
+            |shell, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    shell.save_layout_from_switcher(window, cx);
+                }
+            },
+        );
+
+        let layout_rename = cx.new(|cx| InputState::new(window, cx));
+        let layout_renamed = cx.subscribe(&layout_rename, |shell, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                shell.commit_switcher_rename(cx);
             }
         });
 
@@ -889,8 +979,19 @@ impl Shell {
             },
         );
         let asset_warnings = cx.subscribe(&viewport, |shell, _, event: &AssetWarnings, cx| {
-            for warning in &event.0 {
+            // Offline, every uncached asset fails the same way: one line
+            // says so instead of one per asset.
+            let (offline, other): (Vec<_>, Vec<_>) =
+                event.0.iter().partition(|w| rbx_net::is_offline_message(w));
+            for warning in other {
                 shell.output.push_warning(warning);
+            }
+            if !offline.is_empty() {
+                shell.output.push_warning(&format!(
+                    "{} asset(s) aren\u{2019}t cached and can\u{2019}t be fetched offline. {}.",
+                    offline.len(),
+                    rbx_net::status().reason()
+                ));
             }
             cx.notify();
         });
@@ -913,8 +1014,15 @@ impl Shell {
         let initial_targets = Targets::read(&dom, &database, &Vec::from_iter(selected));
         let ui = ui_editor::UiEditor::new(window, cx);
         let recovery = recovery::Recovery::new(auto_recovery, recovery_minutes, &path);
-        let window_activated = cx.observe_window_activation(window, |shell, window, cx| {
-            shell.discord_window_activation(window.is_window_active(), cx);
+        let settings_only = launch.settings_only;
+        let window_activated = cx.observe_window_activation(window, move |shell, window, cx| {
+            let active = window.is_window_active();
+            shell.discord_window_activation(active, cx);
+            // The menu commands act on the editor in front: with two editor
+            // windows, File › Close Place in either closes that one.
+            if active && !settings_only && shell.fronts_its_window(cx) {
+                crate::menu_bar::retarget(&cx.entity(), cx);
+            }
         });
         let editor_closed = panel_window::close_with_editor(window, cx);
         // Every keystroke cancels a bare Alt tap, a bound one too: Alt+S runs
@@ -961,6 +1069,7 @@ impl Shell {
             document_nav: roving::Roving::horizontal(),
             ribbon_tabs_nav: roving::Roving::horizontal(),
             ribbon_nav: roving::Roving::horizontal(),
+            ribbon_scroll: Default::default(),
             properties_nav: roving::Roving::vertical(),
             viewport_nav: roving::Roving::vertical(),
             script_view_nav: roving::Roving::horizontal(),
@@ -975,6 +1084,7 @@ impl Shell {
             shortcuts_window: None,
             require_graph_window: None,
             controller_window: None,
+            controller_pad: Default::default(),
             version_history: None,
             game_settings: None,
             data_stores: None,
@@ -1019,7 +1129,12 @@ impl Shell {
             tests: tests_dock::TestsDock::default(),
             bytecode: bytecode_dock::BytecodeDock::default(),
             toolbox: toolbox::ToolboxDock::default(),
+            asset_manager: asset_manager::AssetManager::default(),
             find_place: find_in_place::FindInPlace::default(),
+            profiler: profiler_dock::ProfilerDock::default(),
+            remote_inspector: Default::default(),
+            leaks: leak_finder::LeakDock::default(),
+            load_test: loadtest_dock::LoadTestDock::default(),
             properties_scroll: ScrollHandle::new(),
             style_edits: style_panel::StyleEdits::default(),
             input_edits: input_panel::InputEdits::default(),
@@ -1047,6 +1162,7 @@ impl Shell {
             output_context: output::ContextFilter::default(),
             optimize_graph_on_open,
             mcp_enabled: mcp_server,
+            permissions: permissions::open(),
             script_font_size,
             output_scroll: ScrollHandle::new(),
             viewport_scroll: ScrollHandle::new(),
@@ -1060,6 +1176,11 @@ impl Shell {
             rig_focus: cx.focus_handle(),
             rig_user,
             rig_user_focus: false,
+            layout_name,
+            layout_switcher_open: false,
+            layout_delete_armed: None,
+            layout_renaming: None,
+            layout_rename,
             window_handle: window.window_handle(),
             game: None,
             argon_ui: argon_dock::ArgonDock::new(&argon_address_setting, window, cx),
@@ -1068,6 +1189,7 @@ impl Shell {
             playtests: playtests::Playtests::new(playtest_rate_hz),
             argon_saved_address: argon_address_setting,
             argon: argon_sync::Sync::default(),
+            sync: script_sync::Sync::default(),
             argon_settings,
             wally_query,
             wally: wally_sync::Search::default(),
@@ -1082,6 +1204,8 @@ impl Shell {
             align: AlignOptions::default(),
             align_open: false,
             sun: crate::sun::SunTool::default(),
+            constraint_tool: constraint_tool::ConstraintTool::default(),
+            drag_mates: Vec::new(),
             terrain: terrain::TerrainEditor::default(),
             terrain_fields: None,
             terrain_scroll: ScrollHandle::new(),
@@ -1096,6 +1220,8 @@ impl Shell {
             layout: layout::Layout::restore(&docks),
             named_layouts,
             last_named_layout: None,
+            custom_layout: None,
+            last_part_insert: Vec::new(),
             dragging_panel: None,
             panel_windows: HashMap::new(),
             dialog_up: false,
@@ -1141,6 +1267,8 @@ impl Shell {
                 wally_query_changed,
                 searched,
                 rig_user_entered,
+                layout_named,
+                layout_renamed,
                 window_activated,
                 alt_chorded,
                 editor_closed,
@@ -1170,8 +1298,11 @@ impl Shell {
         // Settings opened from Home: Account still reads the sign-in, but
         // nothing that acts on a place, or announces one, starts.
         let live = !launch.settings_only;
-        if discord_presence_enabled && live {
+        if discord_presence_enabled && live && !launch.test_peer {
             shell.start_discord();
+        }
+        if launch.test_peer {
+            return shell;
         }
         // Reads the stored Roblox sign-in, then starts the pulse if enabled.
         shell.restore_roblox_session(cx);
@@ -1179,7 +1310,7 @@ impl Shell {
             // Team presence: the mock feed, or the relay when turned on.
             shell.init_team_presence(cx);
             // Loads and starts the installed plugins (see `shell::plugins`).
-            shell.plugins_start(cx);
+            shell.plugins_start_soon(cx);
             // Settings › AI assistants › MCP server (see `shell::mcp`).
             shell.mcp_start(cx);
         }
@@ -1194,6 +1325,9 @@ impl Shell {
         // `RBX_STUDIO_TERRAIN` (see `shell::terrain`), the same aid for the
         // Terrain Editor.
         shell.apply_debug_terrain(cx);
+        // `RBX_STUDIO_LOCAL_RUN` (see `shell::local_run`): Play (local) or Run
+        // at startup.
+        shell.apply_debug_local_run(cx);
 
         // `--select` / `RBX_STUDIO_SELECT`: `main::load` already resolved a
         // single target into the initial `Place.selected` before the window
@@ -1220,6 +1354,11 @@ impl Shell {
         // behalf.
         shell.apply_debug_align(cx);
 
+        // `RBX_STUDIO_SYNC_START` (see `shell::script_sync`): starts Script
+        // Sync on whatever was just selected, a screenshot aid since nothing
+        // else can click the Explorer menu on the editor's behalf.
+        shell.apply_debug_sync(cx);
+
         // `RBX_STUDIO_DRAG` (see `shell::drag::debug`): applied right after
         // selection, so it moves whatever the file itself or
         // `RBX_STUDIO_SELECT` just selected, a screenshot aid for a group
@@ -1234,10 +1373,9 @@ impl Shell {
         // `shell::perf_view`): turns the Performance view on, a screenshot
         // aid, since its dropdown can't be clicked from outside.
         if let Ok(name) = std::env::var("RBX_STUDIO_PERF") {
-            let beta = crate::beta::enabled(PERF_BETA_ID);
             let metric = rbx_viewer::perf::Metric::ALL
                 .into_iter()
-                .chain(rbx_viewer::perf::Metric::BETA.into_iter().filter(|_| beta))
+                .chain(rbx_viewer::perf::Metric::BETA)
                 .find(|metric| metric.label().to_lowercase().contains(&name.to_lowercase()));
             shell.set_perf_metric(metric, cx);
         }
@@ -1808,14 +1946,93 @@ impl Shell {
     /// mention lands on its own edge, and a floating one gets its window
     /// from `sync_panel_windows` on the next render.
     pub(super) fn apply_named_layout(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(named) = self.named_layouts.iter().find(|named| named.name == name) else {
+        let Some(restored) = self
+            .named_layouts
+            .iter()
+            .find(|named| named.name == name)
+            .map(|named| layout::Layout::restore(&named.layout))
+        else {
             return;
         };
-        self.layout = layout::Layout::restore(&named.layout);
-        self.last_named_layout = Some(named.name.clone());
+        self.keep_custom_layout();
+        self.layout = restored;
+        self.last_named_layout = Some(name.to_owned());
         self.seat_plugin_docks();
         self.save_settings();
         cx.notify();
+    }
+
+    /// Remembers the docks before a switch when no saved layout holds them
+    /// (and they aren't the default either), see `custom_layout`.
+    fn keep_custom_layout(&mut self) {
+        if self.active_named_layout().is_none()
+            && self.layout.saved() != layout::Layout::default().saved()
+        {
+            self.custom_layout = Some(self.layout.saved());
+        }
+    }
+
+    /// The kept unsaved arrangement, when the docks aren't in it now.
+    pub(super) fn custom_layout_to_restore(&self) -> bool {
+        self.custom_layout
+            .as_ref()
+            .is_some_and(|kept| layout::Layout::restore(kept).saved() != self.layout.saved())
+    }
+
+    /// Puts back the unsaved arrangement `keep_custom_layout` remembered,
+    /// keeping the one it replaces if that is unsaved too.
+    pub(super) fn restore_custom_layout(&mut self, cx: &mut Context<Self>) {
+        let Some(kept) = self.custom_layout.take() else {
+            return;
+        };
+        self.keep_custom_layout();
+        self.layout = layout::Layout::restore(&kept);
+        self.last_named_layout = None;
+        self.seat_plugin_docks();
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Renames a saved layout. A blank name, or one another layout already
+    /// has, leaves it as it was.
+    pub(super) fn rename_named_layout(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let to = to.trim();
+        if to.is_empty() || to == from || self.named_layouts.iter().any(|named| named.name == to) {
+            return;
+        }
+        let Some(named) = self
+            .named_layouts
+            .iter_mut()
+            .find(|named| named.name == from)
+        else {
+            return;
+        };
+        named.name = to.to_owned();
+        if self.last_named_layout.as_deref() == Some(from) {
+            self.last_named_layout = Some(to.to_owned());
+        }
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// A saved layout's delete button: the first press asks ("Delete?"),
+    /// the second deletes, so a stray click loses nothing.
+    pub(super) fn press_layout_delete(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.layout_delete_armed.as_deref() == Some(name) {
+            self.layout_delete_armed = None;
+            self.delete_named_layout(name, cx);
+        } else {
+            self.layout_delete_armed = Some(name.to_owned());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn layout_delete_armed(&self, name: &str) -> bool {
+        self.layout_delete_armed.as_deref() == Some(name)
+    }
+
+    pub(super) fn disarm_layout_delete(&mut self) {
+        self.layout_delete_armed = None;
     }
 
     pub(super) fn delete_named_layout(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -1833,6 +2050,7 @@ impl Shell {
     /// pixels wide is saved that way, and without this the only way back is
     /// to find and delete the settings file.
     pub(crate) fn reset_layout(&mut self, cx: &mut Context<Self>) {
+        self.keep_custom_layout();
         self.layout = layout::Layout::default();
         self.seat_plugin_docks();
         self.output_collapsed = false;
@@ -1840,7 +2058,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// View › Command Bar: shows or hides the strip under the docks.
+    /// Window › Command Bar and the Script tab's Command: shows or hides the
+    /// strip under the docks.
     pub(crate) fn toggle_command_bar(&mut self, cx: &mut Context<Self>) {
         let hidden = self.layout.command_bar_hidden();
         self.layout.set_command_bar_hidden(!hidden);
@@ -1878,8 +2097,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens (or brings forward) or shuts one, from the View menu or the
-    /// ribbon's Home tab, the only two ways back, which is why both exist.
+    /// Opens (or brings forward) or shuts one, from the Window menu or a
+    /// ribbon tile, the only two ways back, which is why both exist.
     pub(crate) fn set_panel_open(
         &mut self,
         panel: layout::Panel,
@@ -1905,7 +2124,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Whether a panel is on screen, what a View menu toggle and a ribbon
+    /// Whether a panel is on screen, what a Window menu toggle and a ribbon
     /// tile read, so one hidden behind another tab is brought forward by
     /// them rather than shut.
     pub(crate) fn is_panel_showing(&self, panel: layout::Panel) -> bool {
@@ -2157,6 +2376,7 @@ impl Shell {
             output_rich_text: self.output_rich_text,
             output_display: self.output_display,
             optimize_graph_on_open: self.optimize_graph_on_open,
+            offline: rbx_net::forced(),
             mcp_server: self.mcp_enabled,
             increment_names: self.increment_names,
             strip_on_publish: self.strip_on_publish,
@@ -2212,6 +2432,11 @@ impl Shell {
         div()
             .relative()
             .size_full()
+            // A Server & Clients window's view is framed as Studio frames
+            // it: green for the server's, blue for a client's.
+            .when_some(self.local_run_frame(), |this, color| {
+                this.border_2().border_color(color)
+            })
             .child(self.viewport.clone())
             .child(measure)
             .children(self.plugin_viewport_overlays(cx))
@@ -2252,6 +2477,7 @@ impl Render for Shell {
         }
         self.realize_animation_dialogs(window, cx);
         self.realize_save_template(window, cx);
+        self.realize_remote_reveal(window, cx);
         // Deliberately no seeded focus. Seeding it *programmatically* is
         // what left a cold start with focus somewhere and no ring anywhere:
         // `focus_visible` only paints for keyboard-driven focus, so a
@@ -2288,6 +2514,7 @@ impl Render for Shell {
         let dialogs: Vec<AnyElement> = [
             self.roblox_dialog(cx),
             self.play_dialog(cx),
+            self.live_data_dialog(cx),
             self.close_place_dialog(cx),
             self.playtests_export_dialog(cx),
             self.toolbox_notice_dialog(cx),
@@ -2334,18 +2561,13 @@ impl Render for Shell {
                 cx.notify();
             }))
             .on_drop(cx.listener(|shell, paths: &ExternalPaths, _, cx| {
-                let (repros, files): (Vec<PathBuf>, Vec<PathBuf>) = paths
-                    .paths()
-                    .iter()
-                    .cloned()
-                    .partition(|path| crate::playtests::repro::is_repro(path));
-                for repro in repros {
-                    shell.open_repro_window(repro, cx);
-                }
-                shell.import_files(files, cx);
+                shell.drop_files(paths.paths(), cx);
             }))
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                 shell.handle_shell_key(&event.keystroke, window, cx);
+            }))
+            .on_action(cx.listener(|shell, _: &OpenMicroProfiler, _, cx| {
+                shell.open_micro_profiler(cx);
             }))
             .on_action(cx.listener(|shell, find: &OpenFindInPlace, window, cx| {
                 shell.open_find_in_place(find.replace, window, cx);
@@ -2380,6 +2602,7 @@ impl Render for Shell {
                     shell.scrub = None;
                     shell.end_inspector_drag();
                     shell.end_panel_drag(event.position, window, cx);
+                    shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
                 }),
             )
@@ -2394,6 +2617,7 @@ impl Render for Shell {
                     shell.scrub = None;
                     shell.end_inspector_drag();
                     shell.end_panel_drag(event.position, window, cx);
+                    shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
                 }),
             )
@@ -2405,6 +2629,7 @@ impl Render for Shell {
             .child(self.document_tabs(cx))
             .child(self.ribbon_tabs(cx))
             .child(self.ribbon(cx))
+            .children(self.replay_bar(window, cx))
             .child(self.workspace(window, cx))
             .children((!self.layout.command_bar_hidden()).then(|| {
                 div()
@@ -2442,8 +2667,11 @@ impl Render for Shell {
             .children(self.command_palette(cx))
             .children(self.floating_widget_overlays(window, cx))
             .children(plugin_dialogs)
-            .children(crate::updater::toast(cx))
-            .children(crate::crash_log::notice(cx))
+            // App-wide notices stay in the editor, not in a test window.
+            .when(self.play.live.local.peer.is_none(), |this| {
+                this.children(crate::updater::toast(cx))
+                    .children(crate::crash_log::notice(cx))
+            })
             .children(self.theme_background(true))
     }
 }

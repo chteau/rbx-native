@@ -2,6 +2,7 @@
 //! ([`output_row`]) or a message from the running game ([`game_row`]).
 
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, Sizable};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::settings::OutputDisplay;
@@ -52,6 +53,7 @@ pub(super) fn output_row(
         None => icon,
     };
     let source = entry.source().to_string();
+    let bare = entry.is_bare_warning();
 
     let mut row = h_flex()
         .id(format!("output-entry-{index}"))
@@ -61,7 +63,9 @@ pub(super) fn output_row(
         .px_2()
         .py_1()
         .on_click(cx.listener(move |shell, _, window, cx| {
-            shell.recall_command(&source, window, cx);
+            if !bare {
+                shell.recall_command(&source, window, cx);
+            }
         }))
         // Top-aligned so a wrapped message keeps its icon and source on its
         // first line. The zero-width space makes the icon's box one text
@@ -99,16 +103,32 @@ pub(super) fn output_row(
     // The source is one line and gives way first; the result keeps up to
     // 70% of the row and wraps inside it. A long source used to hold its
     // full width and squeeze the result to nothing in a narrow dock.
+    if bare {
+        return row.child(result_label.flex_1()).into_any_element();
+    }
     row.child(
         div()
             .flex_1()
             .min_w_0()
             .truncate()
             .text_xs()
-            .child(entry.truncated_source()),
+            .when(entry.code, |this| this.font_family(tokens::font_mono()))
+            .child(source_text(entry, cx)),
     )
     .child(result_label.max_w(relative(0.7)))
     .into_any_element()
+}
+
+/// A Command Bar run's source in the script editor's syntax colours, from
+/// the active theme, so it reads the same as in the Command Bar.
+fn source_text(entry: &OutputEntry, cx: &App) -> StyledText {
+    let theme = &cx.theme().highlight_theme;
+    let highlights = entry
+        .source_runs()
+        .into_iter()
+        .filter_map(|(range, name)| Some((range, theme.style(name)?)))
+        .collect::<Vec<_>>();
+    StyledText::new(entry.truncated_source()).with_highlights(highlights)
 }
 
 /// A click that opens `location`'s script at its line (`Shell::play_reveal`).
@@ -150,7 +170,7 @@ fn game_row(
     };
     let context = message.context;
     let tag_color = match context {
-        game::Context::Server => tokens::output_server(),
+        game::Context::Server | game::Context::LocalRun => tokens::output_server(),
         game::Context::Client => tokens::output_client(),
     };
 
@@ -177,7 +197,8 @@ fn game_row(
         row = row.child(
             div()
                 .flex_none()
-                .w(px(44.))
+                .min_w(px(44.))
+                .whitespace_nowrap()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tag_color)

@@ -83,6 +83,7 @@ commands! {
     NewPlace, "new_place", "New", File, ["secondary-n"];
     OpenPlace, "open_place", "Open…", File, ["secondary-o"];
     Save, "save", "Save to File", File, ["secondary-s"];
+    SaveAs, "save_as", "Save to File As…", File, ["secondary-shift-s"];
     // macOS's own Settings key first, so its menus show it.
     StudioSettings, "studio_settings", "Studio Settings", File, ["alt-s"] mac ["secondary-,", "alt-s"];
     // The window manager closes the window elsewhere; Cmd+Q is macOS's.
@@ -109,6 +110,7 @@ commands! {
     MenuBar, "menu_bar", "Focus the Menu Bar", View, ["f10"];
     FocusPropertiesFilter, "focus_properties_filter", "Filter Properties", View, ["secondary-shift-p"];
     Fullbright, "fullbright", "Fullbright", View, ["alt-l"];
+    MicroProfiler, "micro_profiler", "MicroProfiler", View, ["secondary-f6"];
     Delete, "delete", "Delete", Explorer, ["delete", "backspace"];
     Rename, "rename", "Rename", Explorer, ["f2"];
     // Unbound by default: Studio gives Ctrl+Shift+P to the Properties filter
@@ -247,6 +249,13 @@ impl Command {
             Command::FindAll => Scope::Global,
             _ => self.spec().category.scope(),
         }
+    }
+
+    /// Whether this command has a key and a Customize Shortcuts row. Every
+    /// command does now; kept as a predicate so a future beta can hide one
+    /// again.
+    pub(crate) fn available(self) -> bool {
+        true
     }
 
     pub(crate) fn from_id(id: &str) -> Option<Command> {
@@ -593,16 +602,22 @@ pub(crate) fn replace(store: Store, cx: &mut App) {
 pub(crate) fn command_for_action(action: &dyn Action) -> Option<Command> {
     use crate::menu_bar::{
         MenuCommandPalette, MenuCopyInstance, MenuCutInstance, MenuDeleteInstance,
-        MenuDuplicateInstance, MenuGroup, MenuInsertFolder, MenuInsertObject, MenuInsertPart,
-        MenuNewPlace, MenuOpenPlace, MenuPasteInstance, MenuPasteIntoInstance, MenuQuickOpen,
-        MenuRedo, MenuSave, MenuStudioSettings, MenuUndo, MenuUngroup,
+        MenuDuplicateInstance, MenuFullbright, MenuGroup, MenuInsertFolder, MenuInsertObject,
+        MenuInsertPart, MenuNewPlace, MenuOpenPlace, MenuPasteInstance, MenuPasteIntoInstance,
+        MenuQuickOpen, MenuRedo, MenuSave, MenuSaveToFile, MenuStudioSettings,
+        MenuToggleMicroProfiler, MenuUndo, MenuUngroup, MenuZoomIn, MenuZoomOut,
     };
     let id = action.as_any().type_id();
-    let table: [(TypeId, Command); 19] = [
+    let table: [(TypeId, Command); 24] = [
         (TypeId::of::<MenuNewPlace>(), Command::NewPlace),
         (TypeId::of::<MenuOpenPlace>(), Command::OpenPlace),
         (TypeId::of::<MenuInsertObject>(), Command::InsertObject),
         (TypeId::of::<MenuSave>(), Command::Save),
+        (TypeId::of::<MenuSaveToFile>(), Command::SaveAs),
+        (
+            TypeId::of::<MenuToggleMicroProfiler>(),
+            Command::MicroProfiler,
+        ),
         (TypeId::of::<MenuUndo>(), Command::Undo),
         (TypeId::of::<MenuRedo>(), Command::Redo),
         (TypeId::of::<MenuCutInstance>(), Command::Cut),
@@ -618,10 +633,63 @@ pub(crate) fn command_for_action(action: &dyn Action) -> Option<Command> {
         (TypeId::of::<MenuStudioSettings>(), Command::StudioSettings),
         (TypeId::of::<MenuCommandPalette>(), Command::CommandPalette),
         (TypeId::of::<MenuQuickOpen>(), Command::QuickOpen),
+        (TypeId::of::<MenuZoomIn>(), Command::UiScaleIn),
+        (TypeId::of::<MenuZoomOut>(), Command::UiScaleOut),
+        (TypeId::of::<MenuFullbright>(), Command::Fullbright),
     ];
     table
         .into_iter()
         .find_map(|(candidate, command)| (candidate == id).then_some(command))
+}
+
+/// macOS's menu bar shows an item's key from the keymap. These menu
+/// commands' keys are handled by the editor's own key handlers, so their
+/// bindings sit under a context no element has: labels only, never a second
+/// dispatch (and `menu_bar::actions` ignores the menu item AppKit fires for
+/// the same key press, see [`label_only`]).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn menu_labels() -> Vec<KeymapEntry> {
+    use crate::menu_bar::{
+        MenuCopyInstance, MenuCutInstance, MenuDeleteInstance, MenuDuplicateInstance,
+        MenuFullbright, MenuGroup, MenuInsertFolder, MenuInsertObject, MenuInsertPart,
+        MenuNewPlace, MenuOpenPlace, MenuPasteInstance, MenuPasteIntoInstance, MenuRedo, MenuSave,
+        MenuSaveToFile, MenuToggleMicroProfiler, MenuUndo, MenuUngroup, MenuZoomIn, MenuZoomOut,
+    };
+    const LABEL_ONLY: Option<&str> = Some("RbxNativeMenuLabel");
+    vec![
+        entry(Command::NewPlace, MenuNewPlace, LABEL_ONLY),
+        entry(Command::OpenPlace, MenuOpenPlace, LABEL_ONLY),
+        entry(Command::InsertObject, MenuInsertObject, LABEL_ONLY),
+        entry(Command::Save, MenuSave, LABEL_ONLY),
+        entry(Command::SaveAs, MenuSaveToFile, LABEL_ONLY),
+        entry(Command::MicroProfiler, MenuToggleMicroProfiler, LABEL_ONLY),
+        entry(Command::Undo, MenuUndo, LABEL_ONLY),
+        entry(Command::Redo, MenuRedo, LABEL_ONLY),
+        entry(Command::Cut, MenuCutInstance, LABEL_ONLY),
+        entry(Command::Copy, MenuCopyInstance, LABEL_ONLY),
+        entry(Command::Paste, MenuPasteInstance, LABEL_ONLY),
+        entry(Command::PasteInto, MenuPasteIntoInstance, LABEL_ONLY),
+        entry(Command::Duplicate, MenuDuplicateInstance, LABEL_ONLY),
+        entry(Command::Delete, MenuDeleteInstance, LABEL_ONLY),
+        entry(Command::Group, MenuGroup, LABEL_ONLY),
+        entry(Command::Ungroup, MenuUngroup, LABEL_ONLY),
+        entry(Command::InsertPart, MenuInsertPart, LABEL_ONLY),
+        entry(Command::InsertFolder, MenuInsertFolder, LABEL_ONLY),
+        entry(Command::UiScaleIn, MenuZoomIn, LABEL_ONLY),
+        entry(Command::UiScaleOut, MenuZoomOut, LABEL_ONLY),
+        entry(Command::Fullbright, MenuFullbright, LABEL_ONLY),
+    ]
+}
+
+/// The command `action` is a label-only menu item for (see
+/// [`menu_labels`]): its key already ran the command, so the menu item
+/// AppKit fires for the same press must not run it again.
+pub(crate) fn label_only(action: &dyn Action) -> Option<Command> {
+    let id = action.as_any().type_id();
+    menu_labels()
+        .into_iter()
+        .find(|entry| entry.action == id)
+        .map(|entry| entry.command)
 }
 
 /// A command whose key lives in GPUI's keymap rather than a key handler.
@@ -659,13 +727,14 @@ pub(crate) fn register_keymap_action<A: Action + Clone>(
 /// and after every change.
 pub(crate) fn apply_bindings(cx: &mut App) {
     use crate::menu_bar::{MenuCommandPalette, MenuQuickOpen, MenuQuit, MenuStudioSettings};
-    use crate::shell::OpenFindInPlace;
+    use crate::shell::{OpenFindInPlace, OpenMicroProfiler};
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut, clippy::useless_vec))]
     let mut builtin = vec![
         entry(Command::StudioSettings, MenuStudioSettings, None),
         entry(Command::CommandPalette, MenuCommandPalette, None),
         entry(Command::QuickOpen, MenuQuickOpen, None),
         entry(Command::Quit, MenuQuit, None),
+        entry(Command::MicroProfiler, OpenMicroProfiler, None),
         // One action, two meanings: the H key opens it on Replace.
         KeymapEntry {
             command: Command::FindAll,
@@ -676,27 +745,8 @@ pub(crate) fn apply_bindings(cx: &mut App) {
             }),
         },
     ];
-    // macOS's menu bar shows an item's key from the keymap. The Edit keys
-    // are handled by the editor's own key handlers, so these bindings sit
-    // under a context no element has: labels only, never a second dispatch.
     #[cfg(target_os = "macos")]
-    {
-        use crate::menu_bar::{
-            MenuCopyInstance, MenuCutInstance, MenuDeleteInstance, MenuDuplicateInstance,
-            MenuPasteInstance, MenuPasteIntoInstance, MenuRedo, MenuUndo,
-        };
-        const LABEL_ONLY: Option<&str> = Some("RbxNativeMenuLabel");
-        builtin.extend([
-            entry(Command::Undo, MenuUndo, LABEL_ONLY),
-            entry(Command::Redo, MenuRedo, LABEL_ONLY),
-            entry(Command::Cut, MenuCutInstance, LABEL_ONLY),
-            entry(Command::Copy, MenuCopyInstance, LABEL_ONLY),
-            entry(Command::Paste, MenuPasteInstance, LABEL_ONLY),
-            entry(Command::PasteInto, MenuPasteIntoInstance, LABEL_ONLY),
-            entry(Command::Duplicate, MenuDuplicateInstance, LABEL_ONLY),
-            entry(Command::Delete, MenuDeleteInstance, LABEL_ONLY),
-        ]);
-    }
+    builtin.extend(menu_labels());
     REGISTERED.with(|list| {
         let list = list.borrow();
         let entries: Vec<&KeymapEntry> = builtin.iter().chain(list.iter()).collect();
@@ -713,6 +763,7 @@ pub(crate) fn apply_bindings(cx: &mut App) {
             .collect();
         let added: Vec<KeyBinding> = entries
             .iter()
+            .filter(|entry| entry.command.available())
             .flat_map(|entry| {
                 bindings(entry.command)
                     .into_iter()

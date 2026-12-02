@@ -17,7 +17,15 @@
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
+
+/// The copies whose lock this process holds, for [`release_all`].
+static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn held() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// The Interval row's stops, in minutes. Studio's own range runs from a
 /// minute or two up to ten.
@@ -75,8 +83,9 @@ pub(crate) fn copy_path(folder: &Path, place: &Path, slot: u32) -> PathBuf {
     folder.join(format!("{stem} (recovery {hash:08x}{slot}).{extension}"))
 }
 
-/// The lock file beside `copy`. It stays on disk; only the OS lock on it
-/// means anything, and the OS drops that when its holder exits or dies.
+/// The lock file beside `copy`. Only the OS lock on it means anything, and
+/// the OS drops that when its holder exits or dies; an editor closing with
+/// no copy left deletes it (see [`release`]).
 fn lock_path(copy: &Path) -> PathBuf {
     let mut name = copy.file_name().unwrap_or_default().to_os_string();
     name.push(".lock");
@@ -91,6 +100,7 @@ fn lock_path(copy: &Path) -> PathBuf {
 pub(crate) fn claim(folder: &Path, place: &Path) -> std::io::Result<(PathBuf, File)> {
     std::fs::create_dir_all(folder)?;
     let mut slot = 1;
+    let mut swept = 0;
     loop {
         let copy = copy_path(folder, place, slot);
         let lock = File::options()
@@ -99,7 +109,15 @@ pub(crate) fn claim(folder: &Path, place: &Path) -> std::io::Result<(PathBuf, Fi
             .truncate(false)
             .open(lock_path(&copy))?;
         match lock.try_lock() {
-            Ok(()) => return Ok((copy, lock)),
+            // A sweep that held the lock a moment ago deleted the file
+            // since it was opened: this lock is on a file with no name,
+            // which no other editor would ever find held. Taken again (a
+            // few times at most, should a file system not tell).
+            Ok(()) if swept < 3 && !is_same_file(&lock, &lock_path(&copy)) => swept += 1,
+            Ok(()) => {
+                held().push(copy.clone());
+                return Ok((copy, lock));
+            }
             Err(TryLockError::WouldBlock) => slot += 1,
             Err(TryLockError::Error(err)) => return Err(err),
         }
@@ -110,15 +128,22 @@ pub(crate) fn claim(folder: &Path, place: &Path) -> std::io::Result<(PathBuf, Fi
 /// (no process holds their lock), each with its lock now held so no editor
 /// starting meanwhile claims the slot before the caller moves the copy
 /// aside. `own` is this session's copy, skipped. Slots are claimed lowest
-/// first and lock files stay on disk, so the first slot without one ends
-/// the search.
+/// first, but a closed editor's lock file goes with it, so the search ends
+/// only after a run of slots without one.
 pub(crate) fn orphans(folder: &Path, place: &Path, own: &Path) -> Vec<(PathBuf, File)> {
+    const GAP: u32 = 8;
     let mut found = Vec::new();
+    let mut missing = 0;
     for slot in 1.. {
         let copy = copy_path(folder, place, slot);
         let Ok(lock) = File::options().write(true).open(lock_path(&copy)) else {
-            break;
+            missing += 1;
+            if missing > GAP {
+                break;
+            }
+            continue;
         };
+        missing = 0;
         if copy != own && copy.exists() && lock.try_lock().is_ok() {
             found.push((copy, lock));
         }
@@ -160,7 +185,11 @@ pub(crate) fn leftovers(folder: &Path) -> Vec<Leftover> {
             let path = entry.path();
             let file = entry.file_name().to_string_lossy().into_owned();
             let (name, _) = file.split_once(" (recovery ")?;
-            if file.ends_with(".lock") || is_temp(&file) || is_held(&path) {
+            if let Some(copy) = file.strip_suffix(".lock") {
+                sweep_lock(&path, &path.with_file_name(copy));
+                return None;
+            }
+            if is_temp(&file) || is_held(&path) {
                 return None;
             }
             let meta = entry.metadata().ok().filter(|meta| meta.is_file())?;
@@ -179,6 +208,56 @@ pub(crate) fn leftovers(folder: &Path) -> Vec<Leftover> {
     found
 }
 
+/// Deletes every lock file in `folder` that guards no copy and that no
+/// running editor holds, as Home's list does: at launch, so a place opened
+/// straight from the command line or the file manager sweeps too.
+pub(crate) fn sweep_locks(folder: &Path) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if let Some(copy) = file
+            .strip_suffix(".lock")
+            .filter(|copy| copy.contains(" (recovery "))
+        {
+            sweep_lock(&path, &path.with_file_name(copy));
+        }
+    }
+}
+
+/// Deletes a lock file guarding no copy that no editor holds: one left by
+/// an editor that quit or died rather than closing its place.
+fn sweep_lock(lock: &Path, copy: &Path) {
+    let Ok(file) = File::options().write(true).open(lock) else {
+        return;
+    };
+    // Deleted while the lock is still held here, so an editor claiming the
+    // slot right now either finds it taken or notices the file went (see
+    // `claim`), and never ends up holding a lock nobody else can see.
+    if file.try_lock().is_ok() && !copy.exists() {
+        let _ = std::fs::remove_file(lock);
+    }
+}
+
+/// Whether `path` still names the file `open` is. A lock file deleted (and
+/// maybe made again) since it was opened does not.
+fn is_same_file(open: &File, path: &Path) -> bool {
+    let (Ok(open), Ok(named)) = (open.metadata(), std::fs::metadata(path)) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        open.dev() == named.dev() && open.ino() == named.ino()
+    }
+    // Windows keeps a deleted file's name until its last handle closes, and
+    // refuses to open it meanwhile: a name that opens is this file.
+    #[cfg(not(unix))]
+    {
+        let _ = (open, named);
+        true
+    }
+}
+
 /// Whether a running editor holds `copy`'s lock. The lock is taken only to
 /// find out and dropped at once.
 fn is_held(copy: &Path) -> bool {
@@ -186,6 +265,26 @@ fn is_held(copy: &Path) -> bool {
         .write(true)
         .open(lock_path(copy))
         .is_ok_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+/// An editor done with `copy`: its lock file is deleted when no copy is
+/// left to guard, so closed places don't leave empty `.lock` files behind.
+/// Called while the lock is still held, so no other editor can be using it.
+pub(crate) fn release(copy: &Path) {
+    held().retain(|held| held != copy);
+    if !copy.exists() {
+        let _ = std::fs::remove_file(lock_path(copy));
+    }
+}
+
+/// [`release`] for every copy this process still holds, as the app quits:
+/// quitting ends the process before any editor is dropped, which used to
+/// leave each open place's empty `.lock` file behind.
+pub(crate) fn release_all() {
+    let copies = std::mem::take(&mut *held());
+    for copy in copies {
+        release(&copy);
+    }
 }
 
 /// Deletes a leftover copy, and its lock file when it is a live-named one
@@ -273,6 +372,61 @@ mod tests {
             Path::new(&format!("{}.lock", first.display()))
         );
         assert!(!is_temp(&lock_path(&first).to_string_lossy()));
+    }
+
+    #[test]
+    fn a_closed_or_quit_editor_leaves_no_empty_lock_file() {
+        let folder =
+            std::env::temp_dir().join(format!("rbx-recovery-release-{}", std::process::id()));
+        let place = Path::new("/games/Obby.rbxl");
+        let (closed, lock) = claim(&folder, place).unwrap();
+        release(&closed);
+        drop(lock);
+        assert!(!lock_path(&closed).exists());
+        let (running, _held) = claim(&folder, place).unwrap();
+        let (quit, quit_lock) = claim(&folder, place).unwrap();
+        drop(quit_lock);
+        assert!(leftovers(&folder).is_empty());
+        assert!(lock_path(&running).exists(), "a held lock stays");
+        assert!(!lock_path(&quit).exists(), "a free one with no copy goes");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// What quitting releases is every lock still held; what the next
+    /// launch sweeps is every lock a killed editor left.
+    #[test]
+    fn held_locks_are_known_and_a_dead_editors_lock_is_swept() {
+        let folder = std::env::temp_dir().join(format!("rbx-recovery-quit-{}", std::process::id()));
+        let place = Path::new("/games/Quit.rbxl");
+        let (open, lock) = claim(&folder, place).unwrap();
+        assert!(held().contains(&open));
+        release(&open);
+        assert!(!held().contains(&open));
+        drop(lock);
+        let (killed, killed_lock) = claim(&folder, place).unwrap();
+        drop(killed_lock);
+        assert!(lock_path(&killed).exists());
+        sweep_locks(&folder);
+        assert!(!lock_path(&killed).exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A lock file swept between an editor opening it and locking it is
+    /// not a claim: the lock would be on a file with no name left.
+    #[test]
+    fn a_lock_file_deleted_under_an_open_handle_is_noticed() {
+        let folder = std::env::temp_dir().join(format!("rbx-recovery-race-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Race (recovery 1).rbxl.lock");
+        let open = File::create(&path).unwrap();
+        assert!(is_same_file(&open, &path));
+        if cfg!(unix) {
+            std::fs::remove_file(&path).unwrap();
+            assert!(!is_same_file(&open, &path));
+            File::create(&path).unwrap();
+            assert!(!is_same_file(&open, &path));
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// Each `File` holds its own lock (flock on Unix, LockFileEx on

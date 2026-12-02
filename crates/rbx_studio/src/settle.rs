@@ -43,6 +43,9 @@ pub(crate) struct Settle {
     pub(crate) grid: f32,
     /// Snap to Parts on, and `Shift` up.
     pub(crate) snap_to_parts: bool,
+    /// Use Bounding Boxes on: the target is the box round the part under
+    /// the cursor, not its shape.
+    pub(crate) bounding_boxes: bool,
     /// The camera the step was aimed with: a soft snap reaches a fixed
     /// distance on screen, not in studs.
     pub(crate) pose: Pose,
@@ -93,6 +96,10 @@ pub(crate) fn settled(
     let &(_, anchor) = held.first()?;
     let dragged: Vec<Ref> = held.iter().map(|&(referent, _)| referent).collect();
     let found = target_under(dom, database, meshes, settle.cursor, &dragged)
+        .map(|part| match settle.bounding_boxes {
+            true => part.boxed(),
+            false => part,
+        })
         .and_then(|part| target::under(&part, settle.cursor, settle.grid));
     let (frame, hit) = match found {
         Some(found) => found,

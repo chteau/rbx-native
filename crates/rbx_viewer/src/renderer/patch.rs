@@ -6,7 +6,6 @@ use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
 use super::{highlight, lighting, shadow, Renderer, World};
-use crate::camera::Camera;
 use crate::lighting::{Lighting, LocalLight};
 use crate::load::Answered;
 use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene};
@@ -101,6 +100,7 @@ impl Renderer {
                     self.cues.remove_mesh(referent);
                     return true;
                 }
+                self.refracting |= crate::scene::reads_behind(&instance.material, instance.alpha);
                 self.filemesh.sync(device, queue, resolved, instance)
                     && self.shadows.sync_mesh_caster(device, resolved, instance)
                     && self.highlights.sync_mesh(device, resolved, instance)
@@ -180,6 +180,7 @@ impl Renderer {
     /// One box, an instance's own or one piece of it, rewritten, moved,
     /// added or dropped across the three passes that draw boxes.
     fn sync_box(&mut self, device: &wgpu::Device, part: &Part) {
+        self.refracting |= crate::scene::reads_behind(&part.material, part.alpha);
         self.meshes.ensure(device, part.kind);
         self.shaped.sync(device, part);
         self.translucent.sync(device, part);
@@ -205,8 +206,9 @@ impl Renderer {
         device: &wgpu::Device,
         reference: &AssetRef,
         face: &FaceInstance,
+        resolved: &Resolved,
     ) -> bool {
-        self.textured.sync(device, reference, face)
+        self.textured.sync(device, reference, face, resolved)
     }
 
     /// Drops one `Decal`/`Texture`'s projection, its part stopped drawing
@@ -333,6 +335,6 @@ impl Renderer {
     /// the orbit camera and the sun shadow's fit both work against it.
     pub(crate) fn set_bounds(&mut self, bounds: Bounds) {
         self.bounds = bounds;
-        self.camera = Camera::framing(&bounds).with_orthographic(self.camera.is_orthographic());
+        self.camera = self.camera.reframed(&bounds);
     }
 }

@@ -20,8 +20,6 @@ const DEFINITIONS_URL: &str =
 /// a hover's description.
 const DOCUMENTATION_URL: &str =
     "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/api-docs/en-us.json";
-/// The current Studio release, as a short version string (`version-…`).
-const STUDIO_VERSION_URL: &str = "https://setup.rbxcdn.com/versionQTStudio";
 
 const DEFINITIONS: &str = "globalTypes.None.d.luau";
 const DOCUMENTATION: &str = "en-us.json";
@@ -78,26 +76,16 @@ fn needs_refresh(current: Option<&str>, cached: Option<&str>, have_copy: bool) -
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    rbx_net::config()
         .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .into()
 }
 
+/// The current Studio release; `versionQTStudio` stopped tracking releases,
+/// so it is read where the Studio bootstrapper reads it.
 fn studio_version() -> Option<String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(5)))
-        .build()
-        .into();
-    let version = agent
-        .get(STUDIO_VERSION_URL)
-        .call()
-        .ok()?
-        .body_mut()
-        .read_to_string()
-        .ok()?;
-    let version = version.trim();
-    (!version.is_empty()).then(|| version.to_owned())
+    crate::live_dump::studio_version(crate::live_dump::VERSION_URL).ok()
 }
 
 #[derive(Debug, PartialEq, Eq)]

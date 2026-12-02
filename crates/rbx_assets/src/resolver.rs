@@ -29,6 +29,19 @@ pub struct Asset {
 /// from a handful of threads through a single shared [`AssetResolver`].
 pub trait AssetFetcher: Send + Sync {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, FetchError>;
+
+    /// The image an `rbxthumb://` content id names (`spec` is what follows
+    /// the scheme), for a fetcher that can reach the thumbnails service.
+    fn fetch_thumb(&self, _spec: &str) -> Result<Vec<u8>, FetchError> {
+        Err(FetchError::NotFound(0))
+    }
+
+    /// Whether this fetcher reads the asset cache itself, so a caller
+    /// should not look there first (a Local Run recording keeps cache hits
+    /// too).
+    fn caches(&self) -> bool {
+        false
+    }
 }
 
 /// Combines the disk cache, a network fetcher and native content resolution
@@ -51,12 +64,28 @@ impl AssetResolver {
     pub fn resolve(&self, r: &AssetRef) -> Result<Asset, AssetError> {
         let bytes = match r {
             AssetRef::Empty => return Err(AssetError::Empty),
-            AssetRef::Thumb(_) => return Err(AssetError::Empty),
+            AssetRef::Thumb(spec) => self.resolve_thumb(spec)?,
             AssetRef::Id(id) => self.resolve_id(*id)?,
             AssetRef::Native(path) => self.resolve_native(path)?,
         };
         let kind = sniff(&bytes);
         Ok(Asset { bytes, kind })
+    }
+
+    pub fn cache(&self) -> &AssetCache {
+        &self.cache
+    }
+
+    /// A thumbnail changes (a new avatar, a new icon), so the web answers
+    /// first; the copy kept from the last answer stands in when it can't.
+    fn resolve_thumb(&self, spec: &str) -> Result<Vec<u8>, AssetError> {
+        match self.fetcher.fetch_thumb(spec) {
+            Ok(bytes) => {
+                self.cache.put_thumb(spec, &bytes)?;
+                Ok(bytes)
+            }
+            Err(err) => self.cache.get_thumb(spec).ok_or(err.into()),
+        }
     }
 
     fn resolve_id(&self, id: u64) -> Result<Vec<u8>, AssetError> {
@@ -74,15 +103,34 @@ impl AssetResolver {
         }
         let Fetched { bytes, source } = match self.native.fetch(path) {
             Ok(fetched) => fetched,
-            Err(AssetError::NativeFileNotFound(_)) => match substitute_for(path) {
-                Some(id) => return self.resolve_id(id),
-                None => return Err(AssetError::NativeFileNotFound(path.to_string())),
-            },
-            Err(other) => return Err(other),
+            Err(err) => return self.resolve_stand_in(path, err),
         };
         if source.is_cacheable() {
             self.cache.put_native(path, &bytes)?;
         }
+        Ok(bytes)
+    }
+
+    /// A file no package or install serves, through the catalogue asset
+    /// that stands in for it: Roblox's own upload of it (from the shipped
+    /// id list, else the Creator Store search), then [`SUBSTITUTES`]. Kept under the path too,
+    /// so an offline pack pins it and an offline run finds it as it is. `err` when neither
+    /// knows the path or the asset can't be had.
+    fn resolve_stand_in(&self, path: &str, err: AssetError) -> Result<Vec<u8>, AssetError> {
+        if let Some(current) = font_replacement(path) {
+            let bytes = self.resolve_native(current).map_err(|_| err)?;
+            self.cache.put_native(path, &bytes)?;
+            return Ok(bytes);
+        }
+        let Some(id) = self.native.legacy_id(path).or_else(|| substitute_for(path)) else {
+            return Err(err);
+        };
+        // The path's own error, with why its stand-in couldn't be had either
+        // (offline with it not cached yet, a denied download).
+        let bytes = self
+            .resolve_id(id)
+            .map_err(|why| AssetError::StandInFailed(Box::new(err), id, why.to_string()))?;
+        self.cache.put_native(path, &bytes)?;
         Ok(bytes)
     }
 }
@@ -98,6 +146,35 @@ const SUBSTITUTES: [(&str, u64); 2] = [
     // The image an `ImageLabel` shows before it is given one.
     ("textures/ui/GuiImagePlaceholder.png", 6293578665),
 ];
+
+/// Font files and families the content packages dropped, and the ones the
+/// client draws in their place (`Enum.Font`'s notes: Gotham is Montserrat,
+/// Arial is Arimo). An old place's `FontFace` still names the retired family,
+/// whose JSON (from an older package or a local install) names the retired
+/// faces, so each one is served the current file of the same weight.
+const FONT_REPLACEMENTS: [(&str, &str); 8] = [
+    (
+        "fonts/families/GothamSSm.json",
+        "fonts/families/Montserrat.json",
+    ),
+    ("fonts/GothamSSm-Book.otf", "fonts/Montserrat-Regular.ttf"),
+    ("fonts/GothamSSm-Medium.otf", "fonts/Montserrat-Medium.ttf"),
+    ("fonts/GothamSSm-Bold.otf", "fonts/Montserrat-Bold.ttf"),
+    ("fonts/GothamSSm-Black.otf", "fonts/Montserrat-Black.ttf"),
+    ("fonts/families/Arial.json", "fonts/families/Arimo.json"),
+    ("fonts/arial.ttf", "fonts/Arimo-Regular.ttf"),
+    ("fonts/arialbd.ttf", "fonts/Arimo-Bold.ttf"),
+];
+
+/// The current file standing in for the retired font file `path`, see
+/// [`FONT_REPLACEMENTS`]. Case-blind, like [`substitute_for`].
+fn font_replacement(path: &str) -> Option<&'static str> {
+    let path = path.replace('\\', "/");
+    FONT_REPLACEMENTS
+        .iter()
+        .find(|(retired, _)| retired.eq_ignore_ascii_case(path.trim_start_matches('/')))
+        .map(|(_, current)| *current)
+}
 
 /// The catalogue asset that stands in for `path`, if any, see [`SUBSTITUTES`].
 /// Case-blind, like `rbxasset://` paths in Studio.
@@ -203,6 +280,57 @@ mod tests {
             Some(6293578665)
         );
         assert_eq!(substitute_for("sky/sun.jpg"), None);
+    }
+
+    #[test]
+    fn retired_font_files_map_to_the_current_family_of_the_same_weight() {
+        assert_eq!(
+            font_replacement("fonts/GothamSSm-Book.otf"),
+            Some("fonts/Montserrat-Regular.ttf")
+        );
+        assert_eq!(
+            font_replacement("fonts\\GothamSSm-Black.otf"),
+            Some("fonts/Montserrat-Black.ttf")
+        );
+        assert_eq!(
+            font_replacement("fonts/families/gothamssm.json"),
+            Some("fonts/families/Montserrat.json")
+        );
+        assert_eq!(
+            font_replacement("fonts/Arial.ttf"),
+            Some("fonts/Arimo-Regular.ttf")
+        );
+        // Every stand-in is a current file, never another retired one.
+        for (_, current) in FONT_REPLACEMENTS {
+            assert_eq!(font_replacement(current), None);
+        }
+    }
+
+    // `icons/` has no content package, so nothing here reaches the network:
+    // the cached search answer names the id and the fetcher serves it.
+    #[test]
+    fn a_classic_path_no_package_holds_resolves_through_its_catalogue_id() {
+        let cache = temp_cache();
+        let packages = cache.native_packages_dir();
+        std::fs::create_dir_all(&packages).unwrap();
+        std::fs::write(
+            packages.join("legacy-content-ids.tsv"),
+            "icons/lock_dn.png\t23629186\n",
+        )
+        .unwrap();
+        let fetcher = MemoryFetcher::new();
+        fetcher.insert(23629186, b"png".to_vec());
+        let native = NativeContent::with_local_install(packages, None);
+        let resolver = AssetResolver::new(cache, Box::new(fetcher), native);
+
+        let asset = resolver
+            .resolve(&AssetRef::Native("Icons/lock_dn.png".into()))
+            .unwrap();
+
+        assert_eq!(asset.bytes, b"png");
+        assert!(resolver
+            .cache
+            .contains(&AssetRef::Native("Icons/lock_dn.png".into())));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! In-memory index of class and enum metadata.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -17,8 +17,8 @@ use crate::parse::parse_dump;
 /// Supports property resolution via superclass inheritance and enum value lookup.
 #[derive(Debug, Clone)]
 pub struct ReflectionDatabase {
-    classes: HashMap<String, ClassDescriptor>,
-    enums: HashMap<String, EnumDescriptor>,
+    pub(crate) classes: HashMap<String, ClassDescriptor>,
+    pub(crate) enums: HashMap<String, EnumDescriptor>,
     /// Shared rather than copied: a database is cloned per Command Bar run.
     pub(crate) defaults: Arc<Defaults>,
     /// The dump's name for a legacy ContentId (see `content_id`).
@@ -219,6 +219,17 @@ impl ReflectionDatabase {
     /// Every value of an enum, in the order the dump lists them.
     pub fn enum_items(&self, enum_name: &str) -> Option<&[(String, u32)]> {
         self.enums.get(enum_name).map(|e| e.items.as_slice())
+    }
+
+    /// The value an item name stands for, its current name or a legacy
+    /// one (`Enum.KeyCode.Unknown`).
+    pub fn enum_value(&self, enum_name: &str, item: &str) -> Option<u32> {
+        let e = self.enums.get(enum_name)?;
+        e.items
+            .iter()
+            .chain(&e.legacy)
+            .find(|(name, _)| name == item)
+            .map(|(_, value)| *value)
     }
 
     /// Converts an enum value to its symbolic name.

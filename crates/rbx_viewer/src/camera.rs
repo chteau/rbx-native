@@ -58,6 +58,15 @@ const MIN_SPAWN_ELEVATION: f32 = 5.0;
 // zoom-out doesn't have the range run away unboundedly. The same distance is used
 // *behind* the eye plane too, see `orthographic_range`.
 const ORTHOGRAPHIC_FAR_MULTIPLIER: f32 = 200.0;
+
+/// The vertical field of view a place camera's orthographic view draws its
+/// sky with. Every ray of a parallel view runs down the look vector, and
+/// Studio 0.748 shows the sky behind one as a single colour, the sky's along
+/// that vector (where the near plane cuts the ground away close in, and all
+/// round a camera looking up): the same from side to side, within 7 levels
+/// top to bottom. Narrow enough that no sky texture detail spreads across
+/// the view either.
+const PARALLEL_SKY_FOV_DEGREES: f32 = 0.1;
 const ORTHOGRAPHIC_MIN_FAR: f32 = 500.0;
 const ORTHOGRAPHIC_MAX_FAR: f32 = 200_000.0;
 // The orthographic view volume's usable half-height range, in studs (see
@@ -150,6 +159,7 @@ impl Pose {
             distance: 0.0,
             pitch: 0.0,
             orthographic,
+            place: false,
         }
         .view_projection(Viewpoint::Free(*self), aspect)
     }
@@ -179,6 +189,11 @@ pub(crate) struct Camera {
     /// which reuses this same orbit/free framing rather than a second,
     /// ortho-specific notion of zoom. See [`Camera::orthographic_projection`].
     orthographic: bool,
+    /// The orthographic view is the place camera's own (`ProjectionType`
+    /// Orthographic): Roblox draws only what is in front of that camera, so
+    /// its depth range starts at the eye rather than reaching behind it the
+    /// way the editor's own toggle does (see [`orthographic_range`]).
+    place: bool,
 }
 
 impl Camera {
@@ -189,6 +204,7 @@ impl Camera {
             distance: framing_distance(bounds),
             pitch: PITCH_DEGREES.to_radians(),
             orthographic: false,
+            place: false,
         }
     }
 
@@ -201,6 +217,27 @@ impl Camera {
             orthographic,
             ..self
         }
+    }
+
+    /// See the `place` field.
+    pub(crate) fn with_place(self, place: bool) -> Self {
+        Camera { place, ..self }
+    }
+
+    /// The orbit framing of `bounds`, keeping the projection this camera
+    /// draws with (orthographic, and whether it is the place camera's).
+    pub(crate) fn reframed(self, bounds: &Bounds) -> Self {
+        Camera {
+            orthographic: self.orthographic,
+            place: self.place,
+            ..Camera::framing(bounds)
+        }
+    }
+
+    /// Whether the orthographic view is the place camera's own, see the
+    /// `place` field.
+    pub(crate) fn is_place_orthographic(&self) -> bool {
+        self.place && self.orthographic
     }
 
     /// Whether this camera projects in parallel rather than in perspective,
@@ -304,7 +341,9 @@ impl Camera {
     /// no per-pixel angular spread to hide them the way a perspective one
     /// does). A parallel *scene* with a perspective *background* is a
     /// deliberate, common decoupling other orthographic-capable 3D tools make
-    /// too, not an oversight.
+    /// too, not an oversight. A place camera's own orthographic view narrows
+    /// that background to `PARALLEL_SKY_FOV_DEGREES`, the near-flat sky
+    /// Studio draws behind it.
     pub(crate) fn view_rotation_projection(&self, from: Viewpoint, aspect: f32) -> Mat4 {
         let view = match from {
             Viewpoint::Free(pose) => {
@@ -312,7 +351,12 @@ impl Camera {
             }
             Viewpoint::Orbit(yaw) => look_at_mat4(Vec3::ZERO, self.target - self.eye(yaw), Vec3::Y),
         };
-        perspective_infinite_reverse(fov_degrees(from).to_radians(), aspect, NEAR_PLANE) * view
+        let fov = if self.is_place_orthographic() {
+            PARALLEL_SKY_FOV_DEGREES
+        } else {
+            fov_degrees(from)
+        };
+        perspective_infinite_reverse(fov.to_radians(), aspect, NEAR_PLANE) * view
     }
 
     /// Where the eye actually is this frame, free pose included.
@@ -348,9 +392,13 @@ impl Camera {
         // near plane itself would stretch it over the whole range behind the
         // camera and starve everything on screen of resolution.
         let (near_depth, far_depth) = if self.orthographic {
-            let range = orthographic_range(self.orthographic_half_height(from));
+            let range = orthographic_range(self.orthographic_half_height(from), self.place);
             (
-                orthographic_reversed_depth(-capped_distance, range.near, range.far),
+                orthographic_reversed_depth(
+                    (-capped_distance).max(range.near),
+                    range.near,
+                    range.far,
+                ),
                 orthographic_reversed_depth(capped_distance, range.near, range.far),
             )
         } else {
@@ -379,7 +427,7 @@ impl Camera {
         };
 
         if self.orthographic {
-            return orthographic_projection(aspect, half_height);
+            return orthographic_projection(aspect, half_height, self.place);
         }
 
         // The DirectX flavour is the WebGPU one: Z in [0, 1] with Y up. The infinite
@@ -397,7 +445,7 @@ impl Camera {
     /// `view_distance`.
     pub(crate) fn orthographic_range(&self, from: Viewpoint) -> Option<DepthRange> {
         self.orthographic
-            .then(|| orthographic_range(self.orthographic_half_height(from)))
+            .then(|| orthographic_range(self.orthographic_half_height(from), self.place))
     }
 
     /// Yaw a single offscreen frame is taken at, unless the caller picked one.
@@ -440,9 +488,9 @@ pub(crate) const BACKGROUND_DISTANCE: f32 = 1.0e9;
 /// mapping to the reversed convention every other pass in this renderer
 /// assumes (see `NEAR_PLANE`'s doc comment and `renderer.rs`'s depth clear
 /// value/`CompareFunction`).
-fn orthographic_projection(aspect: f32, half_height: f32) -> Mat4 {
+fn orthographic_projection(aspect: f32, half_height: f32, place: bool) -> Mat4 {
     let half_width = half_height * aspect;
-    let range = orthographic_range(half_height);
+    let range = orthographic_range(half_height, place);
     orthographic(
         -half_width,
         half_width,
@@ -477,10 +525,16 @@ pub(crate) struct DepthRange {
 /// what's ahead of it (it is nearer to that observer at infinity), so
 /// orthographic isn't a way to look around from inside a closed room, that
 /// is what perspective is for.
-fn orthographic_range(half_height: f32) -> DepthRange {
+///
+/// A place's own orthographic camera (`place`) starts at `NEAR_PLANE` in
+/// front of the eye instead, as Roblox does: a script or the player's camera
+/// puts that eye somewhere on purpose, and what is behind it (the baseplate
+/// under a camera looking up at the character) must not cover the view.
+fn orthographic_range(half_height: f32, place: bool) -> DepthRange {
     let far = (half_height * ORTHOGRAPHIC_FAR_MULTIPLIER)
         .clamp(ORTHOGRAPHIC_MIN_FAR, ORTHOGRAPHIC_MAX_FAR);
-    DepthRange { near: -far, far }
+    let near = if place { NEAR_PLANE } else { -far };
+    DepthRange { near, far }
 }
 
 /// The framing distance [`Camera::framing`]'s orbit camera uses, factored out

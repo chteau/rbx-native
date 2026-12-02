@@ -27,6 +27,33 @@ impl LuaGame {
             .find(|referent| dom.get(*referent).is_some_and(|i| i.class() == class))
     }
 
+    fn get_service(&self, lua: &mlua::Lua, class: &str) -> mlua::Result<Value> {
+        if let Some(hooks) = crate::hooks::hooks(lua) {
+            if let Some(service) = hooks.service(lua, &self.ctx, class)? {
+                return Ok(service);
+            }
+        }
+        if crate::unreleased::switched_off(class) {
+            return Ok(Value::Nil);
+        }
+        let found = LuaGame::service(&self.ctx.dom(), class);
+        let referent = match found {
+            Some(referent) => referent,
+            // As in Roblox, a service the place lacks is created under
+            // `game` on first request.
+            None if self.ctx.database().is_service(class) => {
+                let referent = self.ctx.dom_mut().new_instance(class, class, None);
+                crate::defaults::apply(&self.ctx, class, referent);
+                referent
+            }
+            // A class that exists but isn't a service gives nil; any
+            // other name is an error (the ScriptLimits golden).
+            None if self.ctx.database().class(class).is_some() => return Ok(Value::Nil),
+            None => return Err(not_a_service(class)),
+        };
+        LuaInstance::new(referent, self.ctx.clone()).into_lua(lua)
+    }
+
     fn child(dom: &WeakDom, name: &str) -> Option<Ref> {
         dom.root_refs()
             .iter()
@@ -59,6 +86,11 @@ fn either<M, A, R>(
     );
 }
 
+/// `GetService`/`FindService` on a name that is no class at all.
+fn not_a_service(class: &str) -> mlua::Error {
+    mlua::Error::runtime(format!("'{class}' is not a valid Service name"))
+}
+
 impl UserData for LuaGame {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "Instance");
@@ -66,28 +98,7 @@ impl UserData for LuaGame {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("GetService", |lua, this, class: String| {
-            if let Some(hooks) = crate::hooks::hooks(lua) {
-                if let Some(service) = hooks.service(lua, &this.ctx, &class)? {
-                    return Ok(service);
-                }
-            }
-            let found = LuaGame::service(&this.ctx.dom(), &class);
-            let referent = match found {
-                Some(referent) => referent,
-                // As in Roblox, a service the place lacks is created under
-                // `game` on first request.
-                None if this.ctx.database().is_service(&class) => {
-                    let referent = this.ctx.dom_mut().new_instance(&class, &class, None);
-                    crate::defaults::apply(&this.ctx, &class, referent);
-                    referent
-                }
-                None => {
-                    return Err(mlua::Error::runtime(format!(
-                        "{class} is not a valid Service name"
-                    )))
-                }
-            };
-            LuaInstance::new(referent, this.ctx.clone()).into_lua(lua)
+            this.get_service(lua, &class)
         });
         either(
             methods,
@@ -123,8 +134,18 @@ impl UserData for LuaGame {
                 "Name" => return "game".into_lua(lua),
                 "ClassName" => return "DataModel".into_lua(lua),
                 "Parent" => return Ok(Value::Nil),
-                "PlaceId" | "GameId" | "CreatorId" | "PlaceVersion" => return 0.into_lua(lua),
+                "PlaceId" | "GameId" => {
+                    if let Some(hooks) = crate::hooks::hooks(lua) {
+                        if let Some(id) = hooks.game_member(lua, &key)? {
+                            return Ok(id);
+                        }
+                    }
+                    return 0.into_lua(lua);
+                }
+                "CreatorId" | "PlaceVersion" => return 0.into_lua(lua),
                 "JobId" => return "".into_lua(lua),
+                // A live server names the region it runs in; ours runs here.
+                "ServerRegion" => return "Local".into_lua(lua),
                 "CreatorType" => {
                     let value = this
                         .ctx
@@ -160,13 +181,20 @@ impl UserData for LuaGame {
                     if let Some(member) = hooks.game_member(lua, &key)? {
                         return Ok(member);
                     }
+                    if hooks.implicit_service(&key) && this.ctx.database().is_service(&key) {
+                        return this.get_service(lua, &key);
+                    }
                 }
                 if let Some(method) = crate::compat::instance_method(lua, &key)? {
                     return Ok(method);
                 }
             }
-            match found {
-                Some(referent) => LuaInstance::new(referent, this.ctx.clone()).into_lua(lua),
+            if let Some(referent) = found {
+                return LuaInstance::new(referent, this.ctx.clone()).into_lua(lua);
+            }
+            let signal = || crate::engine::events::game_signal(key.as_str()).0;
+            match crate::unsimulated::index(lua, this.ctx.database(), "DataModel", &key, signal)? {
+                Some(value) => Ok(value),
                 None => Err(mlua::Error::runtime(format!(
                     "{key} is not a valid member of DataModel"
                 ))),
@@ -191,6 +219,9 @@ impl UserData for LuaGame {
             },
         );
         methods.add_method("FindService", |_, this, class: String| {
+            if this.ctx.database().class(&class).is_none() {
+                return Err(not_a_service(&class));
+            }
             let found = LuaGame::service(&this.ctx.dom(), &class);
             Ok(found.map(|referent| LuaInstance::new(referent, this.ctx.clone())))
         });

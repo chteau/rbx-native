@@ -14,7 +14,7 @@
 //! (`<asset id>.<ext>`) and of the model Roblox made of it
 //! (`<asset id>.rbxm`) there, to check what the importer did.
 //!
-//! Open Cloud refuses a new `Mesh` upload, so Model › Insert Mesh… uploads
+//! Open Cloud refuses a new `Mesh` upload, so Edit › Insert Mesh… uploads
 //! the file as a model like the rest and then places only the `MeshPart`s
 //! Roblox made of it, with no `Model` around a lone one.
 //!
@@ -74,6 +74,9 @@ pub(crate) struct Imported {
 impl Shell {
     /// The file picker behind both Import menu items.
     pub(crate) fn choose_import(&mut self, kind: ImportKind, cx: &mut Context<Self>) {
+        if self.import_offline(cx) {
+            return;
+        }
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -108,6 +111,9 @@ impl Shell {
         kind: ImportKind,
         cx: &mut Context<Self>,
     ) {
+        if self.import_offline(cx) {
+            return;
+        }
         for path in paths {
             if is_image(&path) {
                 self.import_image(path, cx);
@@ -126,6 +132,17 @@ impl Shell {
                 );
             }
         }
+    }
+
+    /// Every import is an upload, so none starts offline (unless the
+    /// upload is mocked).
+    fn import_offline(&mut self, cx: &mut Context<Self>) -> bool {
+        let refused =
+            std::env::var_os(MOCK_VARIABLE).is_none() && self.offline_refuses("Import", cx);
+        if refused {
+            self.reveal_output(cx);
+        }
+        refused
     }
 
     fn import_model(
@@ -273,8 +290,12 @@ impl Shell {
             Ok(message) => Feedback::Output(message),
             Err(message) => Feedback::Error(message),
         };
+        let failed = matches!(feedback, Feedback::Error(_));
         self.output.push(SOURCE, feedback.clone());
         self.command_bar.set_feedback(feedback);
+        if failed {
+            self.reveal_output(cx);
+        }
         cx.notify();
     }
 }

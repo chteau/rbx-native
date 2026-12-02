@@ -114,6 +114,9 @@ pub(crate) struct HomeWindow {
     pub(super) opening: bool,
     pub(super) page: Page,
     pub(super) key: KeyState,
+    /// The account's name from the last check that reached Roblox, for the
+    /// sidebar card while this launch's check is running or can't run.
+    pub(super) known_owner: Option<String>,
     pub(super) games: Games,
     pub(super) icons: HashMap<u64, Arc<RenderImage>>,
     pub(super) recent: Vec<RecentPlace>,
@@ -162,6 +165,9 @@ pub(crate) struct HomeWindow {
     /// The picker offers New experience: only when it picks where to publish.
     pub(super) offer_new: bool,
     pub(super) new_experience: new_experience::NewExperienceForm,
+    /// Help, in the title bar (macOS has it in the system menu bar).
+    #[cfg(not(target_os = "macos"))]
+    pub(super) help: Entity<crate::menu_bar::MenuBar>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -241,6 +247,7 @@ impl HomeWindow {
                 _ => Page::Home,
             },
             key: KeyState::Missing,
+            known_owner: None,
             games: Games::Loading,
             icons: HashMap::new(),
             recent: home::recent(),
@@ -270,13 +277,58 @@ impl HomeWindow {
             pick: None,
             offer_new: false,
             new_experience,
+            #[cfg(not(target_os = "macos"))]
+            help: crate::menu_bar::home_bar(cx),
             _subscriptions: subscriptions,
         };
         this.reload(cx);
+        this.follow_network(cx);
         this.load_session(cx);
         this.apply_capture_state(window, cx);
         this.apply_recent_capture(window, cx);
         this
+    }
+
+    /// Draws again whenever the network comes or goes: what needs Roblox is
+    /// greyed out offline (`crate::offline`), and checks the key again when
+    /// it comes back.
+    /// Home opens before any editor, so it starts the network watch.
+    fn follow_network(&mut self, cx: &mut Context<Self>) {
+        rbx_net::watch();
+        cx.spawn(async move |this, cx| {
+            let mut net = rbx_net::status();
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let now = rbx_net::status();
+                let was = std::mem::replace(&mut net, now);
+                let alive = this.update(cx, |this, cx| {
+                    // Back online: a key check that couldn't reach Roblox
+                    // runs again, rather than saying so until Home reopens.
+                    if was.offline() && !now.offline() && matches!(this.key, KeyState::Unchecked) {
+                        this.reload(cx);
+                    }
+                    if was != now {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Keeps how this window is (where, how big, maximized) for the next
+    /// Home, which File › Close Place opens.
+    pub(super) fn follow_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        super::remember_home_bounds(window.window_bounds(), cx);
+        self._subscriptions
+            .push(cx.observe_window_bounds(window, |_, window, cx| {
+                super::remember_home_bounds(window.window_bounds(), cx);
+            }));
     }
 
     /// The editor's game picker: Home's My Games page, listing, cache and
@@ -376,7 +428,8 @@ pub(crate) fn reload_all(cx: &mut App) {
             continue;
         };
         let _ = root.update(cx, |root, _, cx| {
-            if let Ok(home) = root.view().clone().downcast::<HomeWindow>() {
+            let view = crate::window_blur::content(root.view(), cx);
+            if let Ok(home) = view.downcast::<HomeWindow>() {
                 home.update(cx, |home, cx| home.reload(cx));
             }
         });

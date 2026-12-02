@@ -20,7 +20,8 @@
 
 mod kits;
 mod kits_view;
-mod view;
+pub(super) mod view;
+pub(crate) use view::unreachable;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -30,6 +31,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use rbx_cloud::StoreItem;
 use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 use rbx_viewer::pick::{self, PartSurface, Ray};
 
 use super::{clipboard, export, Shell};
@@ -212,6 +214,19 @@ impl Shell {
     }
 
     /// Searches the current category for the field's text.
+    /// The network is back: a search or Poly Haven's list that failed
+    /// while offline runs again, rather than keep saying it can't be
+    /// reached until the next search.
+    pub(super) fn toolbox_back_online(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.toolbox.load, Load::Failed(_)) {
+            self.toolbox_search(cx);
+        }
+        let kits = &self.toolbox.kits;
+        if matches!(kits.load, Load::Failed(_)) || kits.offline.is_some() {
+            self.kits_load(cx);
+        }
+    }
+
     pub(super) fn toolbox_search(&mut self, cx: &mut Context<Self>) {
         let text = self
             .toolbox
@@ -323,13 +338,35 @@ impl Shell {
         .detach();
     }
 
-    /// Grafts `content`'s roots in as one undo step, placed and selected.
+    /// Grafts `content`'s roots in as one undo step, placed and selected,
+    /// and asks about any scripts they bring.
     fn toolbox_place(
         &mut self,
         contents: &[&WeakDom],
         name: String,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let roots = self.insert_contents(contents, &name, None, false, cx)?;
+        let scripts = count_scripts(&self.dom, &roots);
+        if scripts > 0 {
+            self.toolbox.notice = Some(ScriptNotice { name, scripts });
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    /// Grafts `content`'s roots under `parent` as one undo step, placed
+    /// where the view looks (see [`graft_placed`]) and selected. With no
+    /// `parent`, a decal goes on the part the view looks at and anything
+    /// else into Workspace, as a Toolbox insert does.
+    pub(super) fn insert_contents(
+        &mut self,
+        contents: &[&WeakDom],
+        name: &str,
+        parent: Option<Ref>,
+        apart: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<Ref>, String> {
         if self.live_shown() {
             return Err("Switch back to the edited place to insert.".to_owned());
         }
@@ -337,68 +374,50 @@ impl Shell {
             export::workspace(&self.dom).ok_or("The place has no Workspace to insert into.")?;
         // Aimed before grafting, so the ray can't find the asset itself.
         let aim = self.toolbox_aim(cx);
-        let decal = contents.iter().all(|content| {
-            content
-                .root_refs()
-                .iter()
-                .all(|&root| content.get(root).is_some_and(|i| i.class() == "Decal"))
-        });
-        let parent = match (decal, aim.part) {
-            (true, Some(part)) => part,
+        let parent = match (parent, all_decals(contents), aim.part) {
+            (Some(parent), _, _) => parent,
+            (None, true, Some(part)) => part,
             _ => workspace,
+        };
+        // Out of the world (ReplicatedStorage, a service) a model keeps the
+        // place it was saved at, which is where a script cloning it back in
+        // expects it.
+        let aim = match within(&self.dom, parent, workspace) {
+            true => aim,
+            false => Aim::default(),
         };
         self.dom.take_changes();
         let before = self.dom.clone();
-        let roots: Vec<Ref> = contents
-            .iter()
-            .flat_map(|content| content.root_refs().iter().map(move |&root| (content, root)))
-            .filter_map(|(content, root)| clipboard::graft(&mut self.dom, content, root, parent))
-            .collect();
+        let anchored = self.insert_anchored;
+        let roots = graft_placed(
+            &mut self.dom,
+            &self.database,
+            contents,
+            parent,
+            &aim,
+            anchored,
+            apart,
+        );
         if roots.is_empty() {
             return Err(format!("{name} holds nothing to insert."));
         }
-        // A lone part or mesh starts anchored like any other insert; a
-        // model's parts keep what its author gave them.
-        if self.insert_anchored {
-            for &root in &roots {
-                let part = self.dom.get(root).is_some_and(|instance| {
-                    self.database.is_subclass_of(instance.class(), "BasePart")
-                });
-                if part {
-                    let _ = self.dom.set_property(root, "Anchored", Variant::Bool(true));
-                }
-            }
-        }
-        if decal {
-            // On the face the view looks at, as Studio does.
-            if let Some(face) = aim
-                .part
-                .zip(aim.normal)
-                .and_then(|(part, normal)| face_of(&self.dom, part, normal))
-            {
-                for &root in &roots {
-                    let _ = self.dom.set_property(root, "Face", Variant::Enum(face));
-                }
-            }
-        } else {
-            land(&mut self.dom, &roots, &aim);
-        }
-        let scripts = count_scripts(&self.dom, &roots);
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
         self.rebuild_explorer(cx);
-        self.reselect(roots, cx);
+        self.reselect(roots.clone(), cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        if scripts > 0 {
-            self.toolbox.notice = Some(ScriptNotice { name, scripts });
-        }
         cx.notify();
-        Ok(())
+        Ok(roots)
     }
 
     /// The view's centre line and what it meets first.
-    fn toolbox_aim(&self, cx: &App) -> Aim {
+    pub(super) fn toolbox_aim(&self, cx: &App) -> Aim {
+        self.aim_past(&[], cx)
+    }
+
+    /// [`Shell::toolbox_aim`] looking through `skipped`.
+    pub(super) fn aim_past(&self, skipped: &[Ref], cx: &App) -> Aim {
         let view = self.viewport.read(cx);
         let Some(pose) = view.pose() else {
             return Aim::default();
@@ -407,6 +426,7 @@ impl Shell {
         let meshes = view.meshes().clone();
         let hit = pick::parts_along(&self.dom, &self.database, &meshes, ray)
             .into_iter()
+            .filter(|part| !skipped.contains(part))
             .find_map(|part| {
                 let (distance, normal) =
                     PartSurface::read(&self.dom, &self.database, &meshes, part)?.raycast(ray)?;
@@ -414,6 +434,7 @@ impl Shell {
             });
         Aim {
             ray: Some(ray),
+            within: export::workspace(&self.dom),
             part: hit.map(|(part, _, _)| part),
             distance: hit.map(|(_, distance, _)| distance),
             normal: hit.map(|(_, _, normal)| normal),
@@ -433,10 +454,92 @@ impl Shell {
     }
 }
 
+/// Grafts `contents`' roots under `parent`, then puts decals on the face
+/// `aim` looks at when `parent` is the part it hits and moves everything
+/// else onto `aim`: as one block, which keeps a kit row's layout, or each
+/// content on its own when `apart`. With `anchored`, a lone part starts
+/// anchored.
+pub(super) fn graft_placed(
+    dom: &mut WeakDom,
+    database: &ReflectionDatabase,
+    contents: &[&WeakDom],
+    parent: Ref,
+    aim: &Aim,
+    anchored: bool,
+    apart: bool,
+) -> Vec<Ref> {
+    let blocks: Vec<Vec<Ref>> = contents
+        .iter()
+        .map(|content| {
+            content
+                .root_refs()
+                .iter()
+                .filter_map(|&root| clipboard::graft(dom, content, root, parent))
+                .collect()
+        })
+        .collect();
+    let roots: Vec<Ref> = blocks.concat();
+    // A lone part or mesh starts anchored like any other insert; a model's
+    // parts keep what its author gave them.
+    if anchored {
+        for &root in &roots {
+            let part = dom
+                .get(root)
+                .is_some_and(|instance| database.is_subclass_of(instance.class(), "BasePart"));
+            if part {
+                let _ = dom.set_property(root, "Anchored", Variant::Bool(true));
+            }
+        }
+    }
+    if all_decals(contents) {
+        // On the face the view looks at, as Studio does.
+        if let Some(face) = aim
+            .part
+            .filter(|&part| part == parent)
+            .zip(aim.normal)
+            .and_then(|(part, normal)| face_of(dom, part, normal))
+        {
+            for &root in &roots {
+                let _ = dom.set_property(root, "Face", Variant::Enum(face));
+            }
+        }
+    } else {
+        // On top of what the view looks at, like Insert Part: landed on the
+        // hit point, then lifted out of the wall or the part it sank into.
+        let settle = |dom: &mut WeakDom, block: &[Ref]| {
+            land(dom, block, aim);
+            if let Some(within) = aim.within {
+                clear_overlaps(dom, within, block);
+            }
+        };
+        match apart {
+            true => blocks.iter().for_each(|block| settle(dom, block)),
+            false => settle(dom, &roots),
+        }
+    }
+    roots
+}
+
+/// Whether `instance` is `ancestor` or sits somewhere under it.
+fn within(dom: &WeakDom, instance: Ref, ancestor: Ref) -> bool {
+    std::iter::successors(Some(instance), |&at| dom.parent(at)).any(|at| at == ancestor)
+}
+
+fn all_decals(contents: &[&WeakDom]) -> bool {
+    contents.iter().all(|content| {
+        content
+            .root_refs()
+            .iter()
+            .all(|&root| content.get(root).is_some_and(|i| i.class() == "Decal"))
+    })
+}
+
 /// Where the view's centre line runs and what part it hits, if any.
 #[derive(Default)]
-struct Aim {
+pub(super) struct Aim {
     ray: Option<Ray>,
+    /// Workspace, whose parts a landed insert is lifted clear of.
+    within: Option<Ref>,
     part: Option<Ref>,
     distance: Option<f32>,
     /// The hit surface's world normal.
@@ -445,7 +548,7 @@ struct Aim {
 
 /// Moves the parts under `roots` as one block onto `aim`: the block's
 /// bottom centre on the hit point, or its centre out in the open.
-fn land(dom: &mut WeakDom, roots: &[Ref], aim: &Aim) {
+pub(super) fn land(dom: &mut WeakDom, roots: &[Ref], aim: &Aim) {
     let Some(ray) = aim.ray else {
         return;
     };
@@ -473,6 +576,45 @@ fn land(dom: &mut WeakDom, roots: &[Ref], aim: &Aim) {
     // A model's stored pivot moves with its parts, or it would be left
     // behind where the asset was published.
     crate::kits::translate(dom, roots, offset);
+}
+
+/// Lifts the parts under `roots`, as one block, until the block's box
+/// overlaps no other part's under `within`, onto the top of each one it
+/// would sink into, as Studio stacks a part inserted where the last one
+/// sits.
+pub(super) fn clear_overlaps(dom: &mut WeakDom, within: Ref, roots: &[Ref]) {
+    let own: Vec<Ref> = roots.iter().flat_map(|&root| subtree(dom, root)).collect();
+    let others: Vec<(Vec3, Vec3)> = subtree(dom, within)
+        .into_iter()
+        .filter(|other| !own.contains(other))
+        // Terrain's `Size` is a box around the whole map, not something a
+        // part can sit on: lifting out of it put every insert 126 studs up.
+        .filter(|&other| dom.get(other).is_some_and(|i| i.class() != "Terrain"))
+        .filter_map(|other| pick::model_of(dom, other).map(bounds))
+        .collect();
+    // Each lift clears one more part at most, so this many always settle.
+    for _ in 0..=others.len() {
+        let Some((min, max)) = own
+            .iter()
+            .filter_map(|&part| pick::model_of(dom, part).map(bounds))
+            .reduce(|(a_min, a_max), (b_min, b_max)| (a_min.min(b_min), a_max.max(b_max)))
+        else {
+            return;
+        };
+        const EPSILON: f32 = 1e-3;
+        let into = |(o_min, o_max): &(Vec3, Vec3)| {
+            (min + EPSILON).cmplt(*o_max).all() && (max - EPSILON).cmpgt(*o_min).all()
+        };
+        let Some(top) = others
+            .iter()
+            .filter(|o| into(o))
+            .map(|(_, o_max)| o_max.y)
+            .reduce(f32::max)
+        else {
+            return;
+        };
+        crate::kits::translate(dom, roots, Vec3::new(0., top - min.y, 0.));
+    }
 }
 
 /// The `NormalId` of `part`'s face whose outward axis is closest to the
