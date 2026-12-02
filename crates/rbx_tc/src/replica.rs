@@ -232,6 +232,19 @@ impl Replica {
         }
     }
 
+    /// Puts the saved place's terrain (`raw` is its `SmoothGrid`) under the
+    /// session's own terrain edits; returns what changed in `editor`.
+    pub fn seed_terrain(&mut self, editor: &mut WeakDom, raw: &[u8]) -> Vec<Change> {
+        if !self.ready {
+            return vec![];
+        }
+        self.model.seed_terrain(editor, raw);
+        let changes = editor.take_changes();
+        self.shadow = editor.clone();
+        self.synced_at = editor.mutations();
+        changes
+    }
+
     /// Sends a raw message (for tests and tools).
     pub fn send_raw(&self, msg: Vec<u8>) {
         let _ = self.outbox.send(msg);

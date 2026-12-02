@@ -272,6 +272,37 @@ impl Shell {
         }
     }
 
+    /// The join delivers no terrain, only later edits, so the terrain the
+    /// place already had comes from its saved file and goes under them.
+    fn seed_native_terrain(&mut self, place: u64, cx: &mut Context<Self>) {
+        let Some(cookie) = self.studio_presence.session.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let raw = cx
+                .background_spawn(async move { saved_terrain(cookie, place) })
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                let Some(mut tc) = shell.native_tc.take() else {
+                    return;
+                };
+                match raw {
+                    Ok(Some(raw)) => {
+                        let changes = tc.replica.seed_terrain(&mut shell.dom, &raw);
+                        shell.reflect_changes(&changes, cx);
+                    }
+                    Ok(None) => {}
+                    Err(why) => shell.output.push_warning(&format!(
+                        "Team Create: the place's saved terrain could not be read ({why}); only terrain edited during this session shows."
+                    )),
+                }
+                shell.native_tc = Some(tc);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn native_tc_tick(&mut self, cx: &mut Context<Self>) {
         // During Play the DOM is the live game's, which is never synced.
         if self.live_shown() || self.local_run_shown() {
@@ -306,6 +337,7 @@ impl Shell {
                 tc.told_loaded = true;
                 self.output
                     .push_warning("Team Create: connected. This place is now the live one.");
+                self.seed_native_terrain(tc.place, cx);
             }
             cx.notify();
         } else if poll.changed {
@@ -327,4 +359,23 @@ impl Shell {
         }
         self.native_tc = Some(tc);
     }
+}
+
+/// The `SmoothGrid` of the place's last saved version, if it has terrain.
+fn saved_terrain(cookie: rbx_cloud::heartbeats::SessionCookie, place: u64) -> Result<Option<Vec<u8>>, String> {
+    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+    let bytes = client.download_place_as(&cookie, place).map_err(|e| e.to_string())?;
+    let dom = rbx_viewer::parse_place(&bytes, std::path::Path::new("the saved place"))?;
+    let mut stack = dom.root_refs().to_vec();
+    while let Some(r) = stack.pop() {
+        let Some(i) = dom.get(r) else { continue };
+        if i.class() == "Terrain" {
+            return Ok(match i.properties().get("SmoothGrid") {
+                Some(rbx_dom::Variant::Unknown { raw, .. }) => Some(raw.clone()),
+                _ => None,
+            });
+        }
+        stack.extend_from_slice(i.children());
+    }
+    Ok(None)
 }

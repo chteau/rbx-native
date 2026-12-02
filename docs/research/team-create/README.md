@@ -95,9 +95,11 @@ constant; it is a varint of one to three bytes) and add a `Build`.
 
 ## Terrain
 
-Sculpting, painting and generating arrive as packet `0x8d` (the join itself
-sends none, so the terrain already in a place is not delivered this way, and
-where it comes from is still open): `8d 01 <u32 stream id> 02 <u32 compressed
+Sculpting, painting and generating arrive as packet `0x8d`. The join sends
+none (not on any stream lane, and the datagrams are only 28-byte pings), so
+the terrain a place already had comes from its saved file
+(`Client::download_place_as`, the sign-in's asset delivery), which goes under
+the session's edits (`Model::seed_terrain`): `8d 01 <u32 stream id> 02 <u32 compressed
 length> <u32 uncompressed length>` then a zstd frame (`terrain.rs`). The frame
 holds sections `04 dx dy dz 00` (the chunk's position in chunks of 16 voxels,
 as a signed step from the previous chunk, from 0,0,0 for the first), then run
@@ -113,7 +115,8 @@ another blob, not decoded. The editor merges chunks into the Terrain's
 
 ## Known gaps
 
-The terrain that existed before joining (above), the `c1` and `0xa5` blobs,
+The saved file can be older than the live session (cloud autosave lags), so edits made
+before the last autosave and not resent show only if the file has them. The `c1` and `0xa5` blobs,
 and others' terrain edits are not sent back by this client (terrain editing
 in a Team Create session stays local). Two sessions of one account evict each
 other (close code `0x101`/`0x114`).

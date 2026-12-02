@@ -23,6 +23,9 @@ pub struct Model {
     /// The terrain as other clients' edits have built it, and its encoder,
     /// written into the Terrain instance's `SmoothGrid` after each packet.
     terrain: Option<(rbx_terrain::VoxelGrid, rbx_terrain::smooth_grid::Encoder)>,
+    /// Every terrain chunk the session has sent, latest wins, so the saved
+    /// place can be put underneath them.
+    terrain_edits: HashMap<[i32; 3], Vec<rbx_terrain::Cell>>,
 }
 
 impl Model {
@@ -59,6 +62,7 @@ impl Model {
             (held.unwrap_or_default(), Default::default())
         });
         for chunk in chunks {
+            self.terrain_edits.insert(chunk.key, chunk.cells.clone());
             for (i, cell) in chunk.cells.iter().enumerate() {
                 grid.set(crate::terrain::voxel(chunk.key, i), *cell);
             }
@@ -72,6 +76,22 @@ impl Model {
                 raw: encoder.encode(grid),
             },
         );
+    }
+
+    /// Lays the saved place's terrain (`raw`, a `SmoothGrid` as saved) under
+    /// what the session has sent so far: the join delivers no terrain, only
+    /// later edits, so the file is the base and the edits win.
+    pub fn seed_terrain(&mut self, dom: &mut WeakDom, raw: &[u8]) {
+        let Ok(base) = rbx_terrain::smooth_grid::decode(raw) else {
+            return;
+        };
+        self.terrain = Some((base, Default::default()));
+        let edits: Vec<crate::terrain::Chunk> = self
+            .terrain_edits
+            .iter()
+            .map(|(key, cells)| crate::terrain::Chunk { key: *key, cells: cells.clone() })
+            .collect();
+        self.apply_terrain(dom, &edits);
     }
 
     pub fn dom_ref(&self, id: u64) -> Option<Ref> {
@@ -391,5 +411,28 @@ mod tests {
         // Last cell of the chunk: x=15, y=15, z=15 voxels from its corner.
         assert_eq!(grid.get([-1, -1, 15]).material, Material::Grass);
         assert_eq!(grid.get([-2, -1, 15]).material, Material::Air);
+    }
+
+    #[test]
+    fn saved_terrain_goes_under_the_sessions_edits() {
+        use crate::terrain::Chunk;
+        use rbx_terrain::{Cell, Material, VoxelGrid};
+        let mut dom = WeakDom::new();
+        let ws = dom.new_instance("Workspace", "Workspace", None);
+        let terrain = dom.new_instance("Terrain", "Terrain", Some(ws));
+        let mut m = Model::new();
+        let mut cells = vec![Cell::AIR; 4096];
+        cells[4095] = Cell::new(Material::Grass, rbx_terrain::FULL, 0);
+        m.apply(&mut dom, &Item::Terrain(vec![Chunk { key: [-1, -1, 0], cells }]));
+        let mut saved = VoxelGrid::new();
+        saved.set([40, 3, 3], Cell::new(Material::Rock, rbx_terrain::FULL, 0));
+        let raw = rbx_terrain::smooth_grid::Encoder::default().encode(&saved);
+        m.seed_terrain(&mut dom, &raw);
+        let Some(Variant::Unknown { raw, .. }) = dom.get(terrain).unwrap().properties().get("SmoothGrid") else {
+            panic!("no grid")
+        };
+        let grid = rbx_terrain::smooth_grid::decode(raw).unwrap();
+        assert_eq!(grid.get([40, 3, 3]).material, Material::Rock);
+        assert_eq!(grid.get([-1, -1, 15]).material, Material::Grass);
     }
 }
