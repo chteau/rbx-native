@@ -740,6 +740,9 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
                         "Unable to create an Instance of type {class}"
                     )));
                 }
+                if let Some(message) = crate::unreleased::creation(&class) {
+                    return Err(mlua::Error::runtime(message));
+                }
                 let db = ctx.database();
                 if not_creatable::is_blocked(&class)
                     || !db.is_creatable(&class)

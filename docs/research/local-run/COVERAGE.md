@@ -12,18 +12,18 @@ Members that aren't deprecated, hidden or `NotScriptable`.
 
 | Where | Security | Functions | Events | Properties | All |
 |---|---|---|---|---|---|
-| Game scripts (Local Run) | `None` | 918/1385 (66%) | 262/355 (74%) | 1978/2510 (79%) | 3158/4250 (74%) |
-| Plugins (plugin host) | `PluginSecurity` | 148/169 (88%) | 27/27 (100%) | 189/201 (94%) | 364/397 (92%) |
-| Command Bar | `LocalUserSecurity` | 0/60 (0%) | 0/11 (0%) | 1/1 (100%) | 1/72 (1%) |
+| Game scripts (Local Run) | `None` | 934/1401 (67%) | 262/355 (74%) | 2042/2563 (80%) | 3238/4319 (75%) |
+| Plugins (plugin host) | `PluginSecurity` | 149/169 (88%) | 27/27 (100%) | 189/201 (94%) | 365/397 (92%) |
+| Command Bar | `LocalUserSecurity` | 0/59 (0%) | 0/11 (0%) | 1/1 (100%) | 1/71 (1%) |
 | Real Studio's Command Bar | `PluginSecurity` | 153/169 (91%) | 27/27 (100%) | 189/201 (94%) | 369/397 (93%) |
-| Real Studio's Command Bar | `LocalUserSecurity` | 31/60 (52%) | 6/11 (55%) | 1/1 (100%) | 38/72 (53%) |
+| Real Studio's Command Bar | `LocalUserSecurity` | 31/59 (53%) | 6/11 (55%) | 1/1 (100%) | 38/71 (54%) |
 
 Also measured: a plugin uses the game API too, and the Command Bar the plugin API.
 
 | Where | Security | Functions | Events | Properties | All |
 |---|---|---|---|---|---|
-| Plugins: the game API in the plugin host | `None` | 196/1385 (14%) | 84/355 (24%) | 1943/2510 (77%) | 2223/4250 (52%) |
-| Command Bar: the plugin API | `PluginSecurity` | 64/169 (38%) | 7/27 (26%) | 188/201 (94%) | 259/397 (65%) |
+| Plugins: the game API in the plugin host | `None` | 228/1401 (16%) | 86/355 (24%) | 2008/2563 (78%) | 2322/4319 (54%) |
+| Command Bar: the plugin API | `PluginSecurity` | 65/169 (38%) | 7/27 (26%) | 188/201 (94%) | 260/397 (65%) |
 
 Plugins during Play: real Studio loads every plugin again into Play's server and client data models. Local Run hosts no plugins yet, so none of the plugin API is there during a Local Run.
 
@@ -33,9 +33,9 @@ Counted on their own, outside the target.
 
 | Where | Security | Functions | Events | Properties | All |
 |---|---|---|---|---|---|
-| Game scripts (Local Run) | `None` | 92/235 (39%) | 13/35 (37%) | 153/260 (59%) | 258/530 (49%) |
+| Game scripts (Local Run) | `None` | 94/237 (40%) | 15/37 (41%) | 153/259 (59%) | 262/533 (49%) |
 | Plugins (plugin host) | `PluginSecurity` | 9/20 (45%) | - | 9/12 (75%) | 18/32 (56%) |
-| Command Bar | `LocalUserSecurity` | 0/2 (0%) | - | 11/11 (100%) | 11/13 (85%) |
+| Command Bar | `LocalUserSecurity` | 0/3 (0%) | - | 11/11 (100%) | 11/14 (79%) |
 
 ## Out of reach
 
@@ -43,7 +43,7 @@ Neither plugins nor the Command Bar may use these in Studio (they're for Roblox'
 
 | Security | Functions | Events | Properties |
 |---|---|---|---|
-| `RobloxScriptSecurity` | 1537 | 392 | 242 |
+| `RobloxScriptSecurity` | 1538 | 393 | 237 |
 | `RobloxSecurity` | 9 | 10 | 20 |
 
 ## Game scripts by class
@@ -62,13 +62,14 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | Animation | 2/2 | - | - |  |  |
 | AnimationClip | 3/3 | - | - |  |  |
 | KeyframeSequence | - | 3/3 | - | AddKeyframe, GetKeyframes, RemoveKeyframe |  |
-| AnimationClipProvider | - | 5/5 | - | RegisterActiveAnimationClip, RegisterAnimationClip, GetAnimationClipAsync, GetAnimationsAsync, GetClipEvaluatorAsync |  |
+| AnimationClipProvider | - | 10/10 | - | GetAnimatedImageClipsChangedSignal, RegisterActiveAnimationClip, RegisterAnimationClip, AddAnimatedImageClipAsync, GetAnimatedImageClipFramesAsync, GetAnimatedImageClipsAsync, GetAnimatedImageFrameIndexAtTimeAsync, GetAnimationClipAsync, GetAnimationsAsync, GetClipEvaluatorAsync |  |
 | AnimationNodeDefinition | 2/2 | 4/4 | 1/1 | AddInputPin, GetOrderedInputPinNames, RemoveInputPin, SetOrderedInputPinNames, InputPinsChanged |  |
+| AnimationPlayer | 7/7 | 5/5 | 2/2 | GetParameter, Pause, Play, SetParameter, Stop, Ended, Stopped |  |
 | AnimationValueNodeDefinition | 2/2 | - | - |  |  |
 | Animator | 4/4 | 6/6 | 1/1 | ApplyJointVelocities, GetPlayingAnimationTracks, GetTrackByAnimationId, LoadAnimation, RegisterEvaluationParallelCallback, StepAnimations, AnimationPlayed |  |
 | AssetDeliveryProxy | 3/3 | - | - |  |  |
-| AssetService | - | 24/24 | - | CreateEditableImage, CreateEditableMesh, ComposeDecalAsync, CreateAssetAsync, CreateAssetVersionAsync, CreateDataModelContentAsync, CreateDecalAsync, CreateEditableImageAsync, CreateEditableMeshAsync, CreateMeshPartAsync, CreatePlaceAsync, CreatePlaceInPlayerInventoryAsync, CreateSurfaceAppearanceAsync, CreateTextureAsync, GetAssetIdsForPackageAsync, GetAudioMetadataAsync, GetBundleDetailsAsync, GetGamePlacesAsync, GetLatestVersionUriAsync, LoadAssetAsync, PromptCreatePlatformContentAsync, PromptImportAnimationClipFromVideoAsync, SavePlaceAsync, SearchAudioAsync |  |
-| Atmosphere | 6/6 | - | - |  |  |
+| AssetService | - | 25/25 | - | CreateEditableImage, CreateEditableMesh, GetComposedDecalLayers, ComposeDecalAsync, CreateAssetAsync, CreateAssetVersionAsync, CreateDataModelContentAsync, CreateDecalAsync, CreateEditableImageAsync, CreateEditableMeshAsync, CreateMeshPartAsync, CreatePlaceAsync, CreatePlaceInPlayerInventoryAsync, CreateSurfaceAppearanceAsync, CreateTextureAsync, GetAssetIdsForPackageAsync, GetAudioMetadataAsync, GetBundleDetailsAsync, GetGamePlacesAsync, GetLatestVersionUriAsync, LoadAssetAsync, PromptCreatePlatformContentAsync, PromptImportAnimationClipFromVideoAsync, SavePlaceAsync, SearchAudioAsync |  |
+| Atmosphere | 7/7 | - | - |  |  |
 | Attachment | 7/7 | 1/1 | - | GetConstraints |  |
 | Bone | 2/2 | - | - |  |  |
 | AudioAnalyzer | 4/4 | 4/4 | 1/1 | GetConnectedWires, GetInputPins, GetOutputPins, GetSpectrum, WiringChanged |  |
@@ -90,7 +91,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | AudioListener | 6/7 | 9/9 | 1/1 | GetAngleAttenuation, GetAudibilityFor, GetConnectedWires, GetDistanceAttenuation, GetInputPins, GetInteractingEmitters, GetOutputPins, SetAngleAttenuation, SetDistanceAttenuation, WiringChanged |  |
 | AudioPitchShifter | 3/3 | 3/3 | 1/1 | GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged |  |
 | AudioPlayer | 13/13 | 7/7 | 3/3 | Cancel, GetConnectedWires, GetInputPins, GetOutputPins, Play, Stop, GetWaveformAsync, Ended, Looped, WiringChanged |  |
-| AudioRecorder | 2/2 | 9/9 | 1/1 | Clear, GetConnectedWires, GetInputPins, GetOutputPins, GetTemporaryContent, Stop, CanRecordAsync, GetUnrecordableInstancesAsync, RecordAsync, WiringChanged |  |
+| AudioRecorder | 3/3 | 9/9 | 1/1 | Clear, GetConnectedWires, GetInputPins, GetOutputPins, GetTemporaryContent, Stop, CanRecordAsync, GetUnrecordableInstancesAsync, RecordAsync, WiringChanged |  |
 | AudioReverb | 13/13 | 3/3 | 1/1 | GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged |  |
 | AudioSearchParams | 8/10 | - | - |  |  |
 | AudioSpeechToText | 3/3 | 3/3 | 1/1 | GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged |  |
@@ -104,13 +105,13 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | AvatarBodyRules | 8/15 | - | - |  |  |
 | AvatarClothingRules | 14/14 | - | - |  |  |
 | AvatarCollisionRules | 5/5 | - | - |  |  |
-| AvatarCreationService | - | 16/16 | 3/3 | GetValidationRules, AutoSetupAvatarAsync, GenerateAvatar2DPreviewAsync, GenerateAvatarAsync, GetBatchTokenDetailsAsync, LoadAvatar2DPreviewAsync, LoadGeneratedAvatarAsync, PrepareAvatarForPreviewAsync, PromptCreateAvatarAssetAsync, PromptCreateAvatarAsync, PromptCreateMakeupAsync, PromptSelectAvatarGenerationImageAsync, RequestAvatarGenerationSessionAsync, ValidateUGCAccessoryAsync, ValidateUGCBodyPartAsync, ValidateUGCFullBodyAsync, AvatarAssetModerationCompleted, AvatarModerationCompleted, AvatarOutfitModerationCompleted |  |
+| AvatarCreationService | - | 18/18 | 3/3 | ClearMockSelfieInput, GetValidationRules, SetMockSelfieInput, AutoSetupAvatarAsync, GenerateAvatar2DPreviewAsync, GenerateAvatarAsync, GetBatchTokenDetailsAsync, LoadAvatar2DPreviewAsync, LoadGeneratedAvatarAsync, PrepareAvatarForPreviewAsync, PromptCreateAvatarAssetAsync, PromptCreateAvatarAsync, PromptCreateMakeupAsync, PromptSelectAvatarGenerationImageAsync, RequestAvatarGenerationSessionAsync, ValidateUGCAccessoryAsync, ValidateUGCBodyPartAsync, ValidateUGCFullBodyAsync, AvatarAssetModerationCompleted, AvatarModerationCompleted, AvatarOutfitModerationCompleted |  |
 | AvatarEditorService | - | 22/22 | 7/7 | GetAccessoryType, PromptAllowInventoryReadAccess, PromptCreateOutfit, PromptDeleteOutfit, PromptRenameOutfit, PromptSaveAvatar, PromptSetFavorite, PromptUpdateOutfit, CheckApplyDefaultClothingAsync, ConformToAvatarRulesAsync, GetAvatarRulesAsync, GetBatchItemDetailsAsync, GetBundlesByAssetIdAsync, GetFavoriteAsync, GetHeadShapesAsync, GetInventoryAsync, GetItemDetailsAsync, GetOutfitDetailsAsync, GetOutfitsAsync, GetRecommendedAssetsAsync, GetRecommendedBundlesAsync, SearchCatalogAsync, PromptAllowInventoryReadAccessCompleted, PromptCreateOutfitCompleted, PromptDeleteOutfitCompleted, PromptRenameOutfitCompleted, PromptSaveAvatarCompleted, PromptSetFavoriteCompleted, PromptUpdateOutfitCompleted |  |
 | AvatarEffectDescription | 1/2 | - | - |  |  |
 | BadgeService | - | 5/5 | - | AwardBadgeAsync, CheckUserBadgesAsync, GetBadgeInfoAsync, GetUserBadgesAsync, UserHasBadgeAsync |  |
 | BasePlayerGui | - | 1/1 | - | GetGuiObjectsAtPosition |  |
 | CoreGui | 1/1 | - | - |  |  |
-| StarterGui | 2/2 | 4/4 | - | GetCoreGuiEnabled, SetCore, SetCoreGuiEnabled, GetCore |  |
+| StarterGui | 2/3 | 4/4 | - | GetCoreGuiEnabled, SetCore, SetCoreGuiEnabled, GetCore |  |
 | RemoteEvent | - | 3/3 | 1/2 | FireAllClients, FireClient, FireServer, OnClientEvent | OnServerEvent |
 | UnreliableRemoteEvent | - | 3/3 | 1/2 | FireAllClients, FireClient, FireServer, OnClientEvent | OnServerEvent |
 | BaseWrap | 6/6 | - | - |  |  |
@@ -249,7 +250,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | IKControl | 7/11 | 6/6 | - | GetChainCount, GetChainLength, GetNodeLocalCFrame, GetNodeWorldCFrame, GetRawFinalTarget, GetSmoothedFinalTarget |  |
 | IncrementalPatchBuilder | 6/6 | - | - |  |  |
 | InputAction | 3/4 | 1/1 | 3/3 | GetState, Pressed, Released, StateChanged |  |
-| InputBinding | 21/23 | 1/1 | - | Fire |  |
+| InputBinding | 21/23 | 2/2 | - | Fire, Recalibrate |  |
 | InputContext | 3/3 | - | - |  |  |
 | InsertService | - | 5/6 | - | GetFreeDecalsAsync, GetFreeModelsAsync, GetLatestAssetVersionAsync, LoadAsset, LoadAssetVersion | CreateMeshPartAsync |
 | JointInstance | 4/6 | - | - |  |  |
@@ -289,10 +290,10 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | SpawnLocation | 5/5 | - | - |  |  |
 | Terrain | 8/8 | 24/29 | - | CellCenterToWorld, CellCornerToWorld, Clear, CopyRegion, CountCells, FillBall, FillBlock, FillCylinder, FillRegion, FillWedge, GetMaterialColor, GetMaterialSlot, PasteRegion, ReadVoxelChannels, ReadVoxels, ReplaceMaterial, ResetMaterialSlot, SetMaterialColor, SetMaterialSlot, WorldToCell, WorldToCellPreferEmpty, WorldToCellPreferSolid, WriteVoxelChannels, WriteVoxels | ClearVoxelsAsync_beta, IterateVoxelsAsync_beta, ModifyVoxelsAsync_beta, ReadVoxelsAsync_beta, WriteVoxelsAsync_beta |
 | TriangleMeshPart | 2/4 | - | - |  |  |
-| MeshPart | 6/6 | 0/2 | - |  | ApplyMesh, GetSurfaceSlotsAsync |
+| MeshPart | 6/6 | 1/2 | - | ApplyMesh | GetSurfaceSlotsAsync |
 | PartOperation | 4/4 | 1/1 | - | SubstituteGeometry |  |
 | VehicleSeat | 10/11 | 1/1 | - | Sit |  |
-| Camera | 14/17 | 9/9 | 1/1 | GetPartsObscuringTarget, GetRenderCFrame, GetRoll, ScreenPointToRay, SetRoll, ViewportPointToRay, WorldToScreenPoint, WorldToViewportPoint, ZoomToExtents, InterpolationFinished |  |
+| Camera | 16/17 | 9/9 | 1/1 | GetPartsObscuringTarget, GetRenderCFrame, GetRoll, ScreenPointToRay, SetRoll, ViewportPointToRay, WorldToScreenPoint, WorldToViewportPoint, ZoomToExtents, InterpolationFinished |  |
 | Model | 3/5 | 9/9 | - | AddPersistentPlayer, GetBoundingBox, GetExtentsSize, GetPersistentPlayers, GetScale, MoveTo, RemovePersistentPlayer, ScaleTo, TranslateBy |  |
 | BackpackItem | 2/2 | - | - |  |  |
 | Tool | 6/6 | 2/2 | 4/4 | Activate, Deactivate, Activated, Deactivated, Equipped, Unequipped |  |
@@ -303,8 +304,8 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | Pages | 1/1 | 2/2 | - | GetCurrentPage, AdvanceToNextPageAsync |  |
 | DataStoreKeyPages | 1/1 | - | - |  |  |
 | DataStoreListingPages | 1/1 | - | - |  |  |
-| ParticleEmitter | 37/37 | 2/2 | - | Clear, Emit |  |
-| ParticleEmitter2D | 18/31 | 2/2 | - | Clear, Emit |  |
+| ParticleEmitter | 56/56 | 2/2 | - | Clear, Emit |  |
+| ParticleEmitter2D | 50/50 | 2/2 | - | Clear, Emit |  |
 | Path | 1/1 | 3/3 | 2/2 | GetWaypoints, CheckOcclusionAsync, ComputeAsync, Blocked, Unblocked |  |
 | PathfindingLink | 2/4 | - | - |  |  |
 | PathfindingModifier | 2/2 | - | - |  |  |
@@ -326,6 +327,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | SunRaysEffect | 2/2 | - | - |  |  |
 | ProximityPrompt | 14/15 | 2/2 | 8/8 | InputHoldBegin, InputHoldEnd, IndicatorHidden, IndicatorShown, PromptButtonHoldBegan, PromptButtonHoldEnded, PromptHidden, PromptShown, TriggerEnded, Triggered |  |
 | ProximityPromptService | 3/3 | - | 8/8 | IndicatorHidden, IndicatorShown, PromptButtonHoldBegan, PromptButtonHoldEnded, PromptHidden, PromptShown, PromptTriggerEnded, PromptTriggered |  |
+| QueueService | - | 1/1 | - | GetStandardQueue |  |
 | RealtimeMedia | 3/3 | 0/6 | 0/4 |  | Disconnect, GetConnectedWires, GetInputPins, GetOutputPins, SendMessage, ConnectAsync, AudioInputRequested, Disconnected, OnMessage, WiringChanged |
 | ReflectionMetadataItem | 16/16 | - | - |  |  |
 | ReflectionMetadataClass | 4/4 | - | - |  |  |
@@ -347,7 +349,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | SharedTableRegistry | - | 2/2 | - | GetSharedTable, SetSharedTable |  |
 | Sky | 21/21 | - | - |  |  |
 | Smoke | 6/6 | - | - |  |  |
-| SocialService | - | 15/15 | 4/4 | GetPlayersByPartyId, HideSelfView, PromptGameInvite, PromptPhoneBook, ShowSelfView, CanSendCallInviteAsync, CanSendGameInviteAsync, GetEventRsvpStatusAsync, GetExperienceEventAsync, GetPartyAsync, GetUpcomingExperienceEventsAsync, PromptFeedbackSubmissionAsync, PromptLinkSharingAsync, PromptRateExperienceAsync, PromptRsvpToEventAsync, CallInviteStateChanged, GameInvitePromptClosed, PhoneBookPromptClosed, ShareSheetClosed |  |
+| SocialService | - | 13/13 | 2/2 | GetPlayersByPartyId, HideSelfView, PromptGameInvite, ShowSelfView, CanSendGameInviteAsync, GetEventRsvpStatusAsync, GetExperienceEventAsync, GetPartyAsync, GetUpcomingExperienceEventsAsync, PromptFeedbackSubmissionAsync, PromptLinkSharingAsync, PromptRateExperienceAsync, PromptRsvpToEventAsync, GameInvitePromptClosed, ShareSheetClosed |  |
 | Sound | 18/19 | 4/4 | 7/7 | Pause, Play, Resume, Stop, DidLoop, Ended, Loaded, Paused, Played, Resumed, Stopped |  |
 | SoundEffect | 2/2 | - | - |  |  |
 | ChorusSoundEffect | 3/3 | - | - |  |  |
@@ -363,7 +365,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | SoundService | 13/14 | 6/6 | - | GetInputDevice, GetListener, GetMixerTime, PlayLocalSound, SetInputDevice, SetListener |  |
 | Sparkles | 3/3 | - | - |  |  |
 | StarterGear | 1/1 | - | - |  |  |
-| StarterPlayer | 23/24 | - | - |  |  |
+| StarterPlayer | 23/24 | 2/2 | - | GetLoadCharacterLayeredClothing, SetLoadCharacterLayeredClothing |  |
 | StateMachineTransitionDefinition | 2/4 | - | - |  |  |
 | Stats | 22/22 | 9/9 | - | GetHarmonyQualityLevel, GetMemoryCategoryNames, GetMemoryUsageMbAllCategories, GetMemoryUsageMbAllCategoriesFiltered, GetMemoryUsageMbFiltered, GetMemoryUsageMbForTag, GetTotalMemoryUsageMb, ResetHarmonyMemoryTarget, SetHarmonyMemoryTarget |  |
 | StudioAttachment | 5/5 | - | - |  |  |
@@ -383,7 +385,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | TerrainRegion | 1/1 | - | - |  |  |
 | TestService | 13/13 | 23/33 | 0/3 | Check, Checkpoint, Done, Error, Fail, GetTestControlSchema, GetTestControls, ListTests, Message, Require, ResetTestControl, ResetTestRegistry, ScopeTime, SetTestControl, SignalProfilingCapture, SignalProfilingStart, SignalProfilingStop, StartTestSession, StopTestSession, TakeSnapshot, Warn, getTestSessionProviderStats, isFeatureEnabled | RegisterSuite, RegisterTest, CaptureScreenshotAsync, FetchTestControlsAsync, RequestValidationAsync, RunTestsAsync, StartAudioCaptureAsync, StartVideoCaptureAsync, StopAudioCaptureAsync, StopVideoCaptureAsync, ServerCollectConditionalResult, ServerCollectResult, TestRegistryChanged |
 | TextChannel | 1/2 | 4/4 | 1/1 | DisplaySystemMessage, SetDirectChatRequester, AddUserAsync, SendAsync, MessageReceived |  |
-| TextChatCommand | 4/4 | - | 1/1 | Triggered |  |
+| TextChatCommand | 6/6 | - | 1/1 | Triggered |  |
 | TextChatMessageProperties | 3/3 | - | - |  |  |
 | BubbleChatMessageProperties | 3/6 | - | - |  |  |
 | TextChatService | 4/4 | 5/5 | 3/3 | DisplayBubble, CanUserChatAsync, CanUsersChatAsync, CanUsersDirectChatAsync, GetChatGroupsAsync, BubbleDisplayed, MessageReceived, SendingMessage |  |
@@ -435,7 +437,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | Wire | 3/5 | - | - |  |  |
 | WrapTextureTransfer | 3/3 | 0/1 | - |  | PrepareProjectionMeshDataAsync |
 
-Nothing there yet, 129 classes: AppHandle, Capture, VideoCapture, ConfigSnapshot, EditableImage, EditableMesh, ExecutedRemoteCommand, FeatureMatchingSession, FeatureSearchParams, AdPortal, AdService, AnimationRigData, AnimationTrack, AssetPatchSettings, BaseCoreGuiConfiguration, CapturesViewConfiguration, PlayerListConfiguration, SelfViewConfiguration, BaseImportData, AnimationImportData, GroupImportData, MaterialImportData, MeshImportData, RootImportData, PlayerGui, WrapDeformer, WrapTarget, CaptureService, ControlState, Controller, CoreGuiConfiguration, CustomLog, DebuggerBreakpoint, Dragger, EncodingService, ExplorerServiceVisibilityService, Feature, FeatureMatchingService, GeneratedFolder, GenerationService, PluginGui, DockWidgetPluginGui, InstanceAdornment, PVAdornment, PartAdornment, ArcHandles, SelectionLasso, HttpRbxApiService, ImportSession, InputObject, DynamicRotate, LanguageService, MLService, MaterialService, MemoryStoreDistributedCounter, MicroProfilerService, ModerationService, Mouse, NetworkMarker, NetworkClient, NetworkServer, NetworkReplicator, NotificationService, TrussPart, Actor, PackageLink, PatchMapping, PlaceSettings, PlayerScripts, PlayerViewService, Plugin, PluginDragEvent, PluginMenu, PluginToolbarButton, QueueService, RTAnimationTracker, RecommendationService, ReflectionService, RemoteCommandService, RomarkService, RuntimeContentService, SceneAnalysisService, ScreenshotHud, SyncScriptBuilder, ScriptDebugger, ScriptService, SerializationService, GlobalSettings, UserSettings, ChannelSelectorSoundEffect, StandardQueue, Studio, StudioTestService, StyleLink, TeleportAsyncResult, TestCoordinatorService, BubbleChatConfiguration, ChannelTabsConfiguration, ChatInputBarConfiguration, ChatWindowConfiguration, TextChatMessage, ChatWindowMessageProperties, TextFilterResult, TextFilterTranslatedResult, TextSource, TrackerLodController, Translator, Tween, UniqueIdLookupService, VideoCaptureService, VoiceChatInternal, WebSocketClient, WebSocketService, Logger, MLSession, ParticipantHandle, TerrainIterateOperation, TerrainModifyOperation, TerrainReadOperation, TerrainWriteOperation, TestCase, TestExecutionContext, TestFailure, TestResult, TestRunResult, TestSuite, VideoSampler, VirtualInput, WebStreamClient.
+Nothing there yet, 129 classes: AppHandle, Capture, VideoCapture, ConfigSnapshot, EditableImage, EditableMesh, ExecutedRemoteCommand, FeatureMatchingSession, FeatureSearchParams, AdPortal, AdService, AnimationRigData, AnimationTrack, AssetPatchSettings, BaseCoreGuiConfiguration, CapturesViewConfiguration, PlayerListConfiguration, SelfViewConfiguration, BaseImportData, AnimationImportData, GroupImportData, MaterialImportData, MeshImportData, RootImportData, PlayerGui, WrapDeformer, WrapTarget, CaptureService, ControlState, Controller, CoreGuiConfiguration, CustomLog, DebuggerBreakpoint, Dragger, EncodingService, ExplorerServiceVisibilityService, Feature, FeatureMatchingService, GeneratedFolder, GenerationService, PluginGui, DockWidgetPluginGui, InstanceAdornment, PVAdornment, PartAdornment, ArcHandles, SelectionLasso, HttpRbxApiService, ImportSession, InputObject, DynamicRotate, LanguageService, MLService, MaterialService, MemoryStoreDistributedCounter, MicroProfilerService, ModerationService, Mouse, NetworkMarker, NetworkClient, NetworkServer, NetworkReplicator, NotificationService, TrussPart, Actor, PackageLink, PatchMapping, PlaceSettings, PlayerScripts, PlayerViewService, Plugin, PluginDragEvent, PluginMenu, PluginToolbarButton, QueueMessage, RTAnimationTracker, RecommendationService, ReflectionService, RemoteCommandService, RomarkService, RuntimeContentService, SceneAnalysisService, ScreenshotHud, SyncScriptBuilder, ScriptDebugger, ScriptService, SerializationService, GlobalSettings, UserSettings, ChannelSelectorSoundEffect, StandardQueue, Studio, StudioTestService, StyleLink, TeleportAsyncResult, TestCoordinatorService, BubbleChatConfiguration, ChannelTabsConfiguration, ChatInputBarConfiguration, ChatWindowConfiguration, TextChatMessage, ChatWindowMessageProperties, TextFilterResult, TextFilterTranslatedResult, TextSource, TrackerLodController, Translator, Tween, UniqueIdLookupService, VideoCaptureService, VoiceChatInternal, WebSocketClient, WebSocketService, Logger, MLSession, ParticipantHandle, TerrainIterateOperation, TerrainModifyOperation, TerrainReadOperation, TerrainWriteOperation, TestCase, TestExecutionContext, TestFailure, TestResult, TestRunResult, TestSuite, VideoSampler, VirtualInput, WebStreamClient.
 
 ## Plugins by class
 
@@ -473,7 +475,7 @@ Security `PluginSecurity`, measured in the plugin host. Properties, functions an
 | ScriptEditorService | - | 9/9 | 3/3 | DeregisterAutocompleteCallback, DeregisterScriptAnalysisCallback, FindScriptDocument, GetEditorSource, GetScriptDocuments, RegisterAutocompleteCallback, RegisterScriptAnalysisCallback, OpenScriptDocumentAsync, UpdateSourceAsync, TextDocumentDidChange, TextDocumentDidClose, TextDocumentDidOpen |  |
 | ScriptProfilerService | - | 7/7 | 1/1 | ClientRequestData, ClientStart, ClientStop, DeserializeJSON, ServerRequestData, ServerStart, ServerStop, OnNewData |  |
 | Selection | - | 4/4 | - | Add, Get, Remove, Set |  |
-| DataModel | - | 3/4 | - | SetPlaceId, SetUniverseId, GetJobsInfo | GetObjects† |
+| DataModel | - | 4/4 | - | SetPlaceId, SetUniverseId, GetObjects, GetJobsInfo |  |
 | SoundService | - | 2/2 | - | OpenAttenuationCurveEditor, OpenDirectionalCurveEditor |  |
 | Studio | 110/113 | 1/1 | 1/1 | GetAvailableThemes, ThemeChanged | Font†, Output Font†, PluginsDir† |
 | StudioCaptureService | - | 3/3 | - | CanCaptureScreenshot, CaptureScreenshot, RequestScreenshotPermissionAsync |  |

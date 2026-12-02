@@ -225,3 +225,34 @@ fn test_service_reports_like_studio() {
         ]
     );
 }
+
+/// Studio 0.749's new members from its Command Bar: the plugin-only ones
+/// are reachable there but not switched on, `InteractionMode` reads and writes.
+#[test]
+fn studio_0749s_new_members_from_the_command_bar() {
+    let lines = run(r#"
+        local sg = game:GetService("StarterGui")
+        print(sg.InteractionMode)
+        sg.InteractionMode = Enum.UIInteractionMode.VirtualCursor
+        print(sg.InteractionMode)
+        local sp = game:GetService("StarterPlayer")
+        print(pcall(sp.GetLoadCharacterLayeredClothing, sp))
+        local assets = game:GetService("AssetService")
+        print(pcall(assets.GetComposedDecalLayers, assets, Instance.new("Decal")))
+        print(pcall(Instance.new("InputBinding").Recalibrate, Instance.new("InputBinding")))
+        print(pcall(Instance.new, "NavigationLink"))
+        print(game:GetService("NavigationService"))
+    "#);
+    assert_eq!(
+        lines,
+        [
+            "Enum.UIInteractionMode.AllowUserChoice",
+            "Enum.UIInteractionMode.VirtualCursor",
+            "false StarterPlayer:GetLoadCharacterLayeredClothing is not yet enabled",
+            "false AssetService:GetComposedDecalLayers is not yet enabled",
+            "false InputBinding:Recalibrate() is not enabled",
+            "false The current thread cannot create 'NavigationLink' (lacking capability InternalTest)",
+            "nil",
+        ]
+    );
+}

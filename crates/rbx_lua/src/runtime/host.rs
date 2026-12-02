@@ -16,6 +16,7 @@ use crate::hooks::Hooks;
 use crate::instance::tree::full_name;
 use crate::instance::LuaInstance;
 use crate::output::{LineKind, Output};
+use crate::unreleased::Caller;
 use crate::LuaError;
 
 pub(super) struct CommandBar {
@@ -210,6 +211,9 @@ impl Hooks for CommandBarHooks {
             return Ok(Some(value));
         }
         if let Some(value) = edit::member(lua, class, key)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Plugin)? {
             return Ok(Some(value));
         }
         if let Some(value) = crate::studio::member(lua, ctx, referent, class, key)? {
