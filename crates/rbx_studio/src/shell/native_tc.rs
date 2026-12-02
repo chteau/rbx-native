@@ -313,6 +313,7 @@ impl Shell {
                     Err(why) if tc.seeded.is_none() => shell.output.push_warning(&format!(
                         "Team Create: the place's saved terrain could not be read ({why}); only terrain edited during this session shows."
                     )),
+                    Err(_) => {}
                 }
                 shell.native_tc = Some(tc);
                 cx.notify();
