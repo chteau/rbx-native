@@ -89,6 +89,13 @@ impl History {
         }
     }
 
+    /// Forgets every step (the place was replaced wholesale).
+    pub(crate) fn clear(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.revision += 1;
+    }
+
     /// Snapshots `dom` onto the undo stack right before a mutation is
     /// applied to it, and clears the redo stack: a new action invalidates
     /// whatever could have been redone. Drops the oldest snapshot once the

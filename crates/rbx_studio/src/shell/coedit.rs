@@ -129,8 +129,9 @@ impl Shell {
     /// Sends what changed here, then applies what arrived, every presence
     /// tick.
     pub(super) fn coedit_tick(&mut self, cx: &mut Context<Self>) {
-        // During Play the DOM is the live game's, which is never synced.
-        if self.live_shown() {
+        // During Play the DOM is the live game's, which is never synced; a
+        // native Team Create session is the place's own truth.
+        if self.live_shown() || self.native_tc.is_some() {
             return;
         }
         let Some(mut coedit) = self.team_presence.coedit.take() else {

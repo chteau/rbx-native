@@ -4,7 +4,7 @@
 //! network work happens on the connection's own thread.
 
 use crate::{diff, encode::{self, SharedSent}, items::Item, model::Model, schema::Schema, session::{Build, Event, Session}};
-use rbx_dom::WeakDom;
+use rbx_dom::{Change, Ref, WeakDom};
 use std::sync::{mpsc, Arc};
 
 #[derive(Default)]
@@ -17,6 +17,10 @@ pub struct Poll {
     pub closed: Option<String>,
     /// Messages for the output panel.
     pub notes: Vec<String>,
+    /// What changed in the editor's DOM, for the viewport and Explorer.
+    pub changes: Vec<Change>,
+    /// The editor's DOM as it was before remote edits landed (for undo).
+    pub before: Option<WeakDom>,
 }
 
 pub struct Replica {
@@ -32,6 +36,7 @@ pub struct Replica {
     sent: SharedSent,
     told_undecoded: bool,
     synced_at: u64,
+    seeded: bool,
 }
 
 impl Replica {
@@ -82,6 +87,7 @@ impl Replica {
             sent: SharedSent::new(),
             told_undecoded: false,
             synced_at: 0,
+            seeded: false,
         }
     }
 
@@ -93,6 +99,11 @@ impl Replica {
     /// private copy; when that is done it replaces `editor`.
     pub fn poll(&mut self, editor: &mut WeakDom) -> Poll {
         let mut p = Poll::default();
+        if !self.seeded {
+            // New instances must not reuse a referent the editor already holds.
+            self.seeded = true;
+            self.loading.raise_next_ref(editor.next_ref());
+        }
         while let Ok(ev) = self.events.try_recv() {
             match ev {
                 Event::Schema(s) => self.schema = Some(s),
@@ -109,15 +120,25 @@ impl Replica {
                             Item::Scope(s) => self.next_id = Some(u64::from(*s) << 32 | 1),
                             Item::Tag(13) if !self.ready => {
                                 self.ready = true;
-                                *editor = std::mem::take(&mut self.loading);
-                                self.shadow = editor.clone();
-                                self.synced_at = editor.mutations();
+                                p.before = Some(editor.clone());
+                                editor.take_changes();
+                                for r in editor.root_refs().to_vec() {
+                                    editor.remove(r);
+                                }
+                                p.changes = editor.take_changes();
+                                let roots = self.loading.root_refs().to_vec();
+                                let moved: Vec<Ref> = roots.iter().flat_map(|r| subtree(&self.loading, *r)).collect();
+                                self.loading.move_subtrees(&roots, editor);
+                                p.changes.extend(moved.into_iter().map(Change::Added));
                                 p.loaded = true;
                                 continue;
                             }
                             _ => {}
                         }
                         if self.ready {
+                            if p.before.is_none() {
+                                p.before = Some(self.shadow.clone());
+                            }
                             self.model.apply(editor, it);
                             p.changed |= matches!(it, Item::New { .. } | Item::Delete { .. } | Item::Change { .. } | Item::Reparent { .. } | Item::Shared { .. });
                         } else {
@@ -127,8 +148,8 @@ impl Replica {
                 }
             }
         }
-        if p.changed {
-            editor.take_changes();
+        if p.changed || p.loaded {
+            p.changes.extend(editor.take_changes());
             self.shadow = editor.clone();
             self.synced_at = editor.mutations();
         }
@@ -158,4 +179,16 @@ impl Replica {
     pub fn send_raw(&self, msg: Vec<u8>) {
         let _ = self.outbox.send(msg);
     }
+}
+
+fn subtree(dom: &WeakDom, root: Ref) -> Vec<Ref> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(r) = stack.pop() {
+        out.push(r);
+        if let Some(i) = dom.get(r) {
+            stack.extend(i.children());
+        }
+    }
+    out
 }

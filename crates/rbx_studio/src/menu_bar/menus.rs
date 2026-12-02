@@ -160,6 +160,8 @@ fn file_menu(betas: Betas) -> Vec<MenuItem> {
                     "Link to Roblox Place\u{2026}",
                     MenuLinkRobloxPlace,
                 )),
+                Some(MenuItem::action("Join Team Create", MenuJoinTeamCreate)),
+                Some(MenuItem::action("Leave Team Create", MenuLeaveTeamCreate)),
                 Some(MenuItem::action(
                     "Version History\u{2026}",
                     MenuVersionHistory,

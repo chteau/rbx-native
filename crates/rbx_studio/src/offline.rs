@@ -7,7 +7,7 @@
 use gpui_kit::Action;
 
 use crate::menu_bar::{
-    MenuDataStores, MenuGameSettings, MenuImportImage, MenuImportModel, MenuImportVideo,
+    MenuDataStores, MenuGameSettings, MenuJoinTeamCreate, MenuImportImage, MenuImportModel, MenuImportVideo,
     MenuInsertMesh, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishToRoblox, MenuSaveToRoblox,
     MenuVersionHistory,
 };
@@ -29,6 +29,7 @@ pub(crate) fn needs_roblox(action: &dyn Action) -> bool {
         || any.is::<MenuPublishToRoblox>()
         || any.is::<MenuPublishAll>()
         || any.is::<MenuLinkRobloxPlace>()
+        || any.is::<MenuJoinTeamCreate>()
         || any.is::<MenuVersionHistory>()
         || any.is::<MenuGameSettings>()
         || any.is::<MenuDataStores>()

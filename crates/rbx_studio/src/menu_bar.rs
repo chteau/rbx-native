@@ -73,6 +73,8 @@ actions!(
         MenuSaveToRoblox,
         MenuPublishToRoblox,
         MenuLinkRobloxPlace,
+        MenuJoinTeamCreate,
+        MenuLeaveTeamCreate,
         MenuVersionHistory,
         MenuMergePlace,
         MenuGameSettings,
