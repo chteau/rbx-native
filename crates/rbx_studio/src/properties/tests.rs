@@ -1334,5 +1334,5 @@ fn studio_0749s_unswitched_members_get_no_row_but_audio_recorder_layout_does() {
         .into_iter()
         .find(|row| row.name == "Layout")
         .expect("Studio lists AudioRecorder.Layout under State");
-    assert_eq!(layout.value, "Stereo");
+    assert_eq!(layout.value, "1 (Stereo)");
 }
