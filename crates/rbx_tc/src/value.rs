@@ -393,3 +393,8 @@ impl Schema {
         })
     }
 }
+
+#[cfg(test)]
+pub(crate) fn rotation_for_test(r: &mut Reader) -> [f32; 9] {
+    rotation_compressed(0, r).unwrap()
+}

@@ -13,6 +13,9 @@ pub struct Model {
     ids: HashMap<Ref, u64>,
     /// Children seen before their parent, by the parent's server id.
     waiting: HashMap<u64, Vec<Ref>>,
+    shared: HashMap<[u8; 16], Vec<u8>>,
+    /// Properties naming a shared string that has not arrived yet.
+    unresolved: HashMap<[u8; 16], Vec<(Ref, String)>>,
 }
 
 impl Model {
@@ -48,12 +51,20 @@ impl Model {
             Value::Ref(id) => Variant::Ref(self.dom_ref((*id)?)?),
             Value::Binary(b) => Variant::Unknown { type_id: 0x08, raw: b.clone() },
             Value::Raw { ty, bytes } => Variant::Unknown { type_id: *ty, raw: bytes.clone() },
-            Value::Shared(h) => Variant::Unknown { type_id: 0x06, raw: h.to_vec() },
+            Value::Shared(h) => match self.shared.get(h) {
+                Some(b) => shared_variant(b),
+                None => Variant::Unknown { type_id: 0x06, raw: h.to_vec() },
+            },
             Value::Array(_) | Value::Dict(_) => return None,
         })
     }
 
     fn set(&mut self, r: Ref, prop: &str, v: &Value) {
+        if let Value::Shared(h) = v {
+            if !self.shared.contains_key(h) {
+                self.unresolved.entry(*h).or_default().push((r, prop.to_string()));
+            }
+        }
         if prop == "Name" {
             if let Value::String(s) = v {
                 let _ = self.dom.set_name(r, s);
@@ -117,8 +128,22 @@ impl Model {
                     self.attach(r, Some(*parent).filter(|p| *p != 0));
                 }
             }
+            Item::Shared { hash, bytes } => {
+                for (r, prop) in self.unresolved.remove(hash).unwrap_or_default() {
+                    let _ = self.dom.set_property(r, &prop, shared_variant(bytes));
+                }
+                self.shared.insert(*hash, bytes.clone());
+            }
             _ => {}
         }
+    }
+}
+
+/// Script text is the shared strings editors care about; the rest stay bytes.
+fn shared_variant(b: &[u8]) -> Variant {
+    match std::str::from_utf8(b) {
+        Ok(t) => Variant::String(t.to_string()),
+        Err(_) => Variant::Unknown { type_id: 0x06, raw: b.to_vec() },
     }
 }
 

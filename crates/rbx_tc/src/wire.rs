@@ -16,6 +16,10 @@ impl<'a> Reader<'a> {
         self.o
     }
 
+    pub fn seek(&mut self, to: usize) {
+        self.o = to;
+    }
+
     pub fn left(&self) -> usize {
         self.d.len() - self.o
     }

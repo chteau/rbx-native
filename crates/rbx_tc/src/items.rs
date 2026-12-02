@@ -16,6 +16,8 @@ pub enum Item {
     JoinBegin,
     /// Tag 13 marks the end of the initial place data.
     Tag(u32),
+    /// A shared string the server just sent, by hash.
+    Shared { hash: [u8; 16], bytes: Vec<u8> },
     /// A kind we skip over without interpreting.
     Other(u8),
 }
@@ -27,6 +29,7 @@ pub struct Decoder {
     pub schema: Option<Schema>,
     pub shared: std::collections::HashMap<[u8; 16], Vec<u8>>,
     began: bool,
+    fresh: Vec<([u8; 16], Vec<u8>)>,
     stages: std::collections::HashMap<u8, Vec<u8>>,
 }
 
@@ -44,7 +47,11 @@ impl Decoder {
                 self.schema = Some(Schema::parse(&packet::zstd(&body[8..])?)?);
                 Ok(vec![])
             }
-            packet::DATA => self.data(body),
+            packet::DATA => {
+                let mut items = self.data(body)?;
+                items.extend(self.fresh.drain(..).map(|(hash, bytes)| Item::Shared { hash, bytes }));
+                Ok(items)
+            }
             _ => Ok(vec![]),
         }
     }
@@ -112,26 +119,12 @@ impl Decoder {
                 out.push(Item::Other(kind));
             }
             0x05 | 0x06 => {
-                let flags = r.u8()?;
-                r.u64()?;
-                r.u32()?;
-                if flags & 1 != 0 {
-                    r.take(24)?;
-                }
-                r.u32()?;
-                r.u32()?;
-                if r.u8()? >= 2 {
-                    return Err("ping mode".into());
-                }
-                if flags & 4 != 0 {
-                    r.u32()?;
-                }
-                if flags & 0x10 != 0 {
-                    r.f32()?;
-                }
-                if flags & 8 != 0 && r.u8()? == 1 {
-                    let n = r.u32()? as usize;
-                    r.take(n)?;
+                // Whether a 0x10 flag adds a float depends on a capability we do
+                // not track: take the reading that parses, with it first.
+                let at = r.pos();
+                if ping(r, true).is_err() {
+                    r.seek(at);
+                    ping(r, false)?;
                 }
                 out.push(Item::Other(kind));
             }
@@ -378,7 +371,9 @@ impl Decoder {
             let h: [u8; 16] = c.take(16)?.try_into().unwrap();
             c.u8()?;
             let n = c.varint()? as usize;
-            self.shared.insert(h, c.take(n)?.to_vec());
+            let b = c.take(n)?.to_vec();
+            self.fresh.push((h, b.clone()));
+            self.shared.insert(h, b);
         }
         Ok(())
     }
@@ -394,7 +389,9 @@ impl Decoder {
             return Err("shared-string encoding".into());
         }
         let n = r.varint()? as usize;
-        self.shared.insert(*hash, r.take(n)?.to_vec());
+        let b = r.take(n)?.to_vec();
+        self.fresh.push((*hash, b.clone()));
+        self.shared.insert(*hash, b);
         Ok(())
     }
 
@@ -416,6 +413,31 @@ impl Decoder {
 }
 
 /// Compact region coordinate: mode 0 is three i8, otherwise three i32.
+fn ping(r: &mut Reader, float: bool) -> Result<()> {
+    let flags = r.u8()?;
+    r.u64()?;
+    r.u32()?;
+    if flags & 1 != 0 {
+        r.take(24)?;
+    }
+    r.u32()?;
+    r.u32()?;
+    if r.u8()? >= 2 {
+        return Err("ping mode".into());
+    }
+    if flags & 4 != 0 {
+        r.u32()?;
+    }
+    if float && flags & 0x10 != 0 {
+        r.f32()?;
+    }
+    if flags & 8 != 0 && r.u8()? == 1 {
+        let n = r.u32()? as usize;
+        r.take(n)?;
+    }
+    Ok(())
+}
+
 fn region_coord(r: &mut Reader) -> Result<()> {
     let n = if r.u8()? == 0 { 3 } else { 12 };
     r.take(n).map(|_| ())
