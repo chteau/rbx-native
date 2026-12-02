@@ -115,6 +115,9 @@ pub fn local_items(
             vec![("Name".into(), Value::String(inst.name().to_string()))];
         let mut refs = Vec::new();
         for (k, v) in inst.properties() {
+            if k == "SmoothGrid" {
+                continue; // terrain goes as its own packets (`terrain`)
+            }
             match value_of(model, v) {
                 Some(Value::Ref(_)) | None if matches!(v, Variant::Ref(_)) => {
                     refs.push((k.clone(), v.clone()))
@@ -170,7 +173,7 @@ pub fn local_items(
             changed.push(("Name", None));
         }
         for (k, v) in new.properties() {
-            if old.properties().get(k) != Some(v) {
+            if k != "SmoothGrid" && old.properties().get(k) != Some(v) {
                 changed.push((k, Some(v)));
             }
         }

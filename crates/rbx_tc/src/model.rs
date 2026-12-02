@@ -26,6 +26,9 @@ pub struct Model {
     /// Every terrain chunk the session has sent, latest wins, so the saved
     /// place can be put underneath them.
     terrain_edits: HashMap<[i32; 3], Vec<rbx_terrain::Cell>>,
+    /// The `SmoothGrid` bytes last written to or seen in the editor's Terrain,
+    /// so a change the user made is told from one made here.
+    terrain_raw: Option<Vec<u8>>,
 }
 
 impl Model {
@@ -68,13 +71,12 @@ impl Model {
             }
         }
         grid.take_dirty();
+        let raw = encoder.encode(grid);
+        self.terrain_raw = Some(raw.clone());
         let _ = dom.set_property(
             terrain,
             "SmoothGrid",
-            Variant::Unknown {
-                type_id: 1,
-                raw: encoder.encode(grid),
-            },
+            Variant::Unknown { type_id: 1, raw },
         );
     }
 
@@ -92,6 +94,83 @@ impl Model {
             .map(|(key, cells)| crate::terrain::Chunk { key: *key, cells: cells.clone() })
             .collect();
         self.apply_terrain(dom, &edits);
+    }
+
+    /// Takes the editor's Terrain as it is now for what the session has: edits
+    /// from here on are the user's. Called once the place has loaded.
+    pub fn start_terrain(&mut self, dom: &WeakDom) {
+        let mut stack: Vec<Ref> = dom.root_refs().to_vec();
+        while let Some(r) = stack.pop() {
+            let Some(i) = dom.get(r) else { continue };
+            if i.class() == "Terrain" {
+                let held = match i.properties().get("SmoothGrid") {
+                    Some(Variant::Unknown { raw, .. }) => {
+                        self.terrain_raw = Some(raw.clone());
+                        rbx_terrain::smooth_grid::decode(raw).ok()
+                    }
+                    _ => {
+                        self.terrain_raw = Some(Vec::new());
+                        None
+                    }
+                };
+                self.terrain.get_or_insert_with(|| (held.unwrap_or_default(), Default::default()));
+                return;
+            }
+            stack.extend_from_slice(i.children());
+        }
+    }
+
+    /// The 16-voxel chunks the user changed in the editor's Terrain since the
+    /// session's terrain (and this call) last matched it, with the Terrain's
+    /// server id; the session's copy takes them in.
+    pub fn local_terrain(&mut self, dom: &WeakDom) -> Option<(u32, Vec<crate::terrain::Chunk>)> {
+        let mut stack: Vec<Ref> = dom.root_refs().to_vec();
+        while let Some(r) = stack.pop() {
+            let Some(i) = dom.get(r) else { continue };
+            if i.class() != "Terrain" {
+                stack.extend_from_slice(i.children());
+                continue;
+            }
+            let id = u32::try_from(self.server_id(r)?).ok()?;
+            let raw = match i.properties().get("SmoothGrid") {
+                Some(Variant::Unknown { raw, .. }) => raw,
+                _ => return None,
+            };
+            if self.terrain_raw.as_deref() == Some(raw) {
+                return None;
+            }
+            let mine = rbx_terrain::smooth_grid::decode(raw).ok()?;
+            let (theirs, _) = self.terrain.as_mut()?;
+            let mut keys: std::collections::BTreeSet<rbx_terrain::ChunkKey> = mine.chunk_keys().collect();
+            keys.extend(theirs.chunk_keys());
+            let mut out = Vec::new();
+            for key in keys {
+                if mine.chunk(key) == theirs.chunk(key) {
+                    continue;
+                }
+                let o = key.origin();
+                for sub in 0..8i32 {
+                    let k = [o[0] / 16 + (sub & 1), o[1] / 16 + (sub >> 1 & 1), o[2] / 16 + (sub >> 2 & 1)];
+                    let cells: Vec<rbx_terrain::Cell> = (0..4096)
+                        .map(|c| mine.get(crate::terrain::voxel(k, c)))
+                        .collect();
+                    let same = (0..4096).all(|c| theirs.get(crate::terrain::voxel(k, c)) == cells[c]);
+                    if !same {
+                        out.push(crate::terrain::Chunk { key: k, cells });
+                    }
+                }
+            }
+            for c in &out {
+                self.terrain_edits.insert(c.key, c.cells.clone());
+                for (n, cell) in c.cells.iter().enumerate() {
+                    theirs.set(crate::terrain::voxel(c.key, n), *cell);
+                }
+            }
+            theirs.take_dirty();
+            self.terrain_raw = Some(raw.clone());
+            return Some((id, out));
+        }
+        None
     }
 
     pub fn dom_ref(&self, id: u64) -> Option<Ref> {

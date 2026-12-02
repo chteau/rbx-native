@@ -228,7 +228,8 @@ impl Encoder {
     }
 }
 
-fn write_chunk(out: &mut Vec<u8>, cells: &[Cell]) {
+/// One chunk's run records, as saved and as Team Create streams them.
+pub fn write_chunk(out: &mut Vec<u8>, cells: &[Cell]) {
     let mut at = 0;
     while at < cells.len() {
         let cell = cells[at];

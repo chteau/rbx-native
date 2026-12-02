@@ -102,7 +102,7 @@ instance makes the server send the place's terrain as `0x8d` packets, the same
 packets that carry other clients' sculpting, painting and generating
 (`Replica::set_focus`, `examples/focus_test.rs`).
 
-`8d 01 <u32 stream id> 02 <u32 compressed length> <u32 uncompressed length>`
+`8d 01 <u32 LE id of the Terrain instance> 03 <u32 compressed length> <u32 uncompressed length>`
 then a zstd frame (`terrain.rs`). The frame holds sections:
 
 - `04 dx dy dz 00` then run records exactly as in a saved `SmoothGrid`
@@ -124,10 +124,19 @@ decoded. The editor merges chunks into the Terrain's `SmoothGrid`
 (`Model::seed_terrain`, read again every few minutes) which covers whatever the
 server has not streamed.
 
+## Sending terrain
+
+The client sends the same `0x8d` packets (`terrain::encode_packets`) on lane 1
+for chunks the user changed: `Model::local_terrain` compares the editor's
+`SmoothGrid` with the session's copy, 16-voxel chunk by chunk. The server takes
+them silently: a fresh join afterwards streams exactly those chunks, and
+sending air chunks removes them again (`examples/send_terrain.rs`). Chunk keys
+must fit a signed byte from the origin (about 2000 voxels out).
+
 ## Known gaps
 
 Terrain beyond what the server streams around the focus comes from the saved
-file, which can lag the session (autosave). The `0xa5` blobs are not decoded,
-and this client's own terrain edits are not sent (terrain editing in a Team
-Create session stays local). Two sessions of one account evict each other
-(close code `0x101`/`0x114`).
+file, which can lag the session (autosave). The `0xa5` messages (seen four
+times, while terrain was being generated) are not decoded; they look like
+collision data, which the editor does not need. Two sessions of one account
+evict each other (close code `0x101`/`0x114`).

@@ -146,6 +146,7 @@ impl Replica {
                                 self.loading.move_subtrees(&roots, editor);
                                 p.changes.extend(moved.into_iter().map(Change::Added));
                                 p.loaded = true;
+                                self.model.start_terrain(editor);
                                 continue;
                             }
                             _ => {}
@@ -203,6 +204,11 @@ impl Replica {
                 let _ = self.outbox.send(encode::frame(chunk));
             }
             self.shadow = editor.clone();
+        }
+        if let Some((id, chunks)) = self.model.local_terrain(editor) {
+            for packet in crate::terrain::encode_packets(id, &chunks) {
+                let _ = self.outbox.send(packet);
+            }
         }
         local.notes
     }

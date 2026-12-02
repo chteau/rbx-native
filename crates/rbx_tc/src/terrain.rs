@@ -79,6 +79,50 @@ pub fn decode_payload(p: &[u8]) -> Result<Vec<Chunk>> {
     Ok(out)
 }
 
+/// Packets (`8d 01 <terrain id> 03 <clen> <ulen> <zstd>`) carrying `chunks` to
+/// the server, in the sections [`decode_payload`] reads. A new packet starts
+/// where a step from the previous chunk would not fit a byte.
+pub fn encode_packets(target: u32, chunks: &[Chunk]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let (mut payload, mut prev) = (Vec::new(), [0i32; 3]);
+    let mut flush = |payload: &mut Vec<u8>| {
+        if payload.is_empty() {
+            return;
+        }
+        let mut frame = Vec::new();
+        ruzstd::encoding::compress(&payload[..], &mut frame, ruzstd::encoding::CompressionLevel::Fastest);
+        let mut m = vec![0x8d, 1];
+        m.extend_from_slice(&target.to_le_bytes());
+        m.push(3);
+        m.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        m.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        m.extend_from_slice(&frame);
+        out.push(m);
+        payload.clear();
+    };
+    for c in chunks {
+        if c.key.iter().any(|k| i8::try_from(*k).is_err()) {
+            continue; // the sections count in bytes from the origin
+        }
+        let step = [c.key[0] - prev[0], c.key[1] - prev[1], c.key[2] - prev[2]];
+        if step.iter().any(|d| i8::try_from(*d).is_err()) {
+            flush(&mut payload);
+            prev = [0; 3];
+        }
+        let empty = c.cells.iter().all(|x| *x == Cell::AIR);
+        payload.push(if empty { 0xc1 } else { 4 });
+        payload.extend(step.map(|d| d as i8 as u8));
+        payload.push(u8::from(empty));
+        if !empty {
+            rbx_terrain::smooth_grid::write_chunk(&mut payload, &c.cells);
+        }
+        payload.push(0);
+        prev = c.key;
+    }
+    flush(&mut payload);
+    out
+}
+
 /// Where cell `i` of a chunk sits in the world's voxel grid.
 pub fn voxel(key: [i32; 3], i: usize) -> [i32; 3] {
     let i = i as i32;
@@ -137,6 +181,25 @@ mod capture_tests {
             n += 1;
         }
         println!("{n} terrain packets decoded");
+    }
+
+    #[test]
+    fn chunks_survive_encoding() {
+        use crate::terrain::{decode_packet, encode_packets, Chunk};
+        use rbx_terrain::{Cell, Material};
+        let mut cells = vec![Cell::AIR; 4096];
+        cells[4095] = Cell::new(Material::Grass, rbx_terrain::FULL, 0);
+        cells[17] = Cell::new(Material::Water, 90, 0);
+        let chunks = vec![
+            Chunk { key: [-4, 2, 7], cells },
+            Chunk { key: [-3, 2, 7], cells: vec![Cell::AIR; 4096] },
+            Chunk { key: [100, 0, 0], cells: vec![Cell::new(Material::Rock, rbx_terrain::FULL, 0); 4096] },
+        ];
+        let got: Vec<Chunk> = encode_packets(7, &chunks)
+            .iter()
+            .flat_map(|p| decode_packet(p).unwrap())
+            .collect();
+        assert_eq!(got, chunks);
     }
 
     #[test]
