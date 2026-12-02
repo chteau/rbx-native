@@ -141,6 +141,80 @@ impl AsyncUdpSocket for RuppSocket {
     }
 }
 
+/// The relay side of [`RuppSocket`], for tests and for capturing what a real
+/// client sends: strips the client's header on receive, adds a relay header
+/// (token kind 2) on send.
+pub struct ServerSocket {
+    io: tokio::net::UdpSocket,
+    token: [u8; 16],
+}
+
+impl std::fmt::Debug for ServerSocket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ServerSocket")
+    }
+}
+
+impl ServerSocket {
+    pub fn bind(addr: SocketAddr) -> io::Result<Arc<Self>> {
+        let std = std::net::UdpSocket::bind(addr)?;
+        std.set_nonblocking(true)?;
+        Ok(Arc::new(Self { io: tokio::net::UdpSocket::from_std(std)?, token: [0x5a; 16] }))
+    }
+}
+
+#[derive(Debug)]
+struct ServerPoller(Arc<ServerSocket>);
+
+impl UdpPoller for ServerPoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut Context) -> Poll<io::Result<()>> {
+        self.0.io.poll_send_ready(cx)
+    }
+}
+
+impl AsyncUdpSocket for ServerSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(ServerPoller(self))
+    }
+
+    fn try_send(&self, t: &Transmit) -> io::Result<()> {
+        let mut hdr = vec![1, 0, 0, 23, TLV_TOKEN, 17, 2];
+        hdr.extend_from_slice(&self.token);
+        for chunk in t.contents.chunks(t.segment_size.unwrap_or(t.contents.len()).max(1)) {
+            self.io.try_send_to(&[&hdr[..], chunk].concat(), t.destination)?;
+        }
+        Ok(())
+    }
+
+    fn poll_recv(&self, cx: &mut Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> Poll<io::Result<usize>> {
+        let mut raw = [0u8; 2048];
+        loop {
+            let mut rb = tokio::io::ReadBuf::new(&mut raw);
+            let from = match self.io.poll_recv_from(cx, &mut rb) {
+                Poll::Ready(r) => r?,
+                Poll::Pending => return Poll::Pending,
+            };
+            let d = rb.filled();
+            let Some((hl, _)) = parse_header(d) else { continue };
+            let q = &d[hl..];
+            if q.is_empty() || q.len() > bufs[0].len() {
+                continue;
+            }
+            bufs[0][..q.len()].copy_from_slice(q);
+            meta[0] = RecvMeta { addr: from, len: q.len(), stride: q.len(), ecn: None, dst_ip: None };
+            return Poll::Ready(Ok(1));
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.io.local_addr()
+    }
+
+    fn may_fragment(&self) -> bool {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
