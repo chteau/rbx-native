@@ -104,10 +104,10 @@ pub fn encode_packets(target: u32, chunks: &[Chunk]) -> Vec<Vec<u8>> {
         if c.key.iter().any(|k| i8::try_from(*k).is_err()) {
             continue; // the sections count in bytes from the origin
         }
-        let step = [c.key[0] - prev[0], c.key[1] - prev[1], c.key[2] - prev[2]];
+        let mut step = [c.key[0] - prev[0], c.key[1] - prev[1], c.key[2] - prev[2]];
         if step.iter().any(|d| i8::try_from(*d).is_err()) {
             flush(&mut payload);
-            prev = [0; 3];
+            step = c.key;
         }
         let empty = c.cells.iter().all(|x| *x == Cell::AIR);
         payload.push(if empty { 0xc1 } else { 4 });
@@ -191,8 +191,8 @@ mod capture_tests {
         cells[4095] = Cell::new(Material::Grass, rbx_terrain::FULL, 0);
         cells[17] = Cell::new(Material::Water, 90, 0);
         let chunks = vec![
-            Chunk { key: [-4, 2, 7], cells },
-            Chunk { key: [-3, 2, 7], cells: vec![Cell::AIR; 4096] },
+            Chunk { key: [-100, 2, 7], cells },
+            Chunk { key: [-99, 2, 7], cells: vec![Cell::AIR; 4096] },
             Chunk { key: [100, 0, 0], cells: vec![Cell::new(Material::Rock, rbx_terrain::FULL, 0); 4096] },
         ];
         let got: Vec<Chunk> = encode_packets(7, &chunks)
