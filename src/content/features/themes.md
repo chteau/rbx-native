@@ -16,8 +16,14 @@ A theme can change every colour, the spacing, the type scale, the widgets, the c
 - Themes can ship their own fonts for the interface and the code.
 - A theme only names what it changes, the rest comes from Default.
 
+## Roblox Studio Dark
+
+<figure class="shot"><img src="/assets/clips/studio-dark.webp" alt="The editor in the Roblox Studio Dark theme" width="1280" height="720" loading="lazy"></figure>
+
+Studio in dark mode down to the byte. Every colour was read out of real Studio 0.748 through its documented `Settings().Studio.Theme:GetColor` call, all 130 style-guide colours in every state, and mapped onto the editor: panels and the menu bar are #191A1F, fields #282931, borders #202227, text #BCBEC8, the accent #335FFF, and the script editor gets Studio's own syntax colours. Side by side with real Studio, the panel, field and menu-bar backgrounds come out pixel for pixel the same. Pick it in Settings › Appearance › Theme.
+
 ## Compared to Studio
 
-- Studio has light and dark. That's it.
+- Studio has light and dark. That's it, and Roblox Studio Dark is that dark.
 
 More in the docs: [Themes](/docs/themes/). {.see}
