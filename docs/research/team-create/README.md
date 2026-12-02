@@ -138,5 +138,8 @@ must fit a signed byte from the origin (about 2000 voxels out).
 Terrain beyond what the server streams around the focus comes from the saved
 file, which can lag the session (autosave). The `0xa5` messages (seen four
 times, while terrain was being generated) are not decoded; they look like
-collision data, which the editor does not need. Two sessions of one account
+collision data, which the editor does not need. A later run with a real Studio
+doing FillBall/FillBlock/Clear and the Terrain Editor's Generate (up to 1500
+studs, 114 `0x8d` packets) produced no `0xa5` at all, so they are not tied to
+plain terrain edits. Two sessions of one account
 evict each other (close code `0x101`/`0x114`).
