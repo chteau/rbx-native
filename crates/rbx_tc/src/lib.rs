@@ -12,6 +12,7 @@ pub mod rtcio;
 pub mod rupp;
 pub mod schema;
 pub mod transport;
+pub mod value;
 pub mod wire;
 
 pub type Result<T> = std::result::Result<T, String>;

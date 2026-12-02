@@ -20,6 +20,11 @@ impl<'a> Reader<'a> {
         self.d.len() - self.o
     }
 
+    /// The bytes from `start` up to the current position.
+    pub fn rest_from(&self, start: usize) -> &'a [u8] {
+        &self.d[start..self.o]
+    }
+
     pub fn rest(&self) -> &'a [u8] {
         &self.d[self.o..]
     }

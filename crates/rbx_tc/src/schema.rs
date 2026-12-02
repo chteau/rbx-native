@@ -129,7 +129,7 @@ mod tests {
         let m: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
         let s = Schema::parse(&crate::packet::zstd(&m[9..]).unwrap()).unwrap();
         assert!(s.classes.len() > 500 && s.enums.len() > 500);
-        let part = s.class("BasePart").unwrap();
-        assert!(part.props.iter().any(|p| p.name == "Size"));
+        let part = s.class("Part").unwrap();
+        assert!(part.props.iter().any(|p| p.name == "Anchored"));
     }
 }
