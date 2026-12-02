@@ -396,11 +396,39 @@ impl SettingsWindow {
         } else {
             div().into_any_element()
         };
+        let api_on = updater::api_dump();
+        let api_description: SharedString = match rbx_reflection::ReflectionDatabase::active_dump() {
+            _ if !api_on => "Off: scripts, Properties and Insert Object only know the API this build shipped with. Applies from the next launch.".into(),
+            rbx_reflection::ActiveDump::Bundled => "Downloads Roblox\u{2019}s newest API dump once a day, so new classes and members work without a new build. You\u{2019}re on the bundled one until the next launch.".into(),
+            rbx_reflection::ActiveDump::Fetched { version, added } => {
+                format!("On {version}, downloaded from Roblox and merged over the bundled one, adding {added}.").into()
+            }
+        };
+        let shell = self.shell.clone();
+        let weak = cx.entity().downgrade();
+        let api = Row::new(
+            "Newer Roblox API",
+            toggle("api-dump", api_on, move |_, _, cx| {
+                if let Err(error) = updater::set_api_dump(!api_on) {
+                    shell.update(cx, |shell, _| {
+                        shell
+                            .output
+                            .push_warning(&format!("could not save updates.json: {error}"));
+                    });
+                }
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            }),
+        )
+        .describe(api_description)
+        .changed(!api_on, |_, _| {
+            let _ = updater::set_api_dump(true);
+        });
         Section::new(
             "Updates",
             vec![
                 automatic,
                 Row::new("Check for updates", control).describe(description),
+                api,
             ],
         )
     }

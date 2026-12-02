@@ -623,8 +623,13 @@ impl UserData for LuaInstance {
                     return Ok(alias);
                 }
             }
-            match child {
-                Some(referent) => LuaInstance::new(referent, this.ctx.clone()).into_lua(lua),
+            if let Some(referent) = child {
+                return LuaInstance::new(referent, this.ctx.clone()).into_lua(lua);
+            }
+            let signal = || crate::engine::events::instance_key(this.referent, key.as_str());
+            match crate::unsimulated::index(lua, this.ctx.database(), &this.class()?, &key, signal)?
+            {
+                Some(value) => Ok(value),
                 None => Err(this.not_a_member(&key)),
             }
         });
@@ -710,6 +715,10 @@ impl UserData for LuaInstance {
                 if property::set(&this.ctx, this.referent, &key, &value)? {
                     return crate::hooks::wrote(lua);
                 }
+                let db = this.ctx.database();
+                if crate::unsimulated::new_index(lua, db, &this.class()?, &key, &value)? {
+                    return Ok(());
+                }
                 Err(this.not_a_member(&key))
             },
         );
@@ -734,7 +743,11 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
                 if let Some(message) = crate::unreleased::creation(&class) {
                     return Err(mlua::Error::runtime(message));
                 }
-                if not_creatable::is_blocked(&class) {
+                let db = ctx.database();
+                if not_creatable::is_blocked(&class)
+                    || !db.is_creatable(&class)
+                    || db.is_service(&class)
+                {
                     return Err(mlua::Error::runtime(format!(
                         "Unable to create an Instance of type \"{class}\""
                     )));
