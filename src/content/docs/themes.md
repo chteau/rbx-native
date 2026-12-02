@@ -4,7 +4,7 @@ description: "Restyle the whole editor."
 order: 70
 ---
 
-A theme can change the palette, sizes, the toolkit's widgets, the class icons and a few effects. Default, Light and High contrast are built in. {.lead}
+A theme can change the palette, sizes, the toolkit's widgets, the class icons and a few effects. Default, Light, High contrast and Roblox Studio Dark are built in. {.lead}
 
 ## Installing one
 

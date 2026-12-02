@@ -5,7 +5,7 @@ area: "themes"
 order: 10
 ---
 
-A theme can change every colour, the spacing, the type scale, the widgets, the class icons and the viewport's overlays. It can make the window see-through or blurred, add hover glows and put an image behind the chrome. Default, Light and High contrast are built in. {.lead}
+A theme can change every colour, the spacing, the type scale, the widgets, the class icons and the viewport's overlays. It can make the window see-through or blurred, add hover glows and put an image behind the chrome. Default, Light, High contrast and Roblox Studio Dark are built in. {.lead}
 
 <figure class="shot"><img src="/assets/features/theme-builder.webp" alt="The theme builder on the website" width="1280" height="880" loading="lazy"></figure>
 
