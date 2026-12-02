@@ -3,8 +3,8 @@
 //! documented: a section is `04 dx dy dz 00` (the chunk's position as a signed
 //! step from the previous chunk's, from 0,0,0 for the first), then run
 //! records in the shape of a saved `SmoothGrid` filling 16x16x16 voxels (x
-//! fastest, then z, then y), then a `00`. Sections of another opcode
-//! (`c1`, not understood yet) end what is read.
+//! fastest, then z, then y), then a `00`. `c1 dx dy dz 01 00` is a chunk of
+//! nothing but air (the server sends the empty ones around the terrain too).
 
 use crate::Result;
 use rbx_terrain::{Cell, Material};
@@ -34,15 +34,20 @@ pub fn decode_payload(p: &[u8]) -> Result<Vec<Chunk>> {
         *at += 1;
         Ok(b)
     };
-    while at < p.len() && p[at] == 4 {
+    while at < p.len() && matches!(p[at], 4 | 0xc1) {
+        let empty = p[at] == 0xc1;
         at += 1;
         for k in &mut key {
             *k += i32::from(byte(&mut at)? as i8);
         }
-        if byte(&mut at)? != 0 {
+        let mode = byte(&mut at)?;
+        if mode != u8::from(empty) {
             return Err("terrain chunk header".into());
         }
         let mut cells = Vec::with_capacity(CELLS);
+        if empty {
+            cells.resize(CELLS, Cell::AIR);
+        }
         while cells.len() < CELLS {
             let lead = byte(&mut at)?;
             let slot = lead & 0x3f;
@@ -132,5 +137,13 @@ mod capture_tests {
             n += 1;
         }
         println!("{n} terrain packets decoded");
+    }
+
+    #[test]
+    fn an_empty_chunk_is_all_air() {
+        let chunks = super::decode_payload(&[0xc1, 0xfc, 0xfe, 0x00, 0x01, 0x00]).unwrap();
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].key, [-4, -2, 0]);
+        assert!(chunks[0].cells.iter().all(|c| *c == rbx_terrain::Cell::AIR));
     }
 }

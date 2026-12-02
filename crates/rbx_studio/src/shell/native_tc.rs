@@ -322,6 +322,25 @@ impl Shell {
         .detach();
     }
 
+    /// Asks the server to stream the terrain: it sends some once this
+    /// client's replication focus is the Terrain.
+    fn focus_native_terrain(&self, tc: &mut NativeTc) {
+        let mut stack = self.dom.root_refs().to_vec();
+        let mut terrain = None;
+        while let Some(r) = stack.pop() {
+            let Some(i) = self.dom.get(r) else { continue };
+            if i.class() == "Terrain" {
+                terrain = Some(r);
+                break;
+            }
+            stack.extend_from_slice(i.children());
+        }
+        let player = self.presence_user_id().and_then(|own| self.own_player(own));
+        if let (Some(terrain), Some(player)) = (terrain, player) {
+            tc.replica.set_focus(player, terrain);
+        }
+    }
+
     fn native_tc_tick(&mut self, cx: &mut Context<Self>) {
         // During Play the DOM is the live game's, which is never synced.
         if self.live_shown() || self.local_run_shown() {
@@ -361,6 +380,7 @@ impl Shell {
                 self.output
                     .push_warning("Team Create: connected. This place is now the live one.");
                 self.seed_native_terrain(tc.place, cx);
+                self.focus_native_terrain(&mut tc);
             }
             cx.notify();
         } else if poll.changed {

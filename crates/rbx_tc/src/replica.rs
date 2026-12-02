@@ -232,6 +232,29 @@ impl Replica {
         }
     }
 
+    /// Points this client's `Player.ReplicationFocus` at `focus`. The server
+    /// streams terrain around the focus and sends none until one is set, so
+    /// this is what delivers the terrain the place already had.
+    pub fn set_focus(&mut self, player: Ref, focus: Ref) {
+        let (Some(schema), true) = (self.schema.clone(), self.ready) else {
+            return;
+        };
+        let (Some(id), Some(target)) = (self.model.server_id(player), self.model.server_id(focus))
+        else {
+            return;
+        };
+        if let Ok(item) = encode::change(
+            &schema,
+            id,
+            "Player",
+            "ReplicationFocus",
+            &crate::value::Value::Ref(Some(target)),
+            &mut self.sent,
+        ) {
+            let _ = self.outbox.send(encode::frame(&[item]));
+        }
+    }
+
     /// Puts the saved place's terrain (`raw` is its `SmoothGrid`) under the
     /// session's own terrain edits; returns what changed in `editor`.
     pub fn seed_terrain(&mut self, editor: &mut WeakDom, raw: &[u8]) -> Vec<Change> {

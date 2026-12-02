@@ -95,28 +95,36 @@ constant; it is a varint of one to three bytes) and add a `Build`.
 
 ## Terrain
 
-Sculpting, painting and generating arrive as packet `0x8d`. The join sends
-none (not on any stream lane, and the datagrams are only 28-byte pings), so
-the terrain a place already had comes from its saved file
-(`Client::download_place_as`, the sign-in's asset delivery), which goes under
-the session's edits (`Model::seed_terrain`): `8d 01 <u32 stream id> 02 <u32 compressed
-length> <u32 uncompressed length>` then a zstd frame (`terrain.rs`). The frame
-holds sections `04 dx dy dz 00` (the chunk's position in chunks of 16 voxels,
-as a signed step from the previous chunk, from 0,0,0 for the first), then run
-records exactly as in a saved `SmoothGrid` filling 16x16x16 voxels, then a
-`00`. Checked: all 66 captured packets decode, the slot numbers are the file
-format's, and a generated slab lands with its top at y=0. Unchecked: the voxel
-order inside a chunk (read as x fastest, then z, then y, like the file); a
-swapped x/z would mirror edits. A section opcode `c1` follows the chunks in
-some packets and is not understood (its content is skipped). A stroke resends
-the same chunks every few milliseconds. `0xa5` (a handful per session) is
-another blob, not decoded. The editor merges chunks into the Terrain's
-`SmoothGrid` (`model::apply_terrain`).
+The join sends no terrain, on any lane or in the datagrams. The server streams
+it once the client's `Player.ReplicationFocus` (a reference property, which
+Studio sets to its camera-side instances) is set: pointing it at the `Terrain`
+instance makes the server send the place's terrain as `0x8d` packets, the same
+packets that carry other clients' sculpting, painting and generating
+(`Replica::set_focus`, `examples/focus_test.rs`).
+
+`8d 01 <u32 stream id> 02 <u32 compressed length> <u32 uncompressed length>`
+then a zstd frame (`terrain.rs`). The frame holds sections:
+
+- `04 dx dy dz 00` then run records exactly as in a saved `SmoothGrid`
+  filling 16x16x16 voxels, then `00`;
+- `c1 dx dy dz 01 00`: a chunk of nothing but air (the server sends the empty
+  chunks around the terrain too).
+
+`dx dy dz` is the chunk's position in chunks of 16 voxels as a signed step from
+the previous chunk, from 0,0,0 for the first. Checked against a real place's
+saved file (`MARKED`): every streamed chunk equals the saved voxels, with the
+voxel order x fastest, then z, then y (the swapped reading matches ~85% at
+best), and every `c1` chunk is air in the file. A stroke resends the same chunks
+every few milliseconds. `0xa5` (a handful per session) is another blob, not
+decoded. The editor merges chunks into the Terrain's `SmoothGrid`
+(`model::apply_terrain`), over the saved file's terrain
+(`Model::seed_terrain`, read again every few minutes) which covers whatever the
+server has not streamed.
 
 ## Known gaps
 
-The saved file can be older than the live session (cloud autosave lags), so edits made
-before the last autosave and not resent show only if the file has them. The `c1` and `0xa5` blobs,
-and others' terrain edits are not sent back by this client (terrain editing
-in a Team Create session stays local). Two sessions of one account evict each
-other (close code `0x101`/`0x114`).
+Terrain beyond what the server streams around the focus comes from the saved
+file, which can lag the session (autosave). The `0xa5` blobs are not decoded,
+and this client's own terrain edits are not sent (terrain editing in a Team
+Create session stays local). Two sessions of one account evict each other
+(close code `0x101`/`0x114`).
