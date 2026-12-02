@@ -55,6 +55,12 @@ jobs:
       # icons, themes, fonts and API dump are compiled in. On Windows,
       # WinDivert (Play's network simulator, LGPLv3) ships unmodified next to
       # the editor with its license, as in the release zip.
+      # rbx_bytecode's build.rs reads the graph with `cargo metadata
+      # --offline`, which wants packages a cold runner never fetched for its
+      # own target (a Linux-only crate on Windows), so fetch them all first.
+      - name: cargo fetch
+        run: cargo fetch --locked
+
       - name: cargo build --release
         run: cargo build --release -p rbx_studio --bin rbxstudio
 
