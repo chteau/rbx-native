@@ -274,7 +274,12 @@ impl GameSettingsWindow {
     }
 
     /// Moves a collaborator to `access`, or takes theirs away with `None`.
-    pub(super) fn set_collaborator(&mut self, user_id: u64, access: Option<Access>, cx: &mut Context<Self>) {
+    pub(super) fn set_collaborator(
+        &mut self,
+        user_id: u64,
+        access: Option<Access>,
+        cx: &mut Context<Self>,
+    ) {
         if self.team_create.share_busy {
             return;
         }
@@ -339,7 +344,9 @@ impl GameSettingsWindow {
 
 fn list_collaborators(web: &Web, universe_id: u64) -> Result<Vec<Collaborator>, String> {
     match web {
-        Web::Live(cookie) => rbx_cloud::collaborators(cookie, universe_id).map_err(|e| describe(&e)),
+        Web::Live(cookie) => {
+            rbx_cloud::collaborators(cookie, universe_id).map_err(|e| describe(&e))
+        }
         Web::Mock => Ok(vec![Collaborator {
             user_id: 3,
             name: "obby_architect".to_string(),

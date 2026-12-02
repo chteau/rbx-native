@@ -90,7 +90,11 @@ pub fn encode_packets(target: u32, chunks: &[Chunk]) -> Vec<Vec<u8>> {
             return;
         }
         let mut frame = Vec::new();
-        ruzstd::encoding::compress(&payload[..], &mut frame, ruzstd::encoding::CompressionLevel::Fastest);
+        ruzstd::encoding::compress(
+            &payload[..],
+            &mut frame,
+            ruzstd::encoding::CompressionLevel::Fastest,
+        );
         let mut m = vec![0x8d, 1];
         m.extend_from_slice(&target.to_le_bytes());
         m.push(3);
@@ -191,9 +195,18 @@ mod capture_tests {
         cells[4095] = Cell::new(Material::Grass, rbx_terrain::FULL, 0);
         cells[17] = Cell::new(Material::Water, 90, 0);
         let chunks = vec![
-            Chunk { key: [-100, 2, 7], cells },
-            Chunk { key: [-99, 2, 7], cells: vec![Cell::AIR; 4096] },
-            Chunk { key: [100, 0, 0], cells: vec![Cell::new(Material::Rock, rbx_terrain::FULL, 0); 4096] },
+            Chunk {
+                key: [-100, 2, 7],
+                cells,
+            },
+            Chunk {
+                key: [-99, 2, 7],
+                cells: vec![Cell::AIR; 4096],
+            },
+            Chunk {
+                key: [100, 0, 0],
+                cells: vec![Cell::new(Material::Rock, rbx_terrain::FULL, 0); 4096],
+            },
         ];
         let got: Vec<Chunk> = encode_packets(7, &chunks)
             .iter()

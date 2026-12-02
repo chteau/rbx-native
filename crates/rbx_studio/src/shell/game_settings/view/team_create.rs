@@ -8,9 +8,9 @@ use gpui_kit::*;
 use crate::launcher::ui::{self, Weight};
 
 use super::super::super::settings_window::kit;
+use super::super::InputKey;
 use super::super::{tokens, GameSettingsWindow, Loading};
 use super::rows::{plain_row, row};
-use super::super::InputKey;
 use rbx_cloud::Access;
 
 const LABEL: &str = "Team Create";
@@ -245,16 +245,25 @@ impl GameSettingsWindow {
                 .child(self.field_box(InputKey::Share, 200.))
                 .child(
                     ui::button("gs-share-edit", "Add as editor", Weight::Secondary, ready)
-                        .on_click(cx.listener(|this, _, _, cx| this.share_with_typed(Access::Edit, cx))),
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.share_with_typed(Access::Edit, cx)),
+                        ),
                 )
                 .child(
                     ui::button("gs-share-play", "Add as player", Weight::Secondary, ready)
-                        .on_click(cx.listener(|this, _, _, cx| this.share_with_typed(Access::Play, cx))),
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.share_with_typed(Access::Play, cx)),
+                        ),
                 )
                 .into_any_element(),
         );
         if let Some(message) = &tc.share_error {
-            list.push(kit::text(11.5, 16.).text_color(ui::red()).child(message.clone()).into_any_element());
+            list.push(
+                kit::text(11.5, 16.)
+                    .text_color(ui::red())
+                    .child(message.clone())
+                    .into_any_element(),
+            );
         }
         plain_row()
             .child(

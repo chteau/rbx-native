@@ -169,7 +169,8 @@ impl Session {
             tokio::spawn(async move {
                 let mut n = 0usize;
                 while let Ok(d) = dc.read_datagram().await {
-                    let _ = std::fs::write(std::path::Path::new(&dir).join(format!("d{n:05}.bin")), &d);
+                    let _ =
+                        std::fs::write(std::path::Path::new(&dir).join(format!("d{n:05}.bin")), &d);
                     n += 1;
                 }
             });

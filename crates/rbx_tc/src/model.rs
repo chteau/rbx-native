@@ -73,11 +73,7 @@ impl Model {
         grid.take_dirty();
         let raw = encoder.encode(grid);
         self.terrain_raw = Some(raw.clone());
-        let _ = dom.set_property(
-            terrain,
-            "SmoothGrid",
-            Variant::Unknown { type_id: 1, raw },
-        );
+        let _ = dom.set_property(terrain, "SmoothGrid", Variant::Unknown { type_id: 1, raw });
     }
 
     /// Lays the saved place's terrain (`raw`, a `SmoothGrid` as saved) under
@@ -91,7 +87,10 @@ impl Model {
         let edits: Vec<crate::terrain::Chunk> = self
             .terrain_edits
             .iter()
-            .map(|(key, cells)| crate::terrain::Chunk { key: *key, cells: cells.clone() })
+            .map(|(key, cells)| crate::terrain::Chunk {
+                key: *key,
+                cells: cells.clone(),
+            })
             .collect();
         self.apply_terrain(dom, &edits);
     }
@@ -113,7 +112,8 @@ impl Model {
                         None
                     }
                 };
-                self.terrain.get_or_insert_with(|| (held.unwrap_or_default(), Default::default()));
+                self.terrain
+                    .get_or_insert_with(|| (held.unwrap_or_default(), Default::default()));
                 return;
             }
             stack.extend_from_slice(i.children());
@@ -141,7 +141,8 @@ impl Model {
             }
             let mine = rbx_terrain::smooth_grid::decode(raw).ok()?;
             let (theirs, _) = self.terrain.as_mut()?;
-            let mut keys: std::collections::BTreeSet<rbx_terrain::ChunkKey> = mine.chunk_keys().collect();
+            let mut keys: std::collections::BTreeSet<rbx_terrain::ChunkKey> =
+                mine.chunk_keys().collect();
             keys.extend(theirs.chunk_keys());
             let mut out = Vec::new();
             for key in keys {
@@ -150,11 +151,16 @@ impl Model {
                 }
                 let o = key.origin();
                 for sub in 0..8i32 {
-                    let k = [o[0] / 16 + (sub & 1), o[1] / 16 + (sub >> 1 & 1), o[2] / 16 + (sub >> 2 & 1)];
+                    let k = [
+                        o[0] / 16 + (sub & 1),
+                        o[1] / 16 + (sub >> 1 & 1),
+                        o[2] / 16 + (sub >> 2 & 1),
+                    ];
                     let cells: Vec<rbx_terrain::Cell> = (0..4096)
                         .map(|c| mine.get(crate::terrain::voxel(k, c)))
                         .collect();
-                    let same = (0..4096).all(|c| theirs.get(crate::terrain::voxel(k, c)) == cells[c]);
+                    let same =
+                        (0..4096).all(|c| theirs.get(crate::terrain::voxel(k, c)) == cells[c]);
                     if !same {
                         out.push(crate::terrain::Chunk { key: k, cells });
                     }
@@ -304,7 +310,12 @@ impl Model {
             } => {
                 // The server sends some objects twice (a service, then again
                 // with its child count): keep the first so its children stay.
-                let r = match self.refs.get(id).copied().filter(|r| dom.get(*r).is_some_and(|i| i.class() == class)) {
+                let r = match self
+                    .refs
+                    .get(id)
+                    .copied()
+                    .filter(|r| dom.get(*r).is_some_and(|i| i.class() == class))
+                {
                     Some(r) => r,
                     None => {
                         if let Some(old) = self.refs.remove(id) {
@@ -409,8 +420,18 @@ mod tests {
     #[test]
     fn an_object_sent_twice_keeps_its_children() {
         let (mut m, mut dom) = (Model::new(), WeakDom::new());
-        let new = |id, class: &str, parent| Item::New { id, class: class.into(), props: vec![], parent };
-        for it in [new(1, "Workspace", None), new(5, "Script", Some(2)), new(2, "Folder", Some(1)), new(2, "Folder", Some(1))] {
+        let new = |id, class: &str, parent| Item::New {
+            id,
+            class: class.into(),
+            props: vec![],
+            parent,
+        };
+        for it in [
+            new(1, "Workspace", None),
+            new(5, "Script", Some(2)),
+            new(2, "Folder", Some(1)),
+            new(2, "Folder", Some(1)),
+        ] {
             m.apply(&mut dom, &it);
         }
         let folder = m.dom_ref(2).unwrap();
@@ -521,12 +542,20 @@ mod tests {
         let mut m = Model::new();
         let mut cells = vec![Cell::AIR; 4096];
         cells[4095] = Cell::new(Material::Grass, rbx_terrain::FULL, 0);
-        m.apply(&mut dom, &Item::Terrain(vec![Chunk { key: [-1, -1, 0], cells }]));
+        m.apply(
+            &mut dom,
+            &Item::Terrain(vec![Chunk {
+                key: [-1, -1, 0],
+                cells,
+            }]),
+        );
         let mut saved = VoxelGrid::new();
         saved.set([40, 3, 3], Cell::new(Material::Rock, rbx_terrain::FULL, 0));
         let raw = rbx_terrain::smooth_grid::Encoder::default().encode(&saved);
         m.seed_terrain(&mut dom, &raw);
-        let Some(Variant::Unknown { raw, .. }) = dom.get(terrain).unwrap().properties().get("SmoothGrid") else {
+        let Some(Variant::Unknown { raw, .. }) =
+            dom.get(terrain).unwrap().properties().get("SmoothGrid")
+        else {
             panic!("no grid")
         };
         let grid = rbx_terrain::smooth_grid::decode(raw).unwrap();

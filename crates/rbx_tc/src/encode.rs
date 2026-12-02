@@ -134,6 +134,7 @@ fn put_tagged(out: &mut Vec<u8>, s: &Schema, v: &Value) -> Result<()> {
         Value::Float32(_) => 0x0b,
         Value::Float64(_) => 0x0c,
         Value::Color3(_) => 0x13,
+        Value::Ref(_) => 0x1c,
         Value::Vector2(_) => 0x15,
         Value::Vector3(_) => 0x16,
         Value::EnumItem { index, value } => {
@@ -461,6 +462,15 @@ mod tests {
         let mut d = Decoder::default();
         d.message(&m).unwrap();
         Some(d)
+    }
+
+    #[test]
+    fn a_list_of_instances_is_tagged_like_studios() {
+        let mut out = Vec::new();
+        let list = Value::Array(vec![Value::Ref(Some(0x6450))]);
+        put_value(&mut out, &Schema::default(), 0x1d, &list, false).unwrap();
+        // What Studio sent for a selection of one: count, tag, reference.
+        assert_eq!(out, [0x01, 0x1c, 0x01, 0x50, 0x64, 0x00, 0x00]);
     }
 
     #[test]

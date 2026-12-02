@@ -306,7 +306,10 @@ pub struct Collaborator {
 
 /// Everyone the experience is shared with, as Game Settings > Permissions
 /// lists them (`GET /v2/universes/{id}/permissions`).
-pub fn collaborators(cookie: &SessionCookie, universe_id: u64) -> Result<Vec<Collaborator>, CloudError> {
+pub fn collaborators(
+    cookie: &SessionCookie,
+    universe_id: u64,
+) -> Result<Vec<Collaborator>, CloudError> {
     #[derive(Deserialize)]
     struct Row {
         #[serde(rename = "userId")]
@@ -328,7 +331,11 @@ pub fn collaborators(cookie: &SessionCookie, universe_id: u64) -> Result<Vec<Col
             Some(Collaborator {
                 user_id: r.user_id.parse().ok()?,
                 name: r.name,
-                access: if r.action == "Edit" { Access::Edit } else { Access::Play },
+                access: if r.action == "Edit" {
+                    Access::Edit
+                } else {
+                    Access::Play
+                },
             })
         })
         .collect())
@@ -352,8 +359,18 @@ pub fn grant_access(
 
 /// Takes a user's access back: both levels, so a user who was an editor
 /// goes entirely.
-pub fn revoke_access(cookie: &SessionCookie, universe_id: u64, user_id: u64) -> Result<(), CloudError> {
-    send_batch(cookie, universe_id, user_id, &[Access::Edit, Access::Play], true)
+pub fn revoke_access(
+    cookie: &SessionCookie,
+    universe_id: u64,
+    user_id: u64,
+) -> Result<(), CloudError> {
+    send_batch(
+        cookie,
+        universe_id,
+        user_id,
+        &[Access::Edit, Access::Play],
+        true,
+    )
 }
 
 /// Moves a user to `access` (an editor made a player loses Edit only).
@@ -385,13 +402,20 @@ fn send_batch(
         .collect();
     let body = serde_json::Value::Array(body);
     let url = format!("{DEVELOP}/v2/universes/{universe_id}/permissions_batched");
-    let method = if remove { Method::DeleteJson(&body) } else { Method::Post(&body) };
+    let method = if remove {
+        Method::DeleteJson(&body)
+    } else {
+        Method::Post(&body)
+    };
     web::send(cookie, method, &url, &[]).map(|_| ())
 }
 
 /// Looks a Roblox username up (`POST users.roblox.com/v1/usernames/users`),
 /// giving the user's id and exact spelling.
-pub fn user_by_name(cookie: &SessionCookie, name: &str) -> Result<Option<(u64, String)>, CloudError> {
+pub fn user_by_name(
+    cookie: &SessionCookie,
+    name: &str,
+) -> Result<Option<(u64, String)>, CloudError> {
     #[derive(Deserialize)]
     struct Row {
         id: u64,
@@ -404,5 +428,9 @@ pub fn user_by_name(cookie: &SessionCookie, name: &str) -> Result<Option<(u64, S
     let body = serde_json::json!({"usernames": [name], "excludeBannedUsers": true});
     let url = "https://users.roblox.com/v1/usernames/users";
     let reply = web::send(cookie, Method::Post(&body), url, &[])?;
-    Ok(serde_json::from_slice::<Reply>(&reply)?.data.into_iter().next().map(|r| (r.id, r.name)))
+    Ok(serde_json::from_slice::<Reply>(&reply)?
+        .data
+        .into_iter()
+        .next()
+        .map(|r| (r.id, r.name)))
 }

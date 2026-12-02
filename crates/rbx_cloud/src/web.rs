@@ -86,7 +86,9 @@ pub(crate) fn send(
             Method::Post(body) => signed(agent.post(url), &cookie, &csrf, query).send_json(body),
             Method::Touch => signed(agent.post(url), &cookie, &csrf, query).send_empty(),
             Method::Delete => signed(agent.delete(url), &cookie, &csrf, query).call(),
-            Method::DeleteJson(body) => signed(agent.delete(url).force_send_body(), &cookie, &csrf, query).send_json(body),
+            Method::DeleteJson(body) => {
+                signed(agent.delete(url).force_send_body(), &cookie, &csrf, query).send_json(body)
+            }
             Method::Image(image) => {
                 let boundary = crate::create_asset::boundary(image.bytes);
                 signed(agent.post(url), &cookie, &csrf, query)

@@ -181,18 +181,14 @@ impl Shell {
     /// instance, which is how the other clients draw it.
     fn publish_own_presence(&mut self) -> Option<(rbx_dom::Ref, u64, u32)> {
         use rbx_dom::{CFrameData, Variant, Vector3Data};
-        let Some(c) = self.team_presence.camera else {
-            return None;
-        };
+        let c = self.team_presence.camera?;
         let own = self.presence_user_id().unwrap_or(0);
-        let Some(service) = self.dom.root_refs().iter().copied().find(|r| {
+        let service = self.dom.root_refs().iter().copied().find(|r| {
             self.dom
                 .get(*r)
                 .is_some_and(|i| i.class() == "CollaboratorsService")
-        }) else {
-            return None;
-        };
-        let Some(me) = self
+        })?;
+        let me = self
             .dom
             .get(service)
             .map(|s| s.children().to_vec())
@@ -202,10 +198,7 @@ impl Shell {
                 self.dom.get(*r).is_some_and(|i| {
                     matches!(i.properties().get("UserId"), Some(Variant::Int32(n)) if u64::try_from(*n).ok() == Some(own))
                 })
-            })
-        else {
-            return None;
-        };
+            })?;
         let mut told = None;
         let guid = self
             .scripts
@@ -217,14 +210,19 @@ impl Shell {
                 _ => None,
             })
             .unwrap_or_default();
-        let shown = self.dom.get(me).and_then(|i| match i.properties().get("CurDocGUID") {
-            Some(Variant::String(g)) => Some(g.clone()),
-            _ => None,
-        });
+        let shown = self
+            .dom
+            .get(me)
+            .and_then(|i| match i.properties().get("CurDocGUID") {
+                Some(Variant::String(g)) => Some(g.clone()),
+                _ => None,
+            });
         let status = if guid.is_empty() { 1 } else { 2 };
         if shown.as_deref() != Some(guid.as_str()) {
             // Studio's own writes: status 2 with a script open, 1 without.
-            let _ = self.dom.set_property(me, "CurDocGUID", Variant::String(guid));
+            let _ = self
+                .dom
+                .set_property(me, "CurDocGUID", Variant::String(guid));
             let _ = self.dom.set_property(me, "Status", Variant::Enum(status));
             self.dom.take_changes();
             told = Some((service, own, status));
@@ -375,15 +373,23 @@ impl Shell {
         };
         // Typing still on its debounce is a local edit too.
         self.flush_script_edits(cx);
+        // The viewport only reports its pose when it moves; the others need
+        // it from the start.
+        if self.team_presence.camera.is_none() {
+            if let Some(pose) = self.viewport.read(cx).pose() {
+                self.presence_pose(pose);
+            }
+        }
         if let Some((service, user, status)) = self.publish_own_presence() {
             tc.replica.announce_status(service, user, status);
         }
         let now = self.selection.all().to_vec();
         if now != tc.announced {
+            // Kept for the next tick when our `Player` has not arrived yet.
             if let Some(player) = self.presence_user_id().and_then(|own| self.own_player(own)) {
                 tc.replica.announce_selection(player, &now);
+                tc.announced = now;
             }
-            tc.announced = now;
         }
         if tc.told_loaded && tc.seeded_at.elapsed() >= RESEED {
             tc.seeded_at = Instant::now();
@@ -431,9 +437,14 @@ impl Shell {
 }
 
 /// The `SmoothGrid` of the place's last saved version, if it has terrain.
-fn saved_terrain(cookie: rbx_cloud::heartbeats::SessionCookie, place: u64) -> Result<Option<Vec<u8>>, String> {
+fn saved_terrain(
+    cookie: rbx_cloud::heartbeats::SessionCookie,
+    place: u64,
+) -> Result<Option<Vec<u8>>, String> {
     let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
-    let bytes = client.download_place_as(&cookie, place).map_err(|e| e.to_string())?;
+    let bytes = client
+        .download_place_as(&cookie, place)
+        .map_err(|e| e.to_string())?;
     let dom = rbx_viewer::parse_place(&bytes, std::path::Path::new("the saved place"))?;
     let mut stack = dom.root_refs().to_vec();
     while let Some(r) = stack.pop() {

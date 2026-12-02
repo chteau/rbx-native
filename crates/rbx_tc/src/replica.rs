@@ -252,7 +252,10 @@ impl Replica {
             id,
             "CollaboratorsService",
             "CollaboratorStatusUpdatedSignal",
-            &[crate::value::Value::Int(user as i64), crate::value::Value::Enum(status)],
+            &[
+                crate::value::Value::Int(user as i64),
+                crate::value::Value::Enum(status),
+            ],
         ) {
             let _ = self.outbox.send(encode::frame(&[item]));
         }

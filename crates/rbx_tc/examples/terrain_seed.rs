@@ -28,14 +28,25 @@ fn main() {
         let p = rep.poll(&mut dom);
         assert!(p.closed.is_none(), "{:?}", p.closed);
     }
-    println!("joined; live terrain grid: {:?}", grid(&dom).map(|g| g.len()));
-    let bytes = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config()).download_place_as(&cookie, place).unwrap();
+    println!(
+        "joined; live terrain grid: {:?}",
+        grid(&dom).map(|g| g.len())
+    );
+    let bytes = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
+        .download_place_as(&cookie, place)
+        .unwrap();
     let (saved, _) = rbx_binary::deserialize_with_names(&bytes).unwrap();
     let raw = grid(&saved);
     println!("saved terrain grid: {:?}", raw.as_ref().map(|g| g.len()));
     if let Some(raw) = raw {
         let g = rbx_terrain::smooth_grid::decode(&raw).unwrap();
-        println!("saved bounds {:?}; floor {:?}; mud ball {:?}; air ball {:?}", g.bounds(), g.get([0, -1, 0]).material, g.get([100, 7, 100]).material, g.get([-100, 1, -100]).material);
+        println!(
+            "saved bounds {:?}; floor {:?}; mud ball {:?}; air ball {:?}",
+            g.bounds(),
+            g.get([0, -1, 0]).material,
+            g.get([100, 7, 100]).material,
+            g.get([-100, 1, -100]).material
+        );
         rep.seed_terrain(&mut dom, &raw);
         println!("after seed: {:?}", grid(&dom).map(|g| g.len()));
     }

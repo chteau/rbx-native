@@ -1,5 +1,8 @@
 //! `scripts_test <universe> [secs]`: joins and prints every Script and its parent as it arrives.
-use rbx_tc::{items::Item, session::{Event, Session, BUILD_0_749}};
+use rbx_tc::{
+    items::Item,
+    session::{Event, Session, BUILD_0_749},
+};
 use std::{collections::HashMap, time::Duration};
 
 #[tokio::main(flavor = "current_thread")]
@@ -7,8 +10,11 @@ async fn main() {
     let a: Vec<String> = std::env::args().collect();
     let cookie = rbx_cloud::keyring::stored_session().expect("sign-in");
     let place = rbx_cloud::universe_root_place(&cookie, a[1].parse().unwrap()).unwrap();
-    let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749).await.unwrap();
-    let end = tokio::time::Instant::now() + Duration::from_secs(a.get(2).and_then(|x| x.parse().ok()).unwrap_or(20));
+    let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749)
+        .await
+        .unwrap();
+    let end = tokio::time::Instant::now()
+        + Duration::from_secs(a.get(2).and_then(|x| x.parse().ok()).unwrap_or(20));
     let mut names: HashMap<u64, String> = HashMap::new();
     loop {
         tokio::select! {
