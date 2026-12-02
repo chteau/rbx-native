@@ -29,6 +29,7 @@ impl GameSettingsWindow {
                 keys.push(InputKey::Local(i));
             }
         }
+        keys.push(InputKey::Share);
         let mut inputs = BTreeMap::new();
         for key in keys {
             let input = cx.new(|cx| InputState::new(window, cx));
@@ -84,6 +85,10 @@ impl GameSettingsWindow {
                 self.set_cloud(field, CloudValue::Text(text.to_string()), cx);
                 Ok(())
             }
+            InputKey::Share => {
+                self.team_create.share_name = text.trim().to_string();
+                Ok(())
+            }
             InputKey::Local(i) => {
                 let parsed =
                     model::parse_local(&LOCAL_FIELDS[i], &self.shell.read(cx).database, text);
@@ -112,6 +117,7 @@ impl GameSettingsWindow {
                     Some(CloudValue::Count(n)) | Some(CloudValue::Price(Some(n))) => n.to_string(),
                     _ => String::new(),
                 },
+                InputKey::Share => self.team_create.share_name.clone(),
                 InputKey::Local(i) => match self.local.value(i) {
                     Some(rbx_dom::Variant::Float32(v)) => format!("{v}"),
                     _ => String::new(),

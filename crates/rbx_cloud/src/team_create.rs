@@ -276,3 +276,133 @@ mod tests {
         }
     }
 }
+
+/// What a collaborator may do with an experience.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Can play the experience (Studio's "Playtest").
+    Play,
+    /// Can play and edit it (and so join Team Create).
+    Edit,
+}
+
+impl Access {
+    fn name(self) -> &'static str {
+        match self {
+            Access::Play => "Play",
+            Access::Edit => "Edit",
+        }
+    }
+}
+
+/// Someone the experience has been shared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Collaborator {
+    pub user_id: u64,
+    pub name: String,
+    /// The highest level they hold.
+    pub access: Access,
+}
+
+/// Everyone the experience is shared with, as Game Settings > Permissions
+/// lists them (`GET /v2/universes/{id}/permissions`).
+pub fn collaborators(cookie: &SessionCookie, universe_id: u64) -> Result<Vec<Collaborator>, CloudError> {
+    #[derive(Deserialize)]
+    struct Row {
+        #[serde(rename = "userId")]
+        user_id: String,
+        #[serde(rename = "userName")]
+        name: String,
+        action: String,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        data: Vec<Row>,
+    }
+    let url = format!("{DEVELOP}/v2/universes/{universe_id}/permissions");
+    let body = web::send(cookie, Method::Get, &url, &[])?;
+    Ok(serde_json::from_slice::<Reply>(&body)?
+        .data
+        .into_iter()
+        .filter_map(|r| {
+            Some(Collaborator {
+                user_id: r.user_id.parse().ok()?,
+                name: r.name,
+                access: if r.action == "Edit" { Access::Edit } else { Access::Play },
+            })
+        })
+        .collect())
+}
+
+/// Shares the experience with a user at `access`
+/// (`POST /v2/universes/{id}/permissions_batched`); Edit also grants Play,
+/// as Studio's dialog sends both.
+pub fn grant_access(
+    cookie: &SessionCookie,
+    universe_id: u64,
+    user_id: u64,
+    access: Access,
+) -> Result<(), CloudError> {
+    let actions: &[Access] = match access {
+        Access::Play => &[Access::Play],
+        Access::Edit => &[Access::Play, Access::Edit],
+    };
+    send_batch(cookie, universe_id, user_id, actions, false)
+}
+
+/// Takes a user's access back: both levels, so a user who was an editor
+/// goes entirely.
+pub fn revoke_access(cookie: &SessionCookie, universe_id: u64, user_id: u64) -> Result<(), CloudError> {
+    send_batch(cookie, universe_id, user_id, &[Access::Edit, Access::Play], true)
+}
+
+/// Moves a user to `access` (an editor made a player loses Edit only).
+pub fn set_access(
+    cookie: &SessionCookie,
+    universe_id: u64,
+    user_id: u64,
+    access: Access,
+) -> Result<(), CloudError> {
+    match access {
+        Access::Edit => grant_access(cookie, universe_id, user_id, Access::Edit),
+        Access::Play => {
+            send_batch(cookie, universe_id, user_id, &[Access::Edit], true)?;
+            grant_access(cookie, universe_id, user_id, Access::Play)
+        }
+    }
+}
+
+fn send_batch(
+    cookie: &SessionCookie,
+    universe_id: u64,
+    user_id: u64,
+    actions: &[Access],
+    remove: bool,
+) -> Result<(), CloudError> {
+    let body: Vec<_> = actions
+        .iter()
+        .map(|a| serde_json::json!({"action": a.name(), "subjectType": "User", "subjectId": user_id}))
+        .collect();
+    let body = serde_json::Value::Array(body);
+    let url = format!("{DEVELOP}/v2/universes/{universe_id}/permissions_batched");
+    let method = if remove { Method::DeleteJson(&body) } else { Method::Post(&body) };
+    web::send(cookie, method, &url, &[]).map(|_| ())
+}
+
+/// Looks a Roblox username up (`POST users.roblox.com/v1/usernames/users`),
+/// giving the user's id and exact spelling.
+pub fn user_by_name(cookie: &SessionCookie, name: &str) -> Result<Option<(u64, String)>, CloudError> {
+    #[derive(Deserialize)]
+    struct Row {
+        id: u64,
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        data: Vec<Row>,
+    }
+    let body = serde_json::json!({"usernames": [name], "excludeBannedUsers": true});
+    let url = "https://users.roblox.com/v1/usernames/users";
+    let reply = web::send(cookie, Method::Post(&body), url, &[])?;
+    Ok(serde_json::from_slice::<Reply>(&reply)?.data.into_iter().next().map(|r| (r.id, r.name)))
+}

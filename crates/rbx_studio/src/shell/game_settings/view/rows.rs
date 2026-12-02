@@ -158,7 +158,7 @@ impl GameSettingsWindow {
         }
     }
 
-    fn field_box(&self, key: InputKey, width: f32) -> AnyElement {
+    pub(super) fn field_box(&self, key: InputKey, width: f32) -> AnyElement {
         let Some(input) = self.inputs.get(&key) else {
             return div().into_any_element();
         };

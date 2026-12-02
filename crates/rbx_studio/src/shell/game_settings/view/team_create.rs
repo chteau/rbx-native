@@ -10,6 +10,8 @@ use crate::launcher::ui::{self, Weight};
 use super::super::super::settings_window::kit;
 use super::super::{tokens, GameSettingsWindow, Loading};
 use super::rows::{plain_row, row};
+use super::super::InputKey;
+use rbx_cloud::Access;
 
 const LABEL: &str = "Team Create";
 const DESCRIPTION: &str = "Enables collaboration and autosave to cloud.";
@@ -76,6 +78,7 @@ impl GameSettingsWindow {
                 error,
             ),
             self.members_row(),
+            self.collaborators_row(cx),
         ]
     }
 
@@ -188,6 +191,77 @@ impl GameSettingsWindow {
                     .gap(px(4.))
                     .child(kit::text(12.5, 18.).child("In this session"))
                     .children(body),
+            )
+            .into_any_element()
+    }
+
+    /// Who the experience is shared with, with the means to change that:
+    /// what Studio's Game Settings > Access lists.
+    fn collaborators_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tc = &self.team_create;
+        let small = |text: String| kit::text(11.5, 16.).text_color(tokens::text3()).child(text);
+        let mut list: Vec<AnyElement> = match &tc.collaborators {
+            None => vec![small("Checking\u{2026}".into()).into_any_element()],
+            Some(Err(message)) => vec![kit::text(11.5, 16.)
+                .text_color(ui::red())
+                .child(message.clone())
+                .into_any_element()],
+            Some(Ok(people)) if people.is_empty() => {
+                vec![small("Only you so far.".into()).into_any_element()]
+            }
+            Some(Ok(people)) => people
+                .iter()
+                .map(|c| {
+                    let id = c.user_id;
+                    let (other, label) = match c.access {
+                        Access::Edit => (Access::Play, "Can edit"),
+                        Access::Play => (Access::Edit, "Can play"),
+                    };
+                    h_flex()
+                        .gap(px(8.))
+                        .items_center()
+                        .child(kit::text(12.5, 18.).child(c.name.clone()))
+                        .child(
+                            ui::button(("gs-collab-role", id), label, Weight::Secondary, true)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_collaborator(id, Some(other), cx)
+                                })),
+                        )
+                        .child(
+                            ui::button(("gs-collab-remove", id), "Remove", Weight::Secondary, true)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_collaborator(id, None, cx)
+                                })),
+                        )
+                        .into_any_element()
+                })
+                .collect(),
+        };
+        let ready = !tc.share_name.is_empty() && !tc.share_busy;
+        list.push(
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(self.field_box(InputKey::Share, 200.))
+                .child(
+                    ui::button("gs-share-edit", "Add as editor", Weight::Secondary, ready)
+                        .on_click(cx.listener(|this, _, _, cx| this.share_with_typed(Access::Edit, cx))),
+                )
+                .child(
+                    ui::button("gs-share-play", "Add as player", Weight::Secondary, ready)
+                        .on_click(cx.listener(|this, _, _, cx| this.share_with_typed(Access::Play, cx))),
+                )
+                .into_any_element(),
+        );
+        if let Some(message) = &tc.share_error {
+            list.push(kit::text(11.5, 16.).text_color(ui::red()).child(message.clone()).into_any_element());
+        }
+        plain_row()
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(kit::text(12.5, 18.).child("Shared with"))
+                    .children(list),
             )
             .into_any_element()
     }

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 use rbx_cloud::heartbeats::SessionCookie;
-use rbx_cloud::{CloudError, MeshImageApis, SessionMember};
+use rbx_cloud::{Access, CloudError, Collaborator, MeshImageApis, SessionMember};
 
 use super::model::SwitchDraft;
 use super::{fetch, GameSettingsWindow, Loading};
@@ -51,6 +51,12 @@ pub(super) struct TeamCreate {
     /// False when a group owns the experience and the sign-in isn't the
     /// group's owner; Studio greys the switch out then.
     pub(super) mesh_apis_editable: bool,
+    /// Who the experience is shared with, once read.
+    pub(super) collaborators: Option<Result<Vec<Collaborator>, String>>,
+    /// The username typed into the share box.
+    pub(super) share_name: String,
+    pub(super) share_busy: bool,
+    pub(super) share_error: Option<String>,
 }
 
 /// What a save sends as the sign-in: who as, the universe, and each edited
@@ -80,6 +86,10 @@ impl TeamCreate {
             mesh_apis: SwitchDraft::default(),
             mesh_apis_loading: Loading::Idle,
             mesh_apis_editable: true,
+            collaborators: None,
+            share_name: String::new(),
+            share_busy: false,
+            share_error: None,
         }
     }
 
@@ -158,6 +168,7 @@ impl GameSettingsWindow {
         tc.mesh_apis = SwitchDraft::default();
         tc.mesh_apis_editable = true;
         tc.members = None;
+        tc.collaborators = None;
         let (Some(link), Some(web)) = (self.link.clone(), tc.web.clone()) else {
             tc.loading = Loading::Idle;
             tc.mesh_apis_loading = Loading::Idle;
@@ -167,6 +178,7 @@ impl GameSettingsWindow {
         tc.loading = Loading::Busy;
         tc.mesh_apis_loading = Loading::Busy;
         self.refresh_members(cx);
+        self.refresh_collaborators(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
             let (team_create, mesh_apis) = cx
@@ -225,6 +237,93 @@ impl GameSettingsWindow {
         .detach();
     }
 
+    pub(super) fn refresh_collaborators(&mut self, cx: &mut Context<Self>) {
+        let (Some(link), Some(web)) = (self.link.clone(), self.team_create.web.clone()) else {
+            return;
+        };
+        let universe = link.universe_id;
+        cx.spawn(async move |this, cx| {
+            let reply = cx
+                .background_spawn(async move { list_collaborators(&web, universe) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.link.as_ref().map(|l| l.universe_id) == Some(universe) {
+                    this.team_create.collaborators = Some(reply);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Shares the experience with the typed username at `access`.
+    pub(super) fn share_with_typed(&mut self, access: Access, cx: &mut Context<Self>) {
+        let name = self.team_create.share_name.clone();
+        if name.is_empty() || self.team_create.share_busy {
+            return;
+        }
+        self.share_change(cx, move |web, universe| match web {
+            Web::Live(cookie) => {
+                let (id, _) = rbx_cloud::user_by_name(cookie, &name)
+                    .map_err(|e| describe(&e))?
+                    .ok_or_else(|| format!("No Roblox user is named {name}."))?;
+                rbx_cloud::set_access(cookie, universe, id, access).map_err(|e| describe(&e))
+            }
+            Web::Mock => Ok(()),
+        });
+    }
+
+    /// Moves a collaborator to `access`, or takes theirs away with `None`.
+    pub(super) fn set_collaborator(&mut self, user_id: u64, access: Option<Access>, cx: &mut Context<Self>) {
+        if self.team_create.share_busy {
+            return;
+        }
+        self.share_change(cx, move |web, universe| match web {
+            Web::Live(cookie) => match access {
+                Some(a) => rbx_cloud::set_access(cookie, universe, user_id, a),
+                None => rbx_cloud::revoke_access(cookie, universe, user_id),
+            }
+            .map_err(|e| describe(&e)),
+            Web::Mock => Ok(()),
+        });
+    }
+
+    fn share_change(
+        &mut self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&Web, u64) -> Result<(), String> + Send + 'static,
+    ) {
+        let (Some(link), Some(web)) = (self.link.clone(), self.team_create.web.clone()) else {
+            return;
+        };
+        self.team_create.share_busy = true;
+        self.team_create.share_error = None;
+        let universe = link.universe_id;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let reply = cx
+                .background_spawn(async move {
+                    run(&web, universe)?;
+                    list_collaborators(&web, universe)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let tc = &mut this.team_create;
+                tc.share_busy = false;
+                match reply {
+                    Ok(list) => {
+                        tc.collaborators = Some(Ok(list));
+                        tc.share_name.clear();
+                        this.reseed = true;
+                    }
+                    Err(message) => tc.share_error = Some(message),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn set_team_create(&mut self, on: bool, cx: &mut Context<Self>) {
         self.team_create.draft.set(on);
         self.notice = None;
@@ -235,6 +334,17 @@ impl GameSettingsWindow {
         self.team_create.mesh_apis.set(on);
         self.notice = None;
         cx.notify();
+    }
+}
+
+fn list_collaborators(web: &Web, universe_id: u64) -> Result<Vec<Collaborator>, String> {
+    match web {
+        Web::Live(cookie) => rbx_cloud::collaborators(cookie, universe_id).map_err(|e| describe(&e)),
+        Web::Mock => Ok(vec![Collaborator {
+            user_id: 3,
+            name: "obby_architect".to_string(),
+            access: Access::Edit,
+        }]),
     }
 }
 
