@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02
+
+- **Local Run knows Studio 0.749's new API.** The new particle warp and detail layers, `Atmosphere.StartDistance`, `AudioRecorder.Layout` and the two new `TextChatCommand` properties read and write with Studio's defaults, `AnimationPlayer` can be made and behaves like Studio's (it takes Play but never plays yet), and everything Roblox hasn't switched on yet (AnimatedImage, QueueService, `InputBinding:Recalibrate`, the layered clothing toggle and the rest) fails with the exact error Studio gives, so a `pcall` sees the same thing in Local Run as in a real Play. Checked line by line against real Studio 0.749. (@chteau)
+
 ## 2026-11-30
 
 - **Tabs have their width on Windows.** Every tab drew zero-wide, so a tab-indented script showed flush left in the Script Editor and the Command Bar, even though the column in the status bar still counted the tabs. DirectWrite moves the text after a tab over instead of giving the tab a width, and our text drawing only added up the characters' own widths. It follows DirectWrite's position now, and the caret, clicks and selection land on the tab instead of the code after it. (@chteau)
