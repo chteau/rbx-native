@@ -115,7 +115,7 @@ pub fn local_items(
             vec![("Name".into(), Value::String(inst.name().to_string()))];
         let mut refs = Vec::new();
         for (k, v) in inst.properties() {
-            if k == "SmoothGrid" {
+            if k == "SmoothGrid" || k == "PhysicsGrid" {
                 continue; // terrain goes as its own packets (`terrain`)
             }
             match value_of(model, v) {
@@ -173,7 +173,7 @@ pub fn local_items(
             changed.push(("Name", None));
         }
         for (k, v) in new.properties() {
-            if k != "SmoothGrid" && old.properties().get(k) != Some(v) {
+            if k != "SmoothGrid" && k != "PhysicsGrid" && old.properties().get(k) != Some(v) {
                 changed.push((k, Some(v)));
             }
         }

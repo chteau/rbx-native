@@ -261,7 +261,11 @@ impl Decoder {
             0x14 => {
                 region_coord(r)?;
                 r.take(8)?;
-                r.u32()?;
+                // The count after it is absent in the join-time form (a frame
+                // that ends right here, before its zero byte).
+                if r.left() > 4 {
+                    r.u32()?;
+                }
                 out.push(Item::Other(kind));
             }
             // Cloud edit appends an attribute-version byte (always 1 so far).
