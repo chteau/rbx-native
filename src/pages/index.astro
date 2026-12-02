@@ -66,15 +66,15 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
   </div>
 
   <p class="feature-group">New in 0.3.0</p>
-  <HomeFeature wide title="Local Run" icon="spawn-location" image="local-run" label="Play (local): the noob in a place running on our own runtime, with the Core GUI and player list">
+  <HomeFeature wide title="Local Run" icon="spawn-location" image="local-run" href="/features/local-run/" label="Play (local): the noob in a place running on our own runtime, with the Core GUI and player list">
     <p class="lead">Hit Play (local) and your place runs right in the 3D view, on our own Roblox runtime written from scratch. No Roblox client, no Studio, no sandbox publish, and it works offline.</p>
     <p>Server and client scripts, physics, Humanoids, your avatar, replication and the Core GUI are all in. Run (local) runs just the server, Server &amp; Clients starts 1 to 8 players in their own tabs. Real Play is still the reference, this one is for testing fast.</p>
   </HomeFeature>
   <div class="feature-row">
-    <HomeFeature title="Script Sync" image="script-sync" label="Sync with Directory in the Explorer's right-click menu">
+    <HomeFeature title="Script Sync" image="script-sync" href="/features/script-sync/" label="Sync with Directory in the Explorer's right-click menu">
       <p>Right-click a folder in the Explorer, Sync with Directory, and its scripts stay synced both ways with plain <code>.luau</code> files on disk. Studio's own naming, no Rojo or Argon project needed.</p>
     </HomeFeature>
-    <HomeFeature title="Roblox Studio Dark" image="studio-dark" href="/features/themes/" label="The editor in the Roblox Studio Dark theme">
+    <HomeFeature title="Roblox Studio Dark" image="studio-dark" href="/features/themes/#roblox-studio-dark" label="The editor in the Roblox Studio Dark theme">
       <p>A fourth built-in theme, Studio in dark mode down to the byte. Every colour got read straight out of real Studio, script editor included.</p>
     </HomeFeature>
     <HomeFeature title="Studio 0.748's buttons" image="model-tools" label="Model › Constraint: the Attachment, Constraint and Weld tiles, and a rope just made between a beam and a ball">
@@ -82,8 +82,8 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
     </HomeFeature>
   </div>
   <ul class="feature-notes">
-    <li class="reveal"><strong>Offline mode</strong> No internet? The whole app keeps going from the cache, and Make available offline packs a place's assets so it still plays.</li>
-    <li class="reveal"><strong>EditableMesh and EditableImage</strong> Every AssetService constructor and method, in Play (local), the Command Bar and plugins. The 3D view redraws whatever a script changes.</li>
+    <li class="reveal"><strong>Offline mode</strong> No internet? The whole app keeps going from the cache, and Make available offline packs a place's assets so it still plays. <a href="/features/offline-mode/">More on offline mode</a>.</li>
+    <li class="reveal"><strong>EditableMesh and EditableImage</strong> Every AssetService constructor and method, in Play (local), the Command Bar and plugins. The 3D view redraws whatever a script changes. <a href="/features/editables/">More on editables</a>.</li>
     <li class="reveal"><strong>Solid modeling on meshes</strong> Union, Intersect and Negate take MeshParts, carved as their real triangles. It's a beta, <a href="/features/unions/">unions</a> have the details.</li>
   </ul>
 
