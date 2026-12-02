@@ -3,7 +3,10 @@ use rbx_tc::{replica::Replica, session::BUILD_0_749};
 use std::time::{Duration, Instant};
 
 fn main() {
-    let place: u64 = std::env::args().nth(1).and_then(|p| p.parse().ok()).expect("usage: collab <place id>");
+    let place: u64 = std::env::args()
+        .nth(1)
+        .and_then(|p| p.parse().ok())
+        .expect("usage: collab <place id>");
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
     let mut r = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
     let mut dom = rbx_dom::WeakDom::new();
@@ -18,8 +21,20 @@ fn main() {
         if i.class() == "CollaboratorsService" || i.name() == "CollaboratorsService" {
             fn walk(dom: &rbx_dom::WeakDom, r: rbx_dom::Ref, d: usize) {
                 let i = dom.get(r).unwrap();
-                println!("{}{} [{}] {:?}", "  ".repeat(d), i.name(), i.class(), i.properties().iter().filter(|(k, _)| !k.starts_with("Attr")).map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>());
-                for c in i.children() { walk(dom, *c, d + 1) }
+                println!(
+                    "{}{} [{}] {:?}",
+                    "  ".repeat(d),
+                    i.name(),
+                    i.class(),
+                    i.properties()
+                        .iter()
+                        .filter(|(k, _)| !k.starts_with("Attr"))
+                        .map(|(k, v)| format!("{k}={v:?}"))
+                        .collect::<Vec<_>>()
+                );
+                for c in i.children() {
+                    walk(dom, *c, d + 1)
+                }
             }
             walk(&dom, *root, 0);
         }

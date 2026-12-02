@@ -1,16 +1,25 @@
 //! Live check: `live <place id> [seconds]` joins, builds the model and prints
 //! a summary of the tree. Reads the sign-in from the keyring; prints no tokens.
 
-use rbx_tc::{items::Item, model::Model, session::{Event, Session, BUILD_0_749}};
+use rbx_tc::{
+    items::Item,
+    model::Model,
+    session::{Event, Session, BUILD_0_749},
+};
 use std::time::Duration;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let place: u64 = a.get(1).and_then(|p| p.parse().ok()).expect("usage: live <place id> [seconds]");
+    let place: u64 = a
+        .get(1)
+        .and_then(|p| p.parse().ok())
+        .expect("usage: live <place id> [seconds]");
     let secs: u64 = a.get(2).and_then(|p| p.parse().ok()).unwrap_or(15);
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
-    let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749).await.unwrap_or_else(|e| panic!("{e}"));
+    let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
     println!("joined");
     let mut m = Model::new();
     let mut dom = rbx_dom::WeakDom::new();
@@ -28,13 +37,37 @@ async fn main() {
             }
         }
     }
-    if let Some(ws) = dom.root_refs().iter().copied().find(|r| dom.get(*r).unwrap().class() == "Workspace") {
+    if let Some(ws) = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).unwrap().class() == "Workspace")
+    {
         for c in dom.get(ws).unwrap().children() {
             let i = dom.get(*c).unwrap();
-            println!("  Workspace/{} [{}] props {}", i.name(), i.class(), i.properties().len());
-            if i.name().starts_with("NativeTC") { println!("    {:?}", i.properties().iter().filter(|(k, _)| matches!(k.as_str(), "Source" | "Transparency" | "Color3uint8" | "size" | "Anchored")).collect::<Vec<_>>()); }
+            println!(
+                "  Workspace/{} [{}] props {}",
+                i.name(),
+                i.class(),
+                i.properties().len()
+            );
+            if i.name().starts_with("NativeTC") {
+                println!(
+                    "    {:?}",
+                    i.properties()
+                        .iter()
+                        .filter(|(k, _)| matches!(
+                            k.as_str(),
+                            "Source" | "Transparency" | "Color3uint8" | "size" | "Anchored"
+                        ))
+                        .collect::<Vec<_>>()
+                );
+            }
         }
     }
-    println!("{n} items, {other} other, {} root instances", dom.root_refs().len());
+    println!(
+        "{n} items, {other} other, {} root instances",
+        dom.root_refs().len()
+    );
     s.close();
 }

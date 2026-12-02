@@ -15,12 +15,18 @@ pub enum Value {
     /// A plain enum value (the property's schema type names the enum).
     Enum(u32),
     /// An enum value tagged with its enum index (inside arrays and maps).
-    EnumItem { index: u16, value: u32 },
+    EnumItem {
+        index: u16,
+        value: u32,
+    },
     Color3([f32; 3]),
     Color3u8([u8; 3]),
     Vector2([f32; 2]),
     Vector3([f32; 3]),
-    CFrame { pos: [f32; 3], rot: [f32; 9] },
+    CFrame {
+        pos: [f32; 3],
+        rot: [f32; 9],
+    },
     /// An instance reference: the server's referent, `None` for nil.
     Ref(Option<u64>),
     /// A shared string, by its 16-byte hash.
@@ -28,7 +34,10 @@ pub enum Value {
     Array(Vec<Value>),
     Dict(Vec<(String, Value)>),
     /// A type we keep opaque: wire type id and its exact bytes.
-    Raw { ty: u8, bytes: Vec<u8> },
+    Raw {
+        ty: u8,
+        bytes: Vec<u8>,
+    },
 }
 
 /// Handles of net assets (meshes, unions) carry a guid and index.
@@ -60,7 +69,11 @@ impl Reader<'_> {
             return Err("reference scope exceeds u32".into());
         }
         let index = u64::from(self.u32()?);
-        Ok(Some(if scope == 1 { index } else { scope << 32 | index }))
+        Ok(Some(if scope == 1 {
+            index
+        } else {
+            scope << 32 | index
+        }))
     }
 
     fn f32s<const N: usize>(&mut self) -> Result<[f32; N]> {
@@ -120,7 +133,13 @@ fn replication_pv_v1(r: &mut Reader) -> Result<()> {
     let flags = r.u8()?;
     if flags & 0x80 == 0 {
         let exp = r.u8()? >> 3;
-        r.take(if exp <= 4 { 4 } else if exp <= 10 { 6 } else { 8 })?;
+        r.take(if exp <= 4 {
+            4
+        } else if exp <= 10 {
+            6
+        } else {
+            8
+        })?;
     }
     match flags & 0x1f {
         0x1f => {
@@ -199,8 +218,14 @@ impl Schema {
 
     fn tagged(&self, r: &mut Reader, prefixed: bool, depth: usize) -> Result<Value> {
         match r.u8()? {
-            0 => Ok(Value::Raw { ty: 3, bytes: vec![] }),
-            7 => Ok(Value::EnumItem { index: r.u16()?, value: r.varint()? as u32 }),
+            0 => Ok(Value::Raw {
+                ty: 3,
+                bytes: vec![],
+            }),
+            7 => Ok(Value::EnumItem {
+                index: r.u16()?,
+                value: r.varint()? as u32,
+            }),
             t => self.value_at(t, r, prefixed, depth + 1),
         }
     }
@@ -209,7 +234,12 @@ impl Schema {
         if depth > 32 {
             return Err("value nesting".into());
         }
-        let raw = |r: &mut Reader, n: usize| -> Result<Value> { Ok(Value::Raw { ty, bytes: r.take(n)?.to_vec() }) };
+        let raw = |r: &mut Reader, n: usize| -> Result<Value> {
+            Ok(Value::Raw {
+                ty,
+                bytes: r.take(n)?.to_vec(),
+            })
+        };
         Ok(match ty {
             0x02 => {
                 let n = r.varint()? as usize;
@@ -240,12 +270,18 @@ impl Schema {
             0x1a => {
                 let pos = r.f32s()?;
                 let id = r.u8()?;
-                Value::CFrame { pos, rot: rotation(id, r)? }
+                Value::CFrame {
+                    pos,
+                    rot: rotation(id, r)?,
+                }
             }
             0x1b => {
                 let pos = r.f32s()?;
                 let id = r.u8()?;
-                Value::CFrame { pos, rot: rotation_compressed(id, r)? }
+                Value::CFrame {
+                    pos,
+                    rot: rotation_compressed(id, r)?,
+                }
             }
             0x1c | 0x45 => Value::Ref(r.reference()?),
             0x1d..=0x20 => {
@@ -263,7 +299,11 @@ impl Schema {
                         None => arr.push(v),
                     }
                 }
-                if map { Value::Dict(dict) } else { Value::Array(arr) }
+                if map {
+                    Value::Dict(dict)
+                } else {
+                    Value::Array(arr)
+                }
             }
             0x21 => Value::String(self.content_id(r, prefixed)?),
             0x22 => Value::Int(r.varint()? as i64),
@@ -277,8 +317,17 @@ impl Schema {
             0x27 => raw(r, 20)?,
             0x29 => {
                 let f = r.u8()?;
-                let n = if f & 1 == 0 { 0 } else if f >= 2 { 24 } else { 20 };
-                Value::Raw { ty, bytes: [&[f][..], r.take(n)?].concat() }
+                let n = if f & 1 == 0 {
+                    0
+                } else if f >= 2 {
+                    24
+                } else {
+                    20
+                };
+                Value::Raw {
+                    ty,
+                    bytes: [&[f][..], r.take(n)?].concat(),
+                }
             }
             0x2b => raw(r, 12)?,
             0x2c => Value::Int(r.zigzag()?),
@@ -286,8 +335,17 @@ impl Schema {
                 let b = r.u8()?;
                 if b & 0x80 != 0 {
                     let lo = b & 0x7f;
-                    let idx = if lo == 0x7f { 0x7f + r.varint()? as usize } else { usize::from(lo) };
-                    Value::String(self.names.get(idx).cloned().ok_or_else(|| format!("name index {idx}"))?)
+                    let idx = if lo == 0x7f {
+                        0x7f + r.varint()? as usize
+                    } else {
+                        usize::from(lo)
+                    };
+                    Value::String(
+                        self.names
+                            .get(idx)
+                            .cloned()
+                            .ok_or_else(|| format!("name index {idx}"))?,
+                    )
                 } else if b == 0x7f {
                     Value::String(r.varstr()?)
                 } else {
@@ -297,11 +355,21 @@ impl Schema {
             0x32 | 0x33 => {
                 let b = r.u8()?;
                 if b & 0x80 == 0 {
-                    Value::Raw { ty: 0x32, bytes: vec![] }
+                    Value::Raw {
+                        ty: 0x32,
+                        bytes: vec![],
+                    }
                 } else {
                     let id = b & 0x7f;
-                    let rot = if ty == 0x32 { rotation(id, r)? } else { rotation_compressed(id, r)? };
-                    Value::CFrame { pos: r.f32s()?, rot }
+                    let rot = if ty == 0x32 {
+                        rotation(id, r)?
+                    } else {
+                        rotation_compressed(id, r)?
+                    };
+                    Value::CFrame {
+                        pos: r.f32s()?,
+                        rot,
+                    }
                 }
             }
             0x35 => {
@@ -312,7 +380,10 @@ impl Schema {
                 }
                 let n = r.u32()? as usize;
                 r.take(n)?;
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
             0x36 => {
                 let start = r.pos();
@@ -321,7 +392,10 @@ impl Schema {
                     let n = r.u32()? as usize;
                     r.take(n)?;
                 }
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
             0x38 => {
                 let (comp, size) = (r.varint()? as usize, r.varint()? as usize);
@@ -337,24 +411,40 @@ impl Schema {
             }
             0x39 => {
                 let start = r.pos();
-                if self.replication_pv_v2() { replication_pv_v2(r)? } else { replication_pv_v1(r)? }
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                if self.replication_pv_v2() {
+                    replication_pv_v2(r)?
+                } else {
+                    replication_pv_v1(r)?
+                }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
             0x3a => {
                 let start = r.pos();
                 r.take(7)?;
                 let n = usize::from(r.u8()?);
                 r.take(n)?;
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
-            0x3b | 0x3c => Value::Raw { ty, bytes: skip_net_asset(r, self)? },
+            0x3b | 0x3c => Value::Raw {
+                ty,
+                bytes: skip_net_asset(r, self)?,
+            },
             0x3d => match r.varint()? {
                 0 => Value::String(String::new()),
                 1 | 3 => Value::String(self.content_id(r, prefixed)?),
                 2 => {
                     let start = r.pos();
                     r.reference()?;
-                    Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                    Value::Raw {
+                        ty,
+                        bytes: r.rest_from(start).to_vec(),
+                    }
                 }
                 k => return Err(format!("content kind {k:#x}")),
             },
@@ -362,7 +452,10 @@ impl Schema {
                 let start = r.pos();
                 let n = usize::from(r.u8()?);
                 r.take(n * 8)?;
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
             0x41 => raw(r, 13)?,
             0x42 => raw(r, 3)?,
@@ -371,7 +464,10 @@ impl Schema {
                 for _ in 0..4 {
                     r.varint()?;
                 }
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
             0x46 => raw(r, 15)?,
             0x47 => {
@@ -387,7 +483,10 @@ impl Schema {
                     }
                     _ => {}
                 }
-                Value::Raw { ty, bytes: r.rest_from(start).to_vec() }
+                Value::Raw {
+                    ty,
+                    bytes: r.rest_from(start).to_vec(),
+                }
             }
             t => return Err(format!("value type {t:#x}")),
         })

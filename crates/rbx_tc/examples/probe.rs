@@ -6,15 +6,43 @@ use std::time::Duration;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    let place: u64 = std::env::args().nth(1).and_then(|a| a.parse().ok()).expect("usage: probe <place id>");
+    let place: u64 = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+        .expect("usage: probe <place id>");
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
-    let attempt = format!("{:032x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
-    let attempt = format!("{}-{}-{}-{}-{}", &attempt[..8], &attempt[8..12], &attempt[12..16], &attempt[16..20], &attempt[20..]);
-    let settings = rbx_tc::matchmaker::join(cookie.expose_secret(), place, &attempt, Duration::from_secs(60))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let attempt = format!(
+        "{:032x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let attempt = format!(
+        "{}-{}-{}-{}-{}",
+        &attempt[..8],
+        &attempt[8..12],
+        &attempt[12..16],
+        &attempt[16..20],
+        &attempt[20..]
+    );
+    let settings = rbx_tc::matchmaker::join(
+        cookie.expose_secret(),
+        place,
+        &attempt,
+        Duration::from_secs(60),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let target = rbx_tc::joinscript::QuicTarget::parse(&settings).unwrap_or_else(|e| panic!("{e}"));
-    println!("joined: {} relay(s), rcc {}:{}", target.relays.len(), target.rcc.0, target.rcc.1);
-    let (_ep, conn) = rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749).await.unwrap_or_else(|e| panic!("{e}"));
+    println!(
+        "joined: {} relay(s), rcc {}:{}",
+        target.relays.len(),
+        target.rcc.0,
+        target.rcc.1
+    );
+    let (_ep, conn) = rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
     println!("QUIC up, rtt {:?}", conn.rtt());
     let end = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {

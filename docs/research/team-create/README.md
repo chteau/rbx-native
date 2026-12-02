@@ -44,14 +44,43 @@ verification, `8a` submit ticket (user id, ticket, per-build block, compacted
 ## Server to client
 
 `a9` is an LZ4-block wrapper (varint uncompressed length, then the block).
-Then `93` (protocol sync reply), `97` (network schema, zstd), `83` (ID_DATA
-items). The item layouts still have to be derived from the relay corpus
-(`rbx-native-targets/tc-corpus/relay.txt`, private; it includes a Part
-create/change/attribute/destroy trace).
+Then `93` (protocol sync reply), `97` (schema: a zstd frame at offset 9 holding
+enums, classes with their properties and events, content prefixes and the
+common-name dictionary), `81` (globals: seven flag bytes, then the varint
+namespace this client's own instances use, 6 in the captures), `84`, and `83`
+(ID_DATA): items until a zero byte. `schema.rs`, `value.rs` and `items.rs`
+decode them; every message of a captured session decodes (tests need
+`RBX_TC_CAPTURE_DIR`). Item kinds: `01` delete, `02` new object (two property
+groups, shared strings inline, parent), `03` change property (global property
+index, version byte, value; the index one past the last is the parent), `07`
+event, `0b`/`0d`/`16` join data (zstd record batches, staged in `16`), `10` tag
+(13 = initial data complete), `15` attribute, `1b` destroy, plus the stream and
+ping items that are read and skipped.
 
-## Still to build
+## Client to server
 
-Schema (`97`) and item decoders, the `rbx_dom` model, outgoing edits,
-presence, drafts, save. Per-build constants (`BUILD_0_749`, the `90`/`8a`
-blocks, the `92` mask) change with each Studio release: re-capture with
-`tools/tc-capture`.
+`encode.rs` writes `83 <item>* 00`. Verified live: creates, property changes,
+reparents, deletes, script `Source` (a shared string, its text sent with the
+first item that names its hash) all land and persist (a fresh join sees them).
+Rules found the hard way: properties go in ascending schema index within a
+group; reference, ContentId and script-source types belong to the first group;
+a reference property inside a new object closes the session, so send it as a
+change afterwards; resending a shared string's text closes it too. A closed
+session says why in its close code (`session::describe_close`).
+
+## Per-build constants
+
+`crates/rbx_tc/src/builds/<version>/` and `transport::BUILD_*` hold what the
+server checks that changes with Roblox's client build: the ClientHello
+extension values, the flag list and digest in `90`, the block in `8a`, the
+`92` mask. They were identical across two sessions of one build. For a new
+build, capture a Studio join with `tools/tc-capture`, split `90` and `8a` at
+the length prefix of their JSON (take the prefix's own bytes out of the
+constant; it is a varint of one to three bytes) and add a `Build`.
+
+## Known gaps
+
+Other users' cameras and selections (they arrive as `CloudEdit*` events),
+terrain, union geometry (`a5`), and script drafts. Two sessions of one account
+evict each other (close code `0x114`), so a second Studio on the same account
+cannot watch a native session.

@@ -57,9 +57,17 @@ pub fn hello(client_ticket: &str) -> Result<Vec<u8>> {
     if f.len() < 5 {
         return Err("ClientTicket has fewer than five fields".into());
     }
-    let suite: u8 = f[4].parse().map_err(|_| "ClientTicket suite is not a number")?;
-    let (a, b) = (B64.decode(f[2]).map_err(|e| e.to_string())?, B64.decode(f[3]).map_err(|e| e.to_string())?);
-    let (la, lb) = (u8::try_from(a.len()).map_err(|_| "hello field too long")?, u8::try_from(b.len()).map_err(|_| "hello field too long")?);
+    let suite: u8 = f[4]
+        .parse()
+        .map_err(|_| "ClientTicket suite is not a number")?;
+    let (a, b) = (
+        B64.decode(f[2]).map_err(|e| e.to_string())?,
+        B64.decode(f[3]).map_err(|e| e.to_string())?,
+    );
+    let (la, lb) = (
+        u8::try_from(a.len()).map_err(|_| "hello field too long")?,
+        u8::try_from(b.len()).map_err(|_| "hello field too long")?,
+    );
     let mut m = vec![0xa8, suite, la];
     m.extend_from_slice(&a);
     m.push(lb);
@@ -98,7 +106,10 @@ pub fn player_json(s: &Value) -> String {
         ("PrivateServerID", g("PrivateServerID")),
         ("IsUnknownOrUnder13", under13.clone()),
         ("IsUnder13", under13),
-        ("WhoCanWhisperChatWithMeInExperiences", g("WhoCanWhisperChatWithMeInExperiences")),
+        (
+            "WhoCanWhisperChatWithMeInExperiences",
+            g("WhoCanWhisperChatWithMeInExperiences"),
+        ),
         ("SuperSafeChat", g("SuperSafeChat")),
         ("MembershipType", g("MembershipType")),
         ("GameChatType", g("GameChatType")),
@@ -132,7 +143,8 @@ pub fn protocol_sync(head: &[u8], s: &Value, tail: &[u8; 20]) -> Vec<u8> {
 pub fn submit_ticket(s: &Value, middle: &[u8], tail: &[u8; 4]) -> Result<Vec<u8>> {
     let uid = s["UserId"].as_i64().ok_or("no UserId")?;
     let ticket = s["ClientTicket"].as_str().ok_or("no ClientTicket")?;
-    let sid: Value = serde_json::from_str(s["SessionId"].as_str().ok_or("no SessionId")?).map_err(|e| e.to_string())?;
+    let sid: Value = serde_json::from_str(s["SessionId"].as_str().ok_or("no SessionId")?)
+        .map_err(|e| e.to_string())?;
     let mut m = vec![0x8a];
     put_varint(&mut m, zigzag(uid));
     put_varstr(&mut m, ticket.as_bytes());
@@ -176,8 +188,13 @@ mod tests {
     /// `relay.txt`), so it only runs when that is set.
     #[test]
     fn matches_a_real_studio_capture() {
-        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
-        let reply: Value = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/joinreply.json")).unwrap()).unwrap();
+        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else {
+            return;
+        };
+        let reply: Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{dir}/joinreply.json")).unwrap(),
+        )
+        .unwrap();
         let s = match &reply["settings"] {
             Value::String(x) => serde_json::from_str(x).unwrap(),
             v => v.clone(),
@@ -188,15 +205,23 @@ mod tests {
                 .filter(|l| l.contains("C>S MSG 4 [0, 0, 0, 1]"))
                 .filter_map(|l| {
                     let h = l.rsplit(' ').next()?;
-                    let b: Vec<u8> = (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap()).collect();
+                    let b: Vec<u8> = (0..h.len() / 2)
+                        .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+                        .collect();
                     (b[0] == id).then_some(b)
                 })
                 .next()
                 .unwrap()
         };
-        assert_eq!(hello(s["ClientTicket"].as_str().unwrap()).unwrap(), msg(0xa8));
+        assert_eq!(
+            hello(s["ClientTicket"].as_str().unwrap()).unwrap(),
+            msg(0xa8)
+        );
         let sync = msg(0x90);
-        let j = sync.windows(12).position(|w| w == b"{\"AccountAge").unwrap();
+        let j = sync
+            .windows(12)
+            .position(|w| w == b"{\"AccountAge")
+            .unwrap();
         let (mut head_end, mut found) = (0, false);
         for k in 1..=3 {
             let mut p = j - k;
@@ -209,7 +234,11 @@ mod tests {
         }
         assert!(found);
         let tail: [u8; 20] = sync[sync.len() - 20..].try_into().unwrap();
-        assert_eq!(protocol_sync(&sync[..head_end], &s, &tail), sync, "0x90 differs");
+        assert_eq!(
+            protocol_sync(&sync[..head_end], &s, &tail),
+            sync,
+            "0x90 differs"
+        );
         let t = msg(0x8a);
         let ticket_end = {
             let mut p = 1;
@@ -218,8 +247,19 @@ mod tests {
             p + n
         };
         let sj = t.windows(11).position(|w| w == b"{\"SessionId").unwrap();
-        let mid_end = (1..=3).find(|k| { let mut p = sj - k; get_varint(&t, &mut p).is_some() && p == sj && sj + (get_varint(&t, &mut (sj - k)).unwrap() as usize) + 4 == t.len() }).unwrap();
+        let mid_end = (1..=3)
+            .find(|k| {
+                let mut p = sj - k;
+                get_varint(&t, &mut p).is_some()
+                    && p == sj
+                    && sj + (get_varint(&t, &mut (sj - k)).unwrap() as usize) + 4 == t.len()
+            })
+            .unwrap();
         let tail: [u8; 4] = t[t.len() - 4..].try_into().unwrap();
-        assert_eq!(submit_ticket(&s, &t[ticket_end..sj - mid_end], &tail).unwrap(), t, "0x8a differs");
+        assert_eq!(
+            submit_ticket(&s, &t[ticket_end..sj - mid_end], &tail).unwrap(),
+            t,
+            "0x8a differs"
+        );
     }
 }

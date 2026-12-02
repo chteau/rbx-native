@@ -21,7 +21,13 @@ struct Pinned {
 
 /// DER SubjectPublicKeyInfo of an ed25519 key.
 fn ed25519_spki(key: &[u8; 32]) -> Vec<u8> {
-    [&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00][..], key].concat()
+    [
+        &[
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+        ][..],
+        key,
+    ]
+    .concat()
 }
 
 impl ServerCertVerifier for Pinned {
@@ -40,7 +46,9 @@ impl ServerCertVerifier for Pinned {
         if end_entity.as_ref() == self.spki {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::General("server key is not the one in the join script".into()))
+            Err(rustls::Error::General(
+                "server key is not the one in the join script".into(),
+            ))
         }
     }
 
@@ -59,7 +67,12 @@ impl ServerCertVerifier for Pinned {
         c: &CertificateDer<'_>,
         d: &DigitallySignedStruct,
     ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature_with_raw_key(m, &rustls::pki_types::SubjectPublicKeyInfoDer::from(c.as_ref()), d, &self.algs)
+        rustls::crypto::verify_tls13_signature_with_raw_key(
+            m,
+            &rustls::pki_types::SubjectPublicKeyInfoDer::from(c.as_ref()),
+            d,
+            &self.algs,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -80,14 +93,18 @@ pub struct Profile {
 pub const BUILD_0_749: Profile = Profile {
     caps: [0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10],
     block: [
-        0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0x1f, 0x73,
-        0x58, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0,
+        0, 0, 0, 0, 0x1f, 0x73, 0x58, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
     ],
 };
 
 /// Dial the first relay that answers. Keep the endpoint alive as long as the
 /// connection. Must run inside a tokio runtime.
-pub async fn connect(t: &QuicTarget, profile: &Profile) -> Result<(quinn::Endpoint, quinn::Connection)> {
+pub async fn connect(
+    t: &QuicTarget,
+    profile: &Profile,
+) -> Result<(quinn::Endpoint, quinn::Connection)> {
     let mut provider = rustls::crypto::ring::default_provider();
     let algs = provider.signature_verification_algorithms;
     provider.cipher_suites = vec![
@@ -98,7 +115,10 @@ pub async fn connect(t: &QuicTarget, profile: &Profile) -> Result<(quinn::Endpoi
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| format!("tls: {e}"))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(Pinned { spki: ed25519_spki(&t.server_key), algs }))
+        .with_custom_certificate_verifier(Arc::new(Pinned {
+            spki: ed25519_spki(&t.server_key),
+            algs,
+        }))
         .with_no_client_auth();
     tls.alpn_protocols = vec![ALPN.to_vec()];
     tls.rbx_hello_extensions = Some((profile.caps.to_vec(), profile.block.to_vec()));
@@ -108,11 +128,14 @@ pub async fn connect(t: &QuicTarget, profile: &Profile) -> Result<(quinn::Endpoi
         .tls13()
         .and_then(|s| s.quic_suite())
         .ok_or("no initial suite")?;
-    let qc = quinn::crypto::rustls::QuicClientConfig::with_initial(Arc::new(tls), initial).map_err(|e| format!("quic tls: {e}"))?;
+    let qc = quinn::crypto::rustls::QuicClientConfig::with_initial(Arc::new(tls), initial)
+        .map_err(|e| format!("quic tls: {e}"))?;
     let mut cfg = quinn::ClientConfig::new(Arc::new(qc));
     let mut tc = quinn::TransportConfig::default();
     // The 31-byte RUPP header rides inside the path MTU: stay at the QUIC minimum.
-    tc.initial_mtu(1200).min_mtu(1200).mtu_discovery_config(None);
+    tc.initial_mtu(1200)
+        .min_mtu(1200)
+        .mtu_discovery_config(None);
     tc.keep_alive_interval(Some(Duration::from_secs(1)));
     tc.max_idle_timeout(Some(Duration::from_secs(30).try_into().unwrap()));
     tc.max_concurrent_uni_streams(256u32.into());
@@ -121,7 +144,8 @@ pub async fn connect(t: &QuicTarget, profile: &Profile) -> Result<(quinn::Endpoi
 
     let mut last = String::from("no relays");
     for relay in &t.relays {
-        let sock = RuppSocket::bind(*relay, t.rcc, t.token).map_err(|e| format!("udp bind: {e}"))?;
+        let sock =
+            RuppSocket::bind(*relay, t.rcc, t.token).map_err(|e| format!("udp bind: {e}"))?;
         let mut ep = quinn::Endpoint::new_with_abstract_socket(
             quinn::EndpointConfig::default(),
             None,
@@ -130,7 +154,9 @@ pub async fn connect(t: &QuicTarget, profile: &Profile) -> Result<(quinn::Endpoi
         )
         .map_err(|e| format!("endpoint: {e}"))?;
         ep.set_default_client_config(cfg.clone());
-        let connecting = ep.connect(*relay, &t.rcc.0.to_string()).map_err(|e| format!("connect: {e}"))?;
+        let connecting = ep
+            .connect(*relay, &t.rcc.0.to_string())
+            .map_err(|e| format!("connect: {e}"))?;
         match tokio::time::timeout(Duration::from_secs(5), connecting).await {
             Ok(Ok(conn)) => return Ok((ep, conn)),
             Ok(Err(e)) => last = format!("{relay}: {e}"),

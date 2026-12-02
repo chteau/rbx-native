@@ -3,7 +3,14 @@
 //! [`Replica::poll`] and [`Replica::push`] from the UI thread on a timer; all
 //! network work happens on the connection's own thread.
 
-use crate::{diff, encode::{self, SharedSent}, items::Item, model::Model, schema::Schema, session::{Build, Event, Session}};
+use crate::{
+    diff,
+    encode::{self, SharedSent},
+    items::Item,
+    model::Model,
+    schema::Schema,
+    session::{Build, Event, Session},
+};
 use rbx_dom::{Change, Ref, WeakDom};
 use std::sync::{mpsc, Arc};
 
@@ -127,7 +134,10 @@ impl Replica {
                                 }
                                 p.changes = editor.take_changes();
                                 let roots = self.loading.root_refs().to_vec();
-                                let moved: Vec<Ref> = roots.iter().flat_map(|r| subtree(&self.loading, *r)).collect();
+                                let moved: Vec<Ref> = roots
+                                    .iter()
+                                    .flat_map(|r| subtree(&self.loading, *r))
+                                    .collect();
                                 self.loading.move_subtrees(&roots, editor);
                                 p.changes.extend(moved.into_iter().map(Change::Added));
                                 p.loaded = true;
@@ -140,7 +150,14 @@ impl Replica {
                                 p.before = Some(self.shadow.clone());
                             }
                             self.model.apply(editor, it);
-                            p.changed |= matches!(it, Item::New { .. } | Item::Delete { .. } | Item::Change { .. } | Item::Reparent { .. } | Item::Shared { .. });
+                            p.changed |= matches!(
+                                it,
+                                Item::New { .. }
+                                    | Item::Delete { .. }
+                                    | Item::Change { .. }
+                                    | Item::Reparent { .. }
+                                    | Item::Shared { .. }
+                            );
                         } else {
                             self.model.apply(&mut self.loading, it);
                         }
@@ -158,14 +175,23 @@ impl Replica {
 
     /// Sends what changed in `editor` since the last sync.
     pub fn push(&mut self, editor: &WeakDom) -> Vec<String> {
-        let (Some(schema), Some(next_id), true) = (self.schema.clone(), self.next_id.as_mut(), self.ready) else {
+        let (Some(schema), Some(next_id), true) =
+            (self.schema.clone(), self.next_id.as_mut(), self.ready)
+        else {
             return vec![];
         };
         if editor.mutations() == self.synced_at {
             return vec![];
         }
         self.synced_at = editor.mutations();
-        let local = diff::local_items(&schema, &mut self.model, &self.shadow, editor, next_id, &mut self.sent);
+        let local = diff::local_items(
+            &schema,
+            &mut self.model,
+            &self.shadow,
+            editor,
+            next_id,
+            &mut self.sent,
+        );
         if !local.items.is_empty() {
             for chunk in local.items.chunks(64) {
                 let _ = self.outbox.send(encode::frame(chunk));

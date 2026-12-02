@@ -36,7 +36,10 @@ pub fn client_header(kind: u8, token: &[u8; 16], rcc: (Ipv4Addr, u16)) -> Vec<u8
 }
 
 /// Header length and the token TLV (kind, token), if any.
-pub fn parse_header(d: &[u8]) -> Option<(usize, Option<(u8, [u8; 16])>)> {
+/// A RUPP token: its kind and 16 bytes.
+pub type Token = (u8, [u8; 16]);
+
+pub fn parse_header(d: &[u8]) -> Option<(usize, Option<Token>)> {
     if d.len() < 4 || d[0] != 1 {
         return None;
     }
@@ -65,13 +68,19 @@ pub struct RuppSocket {
 
 impl std::fmt::Debug for RuppSocket {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RuppSocket").field("relay", &self.relay).finish_non_exhaustive()
+        f.debug_struct("RuppSocket")
+            .field("relay", &self.relay)
+            .finish_non_exhaustive()
     }
 }
 
 impl RuppSocket {
     /// Must run inside a tokio runtime.
-    pub fn bind(relay: SocketAddr, rcc: (Ipv4Addr, u16), join_token: [u8; 16]) -> io::Result<Arc<Self>> {
+    pub fn bind(
+        relay: SocketAddr,
+        rcc: (Ipv4Addr, u16),
+        join_token: [u8; 16],
+    ) -> io::Result<Arc<Self>> {
         let std = std::net::UdpSocket::bind("0.0.0.0:0")?;
         std.set_nonblocking(true)?;
         Ok(Arc::new(Self {
@@ -100,13 +109,21 @@ impl AsyncUdpSocket for RuppSocket {
     fn try_send(&self, t: &Transmit) -> io::Result<()> {
         let (kind, token) = *self.token.lock().unwrap();
         let hdr = client_header(kind, &token, self.rcc);
-        for chunk in t.contents.chunks(t.segment_size.unwrap_or(t.contents.len()).max(1)) {
+        for chunk in t
+            .contents
+            .chunks(t.segment_size.unwrap_or(t.contents.len()).max(1))
+        {
             self.io.try_send_to(&[&hdr, chunk].concat(), self.relay)?;
         }
         Ok(())
     }
 
-    fn poll_recv(&self, cx: &mut Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> Poll<io::Result<usize>> {
+    fn poll_recv(
+        &self,
+        cx: &mut Context,
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         let mut raw = [0u8; 2048];
         loop {
             let mut rb = tokio::io::ReadBuf::new(&mut raw);
@@ -118,7 +135,9 @@ impl AsyncUdpSocket for RuppSocket {
             if from != self.relay {
                 continue;
             }
-            let Some((hl, tok)) = parse_header(d) else { continue };
+            let Some((hl, tok)) = parse_header(d) else {
+                continue;
+            };
             if let Some(t) = tok {
                 *self.token.lock().unwrap() = t;
             }
@@ -127,7 +146,13 @@ impl AsyncUdpSocket for RuppSocket {
                 continue;
             }
             bufs[0][..q.len()].copy_from_slice(q);
-            meta[0] = RecvMeta { addr: self.relay, len: q.len(), stride: q.len(), ecn: None, dst_ip: None };
+            meta[0] = RecvMeta {
+                addr: self.relay,
+                len: q.len(),
+                stride: q.len(),
+                ecn: None,
+                dst_ip: None,
+            };
             return Poll::Ready(Ok(1));
         }
     }
@@ -159,7 +184,10 @@ impl ServerSocket {
     pub fn bind(addr: SocketAddr) -> io::Result<Arc<Self>> {
         let std = std::net::UdpSocket::bind(addr)?;
         std.set_nonblocking(true)?;
-        Ok(Arc::new(Self { io: tokio::net::UdpSocket::from_std(std)?, token: [0x5a; 16] }))
+        Ok(Arc::new(Self {
+            io: tokio::net::UdpSocket::from_std(std)?,
+            token: [0x5a; 16],
+        }))
     }
 }
 
@@ -180,13 +208,22 @@ impl AsyncUdpSocket for ServerSocket {
     fn try_send(&self, t: &Transmit) -> io::Result<()> {
         let mut hdr = vec![1, 0, 0, 23, TLV_TOKEN, 17, 2];
         hdr.extend_from_slice(&self.token);
-        for chunk in t.contents.chunks(t.segment_size.unwrap_or(t.contents.len()).max(1)) {
-            self.io.try_send_to(&[&hdr[..], chunk].concat(), t.destination)?;
+        for chunk in t
+            .contents
+            .chunks(t.segment_size.unwrap_or(t.contents.len()).max(1))
+        {
+            self.io
+                .try_send_to(&[&hdr[..], chunk].concat(), t.destination)?;
         }
         Ok(())
     }
 
-    fn poll_recv(&self, cx: &mut Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> Poll<io::Result<usize>> {
+    fn poll_recv(
+        &self,
+        cx: &mut Context,
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         let mut raw = [0u8; 2048];
         loop {
             let mut rb = tokio::io::ReadBuf::new(&mut raw);
@@ -195,20 +232,33 @@ impl AsyncUdpSocket for ServerSocket {
                 Poll::Pending => return Poll::Pending,
             };
             let d = rb.filled();
-            let Some((hl, _)) = parse_header(d) else { continue };
+            let Some((hl, _)) = parse_header(d) else {
+                continue;
+            };
             let q = &d[hl..];
             if let Ok(path) = std::env::var("RBX_TC_TAP") {
                 if q.first().is_some_and(|b| b & 0x80 != 0) {
                     use std::io::Write;
                     let hex: String = q.iter().map(|x| format!("{x:02x}")).collect();
-                    std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{hex}")).ok();
+                    std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                        .and_then(|mut f| writeln!(f, "{hex}"))
+                        .ok();
                 }
             }
             if q.is_empty() || q.len() > bufs[0].len() {
                 continue;
             }
             bufs[0][..q.len()].copy_from_slice(q);
-            meta[0] = RecvMeta { addr: from, len: q.len(), stride: q.len(), ecn: None, dst_ip: None };
+            meta[0] = RecvMeta {
+                addr: from,
+                len: q.len(),
+                stride: q.len(),
+                ecn: None,
+                dst_ip: None,
+            };
             return Poll::Ready(Ok(1));
         }
     }

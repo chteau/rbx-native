@@ -52,20 +52,43 @@ impl Model {
             Value::String(s) => Variant::String(s.clone()),
             Value::Enum(e) => Variant::Enum(*e),
             Value::EnumItem { value, .. } => Variant::Enum(*value),
-            Value::Color3([r, g, b]) => Variant::Color3(Color3Data { r: *r, g: *g, b: *b }),
-            Value::Color3u8([r, g, b]) => Variant::Color3uint8 { r: *r, g: *g, b: *b },
+            Value::Color3([r, g, b]) => Variant::Color3(Color3Data {
+                r: *r,
+                g: *g,
+                b: *b,
+            }),
+            Value::Color3u8([r, g, b]) => Variant::Color3uint8 {
+                r: *r,
+                g: *g,
+                b: *b,
+            },
             Value::Vector2([x, y]) => Variant::Vector2(Vector2Data { x: *x, y: *y }),
-            Value::Vector3([x, y, z]) => Variant::Vector3(Vector3Data { x: *x, y: *y, z: *z }),
-            Value::CFrame { pos, rot } => {
-                Variant::CFrame(CFrameData { position: Vector3Data { x: pos[0], y: pos[1], z: pos[2] }, rotation: *rot })
-            }
+            Value::Vector3([x, y, z]) => Variant::Vector3(Vector3Data {
+                x: *x,
+                y: *y,
+                z: *z,
+            }),
+            Value::CFrame { pos, rot } => Variant::CFrame(CFrameData {
+                position: Vector3Data {
+                    x: pos[0],
+                    y: pos[1],
+                    z: pos[2],
+                },
+                rotation: *rot,
+            }),
             // A nil or not-yet-known reference is an absent property in this DOM.
             Value::Ref(id) => Variant::Ref(self.dom_ref((*id)?)?),
             Value::Binary(b) => shared_variant(b),
-            Value::Raw { ty, bytes } => Variant::Unknown { type_id: *ty, raw: bytes.clone() },
+            Value::Raw { ty, bytes } => Variant::Unknown {
+                type_id: *ty,
+                raw: bytes.clone(),
+            },
             Value::Shared(h) => match self.shared.get(h) {
                 Some(b) => shared_variant(b),
-                None => Variant::Unknown { type_id: 0x06, raw: h.to_vec() },
+                None => Variant::Unknown {
+                    type_id: 0x06,
+                    raw: h.to_vec(),
+                },
             },
             Value::Array(_) | Value::Dict(_) => return None,
         })
@@ -74,7 +97,10 @@ impl Model {
     fn set(&mut self, dom: &mut WeakDom, r: Ref, prop: &str, v: &Value) {
         if let Value::Shared(h) = v {
             if !self.shared.contains_key(h) {
-                self.unresolved.entry(*h).or_default().push((r, prop.to_string()));
+                self.unresolved
+                    .entry(*h)
+                    .or_default()
+                    .push((r, prop.to_string()));
             }
         }
         if prop == "Name" {
@@ -83,7 +109,11 @@ impl Model {
             }
             return;
         }
-        let prop = if prop == "AttributesReplicate" { "AttributesSerialize" } else { prop };
+        let prop = if prop == "AttributesReplicate" {
+            "AttributesSerialize"
+        } else {
+            prop
+        };
         match self.variant(v) {
             Some(var) => {
                 let _ = dom.set_property(r, prop, var);
@@ -106,7 +136,12 @@ impl Model {
 
     pub fn apply(&mut self, dom: &mut WeakDom, item: &Item) {
         match item {
-            Item::New { id, class, props, parent } => {
+            Item::New {
+                id,
+                class,
+                props,
+                parent,
+            } => {
                 if let Some(old) = self.refs.remove(id) {
                     self.ids.remove(&old);
                     dom.remove(old);
@@ -131,7 +166,9 @@ impl Model {
                     }
                 }
             }
-            Item::Change { id, prop, value, .. } => {
+            Item::Change {
+                id, prop, value, ..
+            } => {
                 if let Some(r) = self.dom_ref(*id) {
                     self.set(dom, r, prop, value);
                 }
@@ -156,7 +193,10 @@ impl Model {
 fn shared_variant(b: &[u8]) -> Variant {
     match std::str::from_utf8(b) {
         Ok(t) => Variant::String(t.to_string()),
-        Err(_) => Variant::Unknown { type_id: 0x06, raw: b.to_vec() },
+        Err(_) => Variant::Unknown {
+            type_id: 0x06,
+            raw: b.to_vec(),
+        },
     }
 }
 
@@ -167,17 +207,25 @@ mod tests {
 
     #[test]
     fn builds_a_tree_from_a_real_session() {
-        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
+        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else {
+            return;
+        };
         let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
         let (mut d, mut m, mut dom) = (Decoder::default(), Model::new(), WeakDom::new());
         for l in log.lines().filter(|l| l.contains("S>C MSG 4 [0, 0, 0, 1]")) {
             let hex = l.rsplit(' ').next().unwrap();
-            let b: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+            let b: Vec<u8> = (0..hex.len() / 2)
+                .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
             for it in d.message(&b).unwrap() {
                 m.apply(&mut dom, &it);
             }
         }
-        let root_classes: Vec<_> = dom.root_refs().iter().map(|r| dom.get(*r).unwrap().class().to_string()).collect();
+        let root_classes: Vec<_> = dom
+            .root_refs()
+            .iter()
+            .map(|r| dom.get(*r).unwrap().class().to_string())
+            .collect();
         eprintln!("roots {root_classes:?}");
         assert!(root_classes.iter().any(|c| c == "Workspace"));
     }

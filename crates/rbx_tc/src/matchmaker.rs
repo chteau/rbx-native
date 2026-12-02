@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 const URL: &str = "https://gamejoin.roblox.com/v1/team-create";
-const STUDIO_UA: &str = "RobloxStudio/WinInet RobloxApp/0.749.0.7491024 (GlobalDist; RobloxDirectDownload)";
+const STUDIO_UA: &str =
+    "RobloxStudio/WinInet RobloxApp/0.749.0.7491024 (GlobalDist; RobloxDirectDownload)";
 
 /// The join script (the reply's `settings`, as JSON text) once the server is
 /// ready (`status` 2); polls while it starts.
@@ -28,7 +29,11 @@ pub fn join(cookie: &str, place_id: u64, attempt_id: &str, timeout: Duration) ->
         }
         let mut res = req.send_json(&body).map_err(|e| format!("gamejoin: {e}"))?;
         let status = res.status().as_u16();
-        let fresh = res.headers().get("x-csrf-token").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let fresh = res
+            .headers()
+            .get("x-csrf-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let text = res.body_mut().read_to_string().unwrap_or_default();
         if status == 403 && csrf.is_empty() {
             if let Some(t) = fresh {
@@ -37,7 +42,10 @@ pub fn join(cookie: &str, place_id: u64, attempt_id: &str, timeout: Duration) ->
             }
         }
         if status != 200 {
-            return Err(format!("gamejoin HTTP {status}: {}", text.chars().take(200).collect::<String>()));
+            return Err(format!(
+                "gamejoin HTTP {status}: {}",
+                text.chars().take(200).collect::<String>()
+            ));
         }
         let v: Value = serde_json::from_str(&text).map_err(|e| format!("gamejoin reply: {e}"))?;
         match v["status"].as_i64() {
@@ -47,8 +55,15 @@ pub fn join(cookie: &str, place_id: u64, attempt_id: &str, timeout: Duration) ->
                     other => other.to_string(),
                 })
             }
-            Some(0 | 1) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(500)),
-            s => return Err(format!("gamejoin status {s:?}: {}", v["message"].as_str().unwrap_or(""))),
+            Some(0 | 1) if start.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(500))
+            }
+            s => {
+                return Err(format!(
+                    "gamejoin status {s:?}: {}",
+                    v["message"].as_str().unwrap_or("")
+                ))
+            }
         }
     }
 }

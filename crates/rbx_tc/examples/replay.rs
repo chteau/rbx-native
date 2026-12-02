@@ -7,7 +7,9 @@ use rbx_tc::{handshake as h, rtcio};
 use std::time::Duration;
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -15,18 +17,40 @@ async fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (place, dir): (u64, &str) = (a[1].parse().unwrap(), &a[2]);
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in");
-    let attempt = format!("{:032x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
-    let attempt = format!("{}-{}-{}-{}-{}", &attempt[..8], &attempt[8..12], &attempt[12..16], &attempt[16..20], &attempt[20..]);
-    let settings = rbx_tc::matchmaker::join(cookie.expose_secret(), place, &attempt, Duration::from_secs(60)).unwrap();
+    let attempt = format!(
+        "{:032x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let attempt = format!(
+        "{}-{}-{}-{}-{}",
+        &attempt[..8],
+        &attempt[8..12],
+        &attempt[12..16],
+        &attempt[16..20],
+        &attempt[20..]
+    );
+    let settings = rbx_tc::matchmaker::join(
+        cookie.expose_secret(),
+        place,
+        &attempt,
+        Duration::from_secs(60),
+    )
+    .unwrap();
     let s: serde_json::Value = serde_json::from_str(&settings).unwrap();
     let target = rbx_tc::joinscript::QuicTarget::parse(&settings).unwrap();
-    let (_ep, conn) = rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749).await.unwrap();
+    let (_ep, conn) = rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749)
+        .await
+        .unwrap();
     println!("QUIC up");
 
     // capture: constants of the build
     let log = std::fs::read_to_string(format!("{dir}/messages.txt")).unwrap();
     let mut lanes: std::collections::HashMap<(u8, [u8; 4]), quinn::SendStream> = Default::default();
-    let (mut sync_head, mut sync_tail, mut tk_mid, mut tk_tail, mut mask) = (vec![], [0u8; 20], vec![], [0u8; 4], 0u32);
+    let (mut sync_head, mut sync_tail, mut tk_mid, mut tk_tail, mut mask) =
+        (vec![], [0u8; 20], vec![], [0u8; 4], 0u32);
     let msgs: Vec<(u8, [u8; 4], Vec<u8>)> = log
         .lines()
         .filter_map(|l| {
@@ -46,7 +70,12 @@ async fn main() {
         match m[0] {
             0x90 => {
                 let j = find(b"{\"AccountAge").unwrap();
-                let k = (1..=3).find(|k| { let mut p = j - k; h::get_varint(m, &mut p).is_some() && p == j }).unwrap();
+                let k = (1..=3)
+                    .find(|k| {
+                        let mut p = j - k;
+                        h::get_varint(m, &mut p).is_some() && p == j
+                    })
+                    .unwrap();
                 sync_head = m[..j - k].to_vec();
                 sync_tail.copy_from_slice(&m[m.len() - 20..]);
             }
@@ -55,7 +84,12 @@ async fn main() {
                 h::get_varint(m, &mut p);
                 let n = h::get_varint(m, &mut p).unwrap() as usize;
                 let j = find(b"{\"SessionId").unwrap();
-                let k = (1..=3).find(|k| { let mut p = j - k; h::get_varint(m, &mut p).is_some() && p == j }).unwrap();
+                let k = (1..=3)
+                    .find(|k| {
+                        let mut p = j - k;
+                        h::get_varint(m, &mut p).is_some() && p == j
+                    })
+                    .unwrap();
                 tk_mid = m[p + n..j - k].to_vec();
                 tk_tail.copy_from_slice(&m[m.len() - 4..]);
             }
@@ -74,13 +108,19 @@ async fn main() {
         if let Some(i) = l.find("LANE Some((") {
             let r = &l[i + 11..];
             let ch: u8 = r[..r.find(',').unwrap()].parse().unwrap();
-            let t: Vec<u8> = r[r.find('[').unwrap() + 1..r.find(']').unwrap()].split(", ").map(|x| x.parse().unwrap()).collect();
+            let t: Vec<u8> = r[r.find('[').unwrap() + 1..r.find(']').unwrap()]
+                .split(", ")
+                .map(|x| x.parse().unwrap())
+                .collect();
             let tag = [t[0], t[1], t[2], t[3]];
             lanes.insert((ch, tag), rtcio::open_lane(&conn, ch, tag).await.unwrap());
         } else if let Some(i) = l.find("MSG Some((") {
             let r = &l[i + 10..];
             let ch: u8 = r[..r.find(',').unwrap()].parse().unwrap();
-            let t: Vec<u8> = r[r.find('[').unwrap() + 1..r.find(']').unwrap()].split(", ").map(|x| x.parse().unwrap()).collect();
+            let t: Vec<u8> = r[r.find('[').unwrap() + 1..r.find(']').unwrap()]
+                .split(", ")
+                .map(|x| x.parse().unwrap())
+                .collect();
             let tag = [t[0], t[1], t[2], t[3]];
             let mut m = unhex(l.rsplit(' ').next().unwrap());
             if tag == [0, 0, 0, 1] {

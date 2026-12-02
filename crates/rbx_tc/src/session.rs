@@ -1,7 +1,14 @@
 //! A live Team Create connection: join, QUIC, the opening handshake, and a
 //! reader task that turns the server's stream into decoded items.
 
-use crate::{handshake as h, items::{Decoder, Item}, joinscript::QuicTarget, matchmaker, rtcio, transport::{self, Profile}, Result};
+use crate::{
+    handshake as h,
+    items::{Decoder, Item},
+    joinscript::QuicTarget,
+    matchmaker, rtcio,
+    transport::{self, Profile},
+    Result,
+};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{mpsc, Mutex};
 
@@ -47,18 +54,48 @@ pub struct Session {
     pub events: mpsc::UnboundedReceiver<Event>,
 }
 
+/// A readable reason for a connection that ended.
+pub fn describe_close(e: &quinn::ConnectionError) -> String {
+    if let quinn::ConnectionError::ApplicationClosed(c) = e {
+        let code: u64 = c.error_code.into();
+        return match code & 0xffff {
+            0x101 => "the server still has an earlier session for this account; try again in a moment".into(),
+            0x104 => "the server dropped the session after an edit it did not accept".into(),
+            0x106 => "the server refused this build's handshake; Roblox may have updated Studio, so RbxNative needs an update".into(),
+            0x114 => "this account joined the place from another Studio".into(),
+            other => format!("the server closed the session (code {other:#x})"),
+        };
+    }
+    e.to_string()
+}
+
 fn attempt_id() -> String {
-    let n = format!("{:032x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
-    format!("{}-{}-{}-{}-{}", &n[..8], &n[8..12], &n[12..16], &n[16..20], &n[20..])
+    let n = format!(
+        "{:032x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    format!(
+        "{}-{}-{}-{}-{}",
+        &n[..8],
+        &n[8..12],
+        &n[12..16],
+        &n[16..20],
+        &n[20..]
+    )
 }
 
 impl Session {
     /// Joins `place_id`'s Team Create server with a `.ROBLOSECURITY` cookie.
     pub async fn join(cookie: &str, place_id: u64, build: &'static Build) -> Result<Session> {
         let (cookie, attempt) = (cookie.to_string(), attempt_id());
-        let settings = tokio::task::spawn_blocking(move || matchmaker::join(&cookie, place_id, &attempt, Duration::from_secs(90)))
-            .await
-            .map_err(|e| e.to_string())??;
+        let settings = tokio::task::spawn_blocking(move || {
+            matchmaker::join(&cookie, place_id, &attempt, Duration::from_secs(90))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         let s: serde_json::Value = serde_json::from_str(&settings).map_err(|e| e.to_string())?;
         let target = QuicTarget::parse(&settings)?;
         let (endpoint, conn) = transport::connect(&target, &build.profile).await?;
@@ -117,7 +154,10 @@ impl Session {
             let mut tick = tokio::time::interval(Duration::from_millis(100));
             loop {
                 tick.tick().await;
-                if rtcio::send(&mut *l.lock().await, &[0x83, 0x23, 0, 0, 0, 0, 0]).await.is_err() {
+                if rtcio::send(&mut *l.lock().await, &[0x83, 0x23, 0, 0, 0, 0, 0])
+                    .await
+                    .is_err()
+                {
                     let _ = t.send(Event::Closed("keepalive write failed".into()));
                     return;
                 }
@@ -161,7 +201,12 @@ impl Session {
                         tokio::spawn(async move {
                             while let Ok(m) = rtcio::read_msg(&mut r).await {
                                 if std::env::var_os("RBX_TC_DEBUG").is_some() {
-                                    eprintln!("  {hdr:?} msg {:#04x} {} bytes {:02x?}", m.first().copied().unwrap_or(0), m.len(), &m[..m.len().min(12)]);
+                                    eprintln!(
+                                        "  {hdr:?} msg {:#04x} {} bytes {:02x?}",
+                                        m.first().copied().unwrap_or(0),
+                                        m.len(),
+                                        &m[..m.len().min(12)]
+                                    );
                                 }
                                 if hdr == Some((rtcio::CH_REPLICATION, [0, 0, 0, 1])) {
                                     let _ = q.send(m);
@@ -170,13 +215,18 @@ impl Session {
                         });
                     }
                     Err(e) => {
-                        let _ = tx.send(Event::Closed(e.to_string()));
+                        let _ = tx.send(Event::Closed(describe_close(&e)));
                         return;
                     }
                 }
             }
         });
-        Ok(Session { conn, _endpoint: endpoint, lane, events })
+        Ok(Session {
+            conn,
+            _endpoint: endpoint,
+            lane,
+            events,
+        })
     }
 
     /// Sends one message on the replication lane.

@@ -30,7 +30,11 @@ impl Shell {
         use super::team_presence::model::{Collaborator, Status};
         use rbx_dom::Variant;
         let own = self.presence_user_id().unwrap_or(0);
-        let Some(service) = self.dom.root_refs().iter().copied().find(|r| self.dom.get(*r).is_some_and(|i| i.class() == "CollaboratorsService")) else {
+        let Some(service) = self.dom.root_refs().iter().copied().find(|r| {
+            self.dom
+                .get(*r)
+                .is_some_and(|i| i.class() == "CollaboratorsService")
+        }) else {
             return Vec::new();
         };
         let mut out: Vec<Collaborator> = self
@@ -98,10 +102,17 @@ impl Shell {
         };
         self.output.push_warning("Team Create: joining\u{2026}");
         let replica = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
-        self.native_tc = Some(NativeTc { replica, place, told_loaded: false });
+        self.native_tc = Some(NativeTc {
+            replica,
+            place,
+            told_loaded: false,
+        });
         self.native_tc_watch = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
-            if this.update(cx, |shell, cx| shell.native_tc_tick(cx)).is_err() {
+            if this
+                .update(cx, |shell, cx| shell.native_tc_tick(cx))
+                .is_err()
+            {
                 return;
             }
         }));
@@ -111,7 +122,8 @@ impl Shell {
     pub(crate) fn leave_team_create(&mut self, cx: &mut Context<Self>) {
         if let Some(tc) = self.native_tc.take() {
             self.native_tc_watch = None;
-            self.output.push_warning(&format!("Team Create: left place {}.", tc.place));
+            self.output
+                .push_warning(&format!("Team Create: left place {}.", tc.place));
             self.refresh_collaborators(cx);
             cx.notify();
         }
@@ -141,7 +153,8 @@ impl Shell {
             self.refresh_collaborators(cx);
             if !tc.told_loaded {
                 tc.told_loaded = true;
-                self.output.push_warning("Team Create: connected. This place is now the live one.");
+                self.output
+                    .push_warning("Team Create: connected. This place is now the live one.");
             }
             cx.notify();
         } else if poll.changed {
@@ -155,7 +168,8 @@ impl Shell {
             cx.notify();
         }
         if let Some(why) = poll.closed {
-            self.output.push_warning(&format!("Team Create: disconnected ({why})."));
+            self.output
+                .push_warning(&format!("Team Create: disconnected ({why})."));
             self.native_tc_watch = None;
             cx.notify();
             return;

@@ -5,13 +5,36 @@ use crate::{packet, schema::Schema, value::Value, wire::Reader, Result};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
-    New { id: u64, class: String, props: Vec<(String, Value)>, parent: Option<u64> },
-    Delete { id: u64 },
-    Change { id: u64, class: String, prop: String, value: Value },
-    Reparent { id: u64, parent: u64 },
+    New {
+        id: u64,
+        class: String,
+        props: Vec<(String, Value)>,
+        parent: Option<u64>,
+    },
+    Delete {
+        id: u64,
+    },
+    Change {
+        id: u64,
+        class: String,
+        prop: String,
+        value: Value,
+    },
+    Reparent {
+        id: u64,
+        parent: u64,
+    },
     /// One attribute set or removed; `value` is a single attribute body.
-    Attribute { id: u64, name: String, value: Vec<u8> },
-    Event { id: u64, name: String, args: Vec<Value> },
+    Attribute {
+        id: u64,
+        name: String,
+        value: Vec<u8>,
+    },
+    Event {
+        id: u64,
+        name: String,
+        args: Vec<Value>,
+    },
     /// Join data began (the initial place stream).
     JoinBegin,
     /// Tag 13 marks the end of the initial place data.
@@ -19,7 +42,10 @@ pub enum Item {
     /// The instance namespace the server assigned this client (`0x81`).
     Scope(u32),
     /// A shared string the server just sent, by hash.
-    Shared { hash: [u8; 16], bytes: Vec<u8> },
+    Shared {
+        hash: [u8; 16],
+        bytes: Vec<u8>,
+    },
     /// A kind we skip over without interpreting.
     Other(u8),
 }
@@ -37,7 +63,9 @@ pub struct Decoder {
 
 impl Decoder {
     fn schema(&self) -> Result<&Schema> {
-        self.schema.as_ref().ok_or_else(|| "no schema yet".to_string())
+        self.schema
+            .as_ref()
+            .ok_or_else(|| "no schema yet".to_string())
     }
 
     /// Decodes one lane-1 message (already framed) into items.
@@ -60,7 +88,11 @@ impl Decoder {
             }
             packet::DATA => {
                 let mut items = self.data(body)?;
-                items.extend(self.fresh.drain(..).map(|(hash, bytes)| Item::Shared { hash, bytes }));
+                items.extend(
+                    self.fresh
+                        .drain(..)
+                        .map(|(hash, bytes)| Item::Shared { hash, bytes }),
+                );
                 Ok(items)
             }
             _ => Ok(vec![]),
@@ -72,7 +104,8 @@ impl Decoder {
         let mut out = Vec::new();
         while r.left() > 0 && r.peek()? != 0 {
             let at = r.pos();
-            self.item(&mut r, &mut out).map_err(|e| format!("item {:#04x} at {at}/{}: {e}", body[at], body.len()))?;
+            self.item(&mut r, &mut out)
+                .map_err(|e| format!("item {:#04x} at {at}/{}: {e}", body[at], body.len()))?;
         }
         Ok(out)
     }
@@ -98,7 +131,12 @@ impl Decoder {
                 }
                 let parent = r.reference()?;
                 if let Some(id) = id {
-                    out.push(Item::New { id, class, props, parent });
+                    out.push(Item::New {
+                        id,
+                        class,
+                        props,
+                        parent,
+                    });
                 }
             }
             0x03 => {
@@ -113,7 +151,10 @@ impl Decoder {
                     }
                     return Ok(());
                 }
-                let &(ci, pi) = s.global_props.get(gi).ok_or_else(|| format!("global prop {gi}"))?;
+                let &(ci, pi) = s
+                    .global_props
+                    .get(gi)
+                    .ok_or_else(|| format!("global prop {gi}"))?;
                 let class = &s.classes[usize::from(ci)];
                 let p = &class.props[usize::from(pi)];
                 let value = s.value(p.ty, r, true)?;
@@ -122,7 +163,12 @@ impl Decoder {
                     self.inline_shared(r, h)?;
                 }
                 if let Some(id) = id {
-                    out.push(Item::Change { id, class, prop, value });
+                    out.push(Item::Change {
+                        id,
+                        class,
+                        prop,
+                        value,
+                    });
                 }
             }
             0x04 => {
@@ -143,17 +189,28 @@ impl Decoder {
                 let id = r.reference()?;
                 let gi = usize::from(r.u16()?);
                 let s = self.schema()?;
-                let &(ci, ei) = s.global_events.get(gi).ok_or_else(|| format!("global event {gi}"))?;
+                let &(ci, ei) = s
+                    .global_events
+                    .get(gi)
+                    .ok_or_else(|| format!("global event {gi}"))?;
                 let class = &s.classes[usize::from(ci)];
                 let e = &class.events[usize::from(ei)];
                 let name = format!("{}.{}", class.name, e.name);
-                let args = e.args.iter().map(|&t| s.value(t, r, true)).collect::<Result<Vec<_>>>()?;
+                let args = e
+                    .args
+                    .iter()
+                    .map(|&t| s.value(t, r, true))
+                    .collect::<Result<Vec<_>>>()?;
                 for v in &args {
                     if let Value::Shared(h) = v {
                         self.inline_shared(r, h)?;
                     }
                 }
-                out.push(Item::Event { id: id.unwrap_or(0), name, args });
+                out.push(Item::Event {
+                    id: id.unwrap_or(0),
+                    name,
+                    args,
+                });
             }
             0x09 => {
                 if r.u8()? != 4 {
@@ -361,7 +418,12 @@ impl Decoder {
                 let id = c.reference()?.ok_or("nil instance record")?;
                 let ci = c.u16()?;
                 let (class, props) = self.props(ci, &mut c, false)?;
-                Ok::<_, String>(Item::New { id, class, props, parent: c.reference()? })
+                Ok::<_, String>(Item::New {
+                    id,
+                    class,
+                    props,
+                    parent: c.reference()?,
+                })
             })();
             match rec {
                 Ok(item) => {
@@ -408,16 +470,27 @@ impl Decoder {
 
     /// Class-local properties until `0xff`. `prefixed` is set where ContentId
     /// values carry the schema's content prefix (not in join-data records).
-    fn props(&self, ci: u16, r: &mut Reader, prefixed: bool) -> Result<(String, Vec<(String, Value)>)> {
+    fn props(
+        &self,
+        ci: u16,
+        r: &mut Reader,
+        prefixed: bool,
+    ) -> Result<(String, Vec<(String, Value)>)> {
         let s = self.schema()?;
-        let class = s.classes.get(usize::from(ci)).ok_or_else(|| format!("class {ci}"))?;
+        let class = s
+            .classes
+            .get(usize::from(ci))
+            .ok_or_else(|| format!("class {ci}"))?;
         let mut props = Vec::new();
         loop {
             let pi = r.u8()?;
             if pi == 0xff {
                 return Ok((class.name.clone(), props));
             }
-            let p = class.props.get(usize::from(pi)).ok_or_else(|| format!("{}: prop {pi}", class.name))?;
+            let p = class
+                .props
+                .get(usize::from(pi))
+                .ok_or_else(|| format!("{}: prop {pi}", class.name))?;
             props.push((p.name.clone(), s.value(p.ty, r, prefixed)?));
         }
     }
@@ -505,18 +578,28 @@ mod tests {
     /// Decodes every server message of a private relay capture.
     #[test]
     fn decodes_a_real_session() {
-        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
+        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else {
+            return;
+        };
         let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
         let mut d = Decoder::default();
         let (mut ok, mut bad, mut news, mut changes) = (0, 0, 0, 0);
         for l in log.lines().filter(|l| l.contains("S>C MSG 4 [0, 0, 0, 1]")) {
             let hex = l.rsplit(' ').next().unwrap();
-            let m: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+            let m: Vec<u8> = (0..hex.len() / 2)
+                .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
             match d.message(&m) {
                 Ok(items) => {
                     ok += 1;
-                    news += items.iter().filter(|i| matches!(i, Item::New { .. })).count();
-                    changes += items.iter().filter(|i| matches!(i, Item::Change { .. })).count();
+                    news += items
+                        .iter()
+                        .filter(|i| matches!(i, Item::New { .. }))
+                        .count();
+                    changes += items
+                        .iter()
+                        .filter(|i| matches!(i, Item::Change { .. }))
+                        .count();
                 }
                 Err(e) => {
                     bad += 1;

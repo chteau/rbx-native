@@ -16,8 +16,15 @@ pub fn frame(msg: &[u8]) -> Vec<u8> {
     [&(0x8000_0000u32 | msg.len() as u32).to_be_bytes()[..], msg].concat()
 }
 
-pub async fn open_lane(conn: &quinn::Connection, channel: u8, tag: [u8; 4]) -> Result<quinn::SendStream> {
-    let mut s = conn.open_uni().await.map_err(|e| format!("open stream: {e}"))?;
+pub async fn open_lane(
+    conn: &quinn::Connection,
+    channel: u8,
+    tag: [u8; 4],
+) -> Result<quinn::SendStream> {
+    let mut s = conn
+        .open_uni()
+        .await
+        .map_err(|e| format!("open stream: {e}"))?;
     s.write_all(&[6, 1, channel, tag[0], tag[1], tag[2], tag[3]])
         .await
         .map_err(|e| format!("write: {e}"))?;
@@ -25,7 +32,9 @@ pub async fn open_lane(conn: &quinn::Connection, channel: u8, tag: [u8; 4]) -> R
 }
 
 pub async fn send(s: &mut quinn::SendStream, msg: &[u8]) -> Result<()> {
-    s.write_all(&frame(msg)).await.map_err(|e| format!("write: {e}"))
+    s.write_all(&frame(msg))
+        .await
+        .map_err(|e| format!("write: {e}"))
 }
 
 /// A server lane's 7-byte header: (channel, tag).
@@ -37,9 +46,13 @@ pub async fn read_header(r: &mut quinn::RecvStream) -> Option<(u8, [u8; 4])> {
 
 pub async fn read_msg(r: &mut quinn::RecvStream) -> Result<Vec<u8>> {
     let mut l = [0u8; 4];
-    r.read_exact(&mut l).await.map_err(|e| format!("read frame length: {e}"))?;
+    r.read_exact(&mut l)
+        .await
+        .map_err(|e| format!("read frame length: {e}"))?;
     let mut m = vec![0u8; (u32::from_be_bytes(l) & 0x7fff_ffff) as usize];
-    r.read_exact(&mut m).await.map_err(|e| format!("read frame: {e}"))?;
+    r.read_exact(&mut m)
+        .await
+        .map_err(|e| format!("read frame: {e}"))?;
     Ok(m)
 }
 
@@ -60,7 +73,12 @@ pub fn datagram(lane: u8, seq: u64, msg: &[u8]) -> Vec<u8> {
 fn varint(b: &[u8]) -> Option<(u64, usize)> {
     let n = 1usize << (b.first()? >> 6);
     let s = b.get(..n)?;
-    Some((s[1..].iter().fold((s[0] & 0x3f) as u64, |v, x| v << 8 | *x as u64), n))
+    Some((
+        s[1..]
+            .iter()
+            .fold((s[0] & 0x3f) as u64, |v, x| v << 8 | *x as u64),
+        n,
+    ))
 }
 
 fn put_varint(v: &mut Vec<u8>, x: u64) {
@@ -93,6 +111,9 @@ mod tests {
         let d = datagram(2, 0x41, &[0x83, 5]);
         assert_eq!(d, vec![2, 0x40, 0x41, 0, 0x83, 5]);
         assert_eq!(split_datagram(&d), Some((2, 0x41, &[0x83u8, 5][..])));
-        assert_eq!(split_datagram(&[2, 1, 0, 0x83]), Some((2, 1, &[0x83u8][..])));
+        assert_eq!(
+            split_datagram(&[2, 1, 0, 0x83]),
+            Some((2, 1, &[0x83u8][..]))
+        );
     }
 }

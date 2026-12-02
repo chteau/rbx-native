@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02
+
+- **Team Create without Studio, and without a plugin.** File › Place › Join Team Create joins the place's Roblox-hosted Team Create session straight from RbxNative, the same way Studio does. The place on screen becomes the live one: everyone else's edits (from real Studio or from other RbxNative windows) show up as they happen, as an undo step of their own, and what you change goes to the server, creates, deletes, moves, renames, property changes and script text included. The Collaborators dock lists the people the session itself lists, so it works with Studio users who run no plugin. It needs the place linked to its Roblox place and a sign-in to Roblox. Joining replaces the open copy with the server's place, so save what you want to keep first; Leave Team Create (same menu) lets go. If the server drops the session it says why in the Output (a refused edit, another Studio joining with your account, or a Roblox update that changed the handshake, which needs a new RbxNative). It talks Roblox's replicator over QUIC in a new `rbx_tc` crate; the few values that change with each Roblox client build live in one place, `crates/rbx_tc/src/builds`, and `docs/research/team-create/README.md` has how to re-capture them. Terrain, unions' geometry, other people's cameras and selections, and the live drafts of scripts someone is typing aren't shown yet. (@chteau)
+
 ## 2026-11-30
 
 - **Tabs have their width on Windows.** Every tab drew zero-wide, so a tab-indented script showed flush left in the Script Editor and the Command Bar, even though the column in the status bar still counted the tabs. DirectWrite moves the text after a tab over instead of giving the tab a width, and our text drawing only added up the characters' own widths. It follows DirectWrite's position now, and the caret, clicks and selection land on the tab instead of the code after it. (@chteau)

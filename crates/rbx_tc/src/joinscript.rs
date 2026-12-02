@@ -26,12 +26,19 @@ impl QuicTarget {
             .and_then(|s| s.parse().ok())
             .ok_or("MachineAddress is not IPv4")?;
         let token = B64
-            .decode(v["NetStackTokenValue"].as_str().ok_or("no NetStackTokenValue")?)
+            .decode(
+                v["NetStackTokenValue"]
+                    .as_str()
+                    .ok_or("no NetStackTokenValue")?,
+            )
             .ok()
             .and_then(|t| <[u8; 16]>::try_from(t).ok())
             .ok_or("NetStackTokenValue is not 16 base64 bytes")?;
         // NetStackConfig is URL-encoded JSON in the reply, plain JSON once decoded.
-        let cfg = v["NetStackConfig"].as_str().map(url_decode).unwrap_or_default();
+        let cfg = v["NetStackConfig"]
+            .as_str()
+            .map(url_decode)
+            .unwrap_or_default();
         let cfg: Value = serde_json::from_str(&cfg).unwrap_or(Value::Null);
         let server_key = cfg["pubKey"]
             .as_str()
@@ -50,7 +57,12 @@ impl QuicTarget {
         if relays.is_empty() {
             relays.push(SocketAddr::new(ip.into(), port));
         }
-        Ok(QuicTarget { relays, rcc: (ip, port), token, server_key })
+        Ok(QuicTarget {
+            relays,
+            rcc: (ip, port),
+            token,
+            server_key,
+        })
     }
 }
 
@@ -59,14 +71,24 @@ fn url_decode(s: &str) -> String {
     let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
     while i < b.len() {
         match b[i] {
-            b'%' if i + 2 < b.len() => {
-                match u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                    Ok(x) => { out.push(x); i += 3; }
-                    Err(_) => { out.push(b'%'); i += 1; }
+            b'%' if i + 2 < b.len() => match u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                Ok(x) => {
+                    out.push(x);
+                    i += 3;
                 }
+                Err(_) => {
+                    out.push(b'%');
+                    i += 1;
+                }
+            },
+            b'+' => {
+                out.push(b' ');
+                i += 1;
             }
-            b'+' => { out.push(b' '); i += 1; }
-            c => { out.push(c); i += 1; }
+            c => {
+                out.push(c);
+                i += 1;
+            }
         }
     }
     String::from_utf8_lossy(&out).into_owned()

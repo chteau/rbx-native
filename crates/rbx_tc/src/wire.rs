@@ -34,14 +34,21 @@ impl<'a> Reader<'a> {
     }
 
     pub fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.o.checked_add(n).filter(|e| *e <= self.d.len()).ok_or_else(|| format!("truncated at {} (+{n})", self.o))?;
+        let end = self
+            .o
+            .checked_add(n)
+            .filter(|e| *e <= self.d.len())
+            .ok_or_else(|| format!("truncated at {} (+{n})", self.o))?;
         let s = &self.d[self.o..end];
         self.o = end;
         Ok(s)
     }
 
     pub fn peek(&self) -> Result<u8> {
-        self.d.get(self.o).copied().ok_or_else(|| "truncated".into())
+        self.d
+            .get(self.o)
+            .copied()
+            .ok_or_else(|| "truncated".into())
     }
 
     pub fn u8(&mut self) -> Result<u8> {

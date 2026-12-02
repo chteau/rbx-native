@@ -4,14 +4,18 @@ use rbx_tc::packet;
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let want = a.get(2).map(|s| u8::from_str_radix(s.trim_start_matches("0x"), 16).unwrap());
+    let want = a
+        .get(2)
+        .map(|s| u8::from_str_radix(s.trim_start_matches("0x"), 16).unwrap());
     let mut n = 0;
     for l in std::fs::read_to_string(&a[1]).unwrap().lines() {
         if !l.contains("S>C MSG 4 [0, 0, 0, 1]") {
             continue;
         }
         let h = l.rsplit(' ').next().unwrap();
-        let m: Vec<u8> = (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap()).collect();
+        let m: Vec<u8> = (0..h.len() / 2)
+            .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
         let p = match packet::unwrap(&m) {
             Ok(p) => p,
             Err(e) => {
@@ -27,7 +31,10 @@ fn main() {
                 println!("header {:02x?} decompressed {} bytes", &p[..9], raw.len());
                 std::fs::write("/tmp/claude-1000/schema.bin", &raw).ok();
             }
-            Some(w) if p[0] == w => println!("#{n} {}", p.iter().map(|x| format!("{x:02x}")).collect::<String>()),
+            Some(w) if p[0] == w => println!(
+                "#{n} {}",
+                p.iter().map(|x| format!("{x:02x}")).collect::<String>()
+            ),
             _ => {}
         }
         n += 1;

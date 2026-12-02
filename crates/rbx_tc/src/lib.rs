@@ -7,8 +7,8 @@
 pub mod diff;
 pub mod encode;
 pub mod handshake;
-pub mod joinscript;
 pub mod items;
+pub mod joinscript;
 pub mod matchmaker;
 pub mod model;
 pub mod packet;

@@ -7,9 +7,9 @@
 use gpui_kit::Action;
 
 use crate::menu_bar::{
-    MenuDataStores, MenuGameSettings, MenuJoinTeamCreate, MenuImportImage, MenuImportModel, MenuImportVideo,
-    MenuInsertMesh, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishToRoblox, MenuSaveToRoblox,
-    MenuVersionHistory,
+    MenuDataStores, MenuGameSettings, MenuImportImage, MenuImportModel, MenuImportVideo,
+    MenuInsertMesh, MenuJoinTeamCreate, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishToRoblox,
+    MenuSaveToRoblox, MenuVersionHistory,
 };
 
 /// The tooltip on a command greyed out offline.

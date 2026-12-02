@@ -64,7 +64,10 @@ impl Schema {
         if version != 3 {
             return Err(format!("schema version {version}"));
         }
-        let mut s = Schema { config: r.u64()?, ..Schema::default() };
+        let mut s = Schema {
+            config: r.u64()?,
+            ..Schema::default()
+        };
         for _ in 0..r.varint()? {
             s.enums.push(r.varstr()?);
             r.u8()?;
@@ -90,7 +93,11 @@ impl Schema {
                     _ => None,
                 };
                 s.global_props.push((ci as u16, pi as u16));
-                props.push(Prop { name: pname, ty, enum_id });
+                props.push(Prop {
+                    name: pname,
+                    ty,
+                    enum_id,
+                });
             }
             r.take(2)?;
             let mut events = Vec::new();
@@ -103,7 +110,11 @@ impl Schema {
                 s.global_events.push((ci as u16, ei as u16));
                 events.push(Event { name: ename, args });
             }
-            s.classes.push(Class { name, props, events });
+            s.classes.push(Class {
+                name,
+                props,
+                events,
+            });
         }
         for _ in 0..r.varint()? {
             s.content_prefixes.push(r.varstr()?);
@@ -123,10 +134,23 @@ mod tests {
     /// Parses the schema out of a private relay capture (`RBX_TC_CAPTURE_DIR`).
     #[test]
     fn parses_a_real_schema() {
-        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
+        let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else {
+            return;
+        };
         let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
-        let hex = log.lines().find(|l| l.contains("S>C MSG 4 [0, 0, 0, 1]") && l.rsplit(' ').next().is_some_and(|h| h.starts_with("97"))).unwrap().rsplit(' ').next().unwrap();
-        let m: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+        let hex = log
+            .lines()
+            .find(|l| {
+                l.contains("S>C MSG 4 [0, 0, 0, 1]")
+                    && l.rsplit(' ').next().is_some_and(|h| h.starts_with("97"))
+            })
+            .unwrap()
+            .rsplit(' ')
+            .next()
+            .unwrap();
+        let m: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
         let s = Schema::parse(&crate::packet::zstd(&m[9..]).unwrap()).unwrap();
         assert!(s.classes.len() > 500 && s.enums.len() > 500);
         let part = s.class("Part").unwrap();

@@ -17,15 +17,35 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn log(out: &Log, t0: std::time::Instant, dir: &str, what: String) {
-    writeln!(out.lock().unwrap(), "{:>8}ms {dir} {what}", t0.elapsed().as_millis()).ok();
+    writeln!(
+        out.lock().unwrap(),
+        "{:>8}ms {dir} {what}",
+        t0.elapsed().as_millis()
+    )
+    .ok();
 }
 
 /// Pumps one lane: `from` reads, `to` writes, every message logged.
-async fn pump(mut r: quinn::RecvStream, to: quinn::Connection, ch: u8, tag: [u8; 4], dir: &'static str, out: Log, t0: std::time::Instant) {
-    let Ok(mut w) = rbx_tc::rtcio::open_lane(&to, ch, tag).await else { return };
+async fn pump(
+    mut r: quinn::RecvStream,
+    to: quinn::Connection,
+    ch: u8,
+    tag: [u8; 4],
+    dir: &'static str,
+    out: Log,
+    t0: std::time::Instant,
+) {
+    let Ok(mut w) = rbx_tc::rtcio::open_lane(&to, ch, tag).await else {
+        return;
+    };
     log(&out, t0, dir, format!("LANE {ch} {tag:?}"));
     while let Ok(m) = rbx_tc::rtcio::read_msg(&mut r).await {
-        log(&out, t0, dir, format!("MSG {ch} {tag:?} {} {}", m.len(), hex(&m)));
+        log(
+            &out,
+            t0,
+            dir,
+            format!("MSG {ch} {tag:?} {} {}", m.len(), hex(&m)),
+        );
         if rbx_tc::rtcio::send(&mut w, &m).await.is_err() {
             break;
         }
@@ -33,7 +53,13 @@ async fn pump(mut r: quinn::RecvStream, to: quinn::Connection, ch: u8, tag: [u8;
     w.finish().ok();
 }
 
-async fn lanes(from: quinn::Connection, to: quinn::Connection, dir: &'static str, out: Log, t0: std::time::Instant) {
+async fn lanes(
+    from: quinn::Connection,
+    to: quinn::Connection,
+    dir: &'static str,
+    out: Log,
+    t0: std::time::Instant,
+) {
     while let Ok(mut r) = from.accept_uni().await {
         let (to, out) = (to.clone(), out.clone());
         tokio::spawn(async move {
@@ -44,7 +70,13 @@ async fn lanes(from: quinn::Connection, to: quinn::Connection, dir: &'static str
     }
 }
 
-async fn datagrams(from: quinn::Connection, to: quinn::Connection, dir: &'static str, out: Log, t0: std::time::Instant) {
+async fn datagrams(
+    from: quinn::Connection,
+    to: quinn::Connection,
+    dir: &'static str,
+    out: Log,
+    t0: std::time::Instant,
+) {
     while let Ok(d) = from.read_datagram().await {
         log(&out, t0, dir, format!("DGRAM {} {}", d.len(), hex(&d)));
         to.send_datagram(d).ok();
@@ -59,31 +91,66 @@ async fn main() {
     let out: Log = Arc::new(Mutex::new(std::fs::File::create(&a[5]).unwrap()));
     println!("pubkey {}", B64.encode(&spki[spki.len() - 32..]));
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let signing = provider.key_provider.load_private_key(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key))).unwrap();
+    let signing = provider
+        .key_provider
+        .load_private_key(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)))
+        .unwrap();
     let certified = rustls::sign::CertifiedKey::new(vec![CertificateDer::from(spki)], signing);
     let mut tls = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
         .with_no_client_auth()
-        .with_cert_resolver(Arc::new(rustls::server::AlwaysResolvesServerRawPublicKeys::new(Arc::new(certified))));
+        .with_cert_resolver(Arc::new(
+            rustls::server::AlwaysResolvesServerRawPublicKeys::new(Arc::new(certified)),
+        ));
     tls.alpn_protocols = vec![rbx_tc::transport::ALPN.to_vec()];
-    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(quinn::crypto::rustls::QuicServerConfig::try_from(tls).unwrap()));
+    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(
+        quinn::crypto::rustls::QuicServerConfig::try_from(tls).unwrap(),
+    ));
     let mut tc = quinn::TransportConfig::default();
-    tc.max_concurrent_uni_streams(256u32.into()).datagram_receive_buffer_size(Some(1 << 20));
+    tc.max_concurrent_uni_streams(256u32.into())
+        .datagram_receive_buffer_size(Some(1 << 20));
     cfg.transport_config(Arc::new(tc));
-    let sock = rbx_tc::rupp::ServerSocket::bind(format!("0.0.0.0:{port}").parse().unwrap()).unwrap();
-    let ep = quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), Some(cfg), sock, Arc::new(quinn::TokioRuntime)).unwrap();
+    let sock =
+        rbx_tc::rupp::ServerSocket::bind(format!("0.0.0.0:{port}").parse().unwrap()).unwrap();
+    let ep = quinn::Endpoint::new_with_abstract_socket(
+        quinn::EndpointConfig::default(),
+        Some(cfg),
+        sock,
+        Arc::new(quinn::TokioRuntime),
+    )
+    .unwrap();
     println!("listening on {port}");
     while let Some(inc) = ep.accept().await {
         let (joinpath, out) = (a[4].clone(), out.clone());
         tokio::spawn(async move {
-            let studio = match inc.await { Ok(c) => c, Err(e) => { println!("studio handshake failed: {e}"); return } };
+            let studio = match inc.await {
+                Ok(c) => c,
+                Err(e) => {
+                    println!("studio handshake failed: {e}");
+                    return;
+                }
+            };
             let t0 = std::time::Instant::now();
-            let reply: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(joinpath).unwrap()).unwrap();
-            let s = match &reply["settings"] { serde_json::Value::String(x) => x.clone(), v => v.to_string() };
+            let reply: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(joinpath).unwrap()).unwrap();
+            let s = match &reply["settings"] {
+                serde_json::Value::String(x) => x.clone(),
+                v => v.to_string(),
+            };
             let target = rbx_tc::joinscript::QuicTarget::parse(&s).unwrap();
-            let (_ep, real) = match rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749).await { Ok(x) => x, Err(e) => { println!("real server: {e}"); return } };
-            println!("relaying studio {} <-> real server", studio.remote_address());
+            let (_ep, real) =
+                match rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749).await {
+                    Ok(x) => x,
+                    Err(e) => {
+                        println!("real server: {e}");
+                        return;
+                    }
+                };
+            println!(
+                "relaying studio {} <-> real server",
+                studio.remote_address()
+            );
             tokio::join!(
                 lanes(studio.clone(), real.clone(), "C>S", out.clone(), t0),
                 lanes(real.clone(), studio.clone(), "S>C", out.clone(), t0),
