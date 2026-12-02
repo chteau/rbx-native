@@ -100,13 +100,17 @@ pub fn local_items(
         order.extend(descendants(dom, *root));
     }
     for r in order.iter().copied() {
-        if model.server_id(r).is_some() {
+        if model.server_id(r).is_some() || model.ignored(r) {
             continue;
         }
+        // Under something the server never got: nothing to attach it to.
+        let Some(parent) = parent_id(model, dom, r) else {
+            model.ignore(r);
+            continue;
+        };
         let inst = dom.get(r).unwrap();
         let id = *next_id;
         *next_id += 1;
-        let parent = parent_id(model, dom, r).unwrap_or(0);
         let mut props: Vec<(String, Value)> =
             vec![("Name".into(), Value::String(inst.name().to_string()))];
         let mut refs = Vec::new();
@@ -139,7 +143,10 @@ pub fn local_items(
                     }
                 }
             }
-            Err(e) => out.notes.push(e),
+            Err(e) => {
+                out.notes.push(e);
+                model.ignore(r);
+            }
         }
     }
 

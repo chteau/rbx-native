@@ -13,6 +13,8 @@ pub struct Model {
     /// Children seen before their parent, by the parent's server id.
     waiting: HashMap<u64, Vec<Ref>>,
     shared: HashMap<[u8; 16], Vec<u8>>,
+    /// Local instances the server cannot hold (a class it does not know).
+    ignored: std::collections::HashSet<Ref>,
     /// Properties naming a shared string that has not arrived yet.
     unresolved: HashMap<[u8; 16], Vec<(Ref, String)>>,
 }
@@ -30,6 +32,15 @@ impl Model {
     pub fn bind(&mut self, id: u64, r: Ref) {
         self.refs.insert(id, r);
         self.ids.insert(r, id);
+    }
+
+    /// Marks `r` as one the server can't hold, so it is not retried.
+    pub fn ignore(&mut self, r: Ref) {
+        self.ignored.insert(r);
+    }
+
+    pub fn ignored(&self, r: Ref) -> bool {
+        self.ignored.contains(&r)
     }
 
     /// Forgets `r` (deleted locally).
