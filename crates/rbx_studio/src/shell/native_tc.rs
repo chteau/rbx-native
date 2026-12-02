@@ -8,7 +8,8 @@
 //! server's place, and clears undo (it would otherwise lead back to the old
 //! copy).
 
-use std::time::Duration;
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use rbx_tc::{replica::Replica, session::BUILD_0_749};
@@ -16,6 +17,9 @@ use rbx_tc::{replica::Replica, session::BUILD_0_749};
 use super::Shell;
 
 const TICK: Duration = Duration::from_millis(60);
+/// How often the saved place is read again for newer terrain: autosave keeps
+/// catching up with the session, and the session's own edits stay on top.
+const RESEED: Duration = Duration::from_secs(180);
 
 pub(super) struct NativeTc {
     replica: Replica,
@@ -23,6 +27,9 @@ pub(super) struct NativeTc {
     told_loaded: bool,
     /// The selection last announced, so only changes are sent.
     announced: Vec<rbx_dom::Ref>,
+    /// Hash of the saved terrain last laid under the session's, and when it was read.
+    seeded: Option<u64>,
+    seeded_at: Instant,
 }
 
 impl Shell {
@@ -249,6 +256,8 @@ impl Shell {
             place,
             told_loaded: false,
             announced: Vec::new(),
+            seeded: None,
+            seeded_at: Instant::now(),
         });
         self.native_tc_watch = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -278,6 +287,9 @@ impl Shell {
         let Some(cookie) = self.studio_presence.session.clone() else {
             return;
         };
+        if let Some(tc) = &mut self.native_tc {
+            tc.seeded_at = Instant::now();
+        }
         cx.spawn(async move |this, cx| {
             let raw = cx
                 .background_spawn(async move { saved_terrain(cookie, place) })
@@ -288,11 +300,17 @@ impl Shell {
                 };
                 match raw {
                     Ok(Some(raw)) => {
-                        let changes = tc.replica.seed_terrain(&mut shell.dom, &raw);
-                        shell.reflect_changes(&changes, cx);
+                        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                        raw.hash(&mut hasher);
+                        let hash = hasher.finish();
+                        if tc.seeded != Some(hash) {
+                            tc.seeded = Some(hash);
+                            let changes = tc.replica.seed_terrain(&mut shell.dom, &raw);
+                            shell.reflect_changes(&changes, cx);
+                        }
                     }
                     Ok(None) => {}
-                    Err(why) => shell.output.push_warning(&format!(
+                    Err(why) if tc.seeded.is_none() => shell.output.push_warning(&format!(
                         "Team Create: the place's saved terrain could not be read ({why}); only terrain edited during this session shows."
                     )),
                 }
@@ -320,6 +338,10 @@ impl Shell {
                 tc.replica.announce_selection(player, &now);
             }
             tc.announced = now;
+        }
+        if tc.told_loaded && tc.seeded_at.elapsed() >= RESEED {
+            tc.seeded_at = Instant::now();
+            self.seed_native_terrain(tc.place, cx);
         }
         for note in tc.replica.push(&self.dom) {
             self.output.push_warning(&format!("Team Create: {note}"));
