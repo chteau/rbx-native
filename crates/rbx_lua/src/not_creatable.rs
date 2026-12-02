@@ -7,7 +7,7 @@
 //! `python3 -c "import json;d=json.load(open('assets/API-Dump.json'));print(sorted({c['Name'] for c in d['Classes'] if set(c.get('Tags') or []) & {'NotCreatable','Service'}}))"`
 
 // Sorted, so the lookup below can binary search it. Formatting is frozen because
-// rustfmt would give each of the 394 names a line of its own, well past the
+// rustfmt would give each of the 398 names a line of its own, well past the
 // project's file-length limit.
 #[rustfmt::skip]
 const BLOCKED: &[&str] = &[
@@ -28,7 +28,7 @@ const BLOCKED: &[&str] = &[
     "ContentProvider", "ContextActionService", "Controller", "ControllerBase",
     "ControllerSensor", "ControllerService", "CookiesService", "CoreGui", "CorePackages",
     "CoreScript", "CoreScriptDebuggingManagerHelper", "CoreScriptSyncService",
-    "CrossDMScriptChangeListener", "CustomSoundEffect", "DataModel", "DataModelMesh",
+    "CrossDMScriptChangeListener", "CustomSoundEffect", "DataModel", "DataModelChangeLogService", "DataModelMesh",
     "DataModelPatchService", "DataModelSession", "DataStore", "DataStoreInfo", "DataStoreKey",
     "DataStoreKeyInfo", "DataStoreKeyPages", "DataStoreListingPages",
     "DataStoreObjectVersionInfo", "DataStorePages", "DataStoreService", "DataStoreVersionPages",
@@ -59,7 +59,7 @@ const BLOCKED: &[&str] = &[
     "MemoryStoreQueue", "MemoryStoreService", "MemoryStoreSortedMap", "MeshContentProvider",
     "MeshImportData", "MessageBusConnection", "MessageBusService", "MessagingService",
     "MetaBreakpoint", "MetaBreakpointContext", "MetaBreakpointManager", "Mouse", "MouseService",
-    "MultipleDocumentInterfaceInstance", "NetworkClient", "NetworkMarker", "NetworkPeer",
+    "MultipleDocumentInterfaceInstance", "NavigationService", "NetworkClient", "NetworkMarker", "NetworkPeer",
     "NetworkReplicator", "NetworkServer", "NetworkSettings",
     "NonReplicatedCSGDictionaryService", "NotificationService", "OmniRecommendationsService",
     "OpenCloudApiV1", "OpenCloudService", "OrderedDataStore", "OutfitPages", "PVAdornment",
@@ -72,14 +72,14 @@ const BLOCKED: &[&str] = &[
     "PluginManagementService", "PluginManager", "PluginManagerInterface", "PluginMenu",
     "PluginMouse", "PluginPolicyService", "PluginToolbar", "PluginToolbarButton",
     "PointsService", "PolicyService", "PoseBase", "PostEffect", "ProcessInstancePhysicsService",
-    "ProximityPromptService", "PublishService", "QWidgetPluginGui", "RbxAnalyticsService",
+    "ProximityPromptService", "PublishService", "QWidgetPluginGui", "QueueMessage", "RbxAnalyticsService",
     "ReflectionMetadataItem", "RemoteCursorService", "RemoteDebuggerServer", "RenderSettings",
     "ReplicatedFirst", "ReplicatedStorage", "RobloxPluginGuiService", "RobloxReplicatedStorage",
     "RobloxServerStorage", "RomarkService", "RootImportData", "RtMessagingService",
     "RunService", "RunningAverageItemDouble", "RunningAverageItemInt",
     "RunningAverageTimeIntervalItem", "RuntimeScriptService", "SafetyService", "ScreenshotHud",
     "ScriptBuilder", "ScriptChangeService", "ScriptCloneWatcher", "ScriptCloneWatcherHelper",
-    "ScriptCommitService", "ScriptContext", "ScriptDebugger", "ScriptDocument",
+    "ScriptCommitService", "ScriptContext", "ScriptDebugger", "ScriptDiagnosticsService", "ScriptDocument",
     "ScriptEditorService", "ScriptRegistrationService", "ScriptRuntime", "ScriptService",
     "Selection", "SelectionHighlightManager", "SelectionLasso", "SensorBase",
     "ServerReplicator", "ServerScriptService", "ServerStorage", "ServiceProvider",

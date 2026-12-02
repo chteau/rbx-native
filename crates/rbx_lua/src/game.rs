@@ -33,6 +33,9 @@ impl LuaGame {
                 return Ok(service);
             }
         }
+        if crate::unreleased::switched_off(class) {
+            return Ok(Value::Nil);
+        }
         let found = LuaGame::service(&self.ctx.dom(), class);
         let referent = match found {
             Some(referent) => referent,

@@ -432,6 +432,13 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
         | "WorldOrientation" | "WorldCFrame" => attachment_set(ctx, referent, name, value),
         "ClockTime" | "TimeOfDay" => super::clock::set(ctx, referent, name, value),
         "TextScaled" | "TextWrapped" => text_fit_set(ctx, referent, name, value),
+        // Studio 0.749 stores a negative start as 0 and keeps any other.
+        "StartDistance"
+            if matches!(value, Value::Number(d) if *d < 0.0)
+                || matches!(value, Value::Integer(d) if *d < 0) =>
+        {
+            super::set(ctx, referent, name, &Value::Number(0.0))
+        }
         "Enabled" if is_script(ctx, referent)? => {
             let Value::Boolean(enabled) = value else {
                 return Err(mlua::Error::runtime(format!(

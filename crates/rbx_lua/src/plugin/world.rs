@@ -20,6 +20,7 @@ use mlua::{Lua, MetaMethod, Result, UserData, UserDataFields, UserDataMethods, V
 use rbx_dom::Ref;
 
 use crate::ctx::Ctx;
+use crate::unreleased::Caller;
 
 struct Marketplace;
 
@@ -99,6 +100,9 @@ pub(crate) fn class_member(
             Ok(())
         })?;
         return Ok(Some(Value::Function(f)));
+    }
+    if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Plugin)? {
+        return Ok(Some(value));
     }
     if let Some(value) = crate::studio::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
