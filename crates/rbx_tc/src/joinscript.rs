@@ -12,8 +12,9 @@ pub struct QuicTarget {
     pub relays: Vec<SocketAddr>,
     pub rcc: (Ipv4Addr, u16),
     pub(crate) token: [u8; 16],
-    /// SHA-256 of the accepted (self-signed) server certificates.
-    pub(crate) cert_hashes: Vec<[u8; 32]>,
+    /// The server's raw ed25519 public key (RFC 7250): the join script's
+    /// `NetStackConfig.pubKey`, which the TLS handshake is pinned to.
+    pub(crate) server_key: [u8; 32],
 }
 
 impl QuicTarget {
@@ -32,12 +33,11 @@ impl QuicTarget {
         // NetStackConfig is URL-encoded JSON in the reply, plain JSON once decoded.
         let cfg = v["NetStackConfig"].as_str().map(url_decode).unwrap_or_default();
         let cfg: Value = serde_json::from_str(&cfg).unwrap_or(Value::Null);
-        let cert_hashes = cfg["certHashes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|h| <[u8; 32]>::try_from(B64.decode(h.as_str()?).ok()?).ok())
-            .collect();
+        let server_key = cfg["pubKey"]
+            .as_str()
+            .and_then(|k| B64.decode(k).ok())
+            .and_then(|k| <[u8; 32]>::try_from(k).ok())
+            .ok_or("NetStackConfig has no 32-byte pubKey")?;
         let mut relays: Vec<SocketAddr> = Vec::new();
         for e in v["UdmuxEndpoints"].as_array().into_iter().flatten() {
             if let Some(ip) = e["Address"].as_str().and_then(|a| a.parse().ok()) {
@@ -50,7 +50,7 @@ impl QuicTarget {
         if relays.is_empty() {
             relays.push(SocketAddr::new(ip.into(), port));
         }
-        Ok(QuicTarget { relays, rcc: (ip, port), token, cert_hashes })
+        Ok(QuicTarget { relays, rcc: (ip, port), token, server_key })
     }
 }
 
@@ -82,19 +82,20 @@ mod tests {
             r#"{"MachineAddress":"10.1.2.3","NetStackPort":64852,
                 "NetStackTokenValue":"YWFhYWFhYWFhYWFhYWFhYQ==",
                 "UdmuxEndpoints":[{"Address":"128.116.63.33","Port":1},{"Address":"128.116.63.33","Port":2}],
-                "NetStackConfig":"%7B%22certHashes%22%3A%5B%22AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D%22%5D%7D"}"#,
+                "NetStackConfig":"%7B%22pubKey%22%3A%22AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D%22%7D"}"#,
         )
         .unwrap();
         assert_eq!(t.relays, vec!["128.116.63.33:64852".parse().unwrap()]);
         assert_eq!(t.rcc, (Ipv4Addr::new(10, 1, 2, 3), 64852));
         assert_eq!(&t.token, b"aaaaaaaaaaaaaaaa");
-        assert_eq!(t.cert_hashes, vec![[0u8; 32]]);
+        assert_eq!(t.server_key, [0u8; 32]);
     }
 
     #[test]
     fn falls_back_to_the_rcc_without_udmux() {
         let t = QuicTarget::parse(
-            r#"{"MachineAddress":"10.1.2.3","NetStackPort":9,"NetStackTokenValue":"YWFhYWFhYWFhYWFhYWFhYQ=="}"#,
+            r#"{"MachineAddress":"10.1.2.3","NetStackPort":9,"NetStackTokenValue":"YWFhYWFhYWFhYWFhYWFhYQ==",
+                "NetStackConfig":"%7B%22pubKey%22%3A%22AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D%22%7D"}"#,
         )
         .unwrap();
         assert_eq!(t.relays, vec!["10.1.2.3:9".parse().unwrap()]);

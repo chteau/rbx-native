@@ -1,5 +1,6 @@
-//! QUIC to the RCC through the UDMUX relay. The RCC's certificate is
-//! self-signed and pinned by the SHA-256 hashes in the join script.
+//! QUIC to the RCC through the UDMUX relay, shaped like Studio's ClientHello:
+//! TLS 1.3, ALPN `rbx-rtcio`, the server's raw public key pinned to the join
+//! script's `pubKey`, and Roblox's private capability extensions.
 
 use crate::{joinscript::QuicTarget, rupp::RuppSocket, Result};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -10,13 +11,24 @@ use std::time::Duration;
 
 pub const ALPN: &[u8] = b"rbx-rtcio";
 
+/// Accepts exactly the server's raw public key from the join script
+/// (RFC 7250, as Studio negotiates) and checks the handshake signature with it.
 #[derive(Debug)]
 struct Pinned {
-    hashes: Vec<[u8; 32]>,
+    spki: Vec<u8>,
     algs: WebPkiSupportedAlgorithms,
 }
 
+/// DER SubjectPublicKeyInfo of an ed25519 key.
+fn ed25519_spki(key: &[u8; 32]) -> Vec<u8> {
+    [&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00][..], key].concat()
+}
+
 impl ServerCertVerifier for Pinned {
+    fn requires_raw_public_keys(&self) -> bool {
+        true
+    }
+
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -25,11 +37,10 @@ impl ServerCertVerifier for Pinned {
         _: &[u8],
         _: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
-        let h = ring::digest::digest(&ring::digest::SHA256, end_entity.as_ref());
-        if self.hashes.iter().any(|x| x.as_slice() == h.as_ref()) {
+        if end_entity.as_ref() == self.spki {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::General("certificate not pinned by the join script".into()))
+            Err(rustls::Error::General("server key is not the one in the join script".into()))
         }
     }
 
@@ -48,7 +59,7 @@ impl ServerCertVerifier for Pinned {
         c: &CertificateDer<'_>,
         d: &DigitallySignedStruct,
     ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(m, c, d, &self.algs)
+        rustls::crypto::verify_tls13_signature_with_raw_key(m, &rustls::pki_types::SubjectPublicKeyInfoDer::from(c.as_ref()), d, &self.algs)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -56,24 +67,48 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
+/// What this client says it supports in the two private ClientHello
+/// extensions. These change with the Roblox client build; see [`BUILD_0_749`].
+#[derive(Clone, Debug)]
+pub struct Profile {
+    pub caps: [u8; 8],
+    /// The 0xff02 block: the capabilities again, then 50 bytes.
+    pub block: [u8; 58],
+}
+
+/// Values Studio 0.749 sends (read from its ClientHello).
+pub const BUILD_0_749: Profile = Profile {
+    caps: [0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10],
+    block: [
+        0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0x1f, 0x73,
+        0x58, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ],
+};
+
 /// Dial the first relay that answers. Keep the endpoint alive as long as the
 /// connection. Must run inside a tokio runtime.
-pub async fn connect(t: &QuicTarget) -> Result<(quinn::Endpoint, quinn::Connection)> {
+pub async fn connect(t: &QuicTarget, profile: &Profile) -> Result<(quinn::Endpoint, quinn::Connection)> {
     let mut provider = rustls::crypto::ring::default_provider();
     let algs = provider.signature_verification_algorithms;
     provider.cipher_suites = vec![
         rustls::crypto::ring::cipher_suite::TLS13_AES_256_GCM_SHA384,
         rustls::crypto::ring::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-        rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256,
     ];
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| format!("tls: {e}"))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(Pinned { hashes: t.cert_hashes.clone(), algs }))
+        .with_custom_certificate_verifier(Arc::new(Pinned { spki: ed25519_spki(&t.server_key), algs }))
         .with_no_client_auth();
     tls.alpn_protocols = vec![ALPN.to_vec()];
-    let qc = quinn::crypto::rustls::QuicClientConfig::try_from(tls).map_err(|e| format!("quic tls: {e}"))?;
+    tls.rbx_hello_extensions = Some((profile.caps.to_vec(), profile.block.to_vec()));
+    // Studio offers only the two TLS 1.3 suites 0x1302/0x1303, but QUIC Initial
+    // packets are always AES-128-GCM protected.
+    let initial = rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256
+        .tls13()
+        .and_then(|s| s.quic_suite())
+        .ok_or("no initial suite")?;
+    let qc = quinn::crypto::rustls::QuicClientConfig::with_initial(Arc::new(tls), initial).map_err(|e| format!("quic tls: {e}"))?;
     let mut cfg = quinn::ClientConfig::new(Arc::new(qc));
     let mut tc = quinn::TransportConfig::default();
     // The 31-byte RUPP header rides inside the path MTU: stay at the QUIC minimum.

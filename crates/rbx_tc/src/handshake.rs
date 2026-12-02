@@ -173,7 +173,7 @@ mod tests {
 
     /// Rebuilds the captured messages from the captured join reply. Needs the
     /// private capture (`RBX_TC_CAPTURE_DIR` holding `joinreply.json` and
-    /// `messages.txt`), so it only runs when that is set.
+    /// `relay.txt`), so it only runs when that is set.
     #[test]
     fn matches_a_real_studio_capture() {
         let Ok(dir) = std::env::var("RBX_TC_CAPTURE_DIR") else { return };
@@ -182,10 +182,10 @@ mod tests {
             Value::String(x) => serde_json::from_str(x).unwrap(),
             v => v.clone(),
         };
-        let log = std::fs::read_to_string(format!("{dir}/messages.txt")).unwrap();
+        let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
         let msg = |id: u8| -> Vec<u8> {
             log.lines()
-                .filter(|l| l.contains("MSG Some((4, [0, 0, 0, 1]))"))
+                .filter(|l| l.contains("C>S MSG 4 [0, 0, 0, 1]"))
                 .filter_map(|l| {
                     let h = l.rsplit(' ').next()?;
                     let b: Vec<u8> = (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap()).collect();
@@ -197,8 +197,6 @@ mod tests {
         assert_eq!(hello(s["ClientTicket"].as_str().unwrap()).unwrap(), msg(0xa8));
         let sync = msg(0x90);
         let j = sync.windows(12).position(|w| w == b"{\"AccountAge").unwrap();
-        let mut o = 0;
-        let _ = o;
         let (mut head_end, mut found) = (0, false);
         for k in 1..=3 {
             let mut p = j - k;
@@ -210,7 +208,6 @@ mod tests {
             }
         }
         assert!(found);
-        o += 1;
         let tail: [u8; 20] = sync[sync.len() - 20..].try_into().unwrap();
         assert_eq!(protocol_sync(&sync[..head_end], &s, &tail), sync, "0x90 differs");
         let t = msg(0x8a);

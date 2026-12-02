@@ -89,6 +89,10 @@ flite-rs = { opt-level = 3 }
 # `EditorState::add_selection` and a few other marked additions (see
 # `vendor/README.md`); drop this once upstream exposes an equivalent.
 [patch.crates-io]
+# Native Team Create: `vendor/rustls` is rustls 0.23.44 unchanged but for the
+# marked rbx-native addition that sends Roblox's two private ClientHello
+# extensions (see `vendor/README.md`).
+rustls = { path = "vendor/rustls" }
 gpui-base = { path = "vendor/gpui-base" }
 # Hover states ease in and out instead of snapping: `vendor/gpui-pre` is
 # gpui-pre 0.3.4 unchanged but for the marked hover-transition addition (see

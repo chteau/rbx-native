@@ -197,6 +197,13 @@ impl AsyncUdpSocket for ServerSocket {
             let d = rb.filled();
             let Some((hl, _)) = parse_header(d) else { continue };
             let q = &d[hl..];
+            if let Ok(path) = std::env::var("RBX_TC_TAP") {
+                if q.first().is_some_and(|b| b & 0x80 != 0) {
+                    use std::io::Write;
+                    let hex: String = q.iter().map(|x| format!("{x:02x}")).collect();
+                    std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{hex}")).ok();
+                }
+            }
             if q.is_empty() || q.len() > bufs[0].len() {
                 continue;
             }
