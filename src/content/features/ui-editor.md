@@ -7,7 +7,7 @@ order: 10
 
 Select a `ScreenGui` (or anything in it) and open the UI Editor tab. That screen is drawn alone on a canvas, by the same GUI renderer as the 3D view, at a device preset or a size you type. {.lead}
 
-<figure class="shot"><img src="../assets/clips/ui.webp" alt="Building a ScreenGui on the UI Editor canvas" width="1280" height="800" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/ui.webp" alt="Building a ScreenGui on the UI Editor canvas" width="1280" height="800" loading="lazy"></figure>
 
 ## How to use it
 

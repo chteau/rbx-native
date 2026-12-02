@@ -18,11 +18,11 @@ Native Team Create is Roblox's, so it's not something we can rebuild. Instead, a
 - Each side sees the others' cameras, selections and open scripts.
 - Presence is end-to-end encrypted with the place's key, the relay only sees ciphertext.
 - A "while you were away" note lists changes since you last opened the place.
-- Add [live co-editing](live-coediting.html) to share edits too.
+- Add [live co-editing](/features/live-coediting/) to share edits too.
 
 ## Limits
 
 - Presence needs someone with the place open in RbxNative to host the session. With only Studio users, the plugin waits.
 - Turning on Share my presence saves the place's key and relay on Roblox by itself.
 
-More in the docs: [Team Create](../docs/team-create.html). {.see}
+More in the docs: [Team Create](/docs/team-create/). {.see}

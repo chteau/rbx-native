@@ -7,7 +7,7 @@ order: 60
 
 `Shift+Alt+F` (or the wand in the script toolbar) runs StyLua on the open script as one undo step. It uses StyLua's defaults with Luau syntax, so it matches what a Rojo project's StyLua gives you. {.lead}
 
-<figure class="shot"><img src="../assets/features/stylua.webp" alt="A script after Format Document" width="970" height="460" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/stylua.webp" alt="A script after Format Document" width="970" height="460" loading="lazy"></figure>
 
 The Command Bar gets Luau highlighting and formatting too.
 

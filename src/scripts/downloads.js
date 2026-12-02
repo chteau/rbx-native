@@ -58,7 +58,7 @@ fetch("https://api.github.com/repos/chteau/rbx-native/releases?per_page=10")
     if (latest) showChanges(latest);
     if (tag) {
       document.getElementById("download-note").innerHTML =
-        tag + ". Each system has its own quirks, they're in the <a href=\"docs/install.html#systems\">install guide</a>.";
+        tag + ". Each system has its own quirks, they're in the <a href=\"/docs/install/#systems\">install guide</a>.";
     }
   })
   .catch(() => {});
@@ -107,7 +107,7 @@ function open(os) {
     : `<a class="get-file" href="https://github.com/chteau/rbx-native/releases/latest"><span><strong>Releases page</strong><small>${answered ? `No ${system.name} build in the latest releases yet.` : `GitHub didn't answer, pick the file for ${system.name} there.`}</small></span></a>`;
   picker.querySelector(".get-shell").textContent = system.shell;
   picker.querySelector(".get-line code").textContent = system.line;
-  picker.querySelector(".get-guide").href = "docs/install.html#" + os;
+  picker.querySelector(".get-guide").href = "/docs/install/#" + os;
   picker.querySelector(".get-copy").textContent = "Copy";
   picker.showModal();
 }

@@ -7,7 +7,7 @@ order: 40
 
 The Viewport dock's Performance section tints every part by part density, triangles, texture memory, collision or draw batches, on a colour-blind safe ramp. {.lead}
 
-<figure class="shot"><img src="../assets/features/performance-view.webp" alt="The Performance view tinting parts by texture memory" width="1280" height="800" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/performance-view.webp" alt="The Performance view tinting parts by texture memory" width="1280" height="800" loading="lazy"></figure>
 
 ## How to use it
 

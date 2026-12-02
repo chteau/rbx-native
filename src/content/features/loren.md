@@ -7,7 +7,7 @@ order: 150
 
 RbxNative ships [Loren](https://github.com/fabideveloper/Loren-Framework), fabi's Roblox framework: Services and Controllers booted in dependency order, packed networking with typed specs and middleware, and `Loren.Testing`. A place that doesn't use it changes in nothing. {.lead}
 
-<figure class="shot"><img src="../assets/features/loren.webp" alt="The Loren dock in the editor" width="1280" height="721" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/loren.webp" alt="The Loren dock in the editor" width="1280" height="721" loading="lazy"></figure>
 
 ## How to use it
 

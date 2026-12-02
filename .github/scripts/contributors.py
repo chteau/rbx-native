@@ -5,7 +5,7 @@ GitHub gives everyone with a commit on rbx-native, contributors.json adds
 roles, the maintainer mark and the people who never commit (testers,
 design). Maintainers come first, then everyone else by commits. The output,
 src/data/wall.json, is what src/components/Wall.astro draws: everyone on
-contributors.html, the first four on the home page. Runs in pages.yml before
+/contributors/, the first four on the home page. Runs in pages.yml before
 the build, so the published pages are plain HTML and nobody's browser calls
 the GitHub API. Without GITHUB_TOKEN it still works, just under the anonymous
 rate limit.

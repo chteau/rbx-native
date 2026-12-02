@@ -7,7 +7,7 @@ order: 10
 
 Double-click a `Script`, `LocalScript` or `ModuleScript` to open it in a Script Editor tab. Highlighting understands real Luau: type annotations, `continue`, `export type`, compound assignment and string interpolation. {.lead}
 
-<figure class="shot"><img src="../assets/features/script-editor-folds.webp" alt="The Script Editor with collapsed folds in the gutter" width="960" height="440" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/script-editor-folds.webp" alt="The Script Editor with collapsed folds in the gutter" width="960" height="440" loading="lazy"></figure>
 
 ## How to use it
 
@@ -20,4 +20,4 @@ Double-click a `Script`, `LocalScript` or `ModuleScript` to open it in a Script 
 ## Compared to Studio
 
 - Folds you collapsed come back when you reopen the script.
-- Each script has a Code | Graph toggle for [Graph mode](graph-mode.html), and the toolbar has [Format with StyLua](stylua.html) and the [Bytecode dock](bytecode.html).
+- Each script has a Code | Graph toggle for [Graph mode](/features/graph-mode/), and the toolbar has [Format with StyLua](/features/stylua/) and the [Bytecode dock](/features/bytecode/).

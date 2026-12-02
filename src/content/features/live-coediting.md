@@ -22,4 +22,4 @@ With the beta on in RbxNative, and the Co-edit toggle on in the Team Presence pl
 - Hosted relay only, and end-to-end encrypted like presence.
 - It's beta. Keep a saved copy of your work outside the live session.
 
-More in the docs: [Team Create](../docs/team-create.html). {.see}
+More in the docs: [Team Create](/docs/team-create/). {.see}

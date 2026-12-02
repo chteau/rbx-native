@@ -24,4 +24,4 @@ File › Data Stores (also on Home's ribbon) browses the experience's data throu
 
 - Studio has no DataStore browser, you'd need a plugin or the Creator Hub.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

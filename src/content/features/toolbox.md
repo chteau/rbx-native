@@ -18,4 +18,4 @@ The ribbon's Toolbox tile (or View › Toolbox) opens a Creator Store dock like 
 
 - Search and thumbnails need no key, but downloading needs your Open Cloud key.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

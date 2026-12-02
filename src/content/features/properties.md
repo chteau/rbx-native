@@ -7,7 +7,7 @@ order: 20
 
 Every property type gets its own widget: checkboxes, colour pickers, enum dropdowns, vectors, `CFrame` as Position and Orientation, `UDim2`, `Rect`, `PhysicalProperties`, `Font`, references and asset URIs. Categories follow Studio's own order, and properties Studio hides stay hidden. {.lead}
 
-<figure class="shot"><img src="../assets/features/properties-image.webp" alt="An ImageLabel&#x27;s Image row showing its 256x256 size and a preview" width="680" height="200" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/properties-image.webp" alt="An ImageLabel&#x27;s Image row showing its 256x256 size and a preview" width="680" height="200" loading="lazy"></figure>
 
 ## How to use it
 

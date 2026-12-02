@@ -7,7 +7,7 @@ order: 90
 
 The Explorer's search field has a query mode (the `</>` toggle). Write what you want and Enter selects every match. {.lead}
 
-<figure class="shot"><img src="../assets/features/select-by-query.webp" alt="A query in the Explorer search selecting matching parts" width="1280" height="721" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/select-by-query.webp" alt="A query in the Explorer search selecting matching parts" width="1280" height="721" loading="lazy"></figure>
 
 ## How to use it
 

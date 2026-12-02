@@ -7,7 +7,7 @@ order: 10
 
 RbxNative is written from scratch in Rust and runs natively on Linux. Linux is the main target and what it's built and used on every day. {.lead}
 
-<figure class="shot"><img src="../assets/features/updates.webp" alt="The automatic updates setting" width="760" height="175" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/updates.webp" alt="The automatic updates setting" width="760" height="175" loading="lazy"></figure>
 
 ## Installing
 
@@ -24,4 +24,4 @@ RbxNative is written from scratch in Rust and runs natively on Linux. Linux is t
 - A crash writes a log in the config folder's `logs`, and the next launch offers to open or copy it. Keys and tokens are masked.
 - The crash notice has Report on GitHub and Discord buttons, and `rbxnative --verbose` prints more.
 
-More in the docs: [Install](../docs/install.html). {.see}
+More in the docs: [Install](/docs/install/). {.see}

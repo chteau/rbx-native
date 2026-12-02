@@ -7,7 +7,7 @@ order: 20
 
 Autocomplete, hover docs and error squiggles come from `luau-lsp`, which ships inside RbxNative. Nothing to install, it starts the first time you open a script. {.lead}
 
-<figure class="shot"><img src="../assets/features/script-analysis.webp" alt="Script Analysis listing warnings for a script" width="1100" height="150" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/script-analysis.webp" alt="Script Analysis listing warnings for a script" width="1100" height="150" loading="lazy"></figure>
 
 ## How it works
 

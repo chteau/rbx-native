@@ -21,13 +21,13 @@ const features = await featuresInOrder();
   }}
 >
 <p class="lead">Every feature that's shipped in RbxNative, each with its own page: what it does, how to open it, how it compares to Studio, and what it can't do yet. Features marked beta are off by default, switch them on in File › Beta Features.</p>
-<p>New here? The <a href="/docs/index.html">docs</a> get you from nothing to a place open in the editor.</p>
+<p>New here? The <a href="/docs/">docs</a> get you from nothing to a place open in the editor.</p>
 {areas.map((area) => (
   <Fragment>
 <h2 id={area.id}>{area.name}</h2>
 <ul class="feat-list">
 {features.filter((f) => f.data.area === area.id).map((f) => (
-<li><a href={`${f.id}.html`}>{f.data.title}{f.data.beta && <Fragment> <em class="tag">beta</em></Fragment>}</a><span>{f.data.summary ?? f.data.description}</span></li>
+<li><a href={`/features/${f.id}/`}>{f.data.title}{f.data.beta && <Fragment> <em class="tag">beta</em></Fragment>}</a><span>{f.data.summary ?? f.data.description}</span></li>
 ))}
 </ul>
   </Fragment>
@@ -36,11 +36,11 @@ const features = await featuresInOrder();
 <p>Not released yet, so no pages for these.</p>
 <h2>0.3.0, in final testing</h2>
 <ul>
-<li><strong>Local Run</strong>: play your place without the Roblox client, on our own runtime written from scratch. Server and client scripts, physics, Humanoids, your avatar, GUIs and sounds. Not a beta any more, it's on for everyone. The real <a href="play.html">Play</a> stays the reference.</li>
+<li><strong>Local Run</strong>: play your place without the Roblox client, on our own runtime written from scratch. Server and client scripts, physics, Humanoids, your avatar, GUIs and sounds. Not a beta any more, it's on for everyone. The real <a href="/features/play/">Play</a> stays the reference.</li>
 <li><strong>Server &amp; Clients</strong>: a server and 1 to 8 players, each in its own tab you can detach, like Studio's Clients and Servers.</li>
 <li><strong>Offline mode</strong>: make a place available offline and keep working with no connection, assets and avatar included.</li>
-<li><strong>Tools for debugging a run</strong>: a Remote Inspector, a Leak Finder, the MicroProfiler and ScriptProfiler, bot players for load tests, record and replay, and whole-game integration tests from the <a href="test-runner.html">test runner</a>.</li>
-<li><strong>EditableMesh and EditableImage</strong>: every AssetService constructor, in Play (local), the <a href="command-bar.html">Command Bar</a> and plugins.</li>
+<li><strong>Tools for debugging a run</strong>: a Remote Inspector, a Leak Finder, the MicroProfiler and ScriptProfiler, bot players for load tests, record and replay, and whole-game integration tests from the <a href="/features/test-runner/">test runner</a>.</li>
+<li><strong>EditableMesh and EditableImage</strong>: every AssetService constructor, in Play (local), the <a href="/features/command-bar/">Command Bar</a> and plugins.</li>
 <li><strong>A top bar laid out like Studio 0.748</strong>: same tabs and look, Studio's order, plus the Attachment, Constraint and Weld tools, the dragger modes and an Asset Manager.</li>
 <li><strong>Script Sync</strong>: sync any script folder with a directory on disk, like Studio's.</li>
 <li><strong>One permission model</strong> for AI assistants and plugins, in Settings › Permissions.</li>

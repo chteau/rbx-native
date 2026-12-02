@@ -19,7 +19,7 @@ Put the folder in `themes/` and name it in `appearance.json`, `"default"` goes b
 
 ## Making one
 
-The [theme builder](../theme-builder/index.html) does it in the browser: pick colours, sizes, fonts and effects on a live copy of the editor, then download a .zip with the theme's folder inside, preview image included. Unzip it into `themes/` and pick it in Settings › Appearance. It can open a theme .zip too, to change one.
+The [theme builder](/theme-builder/) does it in the browser: pick colours, sizes, fonts and effects on a live copy of the editor, then download a .zip with the theme's folder inside, preview image included. Unzip it into `themes/` and pick it in Settings › Appearance. It can open a theme .zip too, to change one.
 
 ## Writing one by hand
 

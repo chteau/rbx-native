@@ -7,7 +7,7 @@ order: 30
 
 File › Version History lists the linked place's saved and published versions, who saved them and when. {.lead}
 
-<figure class="shot"><img src="../assets/clips/cloud.webp" alt="The version history window" width="1184" height="740" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/cloud.webp" alt="The version history window" width="1184" height="740" loading="lazy"></figure>
 
 ## How to use it
 
@@ -21,4 +21,4 @@ File › Version History lists the linked place's saved and published versions, 
 
 - Search only covers the pages already loaded. Load more goes further back.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

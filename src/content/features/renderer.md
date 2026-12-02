@@ -7,7 +7,7 @@ order: 10
 
 The 3D view is our own renderer, written in Rust. The lighting model comes from Roblox's own shader sources and public docs, then checked side by side against Studio. {.lead}
 
-<figure class="shot"><img src="../assets/features/renderer-emissive.webp" alt="Emissive pumpkins glowing in the viewport" width="1200" height="675" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/renderer-emissive.webp" alt="Emissive pumpkins glowing in the viewport" width="1200" height="675" loading="lazy"></figure>
 
 ## What it draws
 

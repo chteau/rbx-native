@@ -51,7 +51,7 @@ $s = irm https://rbxnative.chteau.bzh/install.ps1
 & ([scriptblock]::Create($s)) -Uninstall
 ```
 
-Want to read it first? [install.sh](../install.sh) and [install.ps1](../install.ps1). They're also attached to every release.
+Want to read it first? [install.sh](/install.sh) and [install.ps1](/install.ps1). They're also attached to every release.
 
 ## Installers {#installers}
 

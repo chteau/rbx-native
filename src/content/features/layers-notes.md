@@ -7,7 +7,7 @@ order: 110
 
 View › Layers opens a dock that groups instances into named, coloured layers. {.lead}
 
-<figure class="shot"><img src="../assets/features/layers-notes.webp" alt="The Layers dock next to notes floating in the viewport" width="1280" height="458" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/features/layers-notes.webp" alt="The Layers dock next to notes floating in the viewport" width="1280" height="458" loading="lazy"></figure>
 
 ## How to use it
 

@@ -14,4 +14,4 @@ During Play, game passes, developer products, catalog items, bundles and subscri
 - A bought pass, item, bundle or subscription stays owned for the rest of the session.
 - Developer products go through your `ProcessReceipt` (or `BindReceiptHandler`) like for real.
 
-More in the docs: [Playtesting](../docs/playtesting.html). {.see}
+More in the docs: [Playtesting](/docs/playtesting/). {.see}

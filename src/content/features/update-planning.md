@@ -24,4 +24,4 @@ File › Update Planning lists your experiences. For one, pick the current icon,
 
 Concept by MiniDev.
 
-More in the docs: [Roblox key](../docs/open-cloud.html). {.see}
+More in the docs: [Roblox key](/docs/open-cloud/). {.see}

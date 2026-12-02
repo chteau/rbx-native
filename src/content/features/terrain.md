@@ -7,7 +7,7 @@ order: 10
 
 `Workspace.Terrain` is read, drawn and written for real: materials blended where they meet, tinted by `MaterialColors`, shiny water and swaying grass on Grass. Saving re-encodes terrain the way Roblox writes it. {.lead}
 
-<figure class="shot"><img src="../assets/clips/terrain.webp" alt="Sculpting smooth terrain with the Terrain Editor" width="1280" height="720" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/terrain.webp" alt="Sculpting smooth terrain with the Terrain Editor" width="1280" height="720" loading="lazy"></figure>
 
 ## How to use it
 

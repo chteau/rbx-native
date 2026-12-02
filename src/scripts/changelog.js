@@ -37,7 +37,7 @@ fetch("https://api.github.com/repos/chteau/rbx-native/releases?per_page=50", {
 </details>`;
       })
       .join("");
-    // A link to one release (changelog.html#v0.2.0) opens it.
+    // A link to one release (/changelog/#v0.2.0) opens it.
     const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
     if (target instanceof HTMLDetailsElement) {
       target.open = true;

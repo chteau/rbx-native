@@ -13,4 +13,4 @@ Besides Studio plugins, RbxNative has its own plugin API. A plugin is a folder w
 - There are examples in [`examples/plugins`](https://github.com/chteau/rbx-native/tree/dev/examples/plugins) and a full reference in [`docs/plugins.md`](https://github.com/chteau/rbx-native/blob/dev/docs/plugins.md).
 - Plugins can also drive the debugger and show colour pickers.
 
-More in the docs: [Plugins](../docs/plugins.html). {.see}
+More in the docs: [Plugins](/docs/plugins/). {.see}

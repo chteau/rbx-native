@@ -37,8 +37,8 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
         <p>It's pre-alpha. It opens real places and you can build, script, animate and playtest in it, but plenty is still missing or approximated, so expect bugs.</p>
       </div>
       <div>
-        <p class="get" id="downloads"><a class="primary" data-os="linux" href="/docs/install.html#linux">Download for Linux</a> <a class="primary" data-os="macos" href="/docs/install.html#macos">Download for macOS</a> <a class="primary" data-os="windows" href="/docs/install.html#windows">Download for Windows</a> <a class="secondary" href="/docs/index.html">Read the docs</a></p>
-        <p class="note" id="download-note">Each system has its own quirks, they're in the <a href="/docs/install.html#systems">install guide</a>.</p>
+        <p class="get" id="downloads"><a class="primary" data-os="linux" href="/docs/install/#linux">Download for Linux</a> <a class="primary" data-os="macos" href="/docs/install/#macos">Download for macOS</a> <a class="primary" data-os="windows" href="/docs/install/#windows">Download for Windows</a> <a class="secondary" href="/docs/">Read the docs</a></p>
+        <p class="note" id="download-note">Each system has its own quirks, they're in the <a href="/docs/install/#systems">install guide</a>.</p>
       </div>
     </div>
   </div>
@@ -117,7 +117,7 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
     <p>Each side sees the other's camera, selection and open script, end-to-end encrypted. Live co-editing is a beta toggle in the plugin, off by default.</p>
     <p>RbxNative has its side built in, only people in Studio need the plugin.</p>
     <p class="get"><a class="primary" href="https://create.roblox.com/store/asset/96675894010955">Get the Studio plugin</a> <a class="secondary" href="/assets/TeamPresence.rbxmx" download>Download .rbxmx</a></p>
-    <p>The Creator Store one installs from Studio's Toolbox. The .rbxmx goes in Studio's plugins folder (Plugins tab, Plugins Folder), then restart Studio. Either way, allow the HTTP requests when it asks. <a href="/docs/team-create.html">Setup guide</a></p>
+    <p>The Creator Store one installs from Studio's Toolbox. The .rbxmx goes in Studio's plugins folder (Plugins tab, Plugins Folder), then restart Studio. Either way, allow the HTTP requests when it asks. <a href="/docs/team-create/">Setup guide</a></p>
   </div>
 </section>
 
@@ -126,7 +126,7 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
     <h2 class="reveal"><span class="line"><span>Install</span></span></h2>
     <p>To build it yourself you need Rust 1.96 or newer from <a href="https://rustup.rs">rustup.rs</a>. First build takes a while, it's a big project.</p>
     <p>X11 is the main target. Wayland works but without pointer lock. Play needs Sober or Roséline installed. Most things work without a Roblox account.</p>
-    <p><a href="/docs/install.html">Full install guide</a>, <a href="/docs/index.html">all the docs</a>. Stuck? Ask on <a href="https://discord.gg/5KSmhcqHt5">Discord</a>.</p>
+    <p><a href="/docs/install/">Full install guide</a>, <a href="/docs/">all the docs</a>. Stuck? Ask on <a href="https://discord.gg/5KSmhcqHt5">Discord</a>.</p>
   </div>
   <pre class="wipe reveal"><code><span class="c"># Debian/Ubuntu</span>
 sudo apt install libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libfontconfig1-dev
@@ -141,7 +141,7 @@ cargo build --release -p rbx_studio --bin rbxstudio
   <div>
     <h2 class="reveal"><span class="line"><span>Latest changes</span></span></h2>
     <p class="note" id="changes-note">2026-11-09</p>
-    <p><a href="/changelog.html">Full changelog</a></p>
+    <p><a href="/changelog/">Full changelog</a></p>
   </div>
   <ul class="changes" id="changes-list">
     <li class="reveal">Middle mouse pans the viewport now</li>
@@ -160,7 +160,7 @@ cargo build --release -p rbx_studio --bin rbxstudio
   </div>
   <div>
 <Wall limit={4} />
-    <p class="more"><a href="/contributors.html">All contributors</a></p>
+    <p class="more"><a href="/contributors/">All contributors</a></p>
   </div>
 </section>
 
@@ -196,7 +196,7 @@ cargo build --release -p rbx_studio --bin rbxstudio
     <h3>Or one line in <span class="get-shell">a terminal</span></h3>
     <p class="get-hint">Grabs the latest release, checks it against the signed checksums, installs it and keeps it updated.</p>
     <div class="get-line"><code></code><button class="get-copy" type="button">Copy</button></div>
-    <p class="get-foot"><a class="get-guide" href="/docs/install.html">What's different on this system</a> &middot; <a href="/docs/install.html#terminal">Read the script first</a></p>
+    <p class="get-foot"><a class="get-guide" href="/docs/install/">What's different on this system</a> &middot; <a href="/docs/install/#terminal">Read the script first</a></p>
   </div>
 </dialog>
 
