@@ -6,6 +6,7 @@
 
 pub mod handshake;
 pub mod joinscript;
+pub mod items;
 pub mod matchmaker;
 pub mod packet;
 pub mod rtcio;
