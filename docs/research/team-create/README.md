@@ -114,8 +114,11 @@ then a zstd frame (`terrain.rs`). The frame holds sections:
 the previous chunk, from 0,0,0 for the first. Checked against a real place's
 saved file (`MARKED`): every streamed chunk equals the saved voxels, with the
 voxel order x fastest, then z, then y (the swapped reading matches ~85% at
-best), and every `c1` chunk is air in the file. A stroke resends the same chunks
-every few milliseconds. `0xa5` (a handful per session) is another blob, not
+best), and every `c1` chunk is air in the file. Streaming is not radius-limited: a
+3000-stud terrain (2308 chunks) arrived whole on join, and edits made by a real
+Studio user afterwards (a ball of mud, a carved air ball) arrived live. The
+saved file caught up with the session within about two minutes. A stroke resends
+the same chunks every few milliseconds. `0xa5` (a handful per session) is another blob, not
 decoded. The editor merges chunks into the Terrain's `SmoothGrid`
 (`model::apply_terrain`), over the saved file's terrain
 (`Model::seed_terrain`, read again every few minutes) which covers whatever the

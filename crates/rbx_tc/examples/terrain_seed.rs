@@ -34,6 +34,8 @@ fn main() {
     let raw = grid(&saved);
     println!("saved terrain grid: {:?}", raw.as_ref().map(|g| g.len()));
     if let Some(raw) = raw {
+        let g = rbx_terrain::smooth_grid::decode(&raw).unwrap();
+        println!("saved bounds {:?}; floor {:?}; mud ball {:?}; air ball {:?}", g.bounds(), g.get([0, -1, 0]).material, g.get([100, 7, 100]).material, g.get([-100, 1, -100]).material);
         rep.seed_terrain(&mut dom, &raw);
         println!("after seed: {:?}", grid(&dom).map(|g| g.len()));
     }

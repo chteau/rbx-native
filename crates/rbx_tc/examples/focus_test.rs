@@ -13,6 +13,7 @@ async fn main() {
     let mut sent = encode::SharedSent::new();
     let end = tokio::time::Instant::now() + Duration::from_secs(a.get(3).and_then(|x| x.parse().ok()).unwrap_or(25));
     let mut fired = false;
+    let (mut total, mut solid, mut lo, mut hi) = (0, std::collections::BTreeSet::new(), [i32::MAX; 3], [i32::MIN; 3]);
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(end) => break,
@@ -25,7 +26,7 @@ async fn main() {
                             if props.iter().any(|(k, v)| k == "UserId" && matches!(v, Value::Int(925308243))) { me = Some(*id) }
                         }
                         Item::Tag(13) => ready = true,
-                        Item::Terrain(c) => println!("TERRAIN chunks {}", c.len()),
+                        Item::Terrain(c) => for ch in c { total += 1; if ch.cells.iter().any(|x| *x != rbx_terrain::Cell::AIR) { solid.insert(ch.key); } lo = [lo[0].min(ch.key[0]), lo[1].min(ch.key[1]), lo[2].min(ch.key[2])]; hi = [hi[0].max(ch.key[0]), hi[1].max(ch.key[1]), hi[2].max(ch.key[2])]; },
                         Item::Other(k) if matches!(k, 0x14 | 0x18 | 0x0c) => println!("region item {k:#x}"),
                         _ => {}
                     }
@@ -43,5 +44,6 @@ async fn main() {
             s.send(&encode::frame(&[it])).await.unwrap();
         }
     }
+    println!("chunks streamed {total}, distinct solid {}, key range {lo:?}..{hi:?}", solid.len());
     s.close();
 }

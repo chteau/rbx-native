@@ -7431,6 +7431,7 @@ dependencies = [
  "blake2",
  "lz4_flex",
  "quinn",
+ "rbx_binary",
  "rbx_cloud",
  "rbx_dom",
  "rbx_terrain",
