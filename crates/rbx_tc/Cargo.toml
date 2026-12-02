@@ -6,8 +6,10 @@ description = "Native Team Create client: join script, RUPP relay framing, RbxTr
 
 [dependencies]
 base64 = "0.22"
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 ring = "0.17"
+ruzstd = "0.9"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3", features = ["json"] }

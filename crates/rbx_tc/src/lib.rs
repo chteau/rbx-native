@@ -7,8 +7,11 @@
 pub mod handshake;
 pub mod joinscript;
 pub mod matchmaker;
+pub mod packet;
 pub mod rtcio;
 pub mod rupp;
+pub mod schema;
 pub mod transport;
+pub mod wire;
 
 pub type Result<T> = std::result::Result<T, String>;
