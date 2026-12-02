@@ -18,11 +18,16 @@ function text(value) {
   return span.innerHTML;
 }
 
-fetch("https://api.github.com/repos/chteau/rbx-native/releases?per_page=50", {
-  headers: { Accept: "application/vnd.github.html+json" },
-})
-  .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
-  .then((releases) => {
+const api = (path) =>
+  fetch(`https://api.github.com/repos/chteau/rbx-native/releases${path}`, {
+    headers: { Accept: "application/vnd.github.html+json" },
+  }).then((response) => (response.ok ? response.json() : Promise.reject(response.status)));
+
+// GitHub's release list can lag minutes to hours behind a new release while
+// /latest already has it, so put the latest on top when the list misses it.
+Promise.all([api("?per_page=50"), api("/latest").catch(() => null)])
+  .then(([releases, latest]) => {
+    if (latest && !releases.some((release) => release.id === latest.id)) releases.unshift(latest);
     releases = releases.filter((release) => !release.draft);
     if (releases.length === 0) {
       list.innerHTML = '<p class="state">No release yet.</p>';
