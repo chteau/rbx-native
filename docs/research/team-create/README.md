@@ -93,23 +93,27 @@ constant; it is a varint of one to three bytes) and add a `Build`.
 - A union's carved tree is `ChildData2` (shared string); the viewer reads it
   as type `0x1c`, which `model::typed` sets.
 
-## Terrain (captured, not decoded)
+## Terrain
 
-Sculpting, generating and subtracting terrain arrive on the replication lane
-as packet `0x8d` (the join itself sends none): `8d 01 <u32 stream id> 02 <u32
-compressed length> <u32 uncompressed length>` then a zstd frame. The frame
-holds `04 <x> <y> <z> 00` (chunk position, signed bytes; chunks 16 voxels
-wide at generate time were `fc..fe, ff, 00/01`) followed by run records of the
-same shape as a saved `SmoothGrid` (`80 ff` = 256 air voxels, `48 ce` = grass
-with an occupancy byte), and further chunks in the same frame start after the
-`00 04 dx dy dz 00` seen at the boundaries. A stroke resends the same chunk
-every few milliseconds, so a few seconds of dragging is dozens of messages.
-`0xa5` (4 in a session) carries other, smaller blobs. The run-count
-bookkeeping per chunk did not add up to a power of two, so the exact chunk
-volume is unresolved. Captures: `rbx-native-targets/tc-watch/dump-1`
-(generate, subtract and add, in that order) and `watch*.log`.
+Sculpting, painting and generating arrive as packet `0x8d` (the join itself
+sends none, so the terrain already in a place is not delivered this way, and
+where it comes from is still open): `8d 01 <u32 stream id> 02 <u32 compressed
+length> <u32 uncompressed length>` then a zstd frame (`terrain.rs`). The frame
+holds sections `04 dx dy dz 00` (the chunk's position in chunks of 16 voxels,
+as a signed step from the previous chunk, from 0,0,0 for the first), then run
+records exactly as in a saved `SmoothGrid` filling 16x16x16 voxels, then a
+`00`. Checked: all 66 captured packets decode, the slot numbers are the file
+format's, and a generated slab lands with its top at y=0. Unchecked: the voxel
+order inside a chunk (read as x fastest, then z, then y, like the file); a
+swapped x/z would mirror edits. A section opcode `c1` follows the chunks in
+some packets and is not understood (its content is skipped). A stroke resends
+the same chunks every few milliseconds. `0xa5` (a handful per session) is
+another blob, not decoded. The editor merges chunks into the Terrain's
+`SmoothGrid` (`model::apply_terrain`).
 
 ## Known gaps
 
-Terrain sculpting by others (above). Two sessions of one account evict each
+The terrain that existed before joining (above), the `c1` and `0xa5` blobs,
+and others' terrain edits are not sent back by this client (terrain editing
+in a Team Create session stays local). Two sessions of one account evict each
 other (close code `0x101`/`0x114`).

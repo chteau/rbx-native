@@ -7433,6 +7433,7 @@ dependencies = [
  "quinn",
  "rbx_cloud",
  "rbx_dom",
+ "rbx_terrain",
  "ring",
  "rustls",
  "ruzstd",

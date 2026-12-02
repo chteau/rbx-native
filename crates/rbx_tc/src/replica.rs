@@ -162,6 +162,7 @@ impl Replica {
                                     | Item::Change { .. }
                                     | Item::Reparent { .. }
                                     | Item::Shared { .. }
+                                    | Item::Terrain(_)
                             );
                         } else {
                             self.model.apply(&mut self.loading, it);

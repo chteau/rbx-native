@@ -17,6 +17,7 @@ pub mod rtcio;
 pub mod rupp;
 pub mod schema;
 pub mod session;
+pub mod terrain;
 pub mod transport;
 pub mod value;
 pub mod wire;

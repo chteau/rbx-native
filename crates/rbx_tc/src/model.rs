@@ -20,6 +20,9 @@ pub struct Model {
     /// What each other user has selected, by user id: their clients announce
     /// it as `Player.CloudEditSelectionChanged`.
     selections: HashMap<u64, Vec<Ref>>,
+    /// The terrain as other clients' edits have built it, and its encoder,
+    /// written into the Terrain instance's `SmoothGrid` after each packet.
+    terrain: Option<(rbx_terrain::VoxelGrid, rbx_terrain::smooth_grid::Encoder)>,
 }
 
 impl Model {
@@ -30,6 +33,45 @@ impl Model {
     /// The instances `user` last said they selected.
     pub fn selection_of(&self, user: u64) -> &[Ref] {
         self.selections.get(&user).map_or(&[], Vec::as_slice)
+    }
+
+    /// Merges other clients' terrain edits into the Terrain instance's grid.
+    fn apply_terrain(&mut self, dom: &mut WeakDom, chunks: &[crate::terrain::Chunk]) {
+        let mut stack: Vec<Ref> = dom.root_refs().to_vec();
+        let mut found = None;
+        while let Some(r) = stack.pop() {
+            let Some(i) = dom.get(r) else { continue };
+            if i.class() == "Terrain" {
+                found = Some(r);
+                break;
+            }
+            stack.extend_from_slice(i.children());
+        }
+        let Some(terrain) = found else { return };
+        let (grid, encoder) = self.terrain.get_or_insert_with(|| {
+            let held = match dom
+                .get(terrain)
+                .and_then(|i| i.properties().get("SmoothGrid"))
+            {
+                Some(Variant::Unknown { raw, .. }) => rbx_terrain::smooth_grid::decode(raw).ok(),
+                _ => None,
+            };
+            (held.unwrap_or_default(), Default::default())
+        });
+        for chunk in chunks {
+            for (i, cell) in chunk.cells.iter().enumerate() {
+                grid.set(crate::terrain::voxel(chunk.key, i), *cell);
+            }
+        }
+        grid.take_dirty();
+        let _ = dom.set_property(
+            terrain,
+            "SmoothGrid",
+            Variant::Unknown {
+                type_id: 1,
+                raw: encoder.encode(grid),
+            },
+        );
     }
 
     pub fn dom_ref(&self, id: u64) -> Option<Ref> {
@@ -211,6 +253,7 @@ impl Model {
                     self.selections.insert(user, picked);
                 }
             }
+            Item::Terrain(chunks) => self.apply_terrain(dom, chunks),
             Item::Reparent { id, parent } => {
                 if let Some(r) = self.dom_ref(*id) {
                     self.attach(dom, r, Some(*parent).filter(|p| *p != 0));
@@ -320,5 +363,33 @@ mod tests {
             },
         );
         assert!(matches!(v, Variant::Unknown { type_id: 0x06, .. }));
+    }
+
+    #[test]
+    fn terrain_edits_land_in_the_terrain_grid() {
+        use crate::terrain::Chunk;
+        use rbx_terrain::{Cell, Material};
+        let mut dom = WeakDom::new();
+        let ws = dom.new_instance("Workspace", "Workspace", None);
+        let terrain = dom.new_instance("Terrain", "Terrain", Some(ws));
+        let mut cells = vec![Cell::AIR; 4096];
+        cells[4095] = Cell::new(Material::Grass, rbx_terrain::FULL, 0);
+        let mut m = Model::new();
+        m.apply(
+            &mut dom,
+            &Item::Terrain(vec![Chunk {
+                key: [-1, -1, 0],
+                cells,
+            }]),
+        );
+        let Some(Variant::Unknown { raw, .. }) =
+            dom.get(terrain).unwrap().properties().get("SmoothGrid")
+        else {
+            panic!("no grid written")
+        };
+        let grid = rbx_terrain::smooth_grid::decode(raw).unwrap();
+        // Last cell of the chunk: x=15, y=15, z=15 voxels from its corner.
+        assert_eq!(grid.get([-1, -1, 15]).material, Material::Grass);
+        assert_eq!(grid.get([-2, -1, 15]).material, Material::Air);
     }
 }

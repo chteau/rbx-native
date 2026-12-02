@@ -46,6 +46,8 @@ pub enum Item {
         hash: [u8; 16],
         bytes: Vec<u8>,
     },
+    /// Terrain voxels another client changed (`0x8d`).
+    Terrain(Vec<crate::terrain::Chunk>),
     /// A kind we skip over without interpreting.
     Other(u8),
 }
@@ -95,6 +97,7 @@ impl Decoder {
                 );
                 Ok(items)
             }
+            0x8d => Ok(vec![Item::Terrain(crate::terrain::decode_packet(&msg)?)]),
             _ => Ok(vec![]),
         }
     }
