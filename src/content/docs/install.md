@@ -95,7 +95,7 @@ Same editor everywhere, but each system has a few things to know.
 ### Linux {#linux}
 
 - x86\_64. X11 is the main target. Wayland works but the cursor doesn't get captured, so anything that needs pointer lock won't feel right.
-- Play needs [Sober](https://sober.vinegarhq.org), Roblox doesn't ship a Linux client.
+- Play (local) needs nothing extra, it's our own runtime. Play with the real Roblox client needs [Sober](https://sober.vinegarhq.org) or Roséline, Roblox doesn't ship a Linux client.
 - The AppImage needs FUSE, most desktops have it. If not, run it with `--appimage-extract-and-run`.
 - The Flatpak can't run programs on the host, so the network simulator, the controller emulator and device simulation aren't in it.
 
@@ -104,12 +104,12 @@ Same editor everywhere, but each system has a few things to know.
 Every release also has a plain zip (Windows) or tarball (macOS, Linux). Unpack it anywhere you can write to and run it from there, nothing else to install.
 
 ```
-curl -LO https://github.com/chteau/rbx-native/releases/download/v0.2.0/RbxNative-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-curl -LO https://github.com/chteau/rbx-native/releases/download/v0.2.0/SHA256SUMS
+curl -LO https://github.com/chteau/rbx-native/releases/download/v0.3.0/RbxNative-0.3.0-x86_64-unknown-linux-gnu.tar.gz
+curl -LO https://github.com/chteau/rbx-native/releases/download/v0.3.0/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 
-tar xzf RbxNative-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-./RbxNative-0.2.0-x86_64-unknown-linux-gnu/rbxnative
+tar xzf RbxNative-0.3.0-x86_64-unknown-linux-gnu.tar.gz
+./RbxNative-0.3.0-x86_64-unknown-linux-gnu/rbxnative
 ```
 
 Swap the version for the [latest one](https://github.com/chteau/rbx-native/releases/latest). 0.1.0 called the program `rbxstudio`. An old install renames itself when it updates and keeps `rbxstudio` as a link.

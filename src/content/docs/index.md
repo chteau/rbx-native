@@ -26,7 +26,8 @@ rbxnative path/to/place.rbxl
 | Public meshes, textures and materials | Nothing, they download anonymously |
 | Publish, My Games, version history, DataStores | [An Open Cloud key](/docs/open-cloud/) |
 | Installing plugins from the store | [An Open Cloud key](/docs/open-cloud/) |
-| Playtesting | [Sober or Roséline](/docs/playtesting/), and a Roblox sign-in |
+| Playtesting with Play (local) | Nothing, it's our own runtime |
+| Playtesting with the real Roblox client | [Sober or Roséline](/docs/playtesting/) on Linux, and a Roblox sign-in |
 | Claude or another AI assistant editing your place | The MCP server switched on ([setup](/docs/ai-assistants/)) |
 | Team Create with people in Studio | [The Studio plugin](https://create.roblox.com/store/asset/96675894010955) on their side ([setup](/docs/team-create/)), and a Roblox sign-in |
 
