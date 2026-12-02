@@ -238,6 +238,26 @@ impl Replica {
         }
     }
 
+    /// Tells the others this client's `Collaborator` status changed (2 with a
+    /// script open, 1 without): the signal Studio's own client raises.
+    pub fn announce_status(&mut self, service: Ref, user: u64, status: u32) {
+        let (Some(schema), true) = (self.schema.clone(), self.ready) else {
+            return;
+        };
+        let Some(id) = self.model.server_id(service) else {
+            return;
+        };
+        if let Ok(item) = encode::event(
+            &schema,
+            id,
+            "CollaboratorsService",
+            "CollaboratorStatusUpdatedSignal",
+            &[crate::value::Value::Int(user as i64), crate::value::Value::Enum(status)],
+        ) {
+            let _ = self.outbox.send(encode::frame(&[item]));
+        }
+    }
+
     /// Points this client's `Player.ReplicationFocus` at `focus`. The server
     /// streams terrain around the focus and sends none until one is set, so
     /// this is what delivers the terrain the place already had.

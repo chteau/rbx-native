@@ -179,10 +179,10 @@ impl Shell {
 
     /// Writes this editor's camera and activity into its own `Collaborator`
     /// instance, which is how the other clients draw it.
-    fn publish_own_presence(&mut self) {
+    fn publish_own_presence(&mut self) -> Option<(rbx_dom::Ref, u64, u32)> {
         use rbx_dom::{CFrameData, Variant, Vector3Data};
         let Some(c) = self.team_presence.camera else {
-            return;
+            return None;
         };
         let own = self.presence_user_id().unwrap_or(0);
         let Some(service) = self.dom.root_refs().iter().copied().find(|r| {
@@ -190,7 +190,7 @@ impl Shell {
                 .get(*r)
                 .is_some_and(|i| i.class() == "CollaboratorsService")
         }) else {
-            return;
+            return None;
         };
         let Some(me) = self
             .dom
@@ -204,8 +204,31 @@ impl Shell {
                 })
             })
         else {
-            return;
+            return None;
         };
+        let mut told = None;
+        let guid = self
+            .scripts
+            .tabs
+            .active()
+            .and_then(|r| self.dom.get(r))
+            .and_then(|i| match i.properties().get("ScriptGuid") {
+                Some(Variant::String(g)) => Some(g.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let shown = self.dom.get(me).and_then(|i| match i.properties().get("CurDocGUID") {
+            Some(Variant::String(g)) => Some(g.clone()),
+            _ => None,
+        });
+        let status = if guid.is_empty() { 1 } else { 2 };
+        if shown.as_deref() != Some(guid.as_str()) {
+            // Studio's own writes: status 2 with a script open, 1 without.
+            let _ = self.dom.set_property(me, "CurDocGUID", Variant::String(guid));
+            let _ = self.dom.set_property(me, "Status", Variant::Enum(status));
+            self.dom.take_changes();
+            told = Some((service, own, status));
+        }
         let next = Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: c[0] as f32,
@@ -227,6 +250,7 @@ impl Shell {
             // Not an edit of the place: nothing to undo or save.
             self.dom.take_changes();
         }
+        told
     }
 
     /// Place › Join Team Create: connects to the linked place's session.
@@ -351,7 +375,9 @@ impl Shell {
         };
         // Typing still on its debounce is a local edit too.
         self.flush_script_edits(cx);
-        self.publish_own_presence();
+        if let Some((service, user, status)) = self.publish_own_presence() {
+            tc.replica.announce_status(service, user, status);
+        }
         let now = self.selection.all().to_vec();
         if now != tc.announced {
             if let Some(player) = self.presence_user_id().and_then(|own| self.own_player(own)) {
