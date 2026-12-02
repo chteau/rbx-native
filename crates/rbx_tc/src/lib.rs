@@ -1,0 +1,12 @@
+//! Native Team Create client. Layers, bottom to top: [`rupp`] (UDMUX relay
+//! header), [`transport`] (QUIC to the RCC, certificate pinned by the join
+//! script), [`rtcio`] (channel framing on QUIC streams and datagrams).
+//! The join script comes from `gamejoin /v1/team-create` ([`joinscript`]).
+//! Tokens and keys are never logged.
+
+pub mod joinscript;
+pub mod rtcio;
+pub mod rupp;
+pub mod transport;
+
+pub type Result<T> = std::result::Result<T, String>;
