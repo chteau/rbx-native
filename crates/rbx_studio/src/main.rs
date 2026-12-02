@@ -155,6 +155,7 @@ mod key_store;
 mod kits;
 mod launcher;
 mod layers;
+mod live_dump;
 mod localization;
 mod login_flow;
 mod luau_lsp;
@@ -326,6 +327,9 @@ fn main() {
     // here on: every window reads it there, and Settings › Account writes
     // it there and to disk.
     rbx_net::set_forced(settings.offline);
+    // Before anything builds the reflection database, which the cached
+    // newer API dump has to reach first.
+    live_dump::startup();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let cli::Arguments {
         path,

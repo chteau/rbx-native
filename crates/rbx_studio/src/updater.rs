@@ -129,6 +129,9 @@ pub(crate) struct Installed {
 struct Prefs {
     #[serde(default = "yes")]
     automatic: bool,
+    /// Whether the newer Roblox API dump is downloaded and used.
+    #[serde(default = "yes")]
+    api_dump: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installed: Option<Installed>,
 }
@@ -141,6 +144,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             automatic: true,
+            api_dump: true,
             installed: None,
         }
     }
@@ -191,6 +195,23 @@ pub(crate) fn automatic() -> bool {
 pub(crate) fn set_automatic(on: bool) -> Result<(), String> {
     Prefs::update(|prefs| prefs.automatic = on)?;
     *AUTOMATIC.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
+    Ok(())
+}
+
+static API_DUMP: Mutex<Option<bool>> = Mutex::new(None);
+
+/// Whether the newer Roblox API dump is fetched and laid over the bundled
+/// one (see `live_dump`).
+pub(crate) fn api_dump() -> bool {
+    *API_DUMP
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(|| Prefs::load().api_dump)
+}
+
+pub(crate) fn set_api_dump(on: bool) -> Result<(), String> {
+    Prefs::update(|prefs| prefs.api_dump = on)?;
+    *API_DUMP.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
     Ok(())
 }
 

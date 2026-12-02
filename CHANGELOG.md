@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02
+
+- **New Roblox API shows up without a new build.** RbxNative only knew the classes and members in the API dump it was built with, so a place or script using something Roblox shipped after that got "is not a valid member", and the new property had no row in Properties. Now it grabs the current Studio release's API dump in the background, at most once a day and never in Offline mode, caches it, and merges it over the bundled one at the next launch. It only ever adds: a member Roblox dropped stays known so older places still load and save, and a dump that's broken or way too small gets ignored. New classes show up in Insert Object, their properties in Properties with a sensible default, they save and load in both formats, and scripts can create them, set their properties, get `Changed` and connect to their events. A method Local Run doesn't do yet returns nil (or an empty table when it's meant to return one) instead of erroring, with one Output warning per member, and only names Roblox doesn't have still error. Script autocomplete also refreshes its Roblox types on a new Studio release again, it was asking a version URL Roblox stopped updating. Settings › Files & recovery › Updates has a Newer Roblox API switch that says which API you're on, turn it off to stay on the bundled one. (@chteau)
+
 ## 2026-11-30
 
 - **Opening a place from the command line works on Windows.** `rbxstudio.exe place.rbxl` (and a file association) crashed with "thread 'main' has overflowed its stack" right after the scene was built in a debug build, where opening the same place from Home was fine. Windows gives a program's main thread 1 MiB unless told otherwise; it gets the 8 MiB Linux and macOS give now. (@chteau)
