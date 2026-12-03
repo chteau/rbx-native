@@ -1,0 +1,7 @@
+{
+  "name": "Roblox Studio Light",
+  "author": "@chteau",
+  "description": "Roblox Studio's own light theme, colour for colour: every surface, text and accent is the RGB Studio 0.749 returns from Settings().Studio.Theme:GetColor in light mode, with Studio's ribbon, tab and row sizes and the full-colour icon set.",
+  "version": "1.0.0",
+  "preview": "preview.png"
+}

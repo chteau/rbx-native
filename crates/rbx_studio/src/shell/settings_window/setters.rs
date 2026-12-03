@@ -163,6 +163,22 @@ impl Shell {
         self.save_colors(cx);
     }
 
+    /// The ribbon's icon style, everywhere at once and remembered;
+    /// `IconStyle::Theme` hands the choice back to the theme.
+    pub(in crate::shell) fn set_ribbon_icons(
+        &mut self,
+        style: crate::ribbon_icons::IconStyle,
+        cx: &mut Context<Self>,
+    ) {
+        self.appearance.ribbon_icons = style;
+        crate::ribbon_icons::set_choice(style);
+        if let Err(err) = self.appearance.save_ribbon_icons() {
+            self.output
+                .push_warning(&format!("could not remember the icon style: {err}"));
+        }
+        cx.refresh_windows();
+    }
+
     pub(in crate::shell) fn reset_tool_colors(&mut self, cx: &mut Context<Self>) {
         self.appearance.tools.clear();
         self.save_colors(cx);
