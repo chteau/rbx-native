@@ -981,9 +981,25 @@ pub(crate) fn ribbon_tabs_height() -> Pixels {
 }
 
 pub(crate) fn ribbon_height() -> Pixels {
-    // The tiles inside lose 20px to the ribbon's padding and the primary ones
-    // keep a 44px floor, so the strip may not shrink below both.
-    scaled(theme::size("ribbon_height")).max(primary_target() + px(20.))
+    // The tiles inside lose 21px to the strip's padding (9 top, 11 bottom)
+    // and its rule, and need room for their content and the primary ones'
+    // 44px floor, so the strip may not shrink below either.
+    let tile = ribbon_tile_content().max(primary_target());
+    scaled(theme::size("ribbon_height")).max(tile + px(21.))
+}
+
+/// A ribbon tile's padding inside its plate, the same on all four sides.
+pub(crate) const RIBBON_TILE_PAD: f32 = 5.;
+
+/// Between a ribbon tile's icon and its label: Studio leaves 2px between
+/// its 32px icon box and the label's line.
+pub(crate) fn ribbon_tile_gap() -> Pixels {
+    scaled(2.)
+}
+
+/// A ribbon tile's icon, gap and one label line, with its padding around.
+pub(crate) fn ribbon_tile_content() -> Pixels {
+    ribbon_icon() + ribbon_tile_gap() + line_xs() + px(RIBBON_TILE_PAD * 2.)
 }
 
 pub(crate) fn dock_tabs_height() -> Pixels {
@@ -1454,4 +1470,4 @@ pub(crate) fn easing_soft(delta: f32) -> f32 {
 
 #[cfg(test)]
 #[path = "tokens/tests.rs"]
-mod tests;
+pub(crate) mod tests;

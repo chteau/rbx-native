@@ -1161,9 +1161,9 @@ fn tile_frame(
         .flex_none()
         .min_w(tile_min_width())
         .h_full()
-        .gap(px(6.))
+        .gap(tokens::ribbon_tile_gap())
         .px(tile_padding())
-        .py(px(5.))
+        .py(tile_padding())
         .items_center()
         .justify_center()
         .rounded(tokens::radius())
@@ -1210,6 +1210,7 @@ fn tile_frame(
                 .w_full()
                 .text_center()
                 .whitespace_nowrap()
+                .debug_selector(|| "tile-label".into())
                 .child(label),
         )
 }
@@ -1242,15 +1243,15 @@ pub(super) fn stack_width() -> Pixels {
 }
 
 fn tile_padding() -> Pixels {
-    px(if dense() { 3. } else { 5. })
+    px(if dense() { 3. } else { tokens::RIBBON_TILE_PAD })
 }
 
 /// A ribbon button's icon, and its hover lift.
 ///
 /// The spec asks for a 120ms 1.06x scale. GPUI has no element transform, so
-/// the lift is a size change on the icon's own fixed box rather than a
-/// transform, the label below it doesn't move, because the box the icon
-/// fills is what grows. The vendored GPUI eases a hover's pixel sizes over
+/// the lift is a size change on an inner box the drawing fills, centred in
+/// a fixed slot it overflows: the tile's layout, and the label under the
+/// icon, don't move. The vendored GPUI eases a hover's pixel sizes over
 /// `tokens::DURATION_HOVER` (the spec's 120ms), given an id to keep the blend
 /// in, and drops the easing under reduced motion; the lift itself is dropped
 /// there too, since a jump is still a change and the background hover
@@ -1258,6 +1259,14 @@ fn tile_padding() -> Pixels {
 fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
     let lifted = px(f32::from(size) * 1.06);
 
+    let lift = div()
+        .id("icon-lift")
+        .flex_none()
+        .size(size)
+        .when(!tokens::reduced_motion(), |this| {
+            this.group_hover("ribbon-tile", move |this| this.size(lifted))
+        })
+        .child(crate::ribbon_icons::fill(icon, size));
     div()
         .id("icon-zone")
         .flex_none()
@@ -1265,10 +1274,8 @@ fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .when(!tokens::reduced_motion(), |this| {
-            this.group_hover("ribbon-tile", move |this| this.size(lifted))
-        })
-        .child(crate::ribbon_icons::fill(icon, size))
+        .debug_selector(|| "tile-icon".into())
+        .child(lift)
 }
 
 /// The column of narrow rows that sits beside a tile.

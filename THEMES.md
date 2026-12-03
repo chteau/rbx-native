@@ -5,9 +5,9 @@ type scale, the toolkit's own widgets, the class icons, and a few effects,
 a transparent or blurred window, a glow on hover, a background image. The
 editor's own look is itself a theme, **Default** (by @chteau), built in and
 impossible to uninstall. Every other theme is layered over it, so a theme
-only has to name what it changes, the two other built-in themes, **Light**
-and **High contrast** ([`assets/themes/`](assets/themes)), are written that
-way too.
+only has to name what it changes, the other built-in themes, **Light**,
+**High contrast**, **Roblox Studio Dark** and **Roblox Studio Light**
+([`assets/themes/`](assets/themes)), are written that way too.
 
 ## Installing one
 
@@ -80,6 +80,7 @@ then delete what you don't change.
   },
   "sizes": { "radius": 8, "text_md": 13 },
   "mode": "dark",
+  "icons": "colour",
   "window": "transparent",
   "background": { "image": "bg.png", "opacity": 0.8, "fit": "cover", "layer": "behind", "blur": 0 },
   "hover": { "glow": "@check_on/0.7", "glow_radius": 10 }
@@ -96,6 +97,10 @@ then delete what you don't change.
 - **`mode`**: `dark` (default) or `light`. It picks the toolkit's widgets
   and syntax colours for that ground, and switching to a light theme
   switches the Explorer to the class icons' light variant.
+- **`icons`**: `outline` (default) or `colour`. `colour` draws the ribbon
+  and toolbars with the full-colour icon set in
+  [`assets/icons/ribbon`](assets/icons/ribbon), as the Roblox Studio themes
+  do. Settings › Appearance › Icon style can override it either way.
 - **`window`**: `opaque` (default), `transparent` or `blurred`. The desktop
   only shows through surfaces you also gave some transparency (`black` is
   the ground behind everything, `dock` the panels). Blur is native on
