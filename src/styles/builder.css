@@ -235,7 +235,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .e-body { flex: 1; display: grid; grid-template-columns: calc(var(--s-dock_width) * 1px) 1fr calc(var(--s-dock_width) * 1px); column-gap: 4px; min-height: 0; }
 .e-dock { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-right: 1px solid var(--c-border); }
 .e-dock.right { border-right: 0; border-left: 1px solid var(--c-border); }
-.e-dockhead { min-height: calc(var(--s-dock_tabs_height) * 1px); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; }
+.e-dockhead { height: calc(var(--s-dock_tabs_height) * 1px); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; }
 .e-dtab { display: flex; align-items: center; gap: 7px; padding: 6px 14px; line-height: calc(var(--s-line_sm) * 1px); min-width: 0; }
 .e-dtab b { color: var(--c-text_strong); font-weight: 700; font-size: calc(var(--s-text_sm) * 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .e-dtab svg.xs, .e-otab svg.xs { width: calc(var(--s-text_xs) * 1px); height: calc(var(--s-text_xs) * 1px); color: var(--c-text2); }
@@ -295,7 +295,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 
 /* Output, full width under the docks */
 .e-out { height: 178px; flex: none; margin-top: 4px; border-top: 1px solid var(--c-border); display: flex; flex-direction: column; min-height: 0; }
-.e-outhead { min-height: calc(var(--s-dock_tabs_height) * 1px); border-bottom: 1px solid var(--c-border); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; white-space: nowrap; }
+.e-outhead { height: calc(var(--s-dock_tabs_height) * 1px); border-bottom: 1px solid var(--c-border); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; white-space: nowrap; }
 .e-otab { display: flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: calc(var(--s-radius) * 1px) calc(var(--s-radius) * 1px) 0 0; color: var(--c-text2); font-size: calc(var(--s-text_sm) * 1px); line-height: calc(var(--s-line_sm) * 1px); flex: none; }
 .e-otab:not(.on) svg.xs { visibility: hidden; }
 .e-otab b { font-weight: 600; color: var(--c-text_strong); }
