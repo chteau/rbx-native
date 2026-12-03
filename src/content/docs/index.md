@@ -29,7 +29,7 @@ rbxnative path/to/place.rbxl
 | Playtesting with Play (local) | Nothing, it's our own runtime |
 | Playtesting with the real Roblox client | [Sober or Roséline](/docs/playtesting/) on Linux, and a Roblox sign-in |
 | Claude or another AI assistant editing your place | The MCP server switched on ([setup](/docs/ai-assistants/)) |
-| Team Create with people in Studio | [The Studio plugin](https://create.roblox.com/store/asset/96675894010955) on their side ([setup](/docs/team-create/)), and a Roblox sign-in |
+| Team Create with people in Studio | A Roblox sign-in ([how](/docs/team-create/)), nothing on their side |
 
 ## When something breaks
 

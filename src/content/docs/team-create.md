@@ -1,36 +1,44 @@
 ---
 title: "Team Create"
-description: "Work next to people in Studio, through a plugin."
+description: "Join a place's real Team Create session, no Studio and no plugin needed."
 order: 50
 ---
 
-Real Team Create isn't happening, that part belongs to Roblox. What exists is a Studio plugin that talks to RbxNative through a relay. {.lead}
+RbxNative joins Roblox's own Team Create session, the same one Studio uses. People in Studio see you like any other collaborator, they don't need to install anything. {.lead}
 
-## Setting it up
+## Joining
 
-RbxNative has its side built in, only people in Studio need the plugin.
+1. Sign in to Roblox (first-run setup, or Settings, Account).
+2. Open the place from My Games, or link the file to its Roblox place, so RbxNative knows which session to join.
+3. File, Place, Join Team Create. A place with Team Create on also says so in the Output when you open it.
 
-<a class="primary" href="https://create.roblox.com/store/asset/96675894010955">Get the Studio plugin</a> <a class="secondary" href="/assets/TeamPresence.rbxmx" download>Download .rbxmx</a> {.get}
-
-1. Install it from the [Creator Store](https://create.roblox.com/store/asset/96675894010955) (it shows up in Studio's Toolbox, Plugins), or drop TeamPresence.rbxmx in Studio's plugins folder (Plugins tab, Plugins Folder) and restart Studio.
-2. Switch on Share my presence in the plugin's Collaborators panel. It opens by itself the first time, after that it's Plugins tab, Presence. In RbxNative it's View, Collaborators.
-3. Allow the HTTP requests when it asks.
-4. Everyone opens the same place. Each side needs to be signed in to Roblox.
-
-## Someone has to be in RbxNative
-
-The session runs on the computer of whoever has the place open in RbxNative. Studio can't host it on its own, so with only Studio users the plugin just says it's waiting for someone in RbxNative to open the place.
-
-Turning on Share my presence saves the place's key and relay by itself, there's no button to press. If Studio and RbxNative each made a key, RbxNative picks up the one saved on Roblox within a minute and you're in the same room. On a place without Team Create, that just means saving once from Studio (File, Save to Roblox).
+Joining replaces the open copy with the server's place, so save what you want to keep first. File, Place, Leave Team Create lets go.
 
 ## What you get
 
-Each side sees the other's camera, selection and open script. Presence is end-to-end encrypted with the place's key, so the relay only ever sees ciphertext.
+- Everyone's edits show up as they happen, each as its own undo step, and yours go to the others: creates, deletes, moves, renames, property changes, script text key by key, and terrain both ways.
+- Everyone in the session shows as an avatar on the title bar, and in the Collaborators dock with the script they're in.
+- Studio shows your camera, your selection and the script you have open, in its Live Collaborators panel and its viewport.
+- Experience Settings, Basic Info, Team Create lists who's in the session and who the experience is shared with. You can add people as editors or players there.
 
-## Live co-editing (beta)
+## Good to know
 
-Off by default. Turn on Beta Features, Live co-editing in RbxNative, and the Co-edit toggle in the plugin for people in Studio.
+- Roblox only lets friends edit a shared place, that's their rule, not ours.
+- One session per account: joining from Studio with the same account kicks the other one out. After leaving, give it a minute before rejoining.
+- If the server drops the session, the Output says why. A Roblox update that changes the handshake needs a new RbxNative.
 
-It shares property changes, inserts, deletes, reparenting, renames and script text. Remote edits are their own undo steps, concurrent script edits merge with conflicts kept side by side, and someone joining late catches up from the relay's log.
+## The Studio plugin (optional)
 
-It's beta. Save your work somewhere that isn't only the live session.
+The [Team Presence plugin](https://create.roblox.com/store/asset/96675894010955) is still around for places that don't use Team Create. It connects people in Studio with people in RbxNative through a relay instead.
+
+<a class="secondary" href="https://create.roblox.com/store/asset/96675894010955">Get the Studio plugin</a> <a class="secondary" href="/assets/TeamPresence.rbxmx" download>Download .rbxmx</a> {.get}
+
+1. Install it from the [Creator Store](https://create.roblox.com/store/asset/96675894010955), or drop TeamPresence.rbxmx in Studio's plugins folder (Plugins tab, Plugins Folder) and restart Studio.
+2. Switch on Share my presence in the plugin's Collaborators panel (Plugins tab, Presence). In RbxNative it's View, Collaborators.
+3. Allow the HTTP requests when it asks, and everyone opens the same place, signed in to Roblox.
+
+Someone has to have the place open in RbxNative, Studio can't host the relay session on its own. Presence through the relay is end-to-end encrypted with the place's key, so the relay only ever sees ciphertext.
+
+### Live co-editing (beta)
+
+Off by default. Turn on Beta Features, Live co-editing in RbxNative, and the Co-edit toggle in the plugin for people in Studio. It shares the same kinds of edits through the relay, and someone joining late catches up from the relay's log. Keep a saved copy somewhere that isn't only the live session.
