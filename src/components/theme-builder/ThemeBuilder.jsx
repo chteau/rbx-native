@@ -18,6 +18,8 @@ export default function ThemeBuilder() {
               <button type="button" data-base="default">Default</button>
               <button type="button" data-base="light">Light</button>
               <button type="button" data-base="high-contrast">High contrast</button>
+              <button type="button" data-base="roblox-studio-dark">Roblox Studio Dark</button>
+              <button type="button" data-base="roblox-studio-light">Roblox Studio Light</button>
             </div>
           </div>
           <div className="tb-actions">
@@ -84,6 +86,14 @@ export default function ThemeBuilder() {
             </div>
           </div>
           <p className="hint">Picks the text boxes, menus and code colours that match your background.</p>
+          <div className="tb-row">
+            <span className="tb-label" id="icons-label">Ribbon icons</span>
+            <div className="seg" role="group" aria-labelledby="icons-label" id="icons">
+              <button type="button" data-v="outline">Outline</button>
+              <button type="button" data-v="colour">Full colour</button>
+            </div>
+          </div>
+          <p className="hint">Full colour draws the ribbon with RbxNative's two-tone icon set, like the Roblox Studio themes. Settings › Appearance › Icon style can still override it per person.</p>
           <div className="tb-row">
             <span className="tb-label" id="window-label">Window</span>
             <div className="seg" role="group" aria-labelledby="window-label" id="window">

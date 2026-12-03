@@ -156,7 +156,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .ed .hov:hover { background: var(--c-hover); box-shadow: var(--glow); }
 
 /* Titlebar, menu bar, document tabs: the window's own chrome, on black. */
-.e-title { height: calc(var(--s-topbar_height) * 1px); flex: none; display: flex; align-items: center; padding: 0 0 0 12px; border-bottom: 1px solid var(--c-border); background: var(--c-menu_bar); position: relative; }
+.e-title { height: calc(var(--s-topbar_height) * 1px); flex: none; display: flex; align-items: center; padding: 0 0 0 12px; border-bottom: 1px solid var(--c-border); background: var(--on-ground); position: relative; }
 .e-logo { width: 23.8px; height: 17px; flex: none; color: var(--c-text_full); }
 .e-name { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; font-size: calc(var(--s-text_md) * 1px); line-height: calc(var(--s-line_md) * 1px); color: var(--c-text2); }
 .e-name b { font-weight: 600; }
@@ -165,7 +165,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .e-wc svg.i { width: calc(136px / 3); height: calc(var(--s-text_md) * 1px); stroke-width: 1.3; }
 .e-menu { height: calc(var(--s-menu_bar_height) * 1px); border-bottom: 1px solid var(--c-border); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 0 0 0; background: var(--c-menu_bar); font-size: calc(var(--s-text_lg) * 1px + 1px); color: var(--c-text2); }
 .e-menu span { padding: 0 6px; }
-.e-docs { height: calc(var(--s-tabs_height) * 1px); flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--c-border); background: var(--c-menu_bar); }
+.e-docs { height: calc(var(--s-tabs_height) * 1px); flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--c-border); background: var(--on-ground); }
 .e-doc { display: flex; align-items: center; gap: 7px; padding: 8px 16px; color: var(--c-text3); font-size: calc(var(--s-text_sm) * 1px); line-height: calc(var(--s-line_sm) * 1px); border-radius: calc(var(--s-radius_tile) * 1px) calc(var(--s-radius_tile) * 1px) 0 0; position: relative; }
 .e-doc:has(svg.xs) { padding-right: 8px; }
 .e-doc svg.i { width: 13px; height: 13px; }
@@ -177,31 +177,49 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .e-docplus svg.i { width: 10px; height: 10px; }
 
 /* Ribbon tabs and the ribbon */
-.e-rtabs { height: calc(var(--s-ribbon_tabs_height) * 1px); flex: none; display: flex; align-items: center; gap: 22px; padding: 0 16px; background: var(--c-menu_bar); font-size: calc(var(--s-text_md) * 1px); line-height: calc(var(--s-line_md) * 1px); color: var(--c-text3); }
-.e-rtabs .on { color: var(--c-check_on); font-weight: 700; }
+/* A tab plate width or height of 0 sizes the tab to its label (Default); the
+   Roblox Studio themes give the selected tab an 80x24 plate. */
+.e-rtabs { height: calc(var(--s-ribbon_tabs_height) * 1px); flex: none; display: flex; align-items: center; gap: calc(var(--s-ribbon_tab_gap) * 1px); padding: 0 16px; background: var(--on-ground); font-size: calc(var(--s-text_md) * 1px); line-height: calc(var(--s-line_md) * 1px); color: var(--c-ribbon_tab_text); }
+.e-rtabs span { display: flex; align-items: center; justify-content: center; min-width: calc(var(--s-ribbon_tab_width) * 1px); height: var(--rtab-h); border-radius: var(--rtab-r); }
+.e-rtabs .on { color: var(--c-ribbon_tab_text_active); font-weight: var(--s-ribbon_tab_weight); background: var(--c-ribbon_tab_pill); }
 /* The ribbon as shell::ribbon lays it out: 9/16/11 padding, groups 14px
-   either side of a hairline, 5px between a group's controls. */
-.e-ribbon { height: calc(var(--s-ribbon_height) * 1px); flex: none; display: flex; align-items: stretch; gap: 14px; padding: 9px 16px 11px; border-bottom: 1px solid var(--c-border); background: var(--c-dock); overflow: visible; white-space: nowrap; position: relative; z-index: 3; }
+   either side of a hairline, 5px between a group's controls. It never gets
+   shorter than a tile's content (5px padding, icon, 2px gap, one label
+   line, 5px padding) or the 44px primary target, plus that padding and
+   its 1px rule. */
+.e-ribbon { height: max(calc(var(--s-ribbon_height) * 1px), max(calc((var(--s-ribbon_icon) + var(--s-line_xs)) * 1px + 12px), 44px) + 21px); flex: none; display: flex; align-items: stretch; gap: 14px; padding: 9px 16px 11px; border-bottom: 1px solid var(--c-border); background: var(--c-chrome); overflow: visible; white-space: nowrap; position: relative; z-index: 3; }
 .e-grp { display: flex; align-items: stretch; gap: 5px; flex: none; }
 .e-sep { width: 1px; height: calc(var(--s-separator_height) * 1px); align-self: center; background: var(--c-border); flex: none; }
-.e-tile { width: calc(var(--s-tile_width) * 1px); padding: 5px 1px; border-radius: calc(var(--s-radius) * 1px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--c-text2); font-size: calc(var(--s-text_xs) * 1px); line-height: calc(var(--s-line_xs) * 1px); flex: none; }
-.e-tile span { width: 100%; text-align: center; overflow: hidden; text-overflow: clip; }
-.e-tile svg.i { width: 20px; height: 20px; color: var(--c-text); stroke-width: 1.5; }
+/* A tile: icon over label as one centred unit, 2px apart, 5px from the
+   plate on every side, as wide as its label needs. */
+.e-tile { min-width: calc(var(--s-tile_width) * 1px); padding: 5px; border-radius: calc(var(--s-radius) * 1px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--tile-bg); color: var(--c-text_label); font-size: calc(var(--s-text_xs) * 1px); line-height: calc(var(--s-line_xs) * 1px); flex: none; }
+.e-tile span { width: 100%; text-align: center; white-space: nowrap; }
+.e-tile svg.i, .e-tile img.ci { width: calc(var(--s-ribbon_icon) * 1px); height: calc(var(--s-ribbon_icon) * 1px); flex: none; }
+.e-tile svg.i { stroke-width: 1.5; }
+.ed .ci { display: none; }
+.ed.colour .ci { display: block; }
+.ed.colour .ol { display: none; }
+/* A dock that's showing; the active tool and an anchored part wear a 1.5px
+   border in their colour over a 12% wash of it. */
 .e-tile.on { background: var(--c-accent_soft); color: var(--c-check_on); }
-.e-tile.on svg.i { color: var(--c-check_on); }
+.e-tile.tool { background: var(--wash-tool); border: 1.5px solid var(--c-tool_select); color: var(--c-tool_select); }
+.e-tile.sel { background: var(--wash-sel); border: 1.5px solid var(--c-accent_line); color: var(--c-accent_line); }
+.e-tile.off { color: var(--c-text_disabled); }
+.e-tile.off img.ci { opacity: .4; }
+/* Local orientation: a bare cluster square at the top of the row. */
+.e-clu { width: calc(var(--s-ribbon_cluster) * 1px); height: calc(var(--s-ribbon_cluster) * 1px); display: grid; place-items: center; align-self: flex-start; flex: none; border-radius: calc(var(--s-radius_tile) * 1px); color: var(--c-text_muted); }
+.e-clu svg.i, .e-clu img.ci { width: calc(var(--s-ribbon_cluster_icon) * 1px); height: calc(var(--s-ribbon_cluster_icon) * 1px); }
+/* Dense, the shape a page takes when even folded it's wider than the
+   window: narrower tiles and stacks, closer together. */
+.e-ribbon.dense { padding-left: 8px; padding-right: 8px; gap: 6px; }
+.dense .e-grp { gap: 2px; }
+.dense .e-tile { min-width: calc(var(--s-tile_width) * 0.8px); padding: 3px; }
+.dense .e-fields { width: calc(var(--s-stack_width) * 0.84px); }
+.dense .e-clu { width: min(calc(var(--s-ribbon_cluster) * 1px), 32px); height: min(calc(var(--s-ribbon_cluster) * 1px), 32px); }
 .e-tile.open { background: var(--c-hover); }
 .ed.script .e-tile.open { background: none; }
-.e-stack { display: flex; flex-direction: column; gap: 4px; width: calc(var(--s-stack_width) * 1px); flex: none; }
-.e-stack div { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 7px; border-radius: calc(var(--s-radius) * 1px); font-size: calc(var(--s-text_xs) * 1px); line-height: calc(var(--s-line_xs) * 1px); color: var(--c-text); }
-.e-stack div.off { color: var(--c-text3); }
-.e-stack svg.i { width: calc(var(--s-text_xs) * 1px); height: calc(var(--s-text_xs) * 1px); }
-.e-toolwrap { display: flex; align-items: center; flex: none; }
-.e-tools { display: flex; align-items: center; gap: 4px; padding: 5px; border: 1px solid var(--c-border); border-radius: calc(var(--s-radius_container) * 1px); background: var(--c-field_select); flex: none; }
-.e-tool { width: 38px; height: 38px; display: grid; place-items: center; border-radius: calc(var(--s-radius_tile) * 1px); color: var(--c-text); border: 1.5px solid transparent; }
-.e-tool svg.i { width: 17px; height: 17px; }
-.e-tool.on { border-color: var(--c-accent_line); background: var(--c-accent_soft); color: var(--c-tool_select); }
 .e-fields { width: calc(var(--s-stack_width) * 1px); display: flex; flex-direction: column; justify-content: center; gap: 6px; flex: none; }
-.e-field { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--c-border); border-radius: calc(var(--s-radius) * 1px); background: var(--c-field_select); color: var(--c-text2); font-size: calc(var(--s-text_sm) * 1px); line-height: calc(var(--s-line_md) * 1px); }
+.e-field { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--c-border); border-radius: calc(var(--s-radius) * 1px); background: var(--c-field_select); color: var(--c-text_label); font-size: calc(var(--s-text_sm) * 1px); line-height: calc(var(--s-line_md) * 1px); }
 .e-field svg.i { width: 13px; height: 13px; }
 
 /* Insert menu open under the Script tile */
@@ -217,7 +235,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .e-body { flex: 1; display: grid; grid-template-columns: calc(var(--s-dock_width) * 1px) 1fr calc(var(--s-dock_width) * 1px); column-gap: 4px; min-height: 0; }
 .e-dock { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-right: 1px solid var(--c-border); }
 .e-dock.right { border-right: 0; border-left: 1px solid var(--c-border); }
-.e-dockhead { height: calc(var(--s-dock_tabs_height) * 1px); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; }
+.e-dockhead { min-height: calc(var(--s-dock_tabs_height) * 1px); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; }
 .e-dtab { display: flex; align-items: center; gap: 7px; padding: 6px 14px; line-height: calc(var(--s-line_sm) * 1px); min-width: 0; }
 .e-dtab b { color: var(--c-text_strong); font-weight: 700; font-size: calc(var(--s-text_sm) * 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .e-dtab svg.xs, .e-otab svg.xs { width: calc(var(--s-text_xs) * 1px); height: calc(var(--s-text_xs) * 1px); color: var(--c-text2); }
@@ -265,9 +283,10 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 
 /* Explorer */
 .e-tree { padding: 0 4px 0 0; overflow: hidden; }
-.e-node { display: flex; align-items: center; gap: 6px; height: calc(var(--s-tree_row_height) * 1px); padding-right: 8px; border-radius: calc(var(--s-radius_row) * 1px); color: var(--c-text); font-size: calc(var(--s-text_sm) * 1px); white-space: nowrap; position: relative; }
+.e-node { display: flex; align-items: center; gap: 6px; height: calc(var(--s-tree_row_height) * 1px); padding-right: 8px; border-radius: calc(var(--s-radius_row) * 1px); color: var(--c-tree_text); font-size: calc(var(--s-text_sm) * 1px); white-space: nowrap; position: relative; }
 .e-node img { width: 12px; height: 12px; flex: none; }
-.e-node .guide { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--c-border); }
+.e-node { padding-left: calc(6px + var(--depth) * var(--s-tree_indent) * 1px); }
+.e-node .guide { position: absolute; top: -2px; bottom: -2px; left: calc(var(--depth) * var(--s-tree_indent) * 1px - 3px); width: 1px; background: var(--c-border); }
 .e-node .tw { width: 14px; margin-right: -2px; flex: none; display: grid; place-items: center; color: var(--c-text2); }
 .e-node .tw svg.i { width: 11px; height: 11px; stroke-width: 2; }
 .e-node.sel { background: var(--c-accent_soft); color: var(--c-text_full); font-weight: 700; }
@@ -276,7 +295,7 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 
 /* Output, full width under the docks */
 .e-out { height: 178px; flex: none; margin-top: 4px; border-top: 1px solid var(--c-border); display: flex; flex-direction: column; min-height: 0; }
-.e-outhead { height: calc(var(--s-dock_tabs_height) * 1px); border-bottom: 1px solid var(--c-border); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; white-space: nowrap; }
+.e-outhead { min-height: calc(var(--s-dock_tabs_height) * 1px); border-bottom: 1px solid var(--c-border); display: flex; align-items: center; gap: 4px; padding: 5px; flex: none; white-space: nowrap; }
 .e-otab { display: flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: calc(var(--s-radius) * 1px) calc(var(--s-radius) * 1px) 0 0; color: var(--c-text2); font-size: calc(var(--s-text_sm) * 1px); line-height: calc(var(--s-line_sm) * 1px); flex: none; }
 .e-otab:not(.on) svg.xs { visibility: hidden; }
 .e-otab b { font-weight: 600; color: var(--c-text_strong); }
