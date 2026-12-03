@@ -281,3 +281,79 @@ fn new_handles_show_every_face_and_axis() {
         }))
     );
 }
+
+/// Every property of a fresh `HumanoidDescription`, read in the Command Bar,
+/// against what Studio 0.749's Command Bar read (`typeof`, then the value).
+#[test]
+fn humanoid_description_reads_like_studio() {
+    let studio = "\
+AccessoryBlob\tERR\tAccessoryBlob is not a valid member of HumanoidDescription \"HumanoidDescription\"
+BackAccessory\tstring\t
+BodyTypeScale\tnumber\t0.30000001192092896
+ClimbAnimation\tnumber\t0
+DepthScale\tnumber\t1
+Face\tnumber\t0
+FaceAccessory\tstring\t
+FallAnimation\tnumber\t0
+FrontAccessory\tstring\t
+GraphicTShirt\tnumber\t0
+HairAccessory\tstring\t
+HatAccessory\tstring\t
+Head\tnumber\t0
+HeadColor\tColor3\t0, 0, 0
+HeadScale\tnumber\t1
+HeightScale\tnumber\t1
+IdleAnimation\tnumber\t0
+JumpAnimation\tnumber\t0
+LeftArm\tnumber\t0
+LeftArmColor\tColor3\t0, 0, 0
+LeftLeg\tnumber\t0
+LeftLegColor\tColor3\t0, 0, 0
+MoodAnimation\tnumber\t0
+NeckAccessory\tstring\t
+NumberEmotesLoaded\tERR\tThe current thread cannot read 'NumberEmotesLoaded' (lacking capability RobloxScript)
+Pants\tnumber\t0
+ProportionScale\tnumber\t1
+ResetIncludesBodyParts\tERR\tThe current thread cannot read 'ResetIncludesBodyParts' (lacking capability RobloxScript)
+RightArm\tnumber\t0
+RightArmColor\tColor3\t0, 0, 0
+RightLeg\tnumber\t0
+RightLegColor\tColor3\t0, 0, 0
+RunAnimation\tnumber\t0
+Shirt\tnumber\t0
+ShouldersAccessory\tstring\t
+StaticFacialAnimation\tboolean\tfalse
+SwimAnimation\tnumber\t0
+Torso\tnumber\t0
+TorsoColor\tColor3\t0, 0, 0
+UseAvatarSettings\tboolean\tfalse
+WaistAccessory\tstring\t
+WalkAnimation\tnumber\t0
+WidthScale\tnumber\t1
+Archivable\tboolean\ttrue
+IsInSandbox\tERR\tIsInSandbox is not a valid member of HumanoidDescription \"HumanoidDescription\"
+Name\tstring\tHumanoidDescription
+Parent\tnil\tnil
+PredictionMode\tERR\tPredictionMode is not a valid member of HumanoidDescription \"HumanoidDescription\"
+SourceAssetId\tERR\tThe current thread cannot read 'SourceAssetId' (lacking capability RobloxScript)
+ClassName\tstring\tHumanoidDescription
+className\tstring\tHumanoidDescription
+children\t0";
+    let names: Vec<&str> = studio
+        .lines()
+        .map(|l| l.split('\t').next().unwrap())
+        .collect();
+    let probe = format!(
+        r#"
+        local hd = Instance.new("HumanoidDescription")
+        for _, n in ipairs({{"{}"}}) do
+            local ok, v = pcall(function() return hd[n] end)
+            print(n .. "\t" .. (ok and (typeof(v) .. "\t" .. tostring(v)) or ("ERR\t" .. tostring(v))))
+        end
+        print("children\t" .. #hd:GetChildren())
+        "#,
+        names[..names.len() - 1].join(r#"",""#)
+    );
+    let out = runtime().run(&probe).expect("probe runs").lines().to_vec();
+    assert_eq!(out, studio.lines().collect::<Vec<_>>());
+}
