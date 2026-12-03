@@ -10,6 +10,7 @@ mod argon_sync;
 mod asset_manager;
 mod attributes_panel;
 mod avatar_dock;
+mod bars;
 mod brick_color;
 mod bytecode_dock;
 mod change_class;
@@ -97,7 +98,10 @@ pub(crate) use chrome::panel_topbar;
 pub(crate) use coedit::BETA_ID as COEDIT_BETA_ID;
 pub(crate) use export::Export;
 pub(crate) use find_in_place::OpenFindInPlace;
-pub(crate) use layout::{edge_from_key, edge_key, Edge, Panel, SavedEdge, SavedGroup, SavedLayout};
+pub(crate) use layout::{
+    edge_from_key, edge_key, BarPlace, Bars, Edge, Panel, SavedEdge, SavedGroup, SavedLayout,
+    Toolbar, FLOAT_START,
+};
 pub(crate) use play::copy_name::DEFAULT as PLAY_COPY_NAME_DEFAULT;
 pub(crate) use playtests::DEFAULT_RATE_HZ as PLAYTEST_RATE_DEFAULT;
 pub(crate) use plugins::install_text_box_keys;
@@ -170,7 +174,7 @@ use std::rc::Rc;
 use gpui_kit::component::input::{Enter, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::component::tree::TreeState;
-use gpui_kit::component::{v_flex, IndexPath};
+use gpui_kit::component::{h_flex, v_flex, IndexPath};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rbx_dom::{Ref, WeakDom};
@@ -657,6 +661,9 @@ pub(crate) struct Shell {
     /// there is one.
     layout: layout::Layout,
     /// See `Settings::named_layouts`; persisted.
+    /// The bars' right-click menu, the bar being dragged, the toolbar
+    /// editor (see `shell::bars`).
+    bars_ui: bars::BarsUi,
     named_layouts: Vec<crate::settings::NamedLayout>,
     /// The named layout most recently saved or applied, which is the one
     /// marked Active when several names hold the docks' arrangement.
@@ -1224,6 +1231,7 @@ impl Shell {
             // whatever the file actually held (see `layout::Layout::restore`).
             layout: layout::Layout::restore(&docks),
             named_layouts,
+            bars_ui: bars::BarsUi::default(),
             last_named_layout: None,
             custom_layout: None,
             last_part_insert: Vec::new(),
@@ -2059,7 +2067,11 @@ impl Shell {
     /// to find and delete the settings file.
     pub(crate) fn reset_layout(&mut self, cx: &mut Context<Self>) {
         self.keep_custom_layout();
+        // The toolbars are the user's own work, not an arrangement: they
+        // stay, wherever they were.
+        let toolbars = std::mem::take(&mut self.layout.bars_mut().toolbars);
         self.layout = layout::Layout::default();
+        self.layout.bars_mut().toolbars = toolbars;
         self.seat_plugin_docks();
         self.output_collapsed = false;
         self.save_settings();
@@ -2485,6 +2497,7 @@ impl Render for Shell {
         }
         self.realize_animation_dialogs(window, cx);
         self.realize_save_template(window, cx);
+        self.realize_toolbar_editor(window, cx);
         self.realize_remote_reveal(window, cx);
         // Deliberately no seeded focus. Seeding it *programmatically* is
         // what left a cold start with focus somewhere and no ring anywhere:
@@ -2537,7 +2550,19 @@ impl Render for Shell {
         .flatten()
         .collect();
         let plugin_dialogs = self.plugin_dialogs(window, cx);
-        self.dialog_up = !dialogs.is_empty() || !plugin_dialogs.is_empty();
+        let registry = self.toolbar_registry();
+        let top_bars = self.bars_across(BarPlace::Top, &registry, cx);
+        let bottom_bars = self.bars_across(BarPlace::Bottom, &registry, cx);
+        let left_bars = self.bars_down(BarPlace::Left, &registry, cx);
+        let right_bars = self.bars_down(BarPlace::Right, &registry, cx);
+        let floating_bars: Vec<AnyElement> = self
+            .floating_ribbon(window, cx)
+            .into_iter()
+            .chain(self.floating_toolbars(&registry, window, cx))
+            .collect();
+        let toolbar_editor = self.toolbar_editor_overlay(&registry, cx);
+        self.dialog_up =
+            !dialogs.is_empty() || !plugin_dialogs.is_empty() || toolbar_editor.is_some();
         v_flex()
             .size_full()
             .when_some(tokens::on_ground(tokens::black()), |this, bg| this.bg(bg))
@@ -2571,6 +2596,11 @@ impl Render for Shell {
             .on_drop(cx.listener(|shell, paths: &ExternalPaths, _, cx| {
                 shell.drop_files(paths.paths(), cx);
             }))
+            .on_drop(
+                cx.listener(|shell, dragged: &bars::DraggedBar, window, cx| {
+                    shell.drop_bar_anywhere(dragged, window, cx);
+                }),
+            )
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                 shell.handle_shell_key(&event.keystroke, window, cx);
             }))
@@ -2612,6 +2642,7 @@ impl Render for Shell {
                     shell.end_panel_drag(event.position, window, cx);
                     shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
+                    shell.end_bar_drag(cx);
                 }),
             )
             // The one that matters for tearing a dock out: a pointer
@@ -2627,6 +2658,7 @@ impl Render for Shell {
                     shell.end_panel_drag(event.position, window, cx);
                     shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
+                    shell.end_bar_drag(cx);
                 }),
             )
             .children(self.theme_background(false))
@@ -2635,10 +2667,24 @@ impl Render for Shell {
             .child(crate::menu_bar::bar(&self.menu_bar))
             .children(self.places_bar(cx))
             .child(self.document_tabs(cx))
-            .child(self.ribbon_tabs(cx))
-            .child(self.ribbon(cx))
+            .children(top_bars)
             .children(self.replay_bar(window, cx))
-            .child(self.workspace(window, cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .children(left_bars)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(self.workspace(window, cx)),
+                    )
+                    .children(right_bars),
+            )
+            .children(bottom_bars)
             .children((!self.layout.command_bar_hidden()).then(|| {
                 div()
                     // Studio's keys (see `command_bar`), captured before the
@@ -2670,8 +2716,12 @@ impl Render for Shell {
             // Painted at the window's root rather than inside the Explorer:
             // a popup nested in the tree's own scrolled, virtualised list
             // is clipped by it.
+            .children(floating_bars)
             .children(self.explorer_popups(cx))
             .children(dialogs)
+            .children(toolbar_editor)
+            .children(self.bar_drop_zones(window, cx))
+            .children(self.bar_menu(window, cx))
             .children(self.command_palette(cx))
             .children(self.floating_widget_overlays(window, cx))
             .children(plugin_dialogs)

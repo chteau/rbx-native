@@ -25,7 +25,9 @@ use std::fmt;
 
 use crate::tokens;
 
+mod bars;
 mod plugin_dock;
+pub(crate) use bars::{clamp_float, BarPlace, Bars, Toolbar, FLOAT_START};
 pub(crate) use plugin_dock::{initial_edge, PluginDock};
 
 /// One side of the document.
@@ -426,6 +428,8 @@ pub(crate) struct Layout {
     command_bar_hidden: bool,
     /// Per edge, its size across its own axis.
     size: [f32; 3],
+    /// The ribbon's place and the custom toolbars.
+    bars: Bars,
 }
 
 /// The name the hidden command bar goes by in [`SavedLayout::closed`].
@@ -439,6 +443,7 @@ impl Default for Layout {
             closed: Vec::new(),
             command_bar_hidden: false,
             size: Edge::ALL.map(Edge::default_size),
+            bars: Bars::default(),
         };
         for panel in Panel::ALL {
             if panel.starts_closed() {
@@ -458,6 +463,14 @@ impl Layout {
 
     pub(crate) fn set_command_bar_hidden(&mut self, hidden: bool) {
         self.command_bar_hidden = hidden;
+    }
+
+    pub(crate) fn bars(&self) -> &Bars {
+        &self.bars
+    }
+
+    pub(crate) fn bars_mut(&mut self) -> &mut Bars {
+        &mut self.bars
     }
 
     /// The docks stacked on one edge. Empty for an edge nobody has put
@@ -752,6 +765,7 @@ impl Layout {
         }
 
         layout.command_bar_hidden = saved.closed.iter().any(|name| name == COMMAND_BAR_KEY);
+        layout.bars = Bars::restored(&saved.bars);
         for name in &saved.closed {
             if let Some(panel) = layout.unclaimed(name) {
                 layout.closed.push(panel);
@@ -803,6 +817,7 @@ impl Layout {
                 .map(|p| p.key().to_owned())
                 .chain(self.command_bar_hidden.then(|| COMMAND_BAR_KEY.to_owned()))
                 .collect(),
+            bars: self.bars.clone(),
         }
     }
 }
@@ -832,6 +847,9 @@ pub(crate) struct SavedLayout {
     pub(crate) floating: Vec<String>,
     /// Panels that were shut.
     pub(crate) closed: Vec<String>,
+    /// The ribbon's place and the custom toolbars; the default (ribbon on
+    /// top, no toolbars) for a file written before either existed.
+    pub(crate) bars: Bars,
 }
 
 /// The settings file's own spelling of an edge, and the way back.

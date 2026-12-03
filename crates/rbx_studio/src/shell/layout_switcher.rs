@@ -32,7 +32,11 @@ impl Shell {
         self.layout.saved() == layout::Layout::default().saved()
     }
 
-    pub(super) fn layout_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn layout_switcher(
+        &self,
+        anchor: Anchor,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let label = switcher_label(self.active_named_layout(), self.layout_is_default());
         let trigger = h_flex()
             .id("layout-switcher")
@@ -55,7 +59,7 @@ impl Shell {
         let body = cx.entity();
         Popover::new("layout-switcher-popover")
             .appearance(false)
-            .anchor(Anchor::TopRight)
+            .anchor(anchor)
             .open(self.layout_switcher_open)
             .on_open_change(move |open, _, cx| {
                 let open = *open;

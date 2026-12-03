@@ -277,6 +277,28 @@ fn view_menu() -> Vec<MenuItem> {
         MenuItem::action("Reduce Motion", MenuReduceMotion),
         MenuItem::action("Large Click Targets", MenuLargeTargets),
         MenuItem::separator(),
+        // Where the ribbon sits, and the user's own toolbars (`shell::bars`).
+        submenu(
+            "Ribbon",
+            vec![
+                Some(MenuItem::action("Dock at Top", MenuRibbonTop)),
+                Some(MenuItem::action("Dock at Bottom", MenuRibbonBottom)),
+                Some(MenuItem::action("Dock on Left", MenuRibbonLeft)),
+                Some(MenuItem::action("Dock on Right", MenuRibbonRight)),
+                Some(MenuItem::action("Float", MenuRibbonFloat)),
+            ],
+        ),
+        submenu(
+            "Toolbars",
+            vec![
+                Some(MenuItem::action("New Toolbar", MenuNewToolbar)),
+                Some(MenuItem::action(
+                    "Customize Toolbars\u{2026}",
+                    MenuCustomizeToolbars,
+                )),
+            ],
+        ),
+        MenuItem::separator(),
         // The palette is a keyboard tool, but a shortcut nobody can find is
         // recall, not recognition: the menu is where its name and its keys
         // are on show.

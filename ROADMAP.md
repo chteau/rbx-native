@@ -2279,6 +2279,15 @@ both the plain fetch failure and the silent fall back to a default
   Edit / View / Plugins / Test / Window / Help, with every dock in Window.
   A layout switcher at the right of the tab row switches named layouts,
   saves the current one as new and opens Settings › Layout to manage them.
+- [x] **Movable ribbon and custom toolbars** (`shell::bars`): the ribbon
+  docks top, bottom, left or right, or floats, by dragging its grip onto a
+  drop target, from its right-click menu or from View › Ribbon. On a side
+  the tabs become a grid and each group's buttons wrap in a scrolling
+  column. Toolbars of your own hold any command palette command (Add to
+  Toolbar on a ribbon button's right-click, or View › Toolbars ›
+  Customize Toolbars to add, reorder, rename and delete), dock to any edge
+  or float, and show each command's icon, greyed state and shortcut. Both
+  are saved with the dock layout, so a named layout keeps its own.
 - [x] **Renderer calibration** in Studio Settings › Viewport › Advanced:
   `SUN_BASE`, `ATMOSPHERE_DENSITY_SCALE` and `PLASTIC_SPEC_STRENGTH` are
   settings (`rbx_viewer::Calibration`, defaulting to the tuned values and

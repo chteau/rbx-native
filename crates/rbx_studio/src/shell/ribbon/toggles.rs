@@ -14,7 +14,7 @@ use crate::tokens;
 
 /// A dock tile's icon and label, Studio's label where Studio has the dock
 /// on its ribbon (Script's Analysis, Call Stack, Watch, Output).
-pub(super) fn dock_face(panel: Panel) -> (IconName, &'static str) {
+pub(in crate::shell) fn dock_face(panel: Panel) -> (IconName, &'static str) {
     match panel {
         Panel::Explorer => (IconName::ListTree, "Explorer"),
         Panel::Properties => (IconName::SlidersHorizontal, "Properties"),

@@ -23,7 +23,9 @@ use crate::tokens;
 pub(in crate::shell) struct RibbonScroll {
     handle: ScrollHandle,
     tab: super::Tab,
-    fits: Rc<RefCell<HashMap<super::Tab, Fit>>>,
+    /// Keyed by tab and by whether the ribbon is a side column, which
+    /// measures its height rather than its width.
+    fits: Rc<RefCell<HashMap<(super::Tab, bool), Fit>>>,
 }
 
 /// How tight a tab is drawn, and how wide each looser step measured: the
@@ -39,8 +41,11 @@ struct Fit {
 
 impl RibbonScroll {
     /// The compaction step `tab` is drawn at.
-    pub(in crate::shell) fn level(&self, tab: super::Tab) -> u8 {
-        self.fits.borrow().get(&tab).map_or(0, |fit| fit.level)
+    pub(in crate::shell) fn level(&self, tab: super::Tab, side: bool) -> u8 {
+        self.fits
+            .borrow()
+            .get(&(tab, side))
+            .map_or(0, |fit| fit.level)
     }
 }
 
@@ -71,18 +76,35 @@ fn refit(fit: &mut Fit, room: Pixels, past: Pixels, unit: Pixels, levels: u8) ->
     }
 }
 
+/// Along the strip: its width, or a side column's height.
+fn along(point: Point<Pixels>, side: bool) -> Pixels {
+    match side {
+        true => point.y,
+        false => point.x,
+    }
+}
+
+fn length(size: Size<Pixels>, side: bool) -> Pixels {
+    match side {
+        true => size.height,
+        false => size.width,
+    }
+}
+
 /// Which ends have buttons past them, from the strip's last layout.
-fn hidden(handle: &ScrollHandle) -> (bool, bool) {
-    let scrolled = -handle.offset().x;
-    let max = handle.max_offset().x;
+fn hidden(handle: &ScrollHandle, side: bool) -> (bool, bool) {
+    let scrolled = -along(handle.offset(), side);
+    let max = along(handle.max_offset(), side);
     (scrolled > px(0.5), scrolled < max - px(0.5))
 }
 
 impl Shell {
-    /// `strip` (the scrolling row of groups) with its chevrons.
+    /// `strip` (the scrolling row of groups, or a side ribbon's column)
+    /// with its chevrons.
     pub(super) fn ribbon_with_overflow(
         &mut self,
         strip: Stateful<Div>,
+        side: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.ribbon_scroll.tab != self.ribbon_tab {
@@ -90,7 +112,7 @@ impl Shell {
             self.ribbon_scroll.handle.set_offset(Point::default());
         }
         let handle = self.ribbon_scroll.handle.clone();
-        let shown = hidden(&handle);
+        let shown = hidden(&handle, side);
         let (left, right) = shown;
         let watch = handle.clone();
         let fits = self.ribbon_scroll.fits.clone();
@@ -100,10 +122,13 @@ impl Shell {
         div()
             .relative()
             .w_full()
-            .flex_none()
+            .map(|this| match side {
+                true => this.flex_1().min_h_0(),
+                false => this.flex_none(),
+            })
             .child(strip.track_scroll(&handle))
-            .when(left, |this| this.child(chevron(&handle, false)))
-            .when(right, |this| this.child(chevron(&handle, true)))
+            .when(left, |this| this.child(chevron(&handle, false, side)))
+            .when(right, |this| this.child(chevron(&handle, true, side)))
             // The overflow is only known once the strip is laid out, and
             // changes with the window's width: draw again whenever it no
             // longer matches the chevrons drawn.
@@ -111,9 +136,9 @@ impl Shell {
                 canvas(
                     move |_, window, cx| {
                         let refitted = refit(
-                            fits.borrow_mut().entry(tab).or_default(),
-                            watch.bounds().size.width,
-                            watch.max_offset().x,
+                            fits.borrow_mut().entry((tab, side)).or_default(),
+                            length(watch.bounds().size, side),
+                            along(watch.max_offset(), side),
                             tokens::tile_width(),
                             levels,
                         );
@@ -125,7 +150,7 @@ impl Shell {
                         // this frame, as GPUI drops a refresh asked for
                         // mid-draw, which left the last step's chevron up
                         // until something else redrew.
-                        if refitted || hidden(&watch) != shown {
+                        if refitted || hidden(&watch, side) != shown {
                             window.defer(cx, move |window, cx| {
                                 cx.notify(shell);
                                 window.refresh();
@@ -141,8 +166,14 @@ impl Shell {
     }
 }
 
-fn chevron(handle: &ScrollHandle, forward: bool) -> Stateful<Div> {
+fn chevron(handle: &ScrollHandle, forward: bool, side: bool) -> Stateful<Div> {
     let handle = handle.clone();
+    let icon = match (side, forward) {
+        (false, false) => IconName::ChevronLeft,
+        (false, true) => IconName::ChevronRight,
+        (true, false) => IconName::ChevronUp,
+        (true, true) => IconName::ChevronDown,
+    };
     div()
         .id(if forward {
             "ribbon-more-right"
@@ -150,16 +181,16 @@ fn chevron(handle: &ScrollHandle, forward: bool) -> Stateful<Div> {
             "ribbon-more-left"
         })
         .absolute()
-        .top_0()
-        .bottom(px(1.))
-        .map(|this| {
-            if forward {
-                this.right_0()
-            } else {
-                this.left_0()
-            }
+        .map(|this| match (side, forward) {
+            (false, _) => this.top_0().bottom(px(1.)).w(px(22.)),
+            (true, _) => this.left_0().right_0().h(px(22.)),
         })
-        .w(px(22.))
+        .map(|this| match (side, forward) {
+            (false, true) => this.right_0().border_l_1(),
+            (false, false) => this.left_0().border_r_1(),
+            (true, true) => this.bottom_0().border_t_1(),
+            (true, false) => this.top_0().border_b_1(),
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -167,35 +198,25 @@ fn chevron(handle: &ScrollHandle, forward: bool) -> Stateful<Div> {
         // Over the strip's edge buttons: a click is the chevron's alone.
         .occlude()
         .bg(tokens::chrome())
-        .map(|this| {
-            if forward {
-                this.border_l_1()
-            } else {
-                this.border_r_1()
-            }
-        })
         .border_color(tokens::border())
         .text_color(tokens::text_label())
         .hover(|this| this.bg(tokens::hover()).text_color(tokens::text_full()))
         .tooltip(move |window, cx| super::super::tooltip::text("More buttons", window, cx))
-        .child(
-            Icon::new(if forward {
-                IconName::ChevronRight
-            } else {
-                IconName::ChevronLeft
-            })
-            .size(px(14.)),
-        )
+        .child(Icon::new(icon).size(px(14.)))
         .on_click(move |_, window, _| {
-            let step = handle.bounds().size.width * 0.6;
-            let max = handle.max_offset().x;
+            let step = length(handle.bounds().size, side) * 0.6;
+            let max = along(handle.max_offset(), side);
             let mut offset = handle.offset();
+            let now = -along(offset, side);
             let scrolled = if forward {
-                (-offset.x + step).min(max)
+                (now + step).min(max)
             } else {
-                (-offset.x - step).max(px(0.))
+                (now - step).max(px(0.))
             };
-            offset.x = -scrolled;
+            match side {
+                true => offset.y = -scrolled,
+                false => offset.x = -scrolled,
+            }
             handle.set_offset(offset);
             window.refresh();
         })

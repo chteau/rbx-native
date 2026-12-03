@@ -30,6 +30,7 @@ use crate::script_templates::ScriptTemplates;
 use crate::tokens;
 use crate::transform::Tool;
 
+use super::layout::BarPlace;
 use super::menu::{self, MenuId};
 use super::play::{session::StopReason, Phase};
 use super::Shell;
@@ -40,6 +41,7 @@ pub(super) mod layout;
 pub(super) mod model_tiles;
 mod overflow;
 mod toggles;
+mod vertical;
 
 #[cfg(test)]
 pub(super) use commands::PART_INSERTS;
@@ -47,6 +49,8 @@ pub(super) use commands::{palette_entries, RibbonCommand, GUI_INSERTS, SUN_BODIE
 use commands::{Insert, SCRIPT_INSERTS};
 pub(super) use model_tiles::is_locked;
 pub(super) use overflow::RibbonScroll;
+pub(super) use toggles::dock_face;
+pub(super) use vertical::{column_width, tab_grid};
 
 /// The ribbon's category tabs: Studio's, in Studio's order, plus Test,
 /// which holds what Studio 0.748 keeps in its quick-access row and Test
@@ -88,15 +92,19 @@ impl Tab {
 }
 
 impl Shell {
-    pub(super) fn ribbon(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Row C laid out for `place`: one scrolling row of groups, or on a
+    /// side of the window a column where each group's buttons wrap into
+    /// rows of the strip's own height (see `vertical`).
+    pub(super) fn ribbon(&mut self, place: BarPlace, cx: &mut Context<Self>) -> AnyElement {
         // The ribbon is one Tab stop whose control count depends on the
         // open page, so the group is opened here and closed once the page
         // has actually been built (see `shell::roving`).
         self.ribbon_nav.begin(&self.tab_order, None, cx);
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
         let tab = self.ribbon_tab;
+        let side = place.is_vertical();
         let page = layout::groups(tab, layout::Gates::current());
-        let level = self.ribbon_scroll.level(tab);
+        let level = self.ribbon_scroll.level(tab, side);
         let dense = layout::dense(tab, level);
         DENSE.with(|cell| cell.set(dense));
         for group in layout::compacted(tab, page, level) {
@@ -115,55 +123,73 @@ impl Shell {
         // One separator between groups, none at either end, the frame's own
         // rhythm, and the reason the groups are built as a list of lists
         // rather than one flat row.
+        let gap = px(if dense { 2. } else { 5. });
         let mut children: Vec<AnyElement> = Vec::new();
         for group in groups.into_iter().filter(|group| !group.is_empty()) {
             if !children.is_empty() {
-                children.push(separator());
+                children.push(match side {
+                    true => vertical::separator(),
+                    false => separator(),
+                });
             }
-            children.push(
-                h_flex()
+            children.push(match side {
+                true => vertical::group(group, gap),
+                false => h_flex()
                     .flex_none()
                     .h_full()
                     .items_stretch()
-                    .gap(px(if dense { 2. } else { 5. }))
+                    .gap(gap)
                     .children(group)
                     .into_any_element(),
-            );
+            });
         }
         DENSE.with(|cell| cell.set(false));
 
         self.ribbon_nav.finish();
 
-        let strip = h_flex()
-            .id("ribbon")
-            .w_full()
-            .h(tokens::ribbon_height())
-            .flex_none()
-            .items_stretch()
-            // Scrolls rather than clips, with a chevron at each end that has
-            // more (see `overflow`). A narrow window or a 2x UI scale makes a
-            // page wider than the window, and a ribbon that simply loses its
-            // last buttons is WCAG 1.4.4's "loss of content".
-            .overflow_x_scroll()
-            .pt(px(9.))
-            .px(px(if dense { 8. } else { 16. }))
-            .pb(px(11.))
-            .gap(px(if dense { 6. } else { 14. }))
-            .bg(tokens::chrome())
-            .border_b(px(1.))
-            .border_color(tokens::border())
-            // Arrow keys move between the ribbon's buttons rather than
-            // leaving it; Enter and Space are left alone, because GPUI
-            // already turns those into a click on whichever button holds
-            // focus.
-            .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
-                if shell.ribbon_nav.key(&event.keystroke, window, cx) {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
-            .children(children);
-        self.ribbon_with_overflow(strip, cx)
+        let strip = match side {
+            true => vertical::strip(),
+            false => h_flex()
+                .id("ribbon")
+                .w_full()
+                .h(tokens::ribbon_height())
+                .flex_none()
+                .items_stretch()
+                // Scrolls rather than clips, with a chevron at each end that
+                // has more (see `overflow`). A narrow window or a 2x UI scale
+                // makes a page wider than the window, and a ribbon that
+                // simply loses its last buttons is WCAG 1.4.4's "loss of
+                // content".
+                .overflow_x_scroll()
+                .pt(px(9.))
+                .px(px(if dense { 8. } else { 16. }))
+                .pb(px(11.))
+                .gap(px(if dense { 6. } else { 14. }))
+                .bg(tokens::chrome())
+                .map(|this| match place {
+                    BarPlace::Bottom => this.border_t(px(1.)),
+                    BarPlace::Floating => this,
+                    _ => this.border_b(px(1.)),
+                })
+                .border_color(tokens::border()),
+        }
+        // Arrow keys move between the ribbon's buttons rather than leaving
+        // it; Enter and Space are left alone, because GPUI already turns
+        // those into a click on whichever button holds focus.
+        .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+            if shell.ribbon_nav.key(&event.keystroke, window, cx) {
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|shell, event: &MouseDownEvent, window, cx| {
+                shell.open_ribbon_menu(event.position, window, cx);
+            }),
+        )
+        .children(children);
+        self.ribbon_with_overflow(strip, side, cx)
     }
 
     /// Studio's first Avatar button, in a group of its own: the orange
@@ -937,7 +963,7 @@ fn script_items(templates: &ScriptTemplates) -> Vec<menu::Item> {
     items
 }
 
-fn tool_icon(tool: Tool) -> IconName {
+pub(super) fn tool_icon(tool: Tool) -> IconName {
     match tool {
         Tool::Select => IconName::MousePointer2,
         Tool::Move => IconName::Move3d,
@@ -1194,6 +1220,10 @@ fn tile_frame(
             }
         })
         .group("ribbon-tile")
+        .on_mouse_down(MouseButton::Right, {
+            let label = label.clone();
+            move |_, _, _| super::bars::note_tile(label.clone())
+        })
         // A colour drawing ignores the disabled text colour an outline
         // glyph takes, so a greyed tile fades it instead.
         .map(|this| {
@@ -1321,7 +1351,10 @@ pub(super) fn live_stack_row(
                 .text_color(tokens::text_full())
         })
         .active(|this| this.bg(tokens::ribbon_tab_active()))
-        .on_click(move |_, _, _| log_click(label));
+        .on_click(move |_, _, _| log_click(label))
+        .on_mouse_down(MouseButton::Right, move |_, _, _| {
+            super::bars::note_tile(label.into())
+        });
     nav.claim(row, cx)
 }
 

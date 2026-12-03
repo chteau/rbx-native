@@ -122,6 +122,8 @@ pub(crate) enum MenuId {
     DocumentAdd,
     /// One plugin dock widget's overflow menu.
     PluginDockOverflow(rbx_lua::plugin::UiId),
+    /// A right-click on the ribbon or a custom toolbar, at the pointer.
+    BarContext,
 }
 
 impl MenuId {
@@ -202,6 +204,7 @@ impl MenuId {
             MenuId::AnimTransitionFrom(_) => "menu-anim-transition-from",
             MenuId::AnimTransitionTo(_) => "menu-anim-transition-to",
             MenuId::DocumentAdd => "menu-document-add",
+            MenuId::BarContext => "menu-bar-context",
         }
     }
 
@@ -495,6 +498,87 @@ fn popover(
                     max_height,
                 ))
         })
+}
+
+/// `menu`'s rows at `position` (window coordinates) rather than under a
+/// trigger: a context menu. Open while [`Shell::open_menu`] names `menu`,
+/// closed by a click outside it, Escape, or running a row, and walked by
+/// the keyboard like every other menu once [`MenuNav`]'s focus is given to
+/// it (see [`focus_for_pointer_menu`]).
+pub(super) fn at_pointer(
+    shell: &Shell,
+    menu: MenuId,
+    position: Point<Pixels>,
+    items: Vec<Item>,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    if shell.open_menu != Some(menu) {
+        return None;
+    }
+    let len = items.len();
+    let cursor = clamp(shell.menu_nav.cursor, len);
+    let actions: Rc<[Option<Action>]> = items
+        .iter()
+        .map(|item| item.is_enabled().then(|| item.action.clone()).flatten())
+        .collect();
+    let max_height = window.viewport_size().height - WINDOW_MARGIN * 2.;
+    let surface = div()
+        .id(menu.element_id())
+        .track_focus(&shell.menu_nav.focus)
+        .occlude()
+        .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+            let keystroke = &event.keystroke;
+            if matches!(keystroke.key.as_str(), "enter" | "space") {
+                let run = clamp(shell.menu_nav.cursor, len)
+                    .and_then(|index| actions.get(index).cloned().flatten());
+                if let Some(action) = run {
+                    shell.open_menu = None;
+                    action(shell, cx);
+                }
+            } else if let Some(movement) = Move::of(keystroke, true) {
+                shell.menu_nav.cursor = movement.from(shell.menu_nav.cursor, len);
+            } else {
+                return;
+            }
+            cx.stop_propagation();
+            cx.notify();
+        }))
+        .on_mouse_down_out(cx.listener(|shell, _: &MouseDownEvent, _, cx| {
+            shell.open_menu = None;
+            cx.notify();
+        }))
+        .child(container(
+            cx.entity(),
+            &items,
+            cursor,
+            &shell.menu_nav.scroll,
+            max_height,
+        ))
+        .child(gpui_base::occlusion::probe());
+    Some(
+        deferred(
+            anchored()
+                .position(position)
+                .snap_to_window_with_margin(WINDOW_MARGIN)
+                .child(surface),
+        )
+        .with_priority(1)
+        .into_any_element(),
+    )
+}
+
+/// Opens `menu` as a pointer menu and hands it the keyboard.
+pub(super) fn focus_for_pointer_menu(
+    shell: &mut Shell,
+    menu: MenuId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    shell.open_menu = Some(menu);
+    shell.menu_nav.cursor = None;
+    shell.menu_nav.scroll.set_offset(Point::default());
+    shell.menu_nav.focus.focus(window, cx);
 }
 
 /// The gap `gpui_base`'s popup keeps from each window edge when it clamps a
