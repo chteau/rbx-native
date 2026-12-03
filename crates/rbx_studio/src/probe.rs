@@ -21,13 +21,26 @@ impl Render for Holder {
 }
 
 /// Lays out `build()` inside a container `container_height` tall and returns
-/// the bounds of every selector in `selectors` that was found.
+/// the size of every selector in `selectors` that was found.
 pub(crate) fn bounds_of<E: IntoElement>(
     cx: &mut TestAppContext,
     selectors: &[&'static str],
     container_height: f32,
     build: impl Fn(&mut Window, &mut App) -> E + 'static,
 ) -> Vec<(&'static str, Size<Pixels>)> {
+    rects_of(cx, selectors, container_height, build)
+        .into_iter()
+        .map(|(selector, rect)| (selector, rect.size))
+        .collect()
+}
+
+/// [`bounds_of`] with each element's place in the container as well.
+pub(crate) fn rects_of<E: IntoElement>(
+    cx: &mut TestAppContext,
+    selectors: &[&'static str],
+    container_height: f32,
+    build: impl Fn(&mut Window, &mut App) -> E + 'static,
+) -> Vec<(&'static str, Bounds<Pixels>)> {
     cx.update(gpui_kit::init);
     let (_view, cx) = cx.add_window_view(move |_, _| {
         Holder(Box::new(move |window, cx| {
@@ -44,7 +57,7 @@ pub(crate) fn bounds_of<E: IntoElement>(
     cx.run_until_parked();
     selectors
         .iter()
-        .filter_map(|&selector| Some((selector, cx.debug_bounds(selector)?.size)))
+        .filter_map(|&selector| Some((selector, cx.debug_bounds(selector)?)))
         .collect()
 }
 

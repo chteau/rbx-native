@@ -411,7 +411,7 @@ impl Shell {
             .h(tokens::ribbon_tabs_height())
             .flex_none()
             .items_center()
-            .gap(px(22.))
+            .gap(tokens::ribbon_tab_gap())
             .pl(px(4.))
             .pr(px(if floating { 8. } else { 16. }))
             .when(!floating, |this| {
@@ -473,12 +473,20 @@ impl Shell {
                                 this.bg(tokens::ribbon_tab_active())
                             })
                     })
+                    .when(!cells && tokens::ribbon_tab_width() > px(0.), |this| {
+                        this.min_w(tokens::ribbon_tab_width()).justify_center()
+                    })
+                    .when(!cells && tokens::ribbon_tab_height() > px(0.), |this| {
+                        this.h(tokens::ribbon_tab_height())
+                            .rounded(tokens::radius())
+                    })
                     .map(|this| {
                         if ribbon_tab == active {
-                            this.text_color(tokens::check_on())
-                                .font_weight(tokens::WEIGHT_BOLD)
+                            this.text_color(tokens::ribbon_tab_text_active())
+                                .font_weight(tokens::ribbon_tab_weight())
+                                .when(!cells, |this| this.bg(tokens::ribbon_tab_pill()))
                         } else {
-                            this.text_color(tokens::text_tab_idle(tokens::text_placeholder()))
+                            this.text_color(tokens::text_tab_idle(tokens::ribbon_tab_text()))
                                 .hover(move |this| {
                                     let this =
                                         tokens::hover_fx(this).text_color(tokens::text_full());

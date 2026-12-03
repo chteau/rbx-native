@@ -38,12 +38,15 @@ fn mini(id: &str) -> Mini {
     }
 }
 
-/// Default, High contrast, Light; parsed once rather than every frame.
-static CARDS: std::sync::LazyLock<[Mini; 3]> = std::sync::LazyLock::new(|| {
+/// Default, High contrast, Light and the two Studio themes; parsed once
+/// rather than every frame.
+static CARDS: std::sync::LazyLock<[Mini; 5]> = std::sync::LazyLock::new(|| {
     [
         mini(theme::DEFAULT_ID),
         mini(theme::HIGH_CONTRAST_ID),
         mini(theme::LIGHT_ID),
+        mini(theme::ROBLOX_STUDIO_DARK_ID),
+        mini(theme::ROBLOX_STUDIO_LIGHT_ID),
     ]
 });
 
@@ -73,6 +76,8 @@ impl SettingsWindow {
                 let builtin = builtin_name(id).map(|name| match id.as_str() {
                     theme::HIGH_CONTRAST_ID => (name, "7:1 text, AAA", &CARDS[1]),
                     theme::LIGHT_ID => (name, "Built-in", &CARDS[2]),
+                    theme::ROBLOX_STUDIO_DARK_ID => (name, "Studio's palette", &CARDS[3]),
+                    theme::ROBLOX_STUDIO_LIGHT_ID => (name, "Studio's palette", &CARDS[4]),
                     _ => (name, "Built-in", &CARDS[0]),
                 });
                 let (name, sub, face) = match builtin {
@@ -250,6 +255,8 @@ pub(in crate::shell::settings_window) fn builtin_name(id: &str) -> Option<&'stat
         theme::DEFAULT_ID => Some("Default"),
         theme::HIGH_CONTRAST_ID => Some("High contrast"),
         theme::LIGHT_ID => Some("Light"),
+        theme::ROBLOX_STUDIO_DARK_ID => Some("Roblox Studio Dark"),
+        theme::ROBLOX_STUDIO_LIGHT_ID => Some("Roblox Studio Light"),
         _ => None,
     }
 }
@@ -261,7 +268,13 @@ mod tests {
 
     #[test]
     fn theme_cards_paint_each_built_in_themes_own_palette() {
-        let ids = [theme::DEFAULT_ID, theme::HIGH_CONTRAST_ID, theme::LIGHT_ID];
+        let ids = [
+            theme::DEFAULT_ID,
+            theme::HIGH_CONTRAST_ID,
+            theme::LIGHT_ID,
+            theme::ROBLOX_STUDIO_DARK_ID,
+            theme::ROBLOX_STUDIO_LIGHT_ID,
+        ];
         for (index, id) in ids.into_iter().enumerate() {
             let palette = theme::ThemePack::embedded(id).unwrap().palette;
             assert_eq!(CARDS[index].body, palette.color("dock"), "{id} body");

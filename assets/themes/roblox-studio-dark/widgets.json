@@ -5,8 +5,8 @@
     {
       "name": "rbx-native Roblox Studio Dark",
       "mode": "dark",
-      "radius": 5,
-      "radius.lg": 5,
+      "radius": 4,
+      "radius.lg": 4,
       "colors": {
         "background": "#191A1F",
         "foreground": "#BCBEC8",
