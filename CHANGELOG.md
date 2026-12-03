@@ -2,6 +2,7 @@
 
 ## 2026-12-03
 
+- **Team Presence's loopback room doesn't randomly fail to open anymore.** The room port for an editor and Studio on the same machine sat in 40960-49151, which on Linux is right inside the range the system hands out for outgoing connections. Any local connection that had just closed could hold that port for a minute, so the room sometimes couldn't listen and fell back to the tunnel, and its test failed now and then. The room now lives in 24576-32767, under every OS's own range. The Team Presence plugin needs the same change, so Studio users need the updated plugin, an older one still works but goes through the tunnel instead. (@chteau)
 - **The ribbon goes where you want it, and you can make your own toolbars.** Grab the little grip at the left of the ribbon's tabs and drop it on the top, bottom, left or right of the window, or anywhere else to float it. Right-clicking the ribbon or View › Ribbon does the same. On a side it turns into a column: the tabs become a grid, each group's buttons wrap, and it scrolls with arrows when a tab doesn't fit. Right-click any ribbon button and Add to Toolbar puts it on a toolbar of your own, and View › Toolbars › Customize Toolbars lets you pick from every command the palette has, reorder them, rename and delete toolbars. Toolbars dock to any edge or float, show each command's icon (or its name when it has none), grey out when the command can't run and show the shortcut on hover. Where the ribbon sits and your toolbars are saved with the layout, so each named layout keeps its own. (@chteau)
 
 ## v0.3.1
