@@ -15,6 +15,8 @@ pub(crate) enum Method<'a> {
     /// A POST with no body.
     Touch,
     Delete,
+    /// A DELETE carrying a JSON body.
+    DeleteJson(&'a serde_json::Value),
     /// A multipart POST of one image, as the website's upload forms send it.
     Image(&'a Image<'a>),
 }
@@ -84,6 +86,9 @@ pub(crate) fn send(
             Method::Post(body) => signed(agent.post(url), &cookie, &csrf, query).send_json(body),
             Method::Touch => signed(agent.post(url), &cookie, &csrf, query).send_empty(),
             Method::Delete => signed(agent.delete(url), &cookie, &csrf, query).call(),
+            Method::DeleteJson(body) => {
+                signed(agent.delete(url).force_send_body(), &cookie, &csrf, query).send_json(body)
+            }
             Method::Image(image) => {
                 let boundary = crate::create_asset::boundary(image.bytes);
                 signed(agent.post(url), &cookie, &csrf, query)

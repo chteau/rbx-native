@@ -63,6 +63,7 @@ rbx_autorig = { path = "../rbx_autorig" }
 rbx_dom = { path = "../rbx_dom" }
 # Team presence: the relay protocol, the place secret and the WebSocket.
 rbx_presence = { path = "../rbx_presence" }
+rbx_tc = { path = "../rbx_tc" }
 # Import 3D Model…: the triangle budget check and the file that is uploaded.
 rbx_import = { path = "../rbx_import" }
 # The avatar item checks behind Check Avatar Item, Upload Avatar Item and the

@@ -123,6 +123,33 @@ impl Client {
         place_bytes(self.asset(place_id)?)
     }
 
+    /// The place's saved file as the signed-in user: what a Team Create
+    /// collaborator can read of a place the API key doesn't cover.
+    pub fn download_place_as(
+        &self,
+        cookie: &crate::heartbeats::SessionCookie,
+        place_id: u64,
+    ) -> Result<Vec<u8>, CloudError> {
+        #[derive(Deserialize)]
+        struct Delivery {
+            locations: Vec<Location>,
+        }
+        #[derive(Deserialize)]
+        struct Location {
+            location: String,
+        }
+        let url = format!("https://assetdelivery.roblox.com/v2/assetId/{place_id}");
+        let body = crate::web::send(cookie, crate::web::Method::Get, &url, &[])?;
+        let delivery: Delivery = serde_json::from_slice(&body)
+            .map_err(|_| CloudError::UnexpectedShape(delivery_failure(&body)))?;
+        let location = delivery
+            .locations
+            .first()
+            .ok_or_else(|| CloudError::UnexpectedShape(delivery_failure(&body)))?;
+        let cdn = self.get_raw(&location.location, false, true)?;
+        place_bytes(finish(&location.location, cdn, None)?)
+    }
+
     /// One saved version of a place (see `Client::place_versions`), always
     /// through the key: a place's older versions are never public, and the
     /// anonymous route can't name a version for an Open Cloud key anyway.

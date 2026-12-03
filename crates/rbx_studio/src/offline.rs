@@ -8,8 +8,8 @@ use gpui_kit::Action;
 
 use crate::menu_bar::{
     MenuDataStores, MenuGameSettings, MenuImportImage, MenuImportModel, MenuImportVideo,
-    MenuInsertMesh, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishToRoblox, MenuSaveToRoblox,
-    MenuVersionHistory,
+    MenuInsertMesh, MenuJoinTeamCreate, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishToRoblox,
+    MenuSaveToRoblox, MenuVersionHistory,
 };
 
 /// The tooltip on a command greyed out offline.
@@ -29,6 +29,7 @@ pub(crate) fn needs_roblox(action: &dyn Action) -> bool {
         || any.is::<MenuPublishToRoblox>()
         || any.is::<MenuPublishAll>()
         || any.is::<MenuLinkRobloxPlace>()
+        || any.is::<MenuJoinTeamCreate>()
         || any.is::<MenuVersionHistory>()
         || any.is::<MenuGameSettings>()
         || any.is::<MenuDataStores>()

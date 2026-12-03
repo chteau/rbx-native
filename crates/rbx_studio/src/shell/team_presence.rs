@@ -15,7 +15,7 @@
 
 mod hooks;
 mod key;
-mod model;
+pub(super) mod model;
 mod panel;
 mod viewport;
 
@@ -100,7 +100,7 @@ pub(super) struct TeamPresence {
     pub(super) collaborators: Vec<Collaborator>,
     edits: EditLog,
     /// Our own camera, from the last `PoseSynced`.
-    camera: Option<[f64; 12]>,
+    pub(super) camera: Option<[f64; 12]>,
     /// "While you were away": the value-less edit summary fetched once on
     /// connect, until dismissed. `None` when there is nothing to catch up on.
     pub(super) catchup: Option<rbx_presence::catchup::Summary>,
@@ -521,6 +521,7 @@ impl Shell {
     }
 
     fn connect_presence(&mut self, cx: &mut Context<Self>) {
+        self.offer_team_create(cx);
         self.disconnect_presence(cx);
         let place = crate::home::link_of(&self.path).map(|link| link.place_id);
         let user = self.presence_user_id();
@@ -957,17 +958,21 @@ impl Shell {
 
     /// Recomputes the collaborators; when they differ, updates the viewport
     /// layer too. Returns whether anything changed.
-    fn refresh_collaborators(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn refresh_collaborators(&mut self, cx: &mut Context<Self>) -> bool {
         let presence = &self.team_presence;
         let own = self.presence_user_id().unwrap_or(0);
-        let next = model::collaborators(
-            presence.snapshot.as_ref(),
-            presence.members.as_deref(),
-            &presence.departed,
-            own,
-            &self.dom,
-            now_ms(),
-        );
+        let next = if self.native_tc.is_some() {
+            self.native_collaborators()
+        } else {
+            model::collaborators(
+                presence.snapshot.as_ref(),
+                presence.members.as_deref(),
+                &presence.departed,
+                own,
+                &self.dom,
+                now_ms(),
+            )
+        };
         if next == presence.collaborators {
             return false;
         }

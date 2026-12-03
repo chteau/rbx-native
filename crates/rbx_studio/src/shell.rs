@@ -58,6 +58,7 @@ mod luau_lsp;
 mod mcp;
 mod menu;
 mod menu_commands;
+mod native_tc;
 mod open_place;
 mod output;
 mod palette;
@@ -689,6 +690,10 @@ pub(crate) struct Shell {
     studio_presence: studio_presence::StudioPresence,
     /// Collaborators through the presence relay, see `shell::team_presence`.
     team_presence: team_presence::TeamPresence,
+    /// Team Create joined natively (`shell::native_tc`).
+    native_tc: Option<native_tc::NativeTc>,
+    native_tc_watch: Option<gpui_kit::Task<()>>,
+    native_tc_offered: Option<u64>,
     /// The Test ribbon's Device menu, see `shell::device_sim`.
     device_sim: device_sim::DeviceSim,
     /// The code sign-in window, while open, see `shell::roblox_login`.
@@ -1241,6 +1246,9 @@ impl Shell {
             plugins: plugins::Plugins::default(),
             studio_presence: studio_presence::StudioPresence::new(studio_presence_enabled),
             team_presence: team_presence::TeamPresence::new(team_presence_settings, window, cx),
+            native_tc: None,
+            native_tc_watch: None,
+            native_tc_offered: None,
             device_sim: device_sim::DeviceSim::new(
                 device_custom,
                 device_scaling,

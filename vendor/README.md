@@ -281,3 +281,15 @@ Bumping:
 
 Once an mlua release bundles a Luau at least as new as Roblox's, drop this
 directory and the three patch lines.
+
+## `rustls` (0.23.44, Apache-2.0/ISC/MIT)
+
+Unmodified crates.io source (its `tests/`, `benches/` and `examples/` dropped,
+and their Cargo entries with them), patched in through the root
+`Cargo.toml`'s `[patch.crates-io]`, plus one marked "rbx-native addition":
+`ClientConfig::rbx_hello_extensions` makes the client send Roblox's two
+private ClientHello extensions, 0xff00 and 0xff02 (RbxTransport
+capabilities). Native Team Create (`crates/rbx_tc`) needs them: without them
+the Team Create server answers a downgraded handshake and hangs up. Unset, it
+changes nothing. Drop this once rustls can send arbitrary ClientHello
+extensions.

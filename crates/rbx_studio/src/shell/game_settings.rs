@@ -64,6 +64,8 @@ struct Notice {
 enum InputKey {
     Cloud(CloudField),
     Local(usize),
+    /// Game Settings > Access's username box.
+    Share,
 }
 
 pub(crate) struct GameSettingsWindow {

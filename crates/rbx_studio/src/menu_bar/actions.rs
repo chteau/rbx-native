@@ -255,6 +255,16 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
         }
     });
     on(cx, {
+        move |_: &MenuJoinTeamCreate, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.join_team_create(cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuLeaveTeamCreate, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.leave_team_create(cx));
+        }
+    });
+    on(cx, {
         move |_: &MenuVersionHistory, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_version_history(cx));
         }

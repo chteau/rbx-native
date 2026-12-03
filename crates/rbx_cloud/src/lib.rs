@@ -89,8 +89,9 @@ pub use scopes::{
 pub use security::{mesh_image_apis, set_mesh_image_apis_allowed, MeshImageApis};
 pub use store_items::StoreItem;
 pub use team_create::{
-    set_team_create_enabled, team_create_enabled, team_create_enabled_many, team_create_members,
-    SessionMember,
+    collaborators, grant_access, revoke_access, set_access, set_team_create_enabled,
+    team_create_enabled, team_create_enabled_many, team_create_members, universe_root_place,
+    user_by_name, Access, Collaborator, SessionMember,
 };
 pub use toolbox::{StoreAsset, StoreCategory, StoreCreator, StorePage, StoreSearch};
 pub use universes::{Owner, Universe, Visibility};
