@@ -11,7 +11,7 @@ use gpui_kit::{App, Context, Entity, Global, WeakEntity, Window};
 use rbx_cloud::PublishMode;
 
 use crate::shell::import3d::ImportKind;
-use crate::shell::{Export, Panel, PresetView, Shell};
+use crate::shell::{BarPlace, Export, Panel, PresetView, Shell};
 use crate::shortcuts::Command;
 
 use super::*;
@@ -347,6 +347,41 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
     on(cx, {
         move |_: &MenuResetLayout, cx| {
             let _ = shell.update(cx, |shell, cx| shell.reset_layout(cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuRibbonTop, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.place_ribbon(BarPlace::Top, cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuRibbonBottom, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.place_ribbon(BarPlace::Bottom, cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuRibbonLeft, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.place_ribbon(BarPlace::Left, cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuRibbonRight, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.place_ribbon(BarPlace::Right, cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuRibbonFloat, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.place_ribbon(BarPlace::Floating, cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuNewToolbar, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.new_toolbar(None, cx));
+        }
+    });
+    on(cx, {
+        move |_: &MenuCustomizeToolbars, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.open_toolbar_editor(None, cx));
         }
     });
     // A dock closed from its own tab has no tab left to reopen it with, so

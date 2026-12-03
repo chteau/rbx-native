@@ -230,7 +230,11 @@ pub(super) fn wants_actions(query: &str) -> bool {
 /// part of what is searched for. The label (category or path) counts only
 /// as a prefix or by word starts: scattered across a long dotted path,
 /// almost any letters match.
-pub(super) fn filter(commands: &[Command], query: &str, recent: &[SharedString]) -> Vec<usize> {
+pub(in crate::shell) fn filter(
+    commands: &[Command],
+    query: &str,
+    recent: &[SharedString],
+) -> Vec<usize> {
     let query = query.trim().trim_start_matches('>').trim().to_lowercase();
     let letters = letters(&query);
     let rank_one = |key: &Key, scattered: bool| {

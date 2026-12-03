@@ -30,7 +30,9 @@ use crate::script_editor::source;
 
 use super::roving::Move;
 use super::Shell;
-use commands::{Command, Run};
+#[cfg(test)]
+pub(super) use commands::registry;
+pub(super) use commands::{filter as filter_commands, Command, Run};
 
 /// `RBX_STUDIO_A11Y_DUMP=<path>`: while a screen reader (or any AT-SPI
 /// client) has the window's accessibility tree switched on, each frame
@@ -111,14 +113,6 @@ impl Shell {
     }
 
     fn open_palette(&mut self, seed: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let panels = {
-            let hidden = self.document_hides();
-            super::Panel::ALL
-                .into_iter()
-                .filter(move |p| !hidden.contains(p))
-                .chain(self.plugin_dock_panels())
-        };
-        let menus = crate::menu_bar::menus(self.script_templates.extras());
         let query = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Search the place, or type > for commands")
@@ -136,7 +130,7 @@ impl Shell {
         });
         self.palette.open = Some(Open {
             query,
-            commands: commands::registry(&menus, panels),
+            commands: self.command_registry(),
             instances: instances::instances(&self.dom),
             actions: true,
             rows: Vec::new(),
@@ -214,7 +208,34 @@ impl Shell {
         };
         self.palette.recent.retain(|label| *label != command.label);
         self.palette.recent.insert(0, command.label);
-        match command.run {
+        self.run_registry_command(command.run, window, cx);
+    }
+}
+
+impl Shell {
+    /// Every command the palette lists, for the place as it is now: the
+    /// registry custom toolbars pick from and run through as well.
+    pub(super) fn command_registry(&self) -> Vec<Command> {
+        let panels = {
+            let hidden = self.document_hides();
+            super::Panel::ALL
+                .into_iter()
+                .filter(move |p| !hidden.contains(p))
+                .chain(self.plugin_dock_panels())
+        };
+        let menus = crate::menu_bar::menus(self.script_templates.extras());
+        commands::registry(&menus, panels)
+    }
+
+    /// Runs one registry command, the way a palette row or a toolbar
+    /// button does.
+    pub(super) fn run_registry_command(
+        &mut self,
+        run: Run,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match run {
             // Deferred by GPUI, which matters: every menu handler updates
             // `Shell`, which is mid-update right here.
             Run::Action(action) => window.dispatch_action(action, cx),

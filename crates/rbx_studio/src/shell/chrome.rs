@@ -398,62 +398,106 @@ impl Shell {
     }
 
     /// **Row B**: the ribbon's category tabs, in the black strip above it,
-    /// and the dock layout switcher at its right end.
-    pub(super) fn ribbon_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let active = self.ribbon_tab;
+    /// the grip the whole ribbon is dragged by at its left end, and the
+    /// dock layout switcher at its right end. A right-click anywhere on it
+    /// is the ribbon's own menu (where it sits, the toolbars).
+    pub(super) fn ribbon_tabs(&self, floating: bool, cx: &mut Context<Self>) -> AnyElement {
         self.ribbon_tabs_nav
             .begin(&self.tab_order, Some(super::ribbon::Tab::ALL.len()), cx);
 
         h_flex()
+            .id("ribbon-tabs")
             .w_full()
             .h(tokens::ribbon_tabs_height())
             .flex_none()
             .items_center()
             .gap(px(22.))
-            .px(px(16.))
-            .when_some(tokens::on_ground(tokens::black()), |this, bg| this.bg(bg))
+            .pl(px(4.))
+            .pr(px(if floating { 8. } else { 16. }))
+            .when(!floating, |this| {
+                this.when_some(tokens::on_ground(tokens::black()), |this, bg| this.bg(bg))
+            })
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                 if shell.ribbon_tabs_nav.key(&event.keystroke, window, cx) {
                     cx.stop_propagation();
                     cx.notify();
                 }
             }))
-            .children(
-                super::ribbon::Tab::ALL
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, ribbon_tab)| {
-                        let tab = h_flex()
-                            .id(("ribbon-tab", ribbon_tab as usize))
-                            .flex_none()
-                            .cursor_pointer()
-                            .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
-                            .text_size(tokens::text_md())
-                            .line_height(tokens::line_md())
-                            .map(|this| {
-                                if ribbon_tab == active {
-                                    this.text_color(tokens::check_on())
-                                        .font_weight(tokens::WEIGHT_BOLD)
-                                } else {
-                                    this.text_color(tokens::text_tab_idle(
-                                        tokens::text_placeholder(),
-                                    ))
-                                    .hover(|this| {
-                                        tokens::hover_fx(this).text_color(tokens::text_full())
-                                    })
-                                }
-                            })
-                            .on_click(cx.listener(move |shell, _, _, cx| {
-                                shell.ribbon_tab = ribbon_tab;
-                                cx.notify();
-                            }))
-                            .child(ribbon_tab.label());
-
-                        self.ribbon_tabs_nav.item(index, tab, cx)
-                    }),
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|shell, event: &MouseDownEvent, window, cx| {
+                    shell.open_ribbon_menu(event.position, window, cx);
+                }),
             )
+            .child(super::bars::grip(super::bars::BarId::Ribbon, false, cx))
+            .children(self.ribbon_tab_buttons(false, cx))
             .child(div().flex_1())
-            .child(self.layout_switcher(cx))
+            .child(self.layout_switcher(Anchor::TopRight, cx))
+            .into_any_element()
+    }
+
+    /// The category tabs, as Row B's words or (`cells`) as a side
+    /// ribbon's grid cells, one roving group either way.
+    pub(super) fn ribbon_tab_buttons(
+        &self,
+        cells: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let active = self.ribbon_tab;
+        super::ribbon::Tab::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, ribbon_tab)| {
+                let tab = h_flex()
+                    .id(("ribbon-tab", ribbon_tab as usize))
+                    .flex_none()
+                    .cursor_pointer()
+                    .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
+                    .text_size(if cells {
+                        tokens::text_sm()
+                    } else {
+                        tokens::text_md()
+                    })
+                    .line_height(if cells {
+                        tokens::line_sm()
+                    } else {
+                        tokens::line_md()
+                    })
+                    .when(cells, |this| {
+                        this.flex_1()
+                            .min_w_0()
+                            .h(px(24.))
+                            .justify_center()
+                            .rounded(tokens::radius())
+                            .when(ribbon_tab == active, |this| {
+                                this.bg(tokens::ribbon_tab_active())
+                            })
+                    })
+                    .map(|this| {
+                        if ribbon_tab == active {
+                            this.text_color(tokens::check_on())
+                                .font_weight(tokens::WEIGHT_BOLD)
+                        } else {
+                            this.text_color(tokens::text_tab_idle(tokens::text_placeholder()))
+                                .hover(move |this| {
+                                    let this =
+                                        tokens::hover_fx(this).text_color(tokens::text_full());
+                                    match cells {
+                                        true => this.bg(tokens::hover()),
+                                        false => this,
+                                    }
+                                })
+                        }
+                    })
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.ribbon_tab = ribbon_tab;
+                        cx.notify();
+                    }))
+                    .child(ribbon_tab.label());
+
+                self.ribbon_tabs_nav.item(index, tab, cx).into_any_element()
+            })
+            .collect()
     }
 }
 

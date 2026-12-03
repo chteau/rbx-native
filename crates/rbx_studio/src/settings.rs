@@ -21,6 +21,7 @@ use crate::pacing::UnfocusedFps;
 use crate::shell::{Edge, SavedEdge, SavedGroup, SavedLayout};
 
 pub(crate) mod argon;
+mod bars;
 mod controls;
 mod dragger;
 mod network_presets;
@@ -679,6 +680,7 @@ fn read_layout(docks: &serde_json::Value) -> SavedLayout {
         edges,
         floating: names(docks.get("floating")),
         closed: names(docks.get("closed")),
+        bars: bars::read(docks),
     }
 }
 
@@ -746,7 +748,7 @@ pub(crate) fn calibration_range(tuned: f32) -> (f32, f32) {
 
 /// [`read_layout`]'s inverse.
 fn layout_json(layout: &SavedLayout) -> serde_json::Value {
-    serde_json::json!({
+    let mut json = serde_json::json!({
         "edges": layout
             .edges
             .iter()
@@ -767,7 +769,11 @@ fn layout_json(layout: &SavedLayout) -> serde_json::Value {
             .collect::<Vec<_>>(),
         "floating": layout.floating,
         "closed": layout.closed,
-    })
+    });
+    for (key, value) in bars::write(&layout.bars) {
+        json[key] = value;
+    }
+    json
 }
 
 /// The saved named layouts. One without a name, or with a name an earlier
@@ -1466,6 +1472,7 @@ mod tests {
                 ],
                 floating: vec!["Properties".to_owned()],
                 closed: Vec::new(),
+                ..Default::default()
             },
             output_collapsed: true,
             output_timestamps: true,
@@ -1544,6 +1551,7 @@ mod tests {
             }],
             floating: vec!["Output".into()],
             closed: Vec::new(),
+            ..Default::default()
         };
         let settings = Settings {
             named_layouts: vec![NamedLayout {

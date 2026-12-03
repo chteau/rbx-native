@@ -71,7 +71,8 @@ impl Shell {
                 | self.close_publish_result()
                 | self.close_animation_publish()
                 | self.close_animation_id_prompt()
-                | self.close_save_template())
+                | self.close_save_template()
+                | self.close_toolbar_editor(cx))
         {
             cx.notify();
         }
@@ -103,6 +104,7 @@ impl Shell {
         // committed by letting go of it. With no active drag there is nothing
         // to stop, and a bare Escape does nothing here.
         if keystroke.key == "escape" && cx.stop_active_drag(window) {
+            self.end_bar_drag(cx);
             cx.notify();
         }
         self.handle_history_key(keystroke, window, cx);
