@@ -22,6 +22,7 @@ fn saved(edges: Vec<SavedEdge>) -> SavedLayout {
         edges,
         floating: Vec::new(),
         closed: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -743,6 +744,7 @@ fn a_panel_named_twice_still_lands_in_one_place() {
         ],
         floating: vec!["Explorer".to_owned()],
         closed: Vec::new(),
+        ..Default::default()
     };
 
     let layout = Layout::restore(&file);
@@ -823,6 +825,7 @@ fn a_partial_layout_restores_to_a_whole_one_that_restores_to_itself() {
         edges: vec![edge(Edge::Left, &[&["Explorer"]], 280.)],
         floating: Vec::new(),
         closed: Vec::new(),
+        ..Default::default()
     };
     let whole = Layout::restore(&partial).saved();
     assert_ne!(whole, partial);
