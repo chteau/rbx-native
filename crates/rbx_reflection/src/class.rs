@@ -25,6 +25,10 @@ pub struct PropertyDescriptor {
     pub roblox_write: bool,
     /// The same for reading (`AvatarCollisionRules.LegacyCollisionMode`).
     pub roblox_read: bool,
+    /// What a fresh instance reads, as the dump spells it (`"Stereo"`,
+    /// `"0 1 0 1 1 0 "`), from Roblox's `Full-API-Dump.json`; the plain dump has
+    /// none unless `rbx_studio::live_dump` copied them in.
+    pub dump_default: Option<String>,
 }
 
 impl PropertyDescriptor {

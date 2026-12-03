@@ -22,6 +22,10 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
 - [x] Reflection database (938 classes, `Service`/`NotCreatable`/
   `NotBrowsable`/property-category tags) parsed straight from Roblox's own
   public API dump, kept current by a daily CI sync.
+- [x] Newer Roblox API at runtime: the current Studio release's full API
+  dump is cached and merged over the bundled one, new properties taking the
+  full dump's defaults; round-tripped with real Studio 0.749 in `.rbxl` and
+  `.rbxlx`, both directions.
 - [x] Mesh format `.mesh` v1.00–v7.00 (v6 and v7 are the chunked layout).
 - [x] Mutable in-memory DOM (`set_property`/`remove`/`new_instance`/
   `take_changes`), what live editing is built on.

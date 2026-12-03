@@ -181,3 +181,98 @@ fn a_dump_that_looks_wrong_changes_nothing() {
     assert!(ReflectionDatabase::from_json_str("{\"Classes\": 3}").is_err());
     assert_eq!(db.class_names().count(), bundled().class_names().count());
 }
+
+/// Roblox's `Full-API-Dump.json` spells each property's default; a member
+/// only the newer dump has takes it, and one it can't spell still gets a
+/// value a file can hold (a binary save needs one for every instance).
+#[test]
+fn a_full_dump_gives_new_properties_their_real_defaults() {
+    let mut dump: Value = serde_json::from_str(API_DUMP_JSON).unwrap();
+    let property = |name: &str, category: &str, value_type: &str, default: &str| {
+        json!({
+            "MemberType": "Property", "Name": name, "Category": "Data",
+            "ValueType": {"Category": category, "Name": value_type},
+            "Security": {"Read": "None", "Write": "None"},
+            "Serialization": {"CanLoad": true, "CanSave": true},
+            "Default": default
+        })
+    };
+    for class in classes(&mut dump).iter_mut() {
+        if class["Name"] == "ParticleEmitter" {
+            let members = class["Members"].as_array_mut().unwrap();
+            members.extend([
+                property(
+                    "FutureStrength",
+                    "DataType",
+                    "NumberSequence",
+                    "0 1 0 1 1 0 ",
+                ),
+                property("FutureSpin", "DataType", "NumberRange", "4 10 "),
+                property("FutureTint", "DataType", "Color3", "0.7843, 0.6667, 0.4235"),
+                property("FutureOn", "Primitive", "bool", "true"),
+                property("FutureScale", "Primitive", "float", "0.30000001192092896"),
+                property("FutureMaterial", "Enum", "Material", "Neon"),
+                property("FutureSize", "DataType", "UDim2", "{1, 0}, {0, 8}"),
+                property(
+                    "FutureTexture",
+                    "DataType",
+                    "Content",
+                    "__api_dump_no_string_value__",
+                ),
+            ]);
+        }
+    }
+    let mut db = bundled();
+    db.merge_newer(ReflectionDatabase::from_json_str(&dump.to_string()).unwrap())
+        .unwrap();
+    let default = |name: &str| db.default_value("ParticleEmitter", name).cloned();
+    let keypoint = |time| rbx_dom::NumberSequenceKeypoint {
+        time,
+        value: 1.0,
+        envelope: 0.0,
+    };
+    assert_eq!(
+        default("FutureStrength"),
+        Some(Variant::NumberSequence(rbx_dom::NumberSequence {
+            keypoints: vec![keypoint(0.0), keypoint(1.0)]
+        }))
+    );
+    assert_eq!(
+        default("FutureSpin"),
+        Some(Variant::NumberRange(rbx_dom::NumberRange {
+            min: 4.0,
+            max: 10.0
+        }))
+    );
+    assert_eq!(
+        default("FutureTint"),
+        Some(Variant::Color3(rbx_dom::Color3Data {
+            r: 0.7843,
+            g: 0.6667,
+            b: 0.4235
+        }))
+    );
+    assert_eq!(default("FutureOn"), Some(Variant::Bool(true)));
+    assert_eq!(default("FutureScale"), Some(Variant::Float32(0.3)));
+    assert_eq!(
+        default("FutureMaterial"),
+        Some(Variant::Enum(db.enum_value("Material", "Neon").unwrap()))
+    );
+    assert_eq!(
+        default("FutureSize"),
+        Some(Variant::UDim2(rbx_dom::UDim2 {
+            x: rbx_dom::UDim {
+                scale: 1.0,
+                offset: 0
+            },
+            y: rbx_dom::UDim {
+                scale: 0.0,
+                offset: 8
+            },
+        }))
+    );
+    assert_eq!(
+        default("FutureTexture"),
+        Some(Variant::Content(rbx_dom::Content::None))
+    );
+}
