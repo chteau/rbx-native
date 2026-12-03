@@ -33,6 +33,11 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
         let Some(descriptor) = ctx.database().resolve_property(instance.class(), name) else {
             return Ok(None);
         };
+        // Not there for any script (`HumanoidDescription.AccessoryBlob`):
+        // Studio's Command Bar says it is not a valid member, as for a typo.
+        if descriptor.tags.iter().any(|tag| tag == "NotScriptable") {
+            return Ok(None);
+        }
         if descriptor.roblox_read {
             return Err(mlua::Error::runtime(format!(
                 "The current thread cannot read '{}' (lacking capability RobloxScript)",

@@ -174,6 +174,7 @@ mod properties;
 mod query;
 mod recovery;
 mod render_image;
+mod ribbon_icons;
 mod save;
 mod scale;
 mod script_editor;
@@ -389,6 +390,7 @@ fn main() {
         user.theme.icons.clone(),
         user.icon_overlay.take(),
     ));
+    ribbon_icons::set_choice(user.appearance.ribbon_icons);
     let theme = user.theme.clone();
     let overrides = user.appearance.overrides();
     let settings = themed(settings, theme.palette.mode);

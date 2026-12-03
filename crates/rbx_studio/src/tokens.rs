@@ -112,6 +112,21 @@ pub(crate) fn ribbon_tab_active() -> Rgba {
     theme::color("ribbon_tab_active")
 }
 
+/// The ribbon tab strip's labels and the selected tab's fill. Default's
+/// fill is clear, so its selected tab is told apart by colour alone; the
+/// Studio themes give it Studio's rounded plate instead.
+pub(crate) fn ribbon_tab_text() -> Rgba {
+    theme::color("ribbon_tab_text")
+}
+
+pub(crate) fn ribbon_tab_text_active() -> Rgba {
+    theme::color("ribbon_tab_text_active")
+}
+
+pub(crate) fn ribbon_tab_pill() -> Rgba {
+    theme::color("ribbon_tab_pill")
+}
+
 /// Hover on anything not already lit. Deliberately slight: this UI is dark
 /// enough that a strong hover reads as a selection instead.
 pub(crate) fn hover() -> Rgba {
@@ -343,6 +358,10 @@ pub(crate) fn text_strong() -> Rgba {
 }
 pub(crate) fn text_label() -> Rgba {
     theme::color("text_label")
+}
+/// An Explorer row's name: Default's secondary grey, Studio's main text.
+pub(crate) fn tree_text() -> Rgba {
+    theme::color("tree_text")
 }
 pub(crate) fn text_muted() -> Rgba {
     theme::color("text_muted")
@@ -962,9 +981,25 @@ pub(crate) fn ribbon_tabs_height() -> Pixels {
 }
 
 pub(crate) fn ribbon_height() -> Pixels {
-    // The tiles inside lose 20px to the ribbon's padding and the primary ones
-    // keep a 44px floor, so the strip may not shrink below both.
-    scaled(theme::size("ribbon_height")).max(primary_target() + px(20.))
+    // The tiles inside lose 21px to the strip's padding (9 top, 11 bottom)
+    // and its rule, and need room for their content and the primary ones'
+    // 44px floor, so the strip may not shrink below either.
+    let tile = ribbon_tile_content().max(primary_target());
+    scaled(theme::size("ribbon_height")).max(tile + px(21.))
+}
+
+/// A ribbon tile's padding inside its plate, the same on all four sides.
+pub(crate) const RIBBON_TILE_PAD: f32 = 5.;
+
+/// Between a ribbon tile's icon and its label: Studio leaves 2px between
+/// its 32px icon box and the label's line.
+pub(crate) fn ribbon_tile_gap() -> Pixels {
+    scaled(2.)
+}
+
+/// A ribbon tile's icon, gap and one label line, with its padding around.
+pub(crate) fn ribbon_tile_content() -> Pixels {
+    ribbon_icon() + ribbon_tile_gap() + line_xs() + px(RIBBON_TILE_PAD * 2.)
 }
 
 pub(crate) fn dock_tabs_height() -> Pixels {
@@ -1006,6 +1041,44 @@ pub(crate) fn tile_width() -> Pixels {
 
 pub(crate) fn stack_width() -> Pixels {
     scaled(theme::size("stack_width"))
+}
+
+/// A ribbon tile's icon, and the transform cluster's square and glyph.
+pub(crate) fn ribbon_icon() -> Pixels {
+    scaled(theme::size("ribbon_icon"))
+}
+
+pub(crate) fn ribbon_cluster() -> Pixels {
+    scaled(theme::size("ribbon_cluster"))
+}
+
+pub(crate) fn ribbon_cluster_icon() -> Pixels {
+    scaled(theme::size("ribbon_cluster_icon"))
+}
+
+/// The ribbon tab strip: the space between tabs, and the selected tab's
+/// plate (a width or height of 0 sizes it to its label).
+pub(crate) fn ribbon_tab_gap() -> Pixels {
+    scaled(theme::size("ribbon_tab_gap"))
+}
+
+pub(crate) fn ribbon_tab_width() -> Pixels {
+    scaled(theme::size("ribbon_tab_width"))
+}
+
+pub(crate) fn ribbon_tab_height() -> Pixels {
+    scaled(theme::size("ribbon_tab_height"))
+}
+
+/// The selected ribbon tab's weight, a CSS weight (400 regular, 700 bold).
+pub(crate) fn ribbon_tab_weight() -> FontWeight {
+    FontWeight(theme::size("ribbon_tab_weight"))
+}
+
+/// One Explorer indent step, in unscaled pixels as the rows have always
+/// used it.
+pub(crate) fn tree_indent() -> f32 {
+    theme::size("tree_indent")
 }
 
 pub(crate) fn separator_height() -> Pixels {
@@ -1397,4 +1470,4 @@ pub(crate) fn easing_soft(delta: f32) -> f32 {
 
 #[cfg(test)]
 #[path = "tokens/tests.rs"]
-mod tests;
+pub(crate) mod tests;
