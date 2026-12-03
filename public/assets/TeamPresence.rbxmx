@@ -456,7 +456,7 @@ end
 -- mirrored from announce.rs: Studio asks about 127.0.0.1 once, where the
 -- tunnel's address is new every time RbxNative starts.
 function Announce.loopbackPort(room: string): number
-	return 40960 + (tonumber(string.sub(room, 1, 4), 16) or 0) % 8192
+	return 24576 + (tonumber(string.sub(room, 1, 4), 16) or 0) % 8192
 end
 
 -- Whether `url` may be connected to: public HTTPS, or this machine.
@@ -1945,7 +1945,6 @@ return {
 		RelativeTo = &quot;ActuatorRelativeTo&quot;,
 	} },
 	AnimatedImageService = { s = &quot;Instance&quot;, p = {
-		UserCreatedTracks = &quot;BinaryString&quot;,
 	} },
 	Animation = { s = &quot;Instance&quot;, p = {
 		AnimationContent = &quot;Content&quot;,
@@ -1986,6 +1985,13 @@ return {
 		NodeType = &quot;AnimationNodeType&quot;,
 	} },
 	AnimationPlayer = { s = &quot;Instance&quot;, p = {
+		AnimationContent = &quot;Content&quot;,
+		AutoPlay = &quot;bool&quot;,
+		CurrentFrame = &quot;int&quot;,
+		Enabled = &quot;bool&quot;,
+		Loop = &quot;bool&quot;,
+		Speed = &quot;float&quot;,
+		TimePosition = &quot;double&quot;,
 		Track = &quot;string&quot;,
 	} },
 	AnimationRigData = { s = &quot;Instance&quot;, p = {
@@ -2010,6 +2016,8 @@ return {
 	AnnotationsService = { s = &quot;Instance&quot;, p = {
 	} },
 	AppAgeSignalsService = { s = &quot;Instance&quot;, p = {
+	} },
+	AppHandle = { s = &quot;Object&quot;, p = {
 	} },
 	AppLifecycleObserverService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -2186,6 +2194,7 @@ return {
 	} },
 	AudioPlayer = { s = &quot;Instance&quot;, p = {
 		Asset = &quot;ContentId&quot;,
+		AudioContent = &quot;Content&quot;,
 		AutoLoad = &quot;bool&quot;,
 		AutoPlay = &quot;bool&quot;,
 		IsPlaying = &quot;bool&quot;,
@@ -2198,6 +2207,7 @@ return {
 	} },
 	AudioRecorder = { s = &quot;Instance&quot;, p = {
 		IsRecording = &quot;bool&quot;,
+		Layout = &quot;AudioChannelLayout&quot;,
 	} },
 	AudioReverb = { s = &quot;Instance&quot;, p = {
 		Bypass = &quot;bool&quot;,
@@ -2219,14 +2229,24 @@ return {
 		Artist = &quot;string&quot;,
 		AudioSubType = &quot;AudioSubType&quot;,
 		MaxDuration = &quot;int&quot;,
+		MaxPageSize = &quot;int&quot;,
 		MinDuration = &quot;int&quot;,
 		SearchKeyword = &quot;string&quot;,
+		SortType = &quot;AudioSortType&quot;,
 		Tag = &quot;string&quot;,
 		Title = &quot;string&quot;,
 	} },
 	AudioSpeechToText = { s = &quot;Instance&quot;, p = {
 		Enabled = &quot;bool&quot;,
 		Text = &quot;string&quot;,
+	} },
+	AudioStreamReader = { s = &quot;Instance&quot;, p = {
+		Layout = &quot;AudioChannelLayout&quot;,
+		WindowSize = &quot;AudioWindowSize&quot;,
+	} },
+	AudioStreamWriter = { s = &quot;Instance&quot;, p = {
+		Layout = &quot;AudioChannelLayout&quot;,
+		WindowSize = &quot;AudioWindowSize&quot;,
 	} },
 	AudioTextToSpeech = { s = &quot;Instance&quot;, p = {
 		AutoLocalize = &quot;bool&quot;,
@@ -2277,12 +2297,14 @@ return {
 		EnableSprinting = &quot;bool&quot;,
 		EnableSwimming = &quot;bool&quot;,
 		EnableTurning = &quot;bool&quot;,
+		HighFidelityMotionEnabled = &quot;bool&quot;,
 	} },
 	AvatarAccessoryRules = { s = &quot;Instance&quot;, p = {
 		AccessoryMode = &quot;AvatarSettingsAccessoryMode&quot;,
 		BackAccessoryOverride = &quot;int64&quot;,
 		EnableEmissives = &quot;bool&quot;,
 		EnableSound = &quot;bool&quot;,
+		EnableSpawnEffects = &quot;bool&quot;,
 		EnableVFX = &quot;bool&quot;,
 		FaceAccessoryOverride = &quot;int64&quot;,
 		FrontAccessoryOverride = &quot;int64&quot;,
@@ -2327,29 +2349,35 @@ return {
 	AvatarChatService = { s = &quot;Instance&quot;, p = {
 	} },
 	AvatarClothingRules = { s = &quot;Instance&quot;, p = {
-		ClassicPantsAccessoryOverride = &quot;int64&quot;,
-		ClassicShirtsAccessoryOverride = &quot;int64&quot;,
-		ClassicTShirtsAccessoryOverride = &quot;int64&quot;,
+		ClassicPantsOverride = &quot;int64&quot;,
+		ClassicShirtOverride = &quot;int64&quot;,
+		ClassicTShirtOverride = &quot;int64&quot;,
 		ClothingMode = &quot;AvatarSettingsClothingMode&quot;,
 		DressSkirtAccessoryOverride = &quot;int64&quot;,
 		JacketAccessoryOverride = &quot;int64&quot;,
-		LeftShoesAccessoryOverride = &quot;int64&quot;,
+		LeftShoeAccessoryOverride = &quot;int64&quot;,
 		LimitBounds = &quot;Vector3&quot;,
 		PantsAccessoryOverride = &quot;int64&quot;,
-		RightShoesAccessoryOverride = &quot;int64&quot;,
+		RightShoeAccessoryOverride = &quot;int64&quot;,
 		ShirtAccessoryOverride = &quot;int64&quot;,
 		ShortsAccessoryOverride = &quot;int64&quot;,
 		SweaterAccessoryOverride = &quot;int64&quot;,
 		TShirtAccessoryOverride = &quot;int64&quot;,
 	} },
 	AvatarCollisionRules = { s = &quot;Instance&quot;, p = {
+		BodyPartsCollidableOnDeath = &quot;bool&quot;,
 		CollisionMode = &quot;AvatarSettingsCollisionMode&quot;,
-		HitAndTouchDetectionMode = &quot;AvatarSettingsHitAndTouchDetectionMode&quot;,
+		HitboxSize = &quot;Vector3&quot;,
 		SingleColliderSize = &quot;Vector3&quot;,
+		TouchAndQueryDetectionMode = &quot;AvatarSettingsTouchAndQueryDetectionMode&quot;,
 	} },
 	AvatarCreationService = { s = &quot;Instance&quot;, p = {
 	} },
 	AvatarEditorService = { s = &quot;Instance&quot;, p = {
+	} },
+	AvatarEffectDescription = { s = &quot;Instance&quot;, p = {
+		AssetId = &quot;int64&quot;,
+		EffectType = &quot;AvatarEffectType&quot;,
 	} },
 	AvatarImportService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -2487,6 +2515,8 @@ return {
 	} },
 	BindableFunction = { s = &quot;Instance&quot;, p = {
 	} },
+	Blob = { s = &quot;Object&quot;, p = {
+	} },
 	BlockMesh = { s = &quot;BevelMesh&quot;, p = {
 	} },
 	BloomEffect = { s = &quot;PostEffect&quot;, p = {
@@ -2556,6 +2586,7 @@ return {
 		Value = &quot;bool&quot;,
 	} },
 	BoxHandleAdornment = { s = &quot;HandleAdornment&quot;, p = {
+		DoubleSided = &quot;bool&quot;,
 		Shading = &quot;AdornShading&quot;,
 		Size = &quot;Vector3&quot;,
 	} },
@@ -2594,8 +2625,6 @@ return {
 		TextSize = &quot;int64&quot;,
 	} },
 	BugReporterService = { s = &quot;Instance&quot;, p = {
-	} },
-	BulkImportService = { s = &quot;Instance&quot;, p = {
 	} },
 	BuoyancySensor = { s = &quot;SensorBase&quot;, p = {
 		FullySubmerged = &quot;bool&quot;,
@@ -2740,6 +2769,9 @@ return {
 	} },
 	CloudCRUDService = { s = &quot;Instance&quot;, p = {
 	} },
+	CloudClientService = { s = &quot;Instance&quot;, p = {
+		RobloxRealityFilterEnabled = &quot;bool&quot;,
+	} },
 	CloudExecutionService = { s = &quot;Instance&quot;, p = {
 	} },
 	CloudLocalizationTable = { s = &quot;LocalizationTable&quot;, p = {
@@ -2763,6 +2795,8 @@ return {
 	} },
 	ColorCorrectionEffect = { s = &quot;PostEffect&quot;, p = {
 		Brightness = &quot;float&quot;,
+		ColorLutContent = &quot;Content&quot;,
+		ColorLutIntensity = &quot;float&quot;,
 		Contrast = &quot;float&quot;,
 		Saturation = &quot;float&quot;,
 		TintColor = &quot;Color3&quot;,
@@ -2784,6 +2818,7 @@ return {
 		Threshold = &quot;float&quot;,
 	} },
 	ConeHandleAdornment = { s = &quot;HandleAdornment&quot;, p = {
+		DoubleSided = &quot;bool&quot;,
 		Height = &quot;float&quot;,
 		Hollow = &quot;bool&quot;,
 		Radius = &quot;float&quot;,
@@ -2877,12 +2912,16 @@ return {
 	CustomEventReceiver = { s = &quot;Instance&quot;, p = {
 		Source = &quot;Instance&quot;,
 	} },
+	CustomFaceControls = { s = &quot;FaceControls&quot;, p = {
+		CustomControlNames = &quot;string&quot;,
+	} },
 	CustomLog = { s = &quot;Instance&quot;, p = {
 	} },
 	CustomSoundEffect = { s = &quot;SoundEffect&quot;, p = {
 	} },
 	CylinderHandleAdornment = { s = &quot;HandleAdornment&quot;, p = {
 		Angle = &quot;float&quot;,
+		DoubleSided = &quot;bool&quot;,
 		Height = &quot;float&quot;,
 		InnerRadius = &quot;float&quot;,
 		Radius = &quot;float&quot;,
@@ -2907,6 +2946,8 @@ return {
 		UpperAngle = &quot;float&quot;,
 	} },
 	DataModel = { s = &quot;ServiceProvider&quot;, p = {
+	} },
+	DataModelChangeLogService = { s = &quot;Instance&quot;, p = {
 	} },
 	DataModelDiff = { s = &quot;Object&quot;, p = {
 	} },
@@ -3285,9 +3326,25 @@ return {
 		LeftRight = &quot;LeftRight&quot;,
 		TopBottom = &quot;TopBottom&quot;,
 	} },
+	FeatureMatchingService = { s = &quot;Instance&quot;, p = {
+	} },
+	FeatureMatchingSession = { s = &quot;Object&quot;, p = {
+	} },
 	FeatureMatchingTable = { s = &quot;Instance&quot;, p = {
 	} },
 	FeatureRestrictionManager = { s = &quot;Instance&quot;, p = {
+	} },
+	FeatureSearchParams = { s = &quot;Object&quot;, p = {
+		AnchorCostScale = &quot;float&quot;,
+		AnchorIgnoresTagFilters = &quot;bool&quot;,
+		AnchorRow = &quot;int&quot;,
+		MaxDistance = &quot;float&quot;,
+		MaxResults = &quot;int&quot;,
+		NormalizationKey = &quot;int64&quot;,
+		ReturnChannelCosts = &quot;bool&quot;,
+		SelectionMode = &quot;FeatureSelectionMode&quot;,
+		SelectionSeed = &quot;int64&quot;,
+		SelectionTemperature = &quot;float&quot;,
 	} },
 	File = { s = &quot;Instance&quot;, p = {
 	} },
@@ -3298,6 +3355,8 @@ return {
 		MeshId = &quot;ContentId&quot;,
 		TextureContent = &quot;Content&quot;,
 		TextureId = &quot;ContentId&quot;,
+	} },
+	FilePickerService = { s = &quot;Instance&quot;, p = {
 	} },
 	FileSyncReplicationService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -3339,7 +3398,22 @@ return {
 	FlyweightService = { s = &quot;Instance&quot;, p = {
 	} },
 	Folder = { s = &quot;Instance&quot;, p = {
+		ExplorerIconContent = &quot;Content&quot;,
 		IconTint = &quot;Color3&quot;,
+	} },
+	FollowRotationBoneBehavior = { s = &quot;Instance&quot;, p = {
+		CounterRotate = &quot;bool&quot;,
+		Driver = &quot;Instance&quot;,
+		Weight = &quot;float&quot;,
+	} },
+	FollowTwistBoneBehavior = { s = &quot;Instance&quot;, p = {
+		Axis = &quot;Axis&quot;,
+		AxisMode = &quot;FollowTwistBoneAxisMode&quot;,
+		CounterRotate = &quot;bool&quot;,
+		Driver = &quot;Instance&quot;,
+		EndBone = &quot;Instance&quot;,
+		StartBone = &quot;Instance&quot;,
+		Weight = &quot;float&quot;,
 	} },
 	ForceField = { s = &quot;Instance&quot;, p = {
 		Visible = &quot;bool&quot;,
@@ -3361,6 +3435,8 @@ return {
 	} },
 	FunctionalTest = { s = &quot;Instance&quot;, p = {
 		Description = &quot;string&quot;,
+	} },
+	GameDownloaderService = { s = &quot;Instance&quot;, p = {
 	} },
 	GamePassService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -3784,6 +3860,7 @@ return {
 		TileSize = &quot;UDim2&quot;,
 	} },
 	ImageHandleAdornment = { s = &quot;HandleAdornment&quot;, p = {
+		DoubleSided = &quot;bool&quot;,
 		Image = &quot;ContentId&quot;,
 		ImageContent = &quot;Content&quot;,
 		Size = &quot;Vector2&quot;,
@@ -3890,6 +3967,8 @@ return {
 	IntValue = { s = &quot;ValueBase&quot;, p = {
 		Value = &quot;int64&quot;,
 	} },
+	IntegrityService = { s = &quot;Instance&quot;, p = {
+	} },
 	IntentService = { s = &quot;Instance&quot;, p = {
 	} },
 	InternalMessagingService = { s = &quot;Instance&quot;, p = {
@@ -3927,6 +4006,7 @@ return {
 	} },
 	LayerCollector = { s = &quot;GuiBase2d&quot;, p = {
 		Enabled = &quot;bool&quot;,
+		InputSinkEnabled = &quot;RolloutState&quot;,
 		ResetOnSpawn = &quot;bool&quot;,
 		ZIndexBehavior = &quot;ZIndexBehavior&quot;,
 	} },
@@ -3952,11 +4032,11 @@ return {
 		FogStart = &quot;float&quot;,
 		GeographicLatitude = &quot;float&quot;,
 		GlobalShadows = &quot;bool&quot;,
+		LightAttenuationMode = &quot;LightAttenuationMode&quot;,
 		LightingStyle = &quot;LightingStyle&quot;,
 		OutdoorAmbient = &quot;Color3&quot;,
 		PrioritizeLightingQuality = &quot;bool&quot;,
 		ShadowSoftness = &quot;float&quot;,
-		Technology = &quot;Technology&quot;,
 		TimeOfDay = &quot;string&quot;,
 	} },
 	LineForce = { s = &quot;Constraint&quot;, p = {
@@ -4144,10 +4224,13 @@ return {
 		ContextLabel = &quot;string&quot;,
 	} },
 	Model = { s = &quot;PVInstance&quot;, p = {
+		ExplorerIconContent = &quot;Content&quot;,
 		LevelOfDetail = &quot;ModelLevelOfDetail&quot;,
 		ModelStreamingMode = &quot;ModelStreamingMode&quot;,
 		PrimaryPart = &quot;BasePart&quot;,
 		WorldPivot = &quot;CFrame&quot;,
+	} },
+	ModelInfoService = { s = &quot;Instance&quot;, p = {
 	} },
 	ModerationService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -4173,6 +4256,14 @@ return {
 	MouseService = { s = &quot;Instance&quot;, p = {
 	} },
 	MultipleDocumentInterfaceInstance = { s = &quot;Instance&quot;, p = {
+	} },
+	NavigationGenerator = { s = &quot;Instance&quot;, p = {
+	} },
+	NavigationLink = { s = &quot;Instance&quot;, p = {
+	} },
+	NavigationModifier = { s = &quot;Instance&quot;, p = {
+	} },
+	NavigationService = { s = &quot;Instance&quot;, p = {
 	} },
 	NegateOperation = { s = &quot;PartOperation&quot;, p = {
 	} },
@@ -4281,10 +4372,23 @@ return {
 	} },
 	PartOperationAsset = { s = &quot;Instance&quot;, p = {
 	} },
+	ParticipantHandle = { s = &quot;Object&quot;, p = {
+	} },
 	ParticleEmitter = { s = &quot;Instance&quot;, p = {
 		Acceleration = &quot;Vector3&quot;,
+		AlphaErosion = &quot;NumberSequence&quot;,
+		BaseWarpStrength = &quot;NumberSequence&quot;,
 		Brightness = &quot;float&quot;,
 		Color = &quot;ColorSequence&quot;,
+		DetailContent = &quot;Content&quot;,
+		DetailEnabled = &quot;bool&quot;,
+		DetailRotSpeed = &quot;NumberRange&quot;,
+		DetailRotation = &quot;NumberRange&quot;,
+		DetailScrollSpeedX = &quot;NumberSequence&quot;,
+		DetailScrollSpeedY = &quot;NumberSequence&quot;,
+		DetailSize = &quot;NumberSequence&quot;,
+		DetailSquash = &quot;NumberSequence&quot;,
+		DetailWarpStrength = &quot;NumberSequence&quot;,
 		Drag = &quot;float&quot;,
 		EmissionDirection = &quot;NormalId&quot;,
 		Enabled = &quot;bool&quot;,
@@ -4317,6 +4421,14 @@ return {
 		TimeScale = &quot;float&quot;,
 		Transparency = &quot;NumberSequence&quot;,
 		VelocityInheritance = &quot;float&quot;,
+		WarpContent = &quot;Content&quot;,
+		WarpEnabled = &quot;bool&quot;,
+		WarpRotSpeed = &quot;NumberRange&quot;,
+		WarpRotation = &quot;NumberRange&quot;,
+		WarpScrollSpeedX = &quot;NumberSequence&quot;,
+		WarpScrollSpeedY = &quot;NumberSequence&quot;,
+		WarpSize = &quot;NumberSequence&quot;,
+		WarpSquash = &quot;NumberSequence&quot;,
 		WindAffectsDrag = &quot;bool&quot;,
 		ZOffset = &quot;float&quot;,
 	} },
@@ -4339,7 +4451,7 @@ return {
 		FlipbookSizeY = &quot;int&quot;,
 		FlipbookStartRandom = &quot;bool&quot;,
 		Lifetime = &quot;NumberRange&quot;,
-		LightEmission = &quot;float&quot;,
+		LightInfluence = &quot;float&quot;,
 		LockedToParent = &quot;bool&quot;,
 		Rate = &quot;float&quot;,
 		RotSpeed = &quot;NumberRange&quot;,
@@ -4461,12 +4573,16 @@ return {
 		TorqueDrawScale = &quot;float&quot;,
 		UseCSGv2 = &quot;bool&quot;,
 	} },
+	PickedFile = { s = &quot;Object&quot;, p = {
+	} },
 	PinShortcutService = { s = &quot;Instance&quot;, p = {
 	} },
 	PitchShiftSoundEffect = { s = &quot;SoundEffect&quot;, p = {
 		Octave = &quot;float&quot;,
 	} },
 	PlaceAssetIdsService = { s = &quot;Instance&quot;, p = {
+	} },
+	PlaceSettings = { s = &quot;Instance&quot;, p = {
 	} },
 	PlaceStatsService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -4504,18 +4620,12 @@ return {
 		Neutral = &quot;bool&quot;,
 		ReplicationFocus = &quot;Instance&quot;,
 		RespawnLocation = &quot;SpawnLocation&quot;,
-		StepIdOffset = &quot;int&quot;,
 		Team = &quot;Team&quot;,
 		TeamColor = &quot;BrickColor&quot;,
 	} },
 	PlayerData = { s = &quot;Instance&quot;, p = {
 	} },
-	PlayerDataRecord = { s = &quot;Instance&quot;, p = {
-	} },
-	PlayerDataRecordConfig = { s = &quot;Instance&quot;, p = {
-	} },
 	PlayerDataService = { s = &quot;Instance&quot;, p = {
-		LoadFailureBehavior = &quot;PlayerDataLoadFailureBehavior&quot;,
 	} },
 	PlayerEmulatorService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -4535,8 +4645,10 @@ return {
 	PlayerViewService = { s = &quot;Instance&quot;, p = {
 	} },
 	Players = { s = &quot;Instance&quot;, p = {
+		BanningEnabled = &quot;bool&quot;,
 		CharacterAutoLoads = &quot;bool&quot;,
 		RespawnTime = &quot;float&quot;,
+		UseStrafingAnimations = &quot;bool&quot;,
 	} },
 	Plugin = { s = &quot;Instance&quot;, p = {
 		DisableUIDragDetectorDrags = &quot;bool&quot;,
@@ -4643,12 +4755,15 @@ return {
 	PublishService = { s = &quot;Instance&quot;, p = {
 	} },
 	PyramidHandleAdornment = { s = &quot;HandleAdornment&quot;, p = {
+		DoubleSided = &quot;bool&quot;,
 		Height = &quot;float&quot;,
 		Shading = &quot;AdornShading&quot;,
 		Sides = &quot;int&quot;,
 		Size = &quot;float&quot;,
 	} },
 	QWidgetPluginGui = { s = &quot;PluginGui&quot;, p = {
+	} },
+	QueueMessage = { s = &quot;Instance&quot;, p = {
 	} },
 	QueueService = { s = &quot;Instance&quot;, p = {
 	} },
@@ -4875,6 +4990,8 @@ return {
 	} },
 	SceneAnalysisService = { s = &quot;Instance&quot;, p = {
 	} },
+	SceneSnapshot = { s = &quot;Object&quot;, p = {
+	} },
 	ScreenGui = { s = &quot;LayerCollector&quot;, p = {
 		ClipToDeviceSafeArea = &quot;bool&quot;,
 		DisplayOrder = &quot;int&quot;,
@@ -4912,6 +5029,8 @@ return {
 	ScriptDebugger = { s = &quot;Instance&quot;, p = {
 	} },
 	ScriptDebuggerService = { s = &quot;Instance&quot;, p = {
+	} },
+	ScriptDiagnosticsService = { s = &quot;Instance&quot;, p = {
 	} },
 	ScriptDocument = { s = &quot;Instance&quot;, p = {
 	} },
@@ -4995,6 +5114,8 @@ return {
 	SessionCheckService = { s = &quot;Instance&quot;, p = {
 	} },
 	SessionService = { s = &quot;Instance&quot;, p = {
+	} },
+	SessionStorage = { s = &quot;Instance&quot;, p = {
 	} },
 	SharedTableRegistry = { s = &quot;Instance&quot;, p = {
 	} },
@@ -5085,6 +5206,7 @@ return {
 	} },
 	Sound = { s = &quot;Instance&quot;, p = {
 		AcousticSimulationEnabled = &quot;bool&quot;,
+		AudioContent = &quot;Content&quot;,
 		LoopRegion = &quot;NumberRange&quot;,
 		Looped = &quot;bool&quot;,
 		PlayOnRemove = &quot;bool&quot;,
@@ -5143,6 +5265,7 @@ return {
 		MeshType = &quot;MeshType&quot;,
 	} },
 	SphereHandleAdornment = { s = &quot;HandleAdornment&quot;, p = {
+		DoubleSided = &quot;bool&quot;,
 		Radius = &quot;float&quot;,
 		Shading = &quot;AdornShading&quot;,
 	} },
@@ -5178,6 +5301,7 @@ return {
 	StarterGear = { s = &quot;Instance&quot;, p = {
 	} },
 	StarterGui = { s = &quot;BasePlayerGui&quot;, p = {
+		InteractionMode = &quot;UIInteractionMode&quot;,
 		ScreenOrientation = &quot;ScreenOrientation&quot;,
 		ShowDevelopmentGui = &quot;bool&quot;,
 	} },
@@ -5207,6 +5331,7 @@ return {
 		LoadCharacterAppearance = &quot;bool&quot;,
 		LuaCharacterController = &quot;CharacterControlMode&quot;,
 		NameDisplayDistance = &quot;float&quot;,
+		PlaceAvatarRules = &quot;Instance&quot;,
 		UserEmotesEnabled = &quot;bool&quot;,
 	} },
 	StarterPlayerScripts = { s = &quot;Instance&quot;, p = {
@@ -5264,15 +5389,19 @@ return {
 		[&quot;Bracket Color&quot;] = &quot;Color3&quot;,
 		[&quot;Built-in Function Color&quot;] = &quot;Color3&quot;,
 		[&quot;Camera Mouse Wheel Speed&quot;] = &quot;float&quot;,
+		[&quot;Camera Orbit Speed&quot;] = &quot;float&quot;,
 		[&quot;Camera Pan Speed&quot;] = &quot;float&quot;,
 		[&quot;Camera Shift Speed&quot;] = &quot;float&quot;,
 		[&quot;Camera Speed&quot;] = &quot;float&quot;,
 		[&quot;Camera Speed Adjust Binding&quot;] = &quot;CameraSpeedAdjustBinding&quot;,
 		[&quot;Camera Zoom to Mouse Position&quot;] = &quot;bool&quot;,
 		CameraAltLeftMouseToRotate = &quot;bool&quot;,
+		CameraFocusFillPercent = &quot;float&quot;,
 		CameraKeyMoveSmoothing = &quot;bool&quot;,
 		CameraMouseMultiplier = &quot;float&quot;,
 		CameraNavigationModel = &quot;CameraNavigationModel&quot;,
+		CameraNavigationModelLocked = &quot;bool&quot;,
+		CameraRotateCursorLock = &quot;CameraRotateCursorLock&quot;,
 		CameraRotateShiftFactor = &quot;float&quot;,
 		CameraShiftFactor = &quot;float&quot;,
 		CameraTweenFocus = &quot;bool&quot;,
@@ -5312,6 +5441,7 @@ return {
 		[&quot;Enable Autocomplete Doc View&quot;] = &quot;bool&quot;,
 		[&quot;Enable Client/Server MDI&quot;] = &quot;bool&quot;,
 		[&quot;Enable CoreScript Debugger&quot;] = &quot;bool&quot;,
+		[&quot;Enable Flag Editor&quot;] = &quot;bool&quot;,
 		[&quot;Enable Http Sandboxing&quot;] = &quot;bool&quot;,
 		[&quot;Enable Internal Beta Features&quot;] = &quot;bool&quot;,
 		[&quot;Enable Internal Features&quot;] = &quot;bool&quot;,
@@ -5421,7 +5551,7 @@ return {
 		[&quot;Tab Width&quot;] = &quot;int&quot;,
 		[&quot;Text Color&quot;] = &quot;Color3&quot;,
 		[&quot;Text Wrapping&quot;] = &quot;bool&quot;,
-		Theme = &quot;Instance&quot;,
+		Theme = &quot;StudioTheme&quot;,
 		TypeColor = &quot;Color3&quot;,
 		[&quot;Use Bounding Box Move Handles&quot;] = &quot;bool&quot;,
 		UseDefaultExternalEditor = &quot;bool&quot;,
@@ -5448,6 +5578,7 @@ return {
 	} },
 	StudioCameraService = { s = &quot;Instance&quot;, p = {
 		FocusDistance = &quot;float&quot;,
+		GraspDistance = &quot;float&quot;,
 		LoggingEnabled = &quot;bool&quot;,
 	} },
 	StudioCaptureService = { s = &quot;Instance&quot;, p = {
@@ -5586,10 +5717,9 @@ return {
 	TeleportAsyncResult = { s = &quot;Instance&quot;, p = {
 	} },
 	TeleportOptions = { s = &quot;Instance&quot;, p = {
-		ReservedServerAccessCode = &quot;string&quot;,
+		ForcePublicServer = &quot;bool&quot;,
 		ReservedServerId = &quot;string&quot;,
 		ServerInstanceId = &quot;string&quot;,
-		ShouldReserveServer = &quot;bool&quot;,
 		VipServerId = &quot;string&quot;,
 	} },
 	TeleportService = { s = &quot;Instance&quot;, p = {
@@ -5599,6 +5729,8 @@ return {
 	TemporaryScriptService = { s = &quot;Instance&quot;, p = {
 	} },
 	Terrain = { s = &quot;BasePart&quot;, p = {
+		Decoration = &quot;bool&quot;,
+		GrassLength = &quot;float&quot;,
 		WaterColor = &quot;Color3&quot;,
 		WaterReflectance = &quot;float&quot;,
 		WaterTransparency = &quot;float&quot;,
@@ -5632,6 +5764,8 @@ return {
 	TerrainWriteOperation = { s = &quot;Object&quot;, p = {
 	} },
 	TestCase = { s = &quot;Object&quot;, p = {
+	} },
+	TestCoordinatorService = { s = &quot;Instance&quot;, p = {
 	} },
 	TestExecutionContext = { s = &quot;Object&quot;, p = {
 	} },
@@ -5710,7 +5844,9 @@ return {
 	} },
 	TextChatCommand = { s = &quot;Instance&quot;, p = {
 		AutocompleteVisible = &quot;bool&quot;,
+		DeliverMessage = &quot;bool&quot;,
 		Enabled = &quot;bool&quot;,
+		MatchMode = &quot;TextChatCommandMatchMode&quot;,
 		PrimaryAlias = &quot;string&quot;,
 		SecondaryAlias = &quot;string&quot;,
 	} },
@@ -5936,7 +6072,10 @@ return {
 		Enabled = &quot;bool&quot;,
 		Offset = &quot;Vector2&quot;,
 		Rotation = &quot;float&quot;,
+		Scale = &quot;float&quot;,
+		TileMode = &quot;GradientTileMode&quot;,
 		Transparency = &quot;NumberSequence&quot;,
+		Type = &quot;GradientType&quot;,
 	} },
 	UIGridLayout = { s = &quot;UIGridStyleLayout&quot;, p = {
 		CellPadding = &quot;UDim2&quot;,
@@ -6249,14 +6388,21 @@ return {
 		FallenPartsDestroyHeight = &quot;float&quot;,
 		GlobalWind = &quot;Vector3&quot;,
 		Gravity = &quot;float&quot;,
+		InputSinkEnabled = &quot;RolloutState&quot;,
 		InsertPoint = &quot;Vector3&quot;,
 		LuauTypeCheckMode = &quot;LuauTypeCheckMode&quot;,
+		NextGenerationPhysicsSolver = &quot;RolloutState&quot;,
 		PlayerScriptsUseInputActionSystem = &quot;RolloutState&quot;,
+		PredictiveStreamingMode = &quot;PredictiveStreamingMode&quot;,
 		ReplicationFrequency = &quot;ReplicationMode&quot;,
 		ReplicationThroughput = &quot;ReplicationMode&quot;,
 		Retargeting = &quot;AnimatorRetargetingMode&quot;,
+		StreamOutBehavior = &quot;StreamOutBehavior&quot;,
 		StreamingAdaptiveRadius = &quot;bool&quot;,
 		StreamingEnabled = &quot;bool&quot;,
+		StreamingIntegrityMode = &quot;StreamingIntegrityMode&quot;,
+		StreamingMinRadius = &quot;int&quot;,
+		StreamingTargetRadius = &quot;int&quot;,
 	} },
 	WorkspaceAnnotation = { s = &quot;Annotation&quot;, p = {
 	} },
@@ -6267,18 +6413,20 @@ return {
 	} },
 	WrapContentProvider = { s = &quot;CacheableContentProvider&quot;, p = {
 	} },
-	WrapDeformMeshProvider = { s = &quot;Instance&quot;, p = {
-	} },
 	WrapDeformer = { s = &quot;BaseWrap&quot;, p = {
 	} },
 	WrapLayer = { s = &quot;BaseWrap&quot;, p = {
 		AutoSkin = &quot;WrapLayerAutoSkin&quot;,
 		BindOffset = &quot;CFrame&quot;,
 		Enabled = &quot;bool&quot;,
+		NonUniformScaleContent = &quot;Content&quot;,
 		Order = &quot;int&quot;,
 		ReferenceMeshContent = &quot;Content&quot;,
 		ReferenceMeshId = &quot;ContentId&quot;,
 		ReferenceOrigin = &quot;CFrame&quot;,
+		RotateUniformScaleContent = &quot;Content&quot;,
+		TargetShaping = &quot;float&quot;,
+		UniformScaleContent = &quot;Content&quot;,
 	} },
 	WrapTarget = { s = &quot;BaseWrap&quot;, p = {
 	} },
@@ -10567,6 +10715,9 @@ return {
 		output_info = { 111, 177, 252, 1 },
 		output_server = { 108, 203, 126, 1 },
 		ribbon_tab_active = { 255, 255, 255, 51 / 500 },
+		ribbon_tab_pill = { 0, 0, 0, 0 },
+		ribbon_tab_text = { 92, 92, 99, 1 },
+		ribbon_tab_text_active = { 108, 127, 219, 1 },
 		secondary_hover = { 32, 33, 35, 1 },
 		selection = { 108, 127, 219, 361 / 500 },
 		shadow = { 0, 0, 0, 2 / 5 },
@@ -10593,6 +10744,7 @@ return {
 		tool_sun = { 255, 232, 143, 1 },
 		tool_transform = { 255, 155, 224, 1 },
 		track = { 255, 255, 255, 51 / 500 },
+		tree_text = { 143, 143, 151, 1 },
 		veil = { 0, 0, 0, 549 / 1000 },
 		viewport_axis_x = { 230, 41, 41, 1 },
 		viewport_axis_y = { 41, 199, 56, 1 },
@@ -10655,7 +10807,14 @@ return {
 		radius_segment = 3,
 		radius_tile = 6,
 		radius_tiny = 1,
+		ribbon_cluster = 38,
+		ribbon_cluster_icon = 17,
 		ribbon_height = 80,
+		ribbon_icon = 20,
+		ribbon_tab_gap = 22,
+		ribbon_tab_height = 0,
+		ribbon_tab_weight = 700,
+		ribbon_tab_width = 0,
 		ribbon_tabs_height = 28,
 		row_gap = 7,
 		row_height = 28,
@@ -10685,6 +10844,7 @@ return {
 		toggle_thumb = 13,
 		toggle_width = 30,
 		topbar_height = 34,
+		tree_indent = 20,
 		tree_row_height = 24,
 		value_width = 130,
 	},
