@@ -75,7 +75,10 @@ pub fn encode(key: &str, room: &str, url: &str, host: &str, at: u64) -> String {
 /// on the same computer reaches it at `127.0.0.1`, an address it asks about
 /// once, rather than through the tunnel, whose address is new every time
 /// RbxNative starts. Derived from the room id (hex), below the ports the
-/// system hands out by itself.
+/// system hands out by itself (Linux from 32768, Windows and macOS from
+/// 49152): a connection to any `127.0.0.1` port takes one of those for its
+/// own end and keeps it a minute after closing (TIME_WAIT), and while it
+/// does, nothing can listen there.
 pub fn loopback_port(room: &str) -> u16 {
     let word = room
         .get(..4)
@@ -85,7 +88,7 @@ pub fn loopback_port(room: &str) -> u16 {
 }
 
 /// The loopback ports [`loopback_port`] hands out.
-const LOOPBACK_FIRST: u16 = 40960;
+const LOOPBACK_FIRST: u16 = 24576;
 const LOOPBACK_PORTS: u16 = 8192;
 
 /// A listener on a free `127.0.0.1` port outside the range
@@ -270,9 +273,22 @@ mod tests {
 
     #[test]
     fn the_loopback_port_comes_from_the_room() {
-        assert_eq!(loopback_port(ROOM), 40960 + 0x0123);
-        assert_eq!(loopback_port("ffff"), 40960 + 8191);
-        assert_eq!(loopback_port(""), 40960);
+        assert_eq!(loopback_port(ROOM), 24576 + 0x0123);
+        assert_eq!(loopback_port("ffff"), 24576 + 8191);
+        assert_eq!(loopback_port(""), 24576);
+    }
+
+    /// The rooms' ports sat inside Linux's own range once, so the loopback
+    /// connections every client makes (and their TIME_WAIT minute) took a
+    /// room's port now and then, and its host had to go elsewhere.
+    #[test]
+    fn the_rooms_ports_are_below_the_systems_own() {
+        const { assert!(LOOPBACK_FIRST + LOOPBACK_PORTS <= 32768) };
+        #[cfg(target_os = "linux")]
+        if let Ok(range) = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range") {
+            let low: u16 = range.split_whitespace().next().unwrap().parse().unwrap();
+            assert!(LOOPBACK_FIRST + LOOPBACK_PORTS <= low, "{range}");
+        }
     }
 
     #[test]
