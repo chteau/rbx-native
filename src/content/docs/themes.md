@@ -4,7 +4,7 @@ description: "Restyle the whole editor."
 order: 70
 ---
 
-A theme can change the palette, sizes, the toolkit's widgets, the class icons and a few effects. Default, Light, High contrast and Roblox Studio Dark are built in. {.lead}
+A theme can change the palette, sizes, the toolkit's widgets, the class icons and a few effects. Default, Light, High contrast, Roblox Studio Dark and Roblox Studio Light are built in. {.lead}
 
 ## Installing one
 
@@ -23,4 +23,4 @@ The [theme builder](/theme-builder/) does it in the browser: pick colours, sizes
 
 ## Writing one by hand
 
-A theme only has to name what it changes, everything else comes from Default. The editor re-applies the active theme whenever one of its files is saved, so you can write it with the editor open. [`THEMES.md`](https://github.com/chteau/rbx-native/blob/dev/THEMES.md) has the folder layout, the manifest and every token.
+A theme only has to name what it changes, everything else comes from Default. `"icons": "colour"` swaps the ribbon's outline glyphs for RbxNative's full-colour set, the way both Roblox Studio themes do (Settings › Appearance › Icon style can still override it). The editor re-applies the active theme whenever one of its files is saved, so you can write it with the editor open. [`THEMES.md`](https://github.com/chteau/rbx-native/blob/dev/THEMES.md) has the folder layout, the manifest and every token.

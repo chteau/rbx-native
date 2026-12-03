@@ -2,7 +2,8 @@
 // as the editor reads it (THEMES.md on dev), layered over Default, and the
 // .zip is made here with JSZip. The preview (#ed) is a copy of the editor
 // whose colours and sizes are CSS variables, one per token.
-import { BASES, HC_WIDGETS } from "./bases.js";
+import { BASES, WIDGETS } from "./bases.js";
+import { LUCIDE, COLOUR } from "./ribbon-icons.js";
 
 const DEFAULT = BASES.default;
 const COLOR_KEYS = Object.keys(DEFAULT.colors);
@@ -20,6 +21,7 @@ function fresh(base = "default") {
     colors: {},
     sizes: {},
     mode: null,
+    icons: null,
     window: "opaque",
     hover: { on: false, glow: "@check_on/0.6", radius: 10 },
     background: null, // { name, type, data (data URL), opacity, fit, layer, blur }
@@ -55,6 +57,8 @@ const baseSize = k => (baseTheme().sizes || {})[k] ?? DEFAULT.sizes[k];
 const rawColor = k => state.colors[k] ?? baseColor(k);
 const size = k => state.sizes[k] ?? baseSize(k);
 const mode = () => state.mode || baseTheme().mode || "dark";
+const baseIcons = () => baseTheme().icons || "outline";
+const icons = () => state.icons || baseIcons();
 
 // ---------- Colours ----------
 
@@ -111,10 +115,10 @@ const LABELS = {
 const ESSENTIALS = Object.keys(LABELS);
 
 const GROUPS = [
-  ["Surfaces", k => /^(black|dock|chrome|field_select|tile|menu_bar|slide_backdrop|veil|shadow|avatar.*|ribbon_tab_active)$/.test(k)],
+  ["Surfaces", k => /^(black|dock|chrome|field_select|tile|menu_bar|slide_backdrop|veil|shadow|avatar.*|ribbon_tab_active|ribbon_tab_pill)$/.test(k)],
   ["Accent", k => /^(check_on|accent_.*|tab_active_bar|selection|knob|check_off_border|secondary_hover|danger_hover)$/.test(k)],
   ["Lines and hover", k => /^(hover.*|track|wash_faint|border2?)$/.test(k)],
-  ["Text", k => /^text/.test(k) && k !== "text_error"],
+  ["Text", k => (/^text/.test(k) && k !== "text_error") || /^(ribbon_tab_text.*|tree_text)$/.test(k)],
   ["Status, diff and Output", k => /^(warning|text_error|error_soft|diff_.*|output_.*)$/.test(k)],
   ["Tools and axes", k => /^(tool_|axis_)/.test(k)],
   ["3D view overlays", k => /^viewport_/.test(k)],
@@ -243,6 +247,7 @@ function buildColours() {
 const RADII = SIZE_KEYS.filter(k => k.startsWith("radius"));
 const TEXTS = SIZE_KEYS.filter(k => /^(text|line)_/.test(k));
 const ROWS = ["row_height", "tree_row_height", "input_height", "strip_field_height"];
+const FLOORED = [...ROWS, "checkbox_target"];
 
 function setSize(key, value) {
   if (value === null || value === baseSize(key)) delete state.sizes[key];
@@ -384,34 +389,6 @@ const family = slot => (state.fonts[slot][0] || {}).family || null;
 const W = 1600, H = 900;
 
 const ICON = {
-  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
-  paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
-  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
-  dup: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11M14.5 11.5v6M11.5 14.5h6"/>',
-  select: '<path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z"/>',
-  move: '<path d="M5 3v15h15M5 18l7-7M17 15l3 3-3 3M2 6l3-3 3 3"/>',
-  scale: '<path d="M5 3v15h15"/><circle cx="12" cy="11" r="2"/><circle cx="20" cy="18" r="2"/>',
-  rotate: '<ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M12 3a4 9 0 0 1 0 18M9 21l3 0-1-3"/>',
-  transform: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/>',
-  pivot: '<path d="M5 3v15h15M9 14l4-4M15 14h0"/>',
-  align: '<path d="M4 4v16M8 6h10a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8zM8 14h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8z"/>',
-  stud: '<path d="m4 14 8-8 8 8-8 4z"/><path d="M12 6v12"/>',
-  angle: '<path d="M20 12a8 8 0 1 1-2.3-5.7L20 9"/><path d="M20 4v5h-5"/>',
-  part: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/>',
-  script: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 12l-2 2 2 2M14 16l2-2-2-2"/>',
-  ui: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h0"/>',
-  box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12M7.5 4.3l9 5.1"/>',
-  terrain: '<path d="M3 20 10 4l4 8 2-3 5 11z"/><path d="m8 9 2 2 2-2"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
-  db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  explorer: '<path d="M4 4h16M4 4v14h4M4 11h4M11 11h9M11 18h9M11 4"/>',
-  props: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/><path d="M4 12h16"/><circle cx="12" cy="12" r="2"/>',
-  output: '<path d="m4 7 5 5-5 5M12 18h8"/>',
-  viewport: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="17" cy="9" r="2"/>',
-  pad: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/>',
-  shield: '<path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="M12 8v4M12 16h0"/>',
-  film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18"/>',
-  layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/>',
   code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
   grid4: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
@@ -434,14 +411,21 @@ const ICON = {
   cube: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
 };
 const icon = (n, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+// A ribbon glyph: Lucide's outline, plus the colour drawing where there is
+// one (and `colour`), shown instead while the theme's icons are colour.
+const rglyph = (name, colour = true) => colour && COLOUR.has(name)
+  ? `<svg class="i ol" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[name]}</svg><img class="ci" data-ri="${name}" alt="">`
+  : `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[name]}</svg>`;
 const LOGO = '<svg class="e-logo" viewBox="0 0 23.8 17" fill="currentColor" aria-hidden="true"><path d="M15.3 5.196L9.623 1.508L5.389 1.443Q4.405 1.428 4.138 2.374L0 17L5.453 17Q6.059 17 6.223 16.551L7.249 13.728L5.998 13.728Q5.91 13.728 5.966 13.536L8.34 5.357L14.177 9.174L15.3 5.196Z"/><path d="M23.8 0L18.989 0Q18.203 0 17.962 0.674L16.84 3.817L18.026 3.817Q18.147 3.817 18.091 4.009L15.589 12.606L9.526 8.596L8.404 12.574L13.504 16.006Q13.837 16.23 14.017 16.23L18.54 16.23Q19.25 16.23 19.502 15.332L23.8 0Z"/></svg>';
 
 function cls(name) { return `icons/${mode() === "light" ? "light" : "dark"}/${name}.svg`; }
 
 function buildPreview() {
-  const tile = (i, label, extra = "") => `<div class="e-tile hov${extra}">${icon(i)}<span>${label}</span></div>`;
+  // The Home page as a 1600px window lays it out: the editor's own extras
+  // folded into More, a part selected (Anchor on, Ungroup greyed).
+  const rtile = (name, label, extra = "") => `<div class="e-tile${extra.includes("off") ? "" : " hov"}${extra}">${rglyph(name)}<span>${label}</span></div>`;
   const node = (depth, icn, name, tw, extra = "") =>
-    `<div class="e-node hov${extra}" style="padding-left:${6 + depth * 20}px">${depth ? `<i class="guide" style="left:${depth * 20 - 3}px"></i>` : ""}<span class="tw ${tw}">${tw && tw !== "none" ? icon(tw === "open" ? "chev" : "right") : ""}</span><img data-icon="${icn}" alt=""><span>${name}</span></div>`;
+    `<div class="e-node hov${extra}" style="--depth:${depth}">${depth ? `<i class="guide"></i>` : ""}<span class="tw ${tw}">${tw && tw !== "none" ? icon(tw === "open" ? "chev" : "right") : ""}</span><img data-icon="${icn}" alt=""><span>${name}</span></div>`;
   const prop = (label, val, ro = false) => `<div class="e-prop hov${ro ? " ro" : ""}"><span>${label}</span><div>${val}</div></div>`;
   const otab = (label, cls) => `<span class="e-otab${cls}">${label}${icon("x", "i xs")}</span>`;
   const sec = name => `<div class="e-sec">${icon("chev")}${name}</div>`;
@@ -451,27 +435,21 @@ function buildPreview() {
     <div class="wallblur"></div><div class="ground"></div>
     <div class="bg" id="bg"></div>
     <div class="e-title">${LOGO}<span class="e-name"><b>RbxNative</b><i></i><span>Village.rbxl</span></span><span class="e-wc">${icon("min")}${icon("max")}${icon("close")}</span></div>
-    <div class="e-menu"><span>File</span><span>Edit</span><span>Model</span><span>View</span></div>
+    <div class="e-menu">${["File", "Edit", "View", "Plugins", "Test", "Window", "Help"].map(m => `<span>${m}</span>`).join("")}</div>
     <div class="e-docs" id="docs">
       ${docTab("globe", "Village.rbxl", true, false)}${docTab("code", "Script Editor", false, true)}${docTab("grid4", "UI Editor", false, true)}${docTab("anim", "Animation Editor", false, true)}<span class="e-docplus">${icon("plus")}</span>
     </div>
     <div class="e-rtabs">${["Home", "Avatar", "UI", "Script", "Model", "Test", "Plugins"].map((t, i) => `<span class="${i === 0 ? "on" : ""}">${t}</span>`).join("")}</div>
     <div class="e-ribbon">
-      <div class="e-grp">${tile("copy", "Copy")}
-      <div class="e-stack"><div class="hov off">${icon("paste")}Paste</div><div class="hov">${icon("cut")}Cut</div><div class="hov">${icon("dup")}Duplicate</div></div></div>
+      <div class="e-grp">${rtile("mouse-pointer-2", "Select", " tool")}${rtile("move-3d", "Move")}${rtile("scale-3d", "Scale")}${rtile("rotate-3d", "Rotate")}${rtile("square-dashed", "Transform")}<span class="e-clu hov">${rglyph("axis-3d")}</span>${rtile("shapes", "Geometric")}
+      <div class="e-fields"><span class="e-field">${rglyph("magnet", false)}1 stud</span><span class="e-field">${rglyph("rotate-cw", false)}45°</span></div></div>
       <span class="e-sep"></span>
-      <div class="e-grp"><div class="e-toolwrap"><div class="e-tools">${["select", "move", "scale", "rotate", "transform", "pivot", "align"].map((t, i) => `<span class="e-tool hov${i === 0 ? " on" : ""}">${icon(t)}</span>`).join("")}</div></div>
-      <div class="e-fields"><span class="e-field">${icon("stud")}1 stud</span><span class="e-field">${icon("angle")}45°</span></div></div>
+      <div class="e-grp">${rtile("box", "Part")}${rtile("mountain", "Terrain")}${rtile("users", "Character")}${rtile("app-window", "GUI")}<div class="e-popwrap">${rtile("file-code", "Script", " open")}
+        <div class="e-pop" id="pop"><span class="hov">${icon("file")}Script</span><span class="hov">${icon("file")}Local Script</span><span class="hov">${icon("cube")}Module Script</span><i></i><span class="hov">${icon("pencil")}Manage templates…</span></div></div>${rtile("import", "Import")}</div>
       <span class="e-sep"></span>
-      <div class="e-grp">${tile("part", "Part")}<div class="e-popwrap">${tile("script", "Script", " open")}
-        <div class="e-pop" id="pop"><span class="hov">${icon("file")}Script</span><span class="hov">${icon("file")}Local Script</span><span class="hov">${icon("cube")}Module Script</span><i></i><span class="hov">${icon("pencil")}Manage templates…</span></div></div>
-      ${tile("ui", "UI")}${tile("box", "Toolbox")}</div>
+      <div class="e-grp">${rtile("layers", "Material")}${rtile("droplet", "Color")}${rtile("group", "Group")}${rtile("ungroup", "Ungroup", " off")}${rtile("lock", "Lock")}${rtile("anchor", "Anchor", " sel")}</div>
       <span class="e-sep"></span>
-      <div class="e-grp">${tile("terrain", "Terrain E…")}</div>
-      <span class="e-sep"></span>
-      <div class="e-grp">${tile("gear", "Game Set…")}${tile("db", "Data Stor…")}</div>
-      <span class="e-sep"></span>
-      <div class="e-grp">${tile("explorer", "Explorer", " on")}${tile("props", "Properties", " on")}${tile("output", "Output", " on")}${tile("viewport", "Viewport")}${tile("pad", "Input Acti…")}${tile("shield", "Security…")}${tile("film", "Playtests")}${tile("layers", "Lay")}</div>
+      <div class="e-grp">${rtile("list-tree", "Explorer", " on")}${rtile("sliders-horizontal", "Properties", " on")}${rtile("package", "Toolbox")}${rtile("images", "Assets")}${rtile("monitor-cog", "Viewport")}${rtile("ellipsis", "More")}</div>
     </div>
     <div class="e-work">
     <div class="e-body">
@@ -567,6 +545,20 @@ const CODE = {
   hc: { fg: "#FFFFFF", kw: "#B8C6FF", str: "#A8F0B0", num: "#FFD58F", fn: "#A6E2FF", com: "#D6CBA4", var: "#FFBCD8", line: "#FFFFFF1A", warn: "#FFD58F" },
 };
 
+// A built-in theme's own widgets.json, while the mode is still that theme's.
+const baseWidgets = () => (mode() === (baseTheme().mode || "dark") && WIDGETS[state.base]) || null;
+
+// The Roblox Studio themes paint code in their widgets' highlight colours.
+function codeColours() {
+  const own = CODE[mode()];
+  const widgets = baseWidgets();
+  if (!widgets) return own;
+  if (state.base === "high-contrast") return CODE.hc;
+  const syntax = JSON.parse(widgets).themes[0].highlight.syntax;
+  const ink = k => syntax[k].color;
+  return { ...own, fg: ink("variable"), kw: ink("keyword"), str: ink("string"), num: ink("number"), fn: ink("function"), com: ink("comment"), var: ink("variable.special") };
+}
+
 const imageSizes = new Map();
 function imageScale(b) {
   const size = imageSizes.get(b.data);
@@ -593,9 +585,21 @@ function applyPreview() {
   const ground = resolved("black");
   const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
   if (ground[3] < 1) if (same(resolved("menu_bar"), ground)) s.setProperty("--c-menu_bar", "transparent");
-  for (const k of SIZE_KEYS) s.setProperty("--s-" + k, size(k));
-  const code = state.base === "high-contrast" && mode() === "dark" ? CODE.hc : CODE[mode()];
-  for (const [k, v] of Object.entries(code)) s.setProperty("--code-" + k, css(resolve(v)));
+  // The title bar, the document and ribbon tabs paint `black` the same way,
+  // and a ribbon button paints `tile` unless it's the ribbon's own `chrome`
+  // again (the editor skips that fill when translucent; opaque, it can't be
+  // seen, and the browser would leave a seam at the rounded corners).
+  s.setProperty("--on-ground", ground[3] < 1 ? "transparent" : css(ground));
+  s.setProperty("--tile-bg", same(resolved("tile"), resolved("chrome")) ? "transparent" : css(resolved("tile")));
+  const wash = k => css([...resolved(k).slice(0, 3), 0.12]);
+  s.setProperty("--wash-tool", wash("tool_select"));
+  s.setProperty("--wash-sel", wash("accent_line"));
+  // Rows, fields and checkboxes are pointer targets: the editor never draws
+  // them under WCAG 2.5.8's 24px, whatever the theme says.
+  for (const k of SIZE_KEYS) s.setProperty("--s-" + k, FLOORED.includes(k) ? Math.max(size(k), 24) : size(k));
+  s.setProperty("--rtab-h", size("ribbon_tab_height") > 0 ? size("ribbon_tab_height") + "px" : "auto");
+  s.setProperty("--rtab-r", size("ribbon_tab_height") > 0 ? size("radius") + "px" : "0");
+  for (const [k, v] of Object.entries(codeColours())) s.setProperty("--code-" + k, css(resolve(v)));
   s.setProperty("--glow", state.hover.on ? `0 0 ${state.hover.radius}px ${css(resolve(state.hover.glow))}` : "none");
   s.setProperty("--ui", family("ui") ? `"${family("ui")}"` : "Manrope");
   s.setProperty("--mono-font", family("mono") ? `"${family("mono")}"` : '"JetBrains Mono"');
@@ -607,6 +611,11 @@ function applyPreview() {
   docs[1].classList.toggle("on", state.view === "script");
   for (const img of ed.querySelectorAll("img[data-icon]")) {
     const src = cls(img.dataset.icon);
+    if (img.getAttribute("src") !== src) img.src = src;
+  }
+  ed.classList.toggle("colour", icons() === "colour");
+  for (const img of ed.querySelectorAll("img[data-ri]")) {
+    const src = `ribbon/${mode() === "light" ? "light" : "dark"}/${img.dataset.ri}.svg`;
     if (img.getAttribute("src") !== src) img.src = src;
   }
   const bg = $("bg");
@@ -622,6 +631,10 @@ function applyPreview() {
   bg.style.filter = px ? `blur(${px.toFixed(1)}px)` : "";
   bg.style.inset = px ? `-${Math.ceil(px * 2)}px` : "";
   $("pop").hidden = state.view !== "place";
+  // The editor draws a page dense when it doesn't fit the window folded.
+  const ribbon = ed.querySelector(".e-ribbon");
+  ribbon.classList.remove("dense");
+  ribbon.classList.toggle("dense", ribbon.scrollWidth > ribbon.clientWidth);
 }
 
 function fit() {
@@ -680,7 +693,7 @@ function slug(s) {
   return s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "my-theme";
 }
 const themeId = () => (state.id && /^[a-z0-9][a-z0-9_-]*$/.test(state.id) ? state.id : slug(state.manifest.name));
-const RESERVED = ["default", "light", "high-contrast"];
+const RESERVED = Object.keys(BASES);
 
 function refreshForm() {
   for (const k of ["name", "author", "description", "version"]) {
@@ -746,6 +759,7 @@ function themeJson() {
   if (Object.keys(colors).length) out.colors = colors;
   if (Object.keys(sizes).length) out.sizes = sizes;
   if (mode() !== "dark") out.mode = mode();
+  if (icons() !== "outline") out.icons = icons();
   if (state.window !== "opaque") out.window = state.window;
   const b = state.background;
   if (b) {
@@ -797,7 +811,7 @@ async function download() {
     const m = state.manifest;
     dir.file("manifest.json", JSON.stringify({ name: m.name.trim(), author: m.author.trim(), description: m.description.trim(), version: m.version.trim(), preview: "preview.png" }, null, 2) + "\n");
     dir.file("theme.json", JSON.stringify(themeJson(), null, 2) + "\n");
-    if (state.base === "high-contrast") dir.file("widgets.json", HC_WIDGETS);
+    if (baseWidgets()) dir.file("widgets.json", baseWidgets());
     if (state.background) dir.file(bgFile(state.background), state.background.data.split(",")[1], { base64: true });
     for (const f of [...state.fonts.ui, ...state.fonts.mono]) dir.file("fonts/" + f.name, f.data, { base64: true });
     const png = await preview();
@@ -840,6 +854,7 @@ async function openZip(file) {
       if (SIZE_KEYS.includes(k) && typeof v === "number") next.sizes[k] = v; else skipped++;
     }
     if (theme.mode === "light" || theme.mode === "dark") next.mode = theme.mode;
+    if (theme.icons === "colour" || theme.icons === "color") next.icons = "colour";
     if (["opaque", "transparent", "blurred"].includes(theme.window)) next.window = theme.window;
     if (theme.hover && theme.hover.glow) next.hover = { on: true, glow: theme.hover.glow, radius: theme.hover.glow_radius ?? 10 };
     const bgName = theme.background && theme.background.image;
@@ -858,12 +873,20 @@ async function openZip(file) {
       const slot = fam && fam === fonts.mono ? "mono" : "ui";
       next.fonts[slot].push({ name: path.split("/").pop(), family: fam || fonts[slot] || "", data: b64(buf) });
     }
-    if (zip.file(root + "widgets.json") && !theme.colors) msg("Its widgets.json isn't editable here and won't be kept.");
+    // A theme started here from High contrast or a Studio theme carries that
+    // theme's widgets.json as is: start from that theme again to keep it.
+    const widgets = await read("widgets.json");
+    const known = Object.keys(WIDGETS).find(id => WIDGETS[id] === widgets);
+    if (known) {
+      next.base = known;
+      if (next.mode === (BASES[known].mode || "dark")) next.mode = null;
+      if (next.icons === BASES[known].icons) next.icons = null;
+    }
     next.view = state.view;
     state = next;
     await registerFonts();
     changed();
-    msg(`Opened ${manifest.name || file.name}.` + (skipped ? ` ${skipped} unknown token${skipped > 1 ? "s were" : " was"} skipped.` : ""));
+    msg(`Opened ${manifest.name || file.name}.` + (skipped ? ` ${skipped} unknown token${skipped > 1 ? "s were" : " was"} skipped.` : "") + (widgets && !known ? " Its widgets.json isn't editable here and won't be kept." : ""));
   } catch (e) {
     msg(`Couldn't open ${file.name}: ${e && e.message ? e.message : e}.`, true);
   }
@@ -885,9 +908,11 @@ function init() {
     // Switching the starting theme keeps your own changes on top of it.
     state.base = v;
     state.mode = null;
+    state.icons = null;
     for (const k of Object.keys(state.colors)) if (state.colors[k] === baseColor(k)) delete state.colors[k];
   }));
   segs.push(seg("mode", mode, v => (state.mode = v === (baseTheme().mode || "dark") ? null : v)));
+  segs.push(seg("icons", icons, v => (state.icons = v === baseIcons() ? null : v)));
   segs.push(seg("window", () => state.window, v => { state.window = v; if (v !== "opaque") seeThrough("your desktop"); }));
   segs.push(seg("bg-fit", () => state.background && state.background.fit, v => state.background && (state.background.fit = v)));
   segs.push(seg("bg-layer", () => state.background && state.background.layer, v => { if (state.background) { state.background.layer = v; if (v === "behind") seeThrough("the image"); } }));
