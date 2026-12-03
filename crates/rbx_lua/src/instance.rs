@@ -575,7 +575,8 @@ impl UserData for LuaInstance {
             crate::engine::parallel::check_method(lua, &key)?;
             match key.as_str() {
                 "Name" => return this.instance_name()?.into_lua(lua),
-                "ClassName" => return this.class()?.into_lua(lua),
+                // `className` is the old spelling, still answered.
+                "ClassName" | "className" => return this.class()?.into_lua(lua),
                 "Parent" => {
                     // Reject an unknown instance before reporting "no parent";
                     // a destroyed one has none.

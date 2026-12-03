@@ -32,6 +32,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::ribbon_icons::IconStyle;
 use crate::script_templates::ScriptTemplates;
 use crate::settings::{default_config_dir, write_atomic};
 use crate::theme::ThemePack;
@@ -66,6 +67,8 @@ pub(crate) struct Appearance {
     pub(crate) accent: Option<String>,
     /// Transform tool colours by tool key (`"move"`), `#RRGGBB` each.
     pub(crate) tools: BTreeMap<String, String>,
+    /// The ribbon's icon style; [`IconStyle::Theme`] follows the theme.
+    pub(crate) ribbon_icons: IconStyle,
 }
 
 impl Appearance {
@@ -109,7 +112,25 @@ impl Appearance {
                         .collect()
                 })
                 .unwrap_or_default(),
+            ribbon_icons: value
+                .get("ribbon_icons")
+                .and_then(serde_json::Value::as_str)
+                .and_then(IconStyle::from_key)
+                .unwrap_or_default(),
         }
+    }
+
+    /// Remembers the ribbon's icon style, and nothing else.
+    pub(crate) fn save_ribbon_icons(&self) -> Result<(), String> {
+        let Some(dir) = root() else {
+            return Err("no config directory".to_owned());
+        };
+        self.save_ribbon_icons_to(&dir.join("appearance.json"))
+    }
+
+    pub(crate) fn save_ribbon_icons_to(&self, path: &Path) -> Result<(), String> {
+        let key = self.ribbon_icons.key().map(serde_json::Value::from);
+        save_key(path, "ribbon_icons", key)
     }
 
     /// Remembers the chosen icon pack, and nothing else.
@@ -498,6 +519,32 @@ mod tests {
         Appearance::default().save_colors_to(&path).unwrap();
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(saved.get("accent").is_none() && saved.get("tools").is_none());
+        assert_eq!(saved["theme"], "Dusk");
+    }
+
+    #[test]
+    fn the_icon_style_round_trips_and_theme_default_drops_the_key() {
+        let dir = scratch();
+        write(
+            &dir,
+            "appearance.json",
+            br#"{"theme":"Dusk","ribbon_icons":"glossy"}"#,
+        );
+        let path = dir.join("appearance.json");
+        assert_eq!(Appearance::load_from(&path).ribbon_icons, IconStyle::Theme);
+
+        let colour = Appearance {
+            ribbon_icons: IconStyle::Colour,
+            ..Appearance::default()
+        };
+        colour.save_ribbon_icons_to(&path).unwrap();
+        let read = Appearance::load_from(&path);
+        assert_eq!(read.ribbon_icons, IconStyle::Colour);
+        assert_eq!(read.theme.as_deref(), Some("Dusk"));
+
+        Appearance::default().save_ribbon_icons_to(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("ribbon_icons").is_none());
         assert_eq!(saved["theme"], "Dusk");
     }
 

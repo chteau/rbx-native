@@ -22,6 +22,10 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
 - [x] Reflection database (938 classes, `Service`/`NotCreatable`/
   `NotBrowsable`/property-category tags) parsed straight from Roblox's own
   public API dump, kept current by a daily CI sync.
+- [x] Newer Roblox API at runtime: the current Studio release's full API
+  dump is cached and merged over the bundled one, new properties taking the
+  full dump's defaults; round-tripped with real Studio 0.749 in `.rbxl` and
+  `.rbxlx`, both directions.
 - [x] Mesh format `.mesh` v1.00–v7.00 (v6 and v7 are the chunked layout).
 - [x] Mutable in-memory DOM (`set_property`/`remove`/`new_instance`/
   `take_changes`), what live editing is built on.
@@ -1937,6 +1941,17 @@ both the plain fetch failure and the silent fall back to a default
   items across all five modifiers were read straight from the Command Bar
   (no binary touched) and the numbers are pinned by a test so a Studio
   change is caught.
+- [x] **The Studio look: Roblox Studio Light, Studio's sizes and a colour
+  icon set** (`assets/themes/roblox-studio-light`, `assets/icons/ribbon`).
+  Roblox Studio Light is Studio 0.749's light palette read the same way as
+  Dark. Both Studio themes carry Studio's measured metrics as theme size
+  tokens (ribbon icon and button, tab plate size, gap and weight, menu bar,
+  panel title bar, row and field heights, Explorer indent, corner radius),
+  with Default's values as the defaults so no other theme moves, and turn
+  on this project's own full-colour ribbon and toolbar icons (109 SVGs,
+  rasterized with resvg like the class icons). Settings › Appearance ›
+  Icon style picks outline or colour for any theme. Rows and fields keep
+  the 24px pointer floor where Studio's are 20px.
 - [x] **Choosing, installing and styling themes from inside the editor**
   (Settings › Appearance › Theme, `theme/github.rs`, `THEMES.md`). The
   cards above the dropdown list every theme, not just the three built-in

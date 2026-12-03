@@ -322,18 +322,24 @@ fn primary_targets_are_44_by_default_at_every_scale() {
             f32::from(primary_target()) >= 44.,
             "primary target at {scale}x"
         );
-        // 20px of ribbon padding around the tile.
+        // 21px of ribbon padding and rule around the tile.
+        let area = f32::from(ribbon_height()) - 21.;
         assert!(
-            f32::from(ribbon_height()) - 20. >= f32::from(primary_target()),
+            area >= f32::from(primary_target()),
             "ribbon too short for a primary tile at {scale}x"
+        );
+        assert!(
+            area >= f32::from(ribbon_tile_content()),
+            "ribbon too short for a tile's icon and label at {scale}x"
         );
     }
     set_font_scale(1.);
 }
 
 /// The scale is a process-wide atomic, and `cargo test` runs these on
-/// threads of one process, so the two tests that move it take turns.
-static SCALE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// threads of one process, so the two tests that move it take turns, and a
+/// test that reads sizes at two moments holds it too.
+pub(crate) static SCALE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The other half of the scale's contract: everything that is *not* a
 /// pointer target does scale freely, in both directions. A token that

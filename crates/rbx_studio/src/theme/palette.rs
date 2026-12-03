@@ -46,6 +46,7 @@ pub(super) struct ThemeFile {
     background: Option<BackgroundFile>,
     hover: Option<HoverFile>,
     fonts: Option<FontsFile>,
+    icons: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -153,9 +154,17 @@ pub(super) fn build(
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
 
-    let effects = match theme {
+    let mut effects = match theme {
         Some(theme) => effects(theme, dir, &raw_colors)?,
         None => Effects::default(),
+    };
+    effects.colour_icons = match theme
+        .and_then(|theme| theme.icons.as_deref())
+        .map(str::trim)
+    {
+        None | Some("outline") => false,
+        Some("colour" | "color") => true,
+        Some(other) => return Err(format!("icons {other:?} is not \"outline\" or \"colour\"")),
     };
     let mode = match theme.and_then(|theme| theme.mode.as_deref()).map(str::trim) {
         None | Some("dark") => ThemeMode::Dark,
@@ -262,6 +271,7 @@ fn effects(
         background,
         hover_glow,
         fonts: fonts(theme.fonts.as_ref(), dir)?,
+        colour_icons: false,
     })
 }
 

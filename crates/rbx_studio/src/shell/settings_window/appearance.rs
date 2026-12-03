@@ -11,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::class_icons::IconPack;
+use crate::ribbon_icons::IconStyle;
 use crate::settings::{SCRIPT_FONT_SIZE, VIEWPORT_FONT_SIZE};
 use crate::theme;
 use crate::tokens;
@@ -63,6 +64,8 @@ pub(super) struct AppearanceControls {
     icon_packs: Vec<(Option<String>, IconPack)>,
     theme: Entity<SelectState<Choices>>,
     themes: Vec<String>,
+    /// The ribbon's icon style, in [`IconStyle::ALL`]'s order.
+    icon_style: Entity<SelectState<Choices>>,
     /// Every theme the dropdown lists, with its manifest: what the theme
     /// cards draw, in the same order.
     pub(super) listed: Listed,
@@ -157,6 +160,17 @@ impl AppearanceControls {
         let theme =
             cx.new(|cx| SelectState::new(SearchableVec::new(theme_labels), theme_row, window, cx));
 
+        let style_labels: Vec<SharedString> = IconStyle::ALL
+            .iter()
+            .map(|style| style.label().into())
+            .collect();
+        let style_row = IconStyle::ALL
+            .iter()
+            .position(|style| *style == crate::ribbon_icons::choice())
+            .map(IndexPath::new);
+        let icon_style =
+            cx.new(|cx| SelectState::new(SearchableVec::new(style_labels), style_row, window, cx));
+
         let (low, high) = tokens::FONT_SCALE_RANGE;
         let ui_scale = cx.new(|_| {
             SliderState::new()
@@ -221,6 +235,19 @@ impl AppearanceControls {
                     this.shell.update(cx, |shell, cx| shell.pick_theme(&id, cx));
                 }
             }),
+            cx.subscribe(
+                &icon_style,
+                |this, state, event: &SelectEvent<Choices>, cx| {
+                    let SelectEvent::Confirm(Some(_)) = event else {
+                        return;
+                    };
+                    let row = state.read(cx).selected_index(cx).map(|index| index.row);
+                    if let Some(style) = row.and_then(|row| IconStyle::ALL.get(row).copied()) {
+                        this.shell
+                            .update(cx, |shell, cx| shell.set_ribbon_icons(style, cx));
+                    }
+                },
+            ),
             cx.subscribe(&ui_scale, |this, _, event: &SliderEvent, cx| {
                 if let SliderEvent::Change(SliderValue::Single(value)) = event {
                     let scale = (value * 20.).round() / 20.;
@@ -285,6 +312,7 @@ impl AppearanceControls {
                 icon_packs,
                 theme,
                 themes,
+                icon_style,
                 listed,
                 ui_scale,
                 script_font,
@@ -512,7 +540,7 @@ impl SettingsWindow {
                         })
                         .child(open_folder("open-themes", theme::themes_dir())),
                 )
-                .describe("Folders in the themes folder, plus the three built in."),
+                .describe("Folders in the themes folder, plus the five built in."),
                 install_row,
             ],
         );
@@ -550,6 +578,8 @@ impl SettingsWindow {
                         )),
                 )
                 .describe("Class icons in the Explorer and Properties."),
+                Row::new("Icon style", select(&self.appearance.icon_style, 180.))
+                    .describe("The ribbon and toolbar icons: outline glyphs or the full-colour set the Roblox Studio themes use."),
                 Row::new(
                     "UI scale",
                     h_flex()

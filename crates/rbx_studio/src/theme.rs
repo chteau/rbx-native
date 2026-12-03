@@ -54,6 +54,8 @@ pub(crate) const HIGH_CONTRAST_ID: &str = "high-contrast";
 /// documented `Settings().Studio.Theme:GetColor` API (see
 /// `assets/themes/roblox-studio-dark`).
 pub(crate) const ROBLOX_STUDIO_DARK_ID: &str = "roblox-studio-dark";
+/// Its light twin, dumped the same way with Studio set to Light.
+pub(crate) const ROBLOX_STUDIO_LIGHT_ID: &str = "roblox-studio-light";
 
 /// Everything a theme decides, resolved: every token has a value, every
 /// `@reference` has been followed, every path points inside the theme.
@@ -78,6 +80,9 @@ pub(crate) struct Effects {
     /// Added to every hover state the chrome draws, on top of its fill.
     pub(crate) hover_glow: Option<BoxShadow>,
     pub(crate) fonts: Fonts,
+    /// `"icons": "colour"`: the ribbon draws `ribbon_icons`' colour set
+    /// unless the user picked a style of their own.
+    pub(crate) colour_icons: bool,
 }
 
 /// The families a theme sets, and the font files it ships for them.
@@ -179,3 +184,7 @@ pub(crate) fn hover_glow() -> Option<BoxShadow> {
 #[cfg(test)]
 #[path = "theme/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "theme/studio_tests.rs"]
+mod studio_tests;
