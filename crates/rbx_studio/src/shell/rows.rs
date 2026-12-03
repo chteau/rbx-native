@@ -29,13 +29,21 @@ use super::edit::RowEditor;
 use super::explorer_edit::RowWidgets;
 use super::roving::TabOrder;
 
-/// One indent step per depth level, the reference's 20.
-const INDENT: f32 = 20.0;
+/// One indent step per depth level, the theme's (the reference's 20).
+fn indent() -> f32 {
+    tokens::tree_indent()
+}
+
 /// The guide line sits half an indent into its own level.
-const GUIDE_OFFSET: f32 = INDENT / 2.0;
+fn guide_offset() -> f32 {
+    indent() / 2.0
+}
+
 /// How far the connector reaches from the guide toward the row: stops just
 /// short of the child's chevron slot.
-const CONNECTOR_WIDTH: f32 = INDENT / 2.0 - 1.0;
+fn connector_width() -> f32 {
+    indent() / 2.0 - 1.0
+}
 /// The reference's 9px slot, reserved on every row so icons line up whether
 /// or not the row has children.
 const CHEVRON_WIDTH: f32 = 9.0;
@@ -162,7 +170,7 @@ pub(super) fn row(
         .rounded(tokens::radius_row())
         .text_size(tokens::text_md())
         .line_height(tokens::line_md())
-        .text_color(tokens::text2())
+        .text_color(tokens::tree_text())
         .cursor_pointer()
         .when(selected, |this| {
             this.bg(selected_bg)
@@ -202,7 +210,7 @@ pub(super) fn row(
                 .min_w(px(0.))
                 .items_center()
                 .gap_1p5()
-                .pl(px(depth as f32 * INDENT))
+                .pl(px(depth as f32 * indent()))
                 .child(
                     div()
                         .relative()
@@ -290,7 +298,7 @@ fn guide_lines(depth: usize, guides: Guides) -> Vec<AnyElement> {
     let mut lines = Vec::new();
 
     for level in 0..depth {
-        let x = px(level as f32 * INDENT + GUIDE_OFFSET);
+        let x = px(level as f32 * indent() + guide_offset());
         let continues = guides & (1 << level) != 0;
         let last_level = level + 1 == depth;
 
@@ -324,7 +332,7 @@ fn guide_lines(depth: usize, guides: Guides) -> Vec<AnyElement> {
                     .absolute()
                     .left(x)
                     .top_1_2()
-                    .w(px(CONNECTOR_WIDTH))
+                    .w(px(connector_width()))
                     .h(px(1.))
                     .bg(tokens::border())
                     .into_any_element(),

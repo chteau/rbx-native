@@ -8,7 +8,9 @@ use gpui_kit::{rgb, rgba, Rgba, WindowBackgroundAppearance};
 
 use super::pack::{self, inside, Manifest, ThemePack};
 use super::palette::{self, build};
-use super::{Palette, DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID, ROBLOX_STUDIO_DARK_ID};
+use super::{
+    Palette, DEFAULT_ID, HIGH_CONTRAST_ID, LIGHT_ID, ROBLOX_STUDIO_DARK_ID, ROBLOX_STUDIO_LIGHT_ID,
+};
 use crate::accent::contrast;
 
 fn scratch() -> PathBuf {
@@ -453,6 +455,7 @@ fn installed_lists_the_built_in_themes_first_then_valid_themes_by_name() {
         [
             DEFAULT_ID,
             ROBLOX_STUDIO_DARK_ID,
+            ROBLOX_STUDIO_LIGHT_ID,
             HIGH_CONTRAST_ID,
             LIGHT_ID,
             "alpha",
@@ -624,6 +627,7 @@ fn the_built_in_themes_load_in_their_own_mode_and_ship_a_preview() {
     for (id, mode) in [
         (DEFAULT_ID, ThemeMode::Dark),
         (ROBLOX_STUDIO_DARK_ID, ThemeMode::Dark),
+        (ROBLOX_STUDIO_LIGHT_ID, ThemeMode::Light),
         (HIGH_CONTRAST_ID, ThemeMode::Dark),
         (LIGHT_ID, ThemeMode::Light),
     ] {
@@ -652,7 +656,12 @@ fn a_light_theme_without_widgets_gets_light_widgets() {
 #[test]
 fn the_built_in_themes_cannot_be_shadowed_or_uninstalled() {
     let themes = scratch();
-    for id in [LIGHT_ID, HIGH_CONTRAST_ID, ROBLOX_STUDIO_DARK_ID] {
+    for id in [
+        LIGHT_ID,
+        HIGH_CONTRAST_ID,
+        ROBLOX_STUDIO_DARK_ID,
+        ROBLOX_STUDIO_LIGHT_ID,
+    ] {
         let dir = theme(&themes, id, Some(r##"{"colors":{"dock":"#FF0000"}}"##));
         assert_eq!(
             ThemePack::load_from(&themes, id).unwrap().palette,
@@ -668,7 +677,12 @@ fn the_built_in_themes_cannot_be_shadowed_or_uninstalled() {
 /// the toolkit's widgets never drift from the chrome around them.
 #[test]
 fn the_built_in_widgets_paint_their_theme_s_palette() {
-    for id in [LIGHT_ID, HIGH_CONTRAST_ID, ROBLOX_STUDIO_DARK_ID] {
+    for id in [
+        LIGHT_ID,
+        HIGH_CONTRAST_ID,
+        ROBLOX_STUDIO_DARK_ID,
+        ROBLOX_STUDIO_LIGHT_ID,
+    ] {
         let pack = ThemePack::embedded(id).unwrap();
         let widgets = serde_json::to_value(&pack.widgets).unwrap();
         for (key, token) in pack::PALETTE_WIDGETS {
@@ -753,10 +767,12 @@ fn roblox_studio_dark_is_studios_exact_palette() {
     // MainBackground #191A1F — the window, menu bar and every panel.
     assert_eq!(color("black"), rgb(0x191A1F));
     assert_eq!(color("dock"), rgb(0x191A1F));
-    // chrome/tile/menu_bar follow dock/black through Default's references.
+    // chrome/tile follow dock through Default's references.
     assert_eq!(color("chrome"), rgb(0x191A1F));
     assert_eq!(color("tile"), rgb(0x191A1F));
-    assert_eq!(color("menu_bar"), rgb(0x191A1F));
+    // No GetColor role names the menu bar; this is the pixel Studio 0.749
+    // paints behind File/Edit/View, sampled from a screenshot.
+    assert_eq!(color("menu_bar"), rgb(0x272930));
     assert_eq!(color("field_select"), rgb(0x282931)); // InputFieldBackground
     assert_eq!(color("border"), rgb(0x202227)); // Titlebar
     assert_eq!(color("text"), rgb(0xBCBEC8)); // MainText

@@ -1,4 +1,5 @@
 {
+  "icons": "colour",
   "colors": {
     "black": "#191A1F",
     "dock": "#191A1F",
@@ -21,6 +22,33 @@
     "border2": "#353741",
     "secondary_hover": "#272930",
     "check_off_border": "#494D5A",
-    "viewport_background": "#202227"
+    "viewport_background": "#202227",
+    "menu_bar": "#272930",
+    "ribbon_tab_text": "#BCBEC8",
+    "ribbon_tab_text_active": "#F7F7F8",
+    "ribbon_tab_pill": "#2C2D33",
+    "text_label": "@text",
+    "tree_text": "@text"
+  },
+  "sizes": {
+    "menu_bar_height": 18,
+    "ribbon_tabs_height": 36,
+    "ribbon_height": 59,
+    "tile_width": 52,
+    "ribbon_icon": 24,
+    "ribbon_cluster": 32,
+    "ribbon_cluster_icon": 24,
+    "separator_height": 50,
+    "ribbon_tab_gap": 4,
+    "ribbon_tab_width": 80,
+    "ribbon_tab_height": 24,
+    "ribbon_tab_weight": 400,
+    "dock_tabs_height": 22,
+    "input_height": 20,
+    "tree_row_height": 20,
+    "row_height": 20,
+    "tree_indent": 12,
+    "radius": 4,
+    "radius_tile": 4
   }
 }

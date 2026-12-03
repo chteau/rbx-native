@@ -409,7 +409,7 @@ impl Shell {
             .h(tokens::ribbon_tabs_height())
             .flex_none()
             .items_center()
-            .gap(px(22.))
+            .gap(tokens::ribbon_tab_gap())
             .px(px(16.))
             .when_some(tokens::on_ground(tokens::black()), |this, bg| this.bg(bg))
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
@@ -430,14 +430,22 @@ impl Shell {
                             .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
                             .text_size(tokens::text_md())
                             .line_height(tokens::line_md())
+                            .when(tokens::ribbon_tab_width() > px(0.), |this| {
+                                this.min_w(tokens::ribbon_tab_width()).justify_center()
+                            })
+                            .when(tokens::ribbon_tab_height() > px(0.), |this| {
+                                this.h(tokens::ribbon_tab_height())
+                                    .rounded(tokens::radius())
+                            })
                             .map(|this| {
                                 if ribbon_tab == active {
-                                    this.text_color(tokens::check_on())
-                                        .font_weight(tokens::WEIGHT_BOLD)
+                                    this.text_color(tokens::ribbon_tab_text_active())
+                                        .font_weight(tokens::ribbon_tab_weight())
+                                        .bg(tokens::ribbon_tab_pill())
                                 } else {
-                                    this.text_color(tokens::text_tab_idle(
-                                        tokens::text_placeholder(),
-                                    ))
+                                    this.text_color(
+                                        tokens::text_tab_idle(tokens::ribbon_tab_text()),
+                                    )
                                     .hover(|this| {
                                         tokens::hover_fx(this).text_color(tokens::text_full())
                                     })
