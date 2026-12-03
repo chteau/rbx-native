@@ -141,12 +141,24 @@ fn get(url: &str) -> Result<String, String> {
 
 /// The current Studio release, `version-…`.
 pub(crate) fn studio_version(url: &str) -> Result<String, String> {
-    let reply: serde_json::Value =
-        serde_json::from_str(&get(url)?).map_err(|error| error.to_string())?;
+    let reply = client_version(url)?;
     match reply["clientVersionUpload"].as_str() {
         Some(version) if version.starts_with("version-") => Ok(version.to_owned()),
         _ => Err(format!("unexpected Studio version reply: {reply}")),
     }
+}
+
+/// The current Studio release's number, `0.749.0.7491426`.
+pub(crate) fn studio_release(url: &str) -> Result<String, String> {
+    let reply = client_version(url)?;
+    match reply["version"].as_str() {
+        Some(version) if version.starts_with("0.") => Ok(version.to_owned()),
+        _ => Err(format!("unexpected Studio version reply: {reply}")),
+    }
+}
+
+fn client_version(url: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_str(&get(url)?).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

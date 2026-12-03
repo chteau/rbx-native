@@ -16,6 +16,8 @@ use tokio::sync::{mpsc, Mutex};
 /// Re-capture from a real Studio session when a new build breaks the join
 /// (see `docs/research/team-create/README.md`).
 pub struct Build {
+    /// The Studio release these were captured from, `0.<minor>`.
+    pub version: &'static str,
     pub profile: Profile,
     /// `0x90` before the player JSON: header and flag names.
     pub sync_head: &'static [u8],
@@ -29,6 +31,7 @@ pub struct Build {
 }
 
 pub static BUILD_0_749: Build = Build {
+    version: "0.749",
     profile: transport::BUILD_0_749,
     sync_head: include_bytes!("builds/0.749/sync_head.bin"),
     sync_tail: *include_bytes!("builds/0.749/sync_tail.bin"),
@@ -37,6 +40,72 @@ pub static BUILD_0_749: Build = Build {
     mask: 0x263d_fb6f,
 };
 
+/// Every build we have values for, oldest first.
+pub static BUILDS: &[&Build] = &[&BUILD_0_749];
+
+/// The values to join with while live Studio is `live` (its release number,
+/// `0.749.0.7491426`, from clientsettings): that release's if we have them,
+/// else the newest we have (a newer release often still takes them).
+pub fn build_for(live: Option<&str>) -> &'static Build {
+    live.and_then(|v| {
+        BUILDS
+            .iter()
+            .copied()
+            .find(|b| release(b.version) == release(v))
+    })
+    .unwrap_or_else(|| BUILDS[BUILDS.len() - 1])
+}
+
+/// Whether Studio release `live` is newer than every build we have values for.
+pub fn newer_than_known(live: &str) -> bool {
+    let newest = release(BUILDS[BUILDS.len() - 1].version);
+    release(live).is_some_and(|v| Some(v) > newest)
+}
+
+/// `0.749.0.7491426` (or `0.749`) as `(0, 749)`.
+fn release(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// The server's close codes (low 16 bits of the application close code).
+pub const CLOSE_EARLIER_SESSION: u64 = 0x101;
+pub const CLOSE_HANDSHAKE: u64 = 0x106;
+pub const CLOSE_OTHER_STUDIO: u64 = 0x114;
+
+/// Why a session ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Close {
+    /// The server's close code, when it closed the connection itself.
+    pub code: Option<u64>,
+    /// It ended after gamejoin answered but before the schema arrived: the
+    /// opening handshake did not go through.
+    pub during_handshake: bool,
+    pub why: String,
+}
+
+impl Close {
+    fn other(why: impl Into<String>, during_handshake: bool) -> Close {
+        Close {
+            code: None,
+            during_handshake,
+            why: why.into(),
+        }
+    }
+
+    /// Ended because this account has (or had) another Team Create session
+    /// in the place: real Studio, or this client's previous join.
+    pub fn same_account(&self) -> bool {
+        matches!(self.code, Some(CLOSE_EARLIER_SESSION | CLOSE_OTHER_STUDIO))
+    }
+}
+
+impl std::fmt::Display for Close {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
 #[derive(Debug)]
 pub enum Event {
     /// The replication schema arrived (once per connection).
@@ -44,7 +113,7 @@ pub enum Event {
     Items(Vec<Item>),
     /// A message that did not decode; the session keeps running.
     Undecoded(String),
-    Closed(String),
+    Closed(Close),
 }
 
 pub struct Session {
@@ -56,17 +125,23 @@ pub struct Session {
 
 /// A readable reason for a connection that ended.
 pub fn describe_close(e: &quinn::ConnectionError) -> String {
-    if let quinn::ConnectionError::ApplicationClosed(c) = e {
-        let code: u64 = c.error_code.into();
-        return match code & 0xffff {
-            0x101 => "the server still has an earlier session for this account; try again in a moment".into(),
+    if let Some(code) = close_code(e) {
+        return match code {
+            CLOSE_EARLIER_SESSION => "the server still has an earlier session for this account; try again in a moment".into(),
             0x104 => "the server dropped the session after an edit it did not accept".into(),
-            0x106 => "the server refused this build's handshake; Roblox may have updated Studio, so RbxNative needs an update".into(),
-            0x114 => "this account joined the place from another Studio".into(),
+            CLOSE_HANDSHAKE => "the server refused this build's handshake; Roblox may have updated Studio, so RbxNative needs an update".into(),
+            CLOSE_OTHER_STUDIO => "this account joined the place from another Studio".into(),
             other => format!("the server closed the session (code {other:#x})"),
         };
     }
     e.to_string()
+}
+
+fn close_code(e: &quinn::ConnectionError) -> Option<u64> {
+    match e {
+        quinn::ConnectionError::ApplicationClosed(c) => Some(u64::from(c.error_code) & 0xffff),
+        _ => None,
+    }
 }
 
 fn attempt_id() -> String {
@@ -89,15 +164,28 @@ fn attempt_id() -> String {
 
 impl Session {
     /// Joins `place_id`'s Team Create server with a `.ROBLOSECURITY` cookie.
-    pub async fn join(cookie: &str, place_id: u64, build: &'static Build) -> Result<Session> {
+    pub async fn join(
+        cookie: &str,
+        place_id: u64,
+        build: &'static Build,
+    ) -> std::result::Result<Session, Close> {
         let (cookie, attempt) = (cookie.to_string(), attempt_id());
         let settings = tokio::task::spawn_blocking(move || {
             matchmaker::join(&cookie, place_id, &attempt, Duration::from_secs(90))
         })
         .await
-        .map_err(|e| e.to_string())??;
-        let s: serde_json::Value = serde_json::from_str(&settings).map_err(|e| e.to_string())?;
-        let target = QuicTarget::parse(&settings)?;
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map_err(|e| Close::other(e, false))?;
+        Self::open(&settings, build)
+            .await
+            .map_err(|e| Close::other(e, true))
+    }
+
+    /// The QUIC connection and opening handshake for a join script.
+    async fn open(settings: &str, build: &'static Build) -> Result<Session> {
+        let s: serde_json::Value = serde_json::from_str(settings).map_err(|e| e.to_string())?;
+        let target = QuicTarget::parse(settings)?;
         let (endpoint, conn) = transport::connect(&target, &build.profile).await?;
 
         let ctrl = |c: u8| [0x02, c];
@@ -158,7 +246,7 @@ impl Session {
                     .await
                     .is_err()
                 {
-                    let _ = t.send(Event::Closed("keepalive write failed".into()));
+                    let _ = t.send(Event::Closed(Close::other("keepalive write failed", false)));
                     return;
                 }
             }
@@ -176,6 +264,8 @@ impl Session {
             });
         }
         let c = conn.clone();
+        let schema_seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = schema_seen.clone();
         tokio::spawn(async move {
             let mut dec = Decoder::default();
             let mut told_schema = false;
@@ -187,6 +277,7 @@ impl Session {
                     if !told_schema {
                         if let Some(sc) = &dec.schema {
                             told_schema = true;
+                            seen.store(true, std::sync::atomic::Ordering::Relaxed);
                             let _ = tx2.send(Event::Schema(Arc::new(sc.clone())));
                         }
                     }
@@ -237,7 +328,12 @@ impl Session {
                         });
                     }
                     Err(e) => {
-                        let _ = tx.send(Event::Closed(describe_close(&e)));
+                        let _ = tx.send(Event::Closed(Close {
+                            code: close_code(&e),
+                            during_handshake: !schema_seen
+                                .load(std::sync::atomic::Ordering::Relaxed),
+                            why: describe_close(&e),
+                        }));
                         return;
                     }
                 }
@@ -258,5 +354,32 @@ impl Session {
 
     pub fn close(&self) {
         self.conn.close(0u32.into(), b"bye");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_known_release_gets_its_own_values_and_others_the_newest() {
+        assert!(std::ptr::eq(
+            build_for(Some("0.749.0.7491426")),
+            &BUILD_0_749
+        ));
+        assert!(std::ptr::eq(
+            build_for(Some("0.750.0.1")),
+            *BUILDS.last().unwrap()
+        ));
+        assert!(std::ptr::eq(build_for(None), *BUILDS.last().unwrap()));
+    }
+
+    #[test]
+    fn only_a_release_past_the_newest_build_is_newer() {
+        assert!(newer_than_known("0.750.0.7501234"));
+        assert!(newer_than_known("1.0.0.0"));
+        assert!(!newer_than_known("0.749.0.7491426"));
+        assert!(!newer_than_known("0.748.1.2"));
+        assert!(!newer_than_known("garbage"));
     }
 }

@@ -508,6 +508,7 @@ impl Shell {
                 v_flex()
                     .w_full()
                     .gap_2()
+                    .children(self.native_tc_block(cx))
                     .child(note)
                     .child(toggle_row)
                     .child(status)
@@ -528,6 +529,77 @@ impl Shell {
 }
 
 impl Shell {
+    /// The native Team Create session, at the top of the dock while there is
+    /// one or it just ended: joining, connected (Leave), or why it ended
+    /// (Rejoin when joining again can help).
+    fn native_tc_block(&self, cx: &mut Context<Self>) -> Option<Div> {
+        use super::super::native_tc::TcStatus;
+        let status = self.native_tc_status.as_ref()?;
+        let (text, failed, action): (SharedString, bool, Option<(&str, bool)>) = match status {
+            TcStatus::Joining => ("Joining Team Create\u{2026}".into(), false, None),
+            TcStatus::Connected => (
+                "In Team Create: this is the live place.".into(),
+                false,
+                Some(("Leave", false)),
+            ),
+            TcStatus::Ended { text, rejoin } => {
+                let mut text = text.clone();
+                if let Some(first) = text.get(..1) {
+                    text.replace_range(..1, &first.to_uppercase());
+                }
+                (text.into(), true, rejoin.then_some(("Rejoin", true)))
+            }
+        };
+        Some(
+            v_flex()
+                .mt_2()
+                .mx_2()
+                .p_2()
+                .gap_2()
+                .border_1()
+                .border_color(tokens::border())
+                .rounded_sm()
+                .child(
+                    div()
+                        .text_size(tokens::text_xs())
+                        .text_color(tokens::text_strong())
+                        .child("Team Create"),
+                )
+                .child(
+                    div()
+                        .text_size(tokens::text_xs())
+                        .text_color(if failed {
+                            tokens::text_error()
+                        } else {
+                            tokens::text2()
+                        })
+                        .child(text),
+                )
+                .children(action.map(|(label, rejoin)| {
+                    h_flex().child(
+                        ui::button(
+                            "collaborators-team-create",
+                            label,
+                            if rejoin {
+                                ui::Weight::Primary
+                            } else {
+                                ui::Weight::Secondary
+                            },
+                            true,
+                        )
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            if rejoin {
+                                shell.native_tc_status = None;
+                                shell.join_team_create(cx);
+                            } else {
+                                shell.leave_team_create(cx);
+                            }
+                        })),
+                    )
+                })),
+        )
+    }
+
     /// The editor's title bar, like Studio's: everyone sharing presence as
     /// overlapping avatar rings, the name and state on hover; a click opens
     /// the Collaborators dock. `None` when nobody is there.

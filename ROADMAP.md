@@ -3786,6 +3786,13 @@ and written down as goldens. Plan and status in
   a late joiner replays the log. Live-tested between two rbx-native editors
   and between Studio and rbx-native on a real place; see
   `crates/rbx_presence/README.md` for what was and was not verified.
+- [x] **Native Team Create keeps up with Studio releases (`rbx_tc`)**: the
+  join picks the live Studio release's handshake values (clientsettings) or
+  the newest it has, a refused handshake on a newer release says RbxNative
+  needs an update, an eviction by the same account elsewhere (`0x114`)
+  offers a Rejoin, and the daily watchdog keeps a `team-create-watchdog`
+  issue open while live Studio has no values. Not checked: what real Studio
+  shows when RbxNative takes its session (needs Studio on the same account).
 
 ## What's planned
 

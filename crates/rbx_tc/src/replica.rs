@@ -9,7 +9,7 @@ use crate::{
     items::Item,
     model::Model,
     schema::Schema,
-    session::{Build, Event, Session},
+    session::{Build, Close, Event, Session},
 };
 use rbx_dom::{Change, Ref, WeakDom};
 use std::sync::{mpsc, Arc};
@@ -21,7 +21,7 @@ pub struct Poll {
     /// Remote edits were applied to the editor's DOM.
     pub changed: bool,
     /// Why the connection ended, once it has.
-    pub closed: Option<String>,
+    pub closed: Option<Close>,
     /// Messages for the output panel.
     pub notes: Vec<String>,
     /// What changed in the editor's DOM, for the viewport and Explorer.
@@ -73,7 +73,7 @@ impl Replica {
                                 None => break,
                             },
                             msg = out_rx.recv() => match msg {
-                                Some(m) => if s.send(&m).await.is_err() { let _ = tx.send(Event::Closed("send failed".into())); break },
+                                Some(m) => if s.send(&m).await.is_err() { let _ = tx.send(Event::Closed(Close { code: None, during_handshake: false, why: "send failed".into() })); break },
                                 None => break,
                             },
                         }

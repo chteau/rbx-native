@@ -701,6 +701,7 @@ pub(crate) struct Shell {
     native_tc: Option<native_tc::NativeTc>,
     native_tc_watch: Option<gpui_kit::Task<()>>,
     native_tc_offered: Option<u64>,
+    native_tc_status: Option<native_tc::TcStatus>,
     /// The Test ribbon's Device menu, see `shell::device_sim`.
     device_sim: device_sim::DeviceSim,
     /// The code sign-in window, while open, see `shell::roblox_login`.
@@ -1257,6 +1258,7 @@ impl Shell {
             native_tc: None,
             native_tc_watch: None,
             native_tc_offered: None,
+            native_tc_status: None,
             device_sim: device_sim::DeviceSim::new(
                 device_custom,
                 device_scaling,

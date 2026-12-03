@@ -12,7 +12,10 @@ use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use rbx_tc::{replica::Replica, session::BUILD_0_749};
+use rbx_tc::{
+    replica::Replica,
+    session::{self, Close},
+};
 
 use super::Shell;
 
@@ -24,12 +27,59 @@ const RESEED: Duration = Duration::from_secs(180);
 pub(super) struct NativeTc {
     replica: Replica,
     place: u64,
+    /// Live Studio's release number when the join started, if it could be read.
+    live: Option<String>,
     told_loaded: bool,
     /// The selection last announced, so only changes are sent.
     announced: Vec<rbx_dom::Ref>,
     /// Hash of the saved terrain last laid under the session's, and when it was read.
     seeded: Option<u64>,
     seeded_at: Instant,
+}
+
+/// What the Collaborators dock says about the native session.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum TcStatus {
+    Joining,
+    Connected,
+    /// It ended: why, and whether joining again can help.
+    Ended {
+        text: String,
+        rejoin: bool,
+    },
+}
+
+/// Why a session ended, in words for the user, and whether to offer a rejoin.
+/// `live` is Studio's current release number.
+pub(super) fn explain_close(close: &Close, live: Option<&str>) -> (String, bool) {
+    match close.code {
+        Some(session::CLOSE_OTHER_STUDIO) => (
+            "your account joined this place's Team Create from somewhere else (Roblox Studio or another RbxNative), and an account only gets one session per place, so the newer one took it over. Rejoin to take it back here (the other one then disconnects).".into(),
+            true,
+        ),
+        Some(session::CLOSE_EARLIER_SESSION) => (
+            "your account is still in this place's Team Create somewhere else (Roblox Studio, or this editor's last session), and an account only gets one session per place. Close the place in Studio, wait about a minute for Roblox to let go, then rejoin.".into(),
+            true,
+        ),
+        _ if close.during_handshake && live.is_some_and(session::newer_than_known) => (
+            format!(
+                "Roblox updated Team Create's handshake, this RbxNative needs an update. Studio is on {}, this RbxNative knows up to {}.",
+                live.unwrap_or_default(),
+                session::BUILDS[session::BUILDS.len() - 1].version
+            ),
+            false,
+        ),
+        _ => (format!("disconnected: {close}."), true),
+    }
+}
+
+/// Live Studio's release number, from the same reply the newer-API check
+/// reads. `None` offline or when it can't be read.
+fn live_studio_release() -> Option<String> {
+    if rbx_net::is_offline() {
+        return None;
+    }
+    crate::live_dump::studio_release(crate::live_dump::VERSION_URL).ok()
 }
 
 impl Shell {
@@ -253,7 +303,7 @@ impl Shell {
 
     /// Place › Join Team Create: connects to the linked place's session.
     pub(crate) fn join_team_create(&mut self, cx: &mut Context<Self>) {
-        if self.native_tc.is_some() {
+        if self.native_tc.is_some() || self.native_tc_status == Some(TcStatus::Joining) {
             self.warn("Team Create: already connected to this place.".into(), cx);
             return;
         }
@@ -272,10 +322,33 @@ impl Shell {
             return;
         };
         self.output.push_warning("Team Create: joining\u{2026}");
-        let replica = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
+        self.native_tc_status = Some(TcStatus::Joining);
+        cx.spawn(async move |this, cx| {
+            let live = cx.background_spawn(async { live_studio_release() }).await;
+            let _ = this.update(cx, |shell, cx| {
+                // Left (or failed) while the release was asked for.
+                if shell.native_tc_status == Some(TcStatus::Joining) {
+                    shell.connect_native_tc(place, cookie, live, cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn connect_native_tc(
+        &mut self,
+        place: u64,
+        cookie: rbx_cloud::heartbeats::SessionCookie,
+        live: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let build = session::build_for(live.as_deref());
+        let replica = Replica::connect(cookie.expose_secret().to_string(), place, build);
         self.native_tc = Some(NativeTc {
             replica,
             place,
+            live,
             told_loaded: false,
             announced: Vec::new(),
             seeded: None,
@@ -294,6 +367,7 @@ impl Shell {
     }
 
     pub(crate) fn leave_team_create(&mut self, cx: &mut Context<Self>) {
+        self.native_tc_status = None;
         if let Some(tc) = self.native_tc.take() {
             self.native_tc_watch = None;
             self.output
@@ -409,6 +483,7 @@ impl Shell {
             self.refresh_collaborators(cx);
             if !tc.told_loaded {
                 tc.told_loaded = true;
+                self.native_tc_status = Some(TcStatus::Connected);
                 self.output
                     .push_warning("Team Create: connected. This place is now the live one.");
                 self.seed_native_terrain(tc.place, cx);
@@ -425,10 +500,13 @@ impl Shell {
             self.refresh_collaborators(cx);
             cx.notify();
         }
-        if let Some(why) = poll.closed {
-            self.output
-                .push_warning(&format!("Team Create: disconnected ({why})."));
+        if let Some(close) = poll.closed {
+            let (text, rejoin) = explain_close(&close, tc.live.as_deref());
+            self.output.push_warning(&format!("Team Create: {text}"));
+            self.native_tc_status = Some(TcStatus::Ended { text, rejoin });
             self.native_tc_watch = None;
+            self.set_panel_open(super::Panel::Collaborators, true, cx);
+            self.refresh_collaborators(cx);
             cx.notify();
             return;
         }
@@ -458,4 +536,61 @@ fn saved_terrain(
         stack.extend_from_slice(i.children());
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::explain_close;
+    use rbx_tc::session::{Close, CLOSE_EARLIER_SESSION, CLOSE_HANDSHAKE, CLOSE_OTHER_STUDIO};
+
+    fn close(code: Option<u64>, during_handshake: bool) -> Close {
+        Close {
+            code,
+            during_handshake,
+            why: "raw reason".into(),
+        }
+    }
+
+    #[test]
+    fn a_failed_handshake_on_a_newer_studio_asks_for_an_update() {
+        let (text, rejoin) =
+            explain_close(&close(Some(CLOSE_HANDSHAKE), true), Some("0.750.0.7501234"));
+        assert!(
+            text.starts_with(
+                "Roblox updated Team Create's handshake, this RbxNative needs an update."
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("0.750.0.7501234") && text.contains("0.749"),
+            "{text}"
+        );
+        assert!(!rejoin);
+        // Any failure before the schema counts, not only the handshake code.
+        let (text, _) = explain_close(&close(None, true), Some("0.750.0.1"));
+        assert!(text.contains("needs an update"), "{text}");
+    }
+
+    #[test]
+    fn known_builds_and_late_failures_keep_the_plain_reason() {
+        for (live, during) in [
+            (Some("0.749.0.7491426"), true),
+            (None, true),
+            (Some("0.750.0.1"), false),
+        ] {
+            let (text, rejoin) = explain_close(&close(Some(CLOSE_HANDSHAKE), during), live);
+            assert_eq!(text, "disconnected: raw reason.");
+            assert!(rejoin);
+        }
+    }
+
+    #[test]
+    fn the_same_account_elsewhere_is_explained_and_offers_a_rejoin() {
+        for code in [CLOSE_OTHER_STUDIO, CLOSE_EARLIER_SESSION] {
+            // Even on a newer Studio: this is not the handshake.
+            let (text, rejoin) = explain_close(&close(Some(code), true), Some("0.750.0.1"));
+            assert!(text.contains("one session per place"), "{text}");
+            assert!(rejoin);
+        }
+    }
 }

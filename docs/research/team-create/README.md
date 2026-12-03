@@ -78,6 +78,26 @@ build, capture a Studio join with `tools/tc-capture`, split `90` and `8a` at
 the length prefix of their JSON (take the prefix's own bytes out of the
 constant; it is a varint of one to three bytes) and add a `Build`.
 
+The editor asks clientsettings for the live Studio release before joining
+and uses that release's values when it has them, else the newest. A newer
+release often still accepts the newest values (seen with a faked `0.750`).
+When it doesn't, the server closes during the handshake (a ticket it refuses
+closes with `0x110`), and on a release newer than any `Build` the editor says
+Roblox updated Team Create's handshake instead of showing the code. The daily
+`local-run-watchdog` workflow keeps an issue labelled `team-create-watchdog`
+open while live Studio has no values here.
+
+## One account, two sessions
+
+An account gets one Team Create session per place. Seen live with two
+RbxNative instances on one account: the newer join wins, and the older
+session is closed with application code `0x114` right away. Rejoining from
+the evicted one evicts the other the same way, so the two can trade the
+session back and forth. `0x101` (an earlier session still held) never showed
+up in those runs. What Roblox Studio itself shows when RbxNative takes its
+session wasn't checked: the Studio install used for testing is signed in
+with another account.
+
 ## Presence (seen with a second account in a live place)
 
 - Every client has a `Collaborator` instance under `CollaboratorsService`
@@ -142,4 +162,4 @@ collision data, which the editor does not need. A later run with a real Studio
 doing FillBall/FillBlock/Clear and the Terrain Editor's Generate (up to 1500
 studs, 114 `0x8d` packets) produced no `0xa5` at all, so they are not tied to
 plain terrain edits. Two sessions of one account
-evict each other (close code `0x101`/`0x114`).
+evict each other (see "One account, two sessions").

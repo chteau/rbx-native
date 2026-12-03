@@ -4,6 +4,8 @@ name: Local Run watchdog
 # from, the new or changed members Local Run lacks, and whether the linked
 # Luau is behind live Roblox. The report goes into one open issue labelled
 # local-run-watchdog, rewritten each run (no new issue, no comment, no PR).
+# Same for native Team Create: a Studio release without handshake values in
+# crates/rbx_tc/src/builds keeps one issue labelled team-create-watchdog open.
 on:
   schedule:
     - cron: '30 3 * * *'
@@ -35,7 +37,32 @@ jobs:
         id: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: scripts/local-run-watchdog.sh watchdog.md
+        run: scripts/local-run-watchdog.sh watchdog.md team-create.md
+
+      - name: Open, update or close the Team Create issue
+        if: always() && steps.check.outputs.tc_behind != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEHIND: ${{ steps.check.outputs.tc_behind }}
+        run: |
+          gh label create team-create-watchdog --color 1D76DB \
+            --description "Live Studio build without native Team Create handshake values" 2>/dev/null || true
+          issue=$(gh issue list --label team-create-watchdog --state open --json number --jq '.[0].number // empty')
+          if [ "$BEHIND" = "true" ]; then
+            if [ -z "$issue" ]; then
+              issue=$(gh issue list --label team-create-watchdog --state closed --json number --jq '.[0].number // empty')
+              [ -n "$issue" ] && gh issue reopen "$issue"
+            fi
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --body-file team-create.md
+            else
+              gh issue create --title "Team Create: new Studio build needs handshake values" \
+                --label team-create-watchdog --body-file team-create.md
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file team-create.md
+            gh issue close "$issue" --comment "rbx_tc has values for the live Studio build now, closing. I'll reopen this on the next release without them."
+          fi
 
       # One issue, open only while Local Run is behind (Luau or new/changed
       # members it lacks). Coverage totals alone don't count as behind.

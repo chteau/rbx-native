@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use super::{cached, refresh, Endpoints};
+use super::{cached, refresh, studio_release, Endpoints};
 
 const API_DUMP_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -94,4 +94,10 @@ fn a_dump_that_looks_wrong_is_not_cached() {
     assert!(error.contains("looks wrong"), "{error}");
     assert!(cached(&dir).is_none());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_release_number_comes_from_the_same_reply() {
+    let (base, _) = serve("");
+    assert_eq!(studio_release(&format!("{base}/version")).unwrap(), "0.0.1");
 }
