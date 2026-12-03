@@ -2,6 +2,7 @@
 
 ## 2026-12-03
 
+- **A fresh HumanoidDescription reads like it does in Studio.** Checked every property of `Instance.new("HumanoidDescription")` in the Command Bar against real Studio 0.749. The avatar defaults were already right (yes, the body colours really are black). What was off was the generic stuff: properties scripts can't touch at all, like `AccessoryBlob`, `IsInSandbox` and `PredictionMode`, gave back an empty value instead of Studio's "is not a valid member" error, and the old `className` spelling read empty instead of the class name. Both fixed for every class, not just this one. (@chteau)
 - **The ribbon goes where you want it, and you can make your own toolbars.** Grab the little grip at the left of the ribbon's tabs and drop it on the top, bottom, left or right of the window, or anywhere else to float it. Right-clicking the ribbon or View › Ribbon does the same. On a side it turns into a column: the tabs become a grid, each group's buttons wrap, and it scrolls with arrows when a tab doesn't fit. Right-click any ribbon button and Add to Toolbar puts it on a toolbar of your own, and View › Toolbars › Customize Toolbars lets you pick from every command the palette has, reorder them, rename and delete toolbars. Toolbars dock to any edge or float, show each command's icon (or its name when it has none), grey out when the command can't run and show the shortcut on hover. Where the ribbon sits and your toolbars are saved with the layout, so each named layout keeps its own. (@chteau)
 
 ## v0.3.1
