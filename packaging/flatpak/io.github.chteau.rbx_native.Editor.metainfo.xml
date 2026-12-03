@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.3.1" date="2026-12-03">
+      <description>
+        <p>Team Create without Studio or a plugin: join a place's Roblox-hosted Team Create session from File › Place, see everyone's edits, cameras, selections and scripts live, and send your own, terrain included. Experience Settings can also share an experience with people as editors or players.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-02">
       <description>
         <p>Local Run, our own Roblox runtime: Run and Play (local) with physics, Humanoids, replication and the Core GUI, no Roblox client needed, plus an offline mode for the whole app. Also Script Sync with a folder on disk, a Roblox Studio Dark theme, EditableMesh and EditableImage, CSG on meshes, Team Presence on by default, Studio 0.749's API, and new Roblox API picked up without a new build.</p>
