@@ -169,7 +169,7 @@ impl Shell {
     /// Studio's first Avatar button, in a group of its own: the orange
     /// figure with a gear that opens the Avatar Settings dock.
     fn avatar_settings_tile(&self, cx: &mut Context<Self>) -> AnyElement {
-        let size = px(20.);
+        let size = tokens::ribbon_icon();
         let badge = div()
             .absolute()
             .right(px(-2.))
@@ -189,11 +189,8 @@ impl Shell {
             .relative()
             .flex_none()
             .size(size)
-            .child(
-                Icon::new(IconName::PersonStanding)
-                    .size_full()
-                    .text_color(tokens::warning()),
-            )
+            .text_color(tokens::warning())
+            .child(crate::ribbon_icons::fill(IconName::PersonStanding, size))
             .child(badge);
         let tile = tile_frame("ribbon-avatar-settings", icon, "Settings", true);
         self.ribbon_nav
@@ -395,7 +392,7 @@ impl Shell {
                 .text_size(tokens::text_xs())
                 .line_height(tokens::line_xs())
                 .text_color(tokens::text_label())
-                .child(Icon::new(icon).size(tokens::text_xs()))
+                .child(crate::ribbon_icons::glyph(icon, tokens::text_xs()))
                 .child(div().flex_1().truncate().child(line))
                 .tooltip(move |window, cx| super::tooltip::text(details.clone(), window, cx))
         };
@@ -1021,13 +1018,20 @@ fn cluster_frame(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
     div()
         .id(id.into())
         .flex_none()
-        .size(tokens::scaled_width(if dense() { 32. } else { 38. }))
+        .size(if dense() {
+            tokens::ribbon_cluster().min(tokens::scaled_width(32.))
+        } else {
+            tokens::ribbon_cluster()
+        })
         .flex()
         .items_center()
         .justify_center()
         .rounded(tokens::radius_tile())
         .focus_visible(|this| this.shadow(tokens::focus_ring(tokens::dock())))
-        .child(Icon::new(icon).size(tokens::scaled_width(17.)))
+        .child(crate::ribbon_icons::glyph(
+            icon,
+            tokens::ribbon_cluster_icon(),
+        ))
 }
 
 /// The frame's tile: icon over label, one hit target, full ribbon height.
@@ -1118,7 +1122,7 @@ pub(super) fn base_tile(
     label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
-    tile_frame(id, icon_zone(icon, px(20.)), label, enabled)
+    tile_frame(id, icon_zone(icon, tokens::ribbon_icon()), label, enabled)
 }
 
 /// [`tile`] with a badge beside its icon (the Network tile's connection
@@ -1136,7 +1140,7 @@ pub(super) fn tile_with_badge(
         .flex_none()
         .gap(px(3.))
         .items_center()
-        .child(icon_zone(icon, px(20.)))
+        .child(icon_zone(icon, tokens::ribbon_icon()))
         .child(badge);
     let tile = tile_frame(id, row, label, true).px(px(6.));
     nav.claim(tile, cx)
@@ -1190,7 +1194,15 @@ fn tile_frame(
             }
         })
         .group("ribbon-tile")
-        .child(top)
+        // A colour drawing ignores the disabled text colour an outline
+        // glyph takes, so a greyed tile fades it instead.
+        .map(|this| {
+            if !enabled && crate::ribbon_icons::colour() {
+                this.child(div().opacity(0.4).child(top))
+            } else {
+                this.child(top)
+            }
+        })
         // The whole label, the tile as wide as it needs: Studio sizes its
         // buttons to their names rather than cutting them short.
         .child(
@@ -1256,7 +1268,7 @@ fn icon_zone(icon: IconName, size: Pixels) -> Stateful<Div> {
         .when(!tokens::reduced_motion(), |this| {
             this.group_hover("ribbon-tile", move |this| this.size(lifted))
         })
-        .child(Icon::new(icon).size_full())
+        .child(crate::ribbon_icons::fill(icon, size))
 }
 
 /// The column of narrow rows that sits beside a tile.
@@ -1321,7 +1333,7 @@ fn base_row(id: &'static str, icon: IconName, label: &'static str) -> Stateful<D
         )
         .text_size(tokens::text_xs())
         .line_height(tokens::line_xs())
-        .child(Icon::new(icon).size(tokens::text_xs()))
+        .child(crate::ribbon_icons::glyph(icon, tokens::text_xs()))
         .child(div().flex_1().whitespace_nowrap().child(label))
 }
 
