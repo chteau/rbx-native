@@ -1,28 +1,24 @@
 ---
-title: "Team Create with Studio"
-description: "Work next to people in Studio, through the Team Presence plugin."
+title: "Team Create"
+description: "Join Roblox's real Team Create session, next to people in Studio."
 area: "collab"
 order: 10
 ---
 
-Native Team Create is Roblox's, so it's not something we can rebuild. Instead, a free Studio plugin connects people in Studio with people in RbxNative through a relay. {.lead}
-
-## How to use it
-
-- People in Studio install the [Team Presence plugin](https://create.roblox.com/store/asset/96675894010955). RbxNative has its side built in.
-- Switch on Share my presence in the Collaborators panel (View › Collaborators in RbxNative).
-- Everyone opens the same place and is signed in to Roblox.
+File › Place › Join Team Create joins the place's Roblox-hosted session, the way Studio does. No Studio, no plugin, nothing to install on anyone's side. {.lead}
 
 ## What you get
 
-- Each side sees the others' cameras, selections and open scripts.
-- Presence is end-to-end encrypted with the place's key, the relay only sees ciphertext.
-- A "while you were away" note lists changes since you last opened the place.
-- Add [live co-editing](/features/live-coediting/) to share edits too.
+- Edits from Studio and other RbxNative windows show up live, as undo steps of their own, and yours go out the same way, terrain and script text included.
+- Avatars of everyone connected on the title bar, and the Collaborators dock shows who's in which script.
+- Studio sees your camera, selection and open script like any other collaborator.
+- Experience Settings › Basic Info › Team Create lists the session and lets you add editors and players.
 
 ## Limits
 
-- Presence needs someone with the place open in RbxNative to host the session. With only Studio users, the plugin waits.
-- Turning on Share my presence saves the place's key and relay on Roblox by itself.
+- Needs a Roblox sign-in and the place linked to its Roblox place.
+- Roblox only lets friends edit.
+- Joining replaces the open copy with the server's place, save first.
+- For places without Team Create there's still the optional [Team Presence plugin](/docs/team-create/#the-studio-plugin-optional) and [live co-editing](/features/live-coediting/).
 
 More in the docs: [Team Create](/docs/team-create/). {.see}
