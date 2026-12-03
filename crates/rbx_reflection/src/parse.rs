@@ -56,6 +56,9 @@ struct RawMember {
     // `{Read, Write}` on a property, a plain string on other members.
     #[serde(rename = "Security", default)]
     security: serde_json::Value,
+    // `Full-API-Dump.json` only: a property's value on a fresh instance.
+    #[serde(rename = "Default", default)]
+    default: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -159,6 +162,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 script_writable: member.security["Write"] != "NotAccessibleSecurity",
                 roblox_write: member.security["Write"] == "RobloxScriptSecurity",
                 roblox_read: member.security["Read"] == "RobloxScriptSecurity",
+                dump_default: member.default,
             })
         })
         .collect();

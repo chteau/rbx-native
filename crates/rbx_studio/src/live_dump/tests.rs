@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use super::{cached, refresh, Endpoints};
+use super::{cached, refresh, with_defaults, Endpoints};
 
 const API_DUMP_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -76,7 +76,12 @@ fn a_new_release_is_downloaded_once_and_checked_once_a_day() {
     assert_eq!(refresh(&endpoints, &dir, later).unwrap(), None);
     assert_eq!(
         *asked.lock().unwrap(),
-        ["/version", "/version-test-API-Dump.json", "/version"]
+        [
+            "/version",
+            "/version-test-API-Dump.json",
+            "/version-test-Full-API-Dump.json",
+            "/version"
+        ]
     );
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -94,4 +99,22 @@ fn a_dump_that_looks_wrong_is_not_cached() {
     assert!(error.contains("looks wrong"), "{error}");
     assert!(cached(&dir).is_none());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn only_the_full_dumps_defaults_are_taken() {
+    let dump = r#"{"Classes": [{"Name": "Part", "Members": [
+        {"MemberType": "Property", "Name": "Sheen"}]}], "Enums": []}"#;
+    let full = r#"{"Classes": [
+        {"Name": "Part", "Members": [
+            {"MemberType": "Property", "Name": "Sheen", "Default": "0.5"},
+            {"MemberType": "Property", "Name": "HiddenThing", "Default": "1"}]},
+        {"Name": "InternalService", "Members": []}], "Enums": []}"#;
+    let with: serde_json::Value =
+        serde_json::from_str(&with_defaults(dump, full).unwrap()).unwrap();
+    assert_eq!(
+        with["Classes"],
+        serde_json::json!([{"Name": "Part", "Members": [
+            {"MemberType": "Property", "Name": "Sheen", "Default": "0.5"}]}])
+    );
 }

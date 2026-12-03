@@ -110,17 +110,57 @@ fn refresh(
         return Ok(None);
     }
     let url = format!("{}/{version}-API-Dump.json", endpoints.dump_base);
-    let json = get(&url)?;
+    let mut json = get(&url)?;
     ReflectionDatabase::from_json_str(&json)
         .map_err(|error| error.to_string())
         .and_then(|dump| dump.check_whole())
         .map_err(|error| format!("{version}'s dump looks wrong, kept the cached one: {error}"))?;
+    // The full dump spells each property's default, what a member this
+    // build doesn't know reads and saves as; it also lists hidden members
+    // the plain one leaves out, so only its defaults are taken.
+    if let Ok(full) = get(&format!(
+        "{}/{version}-Full-API-Dump.json",
+        endpoints.dump_base
+    )) {
+        if let Ok(with) = with_defaults(&json, &full) {
+            json = with;
+        }
+    }
     // Renamed into place so a reader never sees half a file.
     let partial = dir.join(format!("{DUMP}.{}.partial", std::process::id()));
     fs::write(&partial, &json).map_err(|error| error.to_string())?;
     fs::rename(&partial, dir.join(DUMP)).map_err(|error| error.to_string())?;
     fs::write(dir.join(VERSION), &version).map_err(|error| error.to_string())?;
     Ok(Some((json, version)))
+}
+
+/// `dump` with each property's `Default` from `full`, the same release's
+/// `Full-API-Dump.json`.
+fn with_defaults(dump: &str, full: &str) -> serde_json::Result<String> {
+    use serde_json::Value;
+    let full: Value = serde_json::from_str(full)?;
+    let mut defaults = std::collections::HashMap::new();
+    for class in full["Classes"].as_array().into_iter().flatten() {
+        for member in class["Members"].as_array().into_iter().flatten() {
+            if let (Some(name), Some(default)) = (member["Name"].as_str(), member.get("Default")) {
+                defaults.insert((class["Name"].as_str(), name), default.clone());
+            }
+        }
+    }
+    let mut dump: Value = serde_json::from_str(dump)?;
+    for class in dump["Classes"].as_array_mut().into_iter().flatten() {
+        let class_name = class["Name"].as_str().map(str::to_owned);
+        for member in class["Members"].as_array_mut().into_iter().flatten() {
+            let key = (
+                class_name.as_deref(),
+                member["Name"].as_str().unwrap_or_default(),
+            );
+            if let Some(default) = defaults.get(&key).cloned() {
+                member["Default"] = default;
+            }
+        }
+    }
+    serde_json::to_string(&dump)
 }
 
 fn get(url: &str) -> Result<String, String> {
