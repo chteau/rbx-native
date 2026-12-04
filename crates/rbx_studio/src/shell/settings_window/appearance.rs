@@ -39,13 +39,13 @@ type Listed = Vec<(String, theme::Manifest)>;
 /// The transform tools, by the key their colour is stored under and the
 /// name their chip shows, in ribbon order.
 const TOOLS: [(&str, &str); 7] = [
-    ("select", "Select"),
-    ("move", "Move"),
-    ("scale", "Scale"),
-    ("rotate", "Rotate"),
-    ("align", "Align"),
-    ("local", "Local"),
-    ("sun", "Sun"),
+    ("select", key!("settingswindow2-tool-select")),
+    ("move", key!("settingswindow2-tool-move")),
+    ("scale", key!("settingswindow2-tool-scale")),
+    ("rotate", key!("settingswindow2-tool-rotate")),
+    ("align", key!("settingswindow2-tool-align")),
+    ("local", key!("settingswindow2-tool-local")),
+    ("sun", key!("settingswindow2-tool-sun")),
 ];
 
 /// Where Install from GitHub is. The shell keeps it, since the install
@@ -66,6 +66,9 @@ pub(super) struct AppearanceControls {
     themes: Vec<String>,
     /// The ribbon's icon style, in [`IconStyle::ALL`]'s order.
     icon_style: Entity<SelectState<Choices>>,
+    /// The UI language, with what each row picks (`None` follows the OS).
+    language: Entity<SelectState<Choices>>,
+    languages: Vec<Option<&'static str>>,
     /// Every theme the dropdown lists, with its manifest: what the theme
     /// cards draw, in the same order.
     pub(super) listed: Listed,
@@ -79,6 +82,8 @@ pub(super) struct AppearanceControls {
     /// Whether the shell's install was running when last seen, to clear
     /// the link and relist the themes once it ends.
     installing: bool,
+    /// The language the dropdowns' rows were last written in.
+    lang: usize,
 }
 
 /// The installed themes' ids, their dropdown labels, the row of `current`
@@ -98,6 +103,56 @@ fn theme_choices(current: &str) -> (Vec<String>, Vec<SharedString>, Option<Index
     let ids: Vec<String> = installed.iter().map(|(id, _)| id.clone()).collect();
     let row = ids.iter().position(|id| id == current).map(IndexPath::new);
     (ids, labels, row, installed)
+}
+
+/// The language dropdown's rows: the OS's first, then each language under
+/// its own name, so anyone can find theirs whatever the UI is in.
+fn language_choices() -> (Vec<Option<&'static str>>, Vec<SharedString>) {
+    let system = t!(
+        "core-language-system",
+        language = crate::i18n::system_name()
+    );
+    let (codes, names): (Vec<_>, Vec<_>) = crate::i18n::languages()
+        .map(|(code, name)| (Some(code), SharedString::from(name)))
+        .unzip();
+    (
+        std::iter::once(None).chain(codes).collect(),
+        std::iter::once(system.into()).chain(names).collect(),
+    )
+}
+
+/// The icon pack dropdown's labels, in `icon_packs`' order.
+fn icon_pack_labels(icon_packs: &[(Option<String>, IconPack)]) -> Vec<SharedString> {
+    icon_packs
+        .iter()
+        .map(|(name, pack)| match (name, pack) {
+            (Some(name), _) => name.clone().into(),
+            (None, IconPack::Dark) => t!("settingswindow2-icon-pack-dark").into(),
+            (None, IconPack::Light) => t!("settingswindow2-icon-pack-light").into(),
+        })
+        .collect()
+}
+
+/// The icon style dropdown's labels.
+fn icon_style_labels() -> Vec<SharedString> {
+    IconStyle::ALL
+        .iter()
+        .map(|style| style.label().into())
+        .collect()
+}
+
+/// Rewrites a dropdown's rows, keeping its selection.
+fn relabel(
+    state: &Entity<SelectState<Choices>>,
+    labels: Vec<SharedString>,
+    window: &mut Window,
+    cx: &mut Context<SettingsWindow>,
+) {
+    state.update(cx, |state, cx| {
+        let row = state.selected_index(cx);
+        state.set_items(SearchableVec::new(labels), window, cx);
+        state.set_selected_index(row, window, cx);
+    });
 }
 
 /// The icon pack dropdown's row for the shell's pack: an installed one by
@@ -135,14 +190,7 @@ impl AppearanceControls {
                 .into_iter()
                 .map(|name| (Some(name), IconPack::Dark)),
         );
-        let pack_labels: Vec<SharedString> = icon_packs
-            .iter()
-            .map(|(name, pack)| match (name, pack) {
-                (Some(name), _) => name.clone().into(),
-                (None, IconPack::Dark) => "Default dark".into(),
-                (None, IconPack::Light) => "Default light".into(),
-            })
-            .collect();
+        let pack_labels = icon_pack_labels(&icon_packs);
         let pack_row = icon_pack_row(&icon_packs, &pack);
         let icon_pack = cx.new(|cx| {
             SelectState::new(
@@ -160,16 +208,28 @@ impl AppearanceControls {
         let theme =
             cx.new(|cx| SelectState::new(SearchableVec::new(theme_labels), theme_row, window, cx));
 
-        let style_labels: Vec<SharedString> = IconStyle::ALL
-            .iter()
-            .map(|style| style.label().into())
-            .collect();
+        let style_labels = icon_style_labels();
         let style_row = IconStyle::ALL
             .iter()
             .position(|style| *style == crate::ribbon_icons::choice())
             .map(IndexPath::new);
         let icon_style =
             cx.new(|cx| SelectState::new(SearchableVec::new(style_labels), style_row, window, cx));
+
+        let (languages, language_labels) = language_choices();
+        let chosen_language = shell.read(cx).appearance.language.clone();
+        let language_row = languages
+            .iter()
+            .position(|code| code.map(str::to_owned) == chosen_language)
+            .map(IndexPath::new);
+        let language = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(language_labels),
+                language_row,
+                window,
+                cx,
+            )
+        });
 
         let (low, high) = tokens::FONT_SCALE_RANGE;
         let ui_scale = cx.new(|_| {
@@ -248,6 +308,22 @@ impl AppearanceControls {
                     }
                 },
             ),
+            cx.subscribe(
+                &language,
+                |this, state, event: &SelectEvent<Choices>, cx| {
+                    let SelectEvent::Confirm(Some(_)) = event else {
+                        return;
+                    };
+                    let row = state.read(cx).selected_index(cx).map(|index| index.row);
+                    if let Some(code) =
+                        row.and_then(|row| this.appearance.languages.get(row).copied())
+                    {
+                        this.shell.update(cx, |shell, cx| {
+                            shell.set_language(code.map(str::to_owned), cx)
+                        });
+                    }
+                },
+            ),
             cx.subscribe(&ui_scale, |this, _, event: &SliderEvent, cx| {
                 if let SliderEvent::Change(SliderValue::Single(value)) = event {
                     let scale = (value * 20.).round() / 20.;
@@ -313,12 +389,15 @@ impl AppearanceControls {
                 theme,
                 themes,
                 icon_style,
+                language,
+                languages,
                 listed,
                 ui_scale,
                 script_font,
                 viewport_font,
                 link,
                 installing,
+                lang: crate::i18n::generation(),
             },
             subscriptions,
         )
@@ -372,7 +451,7 @@ fn open_folder(id: &'static str, folder: Option<std::path::PathBuf>) -> Stateful
         .cursor_pointer()
         .hover(|this| this.bg(tokens::hover()).text_color(tokens::text()))
         .child(icon("folder", 12.))
-        .child("Open folder")
+        .child(t!("settingswindow2-open-folder"))
         .on_click(move |_, _, cx| {
             if let Some(folder) = &folder {
                 let _ = std::fs::create_dir_all(folder);
@@ -417,7 +496,14 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Section> {
-        let (scale, script_font, optimize_graph, accent_changed, tools_changed) = {
+        if crate::i18n::changed(&mut self.appearance.lang) {
+            let packs = icon_pack_labels(&self.appearance.icon_packs);
+            relabel(&self.appearance.icon_pack, packs, window, cx);
+            relabel(&self.appearance.icon_style, icon_style_labels(), window, cx);
+            relabel(&self.appearance.language, language_choices().1, window, cx);
+            self.refresh_themes(window, cx);
+        }
+        let (scale, script_font, optimize_graph, accent_changed, tools_changed, language_chosen) = {
             let shell = self.shell.read(cx);
             (
                 tokens::font_scale(),
@@ -425,6 +511,7 @@ impl SettingsWindow {
                 shell.optimize_graph_on_open,
                 shell.appearance.accent.is_some(),
                 !shell.appearance.tools.is_empty(),
+                shell.appearance.language.is_some(),
             )
         };
         if (self.appearance.ui_scale.read(cx).value().end() - scale).abs() > 1e-3 {
@@ -456,7 +543,7 @@ impl SettingsWindow {
         }
         let (low, high) = tokens::FONT_SCALE_RANGE;
 
-        let mut accent = Section::new("Accent", Vec::new());
+        let mut accent = Section::new(t!("settingswindow2-accent-section"), Vec::new());
         accent.head = Some(self.accent_card(window, cx));
         accent.keywords = &["accent", "colour", "color", "primary"];
         if accent_changed {
@@ -480,11 +567,11 @@ impl SettingsWindow {
             Some(label) => secondary_button("install-theme", "loader", label)
                 .text_color(tokens::text3())
                 .cursor_default(),
-            None => secondary_button("install-theme", "download", "Install")
+            None => secondary_button("install-theme", "download", t!("settingswindow2-install"))
                 .on_click(cx.listener(|this, _, _, cx| this.install_theme(cx))),
         };
         let mut install_row = Row::new(
-            "Install from GitHub",
+            t!("settingswindow2-install-github"),
             h_flex()
                 .gap(px(8.))
                 .items_center()
@@ -510,7 +597,7 @@ impl SettingsWindow {
                 )
                 .child(install_button),
         )
-        .describe("A theme repository\u{2019}s link. Installing it again updates it.");
+        .describe(t!("settingswindow2-install-github-describe"));
         if let Install::Failed(err) = &self.shell.read(cx).theme_install {
             install_row = install_row.below(
                 kit::text(11.5, 16.)
@@ -519,28 +606,33 @@ impl SettingsWindow {
             );
         }
         let mut theme_section = Section::new(
-            "Theme",
+            t!("settingswindow2-theme-section"),
             vec![
                 Row::new(
-                    "Installed themes",
+                    t!("core-setting-installed-themes"),
                     h_flex()
                         .gap(px(8.))
                         .items_center()
                         .child(select(&self.appearance.theme, 200.))
                         .when_some(active, |this, id| {
                             this.child(
-                                destructive_icon("uninstall-theme", "trash", "Uninstall").on_click(
-                                    cx.listener(move |this, _, window, cx| {
+                                destructive_icon(
+                                    "uninstall-theme",
+                                    "trash",
+                                    t!("settingswindow2-uninstall"),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
                                         this.shell
                                             .update(cx, |shell, cx| shell.uninstall_theme(&id, cx));
                                         this.refresh_themes(window, cx);
-                                    }),
-                                ),
+                                    },
+                                )),
                             )
                         })
                         .child(open_folder("open-themes", theme::themes_dir())),
                 )
-                .describe("Folders in the themes folder, plus the five built in."),
+                .describe(t!("settingswindow2-installed-themes-describe")),
                 install_row,
             ],
         );
@@ -552,11 +644,7 @@ impl SettingsWindow {
                         .px(px(16.))
                         .pb(px(12.))
                         .text_color(tokens::text3())
-                        .child(
-                            "Your desktop can\u{2019}t blur behind windows, so this theme \
-                             shows see-through. On GNOME, the Blur my Shell extension can \
-                             blur it.",
-                        ),
+                        .child(t!("settingswindow2-blur-missing")),
                 )
                 .into_any_element(),
             false => self.theme_cards(cx),
@@ -564,10 +652,13 @@ impl SettingsWindow {
 
         let config = crate::settings::default_config_dir();
         let interface = Section::new(
-            "Interface",
+            t!("settingswindow2-interface-section"),
             vec![
+                Row::new(t!("core-language"), select(&self.appearance.language, 180.))
+                    .describe(t!("core-language-describe"))
+                    .changed(language_chosen, |shell, cx| shell.set_language(None, cx)),
                 Row::new(
-                    "Icon pack",
+                    t!("core-setting-icon-pack"),
                     h_flex()
                         .gap(px(8.))
                         .items_center()
@@ -577,11 +668,14 @@ impl SettingsWindow {
                             config.as_ref().map(|dir| dir.join("icon_packs")),
                         )),
                 )
-                .describe("Class icons in the Explorer and Properties."),
-                Row::new("Icon style", select(&self.appearance.icon_style, 180.))
-                    .describe("The ribbon and toolbar icons: outline glyphs or the full-colour set the Roblox Studio themes use."),
+                .describe(t!("settingswindow2-icon-pack-describe")),
                 Row::new(
-                    "UI scale",
+                    t!("settingswindow2-icon-style"),
+                    select(&self.appearance.icon_style, 180.),
+                )
+                .describe(t!("settingswindow2-icon-style-describe")),
+                Row::new(
+                    t!("core-setting-ui-scale"),
                     h_flex()
                         .gap(px(10.))
                         .items_center()
@@ -593,7 +687,7 @@ impl SettingsWindow {
                         ))
                         .child(readout(format!("{scale:.2}\u{d7}"))),
                 )
-                .describe("Everything in the window, text included.")
+                .describe(t!("settingswindow2-ui-scale-describe"))
                 .keys(if cfg!(target_os = "macos") {
                     &["\u{2318}=", "\u{2318}\u{2212}", "\u{2318}0"]
                 } else {
@@ -603,41 +697,40 @@ impl SettingsWindow {
                     shell.set_font_scale(1., cx)
                 }),
                 Row::new(
-                    "Script font size",
+                    t!("settingswindow2-script-font"),
                     number(
                         &self.appearance.script_font.input,
                         "px",
                         script_font_focused,
                     ),
                 )
-                .describe("The Script Editor only, 8 to 32, on top of the UI scale.")
+                .describe(t!("settingswindow2-script-font-describe"))
                 .changed(script_font != SCRIPT_FONT_SIZE, |shell, cx| {
                     shell.set_script_font_size(SCRIPT_FONT_SIZE, cx)
                 }),
                 Row::new(
-                    "Optimize graph when opening a script",
+                    t!("core-setting-optimize-graph"),
                     toggle(
                         "optimize-graph",
                         optimize_graph,
-                        self.set(move |shell, cx| shell.set_optimize_graph_on_open(!optimize_graph, cx)),
+                        self.set(move |shell, cx| {
+                            shell.set_optimize_graph_on_open(!optimize_graph, cx)
+                        }),
                     ),
                 )
-                .describe("Tidies a script\u{2019}s node layout every time its Graph side opens, instead of restoring where you left the nodes.")
+                .describe(t!("settingswindow2-optimize-graph-describe"))
                 .changed(optimize_graph, |shell, cx| {
                     shell.set_optimize_graph_on_open(false, cx)
                 }),
                 Row::new(
-                    "Viewport font size",
+                    t!("settingswindow2-viewport-font"),
                     number(
                         &self.appearance.viewport_font.input,
                         "px",
                         viewport_font_focused,
                     ),
                 )
-                .describe(
-                    "Text the editor draws over the 3D view, 8 to 24, on top of the UI scale. \
-                     Not the place\u{2019}s own GUIs.",
-                )
+                .describe(t!("settingswindow2-viewport-font-describe"))
                 .changed(viewport_font != VIEWPORT_FONT_SIZE, |shell, cx| {
                     shell.set_viewport_font_size(VIEWPORT_FONT_SIZE, cx)
                 }),
@@ -668,7 +761,12 @@ impl SettingsWindow {
                         .border(px(1.5))
                         .border_color(color),
                 )
-                .child(div().text_size(px(12.)).line_height(px(16.)).child(name))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .child(crate::i18n::text(name)),
+                )
                 .child(
                     kit::mono(10.5, 14.)
                         .text_color(tokens::text3())
@@ -685,22 +783,19 @@ impl SettingsWindow {
                 }))
         });
         let mut tool_row = Row::new(
-            "Tool colours",
+            t!("core-setting-tool-colours"),
             kit::destructive_header(
                 "reset-tools",
-                "Reset all",
+                t!("settingswindow2-reset-all"),
                 tools_changed.then_some(self.set(|shell, cx| shell.reset_tool_colors(cx))),
             ),
         )
-        .describe(
-            "Each transform tool\u{2019}s pastel on its ribbon button and viewport handles. \
-             Picked colours must stay 3:1 on the ribbon.",
-        )
+        .describe(t!("settingswindow2-tool-colours-describe"))
         .below(div().grid().grid_cols(4).gap(px(8.)).children(tools));
         if tools_changed {
             tool_row = tool_row.changed(true, |shell, cx| shell.reset_tool_colors(cx));
         }
-        let transform = Section::new("Transform tools", vec![tool_row]);
+        let transform = Section::new(t!("settingswindow2-transform-section"), vec![tool_row]);
 
         vec![accent, theme_section, interface, transform]
     }

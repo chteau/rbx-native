@@ -15,6 +15,8 @@
 //! the same hash. A target with no release asset embeds an empty file, and
 //! the editor falls back to the program on `PATH`. `RBX_BUNDLE_PROGRAMS=0`
 //! does the same for all three, for a packager that ships them itself.
+//!
+//! It also compiles the UI string catalogs in `i18n/` (see `build/i18n.rs`).
 
 use std::env;
 use std::fs;
@@ -23,6 +25,8 @@ use std::path::PathBuf;
 
 use sha2::{Digest as _, Sha256};
 
+#[path = "build/i18n.rs"]
+mod i18n;
 #[path = "build/winres.rs"]
 mod winres;
 
@@ -154,6 +158,10 @@ fn mac_info_plist() {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed={BUNDLE_VARIABLE}");
+    i18n::generate(
+        &PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR")),
+        &PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR")),
+    );
     windows_resources();
     windows_main_stack();
     mac_info_plist();
