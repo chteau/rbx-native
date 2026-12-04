@@ -182,17 +182,18 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .e-rtabs { height: calc(var(--s-ribbon_tabs_height) * 1px); flex: none; display: flex; align-items: center; gap: calc(var(--s-ribbon_tab_gap) * 1px); padding: 0 16px; background: var(--on-ground); font-size: calc(var(--s-text_md) * 1px); line-height: calc(var(--s-line_md) * 1px); color: var(--c-ribbon_tab_text); }
 .e-rtabs span { display: flex; align-items: center; justify-content: center; min-width: calc(var(--s-ribbon_tab_width) * 1px); height: var(--rtab-h); border-radius: var(--rtab-r); }
 .e-rtabs .on { color: var(--c-ribbon_tab_text_active); font-weight: var(--s-ribbon_tab_weight); background: var(--c-ribbon_tab_pill); }
-/* The ribbon as shell::ribbon lays it out: 9/16/11 padding, groups 14px
-   either side of a hairline, 5px between a group's controls. It never gets
-   shorter than a tile's content (5px padding, icon, 2px gap, one label
-   line, 5px padding) or the 44px primary target, plus that padding and
-   its 1px rule. */
-.e-ribbon { height: max(calc(var(--s-ribbon_height) * 1px), max(calc((var(--s-ribbon_icon) + var(--s-line_xs)) * 1px + 12px), 44px) + 21px); flex: none; display: flex; align-items: stretch; gap: 14px; padding: 9px 16px 11px; border-bottom: 1px solid var(--c-border); background: var(--c-chrome); overflow: visible; white-space: nowrap; position: relative; z-index: 3; }
+/* The ribbon as shell::ribbon lays it out: the theme's top and bottom
+   padding, 16px at the sides, groups 14px either side of a hairline, 5px
+   between a group's controls. It never gets shorter than a tile's content
+   (padding, icon, gap, one label line, padding) or the 44px primary target,
+   plus the strip's padding and its 1px rule. */
+.e-ribbon { height: max(calc(var(--s-ribbon_height) * 1px), max(calc((var(--s-ribbon_icon) + var(--s-ribbon_tile_gap) + var(--s-line_xs) + 2 * var(--s-ribbon_tile_pad)) * 1px), 44px) + calc((var(--s-ribbon_pad_top) + var(--s-ribbon_pad_bottom) + 1) * 1px)); flex: none; display: flex; align-items: stretch; gap: 14px; padding: calc(var(--s-ribbon_pad_top) * 1px) 16px calc(var(--s-ribbon_pad_bottom) * 1px); border-bottom: 1px solid var(--c-border); background: var(--c-chrome); overflow: visible; white-space: nowrap; position: relative; z-index: 3; }
 .e-grp { display: flex; align-items: stretch; gap: 5px; flex: none; }
 .e-sep { width: 1px; height: calc(var(--s-separator_height) * 1px); align-self: center; background: var(--c-border); flex: none; }
-/* A tile: icon over label as one centred unit, 2px apart, 5px from the
-   plate on every side, as wide as its label needs. */
-.e-tile { min-width: calc(var(--s-tile_width) * 1px); padding: 5px; border-radius: calc(var(--s-radius) * 1px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--tile-bg); color: var(--c-text_label); font-size: calc(var(--s-text_xs) * 1px); line-height: calc(var(--s-line_xs) * 1px); flex: none; }
+/* A tile: icon over label as one centred unit, the theme's gap apart and
+   its tile padding from the plate on every side, as wide as its label
+   needs. */
+.e-tile { min-width: calc(var(--s-tile_width) * 1px); padding: calc(var(--s-ribbon_tile_pad) * 1px); border-radius: calc(var(--s-radius) * 1px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--s-ribbon_tile_gap) * 1px); background: var(--tile-bg); color: var(--c-text_label); font-size: calc(var(--s-text_xs) * 1px); line-height: calc(var(--s-line_xs) * 1px); flex: none; }
 .e-tile span { width: 100%; text-align: center; white-space: nowrap; }
 .e-tile svg.i, .e-tile img.ci { width: calc(var(--s-ribbon_icon) * 1px); height: calc(var(--s-ribbon_icon) * 1px); flex: none; }
 .e-tile svg.i { stroke-width: 1.5; }

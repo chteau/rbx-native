@@ -1,4 +1,4 @@
-// Built-in themes, copied from assets/themes/ in the editor's repository (0.3.2).
+// Built-in themes, copied from assets/themes/ in the editor's repository (0.3.3).
 // Default holds every token; the others only name what they change.
 export const BASES = {
  "default": {
@@ -129,6 +129,10 @@ export const BASES = {
    "tabs_height": 42,
    "ribbon_tabs_height": 28,
    "ribbon_height": 80,
+   "ribbon_pad_top": 9,
+   "ribbon_pad_bottom": 11,
+   "ribbon_tile_pad": 5,
+   "ribbon_tile_gap": 2,
    "dock_tabs_height": 38,
    "tab_add_width": 42,
    "dock_tab_add_width": 36,
@@ -292,6 +296,10 @@ export const BASES = {
    "menu_bar_height": 18,
    "ribbon_tabs_height": 36,
    "ribbon_height": 59,
+   "ribbon_pad_top": 5,
+   "ribbon_pad_bottom": 1,
+   "ribbon_tile_pad": 4,
+   "ribbon_tile_gap": 6,
    "tile_width": 52,
    "ribbon_icon": 24,
    "ribbon_cluster": 32,
@@ -360,6 +368,10 @@ export const BASES = {
    "menu_bar_height": 18,
    "ribbon_tabs_height": 36,
    "ribbon_height": 59,
+   "ribbon_pad_top": 5,
+   "ribbon_pad_bottom": 1,
+   "ribbon_tile_pad": 4,
+   "ribbon_tile_gap": 6,
    "tile_width": 52,
    "ribbon_icon": 24,
    "ribbon_cluster": 32,
