@@ -3,7 +3,7 @@ teampresence-output-source = Presence
 teampresence-no-changes = No changes to the place since ye were last aboard.
 
 # Relay setup
-teampresence-relay-placeholder = Relay URL (blank = Auto, no account needed)
+teampresence-relay-placeholder = Relay URL (blank = Auto, no account needed), arr
 teampresence-tunnel-failed = blimey, couldn't open the tunnel ({ $why })
 teampresence-tunnel-rate-limited = Cloudflare be rate limitin’ this network
 

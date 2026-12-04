@@ -1,7 +1,7 @@
 # UGC check › reading the item from the place
 ugc-item-gone = That item be gone from the place.
 ugc-handle-missing = Couldn’t find the required MeshPart called Handle inside o’ { $name }
-ugc-pick-item = Pick an Accessory, a MeshPart or a Model
+ugc-pick-item = Pick ye an Accessory, a MeshPart or a Model
 
 # UGC check › downloading meshes and textures
 ugc-mesh-unreadable = The mesh couldn’t be read: { $why }

@@ -21,5 +21,5 @@ output-context-all = All Waters
 output-context-edit = Edit
 output-context-server = Server
 output-context-client = Client
-output-context-user-plugin = User Plugin
-output-context-local-run = Local Run
+output-context-user-plugin = Matey's Plugin
+output-context-local-run = Local Run, arr

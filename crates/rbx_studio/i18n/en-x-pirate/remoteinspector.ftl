@@ -4,7 +4,7 @@ remoteinspector-empty = Start Run (local), Play (local) or Server & Clients to s
 remoteinspector-name-placeholder = Remote name holds
 # Toolbar
 remoteinspector-all-players = All hands
-remoteinspector-both-ways = Both ways
+remoteinspector-both-ways = Both headings
 remoteinspector-way-all-short = S → all
 remoteinspector-resume = Carry on
 remoteinspector-pause = Avast
@@ -14,7 +14,7 @@ remoteinspector-arguments-heading = ARRRGUMENTS
 remoteinspector-way-to-server = client → server
 remoteinspector-way-to-client = server → client
 remoteinspector-way-to-all = server → all
-remoteinspector-no-script-line = no script line
+remoteinspector-no-script-line = nary a script line
 # Call list
 remoteinspector-column-time = Time
 remoteinspector-column-way = Headin’
@@ -28,11 +28,11 @@ remoteinspector-no-calls = No calls yet. Fire a remote in the runnin’ game, ma
 remoteinspector-bytes = { $n } B
 remoteinspector-kilobytes = { $n } KB
 # Output messages
-remoteinspector-output-source = Remote Inspector
+remoteinspector-output-source = Remote Inspector, arr
 remoteinspector-script-only-running = { $script } only exists in the runnin’ game, so its source can’t be shown.
 remoteinspector-exported = Shipped the remote calls off to { $path }
 remoteinspector-write-failed = Couldn't scribe { $path }: { $error }
-remoteinspector-no-save-dialog = no save dialog: { $error }
+remoteinspector-no-save-dialog = no save dialog, arr: { $error }
 # Rates
 remoteinspector-unreliable-over = { $peak } unreliable/s up: over { $limit } sent overboard
 remoteinspector-failed-one = { $n } overboard, lost or failed
@@ -43,5 +43,5 @@ remoteinspector-flag-over-rate = over 500/s: overboard
 remoteinspector-flag-lost = lost at sea
 remoteinspector-flag-resent = resent ×{ $count }
 remoteinspector-flag-error = blimey: { $error }
-remoteinspector-flag-yielded = yielded { $seconds } s
+remoteinspector-flag-yielded = yielded { $seconds } s, arr
 remoteinspector-flag-waiting = waitin’ { $seconds } s

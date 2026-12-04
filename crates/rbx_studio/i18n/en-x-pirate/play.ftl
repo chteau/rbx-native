@@ -18,20 +18,20 @@ play-step-publishing = Publishin’ to the sandbox…
 play-fail-no-key = no Open Cloud API key be set up.
 play-fail-publish = publishin’ to the sandbox foundered: { $err }
 play-restart-failed = Old test servers couldn’t be restarted ({ $err }); give yer API key the universe:write scope so Play never runs aground on a stale server.
-play-rename-scope = Its API key needs the universe.place:write scope.
+play-rename-scope = Its API key be needin’ the universe.place:write scope.
 play-rename-failed = The sandbox couldn’t be rechristened “{ $name }” ({ $err }). { $why }
 play-step-starting = Launchin’ Roblox…
 play-fail-start = Roblox couldn’t be started: { $err }.
 play-step-embedding = Stowin’ the Roblox window aboard…
-play-embed-no-keyboard = { $err } Click the game and it may not get the keyboard.
-play-embed-own-window = { $err } Roblox stays in its own window.
+play-embed-no-keyboard = { $err } Click the game an’ it may not get yer keyboard.
+play-embed-own-window = { $err } Roblox stays in its own window, arr.
 play-sober-update-pending = it be waitin’ on an update for the latest Roblox build
 play-client-switch = { $from } can’t join games right now ({ $why }). This test opens in { $next } instead.
 
 # Running session
 play-teleporting = Teleportin’: followin’ ye to the next server.
 play-followed = Followed ye into the new server.
-play-join-copied = Copied the join link for this server: { $uri }
+play-join-copied = Copied the join link fer this server: { $uri }
 play-join-none = There be no runnin’ Play server to invite mateys to yet.
 play-script-only-in-game = { $path } only lives in the runnin’ game, so its source can’t be shown.
 
@@ -60,8 +60,8 @@ play-network-menu-off = Off (no simulation)
 play-network-flatpak = Not in the Flatpak build: shapin’ the network needs the host's flatpak, unshare and slirp4netns. The GitHub build o’ rbx-native has it.
 
 # Network simulation presets (Studio’s names)
-play-network-preset-fiber = Ideal Fiber
-play-network-preset-broadband = Wired Broadband
+play-network-preset-fiber = Shipshape Fiber
+play-network-preset-broadband = Wired Broadband, arr
 play-network-preset-wifi = Home Wi-Fi
-play-network-preset-4g = Standard Mobile (4G/LTE)
-play-network-preset-3g = Bad Connection (3G)
+play-network-preset-4g = Common Mobile (4G/LTE)
+play-network-preset-3g = Scurvy Connection (3G)

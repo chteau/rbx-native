@@ -12,7 +12,7 @@ misc11-unit-studs = studs
 misc11-unit-degrees = degrees
 misc11-refusal-scale = Scale can’t be keyed on joints, matey
 misc11-refusal-transform = Its Scale handles can’t be keyed on joints; use Haul or Spin
-misc11-refusal-pivot = A joint turns about its own pivot (C0/C1)
+misc11-refusal-pivot = A joint turns about its own pivot (C0/C1), arr
 
 # Wally
 misc11-wally-realm-shared = Shared
@@ -24,8 +24,8 @@ misc11-wally-no-match = { $package } — no published version matches, latest be
 misc11-wally-nothing-published = { $package } — no published version matches (nothin’ published at all)
 
 # 3D view readouts
-misc11-readout-frame-rate = Frame rate
-misc11-readout-quality = Quality level
+misc11-readout-frame-rate = Frame rate, arr
+misc11-readout-quality = Quality notch
 misc11-quality-auto = Auto·Q{ $level }
 misc11-frame-rate-idle = Loafin’
 misc11-frame-rate-measuring = Soundin’…
@@ -37,10 +37,10 @@ misc11-camera-mode-adaptive = Adaptive
 misc11-camera-mode-orbit = Orbit
 
 # Simulated device
-misc11-device-no-vr = Play: not available — Sober has no VR
+misc11-device-no-vr = Play: not available — Sober has no VR, matey
 misc11-device-too-big = Won’t fit — widen the 3D view
 misc11-device-expected = expected { $size }
-misc11-keyboard-cover-note = Keyboard cover — not reported to the game
+misc11-keyboard-cover-note = Keyboard cover — not reported to the game, arr
 
 # Orientation indicator
 misc11-orientation = Bearings

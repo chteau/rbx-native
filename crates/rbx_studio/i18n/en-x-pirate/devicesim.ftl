@@ -26,40 +26,40 @@ devicesim-layout-azerty = AZERTY (français)
 devicesim-input-touch = touch
 devicesim-input-keyboard = keyboard
 devicesim-input-gamepad = gamepad
-devicesim-input-none = no input
-devicesim-summary-ten-foot-on = client { $size } · { $inputs } · ten-foot on
-devicesim-summary-ten-foot-off = client { $size } · { $inputs } · ten-foot off
+devicesim-input-none = nary an input
+devicesim-summary-ten-foot-on = client { $size } · { $inputs } · ten-foot aye
+devicesim-summary-ten-foot-off = client { $size } · { $inputs } · ten-foot nay
 devicesim-summary-keyboard = keyboard hoisted
-devicesim-summary-last-input = last input { $input }
+devicesim-summary-last-input = last input { $input }, arr
 devicesim-check = Device check, arr: { $values }.
 devicesim-check-differs = Device check, arr: { $values }; pretend screen { $screen } (differs).
 devicesim-check-matches = Device check, arr: { $values }; pretend screen { $screen } (matches).
 devicesim-check-unavailable = lost at sea
 
 # Device menu
-devicesim-restart-note = Stop and Play again to switch the client to this device’s input (touch, console or desktop): Sober reads it at launch only.
+devicesim-restart-note = Stop an’ Play again to switch th’ client to this device’s input (touch, console or desktop): Sober reads it at launch only.
 devicesim-tile = Device
 devicesim-current = Yer device
 devicesim-current-hint = No pretendin’: the 3D view and the Play client at their own size and input.
 devicesim-rotate-portrait = Turn to Portrait
 devicesim-rotate-landscape = Turn to Landscape
-devicesim-no-play-hint = Edit preview only. Play: not available — Sober has no VR.
-devicesim-take-screen = Use the Screen size as Custom
+devicesim-no-play-hint = Edit preview only, matey. Play: not available — Sober has no VR.
+devicesim-take-screen = Use th’ Screen size as Custom
 devicesim-take-screen-hint = Scrawl a width and height in the Viewport dock's Screen row first.
 devicesim-custom-platform = Custom platform: { $from } → { $to }
 
 # Device options
 devicesim-keyboard = On-screen keyboard
 devicesim-keyboard-hint = Previews the system keyboard over the bottom o’ the screen. In Play it rises on its own while a TextBox or the chat bar has focus, and game scripts read it as OnScreenKeyboardSize. Roblox’s own UI don’t see it.
-devicesim-back = Android back button
+devicesim-back = Android back button, arr
 devicesim-back-hint = Android devices, durin’ Play: sends Escape to the client, which opens Roblox’s menu as Back does.
-devicesim-back-hint-linux-only = Linux only: the client takes the key through Sober’s window.
-devicesim-layout = Keyboard layout
-devicesim-scaling = Display scaling
+devicesim-back-hint-linux-only = Linux only: th’ client takes th’ key through Sober’s window.
+devicesim-layout = Keyboard layout, arr
+devicesim-scaling = Display scalin’
 devicesim-scaling-fit-hint = As big as the 3D view allows.
-devicesim-scaling-actual-hint = One device point to one editor pixel, the size Play shows the client at.
+devicesim-scaling-actual-hint = One device point to one editor pixel, th’ size Play shows th’ client at.
 devicesim-scaling-physical-hint = The device’s true size, assumin’ 96 dpi × the window’s scale. Monitors, TVs and headsets have no size: fit instead. Play be always 1:1.
 
 # Client errors
 devicesim-cover-error = Keyboard cover: { $error }
-devicesim-back-error = Android back button: { $error }
+devicesim-back-error = Android back button, blimey: { $error }

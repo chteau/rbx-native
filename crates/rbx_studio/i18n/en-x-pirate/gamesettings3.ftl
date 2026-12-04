@@ -1,10 +1,10 @@
 # Game Settings › loading and saving
 gamesettings3-saved-before = Stowed afore that: { $parts }.
 gamesettings3-part-experience = the experience settin’s
-gamesettings3-part-root-place = the root place
+gamesettings3-part-root-place = the root place, arr
 gamesettings3-no-key = No Open Cloud API key be rigged. Add one from Home › Manage key.
 gamesettings3-key-cant-read = This API key can’t read this experience. Check it be granted passage to it in Home › Manage key. ({ $err })
-gamesettings3-key-needs-scope = This key needs { $scope } on this experience — Home › Manage key.
+gamesettings3-key-needs-scope = This key needs { $scope } on this experience, matey — Home › Manage key.
 gamesettings3-not-found = There be no such experience or place.
 gamesettings3-open-in-team-create = The place be open in Team Create; close it there first.
 # Input validation
@@ -24,7 +24,7 @@ gamesettings3-enter-one-of = Enter one o’ these: { $names }.
 gamesettings3-saved-roblox = Stowed on Roblox.
 gamesettings3-saved-both = Stowed in this place an’ on Roblox.
 gamesettings3-saved-place-refused = Stowed in this place; Roblox refused: { $why }
-gamesettings3-no-service = This place has no { $class }.
+gamesettings3-no-service = This place be havin’ no { $class }.
 gamesettings3-set-failed = Couldn’t set { $property }: { $error }
 gamesettings3-saved-place = Stowed in this place.
 # Roblox sign-in
@@ -43,13 +43,13 @@ gamesettings3-place-file-line = Stowed with this file; Roblox sees it when the p
 gamesettings3-unreachable = Out o’ reach from here
 gamesettings3-save = Stow it
 gamesettings3-cancel = Belay
-gamesettings3-key-needs = Key needs { $scopes }
+gamesettings3-key-needs = Key needs { $scopes }, arr
 # Playability
 gamesettings3-playability = Who can play
 gamesettings3-playability-describe = Secret experiences only let in ye an’ folk who can edit it. Goin’ secret throws everyone in its servers overboard.
-gamesettings3-not-public-yet = Roblox won't make this one public yet: { $why }.
+gamesettings3-not-public-yet = Roblox won't make this one public yet, matey: { $why }.
 gamesettings3-change-on-hub = Change this on the Creator Hub, matey
-gamesettings3-gate-questionnaire = it needs the Maturity & Compliance Questionnaire first
+gamesettings3-gate-questionnaire = it needs the Maturity & Compliance Questionnaire first, arr
 gamesettings3-gate-account = yer account hasn't passed its checks fer public experiences
 gamesettings3-gate-other = it ain't eligible
 # Listing and security rows
@@ -59,7 +59,7 @@ gamesettings3-api-access-describe = Enables Studio access to experience services
 gamesettings3-icon-describe = A square PNG or JPEG, 512×512 works best. Roblox inspects it afore anyone lays eyes on it.
 gamesettings3-thumbnails-describe = Up to 10, 1920×1080 works best. Reorder ’em on the Creator Hub.
 gamesettings3-genre-describe = Set on the Creator Hub, which allows a change once every three months, arr.
-gamesettings3-sign-in-to-change = Sign in to change
+gamesettings3-sign-in-to-change = Sign aboard to change
 gamesettings3-try-again = Have another go
 gamesettings3-in-review = Bein’ inspected
 gamesettings3-change = Change ’er…
@@ -74,5 +74,5 @@ gamesettings3-genre = Genre, arr
 gamesettings3-not-linked = This file ain’t lashed to a Roblox place.
 gamesettings3-link-place = Lash to Roblox Place…
 gamesettings3-loading = Haulin’ up settin’s…
-gamesettings3-no-class = No { $class } in this place
+gamesettings3-no-class = Nary a { $class } in this place
 gamesettings3-choose = Pick

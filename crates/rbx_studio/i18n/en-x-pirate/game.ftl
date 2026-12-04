@@ -1,7 +1,7 @@
 # Places bar
 game-bar-places = PLACES
 game-find = Hunt in Game
-game-sync = Sync Shared
+game-sync = Sync Shared Booty
 game-save-all = Stow All
 game-publish-all = Launch All
 game-bar-switch-tooltip = Set sail to this place
@@ -29,23 +29,23 @@ game-find-hint = Searches every script’s Source in every place o’ the game. 
 game-find-no-matches = Nary a match.
 game-find-matching-lines-one = { $n } matchin’ line
 game-find-matching-lines-other = { $n } matchin’ lines
-game-find-summary = { $lines } in { $scripts } across { $places }
-game-find-summary-cut = { $lines } in { $scripts } across { $places } (list cut short)
+game-find-summary = { $lines } in { $scripts } across { $places }, arr
+game-find-summary-cut = { $lines } in { $scripts } across { $places } (list be cut short)
 game-replace-all = Swap All
-game-read-from-file = · not opened, read from file
+game-read-from-file = · not opened, read from file, arr
 
 # Game files
 game-manifest-read-failed = Couldn't read { $path }: { $err }
 game-manifest-invalid = { $path } ain't a proper game file: { $err }
-game-manifest-no-places = { $path } lists no places
+game-manifest-no-places = { $path } lists nary a place
 game-manifest-encode-failed = Couldn't encode { $path }: { $err }
 
 # Open Game
-game-open-prompt = Open Game
-game-open-no-dialog = Open Game: no file dialog: { $err }
+game-open-prompt = Open Yer Game
+game-open-no-dialog = Open Game: no file dialog, blimey: { $err }
 game-open-error = Open Game: { $err }
 game-open-not-place = { $path } be neither a place file nor a .{ $extension } manifest
-game-open-pick-more = pick a .rbxgame manifest, or two or more place files
+game-open-pick-more = pick a .rbxgame manifest, or two or more place files, matey
 
 # Save All / Publish All
 game-save-not-opened = Not opened, naught to stow
@@ -65,7 +65,7 @@ game-uploading = Hoistin’…
 
 # Sync Shared
 game-shared-instance-gone = the instance be gone
-game-sync-window-title = Sync Shared — { $name }
+game-sync-window-title = Sync Shared Booty — { $name }
 game-sync-read-failed = Couldn’t read { $failures }
 game-sync-updated-one = { $label }: { $n } updated
 game-sync-updated-other = { $label }: { $n } updated
@@ -78,17 +78,17 @@ game-sync-no-assets = { $place } holds no shared assets. Pick a Model, Folder or
 game-sync-from = From { $place }: { $assets }. Each place below holdin’ the same asset gets this version.
 game-refresh = Refresh
 game-apply = Apply
-game-apply-places-one = Apply to { $n } place
-game-apply-places-other = Apply to { $n } places
+game-apply-places-one = Apply to { $n } port o’ call
+game-apply-places-other = Apply to { $n } ports o’ call
 game-sync-holds-none = Holds none o’ these assets
-game-sync-differ-one = { $changed } of { $n } asset differ
-game-sync-differ-other = { $changed } of { $n } assets differ
+game-sync-differ-one = { $changed } of { $n } asset be differin’
+game-sync-differ-other = { $changed } of { $n } assets be differin’
 game-sync-up-to-date = Shipshape
 game-sync-identical = identical
 game-sync-view-diff = Spy diff
 
 # Game window
-game-no-such-place = no such place
+game-no-such-place = no such place on the charts
 game-activate-failed = Couldn’t open { $err }
 game-leave-open-failed = Open: { $err }
 game-leave-new-failed = New: { $err }

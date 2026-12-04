@@ -1,20 +1,20 @@
 # Test players
-localrun-player-range = Player1 to Player{ $n }
+localrun-player-range = Player1 to Player{ $n }, arr
 localrun-playing-wearing = Playin’ as { $players }, wearin’ { $name }’s avatar
 localrun-playing-note = Playin’ as { $players }. { $note }
 localrun-view-server = Server
 
 # Test purchase dialog
 localrun-purchase-someone = A scallywag
-localrun-purchase-product = developer product { $id }
-localrun-purchase-game-pass = game pass { $id }
+localrun-purchase-product = developer product { $id }, arr
+localrun-purchase-game-pass = game pass { $id }, arr
 localrun-purchase-bundle = bundle { $id }
 localrun-purchase-subscription = subscription { $id }
 localrun-group-title = Join crew (test)
 localrun-group-text = { $who } be asked to join group { $id }. This be a test: nobody joins nothin’.
-localrun-purchase-avatar-items-one = { $n } avatar items ({ $detail })
-localrun-purchase-avatar-items-other = { $n } avatar items ({ $detail })
-localrun-purchase-roblox-subscription = a Roblox subscription
+localrun-purchase-avatar-items-one = { $n } avatar items o’ booty ({ $detail })
+localrun-purchase-avatar-items-other = { $n } avatar items o’ booty ({ $detail })
+localrun-purchase-roblox-subscription = a Roblox subscription, arr
 localrun-transfer-title = Robux handover (test)
 localrun-transfer-text = { $who } sends { $amount } Robux to user { $receiver }. This be a test: no Robux move.
 localrun-cancel-title = Belay subscription (test)
@@ -39,10 +39,10 @@ localrun-play-started = Play (local) set sail
 localrun-run-started = Local Run set sail
 localrun-play-failed = Play (local) couldn’t set sail: { $why }
 localrun-player-left = { $name } abandoned the game
-localrun-session-ended = { $name } ended the session.
-localrun-clients-ended = Server & Clients ended after { $seconds } s of game time
+localrun-session-ended = { $name } ended the session, arr.
+localrun-clients-ended = Server & Clients ended after { $seconds } s of game time, arr
 localrun-run-stopped = Local Run dropped anchor after { $seconds } s of game time
-localrun-teleport-failed = Teleport to { $file } failed: { $why }
+localrun-teleport-failed = Teleport to { $file } be sunk: { $why }
 localrun-teleporting = Teleportin’ to place { $place }…
 localrun-replay-divergence = Replay { $divergence }
 localrun-player-kicked = { $name } walked the plank: { $message }

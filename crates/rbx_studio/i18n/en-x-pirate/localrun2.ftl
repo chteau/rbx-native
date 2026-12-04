@@ -12,7 +12,7 @@ localrun2-pack-failed = Yer avatar couldn’t be packed ({ $why })
 localrun2-pack-done = Yer avatar be packed
 # Test › Data
 localrun2-data-kept-hint = DataStores be kept from one local run of this place to the next.
-localrun2-data-fresh-hint = Every local run of this place starts with empty DataStores.
+localrun2-data-fresh-hint = Every local run of this place starts with empty DataStores, arr.
 localrun2-data-live-hint = Studio access to API services be on: local runs of this published place read and write its experience’s real DataStores. The first one asks before it starts.
 localrun2-data-off-hint = Studio access to API services be off: DataStore calls fail as they do in Studio.
 localrun2-data-kept = Data: Kept
@@ -26,8 +26,8 @@ localrun2-why-unpublished = the place ain’t published
 localrun2-stores-live = DataStores: live, experience { $id }
 localrun2-stores-live-read-only = DataStores: live, experience { $id } (read-only)
 # Live data question
-localrun2-live-title = Use this experience’s live DataStores?
+localrun2-live-title = Use this experience’s live DataStores, matey?
 localrun2-live-body = Test › Data be Live fer this place, so this run reads and writes the real DataStores of experience { $universe }, the data yer players have, like Studio’s Play with Enable Studio Access to API Services on. I only ask once fer this place.
 localrun2-cancel = Belay
-localrun2-use-live = Use live data
-localrun2-use-local = Use local data
+localrun2-use-live = Use live data, arr
+localrun2-use-local = Use local data, arr

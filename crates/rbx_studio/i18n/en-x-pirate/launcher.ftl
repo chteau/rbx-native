@@ -6,7 +6,7 @@ launcher-publishing-title = Roblox publishin’
 
 # Home inputs
 launcher-search-placeholder = Scour
-launcher-link-placeholder = Place ID or roblox.com/games link
+launcher-link-placeholder = Place ID or roblox.com/games link, arr
 launcher-owner-you = Ye
 launcher-user-fallback = Matey { $id }
 
@@ -16,8 +16,8 @@ launcher-download-not-granted = legacy-asset:manage ain’t granted fer this exp
 
 # New experience
 launcher-name-empty = Enter a name, matey.
-launcher-name-long = Names can be up to 50 characters.
-launcher-description-long = Descriptions can be up to 1000 characters.
+launcher-name-long = Names can be up to 50 characters, matey.
+launcher-description-long = Descriptions can be up to 1000 characters, matey.
 launcher-name-placeholder = Nameless Experience
 launcher-description-placeholder = If ye fancy
 launcher-creator-me = Meself
@@ -30,7 +30,7 @@ launcher-open-all-failed = Couldn’t open every place o’ { $name }
 launcher-open-failed = Couldn’t open { $name }
 launcher-create-place-failed = Couldn’t forge the place
 launcher-loren-prompt = Forge Loren project here
-launcher-picker-failed = Couldn’t open the file picker
+launcher-picker-failed = Couldn’t open the file picker, arr
 launcher-create-loren-failed = Couldn’t forge the Loren project
 launcher-open-prompt = Open
 launcher-download-gone = The place be gone to Davy Jones
@@ -39,7 +39,7 @@ launcher-no-key = no Open Cloud key be stowed
 # Recent menu
 launcher-recent-configure-experience = Rig Experience
 launcher-recent-configure-place = Rig Place
-launcher-recent-open-page = Open Place page
+launcher-recent-open-page = Open Place page, arr
 launcher-recent-archive = Archive
 launcher-recent-restore = Salvage
 launcher-recent-remove = Strike from list
@@ -47,7 +47,7 @@ launcher-recent-local-only = Local only: this file ain't lashed to a Roblox plac
 launcher-recent-archive-sign-in = Archivin’ needs a Roblox sign-in: in the editor, Settings › Account › Roblox sign-in
 launcher-recent-restore-sign-in = Salvagin’ needs a Roblox sign-in: in the editor, Settings › Account › Roblox sign-in
 launcher-archive-expired = { $error }. Yer Roblox sign-in has expired: sign in again in the editor, Settings › Account › Roblox sign-in.
-launcher-update-recent-failed = Couldn’t update Recent
+launcher-update-recent-failed = Couldn’t update Recent, blimey
 
 # Pages and footer
 launcher-page-home = Home Port

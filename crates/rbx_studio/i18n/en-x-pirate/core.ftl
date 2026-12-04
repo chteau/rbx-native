@@ -9,31 +9,31 @@ core-cant-open = Can’t pry open { $file }: { $message }
 
 # Settings rows (their English labels also find their settings.json key in search)
 core-setting-installed-themes = Stowed themes
-core-setting-icon-pack = Icon pack
-core-setting-ui-scale = UI scale
+core-setting-icon-pack = Icon chest
+core-setting-ui-scale = UI scale, arr
 core-setting-optimize-graph = Tidy the graph when openin’ a script
-core-setting-tool-colours = Tool colours
+core-setting-tool-colours = Tool colours, arr
 core-setting-automatic-updates = Self-sailin’ updates
 core-setting-strip-on-publish = Toss editor-only data on publish
 core-setting-move-increment = Move step
 core-setting-rotate-increment = Spin step
-core-setting-show-all-services = Show all services
+core-setting-show-all-services = Show all th’ services
 core-setting-increment-names = Number the names
 core-setting-expand-to-selection = Unfurl to yer pick
 core-setting-insert-anchored = Drop parts anchored
 core-setting-default-services = Usual services
 core-setting-timestamps = Timestamps
-core-setting-rich-text-colours = Rich text colours
-core-setting-dock-layout = Dock layout
+core-setting-rich-text-colours = Rich text colours, arr
+core-setting-dock-layout = Dock layout, arr
 core-setting-output-panel = Ship’s log panel
 core-setting-reduce-motion = Less swayin’
 core-setting-large-targets = Big click targets
-core-setting-server-address = Server address
-core-setting-hover-ruler = Hover ruler
-core-setting-target-snap = Target snap
+core-setting-server-address = Server bearin’s
+core-setting-hover-ruler = Hover ruler, arr
+core-setting-target-snap = Target snap, arr
 core-setting-measurement = Measurin’
 core-setting-dragged-point = Hauled point
-core-setting-snap-to-parts = Snap to parts
+core-setting-snap-to-parts = Snap to parts, arr
 core-setting-align-dragged = Align hauled objects
 
 # UI Editor › resolution presets
@@ -46,7 +46,7 @@ core-resolution-small-phone = Wee phone 320×568
 
 # Properties
 core-category-other = Other Booty
-core-explorer-colour = Explorer Colour
+core-explorer-colour = Explorer Colour, Arr
 
 # Dates (update planning)
 core-date-short = { $weekday } { $day } { $month }, { $time }

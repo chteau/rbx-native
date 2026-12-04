@@ -2,13 +2,13 @@
 uieditor3-auto-layout = auto riggin’
 # Effects section
 uieditor3-effects-title = Sorcery
-uieditor3-shadow-add = Add a shadow (UIShadow)
-uieditor3-shadow-open = Open the shadow
+uieditor3-shadow-add = Add a shadow (UIShadow), matey
+uieditor3-shadow-open = Open yer shadow
 uieditor3-shadow-fold = Furl the shadow
-uieditor3-shadow-name = Drop shadow
+uieditor3-shadow-name = Drop shadow, arr
 uieditor3-shadow-more = More shadow choices
-uieditor3-shadow-hide = Hide the shadow
-uieditor3-shadow-show = Show the shadow
+uieditor3-shadow-hide = Stash the shadow
+uieditor3-shadow-show = Show the shadow, arr
 uieditor3-shadow-remove = Scuttle the shadow
 uieditor3-shadow-offset = Offset
 uieditor3-shadow-blur = Fog

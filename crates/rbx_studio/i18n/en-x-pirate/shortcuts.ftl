@@ -6,11 +6,11 @@ shortcuts-category-explorer = Explorer
 shortcuts-category-tools = Tools o’ trade
 shortcuts-category-camera = Spyglass
 shortcuts-category-terrain = Terrain
-shortcuts-category-script = Script Editor
+shortcuts-category-script = Script Editor, arr
 shortcuts-category-debug = Bilge Debugger
 shortcuts-category-graph = Script Chart
-shortcuts-category-ui-editor = UI Editor
-shortcuts-category-animation = Animation Editor
+shortcuts-category-ui-editor = UI Editor, arr
+shortcuts-category-animation = Animation Editor, arr
 
 # File
 shortcuts-new-place = Fresh
@@ -37,8 +37,8 @@ shortcuts-separate = Cleave Apart
 shortcuts-negate = Negate, arr
 
 # View
-shortcuts-ui-scale-in = Zoom In (UI scale)
-shortcuts-ui-scale-out = Zoom Out (UI scale)
+shortcuts-ui-scale-in = Zoom In (UI scale), arr
+shortcuts-ui-scale-out = Zoom Out (UI scale), arr
 shortcuts-ui-scale-reset = Reset UI Scale, arr
 shortcuts-command-palette = Cap’n’s Palette
 shortcuts-quick-open = Swift Open
@@ -61,7 +61,7 @@ shortcuts-tool-move = Movin’ Tool
 shortcuts-tool-scale = Scalin’ Tool
 shortcuts-tool-rotate = Spinnin’ Tool
 shortcuts-tool-transform = Transform Tool, arr
-shortcuts-toggle-local = Toggle Local/World Space
+shortcuts-toggle-local = Flip Local/World Space
 shortcuts-toggle-joint = Toggle Joint Posin’
 shortcuts-move-increment = Tinker Move Step
 shortcuts-rotate-increment = Tinker Spin Step

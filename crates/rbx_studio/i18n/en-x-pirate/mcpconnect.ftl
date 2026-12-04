@@ -12,13 +12,13 @@ mcpconnect-servers-not-object = its mcpServers ain't an object, so it were left 
 mcpconnect-folder-missing = { $folder } don't exist. Install Claude Desktop and open it once, or copy the snippet by hand.
 mcpconnect-read-failed = couldn't read { $path }: { $error }
 mcpconnect-unchanged = { $path } weren't changed: { $why }
-mcpconnect-backup-failed = couldn't back up { $path }: { $error }
+mcpconnect-backup-failed = couldn't back up { $path }, blimey: { $error }
 mcpconnect-write-failed = couldn't scrawl { $path }: { $error }
 # Test connection errors
 mcpconnect-start-failed = couldn't launch { $path }: { $error }
-mcpconnect-no-pipes = the bridge's pipes weren't opened
+mcpconnect-no-pipes = the bridge's pipes weren't opened, arr
 mcpconnect-stopped-reading = the bridge quit readin': { $error }
-mcpconnect-timeout = the bridge didn't answer within 20 seconds
+mcpconnect-timeout = the bridge didn't answer within 20 seconds, matey
 mcpconnect-exited = the bridge jumped ship before answerin'
 mcpconnect-unknown-error = unknown blunder
 mcpconnect-error-answer = the bridge answered with a blunder: { $error }

@@ -1,12 +1,12 @@
 # Studio Settings › Explorer & Output
 settingswindow5-explorer-section = Explorer
 settingswindow5-all-services-describe = Include services Roblox stows out o’ sight by default.
-settingswindow5-increment-names-describe = A pasted or new Part next to “Part” becomes “Part2”.
+settingswindow5-increment-names-describe = A pasted or new Part next to “Part” becomes “Part2”, arr.
 settingswindow5-expand-selection-describe = Open the tree down to whatever ye select in the viewport.
 settingswindow5-insert-anchored-describe = A Part or MeshPart from the ribbon, Insert Object or the Toolbox starts Anchored, arr.
 settingswindow5-default-services-describe = Click a service to list or hide it while Show all services be off.
 settingswindow5-folder-colours = Hold colours
-settingswindow5-folder-colours-value = Per place
+settingswindow5-folder-colours-value = Per place, arr
 settingswindow5-folder-colours-describe = Set per place from a folder’s right-click menu, so they sail with the place.
 settingswindow5-output-section = Output
 settingswindow5-timestamps-describe = Show the time afore every line. Remembered between voyages.
@@ -26,7 +26,7 @@ settingswindow5-saved-layouts = Stowed layouts
 settingswindow5-saved-layouts-describe = Stow the current arrangement under a name, then click one to switch to it. Stowin’ under a name ye already used replaces it.
 
 # Studio Settings › Accessibility
-settingswindow5-motion-follow = Follow system
+settingswindow5-motion-follow = Follow yer system
 settingswindow5-motion-on = Aye
 settingswindow5-motion-off = Nay
 settingswindow5-appearance-link = Riggin’ looks
@@ -50,7 +50,7 @@ settingswindow5-hosts-none-roblox = No host asked fer yet. The first request to 
 settingswindow5-hosts-none-native = Its plugin.toml lists no host, so every request be refused.
 settingswindow5-allow = Aye, allow
 settingswindow5-deny = Nay, deny
-settingswindow5-per-host = Per host
+settingswindow5-per-host = Per host, arr
 settingswindow5-ask = Ask me
 settingswindow5-host-forget = Forget, ask again next time, arr
 settingswindow5-allowed-one = { $n } allowed, aye

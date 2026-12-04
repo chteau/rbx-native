@@ -1,6 +1,6 @@
 # Conflict row labels
 placemerge-target-attribute = Attribute { $name }
-placemerge-target-source-hunk = Source hunk { $number }
+placemerge-target-source-hunk = Source hunk { $number }, arr
 placemerge-target-removed-ours = Scuttled by us
 placemerge-target-removed-theirs = Scuttled by them
 
@@ -17,7 +17,7 @@ placemerge-applied = Merge applied, arr.
 # Merge sidecar errors
 placemerge-sidecar-unreadable = can’t read { $path }: { $error }
 placemerge-sidecar-not-json = { $path } be not valid JSON: { $error }
-placemerge-sidecar-version = { $path }: unsupported merge sidecar version { $version }
+placemerge-sidecar-version = { $path }: unsupported merge sidecar version { $version }, arr
 placemerge-sidecar-version-missing = (lost at sea)
 placemerge-sidecar-field-missing = { $path }: missin’ "{ $field }"
 placemerge-sidecar-not-base64 = { $path }: "{ $field }" be not base64: { $error }

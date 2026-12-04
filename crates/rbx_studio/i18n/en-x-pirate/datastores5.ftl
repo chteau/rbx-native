@@ -21,15 +21,15 @@ datastores5-queue-review = Inspect and stow…
 # Data Stores section › stores column
 datastores5-stores-deleted = Scuttled
 datastores5-stores-empty = No data stores yet. Game servers make ’em on first write.
-datastores5-stores-title = DATA STORES
+datastores5-stores-title = DATA STORES, ARR
 datastores5-stores-show-deleted = Show scuttled
 
 # Data Stores section › keys column
 datastores5-keys-pick = Pick a data store, matey.
 datastores5-keys-empty = Nary a key
-datastores5-keys-no-match = No keys start with "{ $prefix }"
+datastores5-keys-no-match = Nary a key starts with "{ $prefix }"
 datastores5-keys-scope-tag = scope
 datastores5-keys-title = KEYS · { $store }
 datastores5-keys-new-entry = Fresh entry
 datastores5-keys-scope = Scope
-datastores5-keys-all-scopes = All scopes
+datastores5-keys-all-scopes = All scopes, arr

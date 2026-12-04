@@ -1,5 +1,5 @@
 # UI Editor sub-tabs
-uieditor-tab-canvas = UI Editor
+uieditor-tab-canvas = UI Editor, arr
 uieditor-tab-stylesheet = Stylesheet
 
 # Names of edits, shown before an error in Output
@@ -23,14 +23,14 @@ uieditor-figma-no-screen = Open a ScreenGui on the canvas first, matey.
 uieditor-figma-imported = Plundered from Figma.
 uieditor-figma-kind-page = Page
 uieditor-figma-no-cache = No cache hold
-uieditor-figma-fixture-no-node = No node { $id } in the fixture
+uieditor-figma-fixture-no-node = Nary a node { $id } in the fixture
 uieditor-figma-no-picture = Figma has no likeness o’ that node
 uieditor-figma-no-reference = No reference render while adrift offline
 uieditor-figma-no-key = No Open Cloud API key be set up. Add one from Home › Manage key.
 
 # Figma window
 uieditor-figma-title = Plunder from Figma
-uieditor-figma-link-placeholder = Paste a Figma file or frame link
+uieditor-figma-link-placeholder = Paste ye a Figma file or frame link
 uieditor-figma-filter-placeholder = Sift loaded layers
 uieditor-figma-waiting = Waitin’ for Figma in yer browser…
 uieditor-figma-connected = Hooked up to Figma.
@@ -48,7 +48,7 @@ uieditor-figma-no-secret-flatpak = Figma sign-in ain’t aboard the Flatpak buil
 uieditor-figma-no-secret = Figma sign-in ain’t aboard this build: it has no Figma client secret. Rebuild with RBX_FIGMA_CLIENT_SECRET set to the app’s secret (RBX_FIGMA_CLIENT_SECRET=… cargo build -p rbx_studio).
 uieditor-figma-connect-hint = Hook up yer Figma account to rummage through yer files. rbx-native only asks to read file content.
 uieditor-figma-open = Open
-uieditor-figma-recent = RECENT FILES
+uieditor-figma-recent = RECENT SCROLLS
 uieditor-figma-recent-empty = Files ye open here show up on this list.
 uieditor-figma-select-layer = Pick a layer to spy on it.
 uieditor-figma-node = Node { $id }
@@ -57,9 +57,9 @@ uieditor-figma-review-import = Inspect booty
 # Figma review step
 uieditor-figma-layers-one = { $n } layer
 uieditor-figma-layers-other = { $n } layers
-uieditor-figma-layers-check-one = { $n } layer · { $check } to check
-uieditor-figma-layers-check-other = { $n } layers · { $check } to check
-uieditor-figma-column-layer = FIGMA LAYER
+uieditor-figma-layers-check-one = { $n } layer · { $check } to check, arr
+uieditor-figma-layers-check-other = { $n } layers · { $check } to check, arr
+uieditor-figma-column-layer = FIGMA LAYER, ARR
 uieditor-figma-column-class = CLASS
 uieditor-figma-column-confidence = CERTAINTY
 uieditor-figma-import = Plunder

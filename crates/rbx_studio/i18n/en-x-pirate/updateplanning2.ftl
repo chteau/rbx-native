@@ -3,12 +3,12 @@ updateplanning2-helper-flatpak = The Flatpak build can't install a systemd timer
 updateplanning2-helper-systemd = A systemd user timer (rbx-native-update-planning.timer) runs ’em every minute.
 updateplanning2-helper-launchd = A launchd agent (com.rbx-native-update-planning) runs ’em every minute.
 updateplanning2-helper-task-scheduler = A Task Scheduler task (rbx-native-update-planning) runs ’em every minute.
-updateplanning2-helper-no-home = no HOME
+updateplanning2-helper-no-home = nary a HOME
 
 # Overlay styles
-updateplanning2-style-hourglass = Hourglass band
-updateplanning2-style-sash = Corner sash
-updateplanning2-style-badge = Round badge
+updateplanning2-style-hourglass = Hourglass band, arr
+updateplanning2-style-sash = Corner sash, arr
+updateplanning2-style-badge = Round badge, arr
 
 # Countdown
 updateplanning2-countdown-days = { $d }d { $h }h

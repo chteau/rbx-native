@@ -7,7 +7,7 @@ constrainttool-constraint = Shackle
 
 # Next click
 constrainttool-prompt-place = click a part to plant one
-constrainttool-prompt-first-part = click the first part
+constrainttool-prompt-first-part = click th’ first part
 constrainttool-prompt-second-part = click the part to lash it to
 constrainttool-prompt-single = click a part or a hitch point
 constrainttool-prompt-start = click a part or a hitch point to hoist off
@@ -22,7 +22,7 @@ constrainttool-help-multiple-off = Many Shackles Mode (off)
 constrainttool-help-snapping = Belay snappin’
 
 # Constraint menu
-constrainttool-align-position = Align Position
+constrainttool-align-position = Align Position, Arr
 constrainttool-align-orientation = Align Headin’
 constrainttool-angular-velocity = Spinnin’ Speed
 constrainttool-animation-constraint = Animation Shackle
@@ -30,7 +30,7 @@ constrainttool-ball-socket = Cannonball in Socket
 constrainttool-cylindrical = Barrel-like
 constrainttool-hinge = Hinge
 constrainttool-linear-velocity = Straight Speed
-constrainttool-line-force = Line Force
+constrainttool-line-force = Line Force, Arr
 constrainttool-plane = Plane
 constrainttool-prismatic = Prismatic
 constrainttool-rigid = Stiff Shackle
@@ -40,7 +40,7 @@ constrainttool-spring = Spring
 constrainttool-torque = Torque
 constrainttool-torsion-spring = Twisty Spring
 constrainttool-universal = Universal
-constrainttool-vector-force = Vector Force
+constrainttool-vector-force = Vector Force, Arr
 
 # Ribbon tooltips
 constrainttool-tip-active = { $kind } — { $prompt }. Esc to belay

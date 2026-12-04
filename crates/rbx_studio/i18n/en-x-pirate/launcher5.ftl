@@ -13,11 +13,11 @@ launcher5-publishing-title = Roblox publishin’
 launcher5-publishing-subtitle = The Open Cloud key RbxNative uses to open, stow and publish yer places.
 launcher5-publishing-store-failed = The key couldn’t be stowed in yer system keychain: { $err }
 launcher5-publishing-remove-failed = The key couldn’t be scuttled from yer system keychain: { $err }
-launcher5-publishing-checked-now = checked just now
+launcher5-publishing-checked-now = checked just now, arr
 launcher5-publishing-tag-ready = READY, AYE
 launcher5-publishing-tag-attention = NEEDS AN EYE
 launcher5-publishing-tag-refused = REFUSED
-launcher5-publishing-check-again = Check again
+launcher5-publishing-check-again = Check again, arr
 launcher5-publishing-stored = Stowed encrypted in yer system keychain.
 launcher5-publishing-remove-key = Scuttle key
 launcher5-publishing-replace-key = Swap key
@@ -27,20 +27,20 @@ launcher5-publishing-remove-body = It be deleted from yer system keychain and th
 
 # Setup wizard: steps and title
 launcher5-wizard-title = Rig up publishin’
-launcher5-sign-in-title = Sign in to Roblox
+launcher5-sign-in-title = Sign aboard Roblox
 launcher5-step-welcome = Ahoy
-launcher5-step-welcome-sub = Why RbxNative needs a key
-launcher5-step-sign-in-sub = Team Create, Play, presence
+launcher5-step-welcome-sub = Why RbxNative needs a key, matey
+launcher5-step-sign-in-sub = Team Create, Play, presence, arr
 launcher5-step-create = Forge a key
-launcher5-step-create-sub = On the Creator Dashboard
-launcher5-step-paste = Paste and check
-launcher5-step-paste-sub = See what the key can do
+launcher5-step-create-sub = On the Creator Dashboard, arr
+launcher5-step-paste = Paste an’ check
+launcher5-step-paste-sub = See what the key can do, matey
 launcher5-step-done = All done
 launcher5-open-games = Open yer games
 
 # Rail and footer
-launcher5-rail-three-minutes = About three minutes
-launcher5-rail-one-minute = About a minute
+launcher5-rail-three-minutes = About three minutes, arr
+launcher5-rail-one-minute = About a minute, arr
 launcher5-rail-note = Signin’ in turns on Team Create, Play and In Studio presence. Openin’, stowin’ and publishin’ go through an API key ye create and can revoke any time.
 launcher5-get-started = Set sail
 launcher5-have-key = I have me key
@@ -56,7 +56,7 @@ launcher5-welcome-publish = Stow and publish
 launcher5-welcome-publish-body = Send yer place back to Roblox and publish updates without openin’ Roblox Studio.
 launcher5-welcome-permissions = Yer key, yer permissions
 launcher5-welcome-permissions-body = Ye choose exactly what the key can do. RbxNative never sees yer Roblox password.
-launcher5-welcome-local = Local files don’t need it
+launcher5-welcome-local = Local files don’t need it, matey
 launcher5-welcome-local-body = Openin’ and stowin’ .rbxl and .rbxlx files works with or without a key.
 
 # Sign in
@@ -69,12 +69,12 @@ launcher5-sign-in-skip-note = Skip it and the rest still works; Team Create, Pla
 # Create a key
 launcher5-create-title = Forge an API key
 launcher5-create-body = Follow along on the Creator Dashboard. Keep this porthole open.
-launcher5-create-dashboard = Open Creator Dashboard
-launcher5-create-slide-open = Open API Keys and press Create API Key
-launcher5-create-slide-open-sub = Creator Dashboard → Credentials → API Keys. Name it RbxNative.
-launcher5-create-slide-permissions = Add the three required permissions
-launcher5-create-slide-permissions-sub = universe-places → Write, legacy-asset → Manage, then Inventory → Read.
-launcher5-create-slide-copy = Save & Generate, then copy the key
+launcher5-create-dashboard = Open Creator Dashboard, arr
+launcher5-create-slide-open = Open API Keys an’ press Create API Key
+launcher5-create-slide-open-sub = Creator Dashboard → Credentials → API Keys. Name it RbxNative, matey.
+launcher5-create-slide-permissions = Add the three required permissions, arr
+launcher5-create-slide-permissions-sub = universe-places → Write, legacy-asset → Manage, then Inventory → Read, arr.
+launcher5-create-slide-copy = Save & Generate, then copy yer key
 launcher5-create-slide-copy-sub = Set Security (yer IP, an expiration) first. Roblox shows the key but once.
 launcher5-create-settings-header = USE THESE SETTIN’S
 launcher5-create-row-name = Name
@@ -99,11 +99,11 @@ launcher5-save-failed = Yer system keychain couldn’t be reached, so the key wo
 # Done
 launcher5-done-title = Ye be all set
 launcher5-done-body = Home lists yer experiences now. Pick one and it opens in the editor; Save and Publish send it back to Roblox.
-launcher5-done-counts = { $name } · { $req_on } of { $req_all } required, { $opt_on } of { $opt_all } optional
-launcher5-done-owner-never = Owned by { $owner }. Never expires.
-launcher5-done-owner-expires = Owned by { $owner }. Expires { $date }.
+launcher5-done-counts = { $name } · { $req_on } of { $req_all } required, { $opt_on } of { $opt_all } optional, arr
+launcher5-done-owner-never = Owned by { $owner }. Never expires, arr.
+launcher5-done-owner-expires = Owned by { $owner }. Walks the plank { $date }.
 launcher5-done-stored = Stowed encrypted in yer system keychain
 launcher5-done-stored-body = Yer IP restriction and expiration be what make a copied key useless, so keep ’em on.
 launcher5-done-not-stored = Not stowed: this voyage only
-launcher5-done-change = Change it any time
+launcher5-done-change = Change it any time, matey
 launcher5-done-change-body = Click yer name at the bottom of Home to check the key again, swap it or scuttle it.

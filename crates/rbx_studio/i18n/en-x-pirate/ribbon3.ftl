@@ -1,15 +1,15 @@
 # Ribbon › cloud and avatar tiles
 ribbon3-data-stores-tooltip = Data Stores — plunder and edit the experience's data stores
 ribbon3-update-planning = Update Plottin’
-ribbon3-update-planning-tooltip = Update Planning — countdown icons swapped in on schedule
+ribbon3-update-planning-tooltip = Update Plottin’ — countdown icons swapped in on schedule
 ribbon3-accessory = Trinket
-ribbon3-accessory-tooltip = Accessory — fit a mesh to a body as an accessory or layered clothing, test it, and generate it
+ribbon3-accessory-tooltip = Accessory — fit a mesh to a body as an accessory or layered clothing, test it, and forge it
 ribbon3-ugc-validation = UGC Inspection
-ribbon3-ugc-validation-tooltip = UGC Validation — check an avatar item against Roblox’s Marketplace limits
+ribbon3-ugc-validation-tooltip = UGC Validation — check an avatar item against Roblox’s Marketplace limits, matey
 ribbon3-upload-item = Haul Up Item
-ribbon3-upload-item-tooltip = Upload Item — upload an avatar item and finish it on the Creator Hub
+ribbon3-upload-item-tooltip = Upload Item — hoist an avatar item aloft and finish it on the Creator Hub
 ribbon3-face-preview = Face Peek
-ribbon3-face-preview-tooltip = Face Preview — pose a dynamic head’s FACS controls and see its landmarks
+ribbon3-face-preview-tooltip = Face Preview — pose a dynamic head’s FACS controls and spy its landmarks
 # Ribbon › insert, align, settings
 ribbon3-effect = Effect
 ribbon3-align = Line Up
@@ -26,9 +26,9 @@ ribbon3-ungroup = Disband
 ribbon3-ungroup-none = no Model be selected
 # Ribbon › More
 ribbon3-more = More
-ribbon3-more-sun-tooltip = More — the Sun tool: place the sun or the moon
-ribbon3-more-tooltip = More — Layers, Loren, Data Stores and the place checks
-ribbon3-more-buttons = More buttons
+ribbon3-more-sun-tooltip = More — the Sun tool: place the sun or the moon in yer sky
+ribbon3-more-tooltip = More — Layers, Loren, Data Stores and the place checks, arr
+ribbon3-more-buttons = More buttons, arr
 # Model tab › selection tiles
 ribbon3-no-part = no part be selected
 ribbon3-material = Material

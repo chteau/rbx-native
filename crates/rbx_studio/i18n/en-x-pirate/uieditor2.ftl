@@ -18,7 +18,7 @@ uieditor2-camera = Spyglass
 
 # ViewportFrame sheet › popovers
 uieditor2-picker-count = { $shown } o’ { $total }
-uieditor2-no-match = No match
+uieditor2-no-match = Nary a match
 uieditor2-picker-hint-filtered = Click to stow · sifted by name
 uieditor2-picker-hint = Click to stow · Models and parts ·
 uieditor2-picker-inserted-legend = already aboard
@@ -36,4 +36,4 @@ uieditor2-pan = Pan
 uieditor2-fit = Fit
 uieditor2-reset-camera-tooltip = Reset spyglass (Home)
 uieditor2-frame-background = Frame backdrop
-uieditor2-stage-readout = stage { $width } × { $height } · frame { $frame }
+uieditor2-stage-readout = stage { $width } × { $height } · frame { $frame }, arr

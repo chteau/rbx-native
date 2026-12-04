@@ -10,8 +10,8 @@ robloxpublish2-no-key = No Open Cloud API key be set up. Add one from Home › M
 robloxpublish2-saving = Stowin’ to Roblox
 robloxpublish2-saved = Stowed on Roblox
 robloxpublish2-publishing = Publishin’ to Roblox
-robloxpublish2-published = Published to Roblox
-robloxpublish2-outcome-ok = { $done } as version { $version } of place { $place }
+robloxpublish2-published = Published to Roblox, arr!
+robloxpublish2-outcome-ok = { $done } as version { $version } of place { $place }, arr
 robloxpublish2-outcome-failed = { $action } failed fer place { $place }: { $error }
 
 # Confirmation dialog
@@ -32,7 +32,7 @@ robloxpublish2-failed-title = { $action } failed
 robloxpublish2-failed-unchanged = Place { $place } was not changed on Roblox. Yer local file be untouched.
 robloxpublish2-failed-unknown = The upload to place { $place } may or may not have been applied — check its versions on the Creator Dashboard afore tryin’ again. Yer local file be untouched.
 robloxpublish2-change-place = Change place…
-robloxpublish2-try-again = Try again
+robloxpublish2-try-again = Have another go
 
 # Pre-publish check dialog
 robloxpublish2-check-before-publishing = Inspectin’ afore publishin’
@@ -41,9 +41,9 @@ robloxpublish2-check-found-publishing = The pre-publish check found trouble in t
 robloxpublish2-check-found-saving = The pre-publish check found trouble in this place. Look it over in the Pre-publish dock, or carry on stowin’ as it be.
 robloxpublish2-dont-ask = Don’t ask again fer this place
 robloxpublish2-checking = Inspectin’ assets, scripts and parts…
-robloxpublish2-check-scope = Broken asset ids, deprecated API, parts that fall at start, DataStore calls outside pcall, heavy geometry and the Security Audit's findings.
-robloxpublish2-skip-check = Skip check
-robloxpublish2-more-one = and { $n } more in the Pre-publish dock
-robloxpublish2-more-other = and { $n } more in the Pre-publish dock
+robloxpublish2-check-scope = Broken asset ids, deprecated API, parts that fall at start, DataStore calls outside pcall, heavy geometry and the Security Audit's findings, arr.
+robloxpublish2-skip-check = Skip yer check
+robloxpublish2-more-one = and { $n } more in the Pre-publish dock, matey
+robloxpublish2-more-other = and { $n } more in the Pre-publish dock, matey
 robloxpublish2-review = Look Over
 robloxpublish2-continue = Sail On

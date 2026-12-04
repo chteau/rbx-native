@@ -14,7 +14,7 @@ avatarsettings2-slot-outerwear = Greatcoats
 avatarsettings2-slot-bottoms = Bottoms
 avatarsettings2-slot-left-shoes = Port Boots
 avatarsettings2-slot-right-shoes = Starboard Boots
-avatarsettings2-slot-classic-shirts = Classic Shirts
+avatarsettings2-slot-classic-shirts = Classic Shirts, Arr
 avatarsettings2-slot-classic-t-shirts = Classic T-Shirts
 avatarsettings2-slot-classic-pants = Classic Breeches
 

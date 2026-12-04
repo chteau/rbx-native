@@ -1,9 +1,9 @@
 # Recording file errors
 playtests-file-truncated = file be chopped short
-playtests-file-bad-utf8 = invalid UTF-8 text
-playtests-file-bad-magic = not a recording (bad magic)
+playtests-file-bad-utf8 = invalid UTF-8 text, arr
+playtests-file-bad-magic = not a recordin’ (bad magic)
 playtests-file-newer-version = recording version { $version } be newer than supported
-playtests-file-unknown-tag = unknown event tag { $tag }
+playtests-file-unknown-tag = unknown event tag { $tag }, arr
 
 # Bug report
 playtests-report-more-one = …and { $n } more
@@ -24,18 +24,18 @@ playtests-report-markers = Markers
 playtests-size-bytes = { $size } B
 playtests-size-kilobytes = { $size } KB
 playtests-size-megabytes = { $size } MB
-playtests-repro-no-entry = it has no { $name } inside
+playtests-repro-no-entry = it has no { $name } inside, matey
 playtests-repro-entry-too-big = its { $name } be too big to read
 playtests-repro-entry-damaged = its { $name } be damaged ({ $error })
 playtests-repro-not-zip = it ain't a repro file (not a zip archive)
 playtests-repro-no-manifest = it ain't a repro file (no repro.json inside)
-playtests-repro-manifest-unreadable = its repro.json can't be read ({ $error })
+playtests-repro-manifest-unreadable = its repro.json can't be read, arr ({ $error })
 playtests-repro-other-format = it ain't a repro file (repro.json names another format)
 playtests-repro-newer = it were made by a newer RbxNative ({ $editor }, repro format { $format }); this one, { $running }, reads up to format { $supported }. Update RbxNative to open it
-playtests-repro-unknown-version = unknown version
+playtests-repro-unknown-version = unknown version, arr
 playtests-repro-manifest-incomplete = its repro.json be incomplete ({ $error })
-playtests-repro-unknown-kind = it holds a { $kind } recording, which this RbxNative ({ $running }) can't replay
-playtests-repro-recording-unreadable = its recording can't be read: { $error }
+playtests-repro-unknown-kind = it holds a { $kind } recordin’, which this RbxNative ({ $running }) can't replay
+playtests-repro-recording-unreadable = its recordin’ can't be read: { $error }
 playtests-repro-place-damaged = its place be damaged (it don't match the hash it was stowed with)
 playtests-repro-made-newer = Made with RbxNative { $made }, newer than this one ({ $running }): anythin’ it recorded that this version don’t know be left out o’ the replay.
 playtests-repro-made-other = Made with RbxNative { $made }; this be { $running }.
@@ -44,8 +44,8 @@ playtests-repro-missing-place = This repro don’t carry its place, and place { 
 playtests-repro-missing-own-place = This repro don’t carry its place, and its place ain’t on this computer, so it replays over an empty Baseplate. Open { $name } from Home first to replay it over the real place.
 
 # Session
-playtests-no-config-folder = no config folder to keep it in
-playtests-recorded = Recorded { $duration } with { $players } and { $deaths }; replay it in the Playtests dock.
+playtests-no-config-folder = no config folder to stow it in
+playtests-recorded = Recorded { $duration } with { $players } an’ { $deaths }; replay it in the Playtests dock.
 playtests-save-failed = Couldn’t stow the playtest recording: { $error }
 playtests-rename-failed = Couldn’t rechristen the recording: { $error }
 playtests-delete-failed = Couldn’t scuttle the recording: { $error }
@@ -55,7 +55,7 @@ playtests-empty = Nothin’ recorded fer this place yet. Every Play session reco
 playtests-off = Off
 playtests-heat-presence = Presence
 playtests-heat-stuck = Marooned
-playtests-options = Playtests dock options
+playtests-options = Playtests dock choices
 playtests-pause = Hold
 playtests-play = Play
 playtests-speed = Speed
@@ -66,6 +66,6 @@ playtests-unreadable = Can't read { $file }: { $error }
 playtests-rename = Rechristen
 playtests-export = Ship repro…
 playtests-export-hint = Stow { $name } as one .rbxrepro file to lash to a bug report
-playtests-copy-report = Copy bug report
+playtests-copy-report = Copy bug report, arr
 playtests-copy-report-hint = Copy a Markdown summary: time, mateys, deaths, errors, markers
 playtests-more = More
