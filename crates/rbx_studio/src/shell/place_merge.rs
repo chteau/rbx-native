@@ -97,13 +97,13 @@ pub(crate) fn target_label(target: &Target) -> String {
         Target::Name => "Name".to_string(),
         Target::Class => "ClassName".to_string(),
         Target::Property(name) => name.clone(),
-        Target::Attribute(name) => format!("Attribute {name}"),
-        Target::Source(n) => format!("Source hunk {}", n + 1),
+        Target::Attribute(name) => t!("placemerge-target-attribute", name = name),
+        Target::Source(n) => t!("placemerge-target-source-hunk", number = n + 1),
         Target::Parent => "Parent".to_string(),
         Target::Existence {
             removed_by: Side::Ours,
-        } => "Removed by us".to_string(),
-        Target::Existence { .. } => "Removed by them".to_string(),
+        } => t!("placemerge-target-removed-ours").to_string(),
+        Target::Existence { .. } => t!("placemerge-target-removed-theirs").to_string(),
     }
 }
 
@@ -121,7 +121,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Merge Place: common base".into()),
+            prompt: Some(t!("placemerge-prompt-base").into()),
         });
         cx.spawn(async move |shell, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -135,7 +135,7 @@ impl Shell {
                     files: true,
                     directories: false,
                     multiple: false,
-                    prompt: Some("Merge Place: their version".into()),
+                    prompt: Some(t!("placemerge-prompt-theirs").into()),
                 });
                 cx.spawn(async move |shell, cx| {
                     let Ok(Ok(Some(paths))) = prompt.await else {
@@ -153,7 +153,7 @@ impl Shell {
                             }
                             Err(e) => shell
                                 .output
-                                .push("Merge", Feedback::Error(format!("Merge Place: {e}"))),
+                                .push("Merge", Feedback::Error(t!("placemerge-failed", error = e))),
                         }
                     });
                 })
@@ -194,13 +194,13 @@ impl Shell {
             self.apply_place_merge(&session, cx);
             self.output.push(
                 "Merge",
-                Feedback::Info(format!("Merged {label} with no conflicts.")),
+                Feedback::Info(t!("placemerge-merged-clean", label = label)),
             );
             return;
         }
         self.output.push(
             "Merge",
-            Feedback::Info(format!("{conflicts} conflicts merging {label}")),
+            Feedback::Info(tn!(conflicts, "placemerge-conflicts", label = label)),
         );
         let shell = cx.entity();
         cx.defer(move |cx| {
@@ -223,13 +223,19 @@ impl Shell {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     self.output.push(
                         "Merge",
-                        Feedback::Warning(format!("Could not delete {}: {e}", path.display())),
+                        Feedback::Warning(t!(
+                            "placemerge-delete-failed",
+                            path = path.display(),
+                            error = e
+                        )),
                     );
                 }
             }
         }
-        self.output
-            .push("Merge", Feedback::Info("Merge applied.".to_string()));
+        self.output.push(
+            "Merge",
+            Feedback::Info(t!("placemerge-applied").to_string()),
+        );
         cx.notify();
     }
 }

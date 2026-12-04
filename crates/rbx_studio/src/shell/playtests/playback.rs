@@ -122,8 +122,9 @@ impl Shell {
             if let Err(err) = store::rename(&path, &name) {
                 self.output.push(
                     super::super::play::session::PLAY_SOURCE,
-                    crate::command_bar::Feedback::Warning(format!(
-                        "Could not rename the recording: {err}"
+                    crate::command_bar::Feedback::Warning(t!(
+                        "playtests-rename-failed",
+                        error = err
                     )),
                 );
             }
@@ -141,9 +142,7 @@ impl Shell {
         if let Err(err) = store::delete(&path) {
             self.output.push(
                 super::super::play::session::PLAY_SOURCE,
-                crate::command_bar::Feedback::Warning(format!(
-                    "Could not delete the recording: {err}"
-                )),
+                crate::command_bar::Feedback::Warning(t!("playtests-delete-failed", error = err)),
             );
         }
         self.playtests_refresh(cx);

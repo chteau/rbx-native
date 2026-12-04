@@ -291,29 +291,28 @@ pub(crate) fn edit_kind(
 /// silently rejecting something a real client might accept.
 pub(crate) fn validate_attribute_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
-        return Err("an attribute needs a name".to_owned());
+        return Err(t!("properties2-attribute-name-empty").to_owned());
     }
     if name.chars().count() > MAX_ATTRIBUTE_NAME_LEN {
-        return Err(format!(
-            "attribute names are {MAX_ATTRIBUTE_NAME_LEN} characters or fewer"
+        return Err(t!(
+            "properties2-attribute-name-long",
+            max = MAX_ATTRIBUTE_NAME_LEN
         ));
     }
     if name.starts_with("RBX") {
-        return Err("attribute names cannot start with \"RBX\" (reserved by Roblox)".to_owned());
+        return Err(t!("properties2-attribute-name-reserved").to_owned());
     }
     if !name
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '/' | '_'))
     {
-        return Err(
-            "attribute names allow only letters, numbers, '.', '-', '/' and '_'".to_owned(),
-        );
+        return Err(t!("properties2-attribute-name-characters").to_owned());
     }
     Ok(())
 }
 
 fn gone() -> String {
-    "the instance no longer exists".to_owned()
+    t!("properties2-instance-gone").to_owned()
 }
 
 /// A new attribute named `name` holding `value`. Refused when the name fails
@@ -332,7 +331,10 @@ pub(crate) fn add_attribute(
     let instance = dom.get(reference).ok_or_else(gone)?;
     let mut current = rbx_dom::attributes::decode(instance.properties().get(ATTRIBUTES_PROPERTY));
     if current.contains_key(name) {
-        return Err(format!("{name:?} is already an attribute on this instance"));
+        return Err(t!(
+            "properties2-attribute-exists",
+            name = format!("{name:?}")
+        ));
     }
     current.insert(name.to_owned(), value);
     write_attributes(dom, reference, &current)
@@ -347,7 +349,10 @@ pub(crate) fn remove_attribute(
 ) -> Result<(), String> {
     let mut current = attributes(dom, reference);
     if current.remove(name).is_none() {
-        return Err(format!("{name:?} is not an attribute on this instance"));
+        return Err(t!(
+            "properties2-attribute-missing",
+            name = format!("{name:?}")
+        ));
     }
     write_attributes(dom, reference, &current)
 }
@@ -364,15 +369,19 @@ pub(crate) fn rename_attribute(
 ) -> Result<(), String> {
     let mut current = attributes(dom, reference);
     if !current.contains_key(old_name) {
-        return Err(format!("{old_name:?} is not an attribute on this instance"));
+        return Err(t!(
+            "properties2-attribute-missing",
+            name = format!("{old_name:?}")
+        ));
     }
     if old_name == new_name {
         return Ok(());
     }
     validate_attribute_name(new_name)?;
     if current.contains_key(new_name) {
-        return Err(format!(
-            "{new_name:?} is already an attribute on this instance"
+        return Err(t!(
+            "properties2-attribute-exists",
+            name = format!("{new_name:?}")
         ));
     }
     let value = current.remove(old_name).expect("checked above");
@@ -399,7 +408,7 @@ pub(crate) fn set_attribute_value(
     let mut current = attributes(dom, reference);
     let existing = current
         .get(name)
-        .ok_or_else(|| format!("{name:?} is not an attribute on this instance"))?
+        .ok_or_else(|| t!("properties2-attribute-missing", name = format!("{name:?}")))?
         .clone();
     let value = match (&existing, enum_types(dom, reference).get(name)) {
         (Variant::Enum(_), Some(enum_name)) => super::edit::parse_enum_item(db, enum_name, text)?,
@@ -453,9 +462,8 @@ fn write_with_enums(
     attributes: &BTreeMap<String, Variant>,
     enums: &BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let raw = rbx_dom::attributes::encode(attributes, |name| enums.get(name).cloned()).ok_or_else(
-        || "one of these attributes holds a type this editor cannot write back".to_owned(),
-    )?;
+    let raw = rbx_dom::attributes::encode(attributes, |name| enums.get(name).cloned())
+        .ok_or_else(|| t!("properties2-attribute-unwritable").to_owned())?;
     dom.set_property(
         reference,
         ATTRIBUTES_PROPERTY,
@@ -478,10 +486,10 @@ fn write_with_enums(
 /// here.
 pub(crate) fn add_tag(dom: &mut WeakDom, reference: Ref, tag: &str) -> Result<(), String> {
     if tag.is_empty() {
-        return Err("a tag needs a name".to_owned());
+        return Err(t!("properties2-tag-name-empty").to_owned());
     }
     if tag.contains('\0') {
-        return Err("a tag cannot contain a NUL character".to_owned());
+        return Err(t!("properties2-tag-nul").to_owned());
     }
     let instance = dom.get(reference).ok_or_else(gone)?;
     let mut current: Vec<String> =
@@ -502,7 +510,7 @@ pub(crate) fn remove_tag(dom: &mut WeakDom, reference: Ref, tag: &str) -> Result
     let before = current.len();
     current.retain(|existing| existing != tag);
     if current.len() == before {
-        return Err(format!("{tag:?} is not one of this instance's tags"));
+        return Err(t!("properties2-tag-missing", name = format!("{tag:?}")));
     }
     write_tags(dom, reference, &current)
 }

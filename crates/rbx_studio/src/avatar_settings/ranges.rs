@@ -16,31 +16,31 @@ pub(crate) struct BuildRange {
 
 pub(crate) const BUILD_RANGES: [BuildRange; 5] = [
     BuildRange {
-        label: "Height",
+        label: key!("avatarsettings-build-height"),
         current: "CustomBuildHeight",
         legacy: "CustomHeightScale",
         bounds: (90.0, 105.0),
     },
     BuildRange {
-        label: "Width",
+        label: key!("avatarsettings-build-width"),
         current: "CustomBuildWidth",
         legacy: "CustomWidthScale",
         bounds: (70.0, 100.0),
     },
     BuildRange {
-        label: "Head",
+        label: key!("avatarsettings-build-head"),
         current: "CustomBuildHead",
         legacy: "CustomHeadScale",
         bounds: (95.0, 100.0),
     },
     BuildRange {
-        label: "Body Type",
+        label: key!("avatarsettings-build-body-type"),
         current: "CustomBuildBodyType",
         legacy: "CustomBodyTypeScale",
         bounds: (0.0, 100.0),
     },
     BuildRange {
-        label: "Proportions",
+        label: key!("avatarsettings-build-proportions"),
         current: "CustomBuildProportions",
         legacy: "CustomProportionsScale",
         bounds: (0.0, 100.0),

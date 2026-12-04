@@ -207,7 +207,7 @@ impl Shell {
                             .icon(IconName::Close)
                             .ghost()
                             .xsmall()
-                            .accessibility_label("Close tab")
+                            .accessibility_label(t!("misc8-script-close-tab"))
                             .on_click(cx.listener(move |shell, _, _, cx| {
                                 shell.close_script(reference, cx);
                             })),
@@ -251,6 +251,6 @@ fn no_scripts_open(cx: &App) -> impl IntoElement {
             div()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .child("Double-click a Script in the Explorer to edit it"),
+                .child(t!("misc8-script-empty")),
         )
 }

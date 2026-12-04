@@ -91,13 +91,14 @@ pub(crate) struct HistoryWindow {
     label_input: Entity<InputState>,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Shell {
     /// Brings Version History forward, opening it if it isn't.
     pub(crate) fn open_version_history(&mut self, cx: &mut Context<Self>) {
-        if self.offline_refuses("Version History", cx) {
+        if self.offline_refuses(t!("robloxpublish-history-title"), cx) {
             return;
         }
         if let Some(existing) = &self.version_history {
@@ -131,7 +132,7 @@ impl HistoryWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Version History".into()),
+                title: Some(t!("robloxpublish-history-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -149,11 +150,12 @@ impl HistoryWindow {
     fn new(shell: Entity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search by date, who saved it, or label")
+                .placeholder(t!("robloxpublish-search-placeholder"))
                 .clean_on_escape()
         });
-        let label_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Label this version"));
+        let label_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("robloxpublish-label-this-version"))
+        });
         let subscriptions = vec![
             cx.observe(&shell, |this, shell, cx| {
                 let changes = shell.read(cx).roblox.changes;
@@ -199,6 +201,7 @@ impl HistoryWindow {
             label_input,
             focus,
             scroll: ScrollHandle::new(),
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         this.reload(None, cx);
@@ -323,7 +326,7 @@ impl HistoryWindow {
                 Err(message) => {
                     self.notice = Some(Notice {
                         ok: false,
-                        text: format!("The label couldn\u{2019}t be saved: {message}"),
+                        text: t!("robloxpublish-label-not-saved", message = message),
                     })
                 }
             }
@@ -340,21 +343,24 @@ impl HistoryWindow {
         let Some(target) = self.target().filter(|_| self.busy.is_none()) else {
             return;
         };
-        self.start(format!("Downloading version {version}\u{2026}"), cx);
+        self.start(t!("robloxpublish-downloading", version = version), cx);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { fetch::open_copy(target.place_id, version) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let line = match result {
-                    Ok(path) => Ok(format!(
-                        "Opened version {version} of place {} as a local copy: {}",
-                        target.place_id,
-                        path.display()
+                    Ok(path) => Ok(t!(
+                        "robloxpublish-opened-copy",
+                        version = version,
+                        place = target.place_id,
+                        path = path.display()
                     )),
-                    Err(message) => Err(format!(
-                        "Opening version {version} of place {} failed: {message}",
-                        target.place_id
+                    Err(message) => Err(t!(
+                        "robloxpublish-open-failed",
+                        version = version,
+                        place = target.place_id,
+                        message = message
                     )),
                 };
                 this.finish(line, None, cx);
@@ -376,7 +382,7 @@ impl HistoryWindow {
         let Some(target) = self.target().filter(|_| self.busy.is_none()) else {
             return;
         };
-        self.start(format!("Restoring version {version}\u{2026}"), cx);
+        self.start(t!("robloxpublish-restoring-version", version = version), cx);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { fetch::restore(target, version, mode) })
@@ -388,9 +394,11 @@ impl HistoryWindow {
                     this.reload(this.history.filter, cx);
                 }
                 Err(failure) => {
-                    let line = format!(
-                        "Restoring version {version} of place {} failed: {}",
-                        target.place_id, failure.message
+                    let line = t!(
+                        "robloxpublish-restore-line-failed",
+                        version = version,
+                        place = target.place_id,
+                        message = failure.message
                     );
                     this.finish(Err(line), None, cx);
                     this.dialog = Some(Dialog::Failed {
@@ -457,11 +465,20 @@ impl HistoryWindow {
 /// What a successful restore says, naming the version it made and whether
 /// players now get it.
 fn restored_line(place_id: u64, from: u64, to: u64, mode: PublishMode) -> String {
-    let published = match mode {
-        PublishMode::Saved => "saved, not published",
-        PublishMode::Published => "published",
-    };
-    format!("Restored version {from} of place {place_id} as version {to} ({published})")
+    match mode {
+        PublishMode::Saved => t!(
+            "robloxpublish-restored-saved",
+            from = from,
+            place = place_id,
+            to = to
+        ),
+        PublishMode::Published => t!(
+            "robloxpublish-restored-published",
+            from = from,
+            place = place_id,
+            to = to
+        ),
+    }
 }
 
 #[cfg(test)]

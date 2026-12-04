@@ -91,7 +91,7 @@ pub(super) fn commit_typed(
 ) -> Result<(), String> {
     let instance = dom
         .get(referent)
-        .ok_or_else(|| "the instance no longer exists".to_owned())?;
+        .ok_or_else(|| t!("inputpanel-instance-gone").to_owned())?;
     if property != crate::properties::edit::NAME_PROPERTY
         && db.stored_or_default(instance, property).is_none()
     {
@@ -147,7 +147,7 @@ impl Shell {
                 "input-actions-overflow",
                 gpui_kit::assets::IconName::Ellipsis,
                 16.,
-                "Input Actions dock options",
+                t!("inputpanel-dock-options"),
             ),
             self.move_items(Panel::InputActions),
             cx,

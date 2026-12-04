@@ -25,6 +25,7 @@ pub(in crate::shell) struct ToolbarEditor {
     search: Entity<InputState>,
     name: Entity<InputState>,
     delete_armed: bool,
+    lang: usize,
 }
 
 impl Shell {
@@ -40,13 +41,20 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(editor) = self.bars_ui.editor.as_mut() {
+            if crate::i18n::changed(&mut editor.lang) {
+                editor.search.update(cx, |state, cx| {
+                    state.set_placeholder(t!("bars-editor-search-placeholder"), window, cx)
+                });
+            }
+        }
         let Some(toolbar) = self.bars_ui.requested.take() else {
             return;
         };
         let selected =
             toolbar.or_else(|| self.layout.bars().toolbars.first().map(|t| t.name.clone()));
         let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search commands, e.g. Undo, Part, Explorer")
+            InputState::new(window, cx).placeholder(t!("bars-editor-search-placeholder"))
         });
         cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
@@ -69,6 +77,7 @@ impl Shell {
             search,
             name,
             delete_armed: false,
+            lang: crate::i18n::generation(),
         });
         cx.notify();
     }
@@ -181,7 +190,7 @@ impl Shell {
                 ui::icon_button(
                     "toolbar-new",
                     "plus",
-                    "New Toolbar",
+                    t!("bars-new-toolbar"),
                     Weight::Secondary,
                     true,
                 )
@@ -200,7 +209,7 @@ impl Shell {
             Some(toolbar) => self.toolbar_detail(editor, toolbar, registry, cx),
             None => ui::text(12.5, 19.)
                 .text_color(tokens::text2())
-                .child("Make a toolbar on the left, then pick commands to put on it.")
+                .child(t!("bars-editor-empty"))
                 .into_any_element(),
         };
         let body = h_flex()
@@ -216,15 +225,20 @@ impl Shell {
             ui::dialog(
                 760.,
                 ui::dialog_glyph("panel-top", ui::accent(), tokens::accent_soft()),
-                "Customize Toolbars",
-                "Put any command on a toolbar of your own, dock it to an edge or float it. Toolbars are saved with the layout.",
+                t!("bars-editor-title"),
+                t!("bars-editor-subtitle"),
                 Some(body),
-                vec![ui::button("toolbar-done", "Done", Weight::Primary, false)
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.close_toolbar_editor(cx);
-                        cx.notify();
-                    }))
-                    .into_any_element()],
+                vec![ui::button(
+                    "toolbar-done",
+                    t!("bars-editor-done"),
+                    Weight::Primary,
+                    false,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.close_toolbar_editor(cx);
+                    cx.notify();
+                }))
+                .into_any_element()],
             )
             .into_any_element(),
         )
@@ -253,7 +267,11 @@ impl Shell {
         let delete = ui::icon_button(
             "toolbar-delete",
             "trash",
-            if armed { "Delete?" } else { "Delete" },
+            if armed {
+                t!("bars-editor-delete-confirm")
+            } else {
+                t!("bars-editor-delete")
+            },
             if armed { Weight::Danger } else { Weight::Ghost },
             true,
         )
@@ -303,11 +321,11 @@ impl Shell {
                     ui::text(12., 18.)
                         .p(px(6.))
                         .text_color(tokens::text_muted())
-                        .child("No buttons yet. Add commands from the list below, or right-click a ribbon button."),
+                        .child(t!("bars-editor-no-buttons")),
                 )
             })
             .children(toolbar.commands.iter().enumerate().map(|(index, label)| {
-                let command = commands::find(registry, label);
+                let command = self.saved_command(registry, label);
                 let arrow = |id: &str, icon: IconName, live: bool, earlier: Option<bool>| {
                     div()
                         .id(SharedString::from(format!("toolbar-row-{id}-{index}")))
@@ -320,7 +338,9 @@ impl Shell {
                             true => this
                                 .cursor_pointer()
                                 .text_color(tokens::text_label())
-                                .hover(|this| this.bg(tokens::hover()).text_color(tokens::text_full())),
+                                .hover(|this| {
+                                    this.bg(tokens::hover()).text_color(tokens::text_full())
+                                }),
                             false => this.text_color(tokens::text_disabled()),
                         })
                         .child(Icon::new(icon).size(px(12.)))
@@ -335,7 +355,12 @@ impl Shell {
                 };
                 command_row(("toolbar-held", index), label, command)
                     .child(arrow("up", IconName::ChevronUp, index > 0, Some(true)))
-                    .child(arrow("down", IconName::ChevronDown, index + 1 < count, Some(false)))
+                    .child(arrow(
+                        "down",
+                        IconName::ChevronDown,
+                        index + 1 < count,
+                        Some(false),
+                    ))
                     .child(arrow("remove", IconName::X, true, None))
             }));
         let query = editor.search.read(cx).value().to_string();
@@ -344,10 +369,7 @@ impl Shell {
             ui::text(12., 18.)
                 .p(px(6.))
                 .text_color(tokens::text_muted())
-                .child(format!(
-                    "No command matches \u{201c}{}\u{201d}",
-                    query.trim()
-                ))
+                .child(t!("bars-editor-no-match", query = query.trim()))
         });
         let results = v_flex()
             .id("toolbar-results")
@@ -361,7 +383,12 @@ impl Shell {
             .children(none)
             .children(found.into_iter().take(SHOWN).map(|index| {
                 let command = &registry[index];
-                let label = command.label.to_string();
+                let label = self
+                    .bars_ui
+                    .saved
+                    .borrow()
+                    .get(index)
+                    .map_or_else(|| command.label.to_string(), |row| row.label.to_string());
                 let held = toolbar.commands.contains(&label);
                 command_row(("toolbar-found", index), &label, Some(command))
                     .cursor_pointer()
@@ -382,9 +409,9 @@ impl Shell {
                     .when(!command.cut_off(), |this| {
                         this.tooltip(move |window, cx| {
                             let text = if held {
-                                "On this toolbar"
+                                t!("bars-editor-on-toolbar")
                             } else {
-                                "Add to this toolbar"
+                                t!("bars-editor-add-to-this")
                             };
                             tooltip::text(text, window, cx)
                         })
@@ -416,11 +443,11 @@ impl Shell {
                     .child(name_field)
                     .child(delete),
             )
-            .child(heading("Where it sits"))
+            .child(heading(t!("bars-editor-where")))
             .child(places)
-            .child(heading("Buttons"))
+            .child(heading(t!("bars-editor-buttons")))
             .child(buttons)
-            .child(heading("Add a command"))
+            .child(heading(t!("bars-editor-add-command")))
             .child(search)
             .child(results)
             .into_any_element()
@@ -461,7 +488,11 @@ fn command_row(id: impl Into<ElementId>, label: &str, command: Option<&Command>)
                 .flex_none()
                 .when_some(icon, |this, icon| this.child(Icon::new(icon).size(px(14.)))),
         )
-        .child(div().flex_1().min_w_0().truncate().child(label.to_owned()))
+        .child(
+            div().flex_1().min_w_0().truncate().child(
+                command.map_or_else(|| label.to_owned(), |command| command.label.to_string()),
+            ),
+        )
         .children(command.and_then(|c| c.hint.clone()).map(|keys| {
             div()
                 .flex_none()

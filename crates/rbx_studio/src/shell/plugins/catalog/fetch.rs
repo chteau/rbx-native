@@ -18,15 +18,13 @@ pub(in crate::shell) fn client() -> Client {
 pub(super) fn download(id: u64) -> Result<Vec<u8>, String> {
     let content = client().asset(id).map_err(|err| match err {
         rbx_cloud::CloudError::AuthRequired { .. } | rbx_cloud::CloudError::NoApiKey => {
-            "Roblox wants you signed in to download plugins: add an Open Cloud key from \
-             Home \u{203a} Manage key."
-                .to_owned()
+            t!("plugins-download-sign-in").to_owned()
         }
         other => other.to_string(),
     })?;
     match content.asset_type_id {
         Some(PLUGIN_TYPE) | None => Ok(content.bytes),
-        Some(other) => Err(format!("Asset {id} is not a plugin (type {other}).")),
+        Some(other) => Err(t!("plugins-not-a-plugin", id = id, kind = other)),
     }
 }
 

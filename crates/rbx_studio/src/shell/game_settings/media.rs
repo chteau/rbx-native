@@ -145,14 +145,19 @@ impl NewImage {
 pub(super) fn load_image(
     path: &std::path::Path,
 ) -> Result<(Vec<u8>, Option<Arc<RenderImage>>), String> {
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("Couldn\u{2019}t read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| {
+        t!(
+            "gamesettings3-image-read-failed",
+            path = path.display(),
+            error = e
+        )
+    })?;
     let format = image::guess_format(&bytes).ok();
     if !matches!(
         format,
         Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)
     ) {
-        return Err("Roblox takes PNG or JPEG images.".to_string());
+        return Err(t!("gamesettings3-image-format").to_string());
     }
     Ok((bytes.clone(), decode(&bytes)))
 }

@@ -252,105 +252,105 @@ impl Shell {
             row(
                 "cut",
                 IconName::Scissors,
-                "Cut",
+                t!("exploreredit-cut"),
                 live.clipboard,
                 |shell, _, cx| shell.cut_selected(cx),
             ),
             row(
                 "copy",
                 IconName::Copy,
-                "Copy",
+                t!("exploreredit-copy"),
                 live.clipboard,
                 |shell, _, cx| shell.copy_selected(cx),
             ),
             row(
                 "copy-path",
                 IconName::Link,
-                "Copy Path",
+                t!("exploreredit-copy-path"),
                 true,
                 |shell, _, cx| shell.copy_selected_paths(cx),
             ),
             row(
                 "duplicate",
                 IconName::CopyPlus,
-                "Duplicate",
+                t!("exploreredit-duplicate"),
                 live.clipboard,
                 |shell, _, cx| shell.duplicate_selected(cx),
             ),
             row(
                 "paste-into",
                 IconName::ClipboardPaste,
-                "Paste Into",
+                t!("exploreredit-paste-into"),
                 live.paste,
                 |shell, _, cx| shell.paste_into_selected(cx),
             ),
             row(
                 "paste-into-original",
                 IconName::ClipboardPaste,
-                "Paste into at Original Location",
+                t!("exploreredit-paste-into-original"),
                 live.paste,
                 |shell, _, cx| shell.paste_into_at_original(cx),
             ),
             row(
                 "copy-properties",
                 IconName::ClipboardCopy,
-                "Copy Properties",
+                t!("exploreredit-copy-properties"),
                 true,
                 move |shell, _, cx| shell.copy_properties_of(target, cx),
             ),
             row(
                 "paste-properties",
                 IconName::ClipboardPaste,
-                "Paste Properties",
+                t!("exploreredit-paste-properties"),
                 pastable,
                 |shell, _, cx| shell.paste_properties(cx),
             ),
             row(
                 "rename",
                 IconName::Pencil,
-                "Rename",
+                t!("exploreredit-rename"),
                 live.rename,
                 move |shell, window, cx| shell.begin_rename(target, window, cx),
             ),
             row(
                 "insert",
                 IconName::Plus,
-                "Insert Object…",
+                t!("exploreredit-insert-object"),
                 true,
                 move |shell, window, cx| shell.open_insert_picker(target, window, cx),
             ),
             row(
                 "insert-from-file",
                 IconName::FileBox,
-                "Insert from File\u{2026}",
+                t!("exploreredit-insert-from-file"),
                 true,
                 move |shell, _, cx| shell.insert_from_file(Some(target), cx),
             ),
             row(
                 "select-children",
                 IconName::ListTree,
-                "Select Children",
+                t!("exploreredit-select-children"),
                 live.children,
                 move |shell, _, cx| shell.select_children_of(target, cx),
             ),
             row(
                 "expand-all",
                 IconName::ChevronsUpDown,
-                "Expand All",
+                t!("exploreredit-expand-all"),
                 live.children,
                 move |shell, _, cx| shell.set_subtree_expanded(target, true, cx),
             ),
             row(
                 "collapse-all",
                 IconName::ChevronsDownUp,
-                "Collapse All",
+                t!("exploreredit-collapse-all"),
                 live.children,
                 move |shell, _, cx| shell.set_subtree_expanded(target, false, cx),
             ),
             row(
                 "change-class",
                 IconName::Replace,
-                "Change Class…",
+                t!("exploreredit-change-class"),
                 live.change_class,
                 |shell, window, cx| {
                     let targets = shell.selected_all().to_vec();
@@ -360,14 +360,14 @@ impl Shell {
             row(
                 "freeze-rotation",
                 IconName::Rotate3d,
-                "Freeze Rotation",
+                t!("exploreredit-freeze-rotation"),
                 live.freeze,
                 |shell, _, cx| shell.freeze_selected(cx),
             ),
             row(
                 "play-animation",
                 IconName::Play,
-                "Play Animation",
+                t!("exploreredit-play-animation"),
                 playable,
                 move |shell, _, cx| shell.play_published_animation(target, cx),
             ),
@@ -375,9 +375,9 @@ impl Shell {
                 "group",
                 IconName::Package,
                 if canvas {
-                    "Group in a Frame"
+                    t!("exploreredit-group-frame")
                 } else {
-                    "Group as Model"
+                    t!("exploreredit-group-model")
                 },
                 live.group,
                 |shell, _, cx| shell.group_selected(cx),
@@ -385,35 +385,35 @@ impl Shell {
             row(
                 "ungroup",
                 IconName::PackageOpen,
-                "Ungroup",
+                t!("exploreredit-ungroup"),
                 live.ungroup,
                 |shell, _, cx| shell.ungroup_selected(cx),
             ),
             row(
                 "move-to-layer",
                 IconName::Layers,
-                "Move to Active Layer",
+                t!("exploreredit-move-to-layer"),
                 true,
                 |shell, _, cx| shell.assign_selection_to_active_layer(cx),
             ),
             row(
                 "remove-from-layer",
                 IconName::Layers,
-                "Remove from Layer",
+                t!("exploreredit-remove-from-layer"),
                 true,
                 |shell, _, cx| shell.assign_selection_to_layer(None, cx),
             ),
             row(
                 "pin-note",
                 IconName::Pencil,
-                "Pin Note",
+                t!("exploreredit-pin-note"),
                 true,
                 |shell, window, cx| shell.pin_note(window, cx),
             ),
             row(
                 "delete",
                 IconName::Trash,
-                "Delete",
+                t!("exploreredit-delete"),
                 live.delete,
                 |shell, _, cx| shell.delete_selected(cx),
             ),
@@ -421,9 +421,9 @@ impl Shell {
                 "script-sync",
                 IconName::RefreshCw,
                 if self.is_sync_root(target) {
-                    "Stop Sync"
+                    t!("exploreredit-stop-sync")
                 } else {
-                    "Sync with Directory\u{2026}"
+                    t!("exploreredit-start-sync")
                 },
                 self.is_sync_root(target) || self.can_start_sync(target),
                 move |shell, _, cx| {
@@ -437,28 +437,28 @@ impl Shell {
             row(
                 "save-to-file",
                 IconName::Save,
-                "Save to File…",
+                t!("exploreredit-save-to-file"),
                 true,
                 |shell, _, cx| shell.export_selected(Export::Model, cx),
             ),
             row(
                 "export-obj",
                 IconName::FileAxis3d,
-                "Export Selection…",
+                t!("exploreredit-export-selection"),
                 live.export_mesh,
                 |shell, _, cx| shell.export_selected(Export::Obj, cx),
             ),
             row(
                 "export-gltf",
                 IconName::FileBox,
-                "Export as glTF…",
+                t!("exploreredit-export-gltf"),
                 live.export_mesh,
                 |shell, _, cx| shell.export_selected(Export::Gltf, cx),
             ),
             row(
                 "export-fbx",
                 IconName::FileBox,
-                "Export as FBX…",
+                t!("exploreredit-export-fbx"),
                 live.export_mesh,
                 |shell, _, cx| shell.export_selected(Export::Fbx, cx),
             ),
@@ -524,7 +524,7 @@ fn reimport_rows(live: reimport::Rows, watched: bool, offline: bool, target: Ref
         cloud_row(
             "reimport",
             IconName::RefreshCw,
-            "Reimport",
+            t!("exploreredit-reimport"),
             live.configured,
             offline,
             move |shell, _, cx| shell.reimport(target, cx),
@@ -532,14 +532,14 @@ fn reimport_rows(live: reimport::Rows, watched: bool, offline: bool, target: Ref
         row(
             "reimport-configure",
             IconName::FolderOpen,
-            "Configure Reimport\u{2026}",
+            t!("exploreredit-reimport-configure"),
             live.model,
             move |shell, _, cx| shell.configure_reimport(target, cx),
         ),
         row(
             "reimport-remove",
             IconName::Unlink,
-            "Remove Reimport Config",
+            t!("exploreredit-reimport-remove"),
             live.has_id,
             move |shell, _, cx| shell.remove_reimport_config(target, cx),
         ),
@@ -550,7 +550,7 @@ fn reimport_rows(live: reimport::Rows, watched: bool, offline: bool, target: Ref
             } else {
                 IconName::RefreshCwOff
             },
-            "Auto-Reimport",
+            t!("exploreredit-auto-reimport"),
             live.configured,
             move |shell, _, cx| shell.toggle_auto_reimport(target, cx),
         ),

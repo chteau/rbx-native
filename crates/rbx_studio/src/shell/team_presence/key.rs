@@ -68,7 +68,8 @@ fn fetch_saved_key(
     let bytes = client
         .download_place(place)
         .map_err(|err| err.to_string())?;
-    let dom = rbx_viewer::parse_place(&bytes, std::path::Path::new("the saved place"))?;
+    let dom =
+        rbx_viewer::parse_place(&bytes, std::path::Path::new(t!("teampresence-saved-place")))?;
     Ok((newest, rbx_presence::secret::read(&dom)))
 }
 
@@ -106,24 +107,21 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         if !written {
             self.output.push(
-                "Presence",
-                Feedback::Error(
-                    "This place has no ServerStorage to keep the presence key in.".into(),
-                ),
+                t!("teampresence-output-source"),
+                Feedback::Error(t!("teampresence-no-storage-key").into()),
             );
             return None;
         }
         self.team_presence.minted = minted;
         let said = match (had.is_some(), minted) {
-            (true, _) => {
-                "Saved the presence relay into this place. Save or Publish so collaborators get it."
-            }
-            (false, true) => {
-                "Put a new presence key into this place. Save or Publish so collaborators get it."
-            }
-            (false, false) => "Using the presence key saved in this place on Roblox.",
+            (true, _) => t!("teampresence-relay-added"),
+            (false, true) => t!("teampresence-key-added"),
+            (false, false) => t!("teampresence-using-saved-key"),
         };
-        self.output.push("Presence", Feedback::Info(said.into()));
+        self.output.push(
+            t!("teampresence-output-source"),
+            Feedback::Info(said.into()),
+        );
         Some(secret)
     }
 
@@ -146,10 +144,10 @@ impl Shell {
         self.save_settings();
         let Some(config) = owner_relay(self.team_presence.owner_kind, &url) else {
             self.output.push(
-                "Presence",
-                Feedback::Info(format!(
-                    "Type the {} URL. It saves into the place when you press Enter or click away.",
-                    self.team_presence.owner_kind.as_str()
+                t!("teampresence-output-source"),
+                Feedback::Info(t!(
+                    "teampresence-type-url",
+                    kind = self.team_presence.owner_kind.as_str()
                 )),
             );
             cx.notify();
@@ -161,10 +159,8 @@ impl Shell {
         self.push_history();
         if rbx_presence::secret::write_relay(&mut self.dom, &config).is_none() {
             self.output.push(
-                "Presence",
-                Feedback::Error(
-                    "This place has no ServerStorage to keep the relay setting in.".into(),
-                ),
+                t!("teampresence-output-source"),
+                Feedback::Error(t!("teampresence-no-storage-relay").into()),
             );
             return;
         }
@@ -173,10 +169,8 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         self.output.push(
-            "Presence",
-            Feedback::Info(
-                "Saved the relay into this place. Save or Publish so collaborators get it.".into(),
-            ),
+            t!("teampresence-output-source"),
+            Feedback::Info(t!("teampresence-relay-saved").into()),
         );
         if self.team_presence.settings.enabled && self.team_presence.connection != Connection::Mock
         {
@@ -249,10 +243,8 @@ impl Shell {
                 if rbx_presence::secret::read(&self.dom).is_none() {
                     self.team_presence.room_key = Some(key);
                     self.output.push(
-                        "Presence",
-                        Feedback::Info(
-                            "Using the presence key saved in this place on Roblox.".into(),
-                        ),
+                        t!("teampresence-output-source"),
+                        Feedback::Info(t!("teampresence-using-saved-key").into()),
                     );
                 }
             }
@@ -288,10 +280,8 @@ impl Shell {
         self.record_history_change(changes);
         self.team_presence.minted = false;
         self.output.push(
-            "Presence",
-            Feedback::Info(
-                "Another editor had this place open with a different presence key. Switched to the one saved on Roblox, so you all end up in the same room.".into(),
-            ),
+            t!("teampresence-output-source"),
+            Feedback::Info(t!("teampresence-key-switched").into()),
         );
         self.connect_presence(cx);
     }

@@ -38,25 +38,24 @@ impl Shell {
             return;
         }
         let Some(dir) = mcp::endpoint_dir() else {
-            self.output
-                .push_warning("MCP server: no configuration directory to write its endpoint in");
+            self.output.push_warning(t!("mcp-no-config-dir"));
             return;
         };
         match Server::start(&dir) {
             Ok(server) => {
                 self.output.push(
-                    "MCP server",
-                    Feedback::Info(format!(
-                        "studio {} listening on 127.0.0.1:{}; Settings \u{203a} AI assistants has the setup for each client",
-                        server.endpoint().studio_id,
-                        server.endpoint().port
+                    t!("mcp-source"),
+                    Feedback::Info(t!(
+                        "mcp-listening",
+                        studio = server.endpoint().studio_id,
+                        port = server.endpoint().port
                     )),
                 );
                 self.mcp = Some(server);
             }
             Err(err) => {
                 self.output
-                    .push_warning(&format!("MCP server could not start: {err}"));
+                    .push_warning(&t!("mcp-start-failed", error = err));
                 return;
             }
         }
@@ -93,8 +92,10 @@ impl Shell {
         if on {
             self.mcp_start(cx);
         } else if self.mcp.take().is_some() {
-            self.output
-                .push("MCP server", Feedback::Info("stopped".to_owned()));
+            self.output.push(
+                t!("mcp-source"),
+                Feedback::Info(t!("mcp-stopped").to_owned()),
+            );
         }
         cx.notify();
     }
@@ -142,7 +143,7 @@ impl Shell {
                         .spawn(move || request.answer(Some(work())));
                     if let Err(err) = spawned {
                         self.output
-                            .push_warning(&format!("MCP server could not run a tool: {err}"));
+                            .push_warning(&t!("mcp-tool-failed", error = err));
                     }
                 }
                 Some(Reply::Job { id, job }) => self.mcp_job(request, id, job, cx),

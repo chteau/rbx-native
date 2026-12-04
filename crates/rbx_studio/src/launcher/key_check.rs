@@ -179,7 +179,7 @@ fn check(key: ApiKey) -> Status {
     let report = rbx_cloud::check_scopes(&info);
     let owner = client
         .user_display_name(info.authorized_user_id)
-        .unwrap_or_else(|_| format!("User {}", info.authorized_user_id));
+        .unwrap_or_else(|_| t!("launcher4-user-fallback", id = info.authorized_user_id));
     let mut universes = HashMap::new();
     for check in &report.checks {
         if let Grant::Universes(ids) = &check.grant {
@@ -203,7 +203,18 @@ fn check(key: ApiKey) -> Status {
 /// `Dec 24, 2026` out of `2026-12-24T…`.
 pub(super) fn short_date(iso: &str) -> String {
     const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        key!("launcher4-month-jan"),
+        key!("launcher4-month-feb"),
+        key!("launcher4-month-mar"),
+        key!("launcher4-month-apr"),
+        key!("launcher4-month-may"),
+        key!("launcher4-month-jun"),
+        key!("launcher4-month-jul"),
+        key!("launcher4-month-aug"),
+        key!("launcher4-month-sep"),
+        key!("launcher4-month-oct"),
+        key!("launcher4-month-nov"),
+        key!("launcher4-month-dec"),
     ];
     let mut parts = iso.get(..10).unwrap_or("").split('-');
     let (Some(y), Some(m), Some(d)) = (parts.next(), parts.next(), parts.next()) else {
@@ -214,22 +225,32 @@ pub(super) fn short_date(iso: &str) -> String {
         .ok()
         .and_then(|m| MONTHS.get(m.wrapping_sub(1)));
     match (month, d.parse::<u32>()) {
-        (Some(month), Ok(day)) => format!("{month} {day}, {y}"),
+        (Some(month), Ok(day)) => t!(
+            "launcher4-date",
+            month = crate::i18n::text(month),
+            day = day,
+            year = y
+        ),
         _ => iso.to_string(),
     }
 }
 
 /// The meta line: `Key “RbxNative” · Cheeteau · expires Dec 24, 2026`.
 pub(super) fn meta(checked: &Checked) -> String {
-    let expiry = if checked.info.expiration_time_utc.is_empty() {
-        "never expires".to_string()
+    if checked.info.expiration_time_utc.is_empty() {
+        t!(
+            "launcher4-meta-never",
+            name = checked.info.name,
+            owner = checked.owner
+        )
     } else {
-        format!("expires {}", short_date(&checked.info.expiration_time_utc))
-    };
-    format!(
-        "Key \u{201c}{}\u{201d} \u{b7} {} \u{b7} {expiry}",
-        checked.info.name, checked.owner
-    )
+        t!(
+            "launcher4-meta-expires",
+            name = checked.info.name,
+            owner = checked.owner,
+            date = short_date(&checked.info.expiration_time_utc)
+        )
+    }
 }
 
 /// `(granted, total)` for the required and the optional group.
@@ -312,10 +333,19 @@ pub(crate) fn summary(check: &KeyCheck, tail: &str) -> Summary {
     };
     match &check.status {
         Status::Done(checked) => {
-            let expiry = if checked.info.expiration_time_utc.is_empty() {
-                "never expires".to_string()
+            let detail = if checked.info.expiration_time_utc.is_empty() {
+                t!(
+                    "launcher4-summary-never",
+                    owner = checked.owner,
+                    tail = tail
+                )
             } else {
-                format!("expires {}", short_date(&checked.info.expiration_time_utc))
+                t!(
+                    "launcher4-summary-expires",
+                    owner = checked.owner,
+                    date = short_date(&checked.info.expiration_time_utc),
+                    tail = tail
+                )
             };
             let tag = if checked.report.ready() {
                 Tag::Ready
@@ -324,29 +354,33 @@ pub(crate) fn summary(check: &KeyCheck, tail: &str) -> Summary {
             };
             Summary {
                 owner: Some(checked.owner.clone().into()),
-                ..summary(
-                    &checked.info.name,
-                    Some(tag),
-                    format!("{} \u{b7} {expiry} \u{b7} {tail}", checked.owner),
-                )
+                ..summary(&checked.info.name, Some(tag), detail)
             }
         }
-        Status::Running => summary("Your key", None, "Checking with Roblox\u{2026}".into()),
-        Status::Idle => summary("No key stored", None, "Replace key to add one.".into()),
+        Status::Running => summary(
+            t!("launcher4-your-key"),
+            None,
+            t!("launcher4-summary-checking").into(),
+        ),
+        Status::Idle => summary(
+            t!("launcher4-no-key"),
+            None,
+            t!("launcher4-no-key-detail").into(),
+        ),
         Status::Invalid(status) => summary(
-            "Your key",
+            t!("launcher4-your-key"),
             Some(Tag::Refused),
-            format!("Roblox answered {status}. Replace it with a working key."),
+            t!("launcher4-summary-refused", status = status),
         ),
         Status::Network if rbx_net::is_offline() => summary(
-            "Your key",
+            t!("launcher4-your-key"),
             None,
-            "You\u{2019}re offline, so it wasn\u{2019}t checked with Roblox.".into(),
+            t!("launcher4-summary-offline").into(),
         ),
         Status::Network => summary(
-            "Your key",
+            t!("launcher4-your-key"),
             None,
-            "Couldn\u{2019}t reach Roblox. Check your connection and try again.".into(),
+            t!("launcher4-summary-unreachable").into(),
         ),
     }
 }

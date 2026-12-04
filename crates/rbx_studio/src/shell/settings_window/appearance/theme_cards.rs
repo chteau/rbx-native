@@ -74,11 +74,17 @@ impl SettingsWindow {
             .px(px(16.))
             .children(self.appearance.listed.iter().map(|(id, manifest)| {
                 let builtin = builtin_name(id).map(|name| match id.as_str() {
-                    theme::HIGH_CONTRAST_ID => (name, "7:1 text, AAA", &CARDS[1]),
-                    theme::LIGHT_ID => (name, "Built-in", &CARDS[2]),
-                    theme::ROBLOX_STUDIO_DARK_ID => (name, "Studio's palette", &CARDS[3]),
-                    theme::ROBLOX_STUDIO_LIGHT_ID => (name, "Studio's palette", &CARDS[4]),
-                    _ => (name, "Built-in", &CARDS[0]),
+                    theme::HIGH_CONTRAST_ID => {
+                        (name, t!("settingswindow2-card-contrast"), &CARDS[1])
+                    }
+                    theme::LIGHT_ID => (name, t!("settingswindow2-card-builtin"), &CARDS[2]),
+                    theme::ROBLOX_STUDIO_DARK_ID => {
+                        (name, t!("settingswindow2-card-studio"), &CARDS[3])
+                    }
+                    theme::ROBLOX_STUDIO_LIGHT_ID => {
+                        (name, t!("settingswindow2-card-studio"), &CARDS[4])
+                    }
+                    _ => (name, t!("settingswindow2-card-builtin"), &CARDS[0]),
                 });
                 let (name, sub, face) = match builtin {
                     Some((name, sub, mini)) => (
@@ -252,9 +258,9 @@ fn drawn_window(mini: &Mini) -> Div {
 /// two never disagree; `None` for an installed theme (its manifest names it).
 pub(in crate::shell::settings_window) fn builtin_name(id: &str) -> Option<&'static str> {
     match id {
-        theme::DEFAULT_ID => Some("Default"),
-        theme::HIGH_CONTRAST_ID => Some("High contrast"),
-        theme::LIGHT_ID => Some("Light"),
+        theme::DEFAULT_ID => Some(t!("settingswindow2-theme-default")),
+        theme::HIGH_CONTRAST_ID => Some(t!("settingswindow2-theme-contrast")),
+        theme::LIGHT_ID => Some(t!("settingswindow2-theme-light")),
         theme::ROBLOX_STUDIO_DARK_ID => Some("Roblox Studio Dark"),
         theme::ROBLOX_STUDIO_LIGHT_ID => Some("Roblox Studio Light"),
         _ => None,

@@ -65,6 +65,7 @@ struct Open {
     /// What held focus before the palette took it.
     restore: Option<FocusHandle>,
     scroll: ScrollHandle,
+    lang: usize,
     _subscription: Subscription,
 }
 
@@ -95,6 +96,7 @@ impl Shell {
                 let _ = std::fs::write(path, tree);
             }
         }
+        self.relocalize_palette(window, cx);
         let Some(actions) = self.palette.requested.take() else {
             return;
         };
@@ -112,10 +114,31 @@ impl Shell {
         }
     }
 
+    /// An open palette holds its placeholder and command names: both follow
+    /// a language switch.
+    fn relocalize_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let switched = self
+            .palette
+            .open
+            .as_mut()
+            .is_some_and(|open| crate::i18n::changed(&mut open.lang));
+        if !switched {
+            return;
+        }
+        let commands = self.command_registry();
+        if let Some(open) = self.palette.open.as_mut() {
+            open.commands = commands;
+            open.query.update(cx, |state, cx| {
+                state.set_placeholder(t!("misc6-palette-placeholder"), window, cx);
+            });
+        }
+        self.refresh_palette_rows(cx);
+    }
+
     fn open_palette(&mut self, seed: &str, window: &mut Window, cx: &mut Context<Self>) {
         let query = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search the place, or type > for commands")
+                .placeholder(t!("misc6-palette-placeholder"))
                 .default_value(seed.to_owned())
         });
         let subscription = cx.subscribe(&query, |shell, _, event: &InputEvent, cx| {
@@ -137,6 +160,7 @@ impl Shell {
             highlighted: 0,
             restore,
             scroll: ScrollHandle::new(),
+            lang: crate::i18n::generation(),
             _subscription: subscription,
         });
         self.refresh_palette_rows(cx);

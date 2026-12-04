@@ -49,8 +49,18 @@ impl HomeWindow {
             .border_1()
             .border_color(tokens::border())
             .bg(ui::panel2())
-            .child(segment("recent-view-list", "list", "List", false))
-            .child(segment("recent-view-icons", "layout-grid", "Icons", true))
+            .child(segment(
+                "recent-view-list",
+                "list",
+                t!("launcher3-view-list"),
+                false,
+            ))
+            .child(segment(
+                "recent-view-icons",
+                "layout-grid",
+                t!("launcher3-view-icons"),
+                true,
+            ))
     }
 
     pub(super) fn more_button(
@@ -73,7 +83,7 @@ impl HomeWindow {
                     .bg(ui::wash())
                     .text_color(tokens::text())
             })
-            .tooltip(|window, cx| crate::shell::tooltip::text("More", window, cx))
+            .tooltip(|window, cx| crate::shell::tooltip::text(t!("launcher3-more"), window, cx))
             .child(ui::icon("ellipsis-vertical", 14.))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -105,8 +115,8 @@ impl HomeWindow {
         let menu = place.clone();
         let roblox = match (&place.name, place.place_id) {
             (Some(name), Some(_)) => name.clone(),
-            (None, Some(id)) => format!("Place {id}"),
-            _ => "Local only".to_string(),
+            (None, Some(id)) => t!("launcher3-place-id", id = id),
+            _ => t!("launcher3-local-only").to_string(),
         };
         v_flex()
             .id(SharedString::from(format!("recent-tile-{index}")))
@@ -180,9 +190,9 @@ impl HomeWindow {
             .universe_id
             .and_then(|id| self.icons.get(&id).cloned());
         let (glyph, label) = if place.place_id.is_some() {
-            ("image", "No icon yet")
+            ("image", t!("launcher3-no-icon"))
         } else {
-            ("file", "Local file")
+            ("file", t!("launcher3-local-file"))
         };
         div()
             .size(px(size))

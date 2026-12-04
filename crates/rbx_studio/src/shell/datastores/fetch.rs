@@ -87,12 +87,12 @@ pub(super) fn problem(err: &CloudError) -> Problem {
             status: 404,
             message,
         } => Problem::NotFound(message.clone()),
-        CloudError::Http { status: 404, .. } => Problem::NotFound("Not found.".to_string()),
+        CloudError::Http { status: 404, .. } => {
+            Problem::NotFound(t!("datastores-not-found").to_string())
+        }
         CloudError::NoApiKey => Problem::NoKey,
         CloudError::Refused { status: 401, .. } | CloudError::Http { status: 401, .. } => {
-            Problem::Other(
-                "Roblox refused the API key. Check it in Home \u{203a} Manage key.".to_string(),
-            )
+            Problem::Other(t!("datastores-key-refused").to_string())
         }
         _ => Problem::Other(err.to_string()),
     }
@@ -100,16 +100,10 @@ pub(super) fn problem(err: &CloudError) -> Problem {
 
 pub(super) fn describe(problem: &Problem) -> String {
     match problem {
-        Problem::MissingScope { scope } => format!(
-            "The API key lacks the {scope} permission, or access to this experience. Add it in Home \u{203a} Manage key."
-        ),
-        Problem::NoKey => {
-            "No Open Cloud API key is set up. Add one from Home \u{203a} Manage key.".to_string()
-        }
-        Problem::RateLimited => {
-            "Roblox is rate limiting this experience; wait a moment and try again.".to_string()
-        }
-        Problem::Conflict(message) => format!("It changed since it was read. {message}"),
+        Problem::MissingScope { scope } => t!("datastores-missing-scope", scope = scope),
+        Problem::NoKey => t!("datastores-no-key").to_string(),
+        Problem::RateLimited => t!("datastores-rate-limited").to_string(),
+        Problem::Conflict(message) => t!("datastores-changed-detail", message = message),
         Problem::NotFound(message) | Problem::Other(message) => message.clone(),
     }
 }

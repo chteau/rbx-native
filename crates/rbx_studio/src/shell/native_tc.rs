@@ -53,23 +53,17 @@ pub(super) enum TcStatus {
 /// `live` is Studio's current release number.
 pub(super) fn explain_close(close: &Close, live: Option<&str>) -> (String, bool) {
     match close.code {
-        Some(session::CLOSE_OTHER_STUDIO) => (
-            "your account joined this place's Team Create from somewhere else (Roblox Studio or another RbxNative), and an account only gets one session per place, so the newer one took it over. Rejoin to take it back here (the other one then disconnects).".into(),
-            true,
-        ),
-        Some(session::CLOSE_EARLIER_SESSION) => (
-            "your account is still in this place's Team Create somewhere else (Roblox Studio, or this editor's last session), and an account only gets one session per place. Close the place in Studio, wait about a minute for Roblox to let go, then rejoin.".into(),
-            true,
-        ),
+        Some(session::CLOSE_OTHER_STUDIO) => (t!("nativetc-close-other-studio").into(), true),
+        Some(session::CLOSE_EARLIER_SESSION) => (t!("nativetc-close-earlier-session").into(), true),
         _ if close.during_handshake && live.is_some_and(session::newer_than_known) => (
-            format!(
-                "Roblox updated Team Create's handshake, this RbxNative needs an update. Studio is on {}, this RbxNative knows up to {}.",
-                live.unwrap_or_default(),
-                session::BUILDS[session::BUILDS.len() - 1].version
+            t!(
+                "nativetc-close-newer-handshake",
+                live = live.unwrap_or_default(),
+                known = session::BUILDS[session::BUILDS.len() - 1].version
             ),
             false,
         ),
-        _ => (format!("disconnected: {close}."), true),
+        _ => (t!("nativetc-close-disconnected", reason = close), true),
     }
 }
 
@@ -217,9 +211,7 @@ impl Shell {
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 if on.unwrap_or(false) && shell.native_tc.is_none() {
-                    shell.output.push_warning(
-                        "Team Create is on for this place. File \u{203a} Place \u{203a} Join Team Create edits it live with the others, no Studio needed.",
-                    );
+                    shell.output.push_warning(t!("nativetc-offer"));
                     cx.notify();
                 }
             });
@@ -304,24 +296,18 @@ impl Shell {
     /// Place › Join Team Create: connects to the linked place's session.
     pub(crate) fn join_team_create(&mut self, cx: &mut Context<Self>) {
         if self.native_tc.is_some() || self.native_tc_status == Some(TcStatus::Joining) {
-            self.warn("Team Create: already connected to this place.".into(), cx);
+            self.warn(t!("nativetc-already-connected").into(), cx);
             return;
         }
         let Some(place) = crate::home::link_of(&self.path).map(|link| link.place_id) else {
-            self.warn(
-                "Team Create: link this place to a Roblox place first (Place \u{203a} Link to Roblox Place).".into(),
-                cx,
-            );
+            self.warn(t!("nativetc-link-first").into(), cx);
             return;
         };
         let Some(cookie) = self.studio_presence.session.clone() else {
-            self.warn(
-                "Team Create: sign in to Roblox first (Settings \u{203a} Accounts).".into(),
-                cx,
-            );
+            self.warn(t!("nativetc-sign-in-first").into(), cx);
             return;
         };
-        self.output.push_warning("Team Create: joining\u{2026}");
+        self.output.push_warning(t!("nativetc-joining"));
         self.native_tc_status = Some(TcStatus::Joining);
         cx.spawn(async move |this, cx| {
             let live = cx.background_spawn(async { live_studio_release() }).await;
@@ -371,7 +357,7 @@ impl Shell {
         if let Some(tc) = self.native_tc.take() {
             self.native_tc_watch = None;
             self.output
-                .push_warning(&format!("Team Create: left place {}.", tc.place));
+                .push_warning(&t!("nativetc-left", place = tc.place));
             self.refresh_collaborators(cx);
             cx.notify();
         }
@@ -406,9 +392,9 @@ impl Shell {
                         }
                     }
                     Ok(None) => {}
-                    Err(why) if tc.seeded.is_none() => shell.output.push_warning(&format!(
-                        "Team Create: the place's saved terrain could not be read ({why}); only terrain edited during this session shows."
-                    )),
+                    Err(why) if tc.seeded.is_none() => shell
+                        .output
+                        .push_warning(&t!("nativetc-terrain-unreadable", why = why)),
                     Err(_) => {}
                 }
                 shell.native_tc = Some(tc);
@@ -470,7 +456,8 @@ impl Shell {
             self.seed_native_terrain(tc.place, cx);
         }
         for note in tc.replica.push(&self.dom) {
-            self.output.push_warning(&format!("Team Create: {note}"));
+            self.output
+                .push_warning(&t!("nativetc-message", message = note));
         }
         let poll = tc.replica.poll(&mut self.dom);
         for note in &poll.notes {
@@ -484,8 +471,7 @@ impl Shell {
             if !tc.told_loaded {
                 tc.told_loaded = true;
                 self.native_tc_status = Some(TcStatus::Connected);
-                self.output
-                    .push_warning("Team Create: connected. This place is now the live one.");
+                self.output.push_warning(t!("nativetc-connected"));
                 self.seed_native_terrain(tc.place, cx);
                 self.focus_native_terrain(&mut tc);
             }
@@ -502,7 +488,8 @@ impl Shell {
         }
         if let Some(close) = poll.closed {
             let (text, rejoin) = explain_close(&close, tc.live.as_deref());
-            self.output.push_warning(&format!("Team Create: {text}"));
+            self.output
+                .push_warning(&t!("nativetc-message", message = text));
             self.native_tc_status = Some(TcStatus::Ended { text, rejoin });
             self.native_tc_watch = None;
             self.set_panel_open(super::Panel::Collaborators, true, cx);
@@ -523,7 +510,7 @@ fn saved_terrain(
     let bytes = client
         .download_place_as(&cookie, place)
         .map_err(|e| e.to_string())?;
-    let dom = rbx_viewer::parse_place(&bytes, std::path::Path::new("the saved place"))?;
+    let dom = rbx_viewer::parse_place(&bytes, std::path::Path::new(t!("nativetc-saved-place")))?;
     let mut stack = dom.root_refs().to_vec();
     while let Some(r) = stack.pop() {
         let Some(i) = dom.get(r) else { continue };

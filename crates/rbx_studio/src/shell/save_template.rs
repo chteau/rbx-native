@@ -12,7 +12,7 @@ use crate::command_bar::Feedback;
 use crate::launcher::ui::{self, Weight};
 use crate::{place_templates, tokens};
 
-const SOURCE: &str = "Save as Template";
+const SOURCE: &str = key!("misc8-template-title");
 
 /// How long to wait for the viewport's frame before saving without a
 /// thumbnail; a hidden or parked viewport never answers, and a busy one
@@ -83,7 +83,7 @@ impl Shell {
         };
         let typed = field.read(cx).value().to_string();
         let Some(dir) = place_templates::dir() else {
-            self.save_template.error = Some("No config directory to save into".to_owned());
+            self.save_template.error = Some(t!("misc8-template-no-config-dir").to_owned());
             cx.notify();
             return;
         };
@@ -105,11 +105,11 @@ impl Shell {
             let saved = cx
                 .background_spawn(async move {
                     let thumbnail = frame
-                        .ok_or_else(|| "the viewport is closed".to_owned())
+                        .ok_or_else(|| t!("misc8-template-viewport-closed").to_owned())
                         .and_then(|frame| {
                             frame
                                 .recv_timeout(FRAME_WAIT)
-                                .map_err(|_| "the viewport didn't answer in time".to_owned())
+                                .map_err(|_| t!("misc8-template-viewport-timeout").to_owned())
                         })
                         .and_then(|frame| frame)
                         .and_then(|(w, h, rgba)| place_templates::thumbnail_png(w, h, rgba));
@@ -135,14 +135,14 @@ impl Shell {
         match saved {
             Ok(name) => {
                 self.save_template.field = None;
-                let feedback =
-                    Feedback::Output(format!("Saved template {name}; it's on Home's New row"));
-                self.output.push(SOURCE, feedback.clone());
+                let feedback = Feedback::Output(t!("misc8-template-saved", name = name));
+                self.output
+                    .push(crate::i18n::text(SOURCE), feedback.clone());
                 self.command_bar.set_feedback(feedback);
                 if let Some(why) = no_thumbnail {
                     self.output.push(
-                        SOURCE,
-                        Feedback::Warning(format!("Saved without a thumbnail: {why}")),
+                        crate::i18n::text(SOURCE),
+                        Feedback::Warning(t!("misc8-template-no-thumbnail", reason = why)),
                     );
                 }
             }
@@ -181,26 +181,37 @@ impl Shell {
             }))
             .into_any_element();
         let save = if busy {
-            ui::disabled_button("save-template-confirm", "Saving\u{2026}").into_any_element()
-        } else {
-            ui::button("save-template-confirm", "Save", Weight::Primary, false)
-                .on_click(cx.listener(|shell, _, _, cx| shell.confirm_save_template(cx)))
+            ui::disabled_button("save-template-confirm", t!("misc8-template-saving"))
                 .into_any_element()
+        } else {
+            ui::button(
+                "save-template-confirm",
+                t!("misc8-save"),
+                Weight::Primary,
+                false,
+            )
+            .on_click(cx.listener(|shell, _, _, cx| shell.confirm_save_template(cx)))
+            .into_any_element()
         };
         Some(
             ui::dialog(
                 480.,
                 ui::dialog_glyph("layout-template", ui::accent(), tokens::accent_soft()),
-                "Save as Template",
-                "Saves this place as it is now, so Home's New row can start new places from it. Your template stays on this computer.",
+                t!("misc8-template-title"),
+                t!("misc8-template-describe"),
                 Some(body),
                 vec![
-                    ui::button("save-template-cancel", "Cancel", Weight::Ghost, false)
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.close_save_template();
-                            cx.notify();
-                        }))
-                        .into_any_element(),
+                    ui::button(
+                        "save-template-cancel",
+                        t!("misc8-cancel"),
+                        Weight::Ghost,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.close_save_template();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
                     save,
                 ],
             )

@@ -15,18 +15,18 @@ use super::{Key, Shell, CORNERS};
 
 /// The auto layout flows, as Figma draws its buttons.
 const FLOWS: [(Flow, IconName, &str); 4] = [
-    (Flow::Free, IconName::SquareDashed, "No auto layout"),
     (
-        Flow::Column,
-        IconName::Rows3,
-        "Vertical list (UIListLayout)",
+        Flow::Free,
+        IconName::SquareDashed,
+        key!("uieditor4-flow-free"),
     ),
+    (Flow::Column, IconName::Rows3, key!("uieditor4-flow-column")),
+    (Flow::Row, IconName::Columns3, key!("uieditor4-flow-row")),
     (
-        Flow::Row,
-        IconName::Columns3,
-        "Horizontal list (UIListLayout)",
+        Flow::Grid,
+        IconName::LayoutGrid,
+        key!("uieditor4-flow-grid"),
     ),
-    (Flow::Grid, IconName::LayoutGrid, "Grid (UIGridLayout)"),
 ];
 
 /// `UIGradient.Type` items, with the icon and tooltip of each.
@@ -34,14 +34,22 @@ const GRADIENT_TYPES: [(&str, IconName, &str); 4] = [
     (
         "Linear",
         IconName::MoveHorizontal,
-        "Linear (UIGradient.Type)",
+        key!("uieditor4-gradient-linear"),
     ),
-    ("Radial", IconName::CircleDot, "Radial (UIGradient.Type)"),
-    ("Elliptical", IconName::Egg, "Elliptical (UIGradient.Type)"),
+    (
+        "Radial",
+        IconName::CircleDot,
+        key!("uieditor4-gradient-radial"),
+    ),
+    (
+        "Elliptical",
+        IconName::Egg,
+        key!("uieditor4-gradient-elliptical"),
+    ),
     (
         "Conical",
         IconName::LoaderPinwheel,
-        "Conical (UIGradient.Type)",
+        key!("uieditor4-gradient-conical"),
     ),
 ];
 
@@ -50,13 +58,13 @@ const GRADIENT_TILES: [(&str, IconName, &str); 3] = [
     (
         "Clamp",
         IconName::ArrowRightToLine,
-        "Clamp (UIGradient.TileMode)",
+        key!("uieditor4-tile-clamp"),
     ),
-    ("Repeat", IconName::Repeat, "Repeat (UIGradient.TileMode)"),
+    ("Repeat", IconName::Repeat, key!("uieditor4-tile-repeat")),
     (
         "Mirror",
         IconName::FlipHorizontal2,
-        "Mirror (UIGradient.TileMode)",
+        key!("uieditor4-tile-mirror"),
     ),
 ];
 
@@ -66,23 +74,36 @@ type Rows = &'static [(&'static str, &'static [(Key, &'static str)])];
 const CONSTRAINTS: [(&str, &str, Rows); 4] = [
     (
         ASPECT,
-        "Aspect ratio",
-        &[("Aspect", &[(Key::Aspect, "W/H")])],
+        key!("uieditor4-aspect-ratio"),
+        &[(key!("uieditor4-aspect-caption"), &[(Key::Aspect, "W/H")])],
     ),
     (
         "UISizeConstraint",
-        "Size limits",
+        key!("uieditor4-size-limits"),
         &[
-            ("Min size", &[(Key::MinW, "W"), (Key::MinH, "H")]),
-            ("Max size", &[(Key::MaxW, "W"), (Key::MaxH, "H")]),
+            (
+                key!("uieditor4-min-size"),
+                &[(Key::MinW, "W"), (Key::MinH, "H")],
+            ),
+            (
+                key!("uieditor4-max-size"),
+                &[(Key::MaxW, "W"), (Key::MaxH, "H")],
+            ),
         ],
     ),
     (
         TEXT_SIZE,
-        "Text size limits",
-        &[("Text size", &[(Key::MinText, "↓"), (Key::MaxText, "↑")])],
+        key!("uieditor4-text-size-limits"),
+        &[(
+            key!("uieditor4-text-size"),
+            &[(Key::MinText, "↓"), (Key::MaxText, "↑")],
+        )],
     ),
-    ("UIScale", "Scale", &[("Scale", &[(Key::Scale, "×")])]),
+    (
+        "UIScale",
+        key!("uieditor4-scale"),
+        &[(key!("uieditor4-scale"), &[(Key::Scale, "×")])],
+    ),
 ];
 const TEXT_SIZE: &str = "UITextSizeConstraint";
 
@@ -128,16 +149,25 @@ impl Shell {
             let at = cell.map(|index| index as f32 * 0.5);
             handle.update(cx, |shell, cx| shell.set_anchor(at, cx));
         });
-        let turn = chrome::icon_button("ui-inspect-turn", IconName::RotateCwSquare, "Rotate 90°")
-            .on_click(cx.listener(|shell, _, _, cx| shell.quarter_turn(cx)))
-            .into_any_element();
+        let turn = chrome::icon_button(
+            "ui-inspect-turn",
+            IconName::RotateCwSquare,
+            t!("uieditor4-rotate-90"),
+        )
+        .on_click(cx.listener(|shell, _, _, cx| shell.quarter_turn(cx)))
+        .into_any_element();
         section(
-            "Position",
+            t!("uieditor4-position"),
             Vec::new(),
             vec![
                 line(aligns),
                 line(vec![x, y]),
-                line(vec![caption("Anchor"), anchors, rotation, turn]),
+                line(vec![
+                    caption(t!("uieditor4-anchor")),
+                    anchors,
+                    rotation,
+                    turn,
+                ]),
             ],
         )
         .into_any_element()
@@ -150,7 +180,7 @@ impl Shell {
                 toggle(
                     ("ui-inspect-flow", each as usize),
                     icon,
-                    label,
+                    crate::i18n::text(label),
                     flow == each,
                 )
                 .on_click(cx.listener(move |shell, _, _, cx| shell.set_flow(each, cx)))
@@ -163,7 +193,7 @@ impl Shell {
         let lock = toggle(
             "ui-inspect-aspect",
             IconName::Link2,
-            "Keep the shape (UIAspectRatioConstraint)",
+            t!("uieditor4-keep-shape"),
             locked,
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_aspect(cx)))
@@ -171,7 +201,7 @@ impl Shell {
         let padding = self.field(Key::Padding, Label::Icon(IconName::Frame), None, window, cx);
         let mut rows = vec![line(flows), line(vec![w, h, lock])];
         if flow == Flow::Free {
-            rows.push(line(vec![caption("Padding"), padding]));
+            rows.push(line(vec![caption(t!("uieditor4-padding")), padding]));
         } else {
             let gap = self.field(
                 Key::Gap,
@@ -188,8 +218,8 @@ impl Shell {
                     handle.update(cx, |shell, cx| shell.set_layout_align(cell, cx));
                 },
             );
-            rows.push(line(vec![caption("Gap"), gap, padding]));
-            rows.push(line(vec![caption("Align"), align]));
+            rows.push(line(vec![caption(t!("uieditor4-gap")), gap, padding]));
+            rows.push(line(vec![caption(t!("uieditor4-align")), align]));
         }
         let handle = cx.entity();
         let clip = checkbox(
@@ -200,8 +230,8 @@ impl Shell {
             },
         )
         .into_any_element();
-        rows.push(line(vec![clip, words("Clip content")]));
-        section("Layout", Vec::new(), rows).into_any_element()
+        rows.push(line(vec![clip, words(t!("uieditor4-clip-content"))]));
+        section(t!("uieditor4-layout"), Vec::new(), rows).into_any_element()
     }
 
     fn appearance_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -213,7 +243,7 @@ impl Shell {
             } else {
                 IconName::EyeOff
             },
-            "Show or hide (Visible)",
+            t!("uieditor4-visible-toggle"),
             false,
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_flag("Visible", cx)))
@@ -236,7 +266,7 @@ impl Shell {
         let split = toggle(
             "ui-inspect-corners",
             IconName::Scan,
-            "Each corner on its own",
+            t!("uieditor4-corners-split"),
             open,
         )
         .on_click(cx.listener(|shell, _, _, cx| {
@@ -253,7 +283,7 @@ impl Shell {
                 .collect();
             rows.push(line(corners));
         }
-        section("Appearance", vec![eye], rows).into_any_element()
+        section(t!("uieditor4-appearance"), vec![eye], rows).into_any_element()
     }
 
     fn fill_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -262,7 +292,7 @@ impl Shell {
         let mut actions = vec![toggle(
             "ui-inspect-gradient",
             IconName::Blend,
-            "Gradient (UIGradient)",
+            t!("uieditor4-gradient-toggle"),
             gradient,
         )
         .on_click(cx.listener(move |shell, _, _, cx| match gradient {
@@ -273,7 +303,7 @@ impl Shell {
         if !filled {
             actions.push(add_button(
                 "ui-inspect-fill-add",
-                "Add a fill",
+                t!("uieditor4-fill-add"),
                 cx,
                 |shell, cx| shell.set_fill(true, cx),
             ));
@@ -283,7 +313,7 @@ impl Shell {
             let mut paint = self.paint(Key::Fill, Key::FillAlpha, window, cx);
             paint.push(remove_button(
                 "ui-inspect-fill-remove",
-                "Remove the fill",
+                t!("uieditor4-fill-remove"),
                 cx,
                 |shell, cx| shell.set_fill(false, cx),
             ));
@@ -298,23 +328,23 @@ impl Shell {
                 cx,
             );
             rows.push(line(vec![
-                caption("Gradient"),
+                caption(t!("uieditor4-gradient")),
                 rotation,
                 edit_button(
                     "ui-inspect-gradient-edit",
-                    "Edit its colours",
+                    t!("uieditor4-gradient-edit"),
                     "UIGradient",
                     cx,
                 ),
             ]));
             let kind = self.gradient_choice("Type", "GradientType");
-            let mut types: Vec<AnyElement> = vec![caption("Type")];
+            let mut types: Vec<AnyElement> = vec![caption(t!("uieditor4-type"))];
             types.extend(GRADIENT_TYPES.into_iter().enumerate().map(
                 |(index, (item, icon, label))| {
                     toggle(
                         ("ui-inspect-gradient-type", index),
                         icon,
-                        label,
+                        crate::i18n::text(label),
                         kind.as_deref() == Some(item),
                     )
                     .on_click(cx.listener(move |shell, _, _, cx| {
@@ -325,13 +355,13 @@ impl Shell {
             ));
             rows.push(line(types));
             let tile = self.gradient_choice("TileMode", "GradientTileMode");
-            let mut tiles: Vec<AnyElement> = vec![caption("Tile")];
+            let mut tiles: Vec<AnyElement> = vec![caption(t!("uieditor4-tile"))];
             tiles.extend(GRADIENT_TILES.into_iter().enumerate().map(
                 |(index, (item, icon, label))| {
                     toggle(
                         ("ui-inspect-gradient-tile", index),
                         icon,
-                        label,
+                        crate::i18n::text(label),
                         tile.as_deref() == Some(item),
                     )
                     .on_click(cx.listener(move |shell, _, _, cx| {
@@ -343,23 +373,23 @@ impl Shell {
             tiles.push(self.field(Key::GradientScale, Label::Text("×"), None, window, cx));
             rows.push(line(tiles));
         }
-        section("Fill", actions, rows).into_any_element()
+        section(t!("uieditor4-fill"), actions, rows).into_any_element()
     }
 
     fn stroke_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(_) = self.anchor_child("UIStroke") else {
             let add = add_button(
                 "ui-inspect-stroke-add",
-                "Add a stroke (UIStroke)",
+                t!("uieditor4-stroke-add"),
                 cx,
                 |shell, cx| shell.add_modifier("UIStroke", cx),
             );
-            return section("Stroke", vec![add], Vec::new()).into_any_element();
+            return section(t!("uieditor4-stroke"), vec![add], Vec::new()).into_any_element();
         };
         let mut paint = self.paint(Key::Stroke, Key::StrokeAlpha, window, cx);
         paint.push(remove_button(
             "ui-inspect-stroke-remove",
-            "Remove the stroke",
+            t!("uieditor4-stroke-remove"),
             cx,
             |shell, cx| shell.remove_modifier("UIStroke", cx),
         ));
@@ -372,14 +402,17 @@ impl Shell {
         );
         let more = edit_button(
             "ui-inspect-stroke-edit",
-            "More stroke options",
+            t!("uieditor4-stroke-more"),
             "UIStroke",
             cx,
         );
         section(
-            "Stroke",
+            t!("uieditor4-stroke"),
             Vec::new(),
-            vec![line(paint), line(vec![caption("Weight"), width, more])],
+            vec![
+                line(paint),
+                line(vec![caption(t!("uieditor4-weight")), width, more]),
+            ],
         )
         .into_any_element()
     }
@@ -390,7 +423,7 @@ impl Shell {
             .iter()
             .filter(|(class, ..)| *class != TEXT_SIZE || text)
             .map(|&(class, label, _)| {
-                let item = menu::item(label);
+                let item = menu::item(crate::i18n::text(label));
                 match (self.anchor_child(class), class) {
                     (Some(_), _) => item.disabled(),
                     // At the shape it has, as the lock makes it: a ratio
@@ -406,7 +439,7 @@ impl Shell {
             chrome::icon_trigger(
                 "ui-inspect-constraint-add",
                 IconName::Plus,
-                "Add a constraint",
+                t!("uieditor4-constraint-add"),
             ),
             items,
             Anchor::TopRight,
@@ -418,22 +451,22 @@ impl Shell {
             if self.anchor_child(class).is_none() {
                 continue;
             }
-            for (index, (title, fields)) in lines.iter().enumerate() {
-                let mut children = vec![caption(title)];
-                for &(key, text) in *fields {
+            for (index, &(title, fields)) in lines.iter().enumerate() {
+                let mut children = vec![caption(crate::i18n::text(title))];
+                for &(key, text) in fields {
                     children.push(self.field(key, Label::Text(text), None, window, cx));
                 }
                 // The buttons for the whole constraint ride its first row.
                 if index == 0 {
                     children.push(edit_button(
                         SharedString::from(format!("ui-inspect-edit-{class}")),
-                        "Every option",
+                        t!("uieditor4-constraint-edit"),
                         class,
                         cx,
                     ));
                     children.push(remove_button(
                         SharedString::from(format!("ui-inspect-remove-{class}")),
-                        "Remove it",
+                        t!("uieditor4-constraint-remove"),
                         cx,
                         move |shell, cx| shell.remove_modifier(class, cx),
                     ));
@@ -441,7 +474,7 @@ impl Shell {
                 rows.push(line(children));
             }
         }
-        section("Constraints", vec![add], rows).into_any_element()
+        section(t!("uieditor4-constraints"), vec![add], rows).into_any_element()
     }
 }
 

@@ -237,7 +237,7 @@ pub(crate) use template::Template;
 /// Where a new place from `template` opens from, untitled until its first
 /// save (see [`untitled`]).
 pub(crate) fn new_place_path(template: Template) -> PathBuf {
-    untitled::new_path(template.name(), "rbxl")
+    untitled::new_path(template.file_stem(), "rbxl")
 }
 
 /// Where the local copies of places opened from Roblox live: the config
@@ -304,7 +304,7 @@ pub(crate) fn open_experience(
     experience: &Experience,
     replace: bool,
 ) -> Result<Opened, OpenError> {
-    let dir = places_dir().ok_or("no config directory to download into".to_string())?;
+    let dir = places_dir().ok_or(t!("home-no-download-dir").to_string())?;
     let stem = format!("{}-{}", experience.universe_id, experience.root_place_id);
     let existing = local_copy(experience);
     let path = match existing.clone() {

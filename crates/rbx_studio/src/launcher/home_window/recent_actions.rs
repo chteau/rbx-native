@@ -47,12 +47,12 @@ impl RecentAction {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            RecentAction::ConfigureExperience => "Configure Experience",
-            RecentAction::ConfigurePlace => "Configure Place",
-            RecentAction::OpenPage => "Open Place page",
-            RecentAction::Archive => "Archive",
-            RecentAction::Restore => "Restore",
-            RecentAction::Remove => "Remove from list",
+            RecentAction::ConfigureExperience => t!("launcher-recent-configure-experience"),
+            RecentAction::ConfigurePlace => t!("launcher-recent-configure-place"),
+            RecentAction::OpenPage => t!("launcher-recent-open-page"),
+            RecentAction::Archive => t!("launcher-recent-archive"),
+            RecentAction::Restore => t!("launcher-recent-restore"),
+            RecentAction::Remove => t!("launcher-recent-remove"),
         }
     }
 
@@ -70,15 +70,11 @@ impl RecentAction {
         let linked = place.universe_id.is_some() && place.place_id.is_some();
         match self {
             RecentAction::Remove => None,
-            _ if !linked => Some("Local only: this file isn't linked to a Roblox place"),
+            _ if !linked => Some(t!("launcher-recent-local-only")),
             RecentAction::OpenPage => None,
             _ if offline => Some(crate::offline::TIP),
-            RecentAction::Archive if !signed_in => Some(
-                "Archiving needs a Roblox sign-in: in the editor, Settings \u{203a} Account \u{203a} Roblox sign-in",
-            ),
-            RecentAction::Restore if !signed_in => Some(
-                "Restoring needs a Roblox sign-in: in the editor, Settings \u{203a} Account \u{203a} Roblox sign-in",
-            ),
+            RecentAction::Archive if !signed_in => Some(t!("launcher-recent-archive-sign-in")),
+            RecentAction::Restore if !signed_in => Some(t!("launcher-recent-restore-sign-in")),
             _ => None,
         }
     }
@@ -100,9 +96,9 @@ const RECENT_VARIABLE: &str = "RBX_STUDIO_LAUNCHER_RECENT";
 /// say how to fix.
 fn archive_failure(err: &rbx_cloud::CloudError) -> String {
     match err {
-        rbx_cloud::CloudError::Refused { status: 401, .. } => format!(
-            "{err}. Your Roblox sign-in has expired: sign in again in the editor, Settings \u{203a} Account \u{203a} Roblox sign-in."
-        ),
+        rbx_cloud::CloudError::Refused { status: 401, .. } => {
+            t!("launcher-archive-expired", error = err)
+        }
         _ => err.to_string(),
     }
 }
@@ -195,7 +191,7 @@ impl HomeWindow {
             Err(err) => {
                 self.dialog = Some(Dialog::Error {
                     experience: None,
-                    title: "Couldn\u{2019}t update Recent".to_string(),
+                    title: t!("launcher-update-recent-failed").to_string(),
                     status: None,
                     reason: err.to_string(),
                 })
@@ -232,7 +228,7 @@ impl HomeWindow {
                             rbx_cloud::set_experience_archived(&cookie, universe_id, archived)
                                 .map_err(|err| archive_failure(&err))
                         }
-                        (None, None) => Err("Not signed in to Roblox.".to_string()),
+                        (None, None) => Err(t!("launcher-not-signed-in").to_string()),
                     }
                 })
                 .await;

@@ -45,10 +45,10 @@ impl Editing {
         }
         let displaced = mapping::bind(&mut self.draft, control, key);
         self.warning = displaced.map(|other| {
-            format!(
-                "{} was bound to {}; that control is now unbound.",
-                mapping::key_label(key),
-                other.label(device)
+            t!(
+                "misc5-controller-key-moved",
+                key = mapping::key_label(key),
+                control = other.label(device)
             )
         });
         self.recording = None;
@@ -66,9 +66,9 @@ fn row(
     let recording = editing.recording == Some(control);
     let key = editing.draft.get(&control);
     let (text, color) = match key {
-        _ if recording => ("Press a key…".to_owned(), tokens::text()),
+        _ if recording => (t!("misc5-controller-press-key").to_owned(), tokens::text()),
         Some(key) => (mapping::key_label(key), tokens::text()),
-        None => ("Unbound".to_owned(), tokens::text3()),
+        None => (t!("misc5-controller-unbound").to_owned(), tokens::text3()),
     };
     let chip = div()
         .px_2()
@@ -129,30 +129,38 @@ fn bottom_bar(
             .child(
                 div()
                     .flex_1()
-                    .child(format!("Restore the default keys for {}?", device.label())),
+                    .child(t!("misc5-controller-restore-ask", device = device.label())),
             )
             .child(
-                ui::button("ctrl-restore", "Restore", ui::Weight::Primary, true).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
-                        if let Some(editing) = this.editing.as_mut() {
-                            editing.draft = mapping::defaults();
-                            editing.confirm_reset = false;
-                            editing.warning = None;
-                            editing.recording = None;
-                        }
-                        cx.notify();
-                    }),
-                ),
+                ui::button(
+                    "ctrl-restore",
+                    t!("misc5-controller-restore"),
+                    ui::Weight::Primary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if let Some(editing) = this.editing.as_mut() {
+                        editing.draft = mapping::defaults();
+                        editing.confirm_reset = false;
+                        editing.warning = None;
+                        editing.recording = None;
+                    }
+                    cx.notify();
+                })),
             )
             .child(
-                ui::button("ctrl-keep", "Keep", ui::Weight::Secondary, true).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        if let Some(editing) = this.editing.as_mut() {
-                            editing.confirm_reset = false;
-                        }
-                        cx.notify();
-                    },
-                )),
+                ui::button(
+                    "ctrl-keep",
+                    t!("misc5-controller-keep"),
+                    ui::Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if let Some(editing) = this.editing.as_mut() {
+                        editing.confirm_reset = false;
+                    }
+                    cx.notify();
+                })),
             );
     }
     let message = div()
@@ -166,7 +174,7 @@ fn bottom_bar(
     .child(
         ui::button(
             "ctrl-reset-defaults",
-            "Restore Defaults",
+            t!("misc5-controller-restore-defaults"),
             ui::Weight::Secondary,
             true,
         )
@@ -178,22 +186,30 @@ fn bottom_bar(
         })),
     )
     .child(
-        ui::button("ctrl-cancel", "Cancel", ui::Weight::Secondary, true).on_click(cx.listener(
-            |this, _: &ClickEvent, _, cx| {
-                this.editing = None;
-                cx.notify();
-            },
-        )),
+        ui::button(
+            "ctrl-cancel",
+            t!("misc5-controller-cancel"),
+            ui::Weight::Secondary,
+            true,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.editing = None;
+            cx.notify();
+        })),
     )
     .child(
-        ui::button("ctrl-save", "Save", ui::Weight::Primary, true).on_click(cx.listener(
-            |this, _: &ClickEvent, _, cx| {
-                if let Some(editing) = this.editing.as_ref() {
-                    let draft = editing.draft.clone();
-                    this.save_bindings(draft, cx);
-                }
-            },
-        )),
+        ui::button(
+            "ctrl-save",
+            t!("misc5-controller-save"),
+            ui::Weight::Primary,
+            true,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            if let Some(editing) = this.editing.as_ref() {
+                let draft = editing.draft.clone();
+                this.save_bindings(draft, cx);
+            }
+        })),
     )
 }
 

@@ -96,17 +96,17 @@ pub(crate) fn checks(accent: Rgba) -> [Check; 3] {
 fn checks_on(accent: Rgba, theme: &Palette) -> [Check; 3] {
     [
         Check {
-            label: "Button text",
+            label: t!("misc1-check-button-text"),
             ratio: contrast(theme.color("black"), accent),
             min: 4.5,
         },
         Check {
-            label: "Links",
+            label: t!("misc1-check-links"),
             ratio: contrast(accent, theme.color("dock")),
             min: 4.5,
         },
         Check {
-            label: "Focus rings",
+            label: t!("misc1-check-focus-rings"),
             ratio: contrast(accent, theme.color("field_select")),
             min: 3.0,
         },
@@ -120,9 +120,19 @@ fn checks_on(accent: Rgba, theme: &Palette) -> [Check; 3] {
 /// as a preset rather than as Custom.
 pub(crate) fn presets(theme: &Palette) -> [(&'static str, Rgba); 7] {
     let passes = |color: Rgba| checks_on(color, theme).iter().all(|c| c.passes());
-    let mut presets = PRESETS.map(|(name, value)| {
-        let color = rgb(value);
-        (name, lighten_until(color, passes).unwrap_or(color))
+    // In the order of `PRESETS`.
+    let names = [
+        t!("misc1-accent-indigo"),
+        t!("misc1-accent-azure"),
+        t!("misc1-accent-cyan"),
+        t!("misc1-accent-violet"),
+        t!("misc1-accent-orchid"),
+        t!("misc1-accent-pink"),
+        t!("misc1-accent-graphite"),
+    ];
+    let mut presets: [(&'static str, Rgba); 7] = std::array::from_fn(|slot| {
+        let color = rgb(PRESETS[slot].1);
+        (names[slot], lighten_until(color, passes).unwrap_or(color))
     });
     let own = theme.color("check_on");
     let saturated = |color: Rgba| hls(color).2 > STATUS_SATURATION;
@@ -188,15 +198,6 @@ pub(crate) enum Status {
 }
 
 impl Status {
-    /// As the warning names it: "Close to the error red".
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Status::Error => "error red",
-            Status::Warning => "warning amber",
-            Status::Success => "success green",
-        }
-    }
-
     fn color(self) -> Rgba {
         match self {
             Status::Error => tokens::text_error(),
@@ -252,7 +253,7 @@ pub(crate) fn lighten_until(color: Rgba, ok: impl Fn(Rgba) -> bool) -> Option<Rg
 /// (WCAG 1.4.11).
 pub(crate) fn tool_check(color: Rgba) -> Check {
     Check {
-        label: "On the ribbon",
+        label: t!("misc1-check-ribbon"),
         ratio: contrast(color, tokens::tile()),
         min: 3.0,
     }

@@ -15,7 +15,7 @@ use super::Shell;
 
 /// The `source` a refusal's Output row carries, where a Command Bar run's
 /// carries the command that was typed.
-const SOURCE: &str = "Change Class";
+const SOURCE: &str = key!("misc1-class-source");
 
 /// How many classes the picker suggests again from this session.
 const RECENT: usize = 5;
@@ -57,16 +57,12 @@ impl Shell {
                 .filter_map(|&referent| self.dom.get(referent))
                 .map(|instance| instance.name())
                 .collect();
-            let was = if names.len() == 1 {
-                "it was"
-            } else {
-                "they were"
-            };
             self.output.push(
-                SOURCE,
-                Feedback::Warning(format!(
-                    "Left {} as {was}: a service's class cannot be changed",
-                    names.join(", ")
+                crate::i18n::text(SOURCE),
+                Feedback::Warning(tn!(
+                    names.len(),
+                    "misc1-class-refused",
+                    names = names.join(", ")
                 )),
             );
         }

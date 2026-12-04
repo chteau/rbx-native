@@ -32,7 +32,7 @@ impl Shell {
         let selector_field = self.style_field(
             format!("selector:{id}"),
             selector,
-            "Selector, e.g. .Card",
+            t!("misc9-style-selector-placeholder"),
             Target::Instance {
                 referent: rule,
                 property: SELECTOR_PROPERTY.to_owned(),
@@ -57,10 +57,7 @@ impl Shell {
                         .flex_none()
                         .text_size(tokens::text_sm())
                         .text_color(tokens::text_muted())
-                        .child(match count {
-                            1 => SharedString::from("1 property"),
-                            n => format!("{n} properties").into(),
-                        }),
+                        .child(SharedString::from(tn!(count, "misc9-style-properties"))),
                 )
             })
             .into_any_element()
@@ -169,14 +166,14 @@ impl Shell {
                 .truncate()
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text_disabled())
-                .child("Not editable here")
+                .child(t!("misc9-style-not-editable"))
                 .into_any_element(),
         };
         let dropped = name.to_owned();
         let remove = chrome::danger_icon_button(
             SharedString::from(format!("style-drop:{key}")),
             IconName::X,
-            "Remove property",
+            t!("misc9-style-remove-property"),
         )
         .track_focus(&self.tab_order.claim(cx))
         .on_click(cx.listener(move |shell, _, _, cx| {
@@ -212,15 +209,19 @@ impl Shell {
         let input = self.style_field(
             key.clone(),
             "",
-            "Add property: Name = value",
+            t!("misc9-style-add-placeholder"),
             Target::NewProperty { rule },
             window,
             cx,
         );
         let field = self.style_input(&input, cx);
-        let add = chrome::icon_button(("style-add-property", id), IconName::Plus, "Add property")
-            .track_focus(&self.tab_order.claim(cx))
-            .on_click(cx.listener(move |shell, _, _, cx| shell.commit_style_field(&key, cx)));
+        let add = chrome::icon_button(
+            ("style-add-property", id),
+            IconName::Plus,
+            t!("misc9-style-add-property"),
+        )
+        .track_focus(&self.tab_order.claim(cx))
+        .on_click(cx.listener(move |shell, _, _, cx| shell.commit_style_field(&key, cx)));
         self.style_line(("style-add-line", id), rule, false, depth + 2, cx)
             .child(div().flex_1().min_w_0().child(field))
             .child(add)

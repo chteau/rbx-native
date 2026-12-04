@@ -59,7 +59,7 @@ impl GameSettingsWindow {
                         self.set_cloud(CloudField::ServerSize, CloudValue::Count(n), cx);
                         Ok(())
                     }
-                    None => Err("Enter a whole number from 1 to 700.".to_string()),
+                    None => Err(t!("gamesettings3-server-size-invalid").to_string()),
                 }
             }
             InputKey::Cloud(CloudField::PrivateServers) => {
@@ -78,7 +78,7 @@ impl GameSettingsWindow {
                         self.set_cloud(CloudField::PrivateServers, CloudValue::Price(p), cx);
                         Ok(())
                     }
-                    None => Err("Enter a price from 10 to 1000000 Robux.".to_string()),
+                    None => Err(t!("gamesettings3-price-invalid").to_string()),
                 }
             }
             InputKey::Cloud(field) => {

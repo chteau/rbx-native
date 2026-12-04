@@ -52,7 +52,7 @@ use super::Shell;
 /// `argon_sync`'s `POLL_INTERVAL`.
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 /// The Output source label for sync's own lines.
-const SOURCE: &str = "Script Sync";
+const SOURCE: &str = key!("scriptsync-source");
 /// `RBX_STUDIO_SYNC_DIR=<dir>` skips the directory chooser (there is no file
 /// portal in a headless run), the same screenshot/test aid `export`'s
 /// `RBX_STUDIO_EXPORT_DIR` is.
@@ -120,7 +120,7 @@ impl Shell {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Sync with Directory".into()),
+            prompt: Some(t!("scriptsync-prompt").into()),
         });
         cx.spawn(async move |shell, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -150,8 +150,9 @@ impl Shell {
             return;
         }
         if let Some(name) = duplicate_name(&self.database, &self.dom, root) {
-            self.sync_log(Feedback::Error(format!(
-                "can't sync: two instances named \"{name}\" would map to the same file"
+            self.sync_log(Feedback::Error(t!(
+                "scriptsync-duplicate-name",
+                name = name
             )));
             return;
         }
@@ -160,9 +161,10 @@ impl Shell {
         let disk_tree = match tree::from_disk(&dir) {
             Ok(tree) => tree,
             Err(err) => {
-                self.sync_log(Feedback::Error(format!(
-                    "can't read {}: {err}",
-                    dir.display()
+                self.sync_log(Feedback::Error(t!(
+                    "scriptsync-read-failed",
+                    path = dir.display(),
+                    error = err
                 )));
                 return;
             }
@@ -177,9 +179,10 @@ impl Shell {
         let watcher = match watch::DirWatcher::new(&dir) {
             Ok(watcher) => watcher,
             Err(err) => {
-                self.sync_log(Feedback::Error(format!(
-                    "can't watch {}: {err}",
-                    dir.display()
+                self.sync_log(Feedback::Error(t!(
+                    "scriptsync-watch-failed",
+                    path = dir.display(),
+                    error = err
                 )));
                 return;
             }
@@ -188,9 +191,7 @@ impl Shell {
         let (synced, refs) = if keep_disk {
             // Keep Disk: the directory becomes the place.
             if conflict {
-                self.sync_log(Feedback::Output(
-                    "resolved conflict by keeping the directory".into(),
-                ));
+                self.sync_log(Feedback::Output(t!("scriptsync-kept-directory").into()));
             }
             // Diff against the place as it stands, so a script in both is
             // updated in place rather than duplicated.
@@ -198,9 +199,7 @@ impl Shell {
             (disk_tree.clone(), new_refs)
         } else {
             if conflict {
-                self.sync_log(Feedback::Output(
-                    "resolved conflict by keeping Studio".into(),
-                ));
+                self.sync_log(Feedback::Output(t!("scriptsync-kept-studio").into()));
             }
             // Keep Studio: the place becomes the directory, overwriting any
             // stray files the old directory held.
@@ -218,7 +217,10 @@ impl Shell {
             disk_files,
             disk_dirs,
         });
-        self.sync_log(Feedback::Output(format!("syncing with {}", dir.display())));
+        self.sync_log(Feedback::Output(t!(
+            "scriptsync-syncing",
+            path = dir.display()
+        )));
         self.sync.generation = self.sync.generation.wrapping_add(1);
         self.spawn_sync_poll(self.sync.generation, cx);
         cx.notify();
@@ -228,7 +230,7 @@ impl Shell {
     pub(super) fn stop_sync(&mut self, cx: &mut Context<Self>) {
         if self.sync.session.take().is_some() {
             self.sync.generation = self.sync.generation.wrapping_add(1);
-            self.sync_log(Feedback::Output("stopped".into()));
+            self.sync_log(Feedback::Output(t!("scriptsync-stopped").into()));
             cx.notify();
         }
     }
@@ -329,9 +331,7 @@ impl Shell {
             session.disk_dirs = disk_dirs;
         }
         for name in conflicts {
-            self.sync_log(Feedback::Warning(format!(
-                "\"{name}\" changed in both the editor and the file; kept the file"
-            )));
+            self.sync_log(Feedback::Warning(t!("scriptsync-conflict", name = name)));
         }
     }
 
@@ -421,7 +421,7 @@ impl Shell {
     }
 
     fn sync_log(&mut self, feedback: Feedback) {
-        self.output.push(SOURCE, feedback);
+        self.output.push(crate::i18n::text(SOURCE), feedback);
     }
 }
 

@@ -33,7 +33,7 @@ impl Shell {
     ) -> AnyElement {
         let add = add_button(
             "ui-inspect-shadow-add",
-            "Add a shadow (UIShadow)",
+            t!("uieditor3-shadow-add"),
             cx,
             |shell, cx| shell.add_shadow(cx),
         );
@@ -60,7 +60,7 @@ impl Shell {
                 }
             })
             .collect();
-        section("Effects", vec![add], groups).into_any_element()
+        section(t!("uieditor3-effects-title"), vec![add], groups).into_any_element()
     }
 
     /// The `n`th shadow (in tree order, which its fields are keyed by): its
@@ -77,8 +77,8 @@ impl Shell {
         let dim = |this: Div| this.when(!enabled, |this| this.opacity(HIDDEN));
 
         let (chevron, fold_label) = match folded {
-            true => (IconName::ChevronRight, "Open the shadow"),
-            false => (IconName::ChevronDown, "Fold the shadow"),
+            true => (IconName::ChevronRight, t!("uieditor3-shadow-open")),
+            false => (IconName::ChevronDown, t!("uieditor3-shadow-fold")),
         };
         let fold = chrome::icon_button(("ui-inspect-shadow-fold", n), chevron, fold_label)
             .on_click(cx.listener(move |shell, _, _, cx| {
@@ -94,7 +94,7 @@ impl Shell {
             .min_w_0()
             .text_size(tokens::text_sm())
             .text_color(tokens::text_full())
-            .child("Drop shadow"))
+            .child(t!("uieditor3-shadow-name")))
         .into_any_element();
 
         let mut buttons = Vec::new();
@@ -103,15 +103,15 @@ impl Shell {
                 chrome::icon_button(
                     ("ui-inspect-shadow-edit", n),
                     IconName::SlidersHorizontal,
-                    "More shadow options",
+                    t!("uieditor3-shadow-more"),
                 )
                 .on_click(cx.listener(move |shell, _, _, cx| shell.select_nth(SHADOW, n, cx)))
                 .into_any_element(),
             );
         }
         let (eye, eye_label) = match enabled {
-            true => (IconName::Eye, "Hide the shadow"),
-            false => (IconName::EyeOff, "Show the shadow"),
+            true => (IconName::Eye, t!("uieditor3-shadow-hide")),
+            false => (IconName::EyeOff, t!("uieditor3-shadow-show")),
         };
         buttons.push(
             chrome::icon_button(("ui-inspect-shadow-eye", n), eye, eye_label)
@@ -122,7 +122,7 @@ impl Shell {
             chrome::danger_icon_button(
                 ("ui-inspect-shadow-remove", n),
                 IconName::Minus,
-                "Remove the shadow",
+                t!("uieditor3-shadow-remove"),
             )
             .on_click(cx.listener(move |shell, _, _, cx| shell.remove_nth(SHADOW, n, cx)))
             .into_any_element(),
@@ -158,9 +158,13 @@ impl Shell {
         let spread_y = self.field(Key::ShadowSpreadY(n), Label::Text("Y"), None, window, cx);
         let body = dim(v_flex().w_full().gap(px(6.)).children([
             line(paint),
-            line(vec![caption("Offset"), x, y]),
-            line(vec![caption("Blur"), blur]),
-            line(vec![caption("Spread"), spread_x, spread_y]),
+            line(vec![caption(t!("uieditor3-shadow-offset")), x, y]),
+            line(vec![caption(t!("uieditor3-shadow-blur")), blur]),
+            line(vec![
+                caption(t!("uieditor3-shadow-spread")),
+                spread_x,
+                spread_y,
+            ]),
         ]));
         group.child(body).into_any_element()
     }

@@ -65,6 +65,9 @@ pub(super) struct AttributeEdits {
     new_name: Option<Entity<InputState>>,
     new_type: Option<Entity<SelectState<AttributeTypeOptions>>>,
     new_tag: Option<Entity<InputState>>,
+    /// The UI language `new_name`'s and `new_tag`'s placeholders are in.
+    name_lang: usize,
+    tag_lang: usize,
     /// Kept alive only to stay subscribed, see `shell::edit::RowEdit`'s
     /// identical convention.
     _subscriptions: Vec<Subscription>,

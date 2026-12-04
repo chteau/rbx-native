@@ -155,8 +155,8 @@ mod output {
         stopped: Receiver<()>,
         _name: &'static str,
     ) -> Result<(), String> {
-        let client = Client::from_env(c"rbxstudio")
-            .map_err(|err| format!("no sound server to play through: {err}"))?;
+        let client =
+            Client::from_env(c"rbxstudio").map_err(|err| t!("misc1-audio-no-server", err = err))?;
         let (channels, rate) = (source.channels(), source.rate());
         let params = protocol::PlaybackStreamParams {
             sample_spec: protocol::SampleSpec {
@@ -206,7 +206,7 @@ mod output {
             let stream = client
                 .create_playback_stream(params, source.as_playback_source())
                 .await
-                .map_err(|err| format!("the sound server refused the stream: {err}"))?;
+                .map_err(|err| t!("misc1-audio-server-refused", err = err))?;
             match select(Box::pin(stream.play_all()), stopped).await {
                 Either::Left((played, _)) => played.map_err(|err| err.to_string())?,
                 // Stopped: drop what the server still has queued at once.
@@ -235,16 +235,16 @@ mod output {
     ) -> Result<(), String> {
         let device = cpal::default_host()
             .default_output_device()
-            .ok_or("no audio output device")?;
+            .ok_or(t!("misc1-audio-no-device"))?;
         let config = device
             .default_output_config()
-            .map_err(|err| format!("the audio output has no usable format: {err}"))?;
+            .map_err(|err| t!("misc1-audio-no-format", err = err))?;
         let (done_tx, done_rx) = futures::channel::oneshot::channel();
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => build::<f32>(&device, &config.into(), source, done_tx, name),
             cpal::SampleFormat::I16 => build::<i16>(&device, &config.into(), source, done_tx, name),
             cpal::SampleFormat::U16 => build::<u16>(&device, &config.into(), source, done_tx, name),
-            other => return Err(format!("the audio output wants {other:?} samples")),
+            other => return Err(t!("misc1-audio-samples", format = format!("{other:?}"))),
         }?;
         stream.play().map_err(|err| err.to_string())?;
         // Either the end or a stop; dropping the stream silences it.
@@ -299,7 +299,7 @@ mod output {
                 move |err| eprintln!("{name}: {err}"),
                 None,
             )
-            .map_err(|err| format!("the audio output refused the stream: {err}"))
+            .map_err(|err| t!("misc1-audio-output-refused", err = err))
     }
 }
 

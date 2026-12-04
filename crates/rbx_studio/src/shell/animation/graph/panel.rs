@@ -35,7 +35,7 @@ impl Shell {
         let rig = self.anim.bound.as_ref().map(|b| b.model);
         let saved = place::all_of_class(&self.dom, "AnimationGraphDefinition", rig);
         let loads: Vec<menu::Item> = if saved.is_empty() {
-            vec![menu::item("No graph in this place").disabled()]
+            vec![menu::item(t!("animation-graph-none")).disabled()]
         } else {
             saved
                 .into_iter()
@@ -49,25 +49,25 @@ impl Shell {
             })
             .collect();
         let playing = self.anim.graph.playing;
-        let header = section("Graph")
-            .child(field_row_owned("Name", &name_input))
+        let header = section(t!("animation-graph-section"))
+            .child(field_row_owned(t!("animation-graph-name"), &name_input))
             .child(
                 h_flex()
                     .gap(px(6.))
                     .child(
-                        wide_button("graph-new", "New", true)
+                        wide_button("graph-new", t!("animation-graph-new-button"), true)
                             .on_click(cx.listener(|s, _, _, cx| s.anim_new_graph(cx))),
                     )
                     .child(picker(
                         self,
                         MenuId::AnimGraphLoad,
                         "graph-load",
-                        "Load",
+                        t!("animation-graph-load"),
                         loads,
                         cx,
                     ))
                     .child(
-                        primary_button("graph-save", "Save")
+                        primary_button("graph-save", t!("animation-graph-save"))
                             .on_click(cx.listener(|s, _, _, cx| s.anim_save_graph(cx))),
                     ),
             )
@@ -78,7 +78,7 @@ impl Shell {
                         self,
                         MenuId::AnimGraphAdd,
                         "graph-add",
-                        "Add node",
+                        t!("animation-graph-add-node"),
                         kinds,
                         cx,
                     ))
@@ -86,9 +86,9 @@ impl Shell {
                         wide_button(
                             "graph-play",
                             if playing {
-                                "Stop preview"
+                                t!("animation-graph-stop-preview")
                             } else {
-                                "Preview on rig"
+                                t!("animation-graph-preview")
                             },
                             true,
                         )
@@ -121,12 +121,16 @@ impl Shell {
             .selected
             .filter(|&n| n < self.anim.graph.graph.nodes.len())
         else {
-            return section("Node")
-                .child(label("Click a node to edit it".into()))
+            return section(t!("animation-graph-node-section"))
+                .child(label(t!("animation-graph-click-node").into()))
                 .into_any_element();
         };
         let node = self.anim.graph.graph.nodes[n].clone();
-        let mut out = section("Node").child(label(format!("{} · {}", node.kind.label(), node.id)));
+        let mut out = section(t!("animation-graph-node-section")).child(label(format!(
+            "{} · {}",
+            node.kind.label(),
+            node.id
+        )));
         for (prop, value) in &node.props {
             let input = self.anim_graph_input(
                 &format!("prop:{n}:{prop}"),
@@ -137,9 +141,11 @@ impl Shell {
             out = out.child(field_row_owned(prop, &input));
         }
         for (k, pin) in node.inputs.iter().enumerate() {
-            let source = pin.node.map_or("unwired".to_owned(), |s| {
-                self.anim.graph.graph.nodes[s].name.clone()
-            });
+            let source = pin
+                .node
+                .map_or(t!("animation-graph-unwired").to_owned(), |s| {
+                    self.anim.graph.graph.nodes[s].name.clone()
+                });
             out = out.child(label(format!("{} ← {source}", pin.pin)));
             for (prop, value) in &pin.props {
                 let input = self.anim_graph_input(
@@ -156,19 +162,20 @@ impl Shell {
             h_flex()
                 .gap(px(6.))
                 .when(grows, |this| {
-                    this.child(wide_button("graph-add-pin", "Add input", true).on_click(
-                        cx.listener(move |s, _, _, cx| {
-                            s.anim.graph.edit(|g| {
-                                g.nodes[n].add_pin();
-                            });
-                            cx.notify();
-                        }),
-                    ))
+                    this.child(
+                        wide_button("graph-add-pin", t!("animation-graph-add-input"), true)
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.anim.graph.edit(|g| {
+                                    g.nodes[n].add_pin();
+                                });
+                                cx.notify();
+                            })),
+                    )
                 })
                 .child(
                     wide_button(
                         "graph-delete-node",
-                        "Delete node",
+                        t!("animation-graph-delete-node"),
                         node.kind != NodeKind::GraphOutput,
                     )
                     .on_click(cx.listener(|s, _, _, cx| s.anim_delete_graph_node(cx))),
@@ -186,7 +193,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let params = self.anim.graph.graph.params.clone();
-        let mut out = section("Parameters");
+        let mut out = section(t!("animation-graph-params"));
         for p in &params {
             let live = self
                 .anim
@@ -208,7 +215,7 @@ impl Shell {
                         this.child(
                             keyed_button(
                                 SharedString::from(format!("graph-fire-{name}")).into(),
-                                "Fire",
+                                t!("animation-graph-fire"),
                                 true,
                             )
                             .on_click(cx.listener(
@@ -233,27 +240,32 @@ impl Shell {
             .map(|i| i.read(cx).value().to_string())
             .unwrap_or_default();
         let new_name = self.anim_graph_input("new-param", &typed, window, cx);
-        out.child(field_row_owned("New", &new_name)).child(
-            h_flex()
-                .gap(px(4.))
-                .child(
-                    wide_button("graph-param-number", "Number", true).on_click(
-                        cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Number, cx)),
+        out.child(field_row_owned(t!("animation-graph-new-param"), &new_name))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .child(
+                        wide_button("graph-param-number", t!("animation-param-number"), true)
+                            .on_click(
+                                cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Number, cx)),
+                            ),
+                    )
+                    .child(
+                        wide_button("graph-param-bool", t!("animation-param-bool"), true).on_click(
+                            cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Bool, cx)),
+                        ),
+                    )
+                    .child(
+                        wide_button("graph-param-trigger", t!("animation-param-trigger"), true)
+                            .on_click(
+                                cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Trigger, cx)),
+                            ),
+                    )
+                    .child(
+                        wide_button("graph-param-text", t!("animation-param-text"), true).on_click(
+                            cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Text, cx)),
+                        ),
                     ),
-                )
-                .child(
-                    wide_button("graph-param-bool", "Bool", true)
-                        .on_click(cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Bool, cx))),
-                )
-                .child(
-                    wide_button("graph-param-trigger", "Trigger", true).on_click(
-                        cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Trigger, cx)),
-                    ),
-                )
-                .child(
-                    wide_button("graph-param-text", "Text", true)
-                        .on_click(cx.listener(|s, _, _, cx| s.anim_add_param(ParamKind::Text, cx))),
-                ),
-        )
+            )
     }
 }

@@ -202,7 +202,11 @@ fn game_row(
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tag_color)
-                .child(context.label()),
+                .child(match context {
+                    game::Context::Server => t!("output-context-server"),
+                    game::Context::Client => t!("output-context-client"),
+                    game::Context::LocalRun => t!("output-context-local-run"),
+                }),
         );
     }
 

@@ -154,7 +154,7 @@ impl Shell {
         // Without the CLI on this machine there is nothing to connect to
         // on its own; the Connect button stays, for a server elsewhere.
         if super::cli::locate().is_none() {
-            self.argon_log(LogLevel::Info, "Argon CLI not found, Auto Connect skipped");
+            self.argon_log(LogLevel::Info, t!("argonsync-cli-missing"));
             return;
         }
         self.argon_connect(cx);
@@ -195,7 +195,10 @@ impl Shell {
         let https = self.argon_settings.get(Setting::Https, &keys) == Value::Bool(true);
         self.argon.generation = self.argon.generation.wrapping_add(1);
         let generation = self.argon.generation;
-        self.argon_log(LogLevel::Info, format!("Connecting to {host}:{port}"));
+        self.argon_log(
+            LogLevel::Info,
+            t!("argonsync-connecting", host = host, port = port),
+        );
         self.argon.client = Some(ArgonClient::connect(host, port, https));
         self.argon.state = SyncState::Connecting;
         self.argon.pending = None;
@@ -271,7 +274,10 @@ impl Shell {
                         self.argon_saved_address = address.clone();
                         self.save_settings();
                     }
-                    self.argon_log(LogLevel::Info, format!("Connected to {}", project.name));
+                    self.argon_log(
+                        LogLevel::Info,
+                        t!("argonsync-connected", project = project.name),
+                    );
                     self.argon.state = SyncState::Connected {
                         keys: level_keys(&project),
                         project: project.name,
@@ -284,10 +290,7 @@ impl Shell {
                     self.touch_last_sync(SyncDirection::Down, cx);
                 }
                 ArgonEvent::Changes(changes) => {
-                    self.argon_log(
-                        LogLevel::Debug,
-                        format!("Received {} change(s) from the server", changes.len()),
-                    );
+                    self.argon_log(LogLevel::Debug, tn!(changes.len(), "argonsync-received"));
                     self.handle_incoming_changes(changes, false, cx);
                 }
                 ArgonEvent::Error(message) => {
@@ -298,7 +301,7 @@ impl Shell {
                 }
                 ArgonEvent::Disconnected => {
                     if !matches!(self.argon.state, SyncState::Error(_)) {
-                        self.argon_log(LogLevel::Info, "Disconnected");
+                        self.argon_log(LogLevel::Info, t!("argonsync-disconnected"));
                         self.argon.state = SyncState::NotConnected;
                     }
                     self.argon.client = None;
@@ -306,7 +309,7 @@ impl Shell {
                 ArgonEvent::OpenFailed(message) => {
                     self.argon_log(
                         LogLevel::Debug,
-                        format!("Failed to open document in editor: {message}"),
+                        t!("argonsync-open-failed", message = message),
                     );
                 }
             }
@@ -330,7 +333,7 @@ impl Shell {
                 if shell.argon.generation == generation
                     && matches!(shell.argon.state, SyncState::Error(_))
                 {
-                    shell.argon_log(LogLevel::Info, "Reconnecting");
+                    shell.argon_log(LogLevel::Info, t!("argonsync-reconnecting"));
                     shell.argon_connect(cx);
                 }
             });

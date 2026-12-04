@@ -1,0 +1,69 @@
+# Categories and sources
+toolbox-category-models = Modèles
+toolbox-category-meshes = Maillages
+toolbox-category-images = Images
+toolbox-category-audio = Audio
+toolbox-category-videos = Vidéos
+toolbox-source-store = Creator Store
+toolbox-source-kits = Kits gratuits
+toolbox-search-store = Rechercher dans le Creator Store
+toolbox-search-kits = Filtrer les kits gratuits
+# Inserting
+toolbox-insert-live = Revenez à l’emplacement modifié pour insérer.
+toolbox-insert-no-workspace = L’emplacement n’a pas de Workspace où insérer.
+toolbox-insert-empty = { $name } ne contient rien à insérer.
+# Free kits
+toolbox-kits-add-prompt = Ajouter un pack CC0 (.zip)
+toolbox-kits-added-one = { $name } ajouté ({ $n } modèle)
+toolbox-kits-added-other = { $name } ajouté ({ $n } modèles)
+toolbox-kits-models-one = { $n } modèle
+toolbox-kits-models-other = { $n } modèles
+toolbox-kits-imported = Importation terminée : { $name }
+toolbox-kits-imported-notes = Importation terminée : { $name }. { $notes }
+toolbox-kits-intro-count-one = { $n } pack CC0 de Poly Haven et vos packs ajoutés
+toolbox-kits-intro-count-other = { $n } packs CC0 de Poly Haven et vos packs ajoutés
+toolbox-kits-intro = Packs CC0 de Poly Haven et vos packs ajoutés
+toolbox-kits-add = Ajouter un pack
+toolbox-kits-missing = Les packs de Poly Haven sont absents : { $err }
+toolbox-kits-loading = Chargement des kits gratuits
+toolbox-kits-no-match = Aucun résultat pour « { $filter } ».
+toolbox-kits-import-picked = Importer { $count }
+toolbox-kits-import-all = Tout importer
+toolbox-kits-pack-line-one = { $n } modèle · { $author } · CC0
+toolbox-kits-pack-line-other = { $n } modèles · { $author } · CC0
+toolbox-kits-pack-line-tick-one = { $n } modèle · { $author } · CC0 · cochez-en jusqu’à { $limit }
+toolbox-kits-pack-line-tick-other = { $n } modèles · { $author } · CC0 · cochez-en jusqu’à { $limit }
+toolbox-kits-importing = Importation…
+toolbox-kits-card-line-one = { $n } modèle · { $author }
+toolbox-kits-card-line-other = { $n } modèles · { $author }
+# Dock
+toolbox-options = Options de la boîte à outils
+toolbox-searching-store = Recherche dans le Creator Store
+toolbox-popular-models = Modèles gratuits les plus populaires
+toolbox-popular-meshes = Maillages gratuits les plus populaires
+toolbox-popular-images = Images gratuites les plus populaires
+toolbox-popular-audio = Sons gratuits les plus populaires
+toolbox-popular-videos = Vidéos gratuites les plus populaires
+toolbox-found-models-one = { $n } modèle gratuit pour « { $text } »
+toolbox-found-models-other = { $n } modèles gratuits pour « { $text } »
+toolbox-found-meshes-one = { $n } maillage gratuit pour « { $text } »
+toolbox-found-meshes-other = { $n } maillages gratuits pour « { $text } »
+toolbox-found-images-one = { $n } image gratuite pour « { $text } »
+toolbox-found-images-other = { $n } images gratuites pour « { $text } »
+toolbox-found-audio-one = { $n } son gratuit pour « { $text } »
+toolbox-found-audio-other = { $n } sons gratuits pour « { $text } »
+toolbox-found-videos-one = { $n } vidéo gratuite pour « { $text } »
+toolbox-found-videos-other = { $n } vidéos gratuites pour « { $text } »
+toolbox-search-failed = Échec de la recherche
+toolbox-the-store = le Creator Store
+toolbox-no-match = Aucun résultat gratuit pour « { $text } ».
+toolbox-card-creator = par { $name }
+# Scripts notice
+toolbox-notice-title-one = { $name } contient { $n } script.
+toolbox-notice-title-other = { $name } contient { $n } scripts.
+toolbox-notice-body = Vérifiez-les avant de jouer, pour éviter qu’ils ne modifient votre expérience de façon inattendue. Annuler retire la ressource.
+toolbox-cancel = Annuler
+toolbox-ok = OK
+# Network failures
+toolbox-offline = Vous êtes hors ligne : impossible de joindre { $what }.
+toolbox-unreachable = Impossible de joindre { $what } : { $err }

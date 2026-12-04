@@ -35,28 +35,34 @@ pub(super) fn empty_state(
             text(18., 24.)
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens::text())
-                .child("No templates of your own yet"),
+                .child(t!("templateswindow-empty-title")),
         )
-        .child(text(12.5, 19.).text_color(tokens::text2()).child(
-            "Every new script starts from a built-in starter. Add your own to get an \
-             Enemy AI module, a tweened door or a camera shake in one click, from the \
-             Edit menu and the ribbon\u{2019}s Script tile.",
-        ))
+        .child(
+            text(12.5, 19.)
+                .text_color(tokens::text2())
+                .child(t!("templateswindow-empty-body")),
+        )
         .child(
             h_flex()
                 .gap(px(8.))
                 .pt(px(6.))
                 .items_center()
                 .child(
-                    ui::icon_button("empty-new", "plus", "New template", Weight::Primary, true)
-                        .px(px(12.))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_new(window, cx))),
+                    ui::icon_button(
+                        "empty-new",
+                        "plus",
+                        t!("templateswindow-new-template"),
+                        Weight::Primary,
+                        true,
+                    )
+                    .px(px(12.))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_new(window, cx))),
                 )
                 .child(
                     ui::icon_button(
                         "empty-import",
                         "upload",
-                        "Import .luau files\u{2026}",
+                        t!("templateswindow-import-files-dialog"),
                         Weight::Secondary,
                         true,
                     )
@@ -74,7 +80,7 @@ pub(super) fn empty_state(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui::accent())
                 .cursor_pointer()
-                .child("Open templates folder")
+                .child(t!("templateswindow-open-folder"))
                 .child(icon("external-link", 11.))
                 .on_click(move |_, _, cx| open_folder(folder.as_deref(), cx)),
         )

@@ -167,7 +167,7 @@ impl Shell {
         let trigger = chrome::icon_trigger(
             ElementId::Name(format!("plugin-dock-overflow-{id}").into()),
             IconName::Ellipsis,
-            "Widget settings",
+            t!("plugins2-widget-settings"),
         );
         let items = self.move_items(Panel::Plugin(dock));
         Some(

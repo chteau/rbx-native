@@ -38,9 +38,18 @@ struct Card {
 }
 
 const COLUMNS: [(&str, &str); 3] = [
-    ("Base", "Use base"),
-    ("Ours", "Use ours"),
-    ("Theirs", "Use theirs"),
+    (
+        key!("argondiffwindow-merge-base"),
+        key!("argondiffwindow-merge-use-base"),
+    ),
+    (
+        key!("argondiffwindow-merge-ours"),
+        key!("argondiffwindow-merge-use-ours"),
+    ),
+    (
+        key!("argondiffwindow-merge-theirs"),
+        key!("argondiffwindow-merge-use-theirs"),
+    ),
 ];
 
 impl ArgonDiffWindow {
@@ -62,7 +71,7 @@ impl ArgonDiffWindow {
                 .text_size(tokens::text_md())
                 .line_height(tokens::line_md())
                 .text_color(tokens::text3())
-                .child("No conflict selected");
+                .child(t!("argondiffwindow-merge-empty"));
         };
         let cards = cards(&session.borrow(), node, self.shell.read(cx));
         let unresolved = cards.iter().filter(|c| c.chosen.is_none()).count();
@@ -118,28 +127,32 @@ impl ArgonDiffWindow {
                     .text_size(tokens::text_sm())
                     .line_height(tokens::line_sm())
                     .text_color(tokens::text2())
-                    .child(format!(
-                        "{} conflicts \u{b7} {unresolved} unresolved",
-                        cards.len()
+                    .child(tn!(
+                        cards.len(),
+                        "argondiffwindow-merge-count",
+                        unresolved = unresolved
                     )),
             )
             .child(
-                small_button(("merge-mark-resolved", 0usize), "Mark resolved", false).on_click(
-                    cx.listener(move |_, _, _, cx| {
-                        let mut session = mark.borrow_mut();
-                        for &id in &ids {
-                            let open = session
-                                .merge
-                                .conflicts()
-                                .get(id)
-                                .is_some_and(|c| c.resolution.is_none());
-                            if open {
-                                let _ = session.merge.resolve(id, Resolution::Ours);
-                            }
+                small_button(
+                    ("merge-mark-resolved", 0usize),
+                    t!("argondiffwindow-merge-mark-resolved"),
+                    false,
+                )
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let mut session = mark.borrow_mut();
+                    for &id in &ids {
+                        let open = session
+                            .merge
+                            .conflicts()
+                            .get(id)
+                            .is_some_and(|c| c.resolution.is_none());
+                        if open {
+                            let _ = session.merge.resolve(id, Resolution::Ours);
                         }
-                        cx.notify();
-                    }),
-                ),
+                    }
+                    cx.notify();
+                })),
             );
         let body = v_flex()
             .id("merge-detail-scroll")
@@ -166,9 +179,9 @@ impl ArgonDiffWindow {
     ) -> Div {
         let unresolved = session.borrow().merge.unresolved();
         let note = if unresolved == 0 {
-            "All conflicts resolved.".to_string()
+            t!("argondiffwindow-merge-all-resolved").to_string()
         } else {
-            format!("{unresolved} unresolved \u{2014} unresolved conflicts keep your version.")
+            tn!(unresolved, "argondiffwindow-merge-unresolved")
         };
         let shell = self.shell.clone();
         h_flex()
@@ -190,20 +203,22 @@ impl ArgonDiffWindow {
             )
             .child(div().flex_1())
             .child(
-                button("merge-cancel", "Cancel", false)
+                button("merge-cancel", t!("argondiffwindow-cancel"), false)
                     .on_click(cx.listener(|_, _, window: &mut Window, _| window.remove_window())),
             )
-            .child(button("merge-apply", "Apply", true).on_click(cx.listener(
-                move |_, _, window: &mut Window, cx| {
-                    let shell = shell.clone();
-                    let session = session.clone();
-                    let app: &mut App = cx;
-                    app.defer(move |cx| {
-                        shell.update(cx, |s, cx| s.apply_place_merge(&session.borrow(), cx));
-                    });
-                    window.remove_window();
-                },
-            )))
+            .child(
+                button("merge-apply", t!("argondiffwindow-merge-apply"), true).on_click(
+                    cx.listener(move |_, _, window: &mut Window, cx| {
+                        let shell = shell.clone();
+                        let session = session.clone();
+                        let app: &mut App = cx;
+                        app.defer(move |cx| {
+                            shell.update(cx, |s, cx| s.apply_place_merge(&session.borrow(), cx));
+                        });
+                        window.remove_window();
+                    }),
+                ),
+            )
     }
 }
 
@@ -311,16 +326,20 @@ fn card_view(
                         .line_height(tokens::line_xxs())
                         .font_weight(tokens::WEIGHT_BOLD)
                         .text_color(tokens::text3())
-                        .child(title.to_uppercase()),
+                        .child(crate::i18n::text(title).to_uppercase()),
                 )
                 .child(div().flex().min_w_0().child(content))
                 .when(!(existence && side == 0), |this| {
                     this.child(
-                        small_button(("merge-pick", id * 3 + side), pick, chosen == Some(side))
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                let _ = session.borrow_mut().merge.resolve(id, resolution.clone());
-                                cx.notify();
-                            })),
+                        small_button(
+                            ("merge-pick", id * 3 + side),
+                            crate::i18n::text(pick),
+                            chosen == Some(side),
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            let _ = session.borrow_mut().merge.resolve(id, resolution.clone());
+                            cx.notify();
+                        })),
                     )
                 })
         }));

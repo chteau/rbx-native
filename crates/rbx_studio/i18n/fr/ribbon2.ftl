@@ -1,0 +1,31 @@
+# Ribbon › insert menus
+ribbon2-part-block = Bloc
+ribbon2-part-sphere = Sphère
+ribbon2-part-wedge = Biseau
+ribbon2-part-corner-wedge = Biseau d’angle
+ribbon2-part-cylinder = Cylindre
+ribbon2-script-local = Script local
+ribbon2-script-module = Script module
+# Command palette › ribbon commands
+ribbon2-category-part = Pièce
+ribbon2-category-effect = Effet
+ribbon2-category-ui = IU
+ribbon2-category-tool = Outil
+ribbon2-local-orientation = Orientation locale
+ribbon2-align-selection = Aligner la sélection
+ribbon2-toggle-move-scale-snap = Activer/désactiver l’aimantation (déplacement, échelle)
+ribbon2-toggle-rotate-snap = Activer/désactiver l’aimantation de rotation
+ribbon2-category-pivot = Pivot
+ribbon2-edit-pivot = Modifier le pivot
+ribbon2-toggle-snap = Activer/désactiver l’aimantation
+ribbon2-pivot-reset = Réinitialiser
+ribbon2-category-sun = Soleil
+ribbon2-place-sun = Placer le soleil
+ribbon2-place-moon = Placer la lune
+ribbon2-category-home = Accueil
+ribbon2-terrain = Terrain
+ribbon2-data-stores = Data Stores
+ribbon2-update-planning = Planification des mises à jour
+ribbon2-category-avatar = Avatar
+ribbon2-rig-builder = Personnage (Créateur de rig)
+ribbon2-animation-editor = Éditeur de clips (Éditeur d’animation)

@@ -44,7 +44,11 @@ impl DataStoresWindow {
                             .child(info.id.clone()),
                     )
                     .when(deleted, |d| {
-                        d.child(ui::tag("Deleted", tokens::text3(), tokens::hover()))
+                        d.child(ui::tag(
+                            t!("datastores5-stores-deleted"),
+                            tokens::text3(),
+                            tokens::hover(),
+                        ))
                     })
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.select_row(ListId::Stores, i, cx)),
@@ -55,7 +59,7 @@ impl DataStoresWindow {
         let state = list_state(
             &self.stores.load,
             has_items,
-            "No data stores yet. Game servers create them on first write.",
+            t!("datastores5-stores-empty"),
             cx,
         );
         let more = self.stores.next.is_some().then(|| {
@@ -78,7 +82,7 @@ impl DataStoresWindow {
                     .px(px(12.))
                     .py(px(8.))
                     .gap(px(6.))
-                    .child(column_label("DATA STORES"))
+                    .child(column_label(t!("datastores5-stores-title")))
                     .child(column_label(self.stores.items.len().to_string())),
             )
             .child(search_field(&self.inputs.store_search, "search"))
@@ -92,7 +96,7 @@ impl DataStoresWindow {
                         div()
                             .flex_1()
                             .text_color(tokens::text2())
-                            .child("Show deleted"),
+                            .child(t!("datastores5-stores-show-deleted")),
                     )
                     .child(rows::checkbox(
                         "ds-show-deleted",
@@ -125,15 +129,15 @@ impl DataStoresWindow {
                 .items_center()
                 .justify_center()
                 .text_color(tokens::text3())
-                .child("Pick a data store.")
+                .child(t!("datastores5-keys-pick"))
                 .into_any_element();
         };
         let all_scopes = self.inputs.scope.read(cx).value() == rbx_cloud::ALL_SCOPES;
         let prefix = self.inputs.key_search.read(cx).value().to_string();
         let empty = if prefix.is_empty() {
-            "No keys".to_string()
+            t!("datastores5-keys-empty").to_string()
         } else {
-            format!("No keys start with \"{prefix}\"")
+            t!("datastores5-keys-no-match", prefix = prefix)
         };
         let mut list = v_flex();
         for (i, entry) in self.keys.items.iter().enumerate() {
@@ -149,13 +153,17 @@ impl DataStoresWindow {
                             .child(entry.key.clone()),
                     )
                     .when(all_scopes, |d| {
-                        d.child(ui::tag("scope", tokens::text3(), tokens::hover()))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(tokens::text3())
-                                    .child(entry.scope.clone()),
-                            )
+                        d.child(ui::tag(
+                            t!("datastores5-keys-scope-tag"),
+                            tokens::text3(),
+                            tokens::hover(),
+                        ))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(tokens::text3())
+                                .child(entry.scope.clone()),
+                        )
                     })
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.select_row(ListId::Keys, i, cx)),
@@ -183,13 +191,13 @@ impl DataStoresWindow {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(column_label(format!("KEYS \u{b7} {store}"))),
+                            .child(column_label(t!("datastores5-keys-title", store = store))),
                     )
                     .child(
                         ui::icon_button(
                             "ds-new-entry",
                             "plus",
-                            "New entry",
+                            t!("datastores5-keys-new-entry"),
                             Weight::Secondary,
                             true,
                         )
@@ -202,10 +210,18 @@ impl DataStoresWindow {
                     .pb(px(8.))
                     .gap(px(8.))
                     .items_center()
-                    .child(div().text_color(tokens::text2()).child("Scope"))
+                    .child(
+                        div()
+                            .text_color(tokens::text2())
+                            .child(t!("datastores5-keys-scope")),
+                    )
                     .child(boxed(&self.inputs.scope, 120.))
                     .child(div().flex_1())
-                    .child(div().text_color(tokens::text2()).child("All scopes"))
+                    .child(
+                        div()
+                            .text_color(tokens::text2())
+                            .child(t!("datastores5-keys-all-scopes")),
+                    )
                     .child(rows::checkbox(
                         "ds-all-scopes",
                         all_scopes,

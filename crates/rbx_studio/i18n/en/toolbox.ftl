@@ -1,0 +1,69 @@
+# Categories and sources
+toolbox-category-models = Models
+toolbox-category-meshes = Meshes
+toolbox-category-images = Images
+toolbox-category-audio = Audio
+toolbox-category-videos = Videos
+toolbox-source-store = Creator Store
+toolbox-source-kits = Free kits
+toolbox-search-store = Search the Creator Store
+toolbox-search-kits = Filter free kits
+# Inserting
+toolbox-insert-live = Switch back to the edited place to insert.
+toolbox-insert-no-workspace = The place has no Workspace to insert into.
+toolbox-insert-empty = { $name } holds nothing to insert.
+# Free kits
+toolbox-kits-add-prompt = Add a CC0 pack (.zip)
+toolbox-kits-added-one = Added { $name } ({ $n } model)
+toolbox-kits-added-other = Added { $name } ({ $n } models)
+toolbox-kits-models-one = { $n } model
+toolbox-kits-models-other = { $n } models
+toolbox-kits-imported = Imported { $name }
+toolbox-kits-imported-notes = Imported { $name }. { $notes }
+toolbox-kits-intro-count-one = { $n } CC0 pack from Poly Haven and the packs you add
+toolbox-kits-intro-count-other = { $n } CC0 packs from Poly Haven and the packs you add
+toolbox-kits-intro = CC0 packs from Poly Haven and the packs you add
+toolbox-kits-add = Add pack
+toolbox-kits-missing = Poly Haven’s packs are missing: { $err }
+toolbox-kits-loading = Loading free kits
+toolbox-kits-no-match = Nothing matches “{ $filter }”.
+toolbox-kits-import-picked = Import { $count }
+toolbox-kits-import-all = Import all
+toolbox-kits-pack-line-one = { $n } model · { $author } · CC0
+toolbox-kits-pack-line-other = { $n } models · { $author } · CC0
+toolbox-kits-pack-line-tick-one = { $n } model · { $author } · CC0 · tick up to { $limit }
+toolbox-kits-pack-line-tick-other = { $n } models · { $author } · CC0 · tick up to { $limit }
+toolbox-kits-importing = Importing…
+toolbox-kits-card-line-one = { $n } model · { $author }
+toolbox-kits-card-line-other = { $n } models · { $author }
+# Dock
+toolbox-options = Toolbox options
+toolbox-searching-store = Searching the Creator Store
+toolbox-popular-models = Most popular free models
+toolbox-popular-meshes = Most popular free meshes
+toolbox-popular-images = Most popular free images
+toolbox-popular-audio = Most popular free audio
+toolbox-popular-videos = Most popular free videos
+toolbox-found-models-one = { $n } free model for “{ $text }”
+toolbox-found-models-other = { $n } free models for “{ $text }”
+toolbox-found-meshes-one = { $n } free mesh for “{ $text }”
+toolbox-found-meshes-other = { $n } free meshes for “{ $text }”
+toolbox-found-images-one = { $n } free image for “{ $text }”
+toolbox-found-images-other = { $n } free images for “{ $text }”
+toolbox-found-audio-one = { $n } free audio for “{ $text }”
+toolbox-found-audio-other = { $n } free audio for “{ $text }”
+toolbox-found-videos-one = { $n } free video for “{ $text }”
+toolbox-found-videos-other = { $n } free videos for “{ $text }”
+toolbox-search-failed = Search failed
+toolbox-the-store = the Creator Store
+toolbox-no-match = Nothing free matches “{ $text }”.
+toolbox-card-creator = by { $name }
+# Scripts notice
+toolbox-notice-title-one = { $name } includes { $n } script.
+toolbox-notice-title-other = { $name } includes { $n } scripts.
+toolbox-notice-body = Review them before you play, so they don't change your experience in ways you didn't expect. Cancel takes the asset back out.
+toolbox-cancel = Cancel
+toolbox-ok = OK
+# Network failures
+toolbox-offline = You’re offline, so { $what } can’t be reached.
+toolbox-unreachable = Couldn’t reach { $what }: { $err }

@@ -25,9 +25,7 @@ impl DataStoresWindow {
         };
         let chars = name.chars().count();
         if chars == 0 || chars > MAX_NAME_CHARS {
-            self.ordered.error = Some(format!(
-                "The store name must be 1 to {MAX_NAME_CHARS} characters."
-            ));
+            self.ordered.error = Some(t!("datastores-store-name-length", max = MAX_NAME_CHARS));
             cx.notify();
             return;
         }
@@ -61,8 +59,14 @@ impl DataStoresWindow {
         let Some(at) = self.ordered.at.clone() else {
             return;
         };
-        let min = whole_number(&self.inputs.get(Field::OrderedMin, cx), "Min");
-        let max = whole_number(&self.inputs.get(Field::OrderedMax, cx), "Max");
+        let min = whole_number(
+            &self.inputs.get(Field::OrderedMin, cx),
+            t!("datastores-min"),
+        );
+        let max = whole_number(
+            &self.inputs.get(Field::OrderedMax, cx),
+            t!("datastores-max"),
+        );
         let (min, max) = match (min, max) {
             (Ok(min), Ok(max)) => (min, max),
             (Err(error), _) | (_, Err(error)) => {
@@ -164,15 +168,14 @@ impl DataStoresWindow {
         };
         let chars = key.chars().count();
         if chars == 0 || chars > MAX_ORDERED_KEY_CHARS {
-            self.ordered_fail(
-                format!("The key must be 1 to {MAX_ORDERED_KEY_CHARS} characters."),
-                cx,
-            );
+            self.ordered_fail(t!("datastores-key-length", max = MAX_ORDERED_KEY_CHARS), cx);
             return;
         }
-        let Ok(Some(value)) = whole_number(&self.inputs.get(Field::OrderedValue, cx), "Value")
-        else {
-            self.ordered_fail("Value must be a whole number.", cx);
+        let Ok(Some(value)) = whole_number(
+            &self.inputs.get(Field::OrderedValue, cx),
+            t!("datastores-value"),
+        ) else {
+            self.ordered_fail(t!("datastores-value-whole"), cx);
             return;
         };
         self.ordered.error = None;
@@ -191,12 +194,15 @@ impl DataStoresWindow {
         let (Some(at), Some(key)) = (self.ordered.at.clone(), self.selected_ordered_key()) else {
             return;
         };
-        match whole_number(&self.inputs.get(Field::Increment, cx), "Amount") {
+        match whole_number(
+            &self.inputs.get(Field::Increment, cx),
+            t!("datastores-amount"),
+        ) {
             Ok(Some(amount)) if amount != 0 => {
                 self.ordered.error = None;
                 self.ask(Pending::IncrementOrdered { at, key, amount }, cx);
             }
-            _ => self.ordered_fail("Amount must be a non-zero whole number.", cx),
+            _ => self.ordered_fail(t!("datastores-amount-nonzero"), cx),
         }
     }
 

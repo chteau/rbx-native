@@ -11,8 +11,12 @@ use rbx_ugc::{Finding, Severity};
 use crate::launcher::ui::{self, Weight};
 use crate::tokens;
 
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+fn counted(n: usize, severity: Severity) -> String {
+    match severity {
+        Severity::Error => tn!(n, "ugc6-report-errors"),
+        Severity::Warning => tn!(n, "ugc6-report-warnings"),
+        Severity::Note => tn!(n, "ugc6-report-notes"),
+    }
 }
 
 fn count(findings: &[Finding], severity: Severity) -> usize {
@@ -22,19 +26,15 @@ fn count(findings: &[Finding], severity: Severity) -> usize {
 /// "2 errors, 1 warning" (empty findings: "Passes every documented check").
 pub(super) fn summary(findings: &[Finding]) -> String {
     if findings.is_empty() {
-        return "Passes every documented check".to_string();
+        return t!("ugc6-report-pass").to_string();
     }
-    let parts: Vec<String> = [
-        (Severity::Error, "error", "errors"),
-        (Severity::Warning, "warning", "warnings"),
-        (Severity::Note, "note", "notes"),
-    ]
-    .iter()
-    .filter_map(|(s, one, many)| {
-        let n = count(findings, *s);
-        (n > 0).then(|| counted(n, one, many))
-    })
-    .collect();
+    let parts: Vec<String> = [Severity::Error, Severity::Warning, Severity::Note]
+        .iter()
+        .filter_map(|s| {
+            let n = count(findings, *s);
+            (n > 0).then(|| counted(n, *s))
+        })
+        .collect();
     parts.join(", ")
 }
 
@@ -48,9 +48,9 @@ fn look(severity: Severity) -> (&'static str, Rgba, Rgba) {
 
 fn caption(severity: Severity) -> &'static str {
     match severity {
-        Severity::Error => "Errors \u{b7} Roblox refuses the item",
-        Severity::Warning => "Warnings \u{b7} against the spec",
-        Severity::Note => "Notes \u{b7} not checked",
+        Severity::Error => t!("ugc6-report-caption-errors"),
+        Severity::Warning => t!("ugc6-report-caption-warnings"),
+        Severity::Note => t!("ugc6-report-caption-notes"),
     }
 }
 
@@ -92,10 +92,10 @@ fn row(
         (m, l) => {
             let mut parts = Vec::new();
             if let Some(m) = m {
-                parts.push(format!("Measured {m}"));
+                parts.push(t!("ugc6-report-measured", value = m));
             }
             if let Some(l) = l {
-                parts.push(format!("Limit {l}"));
+                parts.push(t!("ugc6-report-limit", value = l));
             }
             Some(parts.join(" \u{b7} "))
         }
@@ -163,7 +163,7 @@ fn row(
         .child(
             ui::external_button(
                 SharedString::from(format!("{id}-spec-{index}")),
-                "Spec",
+                t!("ugc6-report-spec"),
                 Weight::Ghost,
                 true,
             )
@@ -210,15 +210,13 @@ fn all_clear(subject: &str) -> AnyElement {
             ui::text(15., 20.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens::text_strong())
-                .child("Passes every documented check"),
+                .child(t!("ugc6-report-pass")),
         )
         .child(
             ui::text(12.5, 18.)
                 .text_color(tokens::text2())
                 .text_center()
-                .child(format!(
-                    "{subject} is within Roblox\u{2019}s published limits. Roblox runs its own checks when you submit."
-                )),
+                .child(t!("ugc6-report-all-clear", subject = subject)),
         )
         .into_any_element()
 }
@@ -245,21 +243,21 @@ pub(super) fn findings_view(
             .flex_wrap()
             .when(errors > 0, |el| {
                 el.child(chip(
-                    counted(errors, "error", "errors"),
+                    counted(errors, Severity::Error),
                     ui::red(),
                     ui::red_soft(),
                 ))
             })
             .when(warnings > 0, |el| {
                 el.child(chip(
-                    counted(warnings, "warning", "warnings"),
+                    counted(warnings, Severity::Warning),
                     tokens::warning(),
                     ui::wash(),
                 ))
             })
             .when(notes > 0, |el| {
                 el.child(chip(
-                    counted(notes, "note", "notes"),
+                    counted(notes, Severity::Note),
                     tokens::text2(),
                     ui::wash_faint(),
                 ))

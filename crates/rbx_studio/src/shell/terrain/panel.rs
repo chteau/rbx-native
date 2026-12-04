@@ -36,7 +36,7 @@ impl Shell {
                 "terrain-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Terrain Editor options",
+                t!("terrain-options"),
             ),
             self.move_items(Panel::TerrainEditor),
             cx,
@@ -51,7 +51,10 @@ impl Shell {
         let tab = self.terrain.tab;
         let tabs = chips(
             "terrain-tab",
-            &[(Tab::Create, "Create"), (Tab::Edit, "Edit")],
+            &[
+                (Tab::Create, key!("terrain-tab-create")),
+                (Tab::Edit, key!("terrain-tab-edit")),
+            ],
             tab,
             cx,
             |shell, tab, cx| {
@@ -99,7 +102,7 @@ impl Shell {
                     .tooltip(move |window, cx| super::super::tooltip::text(tool.hint(), window, cx))
                     .on_click(cx.listener(move |shell, _, _, cx| shell.use_terrain_tool(tool, cx)))
                     .child(Icon::new(tool.icon()).size(px(20.)))
-                    .child(tool.label())
+                    .child(tool_name(tool))
             }));
 
         let mut sections: Vec<AnyElement> = Vec::new();
@@ -110,7 +113,7 @@ impl Shell {
                 div()
                     .text_color(tokens::text3())
                     .text_size(tokens::text_sm())
-                    .child("Pick a tool to start editing terrain.")
+                    .child(t!("terrain-pick-tool"))
                     .into_any_element(),
             );
         }
@@ -147,14 +150,20 @@ impl Shell {
             TerrainTool::Generate => out.push(self.generate_section(cx)),
             TerrainTool::Clear => out.push(
                 section(
-                    "CLEAR",
+                    t!("terrain-section-clear"),
                     vec![
                         div()
                             .text_color(tokens::text2())
                             .text_size(tokens::text_sm())
-                            .child("Removes every voxel of terrain in the place. Undo brings it back.")
+                            .child(t!("terrain-clear-describe"))
                             .into_any_element(),
-                        action_button("terrain-clear", "Clear", true, cx, |shell, cx| shell.terrain_clear(cx)),
+                        action_button(
+                            "terrain-clear",
+                            t!("terrain-clear-button"),
+                            true,
+                            cx,
+                            |shell, cx| shell.terrain_clear(cx),
+                        ),
                     ],
                 )
                 .into_any_element(),
@@ -163,30 +172,34 @@ impl Shell {
             TerrainTool::Fill => out.push(self.terrain_fill_section(cx)),
             TerrainTool::SeaLevel => out.push(
                 section(
-                    "SEA LEVEL",
+                    t!("terrain-section-sea-level"),
                     vec![h_flex()
                         .gap(px(8.))
-                        .child(action_button("terrain-evaporate", "Evaporate", false, cx, |shell, cx| {
-                            shell.terrain_sea_level(false, cx)
-                        }))
-                        .child(action_button("terrain-sea-create", "Create", true, cx, |shell, cx| {
-                            shell.terrain_sea_level(true, cx)
-                        }))
+                        .child(action_button(
+                            "terrain-evaporate",
+                            t!("terrain-evaporate"),
+                            false,
+                            cx,
+                            |shell, cx| shell.terrain_sea_level(false, cx),
+                        ))
+                        .child(action_button(
+                            "terrain-sea-create",
+                            t!("terrain-sea-create"),
+                            true,
+                            cx,
+                            |shell, cx| shell.terrain_sea_level(true, cx),
+                        ))
                         .into_any_element()],
                 )
                 .into_any_element(),
             ),
             TerrainTool::Select => out.push(
                 section(
-                    "SHORTCUTS",
+                    t!("terrain-section-shortcuts"),
                     vec![div()
                         .text_color(tokens::text3())
                         .text_size(tokens::text_sm())
-                        .child(
-                            "Drag across the terrain to draw a region. Ctrl+C copies it, Ctrl+X cuts, \
-                             Ctrl+V pastes, Ctrl+D duplicates, Delete removes it. Shift on a ball \
-                             scales evenly; Ctrl grows both sides.",
-                        )
+                        .child(t!("terrain-select-shortcuts"))
                         .into_any_element()],
                 )
                 .into_any_element(),
@@ -211,19 +224,19 @@ impl Shell {
         let xyz =
             |make: fn(usize) -> Number| [0, 1, 2].map(|axis| fields.number(make(axis)).clone());
         let title = if tool == TerrainTool::Transform {
-            "TRANSFORM"
+            t!("terrain-section-transform")
         } else {
-            "SELECTION"
+            t!("terrain-section-selection")
         };
         let snap = self.terrain.settings.region_snap;
         section(
             title,
             vec![
-                number_row("Position", xyz(Number::Position).to_vec(), cx),
-                number_row("Size", xyz(Number::Size).to_vec(), cx),
+                number_row(t!("terrain-position"), xyz(Number::Position).to_vec(), cx),
+                number_row(t!("terrain-size"), xyz(Number::Size).to_vec(), cx),
                 switch_row(
                     "terrain-snap",
-                    "Snap to Voxels",
+                    t!("terrain-snap-voxels"),
                     snap,
                     cx,
                     |shell, on, cx| {
@@ -242,10 +255,10 @@ impl Shell {
         let settings = &self.terrain.settings;
         let (merge, live) = (settings.merge_empty, settings.live_edit);
         let mut rows = vec![
-            number_row("Rotation", rotation.to_vec(), cx),
+            number_row(t!("terrain-rotation"), rotation.to_vec(), cx),
             switch_row(
                 "terrain-merge",
-                "Merge Empty",
+                t!("terrain-merge-empty"),
                 merge,
                 cx,
                 |shell, on, cx| {
@@ -253,28 +266,37 @@ impl Shell {
                     cx.notify();
                 },
             ),
-            switch_row("terrain-live", "Live Edit", live, cx, |shell, on, cx| {
-                shell.terrain.settings.live_edit = on;
-                cx.notify();
-            }),
+            switch_row(
+                "terrain-live",
+                t!("terrain-live-edit"),
+                live,
+                cx,
+                |shell, on, cx| {
+                    shell.terrain.settings.live_edit = on;
+                    cx.notify();
+                },
+            ),
         ];
         if !live {
             rows.push(action_button(
                 "terrain-apply-transform",
-                "Apply",
+                t!("terrain-apply"),
                 true,
                 cx,
                 |shell, cx| shell.terrain_apply_transform(cx),
             ));
         }
-        section("OPTIONS", rows).into_any_element()
+        section(t!("terrain-section-options"), rows).into_any_element()
     }
 
     fn terrain_fill_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let mode = self.terrain.settings.fill_mode;
         let mut rows = vec![chips(
             "terrain-fill-mode",
-            &[(FillMode::Fill, "Fill"), (FillMode::Replace, "Replace")],
+            &[
+                (FillMode::Fill, key!("terrain-fill")),
+                (FillMode::Replace, key!("terrain-replace")),
+            ],
             mode,
             cx,
             |shell, mode, cx| {
@@ -283,44 +305,59 @@ impl Shell {
             },
         )];
         let label = if mode == FillMode::Fill {
-            "Fill material"
+            key!("terrain-fill-material")
         } else {
-            "Replace"
+            key!("terrain-replace")
         };
         rows.push(self.material_picker(label, MaterialChoice::FillSource, true, cx));
         if mode == FillMode::Replace {
-            rows.push(self.material_picker("With", MaterialChoice::FillTarget, true, cx));
+            rows.push(self.material_picker(
+                key!("terrain-with"),
+                MaterialChoice::FillTarget,
+                true,
+                cx,
+            ));
         }
         rows.push(action_button(
             "terrain-fill-apply",
-            "Apply",
+            t!("terrain-apply"),
             true,
             cx,
             |shell, cx| shell.terrain_fill(cx),
         ));
-        section("MATERIAL", rows).into_any_element()
+        section(t!("terrain-section-material"), rows).into_any_element()
     }
 
     fn import_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let name = |path: &Option<std::path::PathBuf>| {
             path.as_ref()
                 .and_then(|p| p.file_name())
-                .map_or("None".to_string(), |n| n.to_string_lossy().into_owned())
+                .map_or(t!("terrain-file-none").to_string(), |n| {
+                    n.to_string_lossy().into_owned()
+                })
         };
         let (height, color) = (name(&self.terrain.heightmap), name(&self.terrain.colormap));
         let has_colormap = self.terrain.colormap.is_some();
         let mut rows = vec![
-            controls::file_row("Heightmap", height, "terrain-heightmap", cx, |shell, cx| {
-                shell.terrain_choose_image(false, cx)
-            }),
-            controls::file_row("Colormap", color, "terrain-colormap", cx, |shell, cx| {
-                shell.terrain_choose_image(true, cx)
-            }),
+            controls::file_row(
+                t!("terrain-heightmap"),
+                height,
+                "terrain-heightmap",
+                cx,
+                |shell, cx| shell.terrain_choose_image(false, cx),
+            ),
+            controls::file_row(
+                t!("terrain-colormap"),
+                color,
+                "terrain-colormap",
+                cx,
+                |shell, cx| shell.terrain_choose_image(true, cx),
+            ),
         ];
         if has_colormap {
             rows.push(action_button(
                 "terrain-colormap-clear",
-                "Remove colormap",
+                t!("terrain-colormap-remove"),
                 false,
                 cx,
                 |shell, cx| {
@@ -330,7 +367,7 @@ impl Shell {
             ));
         } else {
             rows.push(self.material_picker(
-                "Default Material",
+                key!("terrain-default-material"),
                 MaterialChoice::ImportDefault,
                 false,
                 cx,
@@ -338,12 +375,12 @@ impl Shell {
         }
         rows.push(action_button(
             "terrain-import",
-            "Import",
+            t!("terrain-import-button"),
             true,
             cx,
             |shell, cx| shell.terrain_import(cx),
         ));
-        section("HEIGHTMAP", rows).into_any_element()
+        section(t!("terrain-section-heightmap"), rows).into_any_element()
     }
 
     fn generate_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -361,7 +398,7 @@ impl Shell {
                 let on = settings.biomes.contains(&biome);
                 switch_row(
                     SharedString::from(format!("terrain-biome-{}", biome.label())),
-                    biome.label(),
+                    biome_name(biome),
                     on,
                     cx,
                     move |shell, on, cx| {
@@ -375,10 +412,10 @@ impl Shell {
                 )
             })
             .collect();
-        rows.push(rail_row("Blending", &blending, cx));
+        rows.push(rail_row(t!("terrain-blending"), &blending, cx));
         rows.push(switch_row(
             "terrain-caves",
-            "Caves",
+            t!("terrain-caves"),
             caves,
             cx,
             |shell, on, cx| {
@@ -386,11 +423,11 @@ impl Shell {
                 cx.notify();
             },
         ));
-        rows.push(rail_row("Biome Size", &biome_size, cx));
-        rows.push(number_row("Seed", vec![seed], cx));
+        rows.push(rail_row(t!("terrain-biome-size"), &biome_size, cx));
+        rows.push(number_row(t!("terrain-seed"), vec![seed], cx));
         rows.push(action_button(
             "terrain-new-seed",
-            "New seed",
+            t!("terrain-new-seed"),
             false,
             cx,
             |shell, cx| {
@@ -401,11 +438,42 @@ impl Shell {
         ));
         rows.push(action_button(
             "terrain-generate",
-            "Generate",
+            t!("terrain-generate-button"),
             true,
             cx,
             |shell, cx| shell.terrain_generate(cx),
         ));
-        section("BIOMES", rows).into_any_element()
+        section(t!("terrain-section-biomes"), rows).into_any_element()
+    }
+}
+
+fn tool_name(tool: TerrainTool) -> &'static str {
+    match tool {
+        TerrainTool::Import => t!("terrain-tool-name-import"),
+        TerrainTool::Generate => t!("terrain-tool-name-generate"),
+        TerrainTool::Clear => t!("terrain-tool-name-clear"),
+        TerrainTool::Select => t!("terrain-tool-name-select"),
+        TerrainTool::Transform => t!("terrain-tool-name-transform"),
+        TerrainTool::Fill => t!("terrain-tool-name-fill"),
+        TerrainTool::SeaLevel => t!("terrain-tool-name-sea-level"),
+        TerrainTool::Draw => t!("terrain-tool-name-draw"),
+        TerrainTool::Sculpt => t!("terrain-tool-name-sculpt"),
+        TerrainTool::Smooth => t!("terrain-tool-name-smooth"),
+        TerrainTool::Paint => t!("terrain-tool-name-paint"),
+        TerrainTool::Flatten => t!("terrain-tool-name-flatten"),
+    }
+}
+
+fn biome_name(biome: Biome) -> &'static str {
+    match biome {
+        Biome::Water => t!("terrain-biome-water"),
+        Biome::Plains => t!("terrain-biome-plains"),
+        Biome::Dunes => t!("terrain-biome-dunes"),
+        Biome::Mountains => t!("terrain-biome-mountains"),
+        Biome::Arctic => t!("terrain-biome-arctic"),
+        Biome::Marsh => t!("terrain-biome-marsh"),
+        Biome::Hills => t!("terrain-biome-hills"),
+        Biome::Canyons => t!("terrain-biome-canyons"),
+        Biome::Lavascape => t!("terrain-biome-lavascape"),
     }
 }

@@ -26,7 +26,7 @@ impl DataStoresWindow {
             return;
         }
         if name.is_empty() {
-            self.map.error = Some("Enter the name of a sorted map.".to_string());
+            self.map.error = Some(t!("datastores-enter-map").to_string());
             cx.notify();
             return;
         }
@@ -156,10 +156,7 @@ impl DataStoresWindow {
         };
         let chars = key.chars().count();
         if chars == 0 || chars > MAX_MEMORY_KEY_CHARS {
-            self.map_fail(
-                format!("The key must be 1 to {MAX_MEMORY_KEY_CHARS} characters."),
-                cx,
-            );
+            self.map_fail(t!("datastores-key-length", max = MAX_MEMORY_KEY_CHARS), cx);
             return;
         }
         let value = match json_within_limit(&self.inputs.get(Field::MapValue, cx)) {
@@ -168,7 +165,7 @@ impl DataStoresWindow {
         };
         let ttl = seconds(
             &self.inputs.get(Field::MapTtl, cx),
-            "Expires after",
+            t!("datastores-expires-after"),
             MAX_MEMORY_TTL_SECONDS,
         );
         let ttl_seconds = match ttl {
@@ -222,7 +219,7 @@ impl DataStoresWindow {
             return;
         }
         if name.is_empty() {
-            self.queue.error = Some("Enter the name of a queue.".to_string());
+            self.queue.error = Some(t!("datastores-enter-queue").to_string());
             cx.notify();
             return;
         }
@@ -247,12 +244,12 @@ impl DataStoresWindow {
             return;
         };
         let count = self.inputs.get(Field::QueueCount, cx);
-        let count = match seconds(&count, "Items", 200) {
+        let count = match seconds(&count, t!("datastores-items"), 200) {
             Ok(n) => n as u32,
             Err(error) => return self.queue_fail(error, cx),
         };
         let window = self.inputs.get(Field::QueueInvisibility, cx);
-        let invisibility_seconds = match seconds(&window, "Invisible for", 43_200) {
+        let invisibility_seconds = match seconds(&window, t!("datastores-invisible-for"), 43_200) {
             Ok(n) => n as u32,
             Err(error) => return self.queue_fail(error, cx),
         };
@@ -293,11 +290,11 @@ impl DataStoresWindow {
             .parse::<f64>()
         {
             Ok(p) if p.is_finite() => p,
-            _ => return self.queue_fail("Priority must be a number.", cx),
+            _ => return self.queue_fail(t!("datastores-priority-number"), cx),
         };
         let ttl = seconds(
             &self.inputs.get(Field::QueueTtl, cx),
-            "Expires after",
+            t!("datastores-expires-after"),
             MAX_MEMORY_TTL_SECONDS,
         );
         let ttl_seconds = match ttl {

@@ -56,11 +56,7 @@ pub(crate) fn shape(
     let db = ReflectionDatabase::shared();
     let roots = dom.root_refs().to_vec();
     let model = match roots[..] {
-        [] => {
-            return Err(format!(
-                "{name}: Roblox\u{2019}s import holds nothing to place"
-            ))
-        }
+        [] => return Err(t!("kits-import-empty", name = name)),
         [only] if dom.get(only).is_some_and(|i| i.class() == "Model") => only,
         _ => {
             let model = dom.new_instance("Model", name, None);
@@ -77,7 +73,8 @@ pub(crate) fn shape(
         let _ = dom.set_property(part, "Anchored", Variant::Bool(true));
     }
     rbx_lua::pivot::scale_by(dom, db, model, scale)?;
-    let (min, max) = bounds(dom, &[model]).ok_or_else(|| format!("{name} holds no parts"))?;
+    let (min, max) =
+        bounds(dom, &[model]).ok_or_else(|| t!("kits-import-no-parts", name = name))?;
     let centre = (min + max) * 0.5;
     translate(dom, &[model], -Vec3::new(centre.x, min.y, centre.z));
     let origin = CFrameData {

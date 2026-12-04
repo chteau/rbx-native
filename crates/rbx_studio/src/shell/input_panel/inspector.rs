@@ -47,7 +47,12 @@ impl Shell {
             )
             .child(div().flex_1().min_w_0().child(name_field))
             .child(
-                chrome::icon_button("input-inspector-delete", IconName::Trash, "Delete").on_click(
+                chrome::icon_button(
+                    "input-inspector-delete",
+                    IconName::Trash,
+                    t!("inputpanel-delete"),
+                )
+                .on_click(
                     cx.listener(move |shell, _, _, cx| shell.delete_input_instance(referent, cx)),
                 ),
             );
@@ -241,7 +246,7 @@ impl Shell {
             Some(name) => div().child(SharedString::from(name)),
             None => div()
                 .text_color(tokens::text_muted())
-                .child(SharedString::from("None")),
+                .child(SharedString::from(t!("inputpanel-no-reference"))),
         };
         h_flex()
             .w_full()
@@ -251,7 +256,7 @@ impl Shell {
             .child(
                 chrome::button(
                     SharedString::from(format!("input-use:{key}")),
-                    "Use selection",
+                    t!("inputpanel-use-selection"),
                     false,
                 )
                 .when(candidate.is_none(), |this| this.opacity(0.5))
@@ -270,7 +275,7 @@ impl Shell {
                 chrome::icon_button(
                     SharedString::from(format!("input-clear:{key}")),
                     IconName::Trash,
-                    "Clear",
+                    t!("inputpanel-clear"),
                 )
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.commit_input_value(referent, &clear_property, "nil", cx)

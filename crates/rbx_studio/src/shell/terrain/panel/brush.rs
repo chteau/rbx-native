@@ -35,7 +35,10 @@ impl Shell {
         if matches!(tool, TerrainTool::Draw | TerrainTool::Sculpt) {
             rows.push(chips(
                 "terrain-mode",
-                &[(BrushMode::Add, "Add"), (BrushMode::Subtract, "Subtract")],
+                &[
+                    (BrushMode::Add, key!("terrain-add")),
+                    (BrushMode::Subtract, key!("terrain-subtract")),
+                ],
                 s.mode,
                 cx,
                 |shell, mode, cx| {
@@ -48,9 +51,9 @@ impl Shell {
             rows.push(chips(
                 "terrain-flatten-mode",
                 &[
-                    (FlattenMode::Erode, "Erode to Flat"),
-                    (FlattenMode::Grow, "Grow to Flat"),
-                    (FlattenMode::Both, "Flatten All"),
+                    (FlattenMode::Erode, key!("terrain-erode-flat")),
+                    (FlattenMode::Grow, key!("terrain-grow-flat")),
+                    (FlattenMode::Both, key!("terrain-flatten-all")),
                 ],
                 s.flatten_mode,
                 cx,
@@ -63,9 +66,9 @@ impl Shell {
         rows.push(chips(
             "terrain-shape",
             &[
-                (Shape::Sphere, "Sphere"),
-                (Shape::Box, "Box"),
-                (Shape::Cylinder, "Cylinder"),
+                (Shape::Sphere, key!("terrain-shape-sphere")),
+                (Shape::Box, key!("terrain-shape-box")),
+                (Shape::Cylinder, key!("terrain-shape-cylinder")),
             ],
             s.shape,
             cx,
@@ -75,12 +78,12 @@ impl Shell {
                 cx.notify();
             },
         ));
-        rows.push(rail_row("Brush Size", &size, cx));
+        rows.push(rail_row(t!("terrain-brush-size"), &size, cx));
         if s.shape != Shape::Sphere {
-            rows.push(rail_row("Height", &height, cx));
+            rows.push(rail_row(t!("terrain-height"), &height, cx));
             rows.push(switch_row(
                 "terrain-height-link",
-                "Height follows size",
+                t!("terrain-height-linked"),
                 s.height_linked,
                 cx,
                 |shell, on, cx| {
@@ -97,15 +100,15 @@ impl Shell {
             tool,
             TerrainTool::Sculpt | TerrainTool::Smooth | TerrainTool::Flatten
         ) {
-            rows.push(rail_row("Strength", &strength, cx));
+            rows.push(rail_row(t!("terrain-strength"), &strength, cx));
         }
         if tool != TerrainTool::Sculpt {
             rows.push(chips(
                 "terrain-pivot",
                 &[
-                    (Pivot::Bottom, "Bottom"),
-                    (Pivot::Center, "Center"),
-                    (Pivot::Top, "Top"),
+                    (Pivot::Bottom, key!("terrain-pivot-bottom")),
+                    (Pivot::Center, key!("terrain-pivot-center")),
+                    (Pivot::Top, key!("terrain-pivot-top")),
                 ],
                 s.pivot,
                 cx,
@@ -116,7 +119,7 @@ impl Shell {
             ));
             rows.push(switch_row(
                 "terrain-brush-snap",
-                "Snap to Voxels",
+                t!("terrain-snap-voxels"),
                 s.snap,
                 cx,
                 |shell, on, cx| {
@@ -128,7 +131,7 @@ impl Shell {
         if tool == TerrainTool::Flatten {
             rows.push(switch_row(
                 "terrain-flatten-fixed",
-                "Fixed plane",
+                t!("terrain-fixed-plane"),
                 s.flatten_fixed,
                 cx,
                 |shell, on, cx| {
@@ -137,15 +140,15 @@ impl Shell {
                 },
             ));
             if s.flatten_fixed {
-                rows.push(number_row("Plane Y", vec![flatten_y], cx));
+                rows.push(number_row(t!("terrain-plane-y"), vec![flatten_y], cx));
             }
         } else {
             rows.push(chips(
                 "terrain-plane-lock",
                 &[
-                    (PlaneLock::Off, "No plane"),
-                    (PlaneLock::Auto, "Auto"),
-                    (PlaneLock::Manual, "Manual"),
+                    (PlaneLock::Off, key!("terrain-plane-off")),
+                    (PlaneLock::Auto, key!("terrain-plane-auto")),
+                    (PlaneLock::Manual, key!("terrain-plane-manual")),
                 ],
                 s.plane_lock,
                 cx,
@@ -155,13 +158,13 @@ impl Shell {
                 },
             ));
             if s.plane_lock == PlaneLock::Manual {
-                rows.push(number_row("Plane position", plane_origin, cx));
-                rows.push(number_row("Plane tilt (X, Z)", plane_tilt, cx));
+                rows.push(number_row(t!("terrain-plane-position"), plane_origin, cx));
+                rows.push(number_row(t!("terrain-plane-tilt"), plane_tilt, cx));
             }
         }
         rows.push(switch_row(
             "terrain-ignore-water",
-            "Ignore Water",
+            t!("terrain-ignore-water"),
             s.ignore_water,
             cx,
             |shell, on, cx| {
@@ -171,7 +174,7 @@ impl Shell {
         ));
         rows.push(switch_row(
             "terrain-ignore-parts",
-            "Ignore Parts",
+            t!("terrain-ignore-parts"),
             s.ignore_parts,
             cx,
             |shell, on, cx| {
@@ -179,7 +182,7 @@ impl Shell {
                 cx.notify();
             },
         ));
-        section("BRUSH", rows).into_any_element()
+        section(t!("terrain-section-brush"), rows).into_any_element()
     }
 
     pub(super) fn brush_material_section(
@@ -193,7 +196,10 @@ impl Shell {
             TerrainTool::Paint => {
                 rows.push(chips(
                     "terrain-paint-mode",
-                    &[(PaintMode::Paint, "Paint"), (PaintMode::Replace, "Replace")],
+                    &[
+                        (PaintMode::Paint, key!("terrain-paint")),
+                        (PaintMode::Replace, key!("terrain-replace")),
+                    ],
                     s.paint_mode,
                     cx,
                     |shell, mode, cx| {
@@ -203,15 +209,20 @@ impl Shell {
                 ));
                 if s.paint_mode == PaintMode::Replace {
                     rows.push(self.material_picker(
-                        "Replace",
+                        key!("terrain-replace"),
                         MaterialChoice::PaintSource,
                         false,
                         cx,
                     ));
-                    rows.push(self.material_picker("With", MaterialChoice::PaintTarget, false, cx));
+                    rows.push(self.material_picker(
+                        key!("terrain-with"),
+                        MaterialChoice::PaintTarget,
+                        false,
+                        cx,
+                    ));
                 } else {
                     rows.push(self.material_picker(
-                        "Paint",
+                        key!("terrain-paint"),
                         MaterialChoice::PaintTarget,
                         false,
                         cx,
@@ -222,7 +233,7 @@ impl Shell {
             _ => {
                 rows.push(switch_row(
                     "terrain-auto-material",
-                    "Auto Material",
+                    t!("terrain-auto-material"),
                     s.auto_material,
                     cx,
                     |shell, on, cx| {
@@ -232,7 +243,7 @@ impl Shell {
                 ));
                 if !s.auto_material {
                     rows.push(self.material_picker(
-                        "Source Material",
+                        key!("terrain-source-material"),
                         MaterialChoice::Brush,
                         false,
                         cx,
@@ -240,6 +251,6 @@ impl Shell {
                 }
             }
         }
-        section("MATERIAL", rows).into_any_element()
+        section(t!("terrain-section-material"), rows).into_any_element()
     }
 }

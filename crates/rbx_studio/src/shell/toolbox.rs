@@ -67,11 +67,11 @@ impl Category {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Category::Models => "Models",
-            Category::Meshes => "Meshes",
-            Category::Images => "Images",
-            Category::Audio => "Audio",
-            Category::Videos => "Videos",
+            Category::Models => t!("toolbox-category-models"),
+            Category::Meshes => t!("toolbox-category-meshes"),
+            Category::Images => t!("toolbox-category-images"),
+            Category::Audio => t!("toolbox-category-audio"),
+            Category::Videos => t!("toolbox-category-videos"),
         }
     }
 
@@ -100,15 +100,15 @@ impl Source {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Source::Store => "Creator Store",
-            Source::Kits => "Free kits",
+            Source::Store => t!("toolbox-source-store"),
+            Source::Kits => t!("toolbox-source-kits"),
         }
     }
 
     fn placeholder(self) -> &'static str {
         match self {
-            Source::Store => "Search the Creator Store",
-            Source::Kits => "Filter free kits",
+            Source::Store => t!("toolbox-search-store"),
+            Source::Kits => t!("toolbox-search-kits"),
         }
     }
 }
@@ -135,6 +135,8 @@ pub(crate) struct ToolboxDock {
     pub(super) category: Category,
     pub(super) query: Option<Entity<InputState>>,
     _query_entered: Option<Subscription>,
+    /// The language the field's placeholder was set in.
+    pub(super) lang: usize,
     /// What the shown results were searched for; empty lists the
     /// category's most popular.
     pub(super) text: String,
@@ -171,6 +173,7 @@ impl Shell {
             }
         });
         self.toolbox.query = Some(query);
+        self.toolbox.lang = crate::i18n::generation();
         self.toolbox._query_entered = Some(entered);
         self.toolbox_search(cx);
     }
@@ -368,10 +371,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<Vec<Ref>, String> {
         if self.live_shown() {
-            return Err("Switch back to the edited place to insert.".to_owned());
+            return Err(t!("toolbox-insert-live").to_owned());
         }
-        let workspace =
-            export::workspace(&self.dom).ok_or("The place has no Workspace to insert into.")?;
+        let workspace = export::workspace(&self.dom).ok_or(t!("toolbox-insert-no-workspace"))?;
         // Aimed before grafting, so the ray can't find the asset itself.
         let aim = self.toolbox_aim(cx);
         let parent = match (parent, all_decals(contents), aim.part) {
@@ -399,7 +401,7 @@ impl Shell {
             apart,
         );
         if roots.is_empty() {
-            return Err(format!("{name} holds nothing to insert."));
+            return Err(t!("toolbox-insert-empty", name = name));
         }
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();

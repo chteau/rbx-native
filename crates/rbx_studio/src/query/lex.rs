@@ -88,7 +88,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, QueryError> {
             }
             b'!' => {
                 if bytes.get(i + 1) != Some(&b'=') {
-                    return Err(error("unexpected \"!\"", i..i + 1));
+                    return Err(error(&t!("query-unexpected", text = "!"), i..i + 1));
                 }
                 i += 2;
                 Kind::Op(Op::Ne)
@@ -108,7 +108,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, QueryError> {
             }
             b'"' | b'\'' => {
                 let (text, end) = string(source, i)
-                    .ok_or_else(|| error("unterminated string", start..source.len()))?;
+                    .ok_or_else(|| error(t!("query-unterminated-string"), start..source.len()))?;
                 i = end;
                 Kind::Str(text)
             }
@@ -135,7 +135,10 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, QueryError> {
             }
             _ => {
                 let c = source[i..].chars().next().unwrap_or(' ');
-                return Err(error(&format!("unexpected \"{c}\""), i..i + c.len_utf8()));
+                return Err(error(
+                    &t!("query-unexpected", text = c),
+                    i..i + c.len_utf8(),
+                ));
             }
         };
         tokens.push(Token {

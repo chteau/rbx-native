@@ -27,11 +27,11 @@ impl Platform {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Platform::Phone => "Phone",
-            Platform::Tablet => "Tablet",
-            Platform::Desktop => "Desktop",
-            Platform::Console => "Console",
-            Platform::Headset => "Headset",
+            Platform::Phone => t!("devicesim-platform-phone"),
+            Platform::Tablet => t!("devicesim-platform-tablet"),
+            Platform::Desktop => t!("devicesim-platform-desktop"),
+            Platform::Console => t!("devicesim-platform-console"),
+            Platform::Headset => t!("devicesim-platform-headset"),
         }
     }
 
@@ -56,9 +56,9 @@ pub(crate) enum Tier {
 impl Tier {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Tier::Flagship => "Flagship",
-            Tier::MidRange => "Mid-range",
-            Tier::Entry => "Entry level",
+            Tier::Flagship => t!("devicesim-tier-flagship"),
+            Tier::MidRange => t!("devicesim-tier-mid-range"),
+            Tier::Entry => t!("devicesim-tier-entry"),
         }
     }
 }
@@ -79,8 +79,8 @@ impl Orientation {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Orientation::Portrait => "Portrait",
-            Orientation::Landscape => "Landscape",
+            Orientation::Portrait => t!("devicesim-orientation-portrait"),
+            Orientation::Landscape => t!("devicesim-orientation-landscape"),
         }
     }
 }
@@ -167,12 +167,24 @@ impl Device {
         }
     }
 
+    /// `name` as shown; `name` itself stays the identifier.
+    pub(crate) fn display_name(&self) -> &'static str {
+        match self.name {
+            "Custom" => t!("devicesim-custom"),
+            "Desktop 1080p" => t!("devicesim-name-desktop-1080p"),
+            "Desktop 1440p" => t!("devicesim-name-desktop-1440p"),
+            "Laptop 1366×768" => t!("devicesim-name-laptop"),
+            name => name,
+        }
+    }
+
     pub(crate) fn label(&self, o: Orientation) -> String {
         let (w, h) = self.screen(o);
+        let name = self.display_name();
         if self.platform.rotates() {
-            format!("{} · {}×{} {}", self.name, w, h, o.label())
+            format!("{} · {}×{} {}", name, w, h, o.label())
         } else {
-            format!("{} · {}×{}", self.name, w, h)
+            format!("{} · {}×{}", name, w, h)
         }
     }
 }
@@ -238,9 +250,9 @@ impl DisplayScaling {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            DisplayScaling::Fit => "Fit to window",
-            DisplayScaling::Actual => "Actual resolution",
-            DisplayScaling::Physical => "Physical size",
+            DisplayScaling::Fit => t!("devicesim-scaling-fit"),
+            DisplayScaling::Actual => t!("devicesim-scaling-actual"),
+            DisplayScaling::Physical => t!("devicesim-scaling-physical"),
         }
     }
 
@@ -287,7 +299,7 @@ impl KeyboardLayout {
     pub(crate) fn label(self) -> &'static str {
         match self {
             KeyboardLayout::Qwerty => "QWERTY",
-            KeyboardLayout::Azerty => "AZERTY (fran\u{e7}ais)",
+            KeyboardLayout::Azerty => t!("devicesim-layout-azerty"),
         }
     }
 
@@ -465,7 +477,13 @@ impl CustomDevice {
         json!({
             "width": self.width,
             "height": self.height,
-            "platform": self.platform.label().to_lowercase(),
+            "platform": match self.platform {
+                Platform::Phone => "phone",
+                Platform::Tablet => "tablet",
+                Platform::Desktop => "desktop",
+                Platform::Console => "console",
+                Platform::Headset => "headset",
+            },
         })
     }
 }

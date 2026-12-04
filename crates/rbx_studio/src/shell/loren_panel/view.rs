@@ -8,8 +8,6 @@ use rbx_loren::graph::{Graph, Kind, Node, Severity};
 use crate::shell::Shell;
 use crate::tokens;
 
-const EMPTY: &str = "This place has no Loren Services or Controllers. Start one from Home \u{203a} New \u{203a} Loren project, or run rbxnative loren init.";
-
 impl Shell {
     pub(super) fn loren_body(&self, graph: &Graph, cx: &mut Context<Self>) -> AnyElement {
         let mut body = v_flex()
@@ -26,7 +24,11 @@ impl Shell {
             .child(header(cx));
         if graph.nodes.is_empty() {
             return body
-                .child(div().text_color(tokens::text_muted()).child(EMPTY))
+                .child(
+                    div()
+                        .text_color(tokens::text_muted())
+                        .child(t!("misc6-loren-empty")),
+                )
                 .into_any_element();
         }
         body = body.child(
@@ -35,14 +37,14 @@ impl Shell {
                 .items_start()
                 .gap(px(16.))
                 .child(column(
-                    "Server",
+                    t!("misc6-loren-server"),
                     Kind::Service,
                     &graph.server_order,
                     graph,
                     cx,
                 ))
                 .child(column(
-                    "Client",
+                    t!("misc6-loren-client"),
                     Kind::Controller,
                     &graph.client_order,
                     graph,
@@ -51,7 +53,7 @@ impl Shell {
         );
         if !graph.cycles.is_empty() {
             body = body
-                .child(heading("Cycles"))
+                .child(heading(t!("misc6-loren-cycles")))
                 .children(graph.cycles.iter().map(|cycle| {
                     div()
                         .text_color(tokens::warning())
@@ -59,15 +61,15 @@ impl Shell {
                 }));
         }
         if !graph.problems.is_empty() {
-            body = body
-                .child(heading("Problems"))
-                .children(graph.problems.iter().map(|problem| {
+            body = body.child(heading(t!("misc6-loren-problems"))).children(
+                graph.problems.iter().map(|problem| {
                     let colour = match problem.severity {
                         Severity::Error => tokens::text_error(),
                         Severity::Warning => tokens::warning(),
                     };
                     div().text_color(colour).child(problem.message.clone())
-                }));
+                }),
+            );
         }
         body.into_any_element()
     }
@@ -90,7 +92,7 @@ fn header(cx: &mut Context<Shell>) -> impl IntoElement {
         .child(
             div()
                 .text_color(tokens::text_muted())
-                .child("Optional: ignore it and nothing changes."),
+                .child(t!("misc6-loren-optional")),
         )
 }
 
@@ -165,18 +167,14 @@ fn row(index: usize, node: &Node, cx: &mut Context<Shell>) -> impl IntoElement {
                 .map(|dependency| chip(format!("\u{2190} {dependency}"))),
         );
     if kind == Kind::Service && node.networked {
-        line = line.child(chip("networked".to_owned()));
+        line = line.child(chip(t!("misc6-loren-networked").to_owned()));
         let methods = node.client_methods.len();
         if methods > 0 {
             line = line.child(
                 div()
                     .text_size(tokens::text_xs())
                     .text_color(tokens::text_muted())
-                    .child(if methods == 1 {
-                        "1 Client method".to_owned()
-                    } else {
-                        format!("{methods} Client methods")
-                    }),
+                    .child(tn!(methods, "misc6-loren-methods")),
             );
         }
     }

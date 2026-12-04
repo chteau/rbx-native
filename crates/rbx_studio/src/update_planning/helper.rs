@@ -18,13 +18,13 @@ const SCRATCH_VARIABLE: &str = "RBX_STUDIO_UPDATE_PLAN_HELPER_DIR";
 /// What runs the steps while the editor is closed, for the steps view.
 pub(crate) fn describe() -> &'static str {
     if rbx_play::sandbox::is_flatpak() {
-        "The Flatpak build can't install a systemd timer, so the steps run only while the editor is open."
+        t!("updateplanning2-helper-flatpak")
     } else if cfg!(target_os = "linux") {
-        "A systemd user timer (rbx-native-update-planning.timer) runs them every minute."
+        t!("updateplanning2-helper-systemd")
     } else if cfg!(target_os = "macos") {
-        "A launchd agent (com.rbx-native-update-planning) runs them every minute."
+        t!("updateplanning2-helper-launchd")
     } else {
-        "A Task Scheduler task (rbx-native-update-planning) runs them every minute."
+        t!("updateplanning2-helper-task-scheduler")
     }
 }
 
@@ -177,7 +177,7 @@ pub(crate) fn register() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let plist = dir
-            .ok_or("no HOME")?
+            .ok_or(t!("updateplanning2-helper-no-home"))?
             .join(format!("com.{NAME}.plist"))
             .display()
             .to_string();

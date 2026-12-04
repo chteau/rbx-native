@@ -47,7 +47,7 @@ fn search_matches_every_word_and_groups_by_section() {
     let found = search("get", None);
     assert!(found
         .iter()
-        .all(|kind| kind.title.to_lowercase().contains("get")));
+        .all(|kind| kind.name().to_lowercase().contains("get")));
     assert!(found
         .windows(2)
         .all(|pair| pair[0].category <= pair[1].category));

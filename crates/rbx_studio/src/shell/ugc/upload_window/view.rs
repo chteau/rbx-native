@@ -121,7 +121,7 @@ impl UploadWindow {
         let mut pills = h_flex().flex_wrap().gap(px(6.)).child(
             creator_pill(
                 "ugc-upload-me".into(),
-                "Your account".into(),
+                t!("ugc6-upload-your-account").into(),
                 "user",
                 self.creator == Creator::Me,
             )
@@ -147,9 +147,14 @@ impl UploadWindow {
         }
         v_flex()
             .gap(px(12.))
-            .child(field("Title", "type", &self.title, busy))
             .child(field(
-                "Description",
+                t!("ugc6-upload-field-title"),
+                "type",
+                &self.title,
+                busy,
+            ))
+            .child(field(
+                t!("ugc6-upload-field-description"),
                 "text-align-start",
                 &self.description,
                 busy,
@@ -160,14 +165,14 @@ impl UploadWindow {
                     .child(
                         ui::text(12., 16.)
                             .text_color(tokens::text2())
-                            .child("Creator"),
+                            .child(t!("ugc6-upload-creator")),
                     )
                     .child(pills)
                     .when(self.groups.is_empty(), |el| {
                         el.child(
                             ui::text(12., 16.)
                                 .text_color(tokens::text2())
-                                .child("Your groups appear here once Home has listed them."),
+                                .child(t!("ugc6-upload-no-groups")),
                         )
                     }),
             )
@@ -183,10 +188,10 @@ impl UploadWindow {
         match &self.check.run {
             Run::Idle => ui::text(12.5, 18.)
                 .text_color(tokens::text2())
-                .child("Pick an item above to check it.")
+                .child(t!("ugc6-upload-pick-above"))
                 .into_any_element(),
             Run::Running => {
-                status(None, "Checking\u{2026}".into(), tokens::text2(), true).into_any_element()
+                status(None, t!("ugc6-checking").into(), tokens::text2(), true).into_any_element()
             }
             Run::Failed(msg) => {
                 status(Some("circle-x"), msg.clone(), ui::red(), false).into_any_element()
@@ -210,7 +215,12 @@ impl UploadWindow {
 
     fn status(&self) -> Div {
         if let Phase::Sending = self.phase {
-            return status(None, "Uploading\u{2026}".into(), tokens::text2(), true);
+            return status(
+                None,
+                t!("ugc6-upload-uploading").into(),
+                tokens::text2(),
+                true,
+            );
         }
         if let Phase::Failed(msg) = &self.phase {
             return status(Some("circle-x"), msg.clone(), ui::red(), false);
@@ -218,26 +228,30 @@ impl UploadWindow {
         if let Phase::Done(id) = self.phase {
             return status(
                 Some("circle-check"),
-                format!("Uploaded as Model {id}"),
+                t!("ugc6-upload-uploaded", id = id),
                 ui::green(),
                 false,
             );
         }
         if self.check.source.is_none() {
-            return status(None, "Pick an item first".into(), tokens::text2(), false);
+            return status(
+                None,
+                t!("ugc6-upload-pick-first").into(),
+                tokens::text2(),
+                false,
+            );
         }
         match &self.check.run {
-            Run::Running => status(None, "Checking\u{2026}".into(), tokens::text2(), true),
+            Run::Running => status(None, t!("ugc6-checking").into(), tokens::text2(), true),
             Run::Done(done) if self.check.blocking() => {
                 let n = done
                     .findings
                     .iter()
                     .filter(|f| f.severity == Severity::Error)
                     .count();
-                let noun = if n == 1 { "error" } else { "errors" };
                 status(
                     Some("circle-x"),
-                    format!("Fix the {n} {noun} above to upload"),
+                    tn!(n, "ugc6-upload-fix"),
                     ui::red(),
                     false,
                 )
@@ -259,9 +273,7 @@ impl UploadWindow {
             .child(
                 ui::text(12.5, 18.)
                     .text_color(tokens::text())
-                    .child(format!(
-                    "Model {id} is on Roblox. Finish it on the Creator Hub page that just opened."
-                )),
+                    .child(t!("ugc6-upload-done", id = id)),
             );
         if tokens::reduced_motion() {
             return panel.into_any_element();
@@ -276,8 +288,13 @@ impl UploadWindow {
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
-        let close = ui::button("ugc-upload-close", "Close", Weight::Secondary, false)
-            .on_click(|_, window, cx| window.defer(cx, |window, _| window.remove_window()));
+        let close = ui::button(
+            "ugc-upload-close",
+            t!("ugc6-upload-close"),
+            Weight::Secondary,
+            false,
+        )
+        .on_click(|_, window, cx| window.defer(cx, |window, _| window.remove_window()));
         let actions = h_flex().flex_none().gap(px(8.)).child(close);
         let actions = if let Phase::Done(id) = self.phase {
             actions
@@ -285,7 +302,7 @@ impl UploadWindow {
                     ui::icon_button(
                         "ugc-upload-copy",
                         "copy",
-                        "Copy ID",
+                        t!("ugc6-upload-copy-id"),
                         Weight::Secondary,
                         false,
                     )
@@ -296,7 +313,7 @@ impl UploadWindow {
                 .child(
                     ui::external_button(
                         "ugc-upload-hub",
-                        "Open on Creator Hub",
+                        t!("ugc6-upload-open-hub"),
                         Weight::Primary,
                         false,
                     )
@@ -307,14 +324,17 @@ impl UploadWindow {
                 ui::icon_button(
                     "ugc-upload-go",
                     "cloud-upload",
-                    "Upload Model",
+                    t!("ugc6-upload-model"),
                     Weight::Primary,
                     false,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.upload(cx))),
             )
         } else {
-            actions.child(ui::disabled_button("ugc-upload-go", "Upload Model"))
+            actions.child(ui::disabled_button(
+                "ugc-upload-go",
+                t!("ugc6-upload-model"),
+            ))
         };
         h_flex()
             .flex_none()
@@ -331,7 +351,16 @@ impl UploadWindow {
 }
 
 impl Render for UploadWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("ugc6-upload-window-title"));
+            self.title.update(cx, |s, cx| {
+                s.set_placeholder(t!("ugc6-upload-title-placeholder"), window, cx)
+            });
+            self.description.update(cx, |s, cx| {
+                s.set_placeholder(t!("ugc6-upload-description-placeholder"), window, cx)
+            });
+        }
         let this = cx.entity();
         let on_selection = {
             let this = this.clone();
@@ -377,7 +406,7 @@ impl Render for UploadWindow {
             .bg(tokens::dock())
             .font_family(tokens::font_ui())
             .child(crate::shell::chrome::window_topbar(
-                "Upload Avatar Item".into(),
+                t!("ugc6-upload-window-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -394,26 +423,26 @@ impl Render for UploadWindow {
                             .p(px(20.))
                             .child(card(
                                 1,
-                                "Item",
-                                "What to upload, and the avatar item type it is.",
+                                t!("ugc6-upload-card-item"),
+                                t!("ugc6-upload-card-item-hint"),
                                 item,
                             ))
                             .child(card(
                                 2,
-                                "Details",
-                                "The name, description and owner of the new Model.",
+                                t!("ugc6-upload-card-details"),
+                                t!("ugc6-upload-card-details-hint"),
                                 self.details(cx),
                             ))
                             .child(card(
                                 3,
-                                "Check",
-                                "The documented Marketplace limits, checked here first.",
+                                t!("ugc6-upload-card-check"),
+                                t!("ugc6-upload-card-check-hint"),
                                 self.check_body(),
                             ))
                             .child(card(
                                 4,
-                                "Fees",
-                                "What uploading costs, here and on the Creator Hub.",
+                                t!("ugc6-upload-card-fees"),
+                                t!("ugc6-upload-card-fees-hint"),
                                 fees::fees_view(self.check.kind, emissive),
                             )),
                     ),

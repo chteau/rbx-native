@@ -38,7 +38,7 @@ impl Pick {
     }
 }
 
-fn picked(bytes: &[u8], source: String) -> Option<Picked> {
+fn picked(bytes: &[u8], source: Option<String>) -> Option<Picked> {
     let pixels = overlay::decode_square(bytes)?;
     Some(Picked {
         preview: render(&pixels)?,
@@ -112,7 +112,7 @@ impl UpdatePlanningWindow {
         };
         if let Some(new) = &self.new_icon {
             self.previews.push(Preview {
-                label: "New icon".to_string(),
+                label: t!("updateplanning-new-icon").to_string(),
                 timer: None,
                 minutes_before: None,
                 image: new.preview.clone(),
@@ -162,9 +162,9 @@ impl UpdatePlanningWindow {
             return;
         };
         self.background(
-            "Fetching the current icon\u{2026}",
+            t!("updateplanning-fetching"),
             move || {
-                let api = api::connect().ok_or("Add an API key to fetch the icon")?;
+                let api = api::connect().ok_or(t!("updateplanning-no-key"))?;
                 api.current_icon(id)
             },
             cx,
@@ -174,12 +174,12 @@ impl UpdatePlanningWindow {
                 }
                 match reply {
                     Ok((png, language)) => {
-                        this.current = picked(&png, "From Roblox".to_string());
+                        this.current = picked(&png, None);
                         this.language = language;
                         this.refresh_previews(cx);
                     }
                     Err(err) => {
-                        this.status = Some((true, format!("Couldn\u{2019}t fetch the icon: {err}")))
+                        this.status = Some((true, t!("updateplanning-fetch-failed", error = err)))
                     }
                 }
             },
@@ -195,7 +195,7 @@ impl UpdatePlanningWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose an image".into()),
+            prompt: Some(t!("updateplanning-choose-image").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -217,13 +217,13 @@ impl UpdatePlanningWindow {
             .ok()
             .filter(|b| overlay::decode_square(b).is_some())
         else {
-            self.status = Some((true, format!("{name} isn\u{2019}t an image this can read")));
+            self.status = Some((true, t!("updateplanning-not-image", name = name)));
             cx.notify();
             return;
         };
         match target {
-            Pick::Current => self.current = picked(&bytes, name),
-            Pick::New => self.new_icon = picked(&bytes, name),
+            Pick::Current => self.current = picked(&bytes, Some(name)),
+            Pick::New => self.new_icon = picked(&bytes, Some(name)),
             Pick::Overlay(i) => {
                 let (Some(root), Some(id)) = (self.root.clone(), self.selected) else {
                     return;
@@ -243,7 +243,7 @@ impl UpdatePlanningWindow {
     fn save_timers(&mut self) {
         if let (Some(root), Some(id)) = (&self.root, self.selected) {
             if let Err(err) = store::save_timers(root, id, &self.timers) {
-                self.status = Some((true, format!("Timers not saved: {err}")));
+                self.status = Some((true, t!("updateplanning-timers-not-saved", error = err)));
             }
         }
     }
@@ -282,7 +282,7 @@ impl UpdatePlanningWindow {
             .ok()
             .filter(|h| *h > 0. && *h <= 24. * 14.);
         let (false, Some(minutes)) = (label.is_empty(), minutes) else {
-            self.status = Some((true, "A timer needs a label and 0 to 336 hours".to_string()));
+            self.status = Some((true, t!("updateplanning-timer-invalid").to_string()));
             cx.notify();
             return;
         };

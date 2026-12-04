@@ -156,7 +156,7 @@ impl TemplatesWindow {
         let class = dialog.class;
         let typed = dialog.name.read(cx).value().to_string();
         let shown = if typed.trim().is_empty() {
-            "Name"
+            t!("templateswindow-name")
         } else {
             typed.trim()
         };
@@ -167,20 +167,20 @@ impl TemplatesWindow {
         let options = [
             (
                 Start::Empty,
-                "Empty".to_owned(),
-                "A blank file".to_owned(),
+                t!("templateswindow-start-empty").to_owned(),
+                t!("templateswindow-start-empty-sub").to_owned(),
                 false,
             ),
             (
                 Start::Starter,
-                format!("The built-in {class} starter"),
+                t!("templateswindow-start-starter", class = class),
                 preview(starter),
                 true,
             ),
             (
                 Start::Copy,
-                "A copy of another template".to_owned(),
-                "Pick one from the list".to_owned(),
+                t!("templateswindow-start-copy").to_owned(),
+                t!("templateswindow-start-copy-sub").to_owned(),
                 false,
             ),
         ];
@@ -215,7 +215,7 @@ impl TemplatesWindow {
                 .child(format!("{class}/{shown}.luau")),
         };
         card(480.)
-            .child(card_head("New template", cx))
+            .child(card_head(t!("templateswindow-new-template"), cx))
             .child(
                 v_flex()
                     .gap(px(14.))
@@ -223,12 +223,15 @@ impl TemplatesWindow {
                     .px(px(18.))
                     .pb(px(16.))
                     .child(labelled(
-                        "Name",
+                        t!("templateswindow-name"),
                         v_flex().gap(px(6.)).child(field).child(hint),
                     ))
-                    .child(labelled("Class", self.new_class_picker(class, cx)))
                     .child(labelled(
-                        "Start from",
+                        t!("templateswindow-class"),
+                        self.new_class_picker(class, cx),
+                    ))
+                    .child(labelled(
+                        t!("templateswindow-start-from"),
                         v_flex().gap(px(6.)).children(options.into_iter().map(
                             |(start, title, sub, mono_sub)| {
                                 self.start_option(dialog, start, title, sub, mono_sub, cx)
@@ -241,23 +244,31 @@ impl TemplatesWindow {
                     .child(
                         text(11.5, 16.)
                             .text_color(tokens::text3())
-                            .child("Opens in the editor, ready to type."),
+                            .child(t!("templateswindow-new-hint")),
                     )
                     .child(div().flex_1())
                     .child(
-                        ui::button("new-cancel", "Cancel", Weight::Secondary, true).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.dialog = None;
-                                cx.notify();
-                            }),
-                        ),
+                        ui::button(
+                            "new-cancel",
+                            t!("templateswindow-cancel"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.dialog = None;
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        ui::icon_button("new-create", "plus", "Create", Weight::Primary, true)
-                            .px(px(12.))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.confirm_new(window, cx)),
-                            ),
+                        ui::icon_button(
+                            "new-create",
+                            "plus",
+                            t!("templateswindow-create"),
+                            Weight::Primary,
+                            true,
+                        )
+                        .px(px(12.))
+                        .on_click(cx.listener(|this, _, window, cx| this.confirm_new(window, cx))),
                     ),
             )
     }

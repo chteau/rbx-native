@@ -81,7 +81,10 @@ impl Render for DraggedBar {
             .text_size(tokens::text_sm())
             .text_color(tokens::text_full())
             .child(Icon::new(IconName::GripVertical).size(px(12.)))
-            .child(self.0.name())
+            .child(match &self.0 {
+                BarId::Ribbon => SharedString::from(t!("bars-ribbon")),
+                toolbar => toolbar.name(),
+            })
             .opacity(0.9)
     }
 }
@@ -108,6 +111,9 @@ pub(super) struct BarsUi {
     /// The editor asked for, on this toolbar (or the first), opened by the
     /// next render.
     requested: Option<Option<String>>,
+    /// The frame's registry in English, row for row: toolbars save commands
+    /// by their English label, whatever the UI language.
+    saved: RefCell<Vec<super::palette::Command>>,
     /// Each floating bar's size when it was last laid out, by name.
     sizes: Rc<RefCell<HashMap<SharedString, Size<Pixels>>>>,
 }
@@ -142,9 +148,7 @@ pub(super) fn grip(bar: BarId, side: bool, cx: &mut Context<Shell>) -> Stateful<
             })
             .size(px(12.)),
         )
-        .tooltip(move |window, cx| {
-            super::tooltip::text("Drag to move it, right-click for where it goes", window, cx)
-        })
+        .tooltip(move |window, cx| super::tooltip::text(t!("bars-grip-tooltip"), window, cx))
         .on_drag(DraggedBar(bar), move |dragged, offset, _, cx| {
             let carried = dragged.0.clone();
             if let Some(shell) = shell.upgrade() {
@@ -335,9 +339,26 @@ impl Shell {
             .iter()
             .any(|toolbar| !toolbar.commands.is_empty());
         match any || self.bars_ui.editor.is_some() {
-            true => self.command_registry(),
+            true => {
+                *self.bars_ui.saved.borrow_mut() =
+                    crate::i18n::in_source(|| self.command_registry());
+                self.command_registry()
+            }
             false => Vec::new(),
         }
+    }
+
+    /// The row of `registry`, in the UI's language, that a toolbar saved as
+    /// `label`.
+    fn saved_command<'a>(
+        &self,
+        registry: &'a [super::palette::Command],
+        label: &str,
+    ) -> Option<&'a super::palette::Command> {
+        let saved = self.bars_ui.saved.borrow();
+        let found = commands::find(&saved, label)?;
+        let index = saved.iter().position(|row| std::ptr::eq(row, found))?;
+        registry.get(index)
     }
 
     /// Where a floating bar's corner is drawn: its saved place pulled back

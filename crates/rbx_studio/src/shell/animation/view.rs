@@ -176,7 +176,7 @@ impl Shell {
                 tool(
                     "anim-undo",
                     IconName::Undo2,
-                    "Undo clip edit (Ctrl+Z)",
+                    t!("animation4-undo-tooltip"),
                     can_undo,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -188,7 +188,7 @@ impl Shell {
                 tool(
                     "anim-redo",
                     IconName::Redo2,
-                    "Redo clip edit (Ctrl+Y)",
+                    t!("animation4-redo-tooltip"),
                     can_redo,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -201,9 +201,9 @@ impl Shell {
                     "anim-skeleton",
                     IconName::Bone,
                     if self.anim.skeleton {
-                        "Hide the skeleton"
+                        t!("animation4-skeleton-hide")
                     } else {
-                        "Show the skeleton"
+                        t!("animation4-skeleton-show")
                     },
                     true,
                 )
@@ -217,7 +217,7 @@ impl Shell {
                 tool(
                     "anim-fit",
                     IconName::Maximize2,
-                    "Fit the clip to the timeline (F)",
+                    t!("animation4-fit-tooltip"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -253,13 +253,13 @@ impl Shell {
             .bg(tokens::chrome())
             .border_t(px(1.))
             .border_color(tokens::border())
-            .child(caption("Playback"))
+            .child(caption(t!("animation4-playback")))
             .child(div().flex_1())
             .child(
                 tool(
                     "anim-start",
                     IconName::ChevronFirst,
-                    "Jump to start (Home)",
+                    t!("animation4-jump-start"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -272,7 +272,7 @@ impl Shell {
                 tool(
                     "anim-prev-key",
                     IconName::SkipBack,
-                    "Previous key (Down)",
+                    t!("animation4-prev-key"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -284,7 +284,7 @@ impl Shell {
                 tool(
                     "anim-prev-frame",
                     IconName::ChevronLeft,
-                    "Previous frame (Left)",
+                    t!("animation4-prev-frame"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -300,7 +300,7 @@ impl Shell {
                     } else {
                         IconName::Play
                     },
-                    "Play / pause (Space)",
+                    t!("animation4-play-pause"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| shell.toggle_animation_playback(cx))),
@@ -309,7 +309,7 @@ impl Shell {
                 tool(
                     "anim-next-frame",
                     IconName::ChevronRight,
-                    "Next frame (Right)",
+                    t!("animation4-next-frame"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -321,7 +321,7 @@ impl Shell {
                 tool(
                     "anim-next-key",
                     IconName::SkipForward,
-                    "Next key (Up)",
+                    t!("animation4-next-key"),
                     true,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -330,19 +330,23 @@ impl Shell {
                 })),
             )
             .child(
-                tool("anim-end", IconName::ChevronLast, "Jump to end (End)", true).on_click(
-                    cx.listener(|shell, _, _, cx| {
-                        let length = shell.anim.editor.clip.length();
-                        shell.anim.editor.playing = false;
-                        shell.anim.editor.set_time(length);
-                        cx.notify();
-                    }),
-                ),
+                tool(
+                    "anim-end",
+                    IconName::ChevronLast,
+                    t!("animation4-jump-end"),
+                    true,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    let length = shell.anim.editor.clip.length();
+                    shell.anim.editor.playing = false;
+                    shell.anim.editor.set_time(length);
+                    cx.notify();
+                })),
             )
             .child(div().flex_1())
-            .child(readout("Frame", frame.to_string()))
-            .child(readout("Start", "0".into()))
-            .child(readout("End", end.to_string()))
+            .child(readout(t!("animation4-frame"), frame.to_string()))
+            .child(readout(t!("animation4-start"), "0".into()))
+            .child(readout(t!("animation4-end"), end.to_string()))
             .into_any_element()
     }
 
@@ -367,26 +371,26 @@ impl Shell {
             self.anim.bound.as_ref().map(|b| b.model),
         );
         let mut imports = vec![
-            menu::item("From asset ID\u{2026}")
+            menu::item(t!("animation4-import-id"))
                 .icon(IconName::Download)
-                .hint("Download a published animation by its AnimationId and open it here, unsaved")
+                .hint(t!("animation4-import-id-hint"))
                 .on_click(|shell, cx| shell.request_animation_id_prompt(cx)),
-            menu::item("From file\u{2026}")
+            menu::item(t!("animation4-import-file"))
                 .icon(IconName::FileUp)
-                .hint("Open an FBX, glTF or .rbxm animation; FBX and glTF are fitted onto the selected rig")
+                .hint(t!("animation4-import-file-hint"))
                 .on_click(|shell, cx| shell.choose_animation_file(cx)),
             menu::separator(),
         ];
         if saved.is_empty() {
             imports.push(
-                menu::item("No saved animations for this rig")
+                menu::item(t!("animation4-import-none"))
                     .disabled()
-                    .hint("Export \u{203a} Save to rig stores the clip in the place; it is listed here after"),
+                    .hint(t!("animation4-import-none-hint")),
             );
         } else {
             imports.extend(saved.into_iter().map(|(r, n, class)| {
                 menu::item(n)
-                    .hint(format!("Open this {class} saved in the place"))
+                    .hint(t!("animation4-import-saved-hint", class = class))
                     .on_click(move |shell, cx| {
                         shell.load_animation(r);
                         cx.notify();
@@ -394,12 +398,12 @@ impl Shell {
             }));
         }
         let exports = vec![
-            menu::item(".rbxm file\u{2026}")
+            menu::item(t!("animation4-export-file"))
                 .icon(IconName::FileDown)
-                .hint("Write the clip as a KeyframeSequence (or CurveAnimation from the Curve Editor) model file, like Studio's Save to File")
+                .hint(t!("animation4-export-file-hint"))
                 .on_click(|shell, cx| shell.export_animation_rbxm(cx)),
-            menu::item("Save to rig")
-                .hint("Store the clip in the place beside the rig's other saves \u{2014} a CurveAnimation while the Curve Editor has converted it, a KeyframeSequence otherwise (undoable)")
+            menu::item(t!("animation4-save-to-rig"))
+                .hint(t!("animation4-save-to-rig-hint"))
                 .on_click(|shell, cx| shell.save_animation(cx)),
         ];
         let trigger = |id: &'static str, text: &'static str, tip: &'static str| {
@@ -424,8 +428,8 @@ impl Shell {
                 MenuId::AnimImport,
                 trigger(
                     "anim-import",
-                    "Import",
-                    "Bring a clip in: by asset ID, from a file, or one saved in the place",
+                    t!("animation4-import"),
+                    t!("animation4-import-tooltip"),
                 ),
                 imports,
                 cx,
@@ -435,8 +439,8 @@ impl Shell {
                 MenuId::AnimExport,
                 trigger(
                     "anim-export",
-                    "Export",
-                    "Write the clip out: to an .rbxm file, or into the place",
+                    t!("animation4-export"),
+                    t!("animation4-export-tooltip"),
                 ),
                 exports,
                 cx,
@@ -445,19 +449,15 @@ impl Shell {
                 chrome::button(
                     "anim-publish",
                     if busy {
-                        "Publishing\u{2026}"
+                        t!("animation4-publishing")
                     } else {
-                        "Publish"
+                        t!("animation4-publish")
                     },
                     true,
                 )
                 .debug_selector(|| "anim-publish".into())
                 .tooltip(|window, cx| {
-                    crate::shell::tooltip::text(
-                        "Upload the clip to Roblox as an Animation asset and get its AnimationId",
-                        window,
-                        cx,
-                    )
+                    crate::shell::tooltip::text(t!("animation4-publish-tooltip"), window, cx)
                 })
                 .when(busy, |this| this.opacity(0.5).cursor_not_allowed())
                 .when(!busy, |this| {

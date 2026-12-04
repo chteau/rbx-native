@@ -60,7 +60,7 @@ impl Shell {
                         .pr(px(8.))
                         .text_size(tokens::text_xs())
                         .text_color(tokens::text3())
-                        .child("PLACES"),
+                        .child(t!("game-bar-places")),
                 )
                 .child(
                     h_flex()
@@ -80,28 +80,28 @@ impl Shell {
                     &game,
                     "game-find",
                     "search",
-                    "Find in Game",
+                    t!("game-find"),
                     |game, window, cx| game.open_find(window, cx),
                 ))
                 .child(action(
                     &game,
                     "game-sync",
                     "refresh-cw",
-                    "Sync Shared",
+                    t!("game-sync"),
                     |game, window, cx| game.open_sync(window, cx),
                 ))
                 .child(action(
                     &game,
                     "game-save",
                     "save",
-                    "Save All",
+                    t!("game-save-all"),
                     |game, _, cx| game.save_all(cx),
                 ))
                 .child(action(
                     &game,
                     "game-publish",
                     "upload",
-                    "Publish All",
+                    t!("game-publish-all"),
                     |game, _, cx| game.ask_publish_all(cx),
                 ))
                 .into_any_element(),
@@ -144,9 +144,9 @@ fn place_tab(
         })
         .tooltip(move |window, cx| {
             let text = if loaded {
-                "Switch to this place"
+                t!("game-bar-switch-tooltip")
             } else {
-                "Not opened yet: switching reads the place file"
+                t!("game-bar-unopened-tooltip")
             };
             crate::shell::tooltip::text(text, window, cx)
         })

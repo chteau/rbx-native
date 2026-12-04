@@ -30,6 +30,7 @@ pub(in crate::shell) struct AddMenu {
     wire: Option<(End, Side, Wanted)>,
     pub(super) query: Entity<InputState>,
     selected: usize,
+    lang: usize,
     _subscription: Subscription,
 }
 
@@ -51,7 +52,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("scriptgraph-add-search")));
         let subscription = cx.subscribe_in(
             &query,
             window,
@@ -76,6 +78,7 @@ impl Shell {
                 wire,
                 query,
                 selected: 0,
+                lang: crate::i18n::generation(),
                 _subscription: subscription,
             });
         }
@@ -157,8 +160,16 @@ impl Shell {
     pub(super) fn add_menu_element(
         &mut self,
         reference: Ref,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if let Some(menu) = self.graph_menu(reference) {
+            if crate::i18n::changed(&mut menu.lang) {
+                menu.query.update(cx, |state, cx| {
+                    state.set_placeholder(t!("scriptgraph-add-search"), window, cx)
+                });
+            }
+        }
         let rows = self.menu_rows(reference, cx);
         let editor = self.graphs.get(&reference)?;
         let menu = editor.menu.as_ref()?;
@@ -229,7 +240,11 @@ impl Shell {
                                 div()
                                     .text_size(tokens::text_xs())
                                     .text_color(tokens::text_muted())
-                                    .child(format!("{} of {}", rows.len(), catalog::count())),
+                                    .child(t!(
+                                        "scriptgraph-add-count",
+                                        shown = rows.len(),
+                                        total = catalog::count()
+                                    )),
                             ),
                     ),
                 )
@@ -248,7 +263,7 @@ impl Shell {
                                     .py(px(10.0))
                                     .text_size(tokens::text_sm())
                                     .text_color(tokens::text_muted())
-                                    .child("No node matches"),
+                                    .child(t!("scriptgraph-add-empty")),
                             )
                         }),
                 )
@@ -261,10 +276,8 @@ impl Shell {
                         .text_size(tokens::text_xs())
                         .text_color(tokens::text_muted())
                         .child(match menu.wire {
-                            Some(_) => {
-                                "Enter to place · Esc to cancel · the wire connects on placing"
-                            }
-                            None => "Enter to place · Esc to cancel",
+                            Some(_) => t!("scriptgraph-add-hint-wire"),
+                            None => t!("scriptgraph-add-hint"),
                         }),
                 )
                 .into_any_element(),
@@ -278,14 +291,11 @@ fn list_rows(rows: &[&'static Kind], first: usize) -> usize {
 }
 
 fn filter_line(wanted: Wanted) -> AnyElement {
-    let (verb, ty) = match wanted {
-        Wanted::Input(ty) => ("take", ty),
-        Wanted::Output(ty) => ("give", ty),
-    };
+    let (Wanted::Input(ty) | Wanted::Output(ty)) = wanted;
     if ty == PinType::Exec {
         let text = match wanted {
-            Wanted::Input(_) => "Nodes that run next",
-            Wanted::Output(_) => "Nodes that run before",
+            Wanted::Input(_) => t!("scriptgraph-filter-next"),
+            Wanted::Output(_) => t!("scriptgraph-filter-before"),
         };
         return div()
             .flex()
@@ -299,9 +309,12 @@ fn filter_line(wanted: Wanted) -> AnyElement {
             .child(text)
             .into_any_element();
     }
-    let article = match ty.name().starts_with(['a', 'e', 'i', 'o', 'u', 'I']) {
-        true => "an",
-        false => "a",
+    let vowel = ty.name().starts_with(['a', 'e', 'i', 'o', 'u', 'I']);
+    let lead = match (wanted, vowel) {
+        (Wanted::Input(_), false) => t!("scriptgraph-filter-take-a"),
+        (Wanted::Input(_), true) => t!("scriptgraph-filter-take-an"),
+        (Wanted::Output(_), false) => t!("scriptgraph-filter-give-a"),
+        (Wanted::Output(_), true) => t!("scriptgraph-filter-give-an"),
     };
     div()
         .flex()
@@ -312,7 +325,7 @@ fn filter_line(wanted: Wanted) -> AnyElement {
         .text_size(tokens::text_xs())
         .text_color(tokens::text_muted())
         .child(div().size(px(7.0)).rounded_full().bg(style::pin(ty)))
-        .child(format!("Nodes that {verb} {article}"))
+        .child(lead)
         .child(div().text_color(tokens::text()).child(ty.name()))
         .into_any_element()
 }
@@ -373,7 +386,7 @@ fn row(
                 } else {
                     tokens::text()
                 })
-                .child(kind.title),
+                .child(kind.name()),
         )
         .child(
             div()

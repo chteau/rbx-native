@@ -298,21 +298,19 @@ impl Shell {
         };
         let saved = match self.playtests_dir() {
             Some(dir) => store::save(&dir, &recording).map_err(|err| err.to_string()),
-            None => Err("no config folder to keep it in".to_owned()),
+            None => Err(t!("playtests-no-config-folder").to_owned()),
         };
         let feedback = match saved {
             Ok(_) => {
                 let summary = recording.summary();
-                Feedback::Output(format!(
-                    "Recorded {} with {} player{} and {} death{}; replay it in the Playtests dock.",
-                    playback::clock(summary.duration),
-                    summary.players,
-                    if summary.players == 1 { "" } else { "s" },
-                    summary.deaths,
-                    if summary.deaths == 1 { "" } else { "s" },
+                Feedback::Output(t!(
+                    "playtests-recorded",
+                    duration = playback::clock(summary.duration),
+                    players = tn!(summary.players, "playtests-players"),
+                    deaths = tn!(summary.deaths, "playtests-deaths")
                 ))
             }
-            Err(err) => Feedback::Warning(format!("Could not save the playtest recording: {err}")),
+            Err(err) => Feedback::Warning(t!("playtests-save-failed", error = err)),
         };
         self.output
             .push(super::play::session::PLAY_SOURCE, feedback);

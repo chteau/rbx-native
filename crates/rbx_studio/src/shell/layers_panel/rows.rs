@@ -106,7 +106,7 @@ impl Shell {
                 } else {
                     IconName::Eye
                 },
-                label: "Hide in the viewport",
+                label: t!("misc6-layer-hide"),
             },
             &id,
             hidden,
@@ -117,7 +117,7 @@ impl Shell {
             ToggleSpec {
                 kind: "layer-lock",
                 icon: IconName::Lock,
-                label: "Lock against viewport clicks",
+                label: t!("misc6-layer-lock"),
             },
             &id,
             view.locked.contains(&id),
@@ -128,7 +128,7 @@ impl Shell {
             ToggleSpec {
                 kind: "layer-solo",
                 icon: IconName::Check,
-                label: "Solo: hide the other layers",
+                label: t!("misc6-layer-solo"),
             },
             &id,
             view.solo.contains(&id),
@@ -139,7 +139,7 @@ impl Shell {
             ToggleSpec {
                 kind: "layer-isolate",
                 icon: IconName::Focus,
-                label: "Isolate: draw only this layer",
+                label: t!("misc6-layer-isolate"),
             },
             &id,
             view.isolate.as_deref() == Some(id.as_str()),
@@ -157,7 +157,7 @@ impl Shell {
                 element_id("layer-select", &id),
                 IconName::Layers,
                 false,
-                "Select the layer's instances",
+                t!("misc6-layer-select"),
             )
             .on_click(cx.listener(move |shell, _, _, cx| {
                 cx.stop_propagation();
@@ -170,7 +170,7 @@ impl Shell {
                 element_id("layer-delete", &id),
                 IconName::Trash,
                 false,
-                "Delete the layer",
+                t!("misc6-layer-delete"),
             )
             .on_click(cx.listener(move |shell, _, _, cx| {
                 cx.stop_propagation();
@@ -242,7 +242,7 @@ impl Shell {
             element_id("note-delete", key),
             IconName::Trash,
             false,
-            "Delete the note",
+            t!("misc6-note-delete"),
         )
         .on_click(cx.listener(move |shell, _, _, cx| {
             cx.stop_propagation();

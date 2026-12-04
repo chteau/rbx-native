@@ -46,7 +46,7 @@ fn sections(graph: &RequireGraph) -> Vec<Section> {
                 script: first,
                 line: Some(edge.line),
                 title: names.join(" \u{2192} "),
-                detail: format!("{} module{}", cycle.len(), plural(cycle.len())),
+                detail: tn!(cycle.len(), "misc7-require-modules"),
             })
         })
         .collect();
@@ -62,7 +62,11 @@ fn sections(graph: &RequireGraph) -> Vec<Section> {
                 script: e.from,
                 line: Some(e.line),
                 title: format!("{} \u{2192} {}", name(e.from), name(to)),
-                detail: format!("Ln {}, the client never receives {}", e.line, name(to)),
+                detail: t!(
+                    "misc7-require-never-received",
+                    line = e.line,
+                    name = name(to)
+                ),
             })
         })
         .collect();
@@ -73,7 +77,11 @@ fn sections(graph: &RequireGraph) -> Vec<Section> {
             Target::Unknown(reason) => Some(Row {
                 script: e.from,
                 line: Some(e.line),
-                title: format!("{} \u{b7} Ln {}", name(e.from), e.line),
+                title: t!(
+                    "misc7-require-name-line",
+                    name = name(e.from),
+                    line = e.line
+                ),
                 detail: format!("require({}): {reason}", e.text),
             }),
             Target::Module(_) => None,
@@ -92,38 +100,30 @@ fn sections(graph: &RequireGraph) -> Vec<Section> {
         .collect();
     vec![
         Section {
-            title: "CYCLES",
+            title: t!("misc7-require-section-cycles"),
             icon: IconName::CircleX,
             colour: tokens::text_error(),
             rows: cycles,
         },
         Section {
-            title: "CLIENT REQUIRES SERVER",
+            title: t!("misc7-require-section-crossing"),
             icon: IconName::TriangleAlert,
             colour: tokens::warning(),
             rows: crossing,
         },
         Section {
-            title: "UNKNOWN REQUIRES",
+            title: t!("misc7-require-section-unknown"),
             icon: IconName::Info,
             colour: tokens::text3(),
             rows: unknown,
         },
         Section {
-            title: "UNUSED MODULES",
+            title: t!("misc7-require-section-unused"),
             icon: IconName::Info,
             colour: tokens::text3(),
             rows: unused,
         },
     ]
-}
-
-fn plural(count: usize) -> &'static str {
-    if count == 1 {
-        ""
-    } else {
-        "s"
-    }
 }
 
 impl RequireGraphWindow {
@@ -141,7 +141,7 @@ impl RequireGraphWindow {
                         .gap(px(8.))
                         .text_color(tokens::text2())
                         .child(Icon::new(IconName::Check).small())
-                        .child("No cycles, crossings, unknown requires or unused modules."),
+                        .child(t!("misc7-require-no-issues")),
                 );
             }
             let mut index = 0_usize;

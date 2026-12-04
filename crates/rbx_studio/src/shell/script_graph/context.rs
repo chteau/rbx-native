@@ -115,18 +115,21 @@ impl Shell {
         match menu.node {
             Some(id) => {
                 if sync::can_resize(&editor.graph, id, true) {
-                    items.push(("Add input", Action::AddInput(id)));
+                    items.push((t!("scriptgraph-context-add-input"), Action::AddInput(id)));
                 }
                 if sync::can_resize(&editor.graph, id, false) {
-                    items.push(("Remove input", Action::RemoveInput(id)));
+                    items.push((
+                        t!("scriptgraph-context-remove-input"),
+                        Action::RemoveInput(id),
+                    ));
                 }
-                items.push(("Duplicate", Action::Duplicate));
-                items.push(("Delete", Action::Delete));
+                items.push((t!("scriptgraph-context-duplicate"), Action::Duplicate));
+                items.push((t!("scriptgraph-context-delete"), Action::Delete));
             }
             None => {
-                items.push(("Add node", Action::AddNode));
-                items.push(("Optimize graph", Action::Optimize));
-                items.push(("Fit the graph", Action::Fit));
+                items.push((t!("scriptgraph-context-add-node"), Action::AddNode));
+                items.push((t!("scriptgraph-context-optimize"), Action::Optimize));
+                items.push((t!("scriptgraph-context-fit"), Action::Fit));
             }
         }
         let panel = editor.panel_size();
@@ -168,7 +171,7 @@ impl Shell {
             div()
                 .id("graph-context-menu")
                 .role(Role::Menu)
-                .aria_label("Graph commands")
+                .aria_label(t!("scriptgraph-context-label"))
                 .absolute()
                 .left(px(left))
                 .top(px(top))

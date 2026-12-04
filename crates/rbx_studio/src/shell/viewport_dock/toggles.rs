@@ -13,10 +13,18 @@ impl Shell {
     /// here and nothing else.
     pub(super) fn viewport_toggles(&self) -> [Vec<Toggle>; 3] {
         let camera: Vec<Toggle> = vec![
-            ("Orthographic", self.orthographic, Shell::set_orthographic),
-            ("Fullbright", self.fullbright, Shell::set_fullbright),
             (
-                "Orientation Indicator",
+                key!("viewportdock-orthographic"),
+                self.orthographic,
+                Shell::set_orthographic,
+            ),
+            (
+                key!("viewportdock-fullbright"),
+                self.fullbright,
+                Shell::set_fullbright,
+            ),
+            (
+                key!("viewportdock-orientation-indicator"),
                 self.axis_indicator,
                 Shell::set_axis_indicator,
             ),
@@ -25,14 +33,14 @@ impl Shell {
         // `settings::DraggerSettings`).
         let overlays: Vec<Toggle> = vec![
             (
-                "Show Light Guides",
+                key!("viewportdock-light-guides"),
                 self.light_guides_shown(),
                 // A flip, and the row only ever asks for the opposite of
                 // what it shows, so the value it passes is already implied.
                 |shell, _, cx| shell.toggle_light_guides(cx),
             ),
             (
-                "Show Hover Ruler",
+                key!("viewportdock-hover-ruler"),
                 self.dragger().show_hover_ruler,
                 |shell, show_hover_ruler, cx| {
                     let settings = DraggerSettings {
@@ -43,7 +51,7 @@ impl Shell {
                 },
             ),
             (
-                "Show Measurement",
+                key!("viewportdock-measurement"),
                 self.dragger().show_measurement,
                 |shell, show_measurement, cx| {
                     let settings = DraggerSettings {
@@ -54,14 +62,14 @@ impl Shell {
                 },
             ),
             (
-                "Hide Selection Box Behind Parts",
+                key!("viewportdock-selection-occluded"),
                 self.selection_occluded,
                 Shell::set_selection_occluded,
             ),
         ];
         let dragging: Vec<Toggle> = vec![
             (
-                "Snap to Parts",
+                key!("viewportdock-snap-to-parts"),
                 self.dragger().snap_to_parts,
                 |shell, snap_to_parts, cx| {
                     let settings = DraggerSettings {
@@ -72,7 +80,7 @@ impl Shell {
                 },
             ),
             (
-                "Align Dragged Objects",
+                key!("viewportdock-align-dragged"),
                 self.dragger().align_dragged_objects,
                 |shell, align_dragged_objects, cx| {
                     let settings = DraggerSettings {
@@ -83,7 +91,7 @@ impl Shell {
                 },
             ),
             (
-                "Show Target Snap",
+                key!("viewportdock-target-snap"),
                 self.dragger().show_target_snap,
                 |shell, show_target_snap, cx| {
                     let settings = DraggerSettings {
@@ -94,7 +102,7 @@ impl Shell {
                 },
             ),
             (
-                "Show Dragged Point",
+                key!("viewportdock-dragged-point"),
                 self.dragger().show_dragged_point,
                 |shell, show_dragged_point, cx| {
                     let settings = DraggerSettings {

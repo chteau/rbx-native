@@ -17,22 +17,28 @@ impl FindWindow {
         let (lines, scripts) = self.counts();
         let status = match (&self.notice, has_query) {
             (Some(notice), _) => notice.clone(),
-            (None, false) => "Searches every script\u{2019}s Source in every place of the game. \
-                              Not case-sensitive."
-                .to_owned(),
-            (None, true) if lines == 0 => "No matches.".to_owned(),
-            (None, true) => format!(
-                "{lines} matching line{} in {scripts} script{} across {} place{}{}",
-                if lines == 1 { "" } else { "s" },
-                if scripts == 1 { "" } else { "s" },
-                self.results.len(),
-                if self.results.len() == 1 { "" } else { "s" },
+            (None, false) => t!("game-find-hint").to_owned(),
+            (None, true) if lines == 0 => t!("game-find-no-matches").to_owned(),
+            (None, true) => {
+                let lines = tn!(lines, "game-find-matching-lines");
+                let scripts = tn!(scripts, "game-scripts");
+                let places = tn!(self.results.len(), "game-places");
                 if self.truncated {
-                    " (list cut short)"
+                    t!(
+                        "game-find-summary-cut",
+                        lines = lines,
+                        scripts = scripts,
+                        places = places
+                    )
                 } else {
-                    ""
-                },
-            ),
+                    t!(
+                        "game-find-summary",
+                        lines = lines,
+                        scripts = scripts,
+                        places = places
+                    )
+                }
+            }
         };
         v_flex()
             .flex_none()
@@ -46,11 +52,16 @@ impl FindWindow {
                     .gap(px(8.))
                     .child(div().flex_1().child(Input::new(&self.replacement).small()))
                     .child(if replacing && lines > 0 {
-                        ui::button("find-in-game-replace", "Replace All", Weight::Primary, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.replace_all(cx)))
-                            .into_any_element()
+                        ui::button(
+                            "find-in-game-replace",
+                            t!("game-replace-all"),
+                            Weight::Primary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.replace_all(cx)))
+                        .into_any_element()
                     } else {
-                        ui::disabled_button("find-in-game-replace", "Replace All")
+                        ui::disabled_button("find-in-game-replace", t!("game-replace-all"))
                             .into_any_element()
                     }),
             )
@@ -115,13 +126,13 @@ fn place_view(
                 .child(
                     ui::text(11.5, 16.)
                         .text_color(tokens::text3())
-                        .child(format!("{lines} line{}", if lines == 1 { "" } else { "s" })),
+                        .child(tn!(lines, "game-lines")),
                 )
                 .when(place.from_file, |this| {
                     this.child(
                         ui::text(11., 15.)
                             .text_color(tokens::text3())
-                            .child("\u{b7} not opened, read from file"),
+                            .child(t!("game-read-from-file")),
                     )
                 }),
         )

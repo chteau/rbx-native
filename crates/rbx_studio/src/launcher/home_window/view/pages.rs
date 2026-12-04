@@ -37,7 +37,7 @@ impl HomeWindow {
         page: Page,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        ui::button(id, "See all", Weight::Ghost, true)
+        ui::button(id, t!("launcher3-see-all"), Weight::Ghost, true)
             .h(px(26.))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.page = page;
@@ -61,12 +61,12 @@ impl HomeWindow {
         };
         v_flex()
             .gap(px(20.))
-            .child(self.page_head("Home", grid, false, cx))
+            .child(self.page_head(t!("launcher3-home"), grid, false, cx))
             .when(!self.has_key(), |this| this.child(self.no_key_banner(cx)))
             .child(
                 v_flex()
                     .gap(px(12.))
-                    .child(Self::section_head("New", None))
+                    .child(Self::section_head(t!("launcher3-new"), None))
                     .child(self.new_tiles(grid, cx)),
             )
             .children(self.recovered_section(cx))
@@ -79,7 +79,10 @@ impl HomeWindow {
                 this.child(
                     v_flex()
                         .gap(px(12.))
-                        .child(Self::section_head("Recent", Some(tools.into_any_element())))
+                        .child(Self::section_head(
+                            t!("launcher3-recent"),
+                            Some(tools.into_any_element()),
+                        ))
                         .child(self.recent_body(&recent, grid, false, cx)),
                 )
             })
@@ -93,7 +96,7 @@ impl HomeWindow {
                     v_flex()
                         .gap(px(12.))
                         .child(Self::section_head(
-                            "My Games",
+                            t!("launcher3-my-games"),
                             Some(see_all.into_any_element()),
                         ))
                         .child(body),
@@ -107,9 +110,15 @@ impl HomeWindow {
         // so the banner says that rather than "no key yet".
         let stalled = crate::key_store::stalled();
         let (eyebrow, title) = if stalled {
-            ("KEYCHAIN DIDN'T ANSWER", "Your saved key wasn't loaded")
+            (
+                t!("launcher3-banner-stalled-eyebrow"),
+                t!("launcher3-banner-stalled-title"),
+            )
         } else {
-            ("NO API KEY YET", "Open and publish your Roblox places")
+            (
+                t!("launcher3-banner-no-key-eyebrow"),
+                t!("launcher3-banner-no-key-title"),
+            )
         };
         h_flex()
             .min_h(px(172.))
@@ -139,25 +148,34 @@ impl HomeWindow {
                             .text_color(tokens::text())
                             .child(title),
                     )
-                    .child(ui::text(12.5, 19.).max_w(px(490.)).text_color(tokens::text2()).child(
-                        if stalled {
-                            "The system keychain didn't answer when RbxNative started, so it opened without your key. Unlock the keychain and restart, or set up a key again. Local .rbxl and .rbxlx files work without it."
-                        } else if self.pick.is_some() {
-                            "Saving and publishing to Roblox need an Open Cloud API key. Add one from Home \u{203a} Manage key and your experiences are listed here."
-                        } else {
-                            "Add an Open Cloud API key once and My Games fills in with your experiences. Local .rbxl and .rbxlx files work without it."
-                        },
-                    ))
+                    .child(
+                        ui::text(12.5, 19.)
+                            .max_w(px(490.))
+                            .text_color(tokens::text2())
+                            .child(if stalled {
+                                t!("launcher3-banner-stalled-body")
+                            } else if self.pick.is_some() {
+                                t!("launcher3-banner-pick-body")
+                            } else {
+                                t!("launcher3-banner-no-key-body")
+                            }),
+                    )
                     .child(
                         h_flex().gap(px(8.)).mt(px(6.)).child(
                             ui::icon_button(
                                 "banner-set-up",
                                 "key-round",
-                                if self.pick.is_some() { "Manage key" } else { "Set up a key" },
+                                if self.pick.is_some() {
+                                    t!("launcher3-manage-key")
+                                } else {
+                                    t!("launcher3-set-up-key")
+                                },
                                 Weight::Primary,
                                 false,
                             )
-                                .on_click(cx.listener(|this, _, window, cx| this.set_up_key(window, cx))),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.set_up_key(window, cx)),
+                            ),
                         ),
                     ),
             )
@@ -179,11 +197,9 @@ impl HomeWindow {
                             .justify_center()
                             .gap(px(18.))
                             .child(crate::shell::chrome::logo(40.).text_color(ui::accent()))
-                            .child(
-                                h_flex().w(px(64.)).gap(px(5.)).children(
-                                    (0..6).map(|_| div().w(px(6.)).h(px(2.)).bg(tokens::accent_line())),
-                                ),
-                            )
+                            .child(h_flex().w(px(64.)).gap(px(5.)).children(
+                                (0..6).map(|_| div().w(px(6.)).h(px(2.)).bg(tokens::accent_line())),
+                            ))
                             .child(
                                 h_flex()
                                     .size(px(72.))
@@ -274,7 +290,10 @@ impl HomeWindow {
                         let delete = template.clone();
                         tile(("new-user-template", index).into(), false)
                             .child(thumb)
-                            .child(label(template.name.clone().into(), "Your template".into()))
+                            .child(label(
+                                template.name.clone().into(),
+                                t!("launcher3-your-template").into(),
+                            ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.new_from_template(open.clone(), cx)
                             }))
@@ -304,8 +323,8 @@ impl HomeWindow {
                             .child(ui::icon("flame", 20.)),
                     )
                     .child(label(
-                        "Loren project".into(),
-                        "Services & Controllers, by fabi".into(),
+                        t!("launcher3-loren-project").into(),
+                        t!("launcher3-loren-blurb").into(),
                     ))
                     .on_click(cx.listener(|this, _, _, cx| this.new_loren_project(cx))),
             )
@@ -323,8 +342,8 @@ impl HomeWindow {
                             .child(ui::icon("folder-open", 20.)),
                     )
                     .child(label(
-                        "Open a file\u{2026}".into(),
-                        ".rbxl or .rbxlx from your computer".into(),
+                        t!("launcher3-open-a-file").into(),
+                        t!("launcher3-open-a-file-blurb").into(),
                     ))
                     .on_click(cx.listener(|this, _, _, cx| this.open_file(cx))),
             )

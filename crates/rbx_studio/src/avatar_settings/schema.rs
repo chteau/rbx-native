@@ -165,7 +165,7 @@ macro_rules! kind {
 }
 
 macro_rules! body {
-    ($label:literal, $legacy:literal, $current:expr) => {
+    ($label:expr, $legacy:literal, $current:expr) => {
         slot(
             $label,
             Rule::Body,
@@ -178,14 +178,38 @@ macro_rules! body {
 /// Body › Custom Parts, in Studio's order. Face and Mood have no current
 /// property.
 pub(crate) const BODY_SLOTS: [Slot; 8] = [
-    body!("Face", "Face", None),
-    body!("Head", "Head", Some("HeadOverride")),
-    body!("Mood", "Mood", None),
-    body!("Torso", "Torso", Some("TorsoOverride")),
-    body!("Left Arm", "LeftArm", Some("LeftArmOverride")),
-    body!("Right Arm", "RightArm", Some("RightArmOverride")),
-    body!("Left Leg", "LeftLeg", Some("LeftLegOverride")),
-    body!("Right Leg", "RightLeg", Some("RightLegOverride")),
+    body!(key!("avatarsettings2-slot-face"), "Face", None),
+    body!(
+        key!("avatarsettings2-slot-head"),
+        "Head",
+        Some("HeadOverride")
+    ),
+    body!(key!("avatarsettings2-slot-mood"), "Mood", None),
+    body!(
+        key!("avatarsettings2-slot-torso"),
+        "Torso",
+        Some("TorsoOverride")
+    ),
+    body!(
+        key!("avatarsettings2-slot-left-arm"),
+        "LeftArm",
+        Some("LeftArmOverride")
+    ),
+    body!(
+        key!("avatarsettings2-slot-right-arm"),
+        "RightArm",
+        Some("RightArmOverride")
+    ),
+    body!(
+        key!("avatarsettings2-slot-left-leg"),
+        "LeftLeg",
+        Some("LeftLegOverride")
+    ),
+    body!(
+        key!("avatarsettings2-slot-right-leg"),
+        "RightLeg",
+        Some("RightLegOverride")
+    ),
 ];
 
 /// A clothing kind: its `Custom<name>Accessory…` pair, `<name>AccessoryOverride`
@@ -207,7 +231,7 @@ macro_rules! cloth {
 /// Roblox's `Enum.AssetType` values.
 pub(crate) const CLOTHING_SLOTS: [Slot; 8] = [
     slot(
-        "Tops",
+        key!("avatarsettings2-slot-tops"),
         Rule::Clothing,
         &[
             cloth!("Shirt", 65),
@@ -216,9 +240,14 @@ pub(crate) const CLOTHING_SLOTS: [Slot; 8] = [
         ],
         true,
     ),
-    slot("Outerwear", Rule::Clothing, &[cloth!("Jacket", 67)], true),
     slot(
-        "Bottoms",
+        key!("avatarsettings2-slot-outerwear"),
+        Rule::Clothing,
+        &[cloth!("Jacket", 67)],
+        true,
+    ),
+    slot(
+        key!("avatarsettings2-slot-bottoms"),
         Rule::Clothing,
         &[
             cloth!("Pants", 66),
@@ -228,31 +257,31 @@ pub(crate) const CLOTHING_SLOTS: [Slot; 8] = [
         true,
     ),
     slot(
-        "Left Shoes",
+        key!("avatarsettings2-slot-left-shoes"),
         Rule::Clothing,
         &[cloth!("LeftShoes", 70)],
         true,
     ),
     slot(
-        "Right Shoes",
+        key!("avatarsettings2-slot-right-shoes"),
         Rule::Clothing,
         &[cloth!("RightShoes", 71)],
         true,
     ),
     slot(
-        "Classic Shirts",
+        key!("avatarsettings2-slot-classic-shirts"),
         Rule::Clothing,
         &[cloth!("ClassicShirts", 11)],
         true,
     ),
     slot(
-        "Classic T-Shirts",
+        key!("avatarsettings2-slot-classic-t-shirts"),
         Rule::Clothing,
         &[cloth!("ClassicTShirts", 2)],
         true,
     ),
     slot(
-        "Classic Pants",
+        key!("avatarsettings2-slot-classic-pants"),
         Rule::Clothing,
         &[cloth!("ClassicPants", 12)],
         true,
@@ -260,25 +289,25 @@ pub(crate) const CLOTHING_SLOTS: [Slot; 8] = [
 ];
 
 macro_rules! accessory {
-    ($label:literal, $kind:literal) => {
+    ($label:expr, $kind:literal) => {
         slot($label, Rule::Accessory, &[cloth!($kind, 0)], true)
     };
 }
 
 /// Accessories › Custom Accessories.
 pub(crate) const ACCESSORY_SLOTS: [Slot; 8] = [
-    accessory!("Hair", "Hair"),
-    accessory!("Head", "Head"),
-    accessory!("Face", "Face"),
-    accessory!("Neck", "Neck"),
-    accessory!("Shoulder", "Shoulder"),
-    accessory!("Front", "Front"),
-    accessory!("Back", "Back"),
-    accessory!("Waist", "Waist"),
+    accessory!(key!("avatarsettings2-slot-hair"), "Hair"),
+    accessory!(key!("avatarsettings2-slot-head"), "Head"),
+    accessory!(key!("avatarsettings2-slot-face"), "Face"),
+    accessory!(key!("avatarsettings2-slot-neck"), "Neck"),
+    accessory!(key!("avatarsettings2-slot-shoulder"), "Shoulder"),
+    accessory!(key!("avatarsettings2-slot-front"), "Front"),
+    accessory!(key!("avatarsettings2-slot-back"), "Back"),
+    accessory!(key!("avatarsettings2-slot-waist"), "Waist"),
 ];
 
 macro_rules! clip {
-    ($label:literal, $current:expr, $legacy:literal) => {
+    ($label:expr, $current:expr, $legacy:literal) => {
         slot(
             $label,
             Rule::Animation,
@@ -291,16 +320,52 @@ macro_rules! clip {
 /// Movement › Custom Clips. Studio lists two alternate idles; the current
 /// schema has one property for the first and none for the second.
 pub(crate) const CLIP_SLOTS: [Slot; 10] = [
-    clip!("Run", Some("RunAnimationOverride"), "Run"),
-    clip!("Walk", Some("WalkAnimationOverride"), "Walk"),
-    clip!("Fall", Some("FallAnimationOverride"), "Fall"),
-    clip!("Jump", Some("JumpAnimationOverride"), "Jump"),
-    clip!("Idle", Some("IdleAnimationOverride"), "Idle"),
-    clip!("Idle Alt 1", Some("IdleAltAnimationOverride"), "IdleAlt1"),
-    clip!("Idle Alt 2", None, "IdleAlt2"),
-    clip!("Swim", Some("SwimAnimationOverride"), "Swim"),
-    clip!("Swim Idle", Some("SwimIdleAnimationOverride"), "SwimIdle"),
-    clip!("Climb", Some("ClimbAnimationOverride"), "Climb"),
+    clip!(
+        key!("avatarsettings2-clip-run"),
+        Some("RunAnimationOverride"),
+        "Run"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-walk"),
+        Some("WalkAnimationOverride"),
+        "Walk"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-fall"),
+        Some("FallAnimationOverride"),
+        "Fall"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-jump"),
+        Some("JumpAnimationOverride"),
+        "Jump"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-idle"),
+        Some("IdleAnimationOverride"),
+        "Idle"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-idle-alt-1"),
+        Some("IdleAltAnimationOverride"),
+        "IdleAlt1"
+    ),
+    clip!(key!("avatarsettings2-clip-idle-alt-2"), None, "IdleAlt2"),
+    clip!(
+        key!("avatarsettings2-clip-swim"),
+        Some("SwimAnimationOverride"),
+        "Swim"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-swim-idle"),
+        Some("SwimIdleAnimationOverride"),
+        "SwimIdle"
+    ),
+    clip!(
+        key!("avatarsettings2-clip-climb"),
+        Some("ClimbAnimationOverride"),
+        "Climb"
+    ),
 ];
 
 /// The catalog asset type of `id`, from Roblox's public economy API (no

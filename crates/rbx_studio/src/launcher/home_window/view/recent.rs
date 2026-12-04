@@ -22,7 +22,7 @@ fn recent_matches(place: &RecentPlace, query: &str) -> bool {
 
 /// Marks a linked game that's archived on Roblox.
 pub(super) fn archived_tag() -> Div {
-    ui::tag("ARCHIVED", tokens::text2(), ui::wash())
+    ui::tag(t!("launcher3-archived-tag"), tokens::text2(), ui::wash())
 }
 
 impl HomeWindow {
@@ -36,23 +36,25 @@ impl HomeWindow {
             .collect();
         v_flex()
             .gap(px(20.))
-            .child(self.page_head("Recent", grid, true, cx))
+            .child(self.page_head(t!("launcher3-recent"), grid, true, cx))
             .children(self.recovered_section(cx))
             .child(if rows.is_empty() {
                 ui::text(12.5, 19.)
                     .text_color(tokens::text2())
                     .child(if self.recent.is_empty() {
-                        "Places you open show up here."
+                        t!("launcher3-recent-empty")
                     } else {
-                        "No recent place matches."
+                        t!("launcher3-recent-no-match")
                     })
                     .into_any_element()
             } else {
                 self.recent_body(&rows, grid, true, cx)
             })
-            .child(ui::text(11.5, 16.).text_color(tokens::text3()).child(
-                "RbxNative keeps your last 20 places. Files that were moved or deleted drop off the list.",
-            ))
+            .child(
+                ui::text(11.5, 16.)
+                    .text_color(tokens::text3())
+                    .child(t!("launcher3-recent-limit")),
+            )
             .into_any_element()
     }
 
@@ -101,10 +103,15 @@ impl HomeWindow {
                         .line_height(px(14.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(tokens::text3())
-                        .child(div().w(px(name_w)).child("NAME"))
-                        .child(div().w(px(path_w)).child("LOCATION"))
-                        .child(div().w(px(200.)).child("ROBLOX"))
-                        .child(div().w(px(140.)).text_right().child("OPENED"))
+                        .child(div().w(px(name_w)).child(t!("launcher3-column-name")))
+                        .child(div().w(px(path_w)).child(t!("launcher3-column-location")))
+                        .child(div().w(px(200.)).child(t!("launcher3-column-roblox")))
+                        .child(
+                            div()
+                                .w(px(140.))
+                                .text_right()
+                                .child(t!("launcher3-column-opened")),
+                        )
                         .child(div().w(px(MORE))),
                 )
             })
@@ -114,11 +121,12 @@ impl HomeWindow {
                         ui::pill(name.clone(), Some("link"), true).into_any_element()
                     }
                     (None, Some(id)) => {
-                        ui::pill(format!("Place {id}"), Some("link"), true).into_any_element()
+                        ui::pill(t!("launcher3-place-id", id = id), Some("link"), true)
+                            .into_any_element()
                     }
                     _ => ui::text(11.5, 16.)
                         .text_color(tokens::text3())
-                        .child("Local only")
+                        .child(t!("launcher3-local-only"))
                         .into_any_element(),
                 };
                 let open = place.clone();

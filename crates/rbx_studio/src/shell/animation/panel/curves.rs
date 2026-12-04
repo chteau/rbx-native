@@ -92,18 +92,17 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.anim.editor.curves.is_none() {
-            return section("Curves")
-                .child(label(
-                    "Convert the keyframes to curves to edit each channel on its own".into(),
-                ))
-                .child(h_flex().child(
-                    primary_button("anim-convert-curves", "Convert to Curves").on_click(
-                        cx.listener(|shell, _, _, cx| {
-                            shell.anim.editor.convert_to_curves();
-                            cx.notify();
-                        }),
+            return section(t!("animation3-curves"))
+                .child(label(t!("animation3-convert-hint").into()))
+                .child(
+                    h_flex().child(
+                        primary_button("anim-convert-curves", t!("animation3-convert-curves"))
+                            .on_click(cx.listener(|shell, _, _, cx| {
+                                shell.anim.editor.convert_to_curves();
+                                cx.notify();
+                            })),
                     ),
-                ))
+                )
                 .into_any_element();
         }
         let Some(inputs) = self.anim.fields.as_ref().map(|f| f.curve.clone()) else {
@@ -122,7 +121,12 @@ impl Shell {
                 }
             };
             let frame = key.time * e.fps.max(1) as f32;
-            let tangent = |t: Option<f32>| t.map_or("Auto".to_owned(), |t| number(shown(t)));
+            let tangent = |t: Option<f32>| {
+                t.map_or_else(
+                    || t!("animation3-tangent-auto").to_owned(),
+                    |t| number(shown(t)),
+                )
+            };
             let seeds = [
                 number(shown(key.value)),
                 number(frame),
@@ -135,17 +139,17 @@ impl Shell {
         }
         let interpolation = e.curve_interpolation();
         let (style, direction) = (self.anim.curve.style, self.anim.curve.direction);
-        let unit = first.as_ref().map_or("", |id| {
-            if id.channel.is_rotation() {
-                " (°)"
-            } else {
-                " (studs)"
-            }
-        });
         let summary = match (&first, count) {
-            (None, _) => "No curve key selected".to_owned(),
-            (Some(id), 1) => format!("{} · {}{unit}", id.joint, id.channel.label()),
-            (Some(_), n) => format!("{n} keys selected"),
+            (None, _) => t!("animation3-no-curve-key").to_owned(),
+            (Some(id), 1) if id.channel.is_rotation() => {
+                format!("{} · {} (°)", id.joint, id.channel.label())
+            }
+            (Some(id), 1) => t!(
+                "animation3-curve-summary-studs",
+                joint = id.joint,
+                channel = id.channel.label()
+            ),
+            (Some(_), n) => tn!(n, "animation3-keys-selected"),
         };
         let styles = Style::PICKABLE
             .into_iter()
@@ -186,24 +190,27 @@ impl Shell {
             }))
         });
         let cubic = interpolation == Some(Interpolation::Cubic);
-        section("Curve key")
+        section(t!("animation3-curve-key"))
             .child(label(summary))
             .when(count == 1, |this| {
-                this.child(field_row("Value", &inputs[0]))
-                    .child(field_row("Frame", &inputs[1]))
+                this.child(field_row(t!("animation3-value"), &inputs[0]))
+                    .child(field_row(t!("animation3-frame"), &inputs[1]))
             })
             .child(h_flex().gap(px(6.)).children(modes))
             .when(any, |this| {
-                this.child(field_row("In tan", &inputs[2]))
-                    .when(cubic, |this| this.child(field_row("Out tan", &inputs[3])))
-                    .child(h_flex().gap(px(6.)).child(
-                        wide_button("anim-curve-auto", "Auto tangents", true).on_click(
-                            cx.listener(|shell, _, _, cx| {
-                                shell.anim.editor.auto_curve_tangents();
-                                cx.notify();
-                            }),
+                this.child(field_row(t!("animation3-in-tangent"), &inputs[2]))
+                    .when(cubic, |this| {
+                        this.child(field_row(t!("animation3-out-tangent"), &inputs[3]))
+                    })
+                    .child(
+                        h_flex().gap(px(6.)).child(
+                            wide_button("anim-curve-auto", t!("animation3-auto-tangents"), true)
+                                .on_click(cx.listener(|shell, _, _, cx| {
+                                    shell.anim.editor.auto_curve_tangents();
+                                    cx.notify();
+                                })),
                         ),
-                    ))
+                    )
             })
             .child(
                 h_flex()
@@ -225,27 +232,29 @@ impl Shell {
                         cx,
                     ))
                     .child(
-                        wide_button("anim-curve-generate", "Generate", any).on_click(cx.listener(
-                            |shell, _, _, cx| {
+                        wide_button("anim-curve-generate", t!("animation3-generate"), any)
+                            .on_click(cx.listener(|shell, _, _, cx| {
                                 let (s, d) = (shell.anim.curve.style, shell.anim.curve.direction);
                                 if !shell.anim.editor.generate_curve(s, d) {
-                                    shell
-                                        .anim
-                                        .warn("Select a key with one after it to generate");
+                                    shell.anim.warn(t!("animation3-generate-needs-key"));
                                 }
                                 cx.notify();
-                            },
-                        )),
+                            })),
                     ),
             )
-            .child(h_flex().gap(px(6.)).child(
-                wide_button("anim-to-keyframes", "Back to keyframes", true).on_click(cx.listener(
-                    |shell, _, _, cx| {
+            .child(
+                h_flex().gap(px(6.)).child(
+                    wide_button(
+                        "anim-to-keyframes",
+                        t!("animation3-back-to-keyframes"),
+                        true,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
                         shell.anim.editor.back_to_keyframes();
                         cx.notify();
-                    },
-                )),
-            ))
+                    })),
+                ),
+            )
             .into_any_element()
     }
 }

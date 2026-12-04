@@ -15,25 +15,37 @@ use super::model::{date_label, Since};
 use super::{tokens, HistoryWindow, Listing};
 
 impl Render for HistoryWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("robloxpublish-history-title"));
+            self.search.update(cx, |input, cx| {
+                input.set_placeholder(t!("robloxpublish-search-placeholder"), window, cx)
+            });
+            self.label_input.update(cx, |input, cx| {
+                input.set_placeholder(t!("robloxpublish-label-this-version"), window, cx)
+            });
+        }
         let body = match (&self.link, &self.listing) {
             (None, _) => self.unlinked(cx),
             (Some(_), Listing::Loading) => state(
                 ui::spinner("history-loading", 20.),
-                "Loading versions\u{2026}",
+                t!("robloxpublish-loading-versions"),
                 None,
                 None,
             ),
             (Some(_), Listing::Failed(message)) => state(
                 ui::dialog_glyph("cloud-off", ui::red(), ui::red_soft()),
-                "Couldn\u{2019}t list this place\u{2019}s versions",
+                t!("robloxpublish-list-failed"),
                 Some(message.clone()),
                 Some(
-                    ui::button("history-retry", "Try again", Weight::Secondary, false)
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.reload(this.history.filter, cx)),
-                        )
-                        .into_any_element(),
+                    ui::button(
+                        "history-retry",
+                        t!("robloxpublish-try-again"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.reload(this.history.filter, cx)))
+                    .into_any_element(),
                 ),
             ),
             (Some(_), Listing::Ready) => self.list(cx),
@@ -54,7 +66,7 @@ impl Render for HistoryWindow {
                 }
             }))
             .child(chrome::window_topbar(
-                "Version History".into(),
+                t!("robloxpublish-history-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -71,9 +83,9 @@ impl HistoryWindow {
         let name = link
             .name
             .clone()
-            .unwrap_or_else(|| format!("Universe {}", link.universe_id));
+            .unwrap_or_else(|| t!("robloxpublish-universe", id = link.universe_id));
         let filter = self.history.filter;
-        let mut pills = vec![(None, "Everyone".to_string())];
+        let mut pills = vec![(None, t!("robloxpublish-everyone").to_string())];
         pills.extend(
             self.history
                 .contributors
@@ -104,14 +116,14 @@ impl HistoryWindow {
                                 .child(
                                     ui::text(12., 18.)
                                         .text_color(tokens::text2())
-                                        .child(format!("Place {}", link.place_id)),
+                                        .child(t!("robloxpublish-place-id", id = link.place_id)),
                                 ),
                         )
                         .child(
                             ui::icon_button(
                                 "history-link",
                                 "link",
-                                "Change place\u{2026}",
+                                t!("robloxpublish-change-place"),
                                 Weight::Ghost,
                                 true,
                             )
@@ -121,7 +133,7 @@ impl HistoryWindow {
                             ui::icon_button(
                                 "history-refresh",
                                 "refresh-cw",
-                                "Refresh",
+                                t!("robloxpublish-refresh"),
                                 Weight::Secondary,
                                 true,
                             )
@@ -231,12 +243,12 @@ impl HistoryWindow {
     fn unlinked(&self, cx: &mut Context<Self>) -> AnyElement {
         state(
             ui::dialog_glyph("link", ui::accent(), ui::wash()),
-            "This file isn\u{2019}t linked to a Roblox place",
-            Some("Link it to see the place\u{2019}s saved and published versions.".into()),
+            t!("robloxpublish-unlinked-title"),
+            Some(t!("robloxpublish-unlinked-body").into()),
             Some(
                 ui::button(
                     "history-link-first",
-                    "Link to Roblox Place\u{2026}",
+                    t!("robloxpublish-link-button"),
                     Weight::Primary,
                     false,
                 )
@@ -250,8 +262,8 @@ impl HistoryWindow {
         if self.history.versions.is_empty() {
             return state(
                 ui::dialog_glyph("clock", tokens::text2(), ui::wash()),
-                "No versions",
-                Some("Nothing matches this filter.".into()),
+                t!("robloxpublish-no-versions"),
+                Some(t!("robloxpublish-no-versions-body").into()),
                 None,
             );
         }
@@ -273,19 +285,16 @@ impl HistoryWindow {
         let narrowed = !query.is_empty() || self.since != Since::AllTime;
         let searched = narrowed.then(|| {
             let loaded = self.history.versions.len();
-            let older = if more_pages {
-                ", older ones aren\u{2019}t loaded yet"
+            let summary = if more_pages {
+                tn!(loaded, "robloxpublish-matches-older", shown = shown.len())
             } else {
-                ""
+                tn!(loaded, "robloxpublish-matches", shown = shown.len())
             };
             ui::text(12., 18.)
                 .px(px(16.))
                 .py(px(10.))
                 .text_color(tokens::text2())
-                .child(format!(
-                    "{} of {loaded} loaded versions match{older}",
-                    shown.len()
-                ))
+                .child(summary)
         });
         let more = more_pages.then(|| {
             h_flex()
@@ -294,20 +303,30 @@ impl HistoryWindow {
                 .child(if self.loading_more {
                     ui::spinner("history-more", 16.)
                 } else {
-                    ui::button("history-more", "Load more", Weight::Secondary, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.load_more(cx)))
-                        .into_any_element()
+                    ui::button(
+                        "history-more",
+                        t!("robloxpublish-load-more"),
+                        Weight::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.load_more(cx)))
+                    .into_any_element()
                 })
         });
         if shown.is_empty() && !more_pages {
             return state(
                 ui::dialog_glyph("search", tokens::text2(), ui::wash()),
-                "Nothing matches your filters",
-                Some("Try adjusting or clearing your filters.".into()),
+                t!("robloxpublish-no-matches-title"),
+                Some(t!("robloxpublish-no-matches-body").into()),
                 Some(
-                    ui::button("history-clear", "Clear filters", Weight::Secondary, false)
-                        .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "history-clear",
+                        t!("robloxpublish-clear-filters"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx)))
+                    .into_any_element(),
                 ),
             );
         }
@@ -333,9 +352,9 @@ impl HistoryWindow {
         let editing = self.editing == Some(n);
         let title = version.title.clone().unwrap_or_else(|| {
             if version.is_published {
-                "Published".into()
+                t!("robloxpublish-published").into()
             } else {
-                "Saved".into()
+                t!("robloxpublish-saved").into()
             }
         });
         let mut meta = date_label(&version.created_time);
@@ -417,13 +436,17 @@ impl HistoryWindow {
                             })
                             .when(version.is_published, |this| {
                                 this.child(ui::tag(
-                                    "PUBLISHED",
+                                    t!("robloxpublish-tag-published"),
                                     ui::accent(),
                                     tokens::accent_soft(),
                                 ))
                             })
                             .when(latest, |this| {
-                                this.child(ui::tag("LATEST", ui::green(), ui::green_soft()))
+                                this.child(ui::tag(
+                                    t!("robloxpublish-tag-latest"),
+                                    ui::green(),
+                                    ui::green_soft(),
+                                ))
                             }),
                     )
                     .child(
@@ -444,9 +467,9 @@ impl HistoryWindow {
                     ("history-label", n as usize),
                     "tag",
                     if label.is_some() {
-                        "Rename label"
+                        t!("robloxpublish-rename-label")
                     } else {
-                        "Label this version"
+                        t!("robloxpublish-label-this-version")
                     },
                     Weight::Ghost,
                     true,
@@ -457,7 +480,7 @@ impl HistoryWindow {
                 ui::icon_button(
                     ("history-open", n as usize),
                     "folder-open",
-                    "Open",
+                    t!("robloxpublish-open"),
                     Weight::Ghost,
                     true,
                 )
@@ -468,7 +491,7 @@ impl HistoryWindow {
                 this.child(
                     ui::button(
                         ("history-restore", n as usize),
-                        "Restore\u{2026}",
+                        t!("robloxpublish-restore-ellipsis"),
                         Weight::Secondary,
                         true,
                     )

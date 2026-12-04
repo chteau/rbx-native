@@ -98,9 +98,9 @@ pub(crate) fn open_wizard(
     cx: &mut App,
 ) -> Option<WindowHandle<Root>> {
     let title = if plan.key {
-        "Set up publishing"
+        t!("launcher-setup-title")
     } else {
-        "Sign in to Roblox"
+        t!("launcher-sign-in-title")
     };
     let options = options(title, (1040., 720.), None, cx);
     let opened = cx
@@ -219,7 +219,7 @@ pub(crate) fn open_game_picker(
     cx: &mut App,
 ) -> Option<WindowHandle<Root>> {
     let options = options(
-        "Link to a Roblox place",
+        t!("launcher-link-title"),
         (1040., 720.),
         Some((760., 520.)),
         cx,
@@ -234,7 +234,12 @@ pub(crate) fn open_game_picker(
 /// Roblox publishing (760×720, height resizable), over Home. `on_change`
 /// runs after the key was replaced or removed, so Home can reload.
 pub(crate) fn open_publishing(on_change: impl Fn(&mut App) + 'static, cx: &mut App) {
-    let options = options("Roblox publishing", (760., 720.), Some((760., 520.)), cx);
+    let options = options(
+        t!("launcher-publishing-title"),
+        (760., 720.),
+        Some((760., 520.)),
+        cx,
+    );
     let on_change = Rc::new(on_change);
     let _ = cx.open_window(options, move |window, cx| {
         let view = cx.new(|cx| publishing::Publishing::new(on_change, window, cx));

@@ -21,14 +21,14 @@ pub(crate) fn format(source: &str) -> Result<String, String> {
     stylua_lib::format_code(source, config, None, OutputVerification::None).map_err(|error| {
         match error {
             Error::ParseError(errors) => match errors.first() {
-                Some(first) => format!(
-                    "Can't format, line {}: {}",
-                    first.range().0.line(),
-                    without_span(&first.error_message())
+                Some(first) => t!(
+                    "misc3-format-line",
+                    line = first.range().0.line(),
+                    reason = without_span(&first.error_message())
                 ),
-                None => "Can't format: the script doesn't parse".to_owned(),
+                None => t!("misc3-format-unparsed").to_owned(),
             },
-            other => format!("Can't format: {other}"),
+            other => t!("misc3-format-failed", reason = other),
         }
     })
 }

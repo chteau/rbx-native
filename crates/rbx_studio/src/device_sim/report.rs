@@ -8,24 +8,38 @@ use rbx_play::protocol::DeviceReport;
 pub(crate) fn summary(report: &DeviceReport) -> String {
     let (w, h) = viewport(report);
     let inputs: Vec<&str> = [
-        (report.touch_enabled, "touch"),
-        (report.keyboard_enabled, "keyboard"),
-        (report.gamepad_enabled, "gamepad"),
+        (report.touch_enabled, t!("devicesim-input-touch")),
+        (report.keyboard_enabled, t!("devicesim-input-keyboard")),
+        (report.gamepad_enabled, t!("devicesim-input-gamepad")),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))
     .collect();
     let inputs = match inputs.is_empty() {
-        true => "no input".to_owned(),
+        true => t!("devicesim-input-none").to_owned(),
         false => inputs.join(" + "),
     };
-    let ten_foot = if report.ten_foot { "on" } else { "off" };
-    let mut line = format!("client {w}\u{d7}{h} \u{b7} {inputs} \u{b7} ten-foot {ten_foot}");
+    let size = format!("{w}\u{d7}{h}");
+    let mut line = match report.ten_foot {
+        true => t!(
+            "devicesim-summary-ten-foot-on",
+            size = size,
+            inputs = inputs
+        ),
+        false => t!(
+            "devicesim-summary-ten-foot-off",
+            size = size,
+            inputs = inputs
+        ),
+    };
     if report.on_screen_keyboard_visible {
-        line.push_str(" \u{b7} keyboard shown");
+        line.push_str(&format!(" \u{b7} {}", t!("devicesim-summary-keyboard")));
     }
     if let Some(last) = &report.last_input {
-        line.push_str(&format!(" \u{b7} last input {last}"));
+        line.push_str(&format!(
+            " \u{b7} {}",
+            t!("devicesim-summary-last-input", input = last)
+        ));
     }
     line
 }
@@ -40,27 +54,36 @@ pub(crate) fn mismatch(report: &DeviceReport, screen: (u32, u32)) -> bool {
 /// name, so a live test leaves a record of what the client said.
 pub(crate) fn output_line(report: &DeviceReport, screen: Option<(u32, u32)>) -> String {
     let (w, h) = viewport(report);
-    let mut line = format!(
-        "Device check: ViewportSize {w}\u{d7}{h}, TouchEnabled {}, KeyboardEnabled {}, \
+    let values = format!(
+        "ViewportSize {w}\u{d7}{h}, TouchEnabled {}, KeyboardEnabled {}, \
          GamepadEnabled {}, IsTenFootInterface {}, PreferredInput {}, \
          OnScreenKeyboardVisible {}",
         report.touch_enabled,
         report.keyboard_enabled,
         report.gamepad_enabled,
         report.ten_foot,
-        report.preferred_input.as_deref().unwrap_or("unavailable"),
+        report
+            .preferred_input
+            .as_deref()
+            .unwrap_or_else(|| t!("devicesim-check-unavailable")),
         report.on_screen_keyboard_visible,
     );
-    if let Some((sw, sh)) = screen {
-        let verdict = match mismatch(report, (sw, sh)) {
-            true => "differs",
-            false => "matches",
-        };
-        line.push_str(&format!("; simulated screen {sw}\u{d7}{sh} ({verdict})."));
-    } else {
-        line.push('.');
+    let Some((sw, sh)) = screen else {
+        return t!("devicesim-check", values = values);
+    };
+    let simulated = format!("{sw}\u{d7}{sh}");
+    match mismatch(report, (sw, sh)) {
+        true => t!(
+            "devicesim-check-differs",
+            values = values,
+            screen = simulated
+        ),
+        false => t!(
+            "devicesim-check-matches",
+            values = values,
+            screen = simulated
+        ),
     }
-    line
 }
 
 /// The keyboard cover as the client's `OnScreenKeyboardPosition` and

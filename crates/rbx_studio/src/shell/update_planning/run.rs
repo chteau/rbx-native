@@ -19,10 +19,10 @@ impl UpdatePlanningWindow {
     /// What stops Start, if anything.
     pub(super) fn start_blocker(&self, cx: &App) -> Option<String> {
         if self.current.is_none() {
-            return Some("Pick the current icon".to_string());
+            return Some(t!("updateplanning-pick-current").to_string());
         }
         if self.new_icon.is_none() {
-            return Some("Pick the new icon".to_string());
+            return Some(t!("updateplanning-pick-new").to_string());
         }
         self.update_at(cx).err()
     }
@@ -66,7 +66,7 @@ impl UpdatePlanningWindow {
         };
         let count = plan.steps.len();
         self.background(
-            "Starting\u{2026}",
+            t!("updateplanning-starting"),
             move || {
                 store::start(&root, &plan, &images).map_err(|e| e.to_string())?;
                 Ok::<_, String>(helper::register().err())
@@ -74,9 +74,9 @@ impl UpdatePlanningWindow {
             cx,
             move |this, reply, cx| {
                 this.status = Some(match reply {
-                    Ok(None) => (false, format!("Started: uploading {count} images for review")),
-                    Ok(Some(err)) => (true, format!("Started, but the background helper failed ({err}): steps fire only while the editor is open")),
-                    Err(err) => (true, format!("Couldn\u{2019}t start: {err}")),
+                    Ok(None) => (false, tn!(count, "updateplanning-started")),
+                    Ok(Some(err)) => (true, t!("updateplanning-helper-failed", error = err)),
+                    Err(err) => (true, t!("updateplanning-start-failed", error = err)),
                 });
                 this.reload_plans();
                 this.sync(cx);
@@ -91,17 +91,14 @@ impl UpdatePlanningWindow {
         if let Some(mut plan) = store::load_plan(&root, id) {
             plan.cancel();
             if let Err(err) = store::save_plan(&root, &plan) {
-                self.status = Some((true, format!("Couldn\u{2019}t cancel: {err}")));
+                self.status = Some((true, t!("updateplanning-cancel-failed", error = err)));
                 return cx.notify();
             }
         }
         if !store::any_running(&root) {
             let _ = helper::unregister();
         }
-        self.status = Some((
-            false,
-            "Cancelled: the current icon stays as it is".to_string(),
-        ));
+        self.status = Some((false, t!("updateplanning-cancelled-status").to_string()));
         self.reload_plans();
         cx.notify();
     }

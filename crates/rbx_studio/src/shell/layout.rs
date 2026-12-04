@@ -84,9 +84,9 @@ impl Edge {
     /// The word a menu entry uses for it.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Edge::Left => "Left",
-            Edge::Right => "Right",
-            Edge::Bottom => "Bottom",
+            Edge::Left => t!("layout-side-left"),
+            Edge::Right => t!("layout-side-right"),
+            Edge::Bottom => t!("layout-side-bottom"),
         }
     }
 
@@ -288,13 +288,38 @@ impl Panel {
         }
     }
 
-    /// What its tab and its torn-out window's title bar read: the key,
-    /// except a plugin dock's, which reads its widget's `Title`.
+    /// What its tab and its torn-out window's title bar read: the panel's
+    /// name in the UI's language, or a plugin dock's widget `Title`.
     pub(crate) fn title(self) -> Cow<'static, str> {
-        match self {
-            Panel::Plugin(dock) => Cow::Owned(dock.title()),
-            other => Cow::Borrowed(other.key()),
-        }
+        let title = match self {
+            Panel::Explorer => t!("layout-panel-explorer"),
+            Panel::Properties => t!("layout-panel-properties"),
+            Panel::Output => t!("layout-panel-output"),
+            Panel::Viewport => t!("layout-panel-viewport"),
+            Panel::ScriptAnalysis => t!("layout-panel-script-analysis"),
+            Panel::Watch => t!("layout-panel-watch"),
+            Panel::CallStack => t!("layout-panel-call-stack"),
+            Panel::TerrainEditor => t!("layout-panel-terrain-editor"),
+            Panel::Collaborators => t!("layout-panel-collaborators"),
+            Panel::InputActions => t!("layout-panel-input-actions"),
+            Panel::SecurityAudit => t!("layout-panel-security-audit"),
+            Panel::PrePublish => t!("layout-panel-pre-publish"),
+            Panel::Playtests => t!("layout-panel-playtests"),
+            Panel::Tests => t!("layout-panel-tests"),
+            Panel::Bytecode => t!("layout-panel-bytecode"),
+            Panel::Layers => t!("layout-panel-layers"),
+            Panel::AvatarSettings => t!("layout-panel-avatar-settings"),
+            Panel::Localization => t!("layout-panel-localization"),
+            Panel::Toolbox => t!("layout-panel-toolbox"),
+            Panel::FindInPlace => t!("layout-panel-find-in-place"),
+            Panel::RemoteInspector => t!("layout-panel-remote-inspector"),
+            Panel::LeakFinder => t!("layout-panel-leak-finder"),
+            Panel::LoadTest => t!("layout-panel-load-test"),
+            Panel::AssetManager => t!("layout-panel-asset-manager"),
+            Panel::Argon | Panel::Wally | Panel::Loren | Panel::MicroProfiler => self.key(),
+            Panel::Plugin(dock) => return Cow::Owned(dock.title()),
+        };
+        Cow::Borrowed(title)
     }
 
     /// Whether a fresh layout (or one saved before the panel existed)

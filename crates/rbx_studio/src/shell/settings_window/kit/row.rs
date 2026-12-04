@@ -205,7 +205,7 @@ fn render_row(
         ghost_icon(
             ("reset", id.0 * 100 + id.1),
             "rotate-ccw",
-            "Reset to default",
+            t!("settingswindow4-reset-default"),
         )
         .on_click(move |_, _, cx| shell.update(cx, |shell, cx| reset(shell, cx)))
     });

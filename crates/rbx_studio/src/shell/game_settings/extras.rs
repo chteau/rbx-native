@@ -231,7 +231,14 @@ impl GameSettingsWindow {
                 files: true,
                 directories: false,
                 multiple: false,
-                prompt: Some(if icon { "Choose icon" } else { "Add thumbnail" }.into()),
+                prompt: Some(
+                    if icon {
+                        t!("gamesettings2-choose-icon")
+                    } else {
+                        t!("gamesettings2-add-thumbnail")
+                    }
+                    .into(),
+                ),
             })
         });
         cx.spawn(async move |this, cx| {

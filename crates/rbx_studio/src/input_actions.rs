@@ -40,9 +40,9 @@ impl Family {
     /// The column header: "Keyboard & Mouse", "Gamepad", "Touch".
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Family::KeyboardMouse => "Keyboard & Mouse",
-            Family::Gamepad => "Gamepad",
-            Family::Touch => "Touch",
+            Family::KeyboardMouse => t!("inputactions-family-keyboard-mouse"),
+            Family::Gamepad => t!("inputactions-family-gamepad"),
+            Family::Touch => t!("inputactions-family-touch"),
         }
     }
 }
@@ -162,10 +162,10 @@ impl Binding {
             parts.push(composite.join("/"));
         }
         if let Some((_, name)) = &self.ui_button {
-            parts.push(format!("Button: {name}"));
+            parts.push(t!("inputactions-button", name = name));
         }
         if parts.is_empty() {
-            return "Unbound".to_owned();
+            return t!("inputactions-unbound").to_owned();
         }
         let mut out = String::new();
         for m in &self.modifiers {

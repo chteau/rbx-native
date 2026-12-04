@@ -40,9 +40,11 @@ impl Shell {
                     }),
             )
             .child(div().flex_1())
-            .child(small(format!(
-                "avg {total:.2} ms of {BUDGET_MS:.1} ms, last {} frames",
-                recent.len()
+            .child(small(tn!(
+                recent.len(),
+                "profilerdock-average",
+                total = format!("{total:.2}"),
+                budget = format!("{BUDGET_MS:.1}")
             )))
     }
 
@@ -211,13 +213,9 @@ pub(super) fn profiler_frame(frame: &FrameProfile) -> impl IntoElement {
             h_flex()
                 .px(px(8.))
                 .gap(px(10.))
-                .child(small(format!("Frame {}", frame.frame)))
+                .child(small(t!("profilerdock-frame-number", number = frame.frame)))
                 .child(small(format!("{total:.2} ms")))
-                .child(small(format!(
-                    "{} scope{}",
-                    frame.labels.len(),
-                    if frame.labels.len() == 1 { "" } else { "s" }
-                ))),
+                .child(small(tn!(frame.labels.len(), "profilerdock-scopes"))),
         )
         .child(split)
         .child(

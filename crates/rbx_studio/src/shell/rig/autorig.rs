@@ -27,7 +27,7 @@ use super::cage_templates;
 use super::insert::spawn_top;
 use super::{build_rig, BodyColors, BodyScale, BodyShape, JointStyle, RigOptions, RigType};
 
-const SOURCE: &str = "Auto-rig";
+const SOURCE: &str = key!("rig-source");
 /// Where the cut parts live in the local asset cache, under a folder per
 /// cut named by its content, so a re-cut never shows a stale mesh.
 const CACHE_FOLDER: &str = "rbx-native-local/autorig";
@@ -154,9 +154,7 @@ fn cut(
         }
     }
     if let Some(reason) = reason {
-        body.warnings.push(format!(
-            "This rig has no body cages, so layered clothing will not fit it: {reason}"
-        ));
+        body.warnings.push(t!("rig-no-cages", reason = reason));
     }
     // A skinned part is a `version 4.00` mesh carrying its bones and
     // weights; a rigid one the plain `version 2.00`.
@@ -188,16 +186,16 @@ fn cut(
         let relative = uri.trim_start_matches("rbxasset://");
         cache
             .put_native(relative, bytes)
-            .map_err(|e| format!("caching {}: {e}", part.part.name()))?;
+            .map_err(|e| t!("rig-cache-part-failed", part = part.part.name(), error = e))?;
         uris.push(uri);
     }
     cache
         .put_native(&format!("{CACHE_FOLDER}/{folder}/{UPLOAD_FILE}"), &upload)
-        .map_err(|e| format!("caching the upload: {e}"))?;
+        .map_err(|e| t!("rig-cache-upload-failed", error = e))?;
     if let Some(plain) = plain {
         cache
             .put_native(&format!("{CACHE_FOLDER}/{folder}/{PLAIN_FILE}"), &plain)
-            .map_err(|e| format!("caching the upload: {e}"))?;
+            .map_err(|e| t!("rig-cache-upload-failed", error = e))?;
     }
     Ok(Cut {
         body,
@@ -258,7 +256,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Auto-rig a mesh".into()),
+            prompt: Some(t!("rig-pick-prompt").into()),
         });
         cx.spawn(async move |shell, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -274,7 +272,7 @@ impl Shell {
     /// Reads `path`, fits the skeleton and builds the first rig, in the
     /// background.
     pub(crate) fn start_autorig(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.autorig_report(Ok(format!("Rigging {}\u{2026}", name_of(&path))), cx);
+        self.autorig_report(Ok(t!("rig-rigging", name = name_of(&path))), cx);
         let source = path.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -432,7 +430,7 @@ impl Shell {
                         // Back to the fit the standing rig was cut along.
                         let restored = shell.anim_autorig_mut().is_some_and(AutoRig::restore);
                         let err = if restored {
-                            format!("{err}. The joints went back to the last rig that cut.")
+                            t!("rig-cut-restored", error = err)
                         } else {
                             err
                         };
@@ -453,7 +451,7 @@ impl Shell {
     /// and binds the Animation Editor to it.
     fn place_autorig(&mut self, cut: Cut, cx: &mut Context<Self>) {
         let Some(workspace) = explorer::find_by_name(&self.dom, "Workspace") else {
-            return self.autorig_report(Err("The place has no Workspace".into()), cx);
+            return self.autorig_report(Err(t!("rig-no-workspace").into()), cx);
         };
         let Some((source, old)) = self.anim_autorig().map(|r| (r.source.clone(), r.model)) else {
             return;
@@ -503,18 +501,13 @@ impl Shell {
             notes.extend(rig.warnings.iter().cloned());
         }
         for note in notes {
-            self.output.push(SOURCE, Feedback::Warning(note));
+            self.output
+                .push(crate::i18n::text(SOURCE), Feedback::Warning(note));
         }
         self.bind_rig_framed(model, !replacing, cx);
         self.resume_debug_steps(cx);
         let triangles = cut.body.triangle_count();
-        self.autorig_report(
-            Ok(format!(
-                "Rigged {}: 15 parts, {triangles} triangles. Adjust the joints, then Publish.",
-                options.name
-            )),
-            cx,
-        );
+        self.autorig_report(Ok(tn!(triangles, "rig-rigged", name = options.name)), cx);
     }
 
     /// The rig Publish would upload: the one being auto-rigged, else the
@@ -543,10 +536,7 @@ impl Shell {
             return;
         }
         let Some(model) = self.publishable_rig() else {
-            return self.autorig_report(
-                Err("No rig to publish: its parts already use uploaded meshes".into()),
-                cx,
-            );
+            return self.autorig_report(Err(t!("rig-nothing-to-publish").into()), cx);
         };
         let name = self
             .dom
@@ -556,16 +546,16 @@ impl Shell {
         let Some(upload) = local_upload(&self.dom, model) else {
             return;
         };
-        self.autorig_report(Ok(format!("Publishing {name}\u{2026}")), cx);
+        self.autorig_report(Ok(t!("rig-publishing", name = name)), cx);
         self.anim.publishing = true;
         let model_name = name.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let cache = rbx_assets::AssetCache::new(None).map_err(|e| e.to_string())?;
-                    let bytes = cache.get_native(&upload).ok_or_else(|| {
-                        format!("{name}'s cut is no longer in the local cache: auto-rig the mesh again")
-                    })?;
+                    let bytes = cache
+                        .get_native(&upload)
+                        .ok_or_else(|| t!("rig-cut-gone", name = name))?;
                     let send = |bytes: Vec<u8>| {
                         let file = std::env::temp_dir().join(format!("{name}.glb"));
                         std::fs::write(&file, bytes)
@@ -577,12 +567,12 @@ impl Shell {
                     let plain = upload.replace(UPLOAD_FILE, PLAIN_FILE);
                     match (send(bytes), cache.get_native(&plain)) {
                         (Ok(imported), plain) => Ok((imported, None, plain.is_some())),
-                        (Err(err), Some(plain)) => send(plain).map(|imported| {
-                            let note = format!(
-                                "Roblox refused the upload with body cages ({err}), so it went without them: layered clothing will not fit this rig"
-                            );
-                            (imported, Some(note), false)
-                        }).map_err(|_| err),
+                        (Err(err), Some(plain)) => send(plain)
+                            .map(|imported| {
+                                let note = t!("rig-cages-refused", error = err);
+                                (imported, Some(note), false)
+                            })
+                            .map_err(|_| err),
                         (Err(err), None) => Err(err),
                     }
                 })
@@ -591,25 +581,22 @@ impl Shell {
                 Ok((imported, note, caged)) => {
                     let swapped = swap_meshes(&mut shell.dom, model, &imported.dom);
                     let note = note.or_else(|| {
-                        (caged && wrap_targets(&shell.dom, model) == 0).then(|| {
-                            "The upload carried body cages, but Roblox's import made no WrapTarget of them: layered clothing will not fit this rig".to_string()
-                        })
+                        (caged && wrap_targets(&shell.dom, model) == 0)
+                            .then(|| t!("rig-cages-ignored").to_string())
                     });
                     if let Some(note) = note {
-                        shell.output.push(SOURCE, Feedback::Warning(note));
+                        shell
+                            .output
+                            .push(crate::i18n::text(SOURCE), Feedback::Warning(note));
                     }
                     let changes = shell.dom.take_changes();
                     shell.reflect_changes(&changes, cx);
                     shell.record_history_change(changes);
                     let id = imported.asset_id;
                     let report = if swapped == 15 {
-                        Ok(format!(
-                            "Published as model {id}: every part now uses its uploaded mesh"
-                        ))
+                        Ok(t!("rig-published", id = id))
                     } else {
-                        Err(format!(
-                            "Published as model {id}, but only {swapped} of 15 parts were found in the upload"
-                        ))
+                        Err(tn!(swapped, "rig-published-partial", id = id))
                     };
                     shell.anim.publishing = false;
                     shell.anim.publish_result = Some(super::PublishResult {
@@ -641,11 +628,9 @@ impl Shell {
 
     /// Says a joint stopped short of where it was asked to go.
     fn autorig_guarded(&mut self, joint: Joint, cx: &mut Context<Self>) {
-        let note = format!(
-            "{} stops where its limb ends: a joint stays between its neighbours and inside the mesh.",
-            joint.name()
-        );
-        self.output.push_once(SOURCE, Feedback::Warning(note));
+        let note = t!("rig-joint-guarded", joint = joint.name());
+        self.output
+            .push_once(crate::i18n::text(SOURCE), Feedback::Warning(note));
         cx.notify();
     }
 
@@ -682,7 +667,8 @@ impl Shell {
                 Feedback::Error(message)
             }
         };
-        self.output.push_once(SOURCE, feedback.clone());
+        self.output
+            .push_once(crate::i18n::text(SOURCE), feedback.clone());
         self.command_bar.set_feedback(feedback);
         cx.notify();
     }

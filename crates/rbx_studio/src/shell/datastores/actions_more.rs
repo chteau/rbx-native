@@ -50,7 +50,7 @@ fn whole_number(text: &str, label: &str) -> Result<Option<i64>, String> {
     }
     text.parse::<i64>()
         .map(Some)
-        .map_err(|_| format!("{label} must be a whole number."))
+        .map_err(|_| t!("datastores-must-be-whole", label = label))
 }
 
 fn sort_key(text: &str) -> Result<Option<SortKey>, String> {
@@ -64,9 +64,7 @@ fn sort_key(text: &str) -> Result<Option<SortKey>, String> {
         }
     }
     if text.chars().count() > MAX_SORT_KEY_CHARS {
-        return Err(format!(
-            "The sort key can be at most {MAX_SORT_KEY_CHARS} characters."
-        ));
+        return Err(t!("datastores-sort-key-long", max = MAX_SORT_KEY_CHARS));
     }
     Ok(Some(SortKey::Text(text.to_string())))
 }
@@ -74,16 +72,16 @@ fn sort_key(text: &str) -> Result<Option<SortKey>, String> {
 fn seconds(text: &str, label: &str, max: u64) -> Result<u64, String> {
     match text.trim().parse::<u64>() {
         Ok(n) if (1..=max).contains(&n) => Ok(n),
-        _ => Err(format!("{label} must be a whole number from 1 to {max}.")),
+        _ => Err(t!("datastores-must-be-in-range", label = label, max = max)),
     }
 }
 
 fn json_within_limit(text: &str) -> Result<Value, String> {
     let value = json_tree::parse_json(text)?;
     if rbx_cloud::value_bytes(&value) > MAX_MEMORY_VALUE_BYTES {
-        return Err(format!(
-            "The value can be at most {} KB.",
-            MAX_MEMORY_VALUE_BYTES / 1024
+        return Err(t!(
+            "datastores-value-too-big",
+            max = MAX_MEMORY_VALUE_BYTES / 1024
         ));
     }
     Ok(value)

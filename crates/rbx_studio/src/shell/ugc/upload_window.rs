@@ -35,6 +35,7 @@ struct UploadWindow {
     creator: Creator,
     groups: Vec<rbx_cloud::Group>,
     phase: Phase,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -99,7 +100,7 @@ impl UploadWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Upload Avatar Item".into()),
+                title: Some(t!("ugc6-upload-window-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -131,12 +132,14 @@ impl UploadWindow {
         };
         let label = source.as_ref().map(ItemSource::label).unwrap_or_default();
         let title = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("Item name");
+            let mut state =
+                InputState::new(window, cx).placeholder(t!("ugc6-upload-title-placeholder"));
             state.set_value(label, window, cx);
             state
         });
-        let description =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Description (optional)"));
+        let description = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("ugc6-upload-description-placeholder"))
+        });
         let refresh =
             |_: &mut Self, _: Entity<InputState>, ev: &InputEvent, cx: &mut Context<Self>| {
                 if matches!(ev, InputEvent::Change) {
@@ -153,6 +156,7 @@ impl UploadWindow {
             creator: Creator::Me,
             groups: crate::launcher::cached_groups(),
             phase: Phase::Idle,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         view.restart(cx);
@@ -214,7 +218,7 @@ impl UploadWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Upload".into()),
+            prompt: Some(t!("ugc6-upload-prompt").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -259,8 +263,7 @@ impl UploadWindow {
                 match rbx_binary::serialize(&model) {
                     Ok(bytes) => Box::new(move || Ok(Payload::Rbxm(bytes))),
                     Err(e) => {
-                        self.phase =
-                            Phase::Failed(format!("Couldn\u{2019}t save the item as a model: {e}"));
+                        self.phase = Phase::Failed(t!("ugc6-upload-save-failed", error = e));
                         cx.notify();
                         return;
                     }

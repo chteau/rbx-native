@@ -63,8 +63,8 @@ impl Shell {
             return ribbon::unavailable_tile(
                 "ribbon-texture",
                 IconName::Image,
-                "Texture",
-                "select a MeshPart to texture it",
+                t!("misc10-texture-tile"),
+                t!("misc10-texture-unavailable"),
             )
             .into_any_element();
         }
@@ -72,25 +72,19 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-texture",
             IconName::Image,
-            "Texture",
+            t!("misc10-texture-tile"),
             cx,
         )
-        .tooltip(|window, cx| {
-            tooltip::text(
-                "Texture \u{2014} apply a texture to the selected meshes",
-                window,
-                cx,
-            )
-        });
+        .tooltip(|window, cx| tooltip::text(t!("misc10-texture-tooltip"), window, cx));
         let mut rows = vec![
-            menu::item("Generate with AI")
+            menu::item(t!("misc10-texture-generate"))
                 .icon(IconName::Sparkles)
-                .hint("Roblox's AI texture generator has no public API, so it only runs in Studio")
+                .hint(t!("misc10-texture-generate-hint"))
                 .disabled(),
             menu::separator(),
-            menu::item("Paste asset ID")
+            menu::item(t!("misc10-texture-paste"))
                 .icon(IconName::ClipboardPaste)
-                .hint("Uses the image whose rbxassetid or number is on the clipboard")
+                .hint(t!("misc10-texture-paste-hint"))
                 .on_click(|shell, cx| {
                     let text = cx.read_from_clipboard().and_then(|item| item.text());
                     let id = text.as_deref().and_then(|text| {
@@ -102,7 +96,7 @@ impl Shell {
                         None => shell.toast_texture_clipboard(cx),
                     }
                 }),
-            menu::item("Remove texture")
+            menu::item(t!("misc10-texture-remove"))
                 .icon(IconName::Eraser)
                 .on_click(|shell, cx| shell.texture_selected(None, cx)),
         ];
@@ -117,7 +111,7 @@ impl Shell {
                 let id = row.id;
                 menu::item(format!("{} ({id})", row.name))
                     .icon(IconName::Image)
-                    .hint("An image this place already uses")
+                    .hint(t!("misc10-texture-used-hint"))
                     .on_click(move |shell, cx| shell.texture_selected(Some(id), cx))
             }));
         }

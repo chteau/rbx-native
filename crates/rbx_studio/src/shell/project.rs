@@ -58,7 +58,7 @@ pub(crate) fn import(project: &Path) -> Result<WeakDom, String> {
         serde_json::from_str(&text).map_err(|err| format!("{}: {err}", project.display()))?;
     let tree = json
         .get("tree")
-        .ok_or_else(|| format!("{}: no \"tree\"", project.display()))?;
+        .ok_or_else(|| t!("project-no-tree", path = project.display()))?;
     let base = project.parent().unwrap_or(Path::new("."));
     let name = json
         .get("name")

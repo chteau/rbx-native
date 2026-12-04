@@ -25,26 +25,24 @@ impl ArgonDiffWindow {
     ) -> Div {
         let total = counts[0];
         let subtitle = if let super::Provider::Merge(session) = &self.provider {
-            format!("Conflicts merging {}", session.borrow().theirs_label)
+            t!(
+                "argondiffwindow-subtitle-merge",
+                name = session.borrow().theirs_label
+            )
         } else if matches!(self.provider, super::Provider::Shared(..)) {
-            let plural = if total == 1 { "change" } else { "changes" };
-            format!("{total} {plural} a sync would make")
+            tn!(total, "argondiffwindow-subtitle-shared")
         } else if matches!(self.provider, super::Provider::Presence(_)) {
-            let plural = if total == 1 { "change" } else { "changes" };
-            format!("{total} {plural} since you were last here")
+            tn!(total, "argondiffwindow-subtitle-presence")
         } else if narrow {
-            format!("{project} \u{b7} {total} changes")
+            tn!(total, "argondiffwindow-subtitle-narrow", project = project)
         } else {
-            format!("{project} \u{b7} {total} changes from the server")
+            tn!(total, "argondiffwindow-subtitle-server", project = project)
         };
         let segments = Filter::ALL.iter().zip(counts).map(|(&filter, count)| {
             let active = filter == self.filter;
             let enabled = count > 0;
             h_flex()
-                .id(SharedString::from(format!(
-                    "argon-diff-filter-{}",
-                    filter.label()
-                )))
+                .id(SharedString::from(format!("argon-diff-filter-{filter:?}")))
                 .h(px(22.))
                 .px(px(10.))
                 .gap(px(5.))
@@ -127,7 +125,7 @@ impl ArgonDiffWindow {
                             .line_height(tokens::line_lg())
                             .font_weight(tokens::WEIGHT_BOLD)
                             .text_color(tokens::text())
-                            .child("Review changes"),
+                            .child(t!("argondiffwindow-heading")),
                     )
                     .child(
                         div()
@@ -201,15 +199,15 @@ impl ArgonDiffWindow {
                             .line_height(tokens::line_sm())
                             .text_color(tokens::text3())
                             .child(if matches!(self.provider, super::Provider::Shared(..)) {
-                                "A read-only view \u{2014} Sync Shared applies it."
+                                t!("argondiffwindow-note-shared")
                             } else {
-                                "A read-only view \u{2014} these changes are already in your place."
+                                t!("argondiffwindow-note-presence")
                             }),
                     )
                 })
                 .child(div().flex_1())
                 .child(
-                    button("argon-diff-close", "Close", true).on_click(
+                    button("argon-diff-close", t!("argondiffwindow-close"), true).on_click(
                         cx.listener(|_, _, window: &mut Window, _| window.remove_window()),
                     ),
                 );
@@ -230,23 +228,23 @@ impl ArgonDiffWindow {
                         .text_size(tokens::text_sm())
                         .line_height(tokens::line_sm())
                         .text_color(tokens::text3())
-                        .child("Nothing is applied until you accept."),
+                        .child(t!("argondiffwindow-note-pending")),
                 )
             })
             .child(div().flex_1())
             .child(
-                button("argon-diff-cancel", "Cancel", false).on_click(cx.listener(
-                    move |_, _, _, cx| {
+                button("argon-diff-cancel", t!("argondiffwindow-cancel"), false).on_click(
+                    cx.listener(move |_, _, _, cx| {
                         cancel.update(cx, |shell, cx| shell.argon_cancel_pending(cx));
-                    },
-                )),
+                    }),
+                ),
             )
             .child(
-                button("argon-diff-accept", "Accept", true).on_click(cx.listener(
-                    move |_, _, _, cx| {
+                button("argon-diff-accept", t!("argondiffwindow-accept"), true).on_click(
+                    cx.listener(move |_, _, _, cx| {
                         shell.update(cx, |shell, cx| shell.argon_accept_pending(cx));
-                    },
-                )),
+                    }),
+                ),
             )
     }
 }

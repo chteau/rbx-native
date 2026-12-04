@@ -66,23 +66,23 @@ pub(crate) fn list(dir: &Path) -> Vec<PlaceTemplate> {
 pub(crate) fn check_name(dir: &Path, typed: &str) -> Result<String, String> {
     let name = typed.trim();
     if name.is_empty() {
-        return Err("Give the template a name".to_owned());
+        return Err(t!("misc3-template-name-empty").to_owned());
     }
     if name.chars().count() > MAX_NAME_CHARS {
-        return Err(format!("Keep the name under {MAX_NAME_CHARS} characters"));
+        return Err(t!("misc3-template-name-long", max = MAX_NAME_CHARS));
     }
     if name
         .chars()
         .any(|c| c.is_control() || FORBIDDEN.contains(&c))
     {
-        return Err("A name can't have / \\ : * ? \" < > |".to_owned());
+        return Err(t!("misc3-template-name-forbidden").to_owned());
     }
     if name.starts_with('.') {
-        return Err("A name can't start with a dot".to_owned());
+        return Err(t!("misc3-template-name-dot").to_owned());
     }
     let lower = name.to_lowercase();
     if list(dir).iter().any(|t| t.name.to_lowercase() == lower) {
-        return Err(format!("There's already a template called {name}"));
+        return Err(t!("misc3-template-name-taken", name = name));
     }
     Ok(name.to_owned())
 }
@@ -134,7 +134,7 @@ pub(crate) fn instantiate(template: &PlaceTemplate, places: &Path) -> Result<Pat
 /// The centre square of an RGBA frame, scaled to a 256x256 PNG.
 pub(crate) fn thumbnail_png(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
     let frame = image::RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "the frame does not match its size".to_owned())?;
+        .ok_or_else(|| t!("misc3-template-frame-size").to_owned())?;
     let side = width.min(height);
     let square =
         image::imageops::crop_imm(&frame, (width - side) / 2, (height - side) / 2, side, side)

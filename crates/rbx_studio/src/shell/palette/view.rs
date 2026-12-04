@@ -89,8 +89,11 @@ impl Shell {
                 }))
         });
         let (title, empty) = match open.actions {
-            true => ("Command Palette", "No matching commands"),
-            false => ("Quick Open", "No matching instances"),
+            true => (t!("misc6-palette-title"), t!("misc6-palette-no-commands")),
+            false => (
+                t!("misc6-quick-open-title"),
+                t!("misc6-palette-no-instances"),
+            ),
         };
         let field_focus = open.query.read(cx).focus_handle(cx);
 
@@ -107,8 +110,8 @@ impl Shell {
                     .id("command-palette-rows")
                     .role(Role::ListBox)
                     .aria_label(match open.actions {
-                        true => "Commands",
-                        false => "Instances",
+                        true => t!("misc6-palette-commands"),
+                        false => t!("misc6-palette-instances"),
                     })
                     .max_h(px(360.))
                     .overflow_y_scroll()

@@ -31,7 +31,7 @@ fn mesh_parts(dom: &WeakDom, root: Ref, out: &mut Vec<Ref>) {
 
 /// The item `root` stands for, or why it cannot be one.
 pub(super) fn resolve(dom: &WeakDom, root: Ref) -> Result<Source, String> {
-    let inst = dom.get(root).ok_or("That item is no longer in the place")?;
+    let inst = dom.get(root).ok_or(t!("ugc4-picked-gone"))?;
     let named = |part: Ref| {
         dom.get(part)
             .map_or_else(String::new, |p| p.name().to_string())
@@ -50,18 +50,16 @@ pub(super) fn resolve(dom: &WeakDom, root: Ref) -> Result<Source, String> {
                 .iter()
                 .copied()
                 .max_by(|a, b| volume(a).total_cmp(&volume(b)))
-                .ok_or_else(|| format!("{} has no MeshPart to fit", inst.name()))?;
+                .ok_or_else(|| t!("ugc4-no-mesh-part", name = inst.name()))?;
             let name = named(part);
             let note = if parts.len() == 1 {
-                format!(
-                    "{name}, the only MeshPart in {}, is the handle.",
-                    inst.name()
-                )
+                t!("ugc4-handle-only", name = name, model = inst.name())
             } else {
-                format!(
-                    "{name}, the biggest of the {} MeshParts in {}, is the handle; the others stay out of the accessory.",
-                    parts.len(),
-                    inst.name()
+                t!(
+                    "ugc4-handle-biggest",
+                    name = name,
+                    count = parts.len(),
+                    model = inst.name()
                 )
             };
             Ok(Source {
@@ -70,10 +68,7 @@ pub(super) fn resolve(dom: &WeakDom, root: Ref) -> Result<Source, String> {
                 note: Some(note),
             })
         }
-        other => Err(format!(
-            "{} is a {other}. Pick a MeshPart, or a Model holding one.",
-            inst.name()
-        )),
+        other => Err(t!("ugc4-wrong-class", name = inst.name(), class = other)),
     }
 }
 
@@ -137,8 +132,7 @@ impl FittingWindow {
 
     pub(super) fn use_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.shell.read(cx).selected() else {
-            self.source_error =
-                Some("Nothing is selected. Select a MeshPart or a Model in the place.".into());
+            self.source_error = Some(t!("ugc4-nothing-selected").into());
             cx.notify();
             return;
         };

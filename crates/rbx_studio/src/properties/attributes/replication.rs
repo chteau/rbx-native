@@ -14,9 +14,7 @@ const MAX_TEXT_LEN: usize = 50;
 const SERVER: u32 = 0;
 
 /// The note shown under the Attributes section on a Server Authority place.
-pub(crate) const LIMITS_HELP: &str =
-    "Server Authority: a predicted instance replicates only its first 64 \
-     attributes, with names and string values of 50 characters or fewer.";
+pub(crate) const LIMITS_HELP: &str = key!("core-attributes-limits-help");
 
 /// Whether the place's `Workspace.AuthorityMode` is `Server`.
 pub(crate) fn is_server_authority(dom: &WeakDom) -> bool {
@@ -36,12 +34,12 @@ pub(crate) fn unreplicated(attributes: &BTreeMap<String, Variant>) -> BTreeMap<&
         .enumerate()
         .filter_map(|(index, (name, value))| {
             let reason = if index >= MAX_COUNT {
-                "Past the first 64 attributes: not replicated on predicted instances"
+                t!("properties2-replication-count")
             } else if name.chars().count() > MAX_TEXT_LEN {
-                "Name over 50 characters: not replicated on predicted instances"
+                t!("properties2-replication-name")
             } else if matches!(value, Variant::String(text) if text.chars().count() > MAX_TEXT_LEN)
             {
-                "Value over 50 characters: not replicated on predicted instances"
+                t!("properties2-replication-value")
             } else {
                 return None;
             };

@@ -1574,10 +1574,13 @@ impl WorkspaceView {
     pub(crate) fn readout(&self) -> [(&'static str, SharedString); 2] {
         [
             (
-                "Frame rate",
+                t!("misc11-readout-frame-rate"),
                 label::frame_rate(self.pump.stats().latest_fps(), self.pump.resting()),
             ),
-            ("Quality level", label::quality(self.quality, self.level)),
+            (
+                t!("misc11-readout-quality"),
+                label::quality(self.quality, self.level),
+            ),
         ]
     }
 
@@ -2148,8 +2151,8 @@ fn orientation_indicator(pose: Pose, painted: Rc<Cell<Bounds<Pixels>>>) -> State
         .iter()
         .max_by(|a, b| a.prominence.total_cmp(&b.prominence))
         .map(|face| face.label)
-        .unwrap_or("Orientation");
-    let facing = SharedString::from(format!("Looking at: {facing}"));
+        .unwrap_or(t!("misc11-orientation"));
+    let facing = SharedString::from(t!("misc11-orientation-facing", face = facing));
 
     div()
         .id("orientation-indicator")

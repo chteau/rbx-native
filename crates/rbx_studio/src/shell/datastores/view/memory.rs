@@ -41,7 +41,7 @@ impl DataStoresWindow {
             .border_color(tokens::border())
             .child(segment(
                 ["ds-mem-maps", "ds-mem-queues"],
-                ["Sorted maps", "Queues"],
+                [t!("datastores4-sorted-maps"), t!("datastores4-queues")],
                 !queues,
                 Box::new(
                     cx.listener(|this, _, _, cx| this.set_memory_kind(MemoryKind::SortedMap, cx)),
@@ -75,10 +75,10 @@ impl DataStoresWindow {
             })
             .collect();
         let side = side_column(SideColumn {
-            title: "SORTED MAP",
-            fields: vec![("Name", self.inputs.map_name.clone())],
+            title: t!("datastores4-sorted-map-title"),
+            fields: vec![(t!("datastores4-name"), self.inputs.map_name.clone())],
             open: Box::new(cx.listener(|this, _, _, cx| this.open_map(cx))),
-            note: "Open Cloud can\u{2019}t list sorted maps, so open one by name.",
+            note: t!("datastores4-sorted-map-note"),
             recent,
         });
         let main = if self.map.name.is_some() {
@@ -89,7 +89,7 @@ impl DataStoresWindow {
                 .items_center()
                 .justify_center()
                 .text_color(tokens::text3())
-                .child("Open a sorted map to see its items.")
+                .child(t!("datastores4-sorted-map-empty"))
                 .into_any_element()
         };
         let detail = self.map.name.is_some().then(|| self.map_detail(cx));
@@ -119,13 +119,24 @@ impl DataStoresWindow {
             ))
             .child(boxed(&self.inputs.map_after, 160.))
             .child(
-                ui::button("ds-map-apply", "Apply", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.load_map(false, cx))),
+                ui::button(
+                    "ds-map-apply",
+                    t!("datastores4-apply"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.load_map(false, cx))),
             )
             .child(div().flex_1())
             .child(
-                ui::icon_button("ds-map-new", "plus", "New item", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.start_map_edit(true, cx))),
+                ui::icon_button(
+                    "ds-map-new",
+                    "plus",
+                    t!("datastores4-new-item"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.start_map_edit(true, cx))),
             );
         let mut list = v_flex();
         for (i, item) in self.map.list.items.iter().enumerate() {
@@ -159,7 +170,12 @@ impl DataStoresWindow {
             );
         }
         let has_items = !self.map.list.items.is_empty();
-        let state = list_state(&self.map.list.load, has_items, "No items in this map.", cx);
+        let state = list_state(
+            &self.map.list.load,
+            has_items,
+            t!("datastores4-no-items"),
+            cx,
+        );
         let more = self.map.list.next.is_some().then(|| {
             load_more(
                 "ds-map-more",
@@ -199,26 +215,34 @@ impl DataStoresWindow {
         if let Some(creating) = self.map.creating {
             return pane
                 .child(column_label(if creating {
-                    "NEW ITEM"
+                    t!("datastores4-new-item-title")
                 } else {
-                    "EDIT ITEM"
+                    t!("datastores4-edit-item-title")
                 }))
                 .when(creating, |d| {
-                    d.child(div().text_color(tokens::text2()).child("Key"))
-                        .child(boxed(&self.inputs.map_key, 316.))
+                    d.child(
+                        div()
+                            .text_color(tokens::text2())
+                            .child(t!("datastores4-key")),
+                    )
+                    .child(boxed(&self.inputs.map_key, 316.))
                 })
-                .child(div().text_color(tokens::text2()).child("Value (JSON)"))
+                .child(
+                    div()
+                        .text_color(tokens::text2())
+                        .child(t!("datastores4-value-json")),
+                )
                 .child(json_area(&self.inputs.map_value))
                 .child(
                     div()
                         .text_color(tokens::text2())
-                        .child("Expires after (seconds, max 45 days)"),
+                        .child(t!("datastores4-expires-after")),
                 )
                 .child(boxed(&self.inputs.map_ttl, 316.))
                 .child(
                     div()
                         .text_color(tokens::text2())
-                        .child("Sort key (number or text, optional)"),
+                        .child(t!("datastores4-sort-key")),
                 )
                 .child(boxed(&self.inputs.map_sort_key, 316.))
                 .children(error_line(&self.map.error))
@@ -226,13 +250,18 @@ impl DataStoresWindow {
                     h_flex()
                         .gap(px(8.))
                         .child(
-                            ui::button("ds-map-cancel", "Cancel", Weight::Ghost, true)
-                                .on_click(cx.listener(|this, _, _, cx| this.cancel_edit(cx))),
+                            ui::button(
+                                "ds-map-cancel",
+                                t!("datastores4-cancel"),
+                                Weight::Ghost,
+                                true,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel_edit(cx))),
                         )
                         .child(
                             ui::button(
                                 "ds-map-save",
-                                "Review and save\u{2026}",
+                                t!("datastores4-review-save"),
                                 Weight::Primary,
                                 true,
                             )
@@ -252,7 +281,7 @@ impl DataStoresWindow {
                 .items_center()
                 .justify_center()
                 .text_color(tokens::text3())
-                .child("Select an item to see its value.")
+                .child(t!("datastores4-select-item"))
                 .into_any_element();
         };
         pane.child(
@@ -261,20 +290,32 @@ impl DataStoresWindow {
                 .font_weight(FontWeight::BOLD)
                 .child(item.key.clone()),
         )
-        .child(div().text_color(tokens::text3()).child(format!(
-            "Expires {}",
-            time_label(item.expire_time.as_deref())
+        .child(div().text_color(tokens::text3()).child(t!(
+            "datastores4-expires",
+            time = time_label(item.expire_time.as_deref())
         )))
         .child(
             h_flex()
                 .gap(px(8.))
                 .child(
-                    ui::icon_button("ds-map-edit", "pencil", "Edit", Weight::Secondary, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.start_map_edit(false, cx))),
+                    ui::icon_button(
+                        "ds-map-edit",
+                        "pencil",
+                        t!("datastores4-edit"),
+                        Weight::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.start_map_edit(false, cx))),
                 )
                 .child(
-                    ui::icon_button("ds-map-del", "trash", "Delete", Weight::Danger, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.ask_map_delete(cx))),
+                    ui::icon_button(
+                        "ds-map-del",
+                        "trash",
+                        t!("datastores4-delete"),
+                        Weight::Danger,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_map_delete(cx))),
                 ),
         )
         .child(value_view(

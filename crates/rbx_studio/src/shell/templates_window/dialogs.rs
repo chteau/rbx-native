@@ -46,15 +46,14 @@ impl TemplatesWindow {
     fn delete_card(&self, row: &Selected, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, body, path, glyph) = match row {
             Selected::Template { class, name } => (
-                format!("Delete \u{201c}{name}\u{201d}?"),
-                "It leaves the Edit menu and the ribbon\u{2019}s Script menu straight away. \
-                 Scripts you already made from it, in any place, are not changed.",
+                t!("templateswindow-delete-heading", name = name),
+                t!("templateswindow-delete-template-body"),
                 format!("{class}/{name}.luau"),
                 class_glyph(class),
             ),
             Selected::Skipped { class, file_name } => (
-                format!("Delete \u{201c}{file_name}\u{201d}?"),
-                "RbxNative doesn\u{2019}t use this file as a template, so no menu changes.",
+                t!("templateswindow-delete-heading", name = file_name),
+                t!("templateswindow-delete-skipped-body"),
                 format!("{class}/{file_name}"),
                 "triangle-alert",
             ),
@@ -91,27 +90,39 @@ impl TemplatesWindow {
                     .child(
                         text(12., 16.)
                             .text_color(tokens::text2())
-                            .child("This can\u{2019}t be undone."),
+                            .child(t!("templateswindow-delete-permanent")),
                     ),
             )
             .child(
                 card_foot()
                     .child(div().flex_1())
                     .child(
-                        ui::button("delete-cancel", "Cancel", Weight::Secondary, true).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.dialog = None;
-                                cx.notify();
-                            }),
-                        ),
+                        ui::button(
+                            "delete-cancel",
+                            t!("templateswindow-cancel"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.dialog = None;
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        ui::icon_button("delete-confirm", "trash", "Delete", Weight::Danger, true)
-                            .px(px(12.))
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        ui::icon_button(
+                            "delete-confirm",
+                            "trash",
+                            t!("templateswindow-delete"),
+                            Weight::Danger,
+                            true,
+                        )
+                        .px(px(12.))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 this.dialog = None;
                                 this.delete(&row, window, cx);
-                            })),
+                            },
+                        )),
                     ),
             )
             .into_any_element()

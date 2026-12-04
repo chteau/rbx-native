@@ -31,7 +31,7 @@ impl Render for GameSettingsWindow {
             .text_size(px(13.))
             .text_color(tokens::text())
             .child(chrome::window_topbar(
-                "Game Settings".into(),
+                t!("gamesettings3-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -119,8 +119,8 @@ impl GameSettingsWindow {
                     .border_b_1()
                     .border_color(tokens::border())
                     .text_color(tokens::text3())
-                    .child(kit::text(12.5, 18.).child(u.label))
-                    .child(kit::text(11.5, 16.).child(u.reason))
+                    .child(kit::text(12.5, 18.).child(crate::i18n::text(u.label)))
+                    .child(kit::text(11.5, 16.).child(crate::i18n::text(u.reason)))
                     .into_any_element()
             })
             .collect();
@@ -149,46 +149,46 @@ impl GameSettingsWindow {
             )
             .when(!cloud_rows.is_empty(), |d| {
                 d.child(section(
-                    "On Roblox",
+                    t!("gamesettings3-on-roblox"),
                     Some("Roblox"),
-                    "Saved to the live experience through Open Cloud.",
+                    t!("gamesettings3-open-cloud-line"),
                     cloud_rows,
                 ))
             })
             .when(!team_create_rows.is_empty(), |d| {
                 d.child(section(
                     if tab == Tab::Security {
-                        "On Roblox"
+                        t!("gamesettings3-on-roblox")
                     } else {
                         "Team Create"
                     },
-                    Some("Roblox sign-in"),
-                    "Saved to the live experience with your Roblox sign-in, not the API key.",
+                    Some(t!("gamesettings3-roblox-sign-in")),
+                    t!("gamesettings3-sign-in-line"),
                     team_create_rows,
                 ))
             })
             .when(!extras_rows.is_empty(), |d| {
                 d.child(section(
                     if tab == Tab::BasicInfo {
-                        "Listing"
+                        t!("gamesettings3-listing")
                     } else {
-                        "On Roblox"
+                        t!("gamesettings3-on-roblox")
                     },
-                    Some("Roblox sign-in"),
-                    "Saved to the live experience with your Roblox sign-in, not the API key.",
+                    Some(t!("gamesettings3-roblox-sign-in")),
+                    t!("gamesettings3-sign-in-line"),
                     extras_rows,
                 ))
             })
             .when(!local_rows.is_empty(), |d| {
                 d.child(section(
-                    "In this place file",
-                    Some("Place file"),
-                    "Saved with this file; Roblox sees it when the place is published.",
+                    t!("gamesettings3-in-place-file"),
+                    Some(t!("gamesettings3-place-file")),
+                    t!("gamesettings3-place-file-line"),
                     local_rows,
                 ))
             })
             .when(!missed.is_empty(), |d| {
-                d.child(section("Not reachable from here", None, "", missed))
+                d.child(section(t!("gamesettings3-unreachable"), None, "", missed))
             });
         v_flex()
             .flex_1()
@@ -201,11 +201,11 @@ impl GameSettingsWindow {
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can_save = self.is_dirty() && !self.saving && self.invalid.is_empty();
         let save = if can_save {
-            ui::button("gs-save", "Save", Weight::Primary, false)
+            ui::button("gs-save", t!("gamesettings3-save"), Weight::Primary, false)
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                 .into_any_element()
         } else {
-            ui::disabled_button("gs-save-off", "Save").into_any_element()
+            ui::disabled_button("gs-save-off", t!("gamesettings3-save")).into_any_element()
         };
         let scopes = self.cloud.scopes();
         h_flex()
@@ -231,13 +231,18 @@ impl GameSettingsWindow {
                     kit::mono(10.5, 14.)
                         .flex_none()
                         .text_color(tokens::text3())
-                        .child(format!("Key needs {}", scopes.join(", "))),
+                        .child(t!("gamesettings3-key-needs", scopes = scopes.join(", "))),
                 )
             })
             .when(self.saving, |d| d.child(ui::spinner("gs-saving", 16.)))
             .child(
-                ui::button("gs-cancel", "Cancel", Weight::Secondary, false)
-                    .on_click(cx.listener(|this, _, _, cx| this.revert(cx))),
+                ui::button(
+                    "gs-cancel",
+                    t!("gamesettings3-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.revert(cx))),
             )
             .child(save)
     }

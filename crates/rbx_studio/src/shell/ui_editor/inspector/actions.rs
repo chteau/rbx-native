@@ -201,7 +201,7 @@ impl Shell {
             })
             .collect();
         self.edit_gui_tree(
-            "auto layout",
+            t!("uieditor3-auto-layout"),
             |dom, _| {
                 let mut writes = Writes::new();
                 for (element, doomed, kept) in plan {

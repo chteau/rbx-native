@@ -18,12 +18,15 @@ use super::widgets::{check_row, field, fields_row, label, note, section, segment
 
 const LIMIT_METHOD: Key = (Rule::Accessory, "LimitMethod");
 /// `AvatarSettingsAccessoryLimitMethod`, the two values Studio offers.
-const LIMIT_METHODS: [(u32, &str); 2] = [(0, "Scale"), (1, "Remove")];
+const LIMIT_METHODS: [(u32, &str); 2] = [
+    (0, key!("avatardock2-limit-method-scale")),
+    (1, key!("avatardock2-limit-method-remove")),
+];
 
 const BEHAVIOURS: [(&str, &str); 3] = [
-    ("EnableSound", "Enable Sound"),
-    ("EnableVFX", "Enable VFX"),
-    ("EnableEmissives", "Enable Emissives"),
+    ("EnableSound", key!("avatardock2-enable-sound")),
+    ("EnableVFX", key!("avatardock2-enable-vfx")),
+    ("EnableEmissives", key!("avatardock2-enable-emissives")),
 ];
 
 impl Shell {
@@ -32,11 +35,15 @@ impl Shell {
         let mut scale = vec![segmented(
             "avatar-clothing-scale",
             &[
-                (0, "Player Choice", "Leave clothing scale as-is"),
+                (
+                    0,
+                    t!("avatardock2-player-choice"),
+                    t!("avatardock2-clothing-scale-player"),
+                ),
                 (
                     1,
-                    "Custom Limit",
-                    "Remove or scale clothes that exceed limit bounds",
+                    t!("avatardock2-custom-limit"),
+                    t!("avatardock2-clothing-scale-limit"),
                 ),
             ],
             rules.enum_of(&self.dom, CLOTHING_MODE),
@@ -49,11 +56,15 @@ impl Shell {
         let mut custom = vec![segmented(
             "avatar-custom-clothing",
             &[
-                (0, "Player Choice", "Leave clothing as-is"),
+                (
+                    0,
+                    t!("avatardock2-player-choice"),
+                    t!("avatardock2-clothing-player"),
+                ),
                 (
                     1,
-                    "Custom Clothing",
-                    "Add or replace categories of clothes with custom clothes",
+                    t!("avatardock2-custom-clothing"),
+                    t!("avatardock2-clothing-custom"),
                 ),
             ],
             self.avatar_slot_mode(CUSTOM_CLOTHING_MODE, Group::Clothing),
@@ -64,8 +75,8 @@ impl Shell {
             custom.extend(slot_rows(self, Group::Clothing, cx));
         }
         vec![
-            section(self, "Clothing Scale", scale, cx),
-            section(self, "Custom Clothing", custom, cx),
+            section(self, t!("avatardock2-clothing-scale-section"), scale, cx),
+            section(self, t!("avatardock2-custom-clothing"), custom, cx),
         ]
     }
 
@@ -74,11 +85,15 @@ impl Shell {
         let mut scale = vec![segmented(
             "avatar-accessory-scale",
             &[
-                (0, "Player Choice", "Leave accessory scale as-is"),
+                (
+                    0,
+                    t!("avatardock2-player-choice"),
+                    t!("avatardock2-accessory-scale-player"),
+                ),
                 (
                     1,
-                    "Custom Limit",
-                    "Remove or scale accessories that exceed limit bounds",
+                    t!("avatardock2-custom-limit"),
+                    t!("avatardock2-accessory-scale-limit"),
                 ),
             ],
             rules.enum_of(&self.dom, ACCESSORY_MODE),
@@ -86,18 +101,22 @@ impl Shell {
             |value| vec![(ACCESSORY_MODE, Variant::Enum(value))],
         )];
         if rules.enum_of(&self.dom, ACCESSORY_MODE) == 1 {
-            scale.push(label("Limit Method").into_any_element());
+            scale.push(label(t!("avatardock2-limit-method")).into_any_element());
             scale.push(self.avatar_limit_method(&rules, cx));
             scale.extend(self.avatar_bounds(ACCESSORY_BOUNDS, cx));
         }
         let mut custom = vec![segmented(
             "avatar-custom-accessories",
             &[
-                (0, "Player Choice", "Leave accessories as-is"),
+                (
+                    0,
+                    t!("avatardock2-player-choice"),
+                    t!("avatardock2-accessories-player"),
+                ),
                 (
                     1,
-                    "Custom Accessories",
-                    "Add or replace categories of accessories with custom accessories",
+                    t!("avatardock2-custom-accessories"),
+                    t!("avatardock2-accessories-custom"),
                 ),
             ],
             self.avatar_slot_mode(CUSTOM_ACCESSORY_MODE, Group::Accessory),
@@ -107,19 +126,22 @@ impl Shell {
         if self.avatar_slot_mode(CUSTOM_ACCESSORY_MODE, Group::Accessory) == 1 {
             custom.extend(slot_rows(self, Group::Accessory, cx));
         }
-        let mut behaviours =
-            vec![note("Configure special behaviors of accessories").into_any_element()];
+        let mut behaviours = vec![note(t!("avatardock2-behaviours-note")).into_any_element()];
         behaviours.extend(BEHAVIOURS.into_iter().map(|(name, text)| {
             let key = (Rule::Accessory, name);
             let on = rules.bool_of(&self.dom, key);
-            check_row(format!("avatar-{name}"), text, on, cx, move |shell, cx| {
-                shell.apply_avatar_writes(vec![(key, Variant::Bool(!on))], cx)
-            })
+            check_row(
+                format!("avatar-{name}"),
+                crate::i18n::text(text),
+                on,
+                cx,
+                move |shell, cx| shell.apply_avatar_writes(vec![(key, Variant::Bool(!on))], cx),
+            )
         }));
         vec![
-            section(self, "Accessory Scale", scale, cx),
-            section(self, "Custom Accessories", custom, cx),
-            section(self, "Avatar and Accessory Behaviors", behaviours, cx),
+            section(self, t!("avatardock2-accessory-scale-section"), scale, cx),
+            section(self, t!("avatardock2-custom-accessories"), custom, cx),
+            section(self, t!("avatardock2-behaviours-section"), behaviours, cx),
         ]
     }
 
@@ -132,8 +154,8 @@ impl Shell {
             .map(|axis| field(fields.input(Field::Axis(key, axis)), 56., "", cx))
             .collect();
         vec![
-            label("Limit Bounds").into_any_element(),
-            fields_row(parts, "", "% padding around avatar").into_any_element(),
+            label(t!("avatardock2-limit-bounds")).into_any_element(),
+            fields_row(parts, "", t!("avatardock2-padding-unit")).into_any_element(),
         ]
     }
 
@@ -142,11 +164,11 @@ impl Shell {
         let shown = LIMIT_METHODS
             .iter()
             .find(|(value, _)| *value == current)
-            .map_or("Remove", |(_, text)| *text);
+            .map_or(key!("avatardock2-limit-method-remove"), |(_, text)| *text);
         let items = LIMIT_METHODS
             .into_iter()
             .map(|(value, text)| {
-                menu::item(text)
+                menu::item(crate::i18n::text(text))
                     .checked(value == current)
                     .on_click(move |shell, cx| {
                         shell.apply_avatar_writes(vec![(LIMIT_METHOD, Variant::Enum(value))], cx)
@@ -165,7 +187,7 @@ impl Shell {
             .cursor_pointer()
             .text_size(tokens::text_sm())
             .text_color(tokens::text())
-            .child(shown)
+            .child(crate::i18n::text(shown))
             .child(
                 Icon::new(IconName::ChevronDown)
                     .size(px(12.))

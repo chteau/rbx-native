@@ -32,16 +32,25 @@ use crate::tokens;
 /// `Shell` matches itself, so the registry is the only place that knows
 /// them and the toolkit's own row would show none.
 pub(super) const PRIMARY_ROWS: [(&str, &str); 4] = [
-    ("Save to File", "Writes back to this file"),
-    ("Save to Roblox", "A new version, not live yet"),
-    ("Publish", "A new version, live for players"),
-    ("Delete", "Removes the selection"),
+    ("Save to File", key!("menubar-save-file-detail")),
+    ("Save to Roblox", key!("menubar-save-roblox-detail")),
+    ("Publish", key!("menubar-publish-detail")),
+    ("Delete", key!("menubar-delete-detail")),
 ];
 
+/// The second line of the row labelled `name`; [`PRIMARY_ROWS`] names each
+/// row in English, whatever language the label is drawn in.
 fn primary_detail(name: &str) -> Option<&'static str> {
-    PRIMARY_ROWS
-        .iter()
-        .find_map(|(row, detail)| (*row == name).then_some(*detail))
+    PRIMARY_ROWS.iter().find_map(|&(row, detail)| {
+        let label = match row {
+            "Save to File" => t!("menubar-save-file"),
+            "Save to Roblox" => t!("menubar-save-roblox"),
+            "Publish" => t!("menubar-publish"),
+            "Delete" => t!("menubar-delete"),
+            other => other,
+        };
+        (label == name).then(|| crate::i18n::text(detail))
+    })
 }
 
 /// How far down the window a dropdown starts (the title bar, the menu row

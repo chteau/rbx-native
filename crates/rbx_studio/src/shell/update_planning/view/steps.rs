@@ -15,20 +15,52 @@ use super::{card, picture};
 
 fn review_tag(review: Review) -> Div {
     match review {
-        Review::Pending => ui::tag("UPLOADING", tokens::text2(), ui::wash()),
-        Review::Uploaded => ui::tag("IN REVIEW", tokens::warning(), tokens::error_soft()),
-        Review::Approved => ui::tag("APPROVED", ui::green(), ui::green_soft()),
-        Review::Rejected => ui::tag("REJECTED", ui::red(), ui::red_soft()),
+        Review::Pending => ui::tag(
+            t!("updateplanning-tag-uploading"),
+            tokens::text2(),
+            ui::wash(),
+        ),
+        Review::Uploaded => ui::tag(
+            t!("updateplanning-tag-in-review"),
+            tokens::warning(),
+            tokens::error_soft(),
+        ),
+        Review::Approved => ui::tag(
+            t!("updateplanning-tag-approved"),
+            ui::green(),
+            ui::green_soft(),
+        ),
+        Review::Rejected => ui::tag(t!("updateplanning-tag-rejected"), ui::red(), ui::red_soft()),
     }
 }
 
 fn state_tag(state: StepState) -> Div {
     match state {
-        StepState::Upcoming => ui::tag("UPCOMING", ui::accent(), tokens::accent_soft()),
-        StepState::Due => ui::tag("APPLYING", tokens::warning(), tokens::error_soft()),
-        StepState::Applied => ui::tag("APPLIED", ui::green(), ui::green_soft()),
-        StepState::Skipped => ui::tag("SKIPPED", tokens::text3(), ui::wash()),
-        StepState::Cancelled => ui::tag("CANCELLED", tokens::text3(), ui::wash()),
+        StepState::Upcoming => ui::tag(
+            t!("updateplanning-tag-upcoming"),
+            ui::accent(),
+            tokens::accent_soft(),
+        ),
+        StepState::Due => ui::tag(
+            t!("updateplanning-tag-applying"),
+            tokens::warning(),
+            tokens::error_soft(),
+        ),
+        StepState::Applied => ui::tag(
+            t!("updateplanning-tag-applied"),
+            ui::green(),
+            ui::green_soft(),
+        ),
+        StepState::Skipped => ui::tag(
+            t!("updateplanning-tag-skipped"),
+            tokens::text3(),
+            ui::wash(),
+        ),
+        StepState::Cancelled => ui::tag(
+            t!("updateplanning-tag-cancelled"),
+            tokens::text3(),
+            ui::wash(),
+        ),
     }
 }
 
@@ -47,13 +79,13 @@ impl UpdatePlanningWindow {
             .count();
         let total = plan.steps.len();
         let hint = if plan.cancelled {
-            "Cancelled. Plan the next one whenever you like."
+            t!("updateplanning-hint-cancelled")
         } else if plan.finished() {
-            "Done: the new icon is live. Plan the next one whenever you like."
+            t!("updateplanning-hint-done")
         } else if rbx_play::sandbox::is_flatpak() {
-            "Each image was uploaded at the start so Roblox reviews it early. Steps fire while the editor is open."
+            t!("updateplanning-hint-running-flatpak")
         } else {
-            "Each image was uploaded at the start so Roblox reviews it early. Steps fire while the editor is open, and from the background helper while the PC is on."
+            t!("updateplanning-hint-running")
         };
         v_flex()
             .id("up-steps")
@@ -63,14 +95,23 @@ impl UpdatePlanningWindow {
             .py(px(18.))
             .gap(tokens::group_gap())
             .child(
-                card("Steps", hint)
+                card(t!("updateplanning-steps"), hint)
                     .child(
                         h_flex()
                             .gap(px(18.))
                             .items_center()
-                            .child(stat("Update", when::label(plan.update_at)))
-                            .child(stat("Applied", format!("{applied} of {total}")))
-                            .child(stat("Approved", format!("{approved} of {total}")))
+                            .child(stat(
+                                t!("updateplanning-stat-update"),
+                                when::label(plan.update_at),
+                            ))
+                            .child(stat(
+                                t!("updateplanning-stat-applied"),
+                                t!("updateplanning-count-of", count = applied, total = total),
+                            ))
+                            .child(stat(
+                                t!("updateplanning-stat-approved"),
+                                t!("updateplanning-count-of", count = approved, total = total),
+                            ))
                             .child(div().flex_1())
                             .map(|d| {
                                 if plan.finished() {
@@ -78,7 +119,7 @@ impl UpdatePlanningWindow {
                                         ui::icon_button(
                                             "up-replan",
                                             "plus",
-                                            "Plan a new update",
+                                            t!("updateplanning-replan"),
                                             Weight::Primary,
                                             false,
                                         )
@@ -95,7 +136,7 @@ impl UpdatePlanningWindow {
                                         ui::icon_button(
                                             "up-cancel",
                                             "ban",
-                                            "Cancel update",
+                                            t!("updateplanning-cancel"),
                                             Weight::Danger,
                                             false,
                                         )
@@ -114,14 +155,14 @@ impl UpdatePlanningWindow {
                                     .get(&(plan.universe_id, step.image.clone()))
                                     .cloned();
                                 let time = match state {
-                                    StepState::Upcoming => format!(
-                                        "{} \u{00b7} in {}",
-                                        when::label(step.at),
-                                        countdown(step.at - now)
+                                    StepState::Upcoming => t!(
+                                        "updateplanning-date-in",
+                                        date = when::label(step.at),
+                                        time = countdown(step.at - now)
                                     ),
-                                    StepState::Applied => format!(
-                                        "Applied {}",
-                                        when::label(step.applied_at.unwrap_or(step.at))
+                                    StepState::Applied => t!(
+                                        "updateplanning-applied-at",
+                                        date = when::label(step.applied_at.unwrap_or(step.at))
                                     ),
                                     _ => when::label(step.at),
                                 };
@@ -144,11 +185,11 @@ impl UpdatePlanningWindow {
                                             .flex_1()
                                             .min_w_0()
                                             .gap(px(2.))
-                                            .child(
-                                                div()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(step.label.clone()),
-                                            )
+                                            .child(div().font_weight(FontWeight::SEMIBOLD).child(
+                                                crate::update_planning::plan::step_label(
+                                                    &step.label,
+                                                ),
+                                            ))
                                             .child(
                                                 div()
                                                     .text_size(px(12.))
@@ -160,7 +201,10 @@ impl UpdatePlanningWindow {
                                                     div()
                                                         .text_size(px(12.))
                                                         .text_color(ui::red())
-                                                        .child(format!("Last try failed: {err}")),
+                                                        .child(t!(
+                                                            "updateplanning-last-failed",
+                                                            error = err
+                                                        )),
                                                 )
                                             }),
                                     )
@@ -181,24 +225,24 @@ impl UpdatePlanningWindow {
                 let flatpak = rbx_play::sandbox::is_flatpak();
                 d.child(
                     card(
-                        "While the editor is closed",
+                        t!("updateplanning-closed"),
                         if flatpak {
-                            "Nothing fires: keep the editor open until the plan is done."
+                            t!("updateplanning-closed-hint-flatpak")
                         } else {
-                            "Steps keep firing as long as the PC is on and you are logged in."
+                            t!("updateplanning-closed-hint")
                         },
                     )
-                    .child(info_row("clock", crate::update_planning::helper::describe()))
                     .child(info_row(
-                        "refresh-cw",
-                        "A run that comes late applies the icon due now and skips the ones it missed.",
+                        "clock",
+                        crate::update_planning::helper::describe(),
                     ))
+                    .child(info_row("refresh-cw", t!("updateplanning-late-run")))
                     .child(info_row(
                         "bell",
                         if flatpak {
-                            "No desktop notifications in the Flatpak build: this list shows each step as it goes live."
+                            t!("updateplanning-notify-flatpak")
                         } else {
-                            "Each step that goes live sends a desktop notification."
+                            t!("updateplanning-notify")
                         },
                     )),
                 )

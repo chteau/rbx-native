@@ -22,16 +22,24 @@ impl HistoryWindow {
                     .versions
                     .iter()
                     .find(|v| v.version == version)
-                    .map(|v| format!("Version {version} \u{b7} {}", date_label(&v.created_time)))
-                    .unwrap_or_else(|| format!("Version {version}"));
+                    .map(|v| {
+                        t!(
+                            "robloxpublish-version-dated",
+                            version = version,
+                            date = date_label(&v.created_time)
+                        )
+                    })
+                    .unwrap_or_else(|| t!("robloxpublish-version", version = version));
                 let name = self.link.as_ref().and_then(|l| l.name.clone());
                 let body = details(vec![
                     (
-                        "Experience",
-                        name.unwrap_or_else(|| format!("Universe {}", target.universe_id)),
+                        t!("robloxpublish-experience"),
+                        name.unwrap_or_else(|| {
+                            t!("robloxpublish-universe", id = target.universe_id)
+                        }),
                     ),
-                    ("Place", target.place_id.to_string()),
-                    ("Restoring", when),
+                    (t!("robloxpublish-place"), target.place_id.to_string()),
+                    (t!("robloxpublish-restoring"), when),
                 ]);
                 let cancel = cancel(cx);
                 let publish = cx.listener(move |this, _, _, cx| {
@@ -42,17 +50,27 @@ impl HistoryWindow {
                 ui::dialog(
                     560.,
                     ui::dialog_glyph("archive-restore", ui::accent(), ui::wash()),
-                    format!("Restore version {version}?"),
-                    "Its file is uploaded as a new version of the place, as Roblox\u{2019}s own restore does; nothing is removed from the history. Restore only saves it: players keep joining the version published now. Restore and publish also makes it the version players join.",
+                    t!("robloxpublish-restore-title", version = version),
+                    t!("robloxpublish-restore-body"),
                     Some(body),
                     vec![
                         cancel,
-                        ui::button("history-restore-publish", "Restore and publish", Weight::Secondary, false)
-                            .on_click(publish)
-                            .into_any_element(),
-                        ui::button("history-restore-confirm", "Restore", Weight::Primary, false)
-                            .on_click(save)
-                            .into_any_element(),
+                        ui::button(
+                            "history-restore-publish",
+                            t!("robloxpublish-restore-publish"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(publish)
+                        .into_any_element(),
+                        ui::button(
+                            "history-restore-confirm",
+                            t!("robloxpublish-restore"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .on_click(save)
+                        .into_any_element(),
                     ],
                 )
                 .into_any_element()
@@ -77,21 +95,25 @@ impl HistoryWindow {
                 ui::dialog(
                     560.,
                     ui::dialog_glyph("circle-alert", ui::red(), ui::red_soft()),
-                    format!("Restoring version {version} failed"),
+                    t!("robloxpublish-restore-failed-title", version = version),
                     if failure.unchanged {
-                        format!("Place {} was not changed on Roblox.", target.place_id)
+                        t!("robloxpublish-place-unchanged", place = target.place_id)
                     } else {
-                        format!(
-                            "The upload to place {} may or may not have been applied \u{2014} refresh the list before trying again.",
-                            target.place_id
-                        )
+                        t!("robloxpublish-place-unknown", place = target.place_id)
                     },
                     Some(body),
                     vec![
                         cancel(cx),
-                        ui::button("history-restore-retry", "Try again", Weight::Primary, false)
-                            .on_click(cx.listener(move |this, _, _, cx| this.restore(version, mode, cx)))
-                            .into_any_element(),
+                        ui::button(
+                            "history-restore-retry",
+                            t!("robloxpublish-try-again"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.restore(version, mode, cx)),
+                        )
+                        .into_any_element(),
                     ],
                 )
                 .into_any_element()
@@ -128,10 +150,15 @@ fn details(rows: Vec<(&'static str, String)>) -> AnyElement {
 }
 
 fn cancel(cx: &mut Context<HistoryWindow>) -> AnyElement {
-    ui::button("history-cancel", "Cancel", Weight::Secondary, false)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.dialog = None;
-            cx.notify();
-        }))
-        .into_any_element()
+    ui::button(
+        "history-cancel",
+        t!("robloxpublish-cancel"),
+        Weight::Secondary,
+        false,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.dialog = None;
+        cx.notify();
+    }))
+    .into_any_element()
 }

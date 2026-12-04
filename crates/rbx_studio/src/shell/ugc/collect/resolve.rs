@@ -139,10 +139,7 @@ pub(in crate::shell::ugc) fn resolve(
                         Some(g)
                     }
                     Err(e) => {
-                        notes.push(note(
-                            p.name.clone(),
-                            format!("The mesh could not be read: {e}"),
-                        ));
+                        notes.push(note(p.name.clone(), t!("ugc-mesh-unreadable", why = e)));
                         None
                     }
                 }
@@ -173,7 +170,7 @@ pub(in crate::shell::ugc) fn resolve(
             }),
             Err(e) => notes.push(note(
                 format!("{}.{}", t.owner, t.slot),
-                format!("The texture could not be read: {e}"),
+                t!("ugc-texture-unreadable", why = e),
             )),
         }
     }
@@ -222,10 +219,7 @@ pub(in crate::shell::ugc) fn resolve(
                     to_mesh,
                 });
             }
-            Err(e) => notes.push(note(
-                c.name.clone(),
-                format!("The cage mesh could not be read: {e}"),
-            )),
+            Err(e) => notes.push(note(c.name.clone(), t!("ugc-cage-unreadable", why = e))),
         }
     }
     Collected {
@@ -254,7 +248,7 @@ pub(in crate::shell::ugc) fn fetch_cached(key: &Key) -> Result<Vec<u8>, String> 
         Key::Local(path) => {
             return cache
                 .get_native(path)
-                .ok_or_else(|| format!("{path} is no longer in the local asset cache"))
+                .ok_or_else(|| t!("ugc-local-asset-gone", path = path))
         }
     };
     if let Some(bytes) = cache.get_id(id) {
@@ -263,7 +257,7 @@ pub(in crate::shell::ugc) fn fetch_cached(key: &Key) -> Result<Vec<u8>, String> 
     let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
     let bytes = client
         .asset(id)
-        .map_err(|e| format!("downloading asset {id}: {e}"))?
+        .map_err(|e| t!("ugc-download-failed", id = id, why = e))?
         .bytes;
     let _ = cache.put_id(id, &bytes);
     Ok(bytes)

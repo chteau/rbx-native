@@ -104,7 +104,7 @@ fn download(id: u64) -> Result<WeakDom, String> {
         None => {
             let bytes = rbx_cloud::Client::new(None)
                 .asset(id)
-                .map_err(|e| format!("downloading {id}: {e}"))?
+                .map_err(|e| t!("ugc3-download-failed", id = id, error = e))?
                 .bytes;
             let _ = cache.put_id(id, &bytes);
             bytes

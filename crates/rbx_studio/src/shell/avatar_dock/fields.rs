@@ -4,6 +4,8 @@
 //! the place every draw, since undo, a preset or the Properties panel can
 //! move the same values. A field being typed into is left alone.
 
+use std::cell::Cell;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::*;
@@ -139,6 +141,7 @@ fn number(value: f32) -> String {
 pub(in crate::shell) struct AvatarFields {
     inputs: Vec<(Field, Entity<InputState>)>,
     height: Entity<SliderState>,
+    lang: Cell<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -151,7 +154,7 @@ impl AvatarFields {
             .map(|field| {
                 let text = field.read(&rules, &shell.dom);
                 let placeholder = if matches!(field, Field::Slot(..)) {
-                    "AssetID"
+                    t!("avatardock-asset-id-placeholder")
                 } else {
                     ""
                 };
@@ -189,6 +192,7 @@ impl AvatarFields {
         AvatarFields {
             inputs,
             height,
+            lang: Cell::new(crate::i18n::generation()),
             _subscriptions: subscriptions,
         }
     }
@@ -208,6 +212,17 @@ impl AvatarFields {
 
     /// Puts every value back where the place has it.
     pub(super) fn sync(&self, dom: &WeakDom, window: &mut Window, cx: &mut App) {
+        let mut lang = self.lang.get();
+        if crate::i18n::changed(&mut lang) {
+            self.lang.set(lang);
+            for (field, input) in &self.inputs {
+                if matches!(field, Field::Slot(..)) {
+                    input.update(cx, |input, cx| {
+                        input.set_placeholder(t!("avatardock-asset-id-placeholder"), window, cx)
+                    });
+                }
+            }
+        }
         let rules = Rules::find(dom);
         let (_, max) = rules.range_of(dom, WORLD_HEIGHT);
         if (self.height.read(cx).value().end() - max).abs() > 1e-3 {

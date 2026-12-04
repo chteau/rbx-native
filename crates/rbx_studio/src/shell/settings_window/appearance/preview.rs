@@ -79,9 +79,9 @@ pub(super) fn preview(accent: Rgba) -> Div {
                 .text_color(tokens::black())
                 .text_size(px(12.))
                 .font_weight(FontWeight::BOLD)
-                .child("Publish")
+                .child(t!("settingswindow2-preview-publish"))
                 .into_any_element(),
-            "Primary button",
+            t!("settingswindow2-preview-primary"),
         ))
         .child(cell(
             v_flex()
@@ -90,7 +90,7 @@ pub(super) fn preview(accent: Rgba) -> Div {
                 .child(row("Workspace", false))
                 .child(row("Baseplate", true))
                 .into_any_element(),
-            "Selection",
+            t!("settingswindow2-preview-selection"),
         ))
         .child(cell(
             h_flex()
@@ -102,11 +102,16 @@ pub(super) fn preview(accent: Rgba) -> Div {
                         .border_b_2()
                         .border_color(accent)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Home"),
+                        .child(t!("settingswindow2-preview-home")),
                 )
-                .child(div().pb(px(6.)).text_color(tokens::text2()).child("Model"))
+                .child(
+                    div()
+                        .pb(px(6.))
+                        .text_color(tokens::text2())
+                        .child(t!("settingswindow2-preview-model")),
+                )
                 .into_any_element(),
-            "Active tab",
+            t!("settingswindow2-preview-active-tab"),
         ))
         .child(cell(
             h_flex()
@@ -120,7 +125,7 @@ pub(super) fn preview(accent: Rgba) -> Div {
                 .shadow(vec![glow(soft, 3.)])
                 .child(mono(11., 14.).child("1.00"))
                 .into_any_element(),
-            "Focus",
+            t!("settingswindow2-preview-focus"),
         ))
         .child(cell(
             div()
@@ -139,16 +144,16 @@ pub(super) fn preview(accent: Rgba) -> Div {
                         .bg(tokens::black()),
                 )
                 .into_any_element(),
-            "Toggle",
+            t!("settingswindow2-preview-toggle"),
         ))
         .child(cell(
             div()
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(accent)
-                .child("Manage key")
+                .child(t!("settingswindow2-preview-manage-key"))
                 .into_any_element(),
-            "Link",
+            t!("settingswindow2-preview-link"),
         ))
 }
 
@@ -192,13 +197,18 @@ pub(super) fn chips(accent_color: Rgba) -> Div {
         Some(status) => chip(
             "triangle-alert",
             tokens::warning(),
-            format!("Close to the {}", status.name()),
+            match status {
+                accent::Status::Error => t!("settingswindow2-close-error"),
+                accent::Status::Warning => t!("settingswindow2-close-warning"),
+                accent::Status::Success => t!("settingswindow2-close-success"),
+            }
+            .to_owned(),
             None,
         ),
         None => chip(
             "check",
             tokens::diff_add(),
-            "Apart from status colours".to_owned(),
+            t!("settingswindow2-apart-from-status").to_owned(),
             None,
         ),
     };

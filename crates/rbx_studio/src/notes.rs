@@ -145,7 +145,7 @@ pub(crate) fn add_note(
     target: Option<Ref>,
 ) -> Result<Ref, String> {
     if target.is_some_and(|target| dom.get(target).is_none()) {
-        return Err("The instance to pin the note to no longer exists".to_owned());
+        return Err(t!("misc3-note-target-gone").to_owned());
     }
     let base = target.and_then(|target| anchor(dom, target));
     let offset = base.map_or(at, |a| [at[0] - a[0], at[1] - a[1], at[2] - a[2]]);
@@ -185,11 +185,11 @@ pub(crate) fn add_note(
 /// note, and for blank text.
 pub(crate) fn set_text(dom: &mut WeakDom, note: Ref, text: &str) -> Result<(), String> {
     if !is_note(dom, note) {
-        return Err("Not a note".to_owned());
+        return Err(t!("misc3-note-not-a-note").to_owned());
     }
     let text = text.trim();
     if text.is_empty() {
-        return Err("A note needs text".to_owned());
+        return Err(t!("misc3-note-needs-text").to_owned());
     }
     put_attribute(dom, note, TEXT, Some(Variant::String(text.to_owned())))
 }
@@ -197,7 +197,7 @@ pub(crate) fn set_text(dom: &mut WeakDom, note: Ref, text: &str) -> Result<(), S
 /// Deletes a note. Refused for a referent that is not a note.
 pub(crate) fn remove_note(dom: &mut WeakDom, note: Ref) -> Result<(), String> {
     if !is_note(dom, note) {
-        return Err("Not a note".to_owned());
+        return Err(t!("misc3-note-not-a-note").to_owned());
     }
     dom.remove(note);
     Ok(())

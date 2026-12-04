@@ -17,10 +17,6 @@ use crate::tokens;
 
 const PREVIEW_VARIABLE: &str = "RBX_NATIVE_PLAY_VEIL";
 
-const TITLE: &str = "A Roblox play session is active";
-const TEXT: &str = "macOS can\u{2019}t show the game inside this view, so it runs in the \
-     Roblox app. Press F8 in the game for the RbxNative panel: Output, stats and the debugger.";
-
 impl Shell {
     fn play_veiled(&self) -> bool {
         (cfg!(target_os = "macos") && self.play.phase == Phase::Running)
@@ -67,23 +63,38 @@ impl Shell {
                         ui::text(15., 20.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(tokens::text())
-                            .child(TITLE),
+                            .child(t!("play2-veil-title")),
                     ),
             )
-            .child(ui::text(12.5, 18.).text_color(tokens::text2()).child(TEXT))
+            .child(
+                ui::text(12.5, 18.)
+                    .text_color(tokens::text2())
+                    .child(t!("play2-veil-text")),
+            )
             .child(
                 h_flex()
                     .pt(px(6.))
                     .gap(px(8.))
                     .justify_end()
                     .child(
-                        ui::button("play-veil-stop", "Stop", Weight::Secondary, true).on_click(
+                        ui::button(
+                            "play-veil-stop",
+                            t!("play2-veil-stop"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(
                             cx.listener(|shell, _, _, cx| shell.play_stop(StopReason::Stopped, cx)),
                         ),
                     )
                     .child(
-                        ui::button("play-veil-show", "Show Roblox", Weight::Primary, true)
-                            .on_click(cx.listener(|shell, _, _, cx| shell.play_show_roblox(cx))),
+                        ui::button(
+                            "play-veil-show",
+                            t!("play2-veil-show"),
+                            Weight::Primary,
+                            true,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| shell.play_show_roblox(cx))),
                     ),
             );
         Some(
@@ -106,9 +117,7 @@ impl Shell {
         if !rbx_play::mac_client::bring_to_front() {
             self.output.push(
                 super::session::PLAY_SOURCE,
-                crate::command_bar::Feedback::Warning(
-                    "Roblox isn\u{2019}t running anymore.".to_owned(),
-                ),
+                crate::command_bar::Feedback::Warning(t!("play2-veil-not-running").to_owned()),
             );
         }
         cx.notify();

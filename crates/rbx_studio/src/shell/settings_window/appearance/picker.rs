@@ -92,7 +92,7 @@ impl SettingsWindow {
                     Ok(Ok(None)) => {}
                     Ok(Err(text)) => PICK_NOTE.with_borrow_mut(|note| *note = Some(text)),
                     Err(_) => PICK_NOTE.with_borrow_mut(|note| {
-                        *note = Some("The colour pick ended unexpectedly".to_string());
+                        *note = Some(t!("settingswindow2-pick-ended").to_string());
                     }),
                 }
                 cx.notify();
@@ -127,7 +127,7 @@ impl SettingsWindow {
         let picking = PICKING.with(Cell::get);
         let pipette_tip: SharedString = PICK_NOTE
             .with_borrow(Clone::clone)
-            .unwrap_or_else(|| "Pick a colour from the screen".to_string())
+            .unwrap_or_else(|| t!("settingswindow2-pick-screen").to_string())
             .into();
 
         let square = div()
@@ -295,22 +295,31 @@ impl SettingsWindow {
                             .flex_1()
                             .text_size(px(11.5))
                             .text_color(tokens::text2())
-                            .child(format!("Close to the {}", status.name())),
+                            .child(match status {
+                                accent::Status::Error => t!("settingswindow2-close-error"),
+                                accent::Status::Warning => t!("settingswindow2-close-warning"),
+                                accent::Status::Success => t!("settingswindow2-close-success"),
+                            }),
                     )
-                    .child(mono(10.5, 14.).text_color(tokens::warning()).child("hue"))
+                    .child(
+                        mono(10.5, 14.)
+                            .text_color(tokens::warning())
+                            .child(t!("settingswindow2-hue")),
+                    )
             }));
         let message = if failing {
             applied.map(|fixed| {
                 note(tokens::text_error(), "circle-alert", {
-                    let lead = "Too dark to read on. ";
                     let hex = accent::hex(fixed);
-                    let body = format!("{lead}{hex} keeps the hue and passes every check.");
+                    let body = t!("settingswindow2-too-dark", hex = &hex);
                     let highlight = HighlightStyle {
                         color: Some(tokens::text().into()),
                         ..Default::default()
                     };
-                    StyledText::new(body)
-                        .with_highlights([(lead.len()..lead.len() + hex.len(), highlight)])
+                    let marked = body
+                        .find(hex.as_str())
+                        .map(|at| (at..at + hex.len(), highlight));
+                    StyledText::new(body).with_highlights(marked)
                 })
             })
         } else {
@@ -318,24 +327,31 @@ impl SettingsWindow {
                 note(
                     tokens::warning(),
                     "triangle-alert",
-                    format!(
-                        "Readable, but selected rows may look like errors next to the {}.",
-                        status.name()
-                    ),
+                    match status {
+                        accent::Status::Error => t!("settingswindow2-readable-error"),
+                        accent::Status::Warning => t!("settingswindow2-readable-warning"),
+                        accent::Status::Success => t!("settingswindow2-readable-success"),
+                    },
                 )
             })
         };
         let primary = match (failing, status, applied) {
             (true, _, Some(fixed)) => Some(button(
                 "picker-apply",
-                format!("Use {}", accent::hex(fixed)),
+                t!("settingswindow2-use-colour", hex = accent::hex(fixed)),
                 Some(fixed),
             )),
             (true, _, None) => None,
-            (false, Some(_), Some(_)) => {
-                Some(button("picker-apply", "Apply anyway", Some(app_accent)))
-            }
-            (false, None, Some(_)) => Some(button("picker-apply", "Apply", Some(app_accent))),
+            (false, Some(_), Some(_)) => Some(button(
+                "picker-apply",
+                t!("settingswindow2-apply-anyway"),
+                Some(app_accent),
+            )),
+            (false, None, Some(_)) => Some(button(
+                "picker-apply",
+                t!("settingswindow2-apply"),
+                Some(app_accent),
+            )),
             (false, _, None) => None,
         }
         .map(|button| {
@@ -349,10 +365,12 @@ impl SettingsWindow {
             .justify_end()
             .gap(px(8.))
             .child(
-                button("picker-cancel", "Cancel", None).on_click(cx.listener(|this, _, _, cx| {
-                    this.picker = None;
-                    cx.notify();
-                })),
+                button("picker-cancel", t!("settingswindow2-cancel"), None).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.picker = None;
+                        cx.notify();
+                    },
+                )),
             )
             .children(primary);
 

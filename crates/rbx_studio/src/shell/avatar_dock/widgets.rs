@@ -258,13 +258,13 @@ pub(super) fn slot_rows(shell: &Shell, group: Group, cx: &mut Context<Shell>) ->
                                 .text_size(tokens::text_sm())
                                 .line_height(tokens::line_sm())
                                 .text_color(tokens::text())
-                                .child(slot.label),
+                                .child(crate::i18n::text(slot.label)),
                         )
                         .child(tick(value != SlotValue::Off)),
                 )
                 .child(div().w(px(180.)).child(text_field(input, 0, cx)))
                 .when(value == SlotValue::Remove, |this| {
-                    this.child(note("Removed"))
+                    this.child(note(t!("avatardock2-slot-removed")))
                 })
                 .into_any_element()
         })

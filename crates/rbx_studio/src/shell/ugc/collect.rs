@@ -249,7 +249,7 @@ fn wrap_cages(dom: &WeakDom, part: Ref, item: &str, plan: &mut Plan) {
 pub(super) fn plan(dom: &WeakDom, root: Ref, kind: ItemKind) -> Result<Plan, String> {
     let inst = dom
         .get(root)
-        .ok_or_else(|| "That item is no longer in the place.".to_string())?;
+        .ok_or_else(|| t!("ugc-item-gone").to_string())?;
     let mut plan = Plan {
         name: inst.name().to_string(),
         kind,
@@ -266,12 +266,7 @@ pub(super) fn plan(dom: &WeakDom, root: Ref, kind: ItemKind) -> Result<Plan, Str
             let handle = kids()
                 .find(|r| is_part(r) && dom.get(*r).is_some_and(|c| c.name() == "Handle"))
                 .or_else(|| kids().find(is_part))
-                .ok_or_else(|| {
-                    format!(
-                        "Could not find required MeshPart called Handle inside of {}",
-                        inst.name()
-                    )
-                })?;
+                .ok_or_else(|| t!("ugc-handle-missing", name = inst.name()))?;
             let tree = studio::node(dom, root);
             if !tree
                 .children
@@ -284,10 +279,7 @@ pub(super) fn plan(dom: &WeakDom, root: Ref, kind: ItemKind) -> Result<Plan, Str
                     subject: plan.name.clone(),
                     measured: None,
                     limit: None,
-                    message: format!(
-                        "Could not find required MeshPart called Handle inside of {}",
-                        plan.name
-                    ),
+                    message: t!("ugc-handle-missing", name = plan.name),
                 });
             }
             plan.notes.extend(rbx_ugc::schema::check(&tree, kind.asset));
@@ -301,7 +293,7 @@ pub(super) fn plan(dom: &WeakDom, root: Ref, kind: ItemKind) -> Result<Plan, Str
             }
             None
         }
-        _ => return Err("Pick an Accessory, a MeshPart or a Model".to_string()),
+        _ => return Err(t!("ugc-pick-item").to_string()),
     };
     if let Some(part) = single {
         studio::handle_rules(dom, part, &mut plan.kind, &plan.name, &mut plan.notes);

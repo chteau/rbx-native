@@ -99,11 +99,14 @@ pub(in crate::launcher) fn table(
     };
     frame(height)
         .track_scroll(scroll)
-        .child(group("REQUIRED", format!("{req_on} of {req_all}")))
+        .child(group(
+            t!("launcher4-group-required"),
+            t!("launcher4-count-required", on = req_on, total = req_all),
+        ))
         .children(rows(true))
         .child(group(
-            "OPTIONAL",
-            format!("{opt_on} of {opt_all} on \u{b7} the rest stay off"),
+            t!("launcher4-group-optional"),
+            t!("launcher4-count-optional", on = opt_on, total = opt_all),
         ))
         .children(rows(false))
         .scrollbar_y(scroll)
@@ -118,7 +121,7 @@ pub(super) fn row(index: usize, check: &ScopeCheck, names: &HashMap<u64, String>
             ui::text(11.5, 16.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui::red())
-                .child("Missing")
+                .child(t!("launcher4-grant-missing"))
                 .into_any_element(),
         ),
         Grant::Missing => (
@@ -126,7 +129,7 @@ pub(super) fn row(index: usize, check: &ScopeCheck, names: &HashMap<u64, String>
             tokens::text2(),
             ui::text(11.5, 16.)
                 .text_color(tokens::text3())
-                .child("Off")
+                .child(t!("launcher4-grant-off"))
                 .into_any_element(),
         ),
         Grant::Everywhere => (
@@ -134,7 +137,7 @@ pub(super) fn row(index: usize, check: &ScopeCheck, names: &HashMap<u64, String>
             tokens::text(),
             ui::text(11.5, 16.)
                 .text_color(tokens::text2())
-                .child("Everywhere")
+                .child(t!("launcher4-grant-everywhere"))
                 .into_any_element(),
         ),
         Grant::Universes(ids) => {
@@ -142,8 +145,8 @@ pub(super) fn row(index: usize, check: &ScopeCheck, names: &HashMap<u64, String>
                 [one] => names
                     .get(one)
                     .cloned()
-                    .unwrap_or_else(|| format!("Universe {one}")),
-                many => format!("{} experiences", many.len()),
+                    .unwrap_or_else(|| t!("launcher4-universe", id = one)),
+                many => tn!(many.len(), "launcher4-experiences"),
             };
             let tip: SharedString = ids
                 .iter()
@@ -151,7 +154,7 @@ pub(super) fn row(index: usize, check: &ScopeCheck, names: &HashMap<u64, String>
                     names
                         .get(id)
                         .cloned()
-                        .unwrap_or_else(|| format!("Universe {id}"))
+                        .unwrap_or_else(|| t!("launcher4-universe", id = id))
                 })
                 .collect::<Vec<_>>()
                 .join("\n")

@@ -99,16 +99,16 @@ pub(crate) fn merged(
     let mut root = match existing.map(str::trim).filter(|text| !text.is_empty()) {
         None => Value::Object(Map::new()),
         Some(text) => serde_json::from_str(text)
-            .map_err(|error| format!("it isn't valid JSON ({error}), so it was left as it is"))?,
+            .map_err(|error| t!("mcpconnect-invalid-json", error = error))?,
     };
     let Value::Object(object) = &mut root else {
-        return Err("it doesn't hold a JSON object, so it was left as it is".to_owned());
+        return Err(t!("mcpconnect-not-object").to_owned());
     };
     let servers = object
         .entry("mcpServers")
         .or_insert_with(|| Value::Object(Map::new()));
     let Value::Object(servers) = servers else {
-        return Err("its mcpServers isn't an object, so it was left as it is".to_owned());
+        return Err(t!("mcpconnect-servers-not-object").to_owned());
     };
     let change = match servers.get(SERVER_NAME) {
         None => Change::Added,
@@ -137,18 +137,21 @@ pub(crate) struct Installed {
 pub(crate) fn install(path: &Path, entry: &Value, stamp: u64) -> Result<Installed, String> {
     let folder = path.parent().unwrap_or_else(|| Path::new("."));
     if !folder.is_dir() {
-        return Err(format!(
-            "{} doesn't exist. Install Claude Desktop and open it once, or copy the snippet by hand.",
-            folder.display()
-        ));
+        return Err(t!("mcpconnect-folder-missing", folder = folder.display()));
     }
     let existing = match std::fs::read_to_string(path) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("couldn't read {}: {error}", path.display())),
+        Err(error) => {
+            return Err(t!(
+                "mcpconnect-read-failed",
+                path = path.display(),
+                error = error
+            ))
+        }
     };
     let (text, change, others) = merged(existing.as_deref(), entry)
-        .map_err(|why| format!("{} wasn't changed: {why}", path.display()))?;
+        .map_err(|why| t!("mcpconnect-unchanged", path = path.display(), why = why))?;
     let mut installed = Installed {
         path: path.to_owned(),
         change,
@@ -164,11 +167,21 @@ pub(crate) fn install(path: &Path, entry: &Value, stamp: u64) -> Result<Installe
             |name| name.to_string_lossy().into_owned(),
         );
         let backup = path.with_file_name(format!("{name}.{stamp}.bak"));
-        std::fs::copy(path, &backup)
-            .map_err(|error| format!("couldn't back up {}: {error}", path.display()))?;
+        std::fs::copy(path, &backup).map_err(|error| {
+            t!(
+                "mcpconnect-backup-failed",
+                path = path.display(),
+                error = error
+            )
+        })?;
         installed.backup = Some(backup);
     }
-    crate::settings::write_atomic(path, text.as_bytes())
-        .map_err(|error| format!("couldn't write {}: {error}", path.display()))?;
+    crate::settings::write_atomic(path, text.as_bytes()).map_err(|error| {
+        t!(
+            "mcpconnect-write-failed",
+            path = path.display(),
+            error = error
+        )
+    })?;
     Ok(installed)
 }

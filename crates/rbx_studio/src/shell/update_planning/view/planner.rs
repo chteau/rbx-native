@@ -21,9 +21,9 @@ const CARD: f32 = 128.;
 /// "6 h before", "90 min before", "1 h 30 min before".
 fn lead(minutes: u32) -> String {
     match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} min before"),
-        (h, 0) => format!("{h} h before"),
-        (h, m) => format!("{h} h {m} min before"),
+        (0, m) => t!("updateplanning-lead-minutes", minutes = m),
+        (h, 0) => t!("updateplanning-lead-hours", hours = h),
+        (h, m) => t!("updateplanning-lead-both", hours = h, minutes = m),
     }
 }
 
@@ -79,9 +79,14 @@ impl UpdatePlanningWindow {
                             .truncate()
                             .text_size(px(11.5))
                             .text_color(tokens::text3())
-                            .child(
-                                picked.map_or("Not picked yet".to_string(), |p| p.source.clone()),
-                            ),
+                            .child(picked.map_or_else(
+                                || t!("updateplanning-not-picked").to_string(),
+                                |p| {
+                                    p.source.clone().unwrap_or_else(|| {
+                                        t!("updateplanning-from-roblox").to_string()
+                                    })
+                                },
+                            )),
                     ),
             )
             .child(
@@ -103,7 +108,7 @@ impl UpdatePlanningWindow {
                         ui::icon_button(
                             SharedString::from(format!("{id}-file")),
                             "folder-open",
-                            "File\u{2026}",
+                            t!("updateplanning-file"),
                             Weight::Secondary,
                             true,
                         )
@@ -113,39 +118,42 @@ impl UpdatePlanningWindow {
     }
 
     fn icons_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        card(
-            "Icons",
-            "The timers go over the current icon; the new one replaces it at the update.",
-        )
-        .flex_1()
-        .child(
-            h_flex()
-                .gap(px(18.))
-                .items_start()
-                .child(self.icon_slot(
-                    "up-current",
-                    "Current icon",
-                    self.current.as_ref(),
-                    Pick::Current,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .h(px(SLOT))
-                        .flex()
-                        .items_center()
-                        .text_color(tokens::text3())
-                        .child(ui::icon("arrow-right", 18.)),
-                )
-                .child(self.icon_slot("up-new", "New icon", self.new_icon.as_ref(), Pick::New, cx)),
-        )
+        card(t!("updateplanning-icons"), t!("updateplanning-icons-hint"))
+            .flex_1()
+            .child(
+                h_flex()
+                    .gap(px(18.))
+                    .items_start()
+                    .child(self.icon_slot(
+                        "up-current",
+                        t!("updateplanning-current-icon"),
+                        self.current.as_ref(),
+                        Pick::Current,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .h(px(SLOT))
+                            .flex()
+                            .items_center()
+                            .text_color(tokens::text3())
+                            .child(ui::icon("arrow-right", 18.)),
+                    )
+                    .child(self.icon_slot(
+                        "up-new",
+                        t!("updateplanning-new-icon"),
+                        self.new_icon.as_ref(),
+                        Pick::New,
+                        cx,
+                    )),
+            )
     }
 
     fn time_card(&self, now: i64, cx: &mut Context<Self>) -> impl IntoElement {
         let parsed = self.update_at(cx);
         card(
-            "Update time",
-            "Your local time. The new icon goes live then.",
+            t!("updateplanning-update-time"),
+            t!("updateplanning-update-time-hint"),
         )
         .w(px(340.))
         .flex_none()
@@ -155,10 +163,10 @@ impl UpdatePlanningWindow {
                 .gap(px(6.))
                 .text_size(px(12.5))
                 .child(ui::icon("calendar-clock", 13.))
-                .child(format!(
-                    "{} \u{00b7} in {}",
-                    when::label(*at),
-                    countdown(at - now)
+                .child(t!(
+                    "updateplanning-date-in",
+                    date = when::label(*at),
+                    time = countdown(at - now)
                 )),
             Err(err) => h_flex()
                 .gap(px(6.))
@@ -181,17 +189,20 @@ impl UpdatePlanningWindow {
             .zip(update_at)
             .map(|(m, at)| at - i64::from(m) * 60);
         let rows = [
-            ("Steps", self.previews.len().to_string()),
+            (t!("updateplanning-steps"), self.previews.len().to_string()),
             (
-                "First change",
+                t!("updateplanning-first-change"),
                 match first {
-                    Some(at) if at <= now => "Now, at Start".to_string(),
+                    Some(at) if at <= now => t!("updateplanning-now-at-start").to_string(),
                     Some(at) => when::label(at),
                     None => "\u{2014}".to_string(),
                 },
             ),
-            ("Icon language", self.language.clone()),
-            ("Uploads", "At Start, for review".to_string()),
+            (t!("updateplanning-icon-language"), self.language.clone()),
+            (
+                t!("updateplanning-uploads"),
+                t!("updateplanning-uploads-at-start").to_string(),
+            ),
         ];
         v_flex()
             .pt(tokens::section_gap())
@@ -208,8 +219,8 @@ impl UpdatePlanningWindow {
 
     fn timers_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         card(
-            "Timers",
-            "Reused by every update of this experience. Edits apply to the next update you start, never to one already running.",
+            t!("updateplanning-timers"),
+            t!("updateplanning-timers-hint"),
         )
         .child(
             v_flex()
@@ -217,7 +228,7 @@ impl UpdatePlanningWindow {
                 .children(self.timers.iter().enumerate().map(|(i, timer)| {
                     let style = match &timer.overlay {
                         Overlay::Builtin(style) => style.name(),
-                        Overlay::File(_) => "Custom image",
+                        Overlay::File(_) => t!("updateplanning-custom-image"),
                     };
                     h_flex()
                         .id(SharedString::from(format!("up-timer-{i}")))
@@ -228,19 +239,50 @@ impl UpdatePlanningWindow {
                         .rounded(tokens::radius())
                         .hover(|h| h.bg(tokens::hover_subtle()))
                         .child(picture(self.timer_thumb(i), 40., "image").bg(tokens::black()))
-                        .child(div().w(px(150.)).truncate().font_weight(FontWeight::MEDIUM).child(timer.label.clone()))
-                        .child(div().flex_1().text_color(tokens::text2()).child(lead(timer.minutes_before)))
                         .child(
-                            ui::icon_button(SharedString::from(format!("up-style-{i}")), "palette", style, Weight::Ghost, true)
-                                .on_click(cx.listener(move |this, _, _, cx| this.cycle_style(i, cx))),
+                            div()
+                                .w(px(150.))
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(timer.label.clone()),
                         )
                         .child(
-                            ui::icon_button(SharedString::from(format!("up-custom-{i}")), "image-up", "Own image\u{2026}", Weight::Ghost, true)
-                                .on_click(cx.listener(move |this, _, _, cx| this.pick(Pick::Overlay(i), cx))),
+                            div()
+                                .flex_1()
+                                .text_color(tokens::text2())
+                                .child(lead(timer.minutes_before)),
                         )
                         .child(
-                            ui::icon_button(SharedString::from(format!("up-remove-{i}")), "x", "", Weight::Ghost, true)
-                                .on_click(cx.listener(move |this, _, _, cx| this.remove_timer(i, cx))),
+                            ui::icon_button(
+                                SharedString::from(format!("up-style-{i}")),
+                                "palette",
+                                style,
+                                Weight::Ghost,
+                                true,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.cycle_style(i, cx))),
+                        )
+                        .child(
+                            ui::icon_button(
+                                SharedString::from(format!("up-custom-{i}")),
+                                "image-up",
+                                t!("updateplanning-own-image"),
+                                Weight::Ghost,
+                                true,
+                            )
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.pick(Pick::Overlay(i), cx)),
+                            ),
+                        )
+                        .child(
+                            ui::icon_button(
+                                SharedString::from(format!("up-remove-{i}")),
+                                "x",
+                                "",
+                                Weight::Ghost,
+                                true,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove_timer(i, cx))),
                         )
                 })),
         )
@@ -254,8 +296,14 @@ impl UpdatePlanningWindow {
                 .child(field(&self.timer_label, "tag", 220.))
                 .child(field(&self.timer_hours, "hourglass", 150.))
                 .child(
-                    ui::icon_button("up-add-timer", "plus", "Add timer", Weight::Secondary, false)
-                        .on_click(cx.listener(|this, _, window, cx| this.add_timer(window, cx))),
+                    ui::icon_button(
+                        "up-add-timer",
+                        "plus",
+                        t!("updateplanning-add-timer"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.add_timer(window, cx))),
                 ),
         )
     }
@@ -263,8 +311,8 @@ impl UpdatePlanningWindow {
     fn timeline_card(&self, now: i64, cx: &mut Context<Self>) -> impl IntoElement {
         let update_at = self.update_at(cx).ok();
         card(
-            "Timeline",
-            "What the experience's icon will be at each step.",
+            t!("updateplanning-timeline"),
+            t!("updateplanning-timeline-hint"),
         )
         .child(
             h_flex()
@@ -274,7 +322,7 @@ impl UpdatePlanningWindow {
                     d.child(
                         div()
                             .text_color(tokens::text3())
-                            .child("Pick the current icon to see the timers on it."),
+                            .child(t!("updateplanning-timeline-empty")),
                     )
                 })
                 .children(self.previews.iter().map(|preview| {
@@ -284,7 +332,7 @@ impl UpdatePlanningWindow {
                     let time = match (at, preview.minutes_before) {
                         (Some(at), _) => when::label(at),
                         (None, Some(m)) => lead(m),
-                        (None, None) => "At the update".to_string(),
+                        (None, None) => t!("updateplanning-at-update").to_string(),
                     };
                     v_flex()
                         .w(px(CARD))
@@ -305,7 +353,7 @@ impl UpdatePlanningWindow {
                                         .text_size(px(11.5))
                                         .text_color(tokens::text3())
                                         .child(if past {
-                                            "Already passed".to_string()
+                                            t!("updateplanning-passed").to_string()
                                         } else {
                                             time
                                         }),
@@ -332,15 +380,23 @@ impl UpdatePlanningWindow {
                     .flex_1()
                     .text_size(px(12.5))
                     .text_color(tokens::text2())
-                    .child(blocker.clone().unwrap_or_else(|| {
-                        format!("Uploads {count} images now so Roblox reviews them early; each becomes the icon at its time.")
-                    })),
+                    .child(
+                        blocker
+                            .clone()
+                            .unwrap_or_else(|| tn!(count, "updateplanning-start-hint")),
+                    ),
             )
             .map(|d| match blocker {
-                Some(_) => d.child(ui::disabled_button("up-start", "Start update")),
+                Some(_) => d.child(ui::disabled_button("up-start", t!("updateplanning-start"))),
                 None => d.child(
-                    ui::icon_button("up-start", "rocket", "Start update", Weight::Primary, false)
-                        .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+                    ui::icon_button(
+                        "up-start",
+                        "rocket",
+                        t!("updateplanning-start"),
+                        Weight::Primary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
                 ),
             })
     }

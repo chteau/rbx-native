@@ -43,13 +43,13 @@ impl SetupPlan {
     pub(crate) fn reasons(&self) -> Vec<&'static str> {
         let mut lines = Vec::new();
         if self.session_expired {
-            lines.push("Your Roblox sign-in expired.");
+            lines.push(t!("launcher5-reason-session-expired"));
         }
         if self.key_expired {
-            lines.push("Your API key expired or was revoked.");
+            lines.push(t!("launcher5-reason-key-expired"));
         }
         if self.env_key_refused {
-            lines.push("The API key from RBX_API_KEY was refused.");
+            lines.push(t!("launcher5-reason-env-key-refused"));
         }
         lines
     }

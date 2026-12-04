@@ -7,7 +7,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Events.
     node(
         "start",
-        "On Start",
+        key!("graph-node-start"),
         Events,
         pins![],
         pins![THEN],
@@ -15,7 +15,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "touched",
-        "Touched",
+        key!("graph-node-touched"),
         Events,
         pins![literal("Part", Instance, "script.Parent")],
         pins![THEN, wired("hit", Instance)],
@@ -23,7 +23,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "touch_ended",
-        "Touch Ended",
+        key!("graph-node-touch-ended"),
         Events,
         pins![literal("Part", Instance, "script.Parent")],
         pins![THEN, wired("hit", Instance)],
@@ -31,7 +31,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "clicked",
-        "Clicked",
+        key!("graph-node-clicked"),
         Events,
         pins![literal("Detector", Instance, "script.Parent")],
         pins![THEN, wired("player", Instance)],
@@ -39,7 +39,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "player_added",
-        "Player Added",
+        key!("graph-node-player-added"),
         Events,
         pins![],
         pins![THEN, wired("player", Instance)],
@@ -47,7 +47,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "player_removing",
-        "Player Removing",
+        key!("graph-node-player-removing"),
         Events,
         pins![],
         pins![THEN, wired("player", Instance)],
@@ -55,7 +55,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "heartbeat",
-        "Heartbeat",
+        key!("graph-node-heartbeat"),
         Events,
         pins![],
         pins![THEN, wired("dt", Number)],
@@ -63,7 +63,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "child_added",
-        "Child Added",
+        key!("graph-node-child-added"),
         Events,
         pins![literal("Parent", Instance, "script.Parent")],
         pins![THEN, wired("child", Instance)],
@@ -71,7 +71,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "attribute_changed",
-        "Attribute Changed",
+        key!("graph-node-attribute-changed"),
         Events,
         pins![
             literal("Instance", Instance, "script.Parent"),
@@ -83,7 +83,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Flow.
     node(
         "branch",
-        "Branch",
+        key!("graph-node-branch"),
         Flow,
         pins![IN, wired("Condition", Bool)],
         pins![exec("True"), exec("False"), exec("Completed")],
@@ -91,7 +91,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "for_each_item",
-        "For Each",
+        key!("graph-node-for-each-item"),
         Flow,
         pins![IN, wired("List", List)],
         pins![
@@ -104,7 +104,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "repeat_times",
-        "Repeat",
+        key!("graph-node-repeat-times"),
         Flow,
         pins![IN, literal("Count", Number, "3")],
         pins![exec("Loop"), exec("Completed"), wired("Index", Number)],
@@ -112,7 +112,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "wait",
-        "Wait",
+        key!("graph-node-wait"),
         Flow,
         pins![IN, literal("Seconds", Number, "1")],
         pins![THEN],
@@ -120,7 +120,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "luau",
-        "Luau Code",
+        key!("graph-node-luau"),
         Flow,
         pins![IN, literal("Code", String, "")],
         pins![THEN],

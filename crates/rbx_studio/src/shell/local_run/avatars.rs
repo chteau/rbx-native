@@ -97,36 +97,36 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
     let key = ApiKey::from_env_or_config();
     let avatars = StudioAvatars::new(Client::new(key.clone()));
     if key.is_none() || std::env::var("RBX_STUDIO_LOCAL_PLAYER").is_ok_and(|v| v == "noob") {
-        let note = "Not signed in (no Open Cloud key): playing as the noob".to_owned();
+        let note = t!("localrun2-noob-no-key").to_owned();
         return (noob(note), avatars);
     }
     let player = match avatars.client.introspect() {
         Ok(info) => {
             let user = info.authorized_user_id;
             match avatars.online(user) {
-                Ok(fetched) => avatars.player(user, &fetched, "Playing as {name}"),
+                Ok(fetched) => {
+                    avatars.player(user, &fetched, &t!("localrun2-playing-as", name = "{name}"))
+                }
                 Err(why) => match avatars.cached(user) {
                     Some(fetched) => avatars.player(
                         user,
                         &fetched,
-                        &format!("Your avatar couldn\u{2019}t be fetched ({why}): playing as {{name}} from the cache"),
+                        &t!("localrun2-fetch-failed-cached", why = why, name = "{name}"),
                     ),
-                    None => noob(format!(
-                        "Your avatar couldn\u{2019}t be fetched ({why}) and none is cached: playing as the noob"
-                    )),
+                    None => noob(t!("localrun2-fetch-failed-noob", why = why)),
                 },
             }
         }
         Err(err @ (rbx_cloud::CloudError::Http { .. } | rbx_cloud::CloudError::Refused { .. })) => {
-            noob(format!(
-                "The Open Cloud key was refused ({err}): playing as the noob"
-            ))
+            noob(t!("localrun2-key-refused", err = err))
         }
         Err(_) => match last_user().and_then(|user| Some((user, avatars.cached(user)?))) {
-            Some((user, fetched)) => {
-                avatars.player(user, &fetched, "Offline: playing as {name} from the cache")
-            }
-            None => noob("Offline with no cached avatar: playing as the noob".to_owned()),
+            Some((user, fetched)) => avatars.player(
+                user,
+                &fetched,
+                &t!("localrun2-offline-cached", name = "{name}"),
+            ),
+            None => noob(t!("localrun2-offline-noob").to_owned()),
         },
     };
     (player, avatars)
@@ -140,23 +140,15 @@ pub(super) fn pack_seeds() -> (Vec<u64>, String) {
     let mut ids = RigOptions::rig_builder_block().asset_ids();
     let key = ApiKey::from_env_or_config();
     if key.is_none() {
-        return (ids, "Not signed in: only the noob is packed".to_owned());
+        return (ids, t!("localrun2-pack-not-signed-in").to_owned());
     }
     let avatars = StudioAvatars::new(Client::new(key));
     let user = match avatars.client.introspect() {
         Ok(info) => info.authorized_user_id,
-        Err(err) => {
-            return (
-                ids,
-                format!("Your avatar couldn\u{2019}t be packed ({err})"),
-            )
-        }
+        Err(err) => return (ids, t!("localrun2-pack-failed", why = err)),
     };
     if let Err(why) = avatars.online(user) {
-        return (
-            ids,
-            format!("Your avatar couldn\u{2019}t be packed ({why})"),
-        );
+        return (ids, t!("localrun2-pack-failed", why = why));
     }
     let worn = root()
         .and_then(|root| fs::read(root.join(user.to_string()).join("avatar.json")).ok())
@@ -164,7 +156,7 @@ pub(super) fn pack_seeds() -> (Vec<u64>, String) {
         .map(|avatar| avatar.assets.iter().map(|a| a.id).collect::<Vec<_>>())
         .unwrap_or_default();
     ids.extend(worn);
-    (ids, "Your avatar is packed".to_owned())
+    (ids, t!("localrun2-pack-done").to_owned())
 }
 
 fn last_user() -> Option<u64> {

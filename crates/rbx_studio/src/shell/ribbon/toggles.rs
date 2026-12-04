@@ -16,28 +16,28 @@ use crate::tokens;
 /// on its ribbon (Script's Analysis, Call Stack, Watch, Output).
 pub(in crate::shell) fn dock_face(panel: Panel) -> (IconName, &'static str) {
     match panel {
-        Panel::Explorer => (IconName::ListTree, "Explorer"),
-        Panel::Properties => (IconName::SlidersHorizontal, "Properties"),
-        Panel::Toolbox => (IconName::Package, "Toolbox"),
-        Panel::Output => (IconName::Terminal, "Output"),
-        Panel::Viewport => (IconName::MonitorCog, "Viewport"),
-        Panel::Layers => (IconName::Layers, "Layers"),
+        Panel::Explorer => (IconName::ListTree, t!("ribbon4-dock-explorer")),
+        Panel::Properties => (IconName::SlidersHorizontal, t!("ribbon4-dock-properties")),
+        Panel::Toolbox => (IconName::Package, t!("ribbon4-dock-toolbox")),
+        Panel::Output => (IconName::Terminal, t!("ribbon4-dock-output")),
+        Panel::Viewport => (IconName::MonitorCog, t!("ribbon4-dock-viewport")),
+        Panel::Layers => (IconName::Layers, t!("ribbon4-dock-layers")),
         Panel::Loren => (IconName::Layers, "Loren"),
-        Panel::SecurityAudit => (IconName::ShieldAlert, "Security Audit"),
-        Panel::PrePublish => (IconName::ListChecks, "Pre-publish"),
-        Panel::Playtests => (IconName::Film, "Playtests"),
-        Panel::RemoteInspector => (IconName::Network, "Remote Inspector"),
-        Panel::LeakFinder => (IconName::Bug, "Leak Finder"),
-        Panel::LoadTest => (IconName::Users, "Load Test"),
-        Panel::AssetManager => (IconName::Images, "Assets"),
-        Panel::ScriptAnalysis => (IconName::Bug, "Analysis"),
-        Panel::CallStack => (IconName::Layers, "Call Stack"),
-        Panel::Watch => (IconName::Eye, "Watch"),
-        Panel::Tests => (IconName::CircleCheck, "Tests"),
-        Panel::Bytecode => (IconName::Code, "Bytecode"),
+        Panel::SecurityAudit => (IconName::ShieldAlert, t!("ribbon4-dock-security-audit")),
+        Panel::PrePublish => (IconName::ListChecks, t!("ribbon4-dock-pre-publish")),
+        Panel::Playtests => (IconName::Film, t!("ribbon4-dock-playtests")),
+        Panel::RemoteInspector => (IconName::Network, t!("ribbon4-dock-remote-inspector")),
+        Panel::LeakFinder => (IconName::Bug, t!("ribbon4-dock-leak-finder")),
+        Panel::LoadTest => (IconName::Users, t!("ribbon4-dock-load-test")),
+        Panel::AssetManager => (IconName::Images, t!("ribbon4-dock-assets")),
+        Panel::ScriptAnalysis => (IconName::Bug, t!("ribbon4-dock-analysis")),
+        Panel::CallStack => (IconName::Layers, t!("ribbon4-dock-call-stack")),
+        Panel::Watch => (IconName::Eye, t!("ribbon4-dock-watch")),
+        Panel::Tests => (IconName::CircleCheck, t!("ribbon4-dock-tests")),
+        Panel::Bytecode => (IconName::Code, t!("ribbon4-dock-bytecode")),
         Panel::Argon => (IconName::RefreshCw, "Argon"),
         Panel::Wally => (IconName::Package, "Wally"),
-        _ => (IconName::PanelsTopLeft, "Panel"),
+        _ => (IconName::PanelsTopLeft, t!("ribbon4-dock-panel")),
     }
 }
 
@@ -45,10 +45,10 @@ pub(in crate::shell) fn dock_face(panel: Panel) -> (IconName, &'static str) {
 /// doesn't say.
 fn dock_tip(panel: Panel) -> Option<&'static str> {
     Some(match panel {
-        Panel::Toolbox => "Toolbox \u{2014} insert items from the Creator Store",
-        Panel::ScriptAnalysis => "Analysis \u{2014} the Script Analysis panel",
-        Panel::Bytecode => "Bytecode \u{2014} what Luau compiles this script to",
-        Panel::PrePublish => "Pre-publish \u{2014} what to check before publishing",
+        Panel::Toolbox => t!("ribbon4-toolbox-tooltip"),
+        Panel::ScriptAnalysis => t!("ribbon4-analysis-tooltip"),
+        Panel::Bytecode => t!("ribbon4-bytecode-tooltip"),
+        Panel::PrePublish => t!("ribbon4-pre-publish-tooltip"),
         _ => return None,
     })
 }
@@ -67,11 +67,12 @@ impl Shell {
     /// the way back.
     pub(super) fn dock_tile(&self, panel: Panel, cx: &mut Context<Self>) -> AnyElement {
         let (icon, label) = dock_face(panel);
+        let id = SharedString::from(format!("ribbon-dock-{panel:?}"));
         let showing = self.is_panel_showing(panel);
         let tip: SharedString = dock_tip(panel)
             .map(Into::into)
-            .unwrap_or_else(|| format!("{label} \u{2014} show or hide the {label} panel").into());
-        Self::lit(tile(&self.ribbon_nav, label, icon, label, cx), showing)
+            .unwrap_or_else(|| t!("ribbon4-dock-toggle-tooltip", label = label).into());
+        Self::lit(tile(&self.ribbon_nav, id, icon, label, cx), showing)
             .tooltip(move |window, cx| tooltip::text(tip.clone(), window, cx))
             .on_click(cx.listener(move |shell, _, _, cx| {
                 shell.set_panel_open(panel, !showing, cx);
@@ -89,20 +90,20 @@ impl Shell {
             return unavailable_tile(
                 "ribbon-script-format",
                 IconName::WandSparkles,
-                "Format",
-                "no script is open in the Script Editor",
+                t!("ribbon4-format"),
+                t!("ribbon4-format-no-script"),
             )
             .into_any_element();
         };
         let tip = match crate::shortcuts::hint(crate::shortcuts::Command::FormatDocument) {
-            Some(key) => format!("Format Document \u{2014} format this script with StyLua ({key})"),
-            None => "Format Document \u{2014} format this script with StyLua".to_owned(),
+            Some(key) => t!("ribbon4-format-tooltip-with-key", key = key),
+            None => t!("ribbon4-format-tooltip").to_owned(),
         };
         tile(
             &self.ribbon_nav,
             "ribbon-script-format",
             IconName::WandSparkles,
-            "Format",
+            t!("ribbon4-format"),
             cx,
         )
         .tooltip(move |window, cx| tooltip::text(tip.clone(), window, cx))
@@ -123,7 +124,7 @@ impl Shell {
                 })
             })
         };
-        let mut find_all = find("Find in Place", IconName::Search, false);
+        let mut find_all = find(t!("ribbon4-find-in-place"), IconName::Search, false);
         if let Some(key) = crate::shortcuts::hint(crate::shortcuts::Command::FindAll) {
             find_all = find_all.hint(key);
         }
@@ -134,10 +135,13 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-script-find",
                 IconName::Search,
-                "Find",
+                t!("ribbon4-find"),
                 cx,
             )),
-            vec![find_all, find("Replace in Place", IconName::Replace, true)],
+            vec![
+                find_all,
+                find(t!("ribbon4-replace-in-place"), IconName::Replace, true),
+            ],
             cx,
         )
         .into_any_element()
@@ -152,12 +156,12 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-command-bar",
                 IconName::SquareTerminal,
-                "Command",
+                t!("ribbon4-command"),
                 cx,
             ),
             showing,
         )
-        .tooltip(|window, cx| tooltip::text("Command \u{2014} the Command Bar", window, cx))
+        .tooltip(|window, cx| tooltip::text(t!("ribbon4-command-tooltip"), window, cx))
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_command_bar(cx)))
         .into_any_element()
     }
@@ -169,7 +173,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-show-ui",
                 IconName::Eye,
-                "Show UI",
+                t!("ribbon4-show-ui"),
                 cx,
             ),
             shown,
@@ -188,7 +192,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-fullbright",
                 IconName::Sun,
-                "Fullbright",
+                t!("ribbon4-fullbright"),
                 cx,
             ),
             on,
@@ -207,18 +211,12 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-pseudo-loc",
                 IconName::Globe,
-                "Pseudo-loc",
+                t!("ribbon4-pseudo-loc"),
                 cx,
             ),
             on,
         )
-        .tooltip(|window, cx| {
-            tooltip::text(
-                "Pseudo-localize \u{2014} draw every GUI text longer and accented, and mark what no longer fits",
-                window,
-                cx,
-            )
-        })
+        .tooltip(|window, cx| tooltip::text(t!("ribbon4-pseudo-loc-tooltip"), window, cx))
         .on_click(cx.listener(move |shell, _, _, cx| {
             let locale = (!on).then(rbx_viewer::PseudoLocale::default);
             shell.set_pseudo_locale(locale, cx);

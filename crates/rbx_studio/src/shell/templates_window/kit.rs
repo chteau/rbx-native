@@ -83,11 +83,11 @@ pub(super) fn tag(yours: bool) -> Div {
         if yours {
             this.bg(tokens::accent_soft())
                 .text_color(tokens::text())
-                .child("Yours")
+                .child(t!("templateswindow-tag-yours"))
         } else {
             this.bg(ui::wash())
                 .text_color(tokens::text2())
-                .child("Built-in")
+                .child(t!("templateswindow-tag-built-in"))
         }
     })
 }

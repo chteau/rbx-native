@@ -23,9 +23,10 @@ use super::super::rows::section_header;
 /// `ui_editor::inspector`), in the sections a UI designer reaches for, and
 /// the rows each takes, in order. A row the selection does not have is
 /// simply not there.
-const SECTIONS: [(&str, &[&str]); 7] = [
+const SECTIONS: [(&str, &str, &[&str]); 7] = [
     (
         "Text",
+        key!("uieditor6-section-text"),
         &[
             "Text",
             "FontFace",
@@ -41,6 +42,7 @@ const SECTIONS: [(&str, &[&str]); 7] = [
     ),
     (
         "Image",
+        key!("uieditor6-section-image"),
         &[
             "Image",
             "ImageColor3",
@@ -53,6 +55,7 @@ const SECTIONS: [(&str, &[&str]); 7] = [
     ),
     (
         "Input",
+        key!("uieditor6-section-input"),
         &[
             "PlaceholderText",
             "PlaceholderColor3",
@@ -63,6 +66,7 @@ const SECTIONS: [(&str, &[&str]); 7] = [
     ),
     (
         "Scrolling",
+        key!("uieditor6-section-scrolling"),
         &[
             "ScrollingEnabled",
             "ScrollingDirection",
@@ -77,10 +81,19 @@ const SECTIONS: [(&str, &[&str]); 7] = [
             "HorizontalScrollBarInset",
         ],
     ),
-    ("Group", &["GroupColor3", "GroupTransparency"]),
-    ("Interaction", &["AutoButtonColor", "Modal", "Selectable"]),
+    (
+        "Group",
+        key!("uieditor6-section-group"),
+        &["GroupColor3", "GroupTransparency"],
+    ),
+    (
+        "Interaction",
+        key!("uieditor6-section-interaction"),
+        &["AutoButtonColor", "Modal", "Selectable"],
+    ),
     (
         "Behavior",
+        key!("uieditor6-section-behavior"),
         &[
             "AutomaticSize",
             "SizeConstraint",
@@ -103,8 +116,7 @@ const WIDTH: f32 = 280.0;
 impl Shell {
     pub(super) fn ui_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(anchor) = self.selected() else {
-            return sidebar(None, "Select an element on the canvas to edit it here.")
-                .into_any_element();
+            return sidebar(None, t!("uieditor6-sidebar-empty")).into_any_element();
         };
         let folder_color = self.folder_color(anchor);
         let rows = self
@@ -112,7 +124,8 @@ impl Shell {
             .rows(&self.dom, self.selected_all(), folder_color);
         self.properties_nav.begin(&self.tab_order, None, cx);
 
-        let mut sections: Vec<(String, bool, Vec<AnyElement>)> = Vec::new();
+        // Collapse key, shown title, open, rows.
+        let mut sections: Vec<(String, SharedString, bool, Vec<AnyElement>)> = Vec::new();
         // The name heads every selection's sidebar, a screen's and a
         // modifier's as much as an element's.
         let (named, rows): (Vec<PropertyRow>, Vec<PropertyRow>) =
@@ -123,7 +136,7 @@ impl Shell {
         let mut back = None;
         if is_gui_object(&self.dom, &self.database, anchor) {
             let mut rest = rows;
-            for (title, wanted) in SECTIONS {
+            for (title, label, wanted) in SECTIONS {
                 let mut children = Vec::new();
                 for &property in wanted {
                     if let Some(index) = rest.iter().position(|row| row.name == property) {
@@ -133,7 +146,8 @@ impl Shell {
                 }
                 if !children.is_empty() {
                     let open = !self.is_category_collapsed(title);
-                    sections.push((title.to_owned(), open, children));
+                    let label = SharedString::from(crate::i18n::text(label));
+                    sections.push((title.to_owned(), label, open, children));
                 }
             }
             let more: Vec<AnyElement> = match self.is_category_collapsed(MORE) {
@@ -143,7 +157,12 @@ impl Shell {
                     .collect(),
                 false => Vec::new(),
             };
-            sections.push((MORE.to_owned(), self.is_category_collapsed(MORE), more));
+            sections.push((
+                MORE.to_owned(),
+                SharedString::from(t!("uieditor6-section-more")),
+                self.is_category_collapsed(MORE),
+                more,
+            ));
         } else {
             // A modifier the inspector opened: the way back to its element.
             if let Some(parent) = self
@@ -169,7 +188,8 @@ impl Shell {
                     .map(|row| self.property_element(row, false, window, cx))
                     .collect();
                 let open = !self.is_category_collapsed(&category);
-                sections.push((category, open, children));
+                let label = SharedString::from(category.clone());
+                sections.push((category, label, open, children));
             }
         }
 
@@ -185,13 +205,12 @@ impl Shell {
             .children(back)
             .children(name)
             .children(design)
-            .children(sections.into_iter().map(|(title, open, children)| {
+            .children(sections.into_iter().map(|(key, label, open, children)| {
                 let handle = handle.clone();
-                let key = title.clone();
                 v_flex()
                     .w_full()
                     .child(self.properties_nav.claim(
-                        section_header(SharedString::from(title), open, move |_, _, cx| {
+                        section_header(label, open, move |_, _, cx| {
                             let key = key.clone();
                             handle.update(cx, |shell, cx| shell.toggle_category(&key, cx));
                         }),
@@ -250,7 +269,7 @@ pub(super) fn sidebar(title: Option<SharedString>, empty: &'static str) -> Div {
                 .line_height(tokens::line_sm())
                 .text_color(tokens::text_strong())
                 .truncate()
-                .child(title.unwrap_or_else(|| SharedString::from("Design"))),
+                .child(title.unwrap_or_else(|| SharedString::from(t!("uieditor6-sidebar-title")))),
         )
         .when(!empty.is_empty(), |this| {
             this.child(

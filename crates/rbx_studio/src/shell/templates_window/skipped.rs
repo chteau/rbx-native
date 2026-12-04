@@ -15,19 +15,15 @@ use super::{Selected, TemplatesWindow};
 
 /// Why the file isn't a template, after the bold "Not used as a template."
 fn reason(skipped: &Skipped) -> String {
-    match skipped.reason {
-        SkipReason::TooLarge => format!(
-            " It is {}; a template can be at most 256 KiB, so a stray generated file \
-             never lands in a script\u{2019}s Source.",
-            super::status::size_label(skipped.len)
+    let sentence = match skipped.reason {
+        SkipReason::TooLarge => t!(
+            "templateswindow-reason-too-large",
+            size = super::status::size_label(skipped.len)
         ),
-        SkipReason::NotUtf8 => " It isn\u{2019}t UTF-8 text, so it can\u{2019}t be read as \
-             Luau source. Re-save it as UTF-8 to use it."
-            .to_owned(),
-        SkipReason::Unreadable => " RbxNative couldn\u{2019}t read it. Check that the file \
-             is yours and readable."
-            .to_owned(),
-    }
+        SkipReason::NotUtf8 => t!("templateswindow-reason-not-utf8").to_owned(),
+        SkipReason::Unreadable => t!("templateswindow-reason-unreadable").to_owned(),
+    };
+    format!(" {sentence}")
 }
 
 impl TemplatesWindow {
@@ -87,7 +83,7 @@ impl TemplatesWindow {
                         "triangle-alert",
                         Tone::Warning,
                         vec![
-                            Part::Lead("Not used as a template."),
+                            Part::Lead(t!("templateswindow-not-used")),
                             Part::Plain(reason(skipped)),
                         ],
                         window,
@@ -98,9 +94,12 @@ impl TemplatesWindow {
                             .text_size(px(12.))
                             .line_height(px(17.))
                             .text_color(tokens::text2())
-                            .child(facts("Class", div().child(skipped.class)))
                             .child(facts(
-                                "Where",
+                                t!("templateswindow-class"),
+                                div().child(skipped.class),
+                            ))
+                            .child(facts(
+                                t!("templateswindow-where"),
                                 mono(11.5, 17.)
                                     .child(format!("{}/{}", skipped.class, skipped.file_name)),
                             )),
@@ -115,7 +114,7 @@ impl TemplatesWindow {
                                 ui::icon_button(
                                     "show-in-folder",
                                     "folder",
-                                    "Show in folder",
+                                    t!("templateswindow-show-in-folder"),
                                     Weight::Secondary,
                                     true,
                                 )
@@ -129,7 +128,7 @@ impl TemplatesWindow {
                                 ui::icon_button(
                                     "open-elsewhere",
                                     "external-link",
-                                    "Open in another editor",
+                                    t!("templateswindow-open-elsewhere"),
                                     Weight::Secondary,
                                     true,
                                 )
@@ -144,7 +143,7 @@ impl TemplatesWindow {
                                 ui::icon_button(
                                     "delete-file",
                                     "trash",
-                                    "Delete file",
+                                    t!("templateswindow-delete-file"),
                                     Weight::Ghost,
                                     true,
                                 )

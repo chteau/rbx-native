@@ -57,10 +57,7 @@ pub(super) fn font_text(font: &Font) -> String {
 pub(super) fn parse_font(text: &str) -> Result<Font, String> {
     let parts: Vec<&str> = text.split(',').map(str::trim).collect();
     let [family, weight, style] = parts[..] else {
-        return Err(format!(
-            "expected family, weight, style, got {} values",
-            parts.len()
-        ));
+        return Err(tn!(parts.len(), "properties4-font-parts"));
     };
     let family = match family.contains("://") {
         true => family.to_owned(),
@@ -72,13 +69,18 @@ pub(super) fn parse_font(text: &str) -> Result<Font, String> {
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(weight))
             .map(|(_, value)| *value)
-            .ok_or_else(|| format!("{weight:?} is not a FontWeight"))?,
+            .ok_or_else(|| t!("properties4-font-bad-weight", text = format!("{weight:?}")))?,
     };
     let style = match style.parse::<u8>() {
         Ok(raw) => FontStyle::from(raw),
         Err(_) if style.eq_ignore_ascii_case("normal") => FontStyle::Normal,
         Err(_) if style.eq_ignore_ascii_case("italic") => FontStyle::Italic,
-        Err(_) => return Err(format!("{style:?} is not Normal or Italic")),
+        Err(_) => {
+            return Err(t!(
+                "properties4-font-bad-style",
+                text = format!("{style:?}")
+            ))
+        }
     };
     Ok(Font {
         family,

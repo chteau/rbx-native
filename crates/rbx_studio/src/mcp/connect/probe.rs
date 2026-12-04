@@ -37,9 +37,13 @@ pub(crate) fn run(exe: &Path, env: &[(String, String)]) -> Result<Probe, String>
         &mut command,
         crate::luau_lsp::CREATE_NO_WINDOW,
     );
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("couldn't start {}: {error}", exe.display()))?;
+    let mut child = command.spawn().map_err(|error| {
+        t!(
+            "mcpconnect-start-failed",
+            path = exe.display(),
+            error = error
+        )
+    })?;
     let outcome = converse(&mut child);
     let _ = child.kill();
     let _ = child.wait();
@@ -48,7 +52,7 @@ pub(crate) fn run(exe: &Path, env: &[(String, String)]) -> Result<Probe, String>
 
 fn converse(child: &mut std::process::Child) -> Result<Probe, String> {
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        return Err("the bridge's pipes weren't opened".to_owned());
+        return Err(t!("mcpconnect-no-pipes").to_owned());
     };
     let (sender, lines) = mpsc::channel();
     std::thread::spawn(move || {
@@ -73,7 +77,7 @@ fn converse(child: &mut std::process::Child) -> Result<Probe, String> {
     for message in &messages {
         writeln!(stdin, "{message}")
             .and_then(|()| stdin.flush())
-            .map_err(|error| format!("the bridge stopped reading: {error}"))?;
+            .map_err(|error| t!("mcpconnect-stopped-reading", error = error))?;
     }
     let deadline = Instant::now() + TIMEOUT;
     let mut answers: [Option<Value>; 3] = [None, None, None];
@@ -81,11 +85,9 @@ fn converse(child: &mut std::process::Child) -> Result<Probe, String> {
         let left = deadline.saturating_duration_since(Instant::now());
         let line = match lines.recv_timeout(left) {
             Ok(line) => line,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                return Err("the bridge didn't answer within 20 seconds".to_owned())
-            }
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err(t!("mcpconnect-timeout").to_owned()),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err("the bridge exited before answering".to_owned())
+                return Err(t!("mcpconnect-exited").to_owned())
             }
         };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -108,12 +110,14 @@ fn converse(child: &mut std::process::Child) -> Result<Probe, String> {
 pub(super) fn read(hello: &Value, tools: &Value, studios: &Value) -> Result<Probe, String> {
     for answer in [hello, tools, studios] {
         if let Some(error) = answer.get("error") {
-            let text = error["message"].as_str().unwrap_or("unknown error");
-            return Err(format!("the bridge answered with an error: {text}"));
+            let text = error["message"]
+                .as_str()
+                .unwrap_or_else(|| t!("mcpconnect-unknown-error"));
+            return Err(t!("mcpconnect-error-answer", error = text));
         }
     }
     if hello["result"]["serverInfo"]["name"] != "rbx-native" {
-        return Err("something other than RbxNative's bridge answered".to_owned());
+        return Err(t!("mcpconnect-wrong-answer").to_owned());
     }
     let tools = tools["result"]["tools"].as_array().map_or(0, Vec::len);
     let text = studios["result"]["content"][0]["text"]

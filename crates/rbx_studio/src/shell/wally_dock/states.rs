@@ -28,8 +28,8 @@ impl Shell {
     pub(super) fn error_state(&mut self, cx: &mut Context<Self>) -> Div {
         empty_state(
             IconName::CloudOff,
-            "Couldn't reach the Wally registry",
-            "Check your connection, then try again.".to_owned(),
+            t!("wallydock-unreachable"),
+            t!("wallydock-unreachable-detail").to_owned(),
         )
         .child(div().h(px(6.)))
         .child(
@@ -51,7 +51,7 @@ impl Shell {
                 .hover(|this| tokens::hover_fx(this).bg(tokens::secondary_hover()))
                 .focus_visible(|this| this.shadow(tokens::focus_ring(tokens::dock())))
                 .on_click(cx.listener(|shell, _, _, cx| shell.wally_retry(cx)))
-                .child("Try again"),
+                .child(t!("wallydock-retry")),
         )
     }
 }

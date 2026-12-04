@@ -101,10 +101,9 @@ impl Shell {
         let empty = graph.nodes.is_empty();
         let banner = banner(editor);
         let minimap = (!empty).then(|| minimap(editor, &graph, reference, cx));
-        let menu = self.add_menu_element(reference, cx);
+        let menu = self.add_menu_element(reference, window, cx);
         let context = self.context_menu_element(reference, cx);
         let literal = self.literal_element(reference, cx);
-        let _ = window;
 
         div()
             .id(reference_key(reference))
@@ -407,6 +406,6 @@ fn empty_hint() -> AnyElement {
         .justify_center()
         .text_size(tokens::text_sm())
         .text_color(tokens::text_muted())
-        .child("Shift+A or double-click to add a node")
+        .child(t!("scriptgraph-empty-hint"))
         .into_any_element()
 }

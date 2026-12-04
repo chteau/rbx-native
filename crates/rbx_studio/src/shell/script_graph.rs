@@ -406,22 +406,17 @@ impl Shell {
     pub(super) fn graph_status(&self, reference: Ref) -> Option<GraphStatus> {
         let editor = self.graphs.get(&reference)?;
         let graph = &editor.graph;
-        let plural = |n: usize, word: &str| match n {
-            1 => format!("1 {word}"),
-            n => format!("{n} {word}s"),
-        };
-        let mut parts = vec![plural(graph.nodes.len(), "node")];
+        let mut parts = vec![tn!(graph.nodes.len(), "scriptgraph-status-nodes")];
         match &editor.gesture {
             Some(Gesture::Wire { end, side, .. }) => {
                 let ty = wire_type(graph, end, *side).map_or("", |ty| ty.name());
-                let name = match end.pin.is_empty() {
-                    true => "the run".to_owned(),
-                    false => end.pin.clone(),
-                };
-                parts.push(format!("dragging a wire from {name} ({ty})"));
+                parts.push(match end.pin.is_empty() {
+                    true => t!("scriptgraph-status-dragging-run", ty = ty),
+                    false => t!("scriptgraph-status-dragging", name = end.pin, ty = ty),
+                });
             }
             _ => {
-                parts.push(plural(graph.wires.len(), "wire"));
+                parts.push(tn!(graph.wires.len(), "scriptgraph-status-wires"));
                 let found = problems(graph, &editor.origins);
                 parts.push(match (&editor.notice, found.first()) {
                     (Some(notice), _) => notice.clone(),
@@ -429,21 +424,21 @@ impl Shell {
                     // script that does not parse; the graph has nothing
                     // wrong with it, the code does.
                     (None, None) => match &editor.broken {
-                        Some(broken) => format!("syntax error on line {}", broken.line),
-                        None => "no errors".into(),
+                        Some(broken) => t!("scriptgraph-status-syntax-error", line = broken.line),
+                        None => t!("scriptgraph-status-no-errors").into(),
                     },
                     // The first one named: the node at fault is outlined,
                     // but not while it is the one selected.
                     (None, Some(first)) => {
-                        format!("{} · {}", plural(found.len(), "error"), first.message)
+                        let count = tn!(found.len(), "scriptgraph-status-errors");
+                        format!("{count} · {}", first.message)
                     }
                 });
                 // Legal but easy to miss: a statement no event leads to
                 // compiles to nothing.
                 match codegen::idle(graph).len() {
                     0 => {}
-                    1 => parts.push("1 node never runs".into()),
-                    n => parts.push(format!("{n} nodes never run")),
+                    n => parts.push(tn!(n, "scriptgraph-status-idle")),
                 }
             }
         }

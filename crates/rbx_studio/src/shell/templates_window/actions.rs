@@ -102,7 +102,10 @@ impl TemplatesWindow {
             Selected::Starter(_) => return,
         };
         if let Err(err) = result {
-            self.notice = Some(Notice::Info(format!("Couldn\u{2019}t delete: {err}")));
+            self.notice = Some(Notice::Info(t!(
+                "templateswindow-delete-failed",
+                error = err
+            )));
         }
         self.reload(cx);
         self.selected = Some(next);
@@ -140,18 +143,22 @@ impl TemplatesWindow {
         };
         let (class, base) = match &row {
             Selected::Template { class, name } => (*class, name.clone()),
-            Selected::Starter(class) => (*class, "Default starter".to_owned()),
+            Selected::Starter(class) => (*class, t!("templateswindow-default-starter").to_owned()),
             Selected::Skipped { .. } => return,
         };
         let Some(source) = self.source_of(&row, cx) else {
             return;
         };
         let templates = &self.shell.read(cx).script_templates;
-        let Some(copy) = templates.free_name(class, &base, " copy") else {
+        let suffix = format!(" {}", t!("templateswindow-copy-suffix"));
+        let Some(copy) = templates.free_name(class, &base, &suffix) else {
             return;
         };
         if let Err(err) = templates.write(class, &copy, &source) {
-            self.notice = Some(Notice::Info(format!("Couldn\u{2019}t duplicate: {err}")));
+            self.notice = Some(Notice::Info(t!(
+                "templateswindow-duplicate-failed",
+                error = err
+            )));
             cx.notify();
             return;
         }
@@ -189,7 +196,7 @@ impl TemplatesWindow {
             }
             Err(StoreError::Name(NameError::Taken { class, name })) => Some(Notice::MoveFailed {
                 to,
-                reason: format!("A {class} template called {name} already exists."),
+                reason: t!("templateswindow-name-taken", class = class, name = name),
             }),
             Err(err) => Some(Notice::MoveFailed {
                 to,
@@ -207,7 +214,7 @@ impl TemplatesWindow {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Import".into()),
+            prompt: Some(t!("templateswindow-import-prompt").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let picked = picked.await;
@@ -216,9 +223,7 @@ impl TemplatesWindow {
                 Ok(Ok(None)) => {}
                 // No file chooser portal, or no session bus to reach one.
                 _ => {
-                    this.notice = Some(Notice::Info(
-                        "Couldn\u{2019}t open a file picker on this system.".into(),
-                    ));
+                    this.notice = Some(Notice::Info(t!("templateswindow-no-file-picker").into()));
                     cx.notify();
                 }
             })
@@ -233,7 +238,10 @@ impl TemplatesWindow {
         let imported = match imported {
             Ok(imported) => imported,
             Err(err) => {
-                self.notice = Some(Notice::Info(format!("Import stopped: {err}")));
+                self.notice = Some(Notice::Info(t!(
+                    "templateswindow-import-stopped",
+                    error = err
+                )));
                 self.reload(cx);
                 cx.notify();
                 return;
@@ -244,7 +252,7 @@ impl TemplatesWindow {
         self.shell.update(cx, |shell, _| {
             shell
                 .output
-                .push("Script Templates", import_feedback(&line, skipped));
+                .push(t!("templateswindow-title"), import_feedback(&line, skipped));
         });
         self.notice = skipped.then_some(Notice::Info(line.clone()));
         self.reload(cx);
@@ -267,30 +275,19 @@ fn import_feedback(line: &str, skipped: bool) -> Feedback {
 /// "Imported 3 templates, ignored 2 files that aren't .luau." plus each
 /// `.luau` file that couldn't be used.
 fn summary(imported: &Imported) -> String {
-    let added = imported.added.len();
-    let mut line = format!(
-        "Imported {added} template{}",
-        if added == 1 { "" } else { "s" }
-    );
+    let mut line = tn!(imported.added.len(), "templateswindow-import-added");
     if imported.ignored > 0 {
-        let n = imported.ignored;
-        line += &format!(
-            ", ignored {n} file{} that {} .luau",
-            if n == 1 { "" } else { "s" },
-            if n == 1 {
-                "isn\u{2019}t"
-            } else {
-                "aren\u{2019}t"
-            }
-        );
+        line += ", ";
+        line += &tn!(imported.ignored, "templateswindow-import-ignored");
     }
     for (file, reason) in &imported.refused {
         let why = match reason {
-            SkipReason::NotUtf8 => "not UTF-8 text",
-            SkipReason::TooLarge => "over 256 KiB",
-            SkipReason::Unreadable => "couldn\u{2019}t be read",
+            SkipReason::NotUtf8 => t!("templateswindow-refused-not-utf8"),
+            SkipReason::TooLarge => t!("templateswindow-refused-too-large"),
+            SkipReason::Unreadable => t!("templateswindow-refused-unreadable"),
         };
-        line += &format!(", skipped {file} ({why})");
+        line += ", ";
+        line += &t!("templateswindow-import-refused", file = file, why = why);
     }
     line.push('.');
     line

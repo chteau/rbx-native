@@ -139,9 +139,7 @@ impl Shell {
         };
         if coedit.seed.kind == RelayKind::Ntfy && !coedit.told_transport {
             coedit.told_transport = true;
-            self.output.push_warning(
-                "Live co-editing needs the hosted relay (the default) or a Worker; this place names an ntfy server, so edits are not shared.",
-            );
+            self.output.push_warning(t!("misc4-coedit-needs-relay"));
         }
         let mut incoming = Vec::new();
         if let Some(link) = &coedit.link {
@@ -150,9 +148,7 @@ impl Shell {
                     Event::Batch { batch, .. } => incoming.push(batch),
                     Event::Gap if !coedit.told_gap => {
                         coedit.told_gap = true;
-                        self.output.push_warning(
-                            "Co-editing: the relay no longer holds some edits made before you joined. Reopen the place from its latest save to be sure you have them.",
-                        );
+                        self.output.push_warning(t!("misc4-coedit-gap"));
                     }
                     Event::Gap | Event::Error(_) => {}
                 }
@@ -202,7 +198,8 @@ impl Shell {
             self.reflect_changes(&changes, cx);
         }
         for note in &report.notes {
-            self.output.push_warning(&format!("Co-editing: {note}"));
+            self.output
+                .push_warning(&t!("misc4-coedit-note", note = note));
         }
         coedit.send(report.resend);
         coedit.shadow = self.dom.clone();

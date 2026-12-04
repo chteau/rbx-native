@@ -61,11 +61,11 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Tab::General => "General",
-            Tab::Body => "Body",
-            Tab::Clothing => "Clothing",
-            Tab::Accessories => "Accessories",
-            Tab::Movement => "Movement",
+            Tab::General => t!("avatardock-tab-general"),
+            Tab::Body => t!("avatardock-tab-body"),
+            Tab::Clothing => t!("avatardock-tab-clothing"),
+            Tab::Accessories => t!("avatardock-tab-accessories"),
+            Tab::Movement => t!("avatardock-tab-movement"),
         }
     }
 }
@@ -90,7 +90,7 @@ impl Shell {
         };
         if let Some(tab) = Tab::ALL
             .into_iter()
-            .find(|tab| tab.label().eq_ignore_ascii_case(&wanted))
+            .find(|tab| crate::i18n::in_source(|| tab.label()).eq_ignore_ascii_case(&wanted))
         {
             self.avatar.tab = tab;
         }

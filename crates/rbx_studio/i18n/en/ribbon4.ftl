@@ -1,0 +1,40 @@
+# Ribbon › dock tiles
+ribbon4-dock-explorer = Explorer
+ribbon4-dock-properties = Properties
+ribbon4-dock-toolbox = Toolbox
+ribbon4-dock-output = Output
+ribbon4-dock-viewport = Viewport
+ribbon4-dock-layers = Layers
+ribbon4-dock-security-audit = Security Audit
+ribbon4-dock-pre-publish = Pre-publish
+ribbon4-dock-playtests = Playtests
+ribbon4-dock-remote-inspector = Remote Inspector
+ribbon4-dock-leak-finder = Leak Finder
+ribbon4-dock-load-test = Load Test
+ribbon4-dock-assets = Assets
+ribbon4-dock-analysis = Analysis
+ribbon4-dock-call-stack = Call Stack
+ribbon4-dock-watch = Watch
+ribbon4-dock-tests = Tests
+ribbon4-dock-bytecode = Bytecode
+ribbon4-dock-panel = Panel
+ribbon4-toolbox-tooltip = Toolbox — insert items from the Creator Store
+ribbon4-analysis-tooltip = Analysis — the Script Analysis panel
+ribbon4-bytecode-tooltip = Bytecode — what Luau compiles this script to
+ribbon4-pre-publish-tooltip = Pre-publish — what to check before publishing
+ribbon4-dock-toggle-tooltip = { $label } — show or hide the { $label } panel
+# Ribbon › Script tab
+ribbon4-format = Format
+ribbon4-format-no-script = no script is open in the Script Editor
+ribbon4-format-tooltip = Format Document — format this script with StyLua
+ribbon4-format-tooltip-with-key = Format Document — format this script with StyLua ({ $key })
+ribbon4-find = Find
+ribbon4-find-in-place = Find in Place
+ribbon4-replace-in-place = Replace in Place
+# Ribbon › view toggles
+ribbon4-command = Command
+ribbon4-command-tooltip = Command — the Command Bar
+ribbon4-show-ui = Show UI
+ribbon4-fullbright = Fullbright
+ribbon4-pseudo-loc = Pseudo-loc
+ribbon4-pseudo-loc-tooltip = Pseudo-localize — draw every GUI text longer and accented, and mark what no longer fits

@@ -110,7 +110,7 @@ impl Shell {
                 "wally-overflow",
                 IconName::Package,
                 14.,
-                "Wally dock options",
+                t!("wallydock-options"),
             ),
             self.move_items(Panel::Wally),
             cx,

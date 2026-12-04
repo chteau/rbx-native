@@ -98,10 +98,10 @@ impl Document {
     /// nothing: the palette, the "+" menu, a close button's label.
     pub(super) fn name(self) -> &'static str {
         match self {
-            Document::Viewport => "3D View",
-            Document::Scripts => "Script Editor",
-            Document::UiEditor => "UI Editor",
-            Document::Animation => "Animation Editor",
+            Document::Viewport => t!("misc4-document-viewport"),
+            Document::Scripts => t!("misc4-document-scripts"),
+            Document::UiEditor => t!("misc4-document-ui-editor"),
+            Document::Animation => t!("misc4-document-animation"),
         }
     }
 
@@ -224,7 +224,7 @@ impl Shell {
                     &self.tab_order.claim(cx),
                     "window-minimize",
                     IconName::Minus,
-                    "Minimize",
+                    t!("misc4-window-minimize"),
                     false,
                     |window| window.minimize_window(),
                 ))
@@ -232,7 +232,7 @@ impl Shell {
                     &self.tab_order.claim(cx),
                     "window-maximize",
                     IconName::Square,
-                    "Maximize",
+                    t!("misc4-window-maximize"),
                     false,
                     |window| window.zoom_window(),
                 ))
@@ -240,7 +240,7 @@ impl Shell {
                     Some(&self.tab_order.claim(cx)),
                     "window-close",
                     IconName::X,
-                    "Close",
+                    t!("misc4-close"),
                     true,
                     cx.listener(|shell, _, window, cx| {
                         // Server & Clients' window closes with the session;
@@ -298,7 +298,7 @@ pub(crate) fn offline_pill(
             .tooltip(move |window, cx| crate::shell::tooltip::text(reason.clone(), window, cx))
             .on_click(move |_, window, cx| on_click(window, cx))
             .child(crate::launcher::ui::icon("wifi-off", 12.))
-            .child("Offline")
+            .child(t!("misc4-offline"))
             .into_any_element(),
     )
 }
@@ -335,7 +335,7 @@ impl Shell {
             .border_color(tokens::border())
             .id("document-tabs")
             .role(Role::TabList)
-            .aria_label("Documents")
+            .aria_label(t!("misc4-documents"))
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
                 if shell.document_nav.key(&event.keystroke, window, cx) {
                     cx.stop_propagation();
@@ -390,7 +390,7 @@ impl Shell {
                         .hover(|this| this.text_color(tokens::text()))
                         .child(Icon::new(IconName::Plus).size(px(10.))),
                 )
-                .tooltip("New place, open a file or reopen an editor"),
+                .tooltip(t!("misc4-document-add")),
                 self.document_add_items(),
                 cx,
             ))
@@ -581,7 +581,7 @@ fn document_tab(
 /// under it would otherwise take the same click and open the editor
 /// straight back up.
 fn document_close(document: Document, cx: &mut Context<Shell>) -> impl IntoElement {
-    let label = SharedString::from(format!("Close {}", document.name()));
+    let label = SharedString::from(t!("misc4-document-close", name = document.name()));
     h_flex()
         .id(("document-close", document as usize))
         .flex_none()
@@ -723,7 +723,7 @@ pub(crate) fn window_topbar_with(
                 None,
                 "window-minimize",
                 IconName::Minus,
-                "Minimize",
+                t!("misc4-window-minimize"),
                 false,
                 |_, window, _| window.minimize_window(),
             ))
@@ -732,7 +732,7 @@ pub(crate) fn window_topbar_with(
                     None,
                     "window-maximize",
                     IconName::Square,
-                    "Maximize",
+                    t!("misc4-window-maximize"),
                     false,
                     |_, window, _| window.zoom_window(),
                 ))
@@ -741,7 +741,7 @@ pub(crate) fn window_topbar_with(
                 None,
                 "window-close",
                 IconName::X,
-                "Close",
+                t!("misc4-close"),
                 true,
                 move |_, window, cx| on_close(window, cx),
             )),
@@ -875,7 +875,7 @@ pub(crate) fn panel_topbar(
                     None,
                     "panel-close",
                     IconName::X,
-                    "Close",
+                    t!("misc4-close"),
                     true,
                     on_close,
                 )),

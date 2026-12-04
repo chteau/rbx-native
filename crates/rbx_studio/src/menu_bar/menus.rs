@@ -45,34 +45,38 @@ impl Betas {
 
 pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu> {
     vec![
-        Menu::new("File").items(file_menu(betas)).owned(),
-        Menu::new("Edit").items(edit_menu(templates)).owned(),
-        Menu::new("View").items(view_menu()).owned(),
-        Menu::new("Plugins")
+        Menu::new(t!("menubar-file"))
+            .items(file_menu(betas))
+            .owned(),
+        Menu::new(t!("menubar-edit"))
+            .items(edit_menu(templates))
+            .owned(),
+        Menu::new(t!("menubar-view")).items(view_menu()).owned(),
+        Menu::new(t!("menubar-plugins"))
             .items(vec![
-                MenuItem::action("Manage Plugins", MenuManagePlugins),
-                MenuItem::action("Plugins Folder", MenuPluginsFolder),
+                MenuItem::action(t!("menubar-manage-plugins"), MenuManagePlugins),
+                MenuItem::action(t!("menubar-plugins-folder"), MenuPluginsFolder),
                 MenuItem::separator(),
-                MenuItem::action("Popular Plugins\u{2026}", MenuPopularPlugins),
-                MenuItem::action("Reload Plugins", MenuReloadPlugins),
+                MenuItem::action(t!("menubar-popular-plugins"), MenuPopularPlugins),
+                MenuItem::action(t!("menubar-reload-plugins"), MenuReloadPlugins),
             ])
             .owned(),
-        Menu::new("Test").items(test_menu()).owned(),
-        Menu::new("Window").items(window_menu()).owned(),
+        Menu::new(t!("menubar-test")).items(test_menu()).owned(),
+        Menu::new(t!("menubar-window")).items(window_menu()).owned(),
         help_menu(),
     ]
 }
 
 /// Help: also Home's only menu, since it works with no place open.
 pub(super) fn help_menu() -> OwnedMenu {
-    Menu::new("Help")
+    Menu::new(t!("menubar-help"))
         .items(vec![
-            MenuItem::action("Documentation", MenuDocumentation),
-            MenuItem::action("Developer Forum", MenuDeveloperForum),
+            MenuItem::action(t!("menubar-documentation"), MenuDocumentation),
+            MenuItem::action(t!("menubar-developer-forum"), MenuDeveloperForum),
             MenuItem::separator(),
             // Where the session and crash logs are, for a bug report.
-            MenuItem::action("Open Logs Folder", MenuOpenLogs),
-            MenuItem::action("About RbxNative", MenuAbout),
+            MenuItem::action(t!("menubar-open-logs"), MenuOpenLogs),
+            MenuItem::action(t!("menubar-about"), MenuAbout),
         ])
         .owned()
 }
@@ -83,7 +87,7 @@ fn gated(on: bool, item: MenuItem) -> Option<MenuItem> {
 }
 
 /// A nested dropdown, built from the items that survive their gates.
-fn submenu(name: &str, items: Vec<Option<MenuItem>>) -> MenuItem {
+fn submenu(name: &'static str, items: Vec<Option<MenuItem>>) -> MenuItem {
     MenuItem::submenu(Menu::new(name).items(items.into_iter().flatten()))
 }
 
@@ -95,58 +99,64 @@ fn submenu(name: &str, items: Vec<Option<MenuItem>>) -> MenuItem {
 /// files them.
 fn file_menu(betas: Betas) -> Vec<MenuItem> {
     vec![
-        MenuItem::action("New", MenuNewPlace),
-        MenuItem::action("Open from File\u{2026}", MenuOpenPlace),
+        MenuItem::action(t!("menubar-new"), MenuNewPlace),
+        MenuItem::action(t!("menubar-open-file"), MenuOpenPlace),
         // Every place of a game in one window (`shell::game`).
-        MenuItem::action("Open Game\u{2026}", MenuOpenGame),
+        MenuItem::action(t!("menubar-open-game"), MenuOpenGame),
         MenuItem::separator(),
         // Back to Home; asks first when there are unsaved changes
         // (`shell::close_place`).
-        MenuItem::action("Close Place", MenuClosePlace),
+        MenuItem::action(t!("menubar-close-place"), MenuClosePlace),
         MenuItem::separator(),
         // Save to File writes back to the file being edited (Ctrl+S), Save
         // to File As… asks for a new one and switches to it (`shell::save`).
-        MenuItem::action("Save to File", MenuSave),
-        MenuItem::action("Save to File As\u{2026}", MenuSaveToFile),
+        MenuItem::action(t!("menubar-save-file"), MenuSave),
+        MenuItem::action(t!("menubar-save-file-as"), MenuSaveToFile),
         // Uploads, not local saves: see `shell::roblox_publish`. An
         // unlinked file asks for its place on first use.
-        MenuItem::action("Save to Roblox", MenuSaveToRoblox),
-        MenuItem::action("Publish", MenuPublishToRoblox),
+        MenuItem::action(t!("menubar-save-roblox"), MenuSaveToRoblox),
+        MenuItem::action(t!("menubar-publish"), MenuPublishToRoblox),
         MenuItem::separator(),
         // Studio's Import is the 3D importer; the image and video uploads
         // and the local insert sit with it.
         submenu(
-            "Import",
+            t!("menubar-import"),
             vec![
-                Some(MenuItem::action("Import 3D Model\u{2026}", MenuImportModel)),
+                Some(MenuItem::action(
+                    t!("menubar-import-model"),
+                    MenuImportModel,
+                )),
                 // A local .rbxm/.rbxmx, into the selection, nothing uploaded.
                 Some(MenuItem::action(
-                    "Insert from File\u{2026}",
+                    t!("menubar-insert-from-file"),
                     MenuInsertFromFile,
                 )),
-                Some(MenuItem::action("Import Image\u{2026}", MenuImportImage)),
+                Some(MenuItem::action(
+                    t!("menubar-import-image"),
+                    MenuImportImage,
+                )),
                 crate::shell::video_upload_enabled()
-                    .then(|| MenuItem::action("Import Video\u{2026}", MenuImportVideo)),
+                    .then(|| MenuItem::action(t!("menubar-import-video"), MenuImportVideo)),
             ],
         ),
         submenu(
-            "Export",
+            t!("menubar-export"),
             vec![
-                Some(MenuItem::action("Export as glTF\u{2026}", MenuExportGltf)),
-                Some(MenuItem::action("Export as FBX\u{2026}", MenuExportFbx)),
+                Some(MenuItem::action(t!("menubar-export-gltf"), MenuExportGltf)),
+                Some(MenuItem::action(t!("menubar-export-fbx"), MenuExportFbx)),
                 // A folder Argon or Rojo syncs from; Open from File reads one
                 // back (a `*.project.json`).
                 Some(MenuItem::action(
-                    "Export as Project\u{2026}",
+                    t!("menubar-export-project"),
                     MenuExportProject,
                 )),
                 // A copy without layers and 3D notes (`crate::strip`).
                 Some(MenuItem::action(
-                    "Export Clean Copy\u{2026}",
+                    t!("menubar-export-clean"),
                     MenuExportClean,
                 )),
                 Some(MenuItem::action(
-                    "Save as Template\u{2026}",
+                    t!("menubar-save-template"),
                     MenuSaveAsTemplate,
                 )),
             ],
@@ -154,146 +164,173 @@ fn file_menu(betas: Betas) -> Vec<MenuItem> {
         // The cloud place and whole-game commands: Studio keeps Version
         // History under Window, but it belongs with the uploads it browses.
         submenu(
-            "Place",
+            t!("menubar-place"),
             vec![
                 Some(MenuItem::action(
-                    "Link to Roblox Place\u{2026}",
+                    t!("menubar-link-place"),
                     MenuLinkRobloxPlace,
                 )),
-                Some(MenuItem::action("Join Team Create", MenuJoinTeamCreate)),
-                Some(MenuItem::action("Leave Team Create", MenuLeaveTeamCreate)),
                 Some(MenuItem::action(
-                    "Version History\u{2026}",
+                    t!("menubar-join-team-create"),
+                    MenuJoinTeamCreate,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-leave-team-create"),
+                    MenuLeaveTeamCreate,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-version-history"),
                     MenuVersionHistory,
                 )),
-                Some(MenuItem::action("Merge Place\u{2026}", MenuMergePlace)),
+                Some(MenuItem::action(t!("menubar-merge-place"), MenuMergePlace)),
                 Some(MenuItem::separator()),
                 // A game window's own: every place at once.
-                Some(MenuItem::action("Find in Game\u{2026}", MenuFindInGame)),
-                Some(MenuItem::action("Sync Shared\u{2026}", MenuSyncShared)),
-                Some(MenuItem::action("Save All", MenuSaveAll)),
-                Some(MenuItem::action("Publish All\u{2026}", MenuPublishAll)),
+                Some(MenuItem::action(t!("menubar-find-in-game"), MenuFindInGame)),
+                Some(MenuItem::action(t!("menubar-sync-shared"), MenuSyncShared)),
+                Some(MenuItem::action(t!("menubar-save-all"), MenuSaveAll)),
+                Some(MenuItem::action(t!("menubar-publish-all"), MenuPublishAll)),
             ],
         ),
         submenu(
-            "Experience",
+            t!("menubar-experience"),
             vec![
                 Some(MenuItem::action(
-                    "Experience Settings\u{2026}",
+                    t!("menubar-experience-settings"),
                     MenuGameSettings,
                 )),
                 Some(MenuItem::action(
-                    "Avatar Settings",
+                    t!("menubar-avatar-settings"),
                     MenuToggleAvatarSettings,
                 )),
                 // Experience-level, like Creator Hub keeps them.
-                Some(MenuItem::action("Data Stores\u{2026}", MenuDataStores)),
+                Some(MenuItem::action(t!("menubar-data-stores"), MenuDataStores)),
                 gated(
                     betas.update_planning,
-                    MenuItem::action("Update Planning\u{2026}", MenuUpdatePlanning),
+                    MenuItem::action(t!("menubar-update-planning"), MenuUpdatePlanning),
                 ),
             ],
         ),
         MenuItem::separator(),
-        MenuItem::action("Studio Settings\u{2026}", MenuStudioSettings),
-        MenuItem::action("Beta Features\u{2026}", MenuBetaFeatures),
-        MenuItem::action("Customize Shortcuts\u{2026}", MenuCustomizeShortcuts),
-        MenuItem::action("Connect an AI Assistant\u{2026}", MenuConnectAi),
-        MenuItem::action("Script Templates\u{2026}", MenuScriptTemplates),
+        MenuItem::action(t!("menubar-studio-settings"), MenuStudioSettings),
+        MenuItem::action(t!("menubar-beta-features"), MenuBetaFeatures),
+        MenuItem::action(t!("menubar-customize-shortcuts"), MenuCustomizeShortcuts),
+        MenuItem::action(t!("menubar-connect-ai"), MenuConnectAi),
+        MenuItem::action(t!("menubar-script-templates"), MenuScriptTemplates),
         // Studio files this under File › Advanced.
         submenu(
-            "Advanced",
-            vec![Some(MenuItem::action("Open Auto Saves", MenuOpenAutoSaves))],
+            t!("menubar-advanced"),
+            vec![Some(MenuItem::action(
+                t!("menubar-open-auto-saves"),
+                MenuOpenAutoSaves,
+            ))],
         ),
     ]
 }
 
 fn edit_menu(templates: &[Template]) -> Vec<MenuItem> {
     let mut edit = vec![
-        MenuItem::action("Undo", MenuUndo),
-        MenuItem::action("Redo", MenuRedo),
+        MenuItem::action(t!("menubar-undo"), MenuUndo),
+        MenuItem::action(t!("menubar-redo"), MenuRedo),
         MenuItem::separator(),
-        MenuItem::action("Cut", MenuCutInstance),
-        MenuItem::action("Copy", MenuCopyInstance),
-        MenuItem::action("Paste", MenuPasteInstance),
-        MenuItem::action("Paste Into", MenuPasteIntoInstance),
+        MenuItem::action(t!("menubar-cut"), MenuCutInstance),
+        MenuItem::action(t!("menubar-copy"), MenuCopyInstance),
+        MenuItem::action(t!("menubar-paste"), MenuPasteInstance),
+        MenuItem::action(t!("menubar-paste-into"), MenuPasteIntoInstance),
         // The same pastes without lifting the copy off whatever it lands
         // inside.
-        MenuItem::action("Paste at Original Location", MenuPasteAtOriginal),
-        MenuItem::action("Paste into at Original Location", MenuPasteIntoAtOriginal),
-        MenuItem::action("Duplicate", MenuDuplicateInstance),
-        MenuItem::action("Delete", MenuDeleteInstance),
+        MenuItem::action(t!("menubar-paste-original"), MenuPasteAtOriginal),
+        MenuItem::action(t!("menubar-paste-into-original"), MenuPasteIntoAtOriginal),
+        MenuItem::action(t!("menubar-duplicate"), MenuDuplicateInstance),
+        MenuItem::action(t!("menubar-delete"), MenuDeleteInstance),
         MenuItem::separator(),
-        MenuItem::action("Group", MenuGroup),
-        MenuItem::action("Ungroup", MenuUngroup),
+        MenuItem::action(t!("menubar-group"), MenuGroup),
+        MenuItem::action(t!("menubar-ungroup"), MenuUngroup),
         MenuItem::separator(),
         // The id Sync Shared matches across a game's places.
-        MenuItem::action("Mark as Shared", MenuMarkShared),
-        MenuItem::action("Unmark Shared", MenuUnmarkShared),
+        MenuItem::action(t!("menubar-mark-shared"), MenuMarkShared),
+        MenuItem::action(t!("menubar-unmark-shared"), MenuUnmarkShared),
     ];
     // The inserts the old Model menu held, and the user's own script
     // templates, under one entry so Edit does not run long.
     let mut insert = vec![
-        MenuItem::action("Insert Part", MenuInsertPart),
-        MenuItem::action("Insert Folder", MenuInsertFolder),
-        MenuItem::action("Insert Script", MenuInsertScript),
-        MenuItem::action("Insert LocalScript", MenuInsertLocalScript),
-        MenuItem::action("Insert ModuleScript", MenuInsertModuleScript),
-        MenuItem::action("Insert ModuleScript (Class)", MenuInsertModuleScriptClass),
-        MenuItem::action("Insert Mesh\u{2026}", MenuInsertMesh),
-        MenuItem::action("Insert Rig\u{2026}", MenuInsertRig),
+        MenuItem::action(t!("menubar-insert-part"), MenuInsertPart),
+        MenuItem::action(t!("menubar-insert-folder"), MenuInsertFolder),
+        MenuItem::action(t!("menubar-insert-script"), MenuInsertScript),
+        MenuItem::action(t!("menubar-insert-local-script"), MenuInsertLocalScript),
+        MenuItem::action(t!("menubar-insert-module-script"), MenuInsertModuleScript),
+        MenuItem::action(
+            t!("menubar-insert-module-class"),
+            MenuInsertModuleScriptClass,
+        ),
+        MenuItem::action(t!("menubar-insert-mesh"), MenuInsertMesh),
+        MenuItem::action(t!("menubar-insert-rig"), MenuInsertRig),
     ];
     if !templates.is_empty() {
         insert.push(MenuItem::separator());
     }
     insert.extend(templates.iter().enumerate().map(|(index, template)| {
         MenuItem::action(
-            format!("Insert {} ({})", template.name, template.class),
+            t!(
+                "menubar-insert-template",
+                name = template.name,
+                class = template.class
+            ),
             MenuInsertTemplate { index },
         )
     }));
     edit.push(MenuItem::separator());
-    edit.push(MenuItem::submenu(Menu::new("Insert").items(insert)));
+    edit.push(MenuItem::submenu(
+        Menu::new(t!("menubar-insert")).items(insert),
+    ));
     edit
 }
 
 fn view_menu() -> Vec<MenuItem> {
     let mut view = vec![
         // The UI scale, Studio's Zoom In / Zoom Out.
-        MenuItem::action("Zoom In", MenuZoomIn),
-        MenuItem::action("Zoom Out", MenuZoomOut),
+        MenuItem::action(t!("menubar-zoom-in"), MenuZoomIn),
+        MenuItem::action(t!("menubar-zoom-out"), MenuZoomOut),
         MenuItem::separator(),
-        MenuItem::action("Show UI", MenuShowUi),
-        MenuItem::action("Fullbright", MenuFullbright),
+        MenuItem::action(t!("menubar-show-ui"), MenuShowUi),
+        MenuItem::action(t!("menubar-fullbright"), MenuFullbright),
         MenuItem::separator(),
         // Fixed camera views, the same snap a click on the orientation
         // indicator's cube does.
-        MenuItem::action("Top View", MenuTopView),
-        MenuItem::action("Front View", MenuFrontView),
-        MenuItem::action("Right View", MenuRightView),
+        MenuItem::action(t!("menubar-top-view"), MenuTopView),
+        MenuItem::action(t!("menubar-front-view"), MenuFrontView),
+        MenuItem::action(t!("menubar-right-view"), MenuRightView),
         MenuItem::separator(),
         // The accessibility settings the reference guidance calls for a
         // native app to expose itself rather than inherit silently.
-        MenuItem::action("Reduce Motion", MenuReduceMotion),
-        MenuItem::action("Large Click Targets", MenuLargeTargets),
+        MenuItem::action(t!("menubar-reduce-motion"), MenuReduceMotion),
+        MenuItem::action(t!("menubar-large-targets"), MenuLargeTargets),
         MenuItem::separator(),
         // Where the ribbon sits, and the user's own toolbars (`shell::bars`).
         submenu(
-            "Ribbon",
+            t!("menubar-ribbon"),
             vec![
-                Some(MenuItem::action("Dock at Top", MenuRibbonTop)),
-                Some(MenuItem::action("Dock at Bottom", MenuRibbonBottom)),
-                Some(MenuItem::action("Dock on Left", MenuRibbonLeft)),
-                Some(MenuItem::action("Dock on Right", MenuRibbonRight)),
-                Some(MenuItem::action("Float", MenuRibbonFloat)),
+                Some(MenuItem::action(t!("menubar-ribbon-top"), MenuRibbonTop)),
+                Some(MenuItem::action(
+                    t!("menubar-ribbon-bottom"),
+                    MenuRibbonBottom,
+                )),
+                Some(MenuItem::action(t!("menubar-ribbon-left"), MenuRibbonLeft)),
+                Some(MenuItem::action(
+                    t!("menubar-ribbon-right"),
+                    MenuRibbonRight,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-ribbon-float"),
+                    MenuRibbonFloat,
+                )),
             ],
         ),
         submenu(
-            "Toolbars",
+            t!("menubar-toolbars"),
             vec![
-                Some(MenuItem::action("New Toolbar", MenuNewToolbar)),
+                Some(MenuItem::action(t!("menubar-new-toolbar"), MenuNewToolbar)),
                 Some(MenuItem::action(
-                    "Customize Toolbars\u{2026}",
+                    t!("menubar-customize-toolbars"),
                     MenuCustomizeToolbars,
                 )),
             ],
@@ -302,15 +339,15 @@ fn view_menu() -> Vec<MenuItem> {
         // The palette is a keyboard tool, but a shortcut nobody can find is
         // recall, not recognition: the menu is where its name and its keys
         // are on show.
-        MenuItem::action("Quick Open\u{2026}", MenuQuickOpen),
-        MenuItem::action("Command Palette\u{2026}", MenuCommandPalette),
+        MenuItem::action(t!("menubar-quick-open"), MenuQuickOpen),
+        MenuItem::action(t!("menubar-command-palette"), MenuCommandPalette),
     ];
     // Studio's View tab holds these debugging tools; they stay in Window
     // too, with every other dock. Local Run's, always on since it graduated.
     view.extend([
         MenuItem::separator(),
-        MenuItem::action("Remote Inspector", MenuToggleRemoteInspector),
-        MenuItem::action("Leak Finder", MenuToggleLeakFinder),
+        MenuItem::action(t!("menubar-remote-inspector"), MenuToggleRemoteInspector),
+        MenuItem::action(t!("menubar-leak-finder"), MenuToggleLeakFinder),
         MenuItem::action("MicroProfiler", MenuToggleMicroProfiler),
     ]);
     view
@@ -318,11 +355,11 @@ fn view_menu() -> Vec<MenuItem> {
 
 fn test_menu() -> Vec<MenuItem> {
     vec![
-        MenuItem::action("Play", MenuPlay),
-        MenuItem::action("Run (local)", MenuRunLocal),
-        MenuItem::action("Stop", MenuStop),
+        MenuItem::action(t!("menubar-play"), MenuPlay),
+        MenuItem::action(t!("menubar-run-local"), MenuRunLocal),
+        MenuItem::action(t!("menubar-stop"), MenuStop),
         MenuItem::separator(),
-        MenuItem::action("Controller Emulator", MenuControllerEmulator),
+        MenuItem::action(t!("menubar-controller-emulator"), MenuControllerEmulator),
     ]
 }
 
@@ -332,84 +369,114 @@ fn test_menu() -> Vec<MenuItem> {
 /// editor's own docks, then Reset Layout. Flat it ran to thirty rows.
 fn window_menu() -> Vec<MenuItem> {
     vec![
-        MenuItem::action("Toolbox", MenuToggleToolbox),
-        MenuItem::action("Properties", MenuToggleProperties),
-        MenuItem::action("Explorer", MenuToggleExplorer),
-        MenuItem::action("Output", MenuToggleOutput),
-        MenuItem::action("Insert Object\u{2026}", MenuInsertObject),
+        MenuItem::action(t!("menubar-toolbox"), MenuToggleToolbox),
+        MenuItem::action(t!("menubar-properties"), MenuToggleProperties),
+        MenuItem::action(t!("menubar-explorer"), MenuToggleExplorer),
+        MenuItem::action(t!("menubar-output"), MenuToggleOutput),
+        MenuItem::action(t!("menubar-insert-object"), MenuInsertObject),
         MenuItem::separator(),
         submenu(
             "3D",
             vec![
-                Some(MenuItem::action("Terrain Editor", MenuToggleTerrainEditor)),
-                Some(MenuItem::action("Viewport", MenuToggleViewport)),
-            ],
-        ),
-        submenu(
-            "Collaboration",
-            vec![
-                Some(MenuItem::action("Collaborators", MenuToggleCollaborators)),
-                Some(MenuItem::action("Playtests", MenuTogglePlaytests)),
-            ],
-        ),
-        submenu(
-            "Debug",
-            vec![
-                Some(MenuItem::action("Call Stack", MenuToggleCallStack)),
-                Some(MenuItem::action("Watch", MenuToggleWatch)),
                 Some(MenuItem::action(
-                    "Remote Inspector",
+                    t!("menubar-terrain-editor"),
+                    MenuToggleTerrainEditor,
+                )),
+                Some(MenuItem::action(t!("menubar-viewport"), MenuToggleViewport)),
+            ],
+        ),
+        submenu(
+            t!("menubar-collaboration"),
+            vec![
+                Some(MenuItem::action(
+                    t!("menubar-collaborators"),
+                    MenuToggleCollaborators,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-playtests"),
+                    MenuTogglePlaytests,
+                )),
+            ],
+        ),
+        submenu(
+            t!("menubar-debug"),
+            vec![
+                Some(MenuItem::action(
+                    t!("menubar-call-stack"),
+                    MenuToggleCallStack,
+                )),
+                Some(MenuItem::action(t!("menubar-watch"), MenuToggleWatch)),
+                Some(MenuItem::action(
+                    t!("menubar-remote-inspector"),
                     MenuToggleRemoteInspector,
                 )),
-                Some(MenuItem::action("Leak Finder", MenuToggleLeakFinder)),
-                Some(MenuItem::action("Load Test", MenuToggleLoadTest)),
-                Some(MenuItem::action("Asset Manager", MenuToggleAssetManager)),
+                Some(MenuItem::action(
+                    t!("menubar-leak-finder"),
+                    MenuToggleLeakFinder,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-load-test"),
+                    MenuToggleLoadTest,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-asset-manager"),
+                    MenuToggleAssetManager,
+                )),
             ],
         ),
         submenu(
-            "Input",
+            t!("menubar-input"),
             vec![Some(MenuItem::action(
-                "Input Actions",
+                t!("menubar-input-actions"),
                 MenuToggleInputActions,
             ))],
         ),
         submenu(
-            "Localization",
+            t!("menubar-localization"),
             vec![Some(MenuItem::action(
-                "Localization",
+                t!("menubar-localization"),
                 MenuToggleLocalization,
             ))],
         ),
         submenu(
-            "Performance",
+            t!("menubar-performance"),
             vec![Some(MenuItem::action(
                 "MicroProfiler",
                 MenuToggleMicroProfiler,
             ))],
         ),
         submenu(
-            "Script",
+            t!("menubar-script"),
             vec![
-                Some(MenuItem::action("Command Bar", MenuToggleCommandBar)),
-                Some(MenuItem::action("Find in Place", MenuToggleFindInPlace)),
                 Some(MenuItem::action(
-                    "Script Analysis",
+                    t!("menubar-command-bar"),
+                    MenuToggleCommandBar,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-find-in-place"),
+                    MenuToggleFindInPlace,
+                )),
+                Some(MenuItem::action(
+                    t!("menubar-script-analysis"),
                     MenuToggleScriptAnalysis,
                 )),
                 // A window rather than a dock, listed with the docks that
                 // read the place's scripts.
-                Some(MenuItem::action("Require Graph", MenuRequireGraph)),
+                Some(MenuItem::action(
+                    t!("menubar-require-graph"),
+                    MenuRequireGraph,
+                )),
             ],
         ),
         MenuItem::separator(),
         // This editor's own docks, the ones Studio has no home for.
         // Roblox lists Style Editor under UI in its overview docs.
-        MenuItem::action("Style Editor", MenuStyleEditor),
-        MenuItem::action("Layers", MenuToggleLayers),
+        MenuItem::action(t!("menubar-style-editor"), MenuStyleEditor),
+        MenuItem::action(t!("menubar-layers"), MenuToggleLayers),
         MenuItem::action("Loren", MenuToggleLoren),
-        MenuItem::action("Security Audit", MenuToggleSecurityAudit),
-        MenuItem::action("Pre-publish Check", MenuTogglePrePublish),
+        MenuItem::action(t!("menubar-security-audit"), MenuToggleSecurityAudit),
+        MenuItem::action(t!("menubar-pre-publish"), MenuTogglePrePublish),
         MenuItem::separator(),
-        MenuItem::action("Reset Layout", MenuResetLayout),
+        MenuItem::action(t!("menubar-reset-layout"), MenuResetLayout),
     ]
 }

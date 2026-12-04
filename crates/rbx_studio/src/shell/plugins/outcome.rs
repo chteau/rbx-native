@@ -117,13 +117,13 @@ impl Shell {
             // neither, so the request is said rather than dropped.
             StudioAction::SaveSelectedToRoblox | StudioAction::CurveEditor { .. } => {
                 let what = match action {
-                    StudioAction::SaveSelectedToRoblox => "Save to Roblox",
-                    _ => "the sound curve editor",
+                    StudioAction::SaveSelectedToRoblox => {
+                        t!("plugins2-save-to-roblox-unavailable")
+                    }
+                    _ => t!("plugins2-curve-editor-unavailable"),
                 };
-                self.output.push_plugin(
-                    "Plugin",
-                    Feedback::Info(format!("{what} is not available in rbx-native yet")),
-                );
+                self.output
+                    .push_plugin(t!("plugins2-plugin"), Feedback::Info(what.to_string()));
             }
         }
     }
@@ -134,7 +134,7 @@ impl Shell {
             .as_ref()
             .and_then(|host| host.plugins().into_iter().find(|p| p.id == plugin))
             .map(|p| p.name)
-            .unwrap_or_else(|| "Plugin".to_string())
+            .unwrap_or_else(|| t!("plugins2-plugin").to_string())
     }
 
     /// Opening a tab needs the window, which an outcome is applied without,

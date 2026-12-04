@@ -78,7 +78,7 @@ impl Shell {
             return;
         }
         self.edit_gui_tree(
-            "arrange",
+            t!("uieditor5-arrange-action"),
             |dom, _| {
                 for (parent, order) in plans {
                     // Re-parenting in place appends: doing it to every one

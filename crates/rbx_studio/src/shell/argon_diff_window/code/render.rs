@@ -181,7 +181,7 @@ impl ArgonDiffWindow {
                             .font_family(tokens::font_mono())
                             .text_size(px(11.))
                             .text_color(tokens::text3())
-                            .child(format!("{hidden} unchanged lines")),
+                            .child(tn!(*hidden, "argondiffwindow-code-unchanged")),
                     )
                     .into_any_element(),
                 CodeRow::Limit { more, limit } => h_flex()
@@ -195,9 +195,7 @@ impl ArgonDiffWindow {
                             .text_size(tokens::text_sm())
                             .line_height(tokens::line_sm())
                             .text_color(tokens::text3())
-                            .child(format!(
-                                "And {more} more lines \u{b7} Diff Lines Limit is {limit}"
-                            )),
+                            .child(tn!(*more, "argondiffwindow-code-limit", limit = limit)),
                     )
                     .into_any_element(),
             }
@@ -259,7 +257,7 @@ fn expander(key: usize, hidden: usize, width: f32, this: Entity<ArgonDiffWindow>
     if hidden == 0 {
         return div().w(px(width)).flex_none().into_any_element();
     }
-    let label = SharedString::from(format!("Show {hidden} unchanged lines"));
+    let label = SharedString::from(tn!(hidden, "argondiffwindow-code-show-unchanged"));
     div()
         .id(("argon-diff-expand", key))
         .w(px(width))

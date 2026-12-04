@@ -270,9 +270,9 @@ impl Shell {
                     .line_height(tokens::line_sm())
                     .text_color(tokens::text_placeholder())
                     .child(if self.output.is_empty() {
-                        "Nothing run yet."
+                        t!("output-empty")
                     } else {
-                        "No entries match this filter."
+                        t!("output-no-match")
                     }),
             )
         } else {

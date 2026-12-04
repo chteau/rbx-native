@@ -129,7 +129,7 @@ fn node(
             div()
                 .pl(px(INDENT))
                 .text_color(tokens::text_muted())
-                .child(format!("… {} more", table.more)),
+                .child(tn!(table.more, "output-table-more")),
         );
     }
     body.child(div().pl(px(4.)).child("}")).into_any_element()

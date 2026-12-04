@@ -27,11 +27,15 @@ impl Shell {
         let mut scale = vec![segmented(
             "avatar-scale",
             &[
-                (0, "Player Choice", "Use players' choice of scale"),
+                (
+                    0,
+                    t!("avatardock-player-choice"),
+                    t!("avatardock-scale-player-describe"),
+                ),
                 (
                     1,
-                    "Custom Scale",
-                    "Scale avatars uniformly to a custom, absolute height or range",
+                    t!("avatardock-scale-custom"),
+                    t!("avatardock-scale-custom-describe"),
                 ),
             ],
             rules.enum_of(dom, SCALE_MODE),
@@ -41,7 +45,7 @@ impl Shell {
         if rules.enum_of(dom, SCALE_MODE) == 1 {
             let (min, max) = rules.range_of(dom, WORLD_HEIGHT);
             let ranged = self.avatar.height_range.unwrap_or(min != max);
-            scale.push(label("Height").into_any_element());
+            scale.push(label(t!("avatardock-height")).into_any_element());
             let control = if ranged {
                 fields_row(
                     vec![
@@ -49,19 +53,24 @@ impl Shell {
                         field(fields.input(Field::HeightMax), 70., "", cx),
                     ],
                     "-",
-                    "studs",
+                    t!("avatardock-studs"),
                 )
             } else {
                 h_flex()
                     .gap(px(12.))
                     .items_center()
                     .child(div().w(px(220.)).child(rail_slider(fields.height(), cx)))
-                    .child(field(fields.input(Field::Height), 70., "studs", cx))
+                    .child(field(
+                        fields.input(Field::Height),
+                        70.,
+                        t!("avatardock-studs"),
+                        cx,
+                    ))
             };
             scale.push(control.into_any_element());
             scale.push(check_row(
                 "avatar-height-range",
-                "Set minimum and maximum",
+                t!("avatardock-height-range"),
                 ranged,
                 cx,
                 move |shell, cx| {
@@ -78,11 +87,15 @@ impl Shell {
         let mut appearance = vec![segmented(
             "avatar-appearance",
             &[
-                (0, "Player Choice", "Use players' choice of body appearance"),
+                (
+                    0,
+                    t!("avatardock-player-choice"),
+                    t!("avatardock-appearance-player-describe"),
+                ),
                 (
                     1,
-                    "Custom Parts",
-                    "Replace specific avatar parts with custom parts",
+                    t!("avatardock-appearance-custom"),
+                    t!("avatardock-appearance-custom-describe"),
                 ),
             ],
             self.avatar_slot_mode(APPEARANCE_MODE, Group::Body),
@@ -98,13 +111,13 @@ impl Shell {
             &[
                 (
                     0,
-                    "Player Choice",
-                    "Use players' choice of Build settings in the Customize Avatar page",
+                    t!("avatardock-player-choice"),
+                    t!("avatardock-build-player-describe"),
                 ),
                 (
                     1,
-                    "Custom Build",
-                    "Configure players' Build settings of Customize Avatar page",
+                    t!("avatardock-build-custom"),
+                    t!("avatardock-build-custom-describe"),
                 ),
             ],
             rules.enum_of(dom, BUILD_MODE),
@@ -121,7 +134,7 @@ impl Shell {
                             .size(px(13.))
                             .text_color(tokens::warning()),
                     )
-                    .child(note("This feature will apply to R15 avatars only"))
+                    .child(note(t!("avatardock-build-r15-only")))
                     .into_any_element(),
             );
         }
@@ -130,7 +143,12 @@ impl Shell {
                 h_flex()
                     .gap(px(8.))
                     .items_center()
-                    .child(div().w(px(110.)).flex_none().child(label(range.label)))
+                    .child(
+                        div()
+                            .w(px(110.))
+                            .flex_none()
+                            .child(label(crate::i18n::text(range.label))),
+                    )
                     .child(fields_row(
                         vec![
                             field(fields.input(Field::Build(row, false)), 60., "", cx),
@@ -143,9 +161,9 @@ impl Shell {
             }));
         }
         vec![
-            section(self, "Scale", scale, cx),
-            section(self, "Appearance", appearance, cx),
-            section(self, "Build", build, cx),
+            section(self, t!("avatardock-section-scale"), scale, cx),
+            section(self, t!("avatardock-section-appearance"), appearance, cx),
+            section(self, t!("avatardock-section-build"), build, cx),
         ]
     }
 

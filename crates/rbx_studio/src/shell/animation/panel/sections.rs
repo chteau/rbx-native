@@ -43,43 +43,49 @@ impl Shell {
                     })
             })
             .collect();
-        let style_label = easing.map_or(if any { "Mixed" } else { "Easing" }, |e| e.0.label());
-        let direction_label = easing.map_or("Direction", |e| e.1.label());
+        let style_label = easing.map_or(
+            if any {
+                t!("animation3-mixed")
+            } else {
+                t!("animation3-easing")
+            },
+            |e| e.0.label(),
+        );
+        let direction_label = easing.map_or(t!("animation3-direction"), |e| e.1.label());
         let has_joint = joint.is_some();
-        let joint_label = joint.unwrap_or_else(|| "No joint selected".into());
-        section("Keyframe")
-            .child(label(format!(
-                "Joint: {joint_label} · frame {}",
-                self.anim.editor.frame()
+        let joint_label = joint.unwrap_or_else(|| t!("animation3-no-joint").into());
+        section(t!("animation3-keyframe"))
+            .child(label(t!(
+                "animation3-joint-frame",
+                joint = joint_label,
+                frame = self.anim.editor.frame()
             )))
-            .child(xyz_row("Rotation °", rotation))
-            .child(xyz_row("Position", position))
+            .child(xyz_row(t!("animation3-rotation"), rotation))
+            .child(xyz_row(t!("animation3-position"), position))
             .child(
                 h_flex()
                     .gap(px(6.))
                     .child(
-                        wide_button("anim-key-joint", "Key joint (I)", has_joint).on_click(
-                            cx.listener(|shell, _, _, cx| {
+                        wide_button("anim-key-joint", t!("animation3-key-joint"), has_joint)
+                            .on_click(cx.listener(|shell, _, _, cx| {
                                 let joint = shell.anim.editor.joint.clone();
                                 if joint.is_some() {
                                     shell.key_joints(joint.as_deref(), cx);
                                 }
-                            }),
-                        ),
+                            })),
                     )
                     .child(
-                        wide_button("anim-key-all", "Key all", true)
+                        wide_button("anim-key-all", t!("animation3-key-all"), true)
                             .on_click(cx.listener(|shell, _, _, cx| shell.key_joints(None, cx))),
                     )
                     .child(
-                        wide_button("anim-reset-joint", "Reset", has_joint).on_click(cx.listener(
-                            |shell, _, _, cx| {
+                        wide_button("anim-reset-joint", t!("animation3-reset"), has_joint)
+                            .on_click(cx.listener(|shell, _, _, cx| {
                                 if let Some(j) = shell.anim.editor.joint.clone() {
                                     shell.anim.editor.key(&j, Frame::IDENTITY);
                                     cx.notify();
                                 }
-                            },
-                        )),
+                            })),
                     ),
             )
             .child(
@@ -104,7 +110,7 @@ impl Shell {
                         ))
                     })
                     .when(!any, |this| {
-                        this.child(label("Select keys to set their easing".into()))
+                        this.child(label(t!("animation3-select-keys-easing").into()))
                     }),
             )
     }
@@ -125,20 +131,23 @@ impl Shell {
             .flat_map(|k| k.markers.iter().map(|m| m.name.clone()))
             .collect();
         let listed = if here.is_empty() {
-            "No event at the playhead".to_owned()
+            t!("animation3-no-event").to_owned()
         } else {
             here.join(", ")
         };
-        section("Events")
+        section(t!("animation3-events"))
             .child(label(listed))
-            .child(field_row("Add", marker))
+            .child(field_row(t!("animation3-add"), marker))
             .child(
-                wide_button("anim-remove-events", "Remove events here", !here.is_empty()).on_click(
-                    cx.listener(|shell, _, _, cx| {
-                        shell.anim.editor.remove_markers_here();
-                        cx.notify();
-                    }),
-                ),
+                wide_button(
+                    "anim-remove-events",
+                    t!("animation3-remove-events"),
+                    !here.is_empty(),
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.anim.editor.remove_markers_here();
+                    cx.notify();
+                })),
             )
     }
 
@@ -152,11 +161,11 @@ impl Shell {
             h_flex()
                 .gap(px(6.))
                 .child(
-                    wide_button("anim-paste-blender", "Paste from Blender", true)
+                    wide_button("anim-paste-blender", t!("animation3-paste-blender"), true)
                         .on_click(cx.listener(|shell, _, _, cx| shell.paste_blender_animation(cx))),
                 )
                 .child(
-                    wide_button("anim-copy-blender", "Copy for Blender", true)
+                    wide_button("anim-copy-blender", t!("animation3-copy-blender"), true)
                         .on_click(cx.listener(|shell, _, _, cx| shell.copy_blender_animation(cx))),
                 ),
         )

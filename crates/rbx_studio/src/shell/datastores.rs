@@ -148,6 +148,8 @@ pub(crate) struct DataStoresWindow {
     /// The shell's `roblox.changes` this window last caught up with.
     seen: u64,
     focus: FocusHandle,
+    /// The language the placeholders and window title were set in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
     /// Polls the rate-limit counter while requests are out.
     _poll: Option<Task<()>>,
@@ -156,7 +158,7 @@ pub(crate) struct DataStoresWindow {
 impl Shell {
     /// Brings Data Stores forward, opening it if it isn't.
     pub(crate) fn open_data_stores(&mut self, cx: &mut Context<Self>) {
-        if self.offline_refuses("Data Stores", cx) {
+        if self.offline_refuses(t!("datastores-title"), cx) {
             return;
         }
         if let Some(existing) = &self.data_stores {
@@ -190,7 +192,7 @@ impl DataStoresWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Data Stores".into()),
+                title: Some(t!("datastores-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -253,6 +255,7 @@ impl DataStoresWindow {
             picker: None,
             seen,
             focus,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
             _poll: None,
         };
@@ -328,6 +331,10 @@ impl DataStoresWindow {
 impl DataStoresWindow {
     /// Fills the fields `reseed` holds; called first thing in render.
     fn reseed_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("datastores-title"));
+            self.inputs.retranslate(window, cx);
+        }
         for (field, text) in std::mem::take(&mut self.reseed) {
             self.inputs.set(field, text, window, cx);
         }

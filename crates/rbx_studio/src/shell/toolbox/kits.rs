@@ -157,7 +157,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Add a CC0 pack (.zip)".into()),
+            prompt: Some(t!("toolbox-kits-add-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -171,10 +171,10 @@ impl Shell {
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 shell.toolbox.kits.status = Some(match added {
-                    Ok(pack) => Ok(format!(
-                        "Added {} ({} models)",
-                        pack.name,
-                        pack.models.len()
+                    Ok(pack) => Ok(tn!(
+                        pack.models.len(),
+                        "toolbox-kits-added",
+                        name = pack.name
                     )),
                     Err(err) => Err(err),
                 });
@@ -218,14 +218,18 @@ impl Shell {
                             .dom
                             .get(only.root)
                             .map_or_else(String::new, |i| i.name().to_owned()),
-                        _ => format!("{count} models"),
+                        _ => tn!(count, "toolbox-kits-models"),
                     };
                     let contents = row(prepared);
                     let contents: Vec<&WeakDom> = contents.iter().collect();
                     shell.toolbox_place(&contents, name.clone(), cx)?;
                     Ok(match notes.is_empty() {
-                        true => format!("Imported {name}"),
-                        false => format!("Imported {name}. {}", notes.join(" ")),
+                        true => t!("toolbox-kits-imported", name = name),
+                        false => t!(
+                            "toolbox-kits-imported-notes",
+                            name = name,
+                            notes = notes.join(" ")
+                        ),
                     })
                 });
                 let browser = &mut shell.toolbox.kits;

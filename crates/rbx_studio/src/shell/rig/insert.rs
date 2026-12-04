@@ -17,7 +17,7 @@ use super::{build_rig, BodyScale, BodyShape, JointStyle, RigOptions, RigType, V3
 /// A downloaded avatar and the fates [`avatar::apply_packages`] gave its items.
 type Import<'a> = (&'a Avatar, &'a [Worn], Vec<Fate>);
 
-const SOURCE: &str = "Rig";
+const SOURCE: &str = key!("rig4-source");
 
 impl Shell {
     pub(crate) fn confirm_rig_dialog(&mut self, cx: &mut Context<Self>) {
@@ -67,8 +67,11 @@ impl Shell {
         joints: JointStyle,
         cx: &mut Context<Self>,
     ) {
-        let label = user.map_or_else(|| "My Avatar".to_string(), |id| format!("Player {id}"));
-        self.rig_report(Ok(format!("Fetching {label}\u{2026}")), cx);
+        let label = user.map_or_else(
+            || t!("rig4-my-avatar").to_string(),
+            |id| t!("rig4-player-id", id = id),
+        );
+        self.rig_report(Ok(t!("rig4-fetching", who = label)), cx);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -77,24 +80,32 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| match result {
                 Ok(fetched) => {
                     for line in &fetched.log {
-                        shell.output.push(SOURCE, Feedback::Output(line.clone()));
+                        shell
+                            .output
+                            .push(crate::i18n::text(SOURCE), Feedback::Output(line.clone()));
                     }
                     let mut options =
                         avatar::options_for(&fetched.avatar, joints, [0.; 3], rig_type);
                     let early = avatar::apply_packages(&mut options, &fetched.worn);
                     let own = avatar::own_type(&fetched.avatar);
                     if options.rig_type != own {
-                        let message = format!(
-                            "{label} is {own:?}; built onto the {:?} body, as picked",
-                            options.rig_type
+                        let message = t!(
+                            "rig4-type-overridden",
+                            who = label,
+                            own = format!("{own:?}"),
+                            picked = format!("{:?}", options.rig_type)
                         );
-                        shell.output.push(SOURCE, Feedback::Output(message));
+                        shell
+                            .output
+                            .push(crate::i18n::text(SOURCE), Feedback::Output(message));
                     }
                     shell.place_rig(options, Some((&fetched.avatar, &fetched.worn, early)), cx);
                 }
                 // Nothing is inserted: a default body here would pass for
                 // the player's own.
-                Err(err) => shell.rig_report(Err(format!("{label}: {err}")), cx),
+                Err(err) => {
+                    shell.rig_report(Err(t!("rig4-fetch-failed", who = label, error = err)), cx)
+                }
             });
         })
         .detach();
@@ -108,7 +119,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(workspace) = explorer::find_by_name(&self.dom, "Workspace") else {
-            return self.rig_report(Err("The place has no Workspace".into()), cx);
+            return self.rig_report(Err(t!("rig4-no-workspace").into()), cx);
         };
         options.feet = spawn_top(&self.dom, workspace);
         self.push_history();
@@ -128,19 +139,26 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         for note in notes {
-            self.output
-                .push(SOURCE, Feedback::Warning(format!("Not applied: {note}")));
+            self.output.push(
+                crate::i18n::text(SOURCE),
+                Feedback::Warning(t!("rig4-not-applied", note = note)),
+            );
         }
         let name = self
             .dom
             .get(rig)
             .map_or_else(String::new, |i| i.name().to_owned());
-        let wearing = if total == 0 {
-            String::new()
+        let inserted = if total == 0 {
+            t!("rig4-inserted", name = name)
         } else {
-            format!(", wearing {dressed} of {total} items")
+            tn!(
+                total,
+                "rig4-inserted-wearing",
+                name = name,
+                dressed = dressed
+            )
         };
-        self.rig_report(Ok(format!("Inserted {name}{wearing}")), cx);
+        self.rig_report(Ok(inserted), cx);
         // Built for the Animation Editor (its own buttons, or the dialog
         // opened from it): the new rig is the one it animates.
         if self.document == crate::shell::chrome::Document::Animation {
@@ -153,7 +171,8 @@ impl Shell {
             Ok(message) => Feedback::Output(message),
             Err(message) => Feedback::Error(message),
         };
-        self.output.push_once(SOURCE, feedback.clone());
+        self.output
+            .push_once(crate::i18n::text(SOURCE), feedback.clone());
         self.command_bar.set_feedback(feedback);
         cx.notify();
     }

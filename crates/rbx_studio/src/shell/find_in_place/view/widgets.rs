@@ -11,14 +11,6 @@ use super::super::scan::{File, Hit};
 use crate::shell::Shell;
 use crate::tokens;
 
-pub(super) fn plural(count: usize) -> &'static str {
-    if count == 1 {
-        ""
-    } else {
-        "s"
-    }
-}
-
 /// One match: its line number, then the line with the match marked. With a
 /// replacement previewed, the old text is struck out and the new follows it.
 pub(super) fn hit_row(

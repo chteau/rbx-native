@@ -86,9 +86,9 @@ impl Mode {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Mode::Min => "Min",
-            Mode::Center => "Center",
-            Mode::Max => "Max",
+            Mode::Min => t!("misc1-align-min"),
+            Mode::Center => t!("misc1-align-center"),
+            Mode::Max => t!("misc1-align-max"),
         }
     }
 }
@@ -105,8 +105,8 @@ impl Space {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Space::World => "World",
-            Space::Local => "Local",
+            Space::World => t!("misc1-align-world"),
+            Space::Local => t!("misc1-align-local"),
         }
     }
 }
@@ -123,8 +123,8 @@ impl RelativeTo {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            RelativeTo::SelectionBounds => "Selection Bounds",
-            RelativeTo::ActiveObject => "Active Object",
+            RelativeTo::SelectionBounds => t!("misc1-align-selection-bounds"),
+            RelativeTo::ActiveObject => t!("misc1-align-active-object"),
         }
     }
 }

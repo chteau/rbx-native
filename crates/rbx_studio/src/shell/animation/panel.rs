@@ -53,6 +53,7 @@ pub(in crate::shell) struct Fields {
     /// Set once an event is added from the field: it is emptied on the next
     /// render, which has the `Window` that takes.
     clear_marker: bool,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -95,15 +96,30 @@ impl Shell {
             ));
             input
         };
-        let name = make(Field::Name, "Animation name", window, cx);
+        let name = make(Field::Name, t!("animation3-name-placeholder"), window, cx);
         let rotation = [0, 1, 2].map(|i| make(Field::Rotation(i), "0", window, cx));
         let position = [0, 1, 2].map(|i| make(Field::Position(i), "0", window, cx));
-        let marker = make(Field::Marker, "Event name", window, cx);
+        let marker = make(
+            Field::Marker,
+            t!("animation3-event-placeholder"),
+            window,
+            cx,
+        );
         let curve = [
-            make(Field::CurveValue, "Value", window, cx),
-            make(Field::CurveTime, "Frame", window, cx),
-            make(Field::Tangent { left: true }, "Auto", window, cx),
-            make(Field::Tangent { left: false }, "Auto", window, cx),
+            make(Field::CurveValue, t!("animation3-value"), window, cx),
+            make(Field::CurveTime, t!("animation3-frame"), window, cx),
+            make(
+                Field::Tangent { left: true },
+                t!("animation3-tangent-auto"),
+                window,
+                cx,
+            ),
+            make(
+                Field::Tangent { left: false },
+                t!("animation3-tangent-auto"),
+                window,
+                cx,
+            ),
         ];
         let autorig = [0, 1, 2].map(|i| make(Field::AutorigAxis(i), "0", window, cx));
         self.anim.fields = Some(Fields {
@@ -116,8 +132,31 @@ impl Shell {
             face_region: 0,
             face_sliders: std::collections::HashMap::new(),
             clear_marker: false,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         });
+    }
+
+    fn follow_field_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = &mut self.anim.fields else {
+            return;
+        };
+        if !crate::i18n::changed(&mut f.lang) {
+            return;
+        }
+        let [value, time, left, right] = &f.curve;
+        for (input, placeholder) in [
+            (&f.name, t!("animation3-name-placeholder")),
+            (&f.marker, t!("animation3-event-placeholder")),
+            (value, t!("animation3-value")),
+            (time, t!("animation3-frame")),
+            (left, t!("animation3-tangent-auto")),
+            (right, t!("animation3-tangent-auto")),
+        ] {
+            input.update(cx, |state, cx| {
+                state.set_placeholder(placeholder, window, cx)
+            });
+        }
     }
 
     fn commit_field(&mut self, field: Field, text: &str, cx: &mut Context<Self>) {
@@ -147,7 +186,7 @@ impl Shell {
                     return;
                 };
                 let Some(joint) = self.anim.editor.joint.clone() else {
-                    self.anim.warn("Pick a joint in the channel list first");
+                    self.anim.warn(t!("animation3-pick-joint-first"));
                     cx.notify();
                     return;
                 };
@@ -180,6 +219,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.ensure_fields(window, cx);
+        self.follow_field_language(window, cx);
         let joint = self.anim.editor.joint.clone();
         let pose = joint
             .as_ref()
@@ -233,7 +273,7 @@ impl Shell {
             .bg(tokens::dock())
             .border_l(px(1.))
             .border_color(tokens::border())
-            .child(title("Animation"))
+            .child(title(t!("animation3-title")))
             // A mesh being rigged comes first: the stage leaves the panel
             // little height, and the auto-rigger's controls are what the
             // panel is open for.
@@ -259,7 +299,7 @@ impl Shell {
                     .unwrap_or_default();
                 format!("{name} · {}", super::rig_summary(&b.rig))
             }
-            None => "No rig: select a character in the Explorer or the 3D view".into(),
+            None => t!("animation3-no-rig").into(),
         };
         // The Auto-rig section carries its own Publish while it is open.
         let publishable = self.anim_autorig().is_none() && self.publishable_rig().is_some();
@@ -268,13 +308,13 @@ impl Shell {
             crate::shell::rig::JointStyle::AnimationConstraint => "R15 · AnimationConstraint",
             crate::shell::rig::JointStyle::Motor6D => "R15 · Motor6D",
         };
-        section("Rigging")
+        section(t!("animation3-rigging"))
             .child(label(summary))
             .child(
                 h_flex()
                     .gap(px(6.))
                     .child(
-                        wide_button("anim-insert-r15", "Insert R15", true)
+                        wide_button("anim-insert-r15", t!("animation3-insert-r15"), true)
                             .tooltip(move |window, cx| {
                                 crate::shell::tooltip::text(r15_label, window, cx)
                             })
@@ -283,40 +323,41 @@ impl Shell {
                             })),
                     )
                     .child(
-                        wide_button("anim-insert-r6", "Insert R6", true).on_click(cx.listener(
-                            |shell, _, _, cx| {
+                        wide_button("anim-insert-r6", t!("animation3-insert-r6"), true).on_click(
+                            cx.listener(|shell, _, _, cx| {
                                 shell.insert_stock_rig(crate::shell::rig::RigType::R6, None, cx);
-                            },
-                        )),
+                            }),
+                        ),
                     ),
             )
             .child(
                 h_flex()
                     .gap(px(6.))
                     .child(
-                        wide_button("anim-use-rig", "Use selected rig", true).on_click(
+                        wide_button("anim-use-rig", t!("animation3-use-rig"), true).on_click(
                             cx.listener(|shell, _, _, cx| {
                                 if !shell.bind_selected_rig(cx) {
-                                    shell.anim.warn("The selection is not inside a rig");
+                                    shell.anim.warn(t!("animation3-selection-not-rig"));
                                 }
                                 cx.notify();
                             }),
                         ),
                     )
                     .child(
-                        wide_button("anim-rig-builder", "Rig Builder…", true).on_click(
-                            cx.listener(|shell, _, _, cx| RibbonCommand::RigBuilder.run(shell, cx)),
-                        ),
+                        wide_button("anim-rig-builder", t!("animation3-rig-builder"), true)
+                            .on_click(cx.listener(|shell, _, _, cx| {
+                                RibbonCommand::RigBuilder.run(shell, cx)
+                            })),
                     ),
             )
             .child(
                 h_flex()
                     .gap(px(6.))
                     .child(
-                        wide_button("anim-autorig", "Auto-rig a mesh…", true)
+                        wide_button("anim-autorig", t!("animation3-autorig-mesh"), true)
                             .tooltip(|window, cx| {
                                 crate::shell::tooltip::text(
-                                    "Fit an R15 skeleton to an unrigged character (FBX, OBJ or glTF) and cut it into its 15 body parts",
+                                    t!("animation3-autorig-mesh-tooltip"),
                                     window,
                                     cx,
                                 )
@@ -330,7 +371,7 @@ impl Shell {
                             publish_button("anim-publish-rig", self.anim.publishing)
                                 .tooltip(|window, cx| {
                                     crate::shell::tooltip::text(
-                                        "Upload this rig's body parts to Roblox and point the rig at them",
+                                        t!("animation3-publish-rig-tooltip"),
                                         window,
                                         cx,
                                     )
@@ -349,11 +390,12 @@ impl Shell {
         let e = &self.anim.editor;
         let (looped, priority, fps) = (e.clip.looped, e.clip.priority, e.fps);
         let frames = (e.clip.length() * fps as f32).round() as i64;
-        let length = format!(
-            "{frames} frames · {:.2} s{}",
-            e.clip.length(),
-            if e.dirty { " · unsaved" } else { "" }
-        );
+        let seconds = format!("{:.2}", e.clip.length());
+        let length = if e.dirty {
+            tn!(frames, "animation3-clip-length-unsaved", seconds = seconds)
+        } else {
+            tn!(frames, "animation3-clip-length", seconds = seconds)
+        };
         let priorities = Priority::ALL
             .into_iter()
             .map(|p| {
@@ -368,7 +410,7 @@ impl Shell {
         let rates = [24, 30, 60]
             .into_iter()
             .map(|r| {
-                menu::item(format!("{r} fps"))
+                menu::item(t!("animation3-fps", rate = r))
                     .checked(r == fps)
                     .on_click(move |shell, cx| {
                         shell.anim.editor.fps = r;
@@ -377,15 +419,19 @@ impl Shell {
                     })
             })
             .collect();
-        section("Clip")
-            .child(field_row("Name", name))
+        section(t!("animation3-clip"))
+            .child(field_row(t!("animation3-name"), name))
             .child(
                 h_flex()
                     .gap(px(6.))
                     .child(
                         chrome::button(
                             "anim-loop",
-                            if looped { "Looping" } else { "Not looping" },
+                            if looped {
+                                t!("animation3-looping")
+                            } else {
+                                t!("animation3-not-looping")
+                            },
                             looped,
                         )
                         .on_click(cx.listener(|shell, _, _, cx| {
@@ -405,7 +451,7 @@ impl Shell {
                         self,
                         MenuId::AnimFps,
                         "anim-fps",
-                        &format!("{fps} fps"),
+                        &t!("animation3-fps", rate = fps),
                         rates,
                         cx,
                     )),
@@ -418,7 +464,7 @@ impl Shell {
                     // (Import ▾ / Export ▾ / Publish); only a fresh clip
                     // stays here, beside the clip's own settings.
                     .child(
-                        wide_button("anim-new", "New clip", true)
+                        wide_button("anim-new", t!("animation3-new-clip"), true)
                             .on_click(cx.listener(|shell, _, _, cx| shell.new_animation(cx))),
                     ),
             )

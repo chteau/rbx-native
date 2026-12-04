@@ -17,33 +17,35 @@ impl Shell {
             .gap(px(6.))
             .items_center()
             .child(
-                toggle("profiler-callgraph", "Callgraph", !flat).on_click(cx.listener(
-                    |shell, _, _, cx| {
+                toggle("profiler-callgraph", t!("profilerdock-callgraph"), !flat).on_click(
+                    cx.listener(|shell, _, _, cx| {
                         shell.profiler.flat = false;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .child(
-                toggle("profiler-functions", "Functions", flat).on_click(cx.listener(
-                    |shell, _, _, cx| {
+                toggle("profiler-functions", t!("profilerdock-functions"), flat).on_click(
+                    cx.listener(|shell, _, _, cx| {
                         shell.profiler.flat = true;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .child(div().flex_1())
             .when_some(self.profiler.report.as_ref(), |this, report| {
-                this.child(small(format!("{:.1} ms sampled", report.total_ms)))
+                this.child(small(t!(
+                    "profilerdock-sampled",
+                    time = format!("{:.1}", report.total_ms)
+                )))
             });
         let rows: Vec<AnyElement> = match &self.profiler.report {
             None => vec![div()
                 .px(px(8.))
-                .child(small(format!(
-                    "Start samples {}'s scripts {} times a second; Stop shows where the time \
-                     went, by frame task (Callgraph) or by function.",
-                    peer_label(self.profiler.peer),
-                    self.profiler.frequency
+                .child(small(t!(
+                    "profilerdock-sampling-help",
+                    peer = peer_label(self.profiler.peer),
+                    frequency = self.profiler.frequency
                 )))
                 .into_any_element()],
             Some(report) => {

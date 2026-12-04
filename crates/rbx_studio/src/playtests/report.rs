@@ -26,7 +26,10 @@ fn section(out: &mut String, title: &str, rows: &[String]) {
         out.push_str(&format!("- {row}\n"));
     }
     if rows.len() > SECTION_ROWS {
-        out.push_str(&format!("- …and {} more\n", rows.len() - SECTION_ROWS));
+        out.push_str(&format!(
+            "- {}\n",
+            tn!(rows.len() - SECTION_ROWS, "playtests-report-more")
+        ));
     }
 }
 
@@ -38,7 +41,10 @@ pub(crate) fn bug_report(recording: &Recording, note: &str) -> String {
             .players
             .iter()
             .find(|player| player.user == user)
-            .map_or_else(|| format!("player {user}"), |player| player.name.clone())
+            .map_or_else(
+                || t!("playtests-report-player", user = user),
+                |player| player.name.clone(),
+            )
     };
     let started = chrono::DateTime::from_timestamp(recording.started as i64, 0)
         .map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string())
@@ -50,23 +56,24 @@ pub(crate) fn bug_report(recording: &Recording, note: &str) -> String {
         .map(|player| player.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let mut out = format!("**Playtest: {}**\n", cut(&recording.name));
+    let mut out = format!(
+        "**{}**\n",
+        t!("playtests-report-title", name = cut(&recording.name))
+    );
     let note = note.trim();
     if !note.is_empty() {
         out.push_str(&format!("> {}\n", cut(note)));
     }
     out.push_str(&format!(
-        "{started} · {} · {} player{}{} · {} death{}\n",
+        "{started} · {} · {}{} · {}\n",
         clock(recording.duration),
-        summary.players,
-        if summary.players == 1 { "" } else { "s" },
+        tn!(summary.players, "playtests-players"),
         if players.is_empty() {
             String::new()
         } else {
             format!(" ({players})")
         },
-        summary.deaths,
-        if summary.deaths == 1 { "" } else { "s" },
+        tn!(summary.deaths, "playtests-deaths"),
     ));
     let at = |t: f32| format!("`{}`", clock(t));
     let rows = |pick: &dyn Fn(&super::Event) -> Option<String>| -> Vec<String> {
@@ -74,16 +81,24 @@ pub(crate) fn bug_report(recording: &Recording, note: &str) -> String {
     };
     section(
         &mut out,
-        "Errors and warnings",
+        t!("playtests-report-errors"),
         &rows(&|event| match event.kind {
-            EventKind::Error => Some(format!("{} Error: {}", at(event.t), cut(&event.label))),
-            EventKind::Warning => Some(format!("{} Warning: {}", at(event.t), cut(&event.label))),
+            EventKind::Error => Some(format!(
+                "{} {}",
+                at(event.t),
+                t!("playtests-report-error", message = cut(&event.label))
+            )),
+            EventKind::Warning => Some(format!(
+                "{} {}",
+                at(event.t),
+                t!("playtests-report-warning", message = cut(&event.label))
+            )),
             _ => None,
         }),
     );
     section(
         &mut out,
-        "Deaths",
+        t!("playtests-deaths"),
         &rows(&|event| {
             (event.kind == EventKind::Death)
                 .then(|| format!("{} {}", at(event.t), name_of(event.user)))
@@ -91,7 +106,7 @@ pub(crate) fn bug_report(recording: &Recording, note: &str) -> String {
     );
     section(
         &mut out,
-        "Markers",
+        t!("playtests-report-markers"),
         &rows(&|event| {
             (event.kind == EventKind::Mark).then(|| match event.data.trim() {
                 "" | "null" => format!("{} {}", at(event.t), cut(&event.label)),

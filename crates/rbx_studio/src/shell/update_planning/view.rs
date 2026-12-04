@@ -22,7 +22,18 @@ mod steps;
 const SIDEBAR: f32 = 248.;
 
 impl Render for UpdatePlanningWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("updateplanning-title"));
+            for (input, placeholder) in [
+                (&self.when, t!("updateplanning-when-placeholder")),
+                (&self.timer_label, t!("updateplanning-label-placeholder")),
+                (&self.timer_hours, t!("updateplanning-hours-placeholder")),
+            ] {
+                input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+            }
+            self.refresh_previews(cx);
+        }
         let now = chrono::Utc::now().timestamp();
         let body = match self.plan() {
             Some(plan) if !self.replan => self.steps_view(plan, now, cx).into_any_element(),
@@ -38,7 +49,7 @@ impl Render for UpdatePlanningWindow {
             .text_size(px(13.))
             .text_color(tokens::text())
             .child(crate::shell::chrome::window_topbar(
-                "Update Planning".into(),
+                t!("updateplanning-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -75,26 +86,34 @@ fn empty_state() -> impl IntoElement {
             div()
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("No experiences yet"),
+                .child(t!("updateplanning-empty-title")),
         )
         .child(
             div()
                 .text_color(tokens::text3())
-                .child("Open Home once so it lists your games, or link this place to one."),
+                .child(t!("updateplanning-empty-hint")),
         )
 }
 
 /// One line on what a plan is doing, for the sidebar.
 fn plan_line(plan: Option<&Plan>, now: i64) -> (String, Rgba) {
     match plan {
-        None => ("No update planned".into(), tokens::text3()),
-        Some(plan) if plan.cancelled => ("Cancelled".into(), tokens::text3()),
+        None => (t!("updateplanning-line-none").into(), tokens::text3()),
+        Some(plan) if plan.cancelled => {
+            (t!("updateplanning-line-cancelled").into(), tokens::text3())
+        }
         Some(plan) if plan.finished() => (
-            format!("Updated {}", when::label(plan.update_at)),
+            t!(
+                "updateplanning-line-updated",
+                date = when::label(plan.update_at)
+            ),
             ui::green(),
         ),
         Some(plan) => (
-            format!("Update in {}", countdown(plan.update_at - now)),
+            t!(
+                "updateplanning-line-update-in",
+                time = countdown(plan.update_at - now)
+            ),
             ui::accent(),
         ),
     }
@@ -191,7 +210,7 @@ impl UpdatePlanningWindow {
                     .text_size(px(11.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(tokens::text3())
-                    .child("EXPERIENCES"),
+                    .child(t!("updateplanning-experiences")),
             )
             .children(self.experiences.iter().map(|game| {
                 let id = game.universe_id;
@@ -263,12 +282,16 @@ impl UpdatePlanningWindow {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(game.name.clone()),
                         )
-                        .child(div().text_size(px(12.)).text_color(tokens::text3()).child(
-                            format!(
-                                "Universe {} \u{00b7} icon language {}",
-                                game.universe_id, self.language
-                            ),
-                        )),
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(tokens::text3())
+                                .child(t!(
+                                    "updateplanning-header-detail",
+                                    id = game.universe_id,
+                                    language = self.language
+                                )),
+                        ),
                 )
                 .when_some(running, |d, plan| {
                     d.child(
@@ -280,7 +303,7 @@ impl UpdatePlanningWindow {
                                     .text_size(px(11.))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(tokens::text3())
-                                    .child("UPDATE IN"),
+                                    .child(t!("updateplanning-update-in")),
                             )
                             .child(
                                 div()
@@ -292,10 +315,9 @@ impl UpdatePlanningWindow {
                             )
                             .when_some(next.filter(|&n| n < plan.update_at), |d, n| {
                                 d.child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .text_color(tokens::text3())
-                                        .child(format!("next step in {}", countdown(n - now))),
+                                    div().text_size(px(11.5)).text_color(tokens::text3()).child(
+                                        t!("updateplanning-next-step", time = countdown(n - now)),
+                                    ),
                                 )
                             }),
                     )

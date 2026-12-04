@@ -49,6 +49,8 @@ pub(crate) struct RequireGraphWindow {
     /// The edit a graph is queued or running for; dropping the task cancels
     /// it.
     pending: Option<(u64, Task<()>)>,
+    /// The language the window's title was set in.
+    lang: usize,
     _observe: Subscription,
 }
 
@@ -86,7 +88,7 @@ impl RequireGraphWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Require Graph".into()),
+                title: Some(t!("misc7-require-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -109,6 +111,7 @@ impl RequireGraphWindow {
             layout: layout::Layout::default(),
             at: None,
             pending: None,
+            lang: crate::i18n::generation(),
             _observe: observe,
         };
         this.queue(cx);
@@ -167,19 +170,19 @@ impl RequireGraphWindow {
 
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let summary = match &self.graph {
-            None => "Graphing\u{2026}".to_string(),
+            None => t!("misc7-require-graphing").to_string(),
             Some(graph) => {
                 let unknown = graph
                     .edges
                     .iter()
                     .filter(|e| matches!(e.target, Target::Unknown(_)))
                     .count();
-                format!(
-                    "{} scripts \u{b7} {} requires \u{b7} {} cycles \u{b7} {} unknown",
-                    graph.nodes.len(),
-                    graph.edges.len(),
-                    graph.cycles.len(),
-                    unknown
+                t!(
+                    "misc7-require-summary",
+                    scripts = tn!(graph.nodes.len(), "misc7-require-scripts"),
+                    requires = tn!(graph.edges.len(), "misc7-require-requires"),
+                    cycles = tn!(graph.cycles.len(), "misc7-require-cycles"),
+                    unknown = tn!(unknown, "misc7-require-unknowns")
                 )
             }
         };
@@ -201,20 +204,27 @@ impl RequireGraphWindow {
             .child(view::legend())
             .child(div().flex_1())
             .child(
-                ui::button("require-graph-rerun", "Re-run", ui::Weight::Secondary, true).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.at = None;
-                        this.pending = None;
-                        this.queue(cx);
-                        cx.notify();
-                    }),
-                ),
+                ui::button(
+                    "require-graph-rerun",
+                    t!("misc7-require-rerun"),
+                    ui::Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.at = None;
+                    this.pending = None;
+                    this.queue(cx);
+                    cx.notify();
+                })),
             )
     }
 }
 
 impl Render for RequireGraphWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("misc7-require-title"));
+        }
         v_flex()
             .id("require-graph-window")
             .size_full()
@@ -224,7 +234,7 @@ impl Render for RequireGraphWindow {
             .line_height(tokens::line_sm())
             .text_color(tokens::text())
             .child(super::chrome::window_topbar(
-                "Require Graph".into(),
+                t!("misc7-require-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

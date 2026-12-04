@@ -110,7 +110,8 @@ impl Shell {
                 &vector(position),
             );
             if let Err(err) = written {
-                self.output.push_warning(&format!("align: {err}"));
+                self.output
+                    .push_warning(&t!("misc1-align-failed", err = err));
             }
         }
         self.dom = dom;
@@ -228,7 +229,7 @@ fn align_popover(handle: Entity<Shell>, options: align::Options) -> impl IntoEle
         ))
         .child(
             Button::new("align-apply")
-                .label("Align")
+                .label(t!("misc1-align-apply"))
                 .primary()
                 .xsmall()
                 .on_click({

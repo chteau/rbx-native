@@ -177,15 +177,13 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-terrain-editor",
             gpui_kit::assets::IconName::Mountain,
-            "Terrain",
+            t!("terrain-ribbon-tile"),
             cx,
         )
         .when(showing, |this| {
             super::ribbon::selected(this, crate::tokens::tool_scale())
         })
-        .tooltip(|window, cx| {
-            super::tooltip::text("Terrain Editor — create and sculpt terrain", window, cx)
-        })
+        .tooltip(|window, cx| super::tooltip::text(t!("terrain-ribbon-tooltip"), window, cx))
         .on_click(cx.listener(|shell, _, _, cx| {
             super::ribbon::RibbonCommand::TerrainEditor.run(shell, cx);
         }))
@@ -261,8 +259,7 @@ impl Shell {
     /// terrain's bytes are not the ones it already holds. `Err` says why
     /// there is nothing to edit.
     fn sync_working(&mut self) -> Result<(), String> {
-        let terrain =
-            terrain::find_terrain(&self.dom).ok_or("this place has no Workspace.Terrain")?;
+        let terrain = terrain::find_terrain(&self.dom).ok_or(t!("terrain-no-terrain"))?;
         let bytes = terrain::grid_bytes(&self.dom, terrain);
         if let Some(working) = &self.terrain.working {
             if working.terrain == terrain && working.bytes == bytes {
@@ -273,12 +270,8 @@ impl Shell {
         let grid = if bytes.is_empty() {
             VoxelGrid::new()
         } else {
-            rbx_terrain::smooth_grid::decode(bytes).map_err(|why| {
-                format!(
-                    "the terrain's voxels could not be read ({why}); editing would \
-                     discard them, so nothing was changed"
-                )
-            })?
+            rbx_terrain::smooth_grid::decode(bytes)
+                .map_err(|why| t!("terrain-unreadable", why = why))?
         };
         self.terrain.working = Some(Working {
             terrain,
@@ -294,7 +287,7 @@ impl Shell {
     /// warning in Output saying why there is nothing to edit.
     fn check_out(&mut self) -> Option<Working> {
         if let Err(why) = self.sync_working() {
-            self.output.push_warning(&format!("Terrain Editor: {why}"));
+            self.output.push_warning(&t!("terrain-warning", why = why));
             return None;
         }
         self.terrain.working.take()
@@ -303,7 +296,7 @@ impl Shell {
     /// The terrain to read from, current with the DOM.
     pub(super) fn terrain_voxels(&mut self) -> Option<&VoxelGrid> {
         if let Err(why) = self.sync_working() {
-            self.output.push_warning(&format!("Terrain Editor: {why}"));
+            self.output.push_warning(&t!("terrain-warning", why = why));
             return None;
         }
         self.terrain.working.as_ref().map(|w| &w.grid)
@@ -318,7 +311,7 @@ impl Shell {
         if let Err(err) =
             terrain::write_encoded(&mut self.dom, working.terrain, bytes.clone(), physics)
         {
-            self.output.push_warning(&format!("Terrain Editor: {err}"));
+            self.output.push_warning(&t!("terrain-warning", why = err));
         }
         working.bytes = bytes;
         self.terrain.working = Some(working);

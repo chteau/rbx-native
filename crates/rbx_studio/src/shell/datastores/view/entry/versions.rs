@@ -45,14 +45,14 @@ impl DataStoresWindow {
                     )
                     .when(i == 0, |d| {
                         d.child(div().flex_none().child(ui::tag(
-                            "Current",
+                            t!("datastores4-current"),
                             ui::green(),
                             ui::green_soft(),
                         )))
                     })
                     .when(rev.deleted, |d| {
                         d.child(div().flex_none().child(ui::tag(
-                            "Deleted",
+                            t!("datastores4-deleted"),
                             tokens::text3(),
                             tokens::hover(),
                         )))
@@ -60,7 +60,7 @@ impl DataStoresWindow {
                     .child(
                         ui::button(
                             SharedString::from(format!("ds-rev-view-{i}")),
-                            "View",
+                            t!("datastores4-view"),
                             Weight::Ghost,
                             true,
                         )
@@ -73,7 +73,7 @@ impl DataStoresWindow {
                         d.child(
                             ui::button(
                                 SharedString::from(format!("ds-rev-roll-{i}")),
-                                "Roll back\u{2026}",
+                                t!("datastores4-rollback"),
                                 Weight::Ghost,
                                 true,
                             )
@@ -86,7 +86,12 @@ impl DataStoresWindow {
             );
         }
         let has_items = !self.pane.revisions.items.is_empty();
-        let state = list_state(&self.pane.revisions.load, has_items, "No versions yet.", cx);
+        let state = list_state(
+            &self.pane.revisions.load,
+            has_items,
+            t!("datastores4-no-versions"),
+            cx,
+        );
         let more = self.pane.revisions.next.is_some().then(|| {
             load_more(
                 "ds-revs-more",
@@ -97,9 +102,9 @@ impl DataStoresWindow {
         v_flex()
             .gap(px(8.))
             .child(
-                div().text_color(tokens::text3()).child(
-                    "Roblox keeps the first write of each UTC hour as a version, for 30 days.",
-                ),
+                div()
+                    .text_color(tokens::text3())
+                    .child(t!("datastores4-versions-note")),
             )
             .child(list)
             .children(state)

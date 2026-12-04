@@ -45,7 +45,7 @@ impl Shell {
     ) {
         if let Err(error) = self.permissions.borrow_mut().change(change) {
             self.output
-                .push_warning(&format!("Permissions could not be saved: {error}"));
+                .push_warning(&t!("misc6-permissions-save-failed", error = error));
         }
         cx.notify();
     }

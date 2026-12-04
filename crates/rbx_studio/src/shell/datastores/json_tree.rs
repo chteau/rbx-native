@@ -49,14 +49,6 @@ fn cut(text: &str, max: usize) -> String {
     }
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
-    if count == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{count} {many}")
-    }
-}
-
 fn escape(segment: &str) -> String {
     segment.replace('~', "~0").replace('/', "~1")
 }
@@ -68,12 +60,12 @@ fn describe(value: &Value) -> (Kind, String, bool) {
     match value {
         Value::Object(map) => (
             Kind::Object,
-            format!("{{{}}}", plural(map.len(), "key", "keys")),
+            format!("{{{}}}", tn!(map.len(), "datastores-tree-keys")),
             !map.is_empty(),
         ),
         Value::Array(items) => (
             Kind::Array,
-            format!("[{}]", plural(items.len(), "item", "items")),
+            format!("[{}]", tn!(items.len(), "datastores-tree-items")),
             !items.is_empty(),
         ),
         Value::String(s) => (
@@ -139,7 +131,7 @@ pub(super) fn rows(value: &Value, collapsed: &BTreeSet<String>) -> Vec<TreeRow> 
             &mut out,
             value,
             String::new(),
-            "value".to_string(),
+            t!("datastores-tree-value").to_string(),
             0,
             collapsed,
         );
@@ -174,7 +166,7 @@ pub(super) fn rows(value: &Value, collapsed: &BTreeSet<String>) -> Vec<TreeRow> 
             &mut out,
             value,
             String::new(),
-            "value".to_string(),
+            t!("datastores-tree-value").to_string(),
             0,
             collapsed,
         ),
@@ -188,15 +180,13 @@ pub(super) fn pretty(value: &Value) -> String {
 
 pub(super) fn size_label(bytes: usize) -> String {
     if bytes < 1024 {
-        return format!("{bytes} B");
+        return t!("datastores-size-bytes", size = bytes);
     }
-    let mut size = bytes as f64 / 1024.0;
-    let mut unit = "KB";
+    let size = bytes as f64 / 1024.0;
     if size >= 1024.0 {
-        size /= 1024.0;
-        unit = "MB";
+        return t!("datastores-size-mb", size = format!("{:.1}", size / 1024.0));
     }
-    format!("{size:.1} {unit}")
+    t!("datastores-size-kb", size = format!("{size:.1}"))
 }
 
 pub(super) fn parse_json(text: &str) -> Result<Value, String> {
@@ -205,7 +195,12 @@ pub(super) fn parse_json(text: &str) -> Result<Value, String> {
         let bare = message
             .rfind(" at line ")
             .map_or(message.as_str(), |at| &message[..at]);
-        format!("Line {}, column {}: {bare}", err.line(), err.column())
+        t!(
+            "datastores-json-error",
+            line = err.line(),
+            column = err.column(),
+            message = bare
+        )
     })
 }
 
@@ -214,7 +209,7 @@ pub(super) fn parse_users(text: &str) -> Result<Vec<u64>, String> {
         .filter(|part| !part.is_empty())
         .map(|part| match part.parse::<u64>() {
             Ok(id) if id > 0 => Ok(id),
-            _ => Err(format!("“{part}” isn’t a UserId (a whole number).")),
+            _ => Err(t!("datastores-not-user-id", part = part)),
         })
         .collect()
 }
@@ -225,7 +220,10 @@ pub(super) fn parse_attributes(text: &str) -> Result<Map<String, Value>, String>
     }
     match parse_json(text)? {
         Value::Object(map) => Ok(map),
-        _ => Err("Attributes must be a JSON object, like {\"schema\": 3}.".to_string()),
+        _ => Err(t!(
+            "datastores-attributes-object",
+            example = "{\"schema\": 3}"
+        )),
     }
 }
 

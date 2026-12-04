@@ -154,10 +154,14 @@ impl RemotePlay {
         let (since, (sent, received)) = self.hosting.take()?;
         let (now_sent, now_received) = self.traffic();
         let seconds = since.elapsed().as_secs_f64();
-        Some(format!(
-            "Collaborators played for {seconds:.0} s: {:.1} KB/s out, {:.2} KB/s in",
-            rate(now_sent.saturating_sub(sent), seconds),
-            rate(now_received.saturating_sub(received), seconds)
+        Some(t!(
+            "localrun3-hosting-note",
+            seconds = format!("{seconds:.0}"),
+            out = format!("{:.1}", rate(now_sent.saturating_sub(sent), seconds)),
+            received = format!(
+                "{:.2}",
+                rate(now_received.saturating_sub(received), seconds)
+            )
         ))
     }
 
@@ -260,7 +264,7 @@ impl Shell {
         let current = remote.link.as_ref().map(|(url, _)| url.clone());
         match target {
             None if current.is_some() => {
-                self.remote_guest_end("The room\u{2019}s connection closed.", cx);
+                self.remote_guest_end(t!("localrun3-room-closed"), cx);
                 let remote = &mut self.play.live.local.remote;
                 remote.link = None;
                 remote.events = None;
@@ -391,7 +395,7 @@ impl Shell {
             .filter(|run| run.windowed && run.replay.is_none())
         else {
             if matches!(up, Up::Ask { .. }) {
-                let no = Down::Ended("That session is over.".into());
+                let no = Down::Ended(t!("localrun3-session-over").into());
                 self.play.live.local.remote.send_down(from, &no);
             }
             return;
@@ -400,19 +404,17 @@ impl Shell {
             Some(wire::Event::Offered(name)) => {
                 push_row(
                     &mut self.output,
-                    Feedback::Info(format!(
-                        "{name} asks to join as a player: Accept it in the Server & Clients window"
-                    )),
+                    Feedback::Info(t!("localrun3-asks-to-join", name = name)),
                 );
                 self.local_run_notify_tabs(cx);
             }
             Some(wire::Event::Left(player)) => {
                 let name = run
                     .windows_name(player)
-                    .unwrap_or_else(|| "A collaborator".into());
+                    .unwrap_or_else(|| t!("localrun3-a-collaborator").into());
                 push_row(
                     &mut self.output,
-                    Feedback::Info(format!("{name} left the game")),
+                    Feedback::Info(t!("localrun3-left-game", name = name)),
                 );
                 self.local_run_exit_player(player, cx);
                 self.local_run_notify_tabs(cx);
@@ -474,7 +476,7 @@ impl Shell {
         };
         let accepted = if run.session.clients.len() >= MAX_PLAYERS {
             run.remote.decline(from);
-            Err(format!("The session is full ({MAX_PLAYERS} players)."))
+            Err(tn!(MAX_PLAYERS, "localrun3-session-full"))
         } else {
             run.remote.accept(&mut run.session, from)
         };
@@ -483,7 +485,7 @@ impl Shell {
                 let name = run.session.clients[i].name.clone();
                 push_row(
                     &mut self.output,
-                    Feedback::Info(format!("{name} joined from their own editor")),
+                    Feedback::Info(t!("localrun3-joined-remote", name = name)),
                 );
                 let traffic = self.play.live.local.remote.traffic();
                 self.play
@@ -497,7 +499,7 @@ impl Shell {
             Err(why) => {
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("A collaborator couldn\u{2019}t join: {why}")),
+                    Feedback::Error(t!("localrun3-join-failed", why = why)),
                 );
                 Down::Ended(why)
             }
@@ -519,10 +521,10 @@ impl Shell {
         let arrived = run.remote.arrive(&mut run.session, carried);
         for (to, down) in &arrived {
             let line = match down {
-                Down::Welcome { name, .. } => Feedback::Info(format!("{name} came along")),
-                Down::Ended(why) => {
-                    Feedback::Error(format!("A collaborator couldn\u{2019}t come along: {why}"))
+                Down::Welcome { name, .. } => {
+                    Feedback::Info(t!("localrun3-came-along", name = name))
                 }
+                Down::Ended(why) => Feedback::Error(t!("localrun3-come-along-failed", why = why)),
                 _ => continue,
             };
             push_row(&mut self.output, line);
@@ -623,8 +625,10 @@ impl Shell {
                     remote.send_up(host, &ask);
                     push_row(
                         &mut shell.output,
-                        Feedback::Info(format!(
-                            "Asked {host_name} to join their Local Run ({note})"
+                        Feedback::Info(t!(
+                            "localrun3-asked-to-join",
+                            host = host_name,
+                            note = note
                         )),
                     );
                     cx.notify();
@@ -646,9 +650,7 @@ impl Shell {
                 None => {
                     push_row(
                         &mut self.output,
-                        Feedback::Info(format!(
-                            "{host} started a Local Run: Join as player from the Collaborators dock"
-                        )),
+                        Feedback::Info(t!("localrun3-host-started", host = host)),
                     );
                     self.play.live.local.remote.hosts.push(Announced {
                         from,
@@ -678,7 +680,7 @@ impl Shell {
                     let _ = window.update(cx, |_, window, _| window.remove_window());
                 }
                 guest.shell = WeakEntity::new_invalid();
-                let line = format!("{} teleported you to another place", guest.host_name);
+                let line = t!("localrun3-teleported", host = guest.host_name);
                 push_row(&mut self.output, Feedback::Info(line));
                 cx.notify();
             }
@@ -867,7 +869,7 @@ impl Shell {
         let name = dom
             .get(player)
             .map_or_else(|| "Player".to_owned(), |p| p.name().to_owned());
-        let title = SharedString::from(format!("{}\u{2019}s Local Run", guest.host_name));
+        let title = SharedString::from(t!("localrun3-guest-title", host = guest.host_name));
         let host = cx.entity().downgrade();
         let link = PeerLink {
             host: host.clone(),
@@ -931,7 +933,7 @@ impl Shell {
         };
         let host = guest.host;
         self.play.live.local.remote.send_up(host, &Up::Leave);
-        self.remote_guest_end("You left the game.", cx);
+        self.remote_guest_end(t!("localrun3-you-left"), cx);
         true
     }
 
@@ -946,22 +948,21 @@ impl Shell {
             let _ = window.update(cx, |_, window, _| window.remove_window());
         }
         let seconds = guest.since.elapsed().as_secs_f64();
-        let traffic = if guest.joined() {
-            format!(
-                " ({:.1} KB/s in, {:.2} KB/s out while playing)",
-                rate(received.saturating_sub(guest.base.1), seconds),
-                rate(sent.saturating_sub(guest.base.0), seconds)
+        let line = if guest.joined() {
+            t!(
+                "localrun3-guest-ended-traffic",
+                host = guest.host_name,
+                why = why,
+                received = format!(
+                    "{:.1}",
+                    rate(received.saturating_sub(guest.base.1), seconds)
+                ),
+                out = format!("{:.2}", rate(sent.saturating_sub(guest.base.0), seconds))
             )
         } else {
-            String::new()
+            t!("localrun3-guest-ended", host = guest.host_name, why = why)
         };
-        push_row(
-            &mut self.output,
-            Feedback::Info(format!(
-                "{}\u{2019}s Local Run: {why}{traffic}",
-                guest.host_name
-            )),
-        );
+        push_row(&mut self.output, Feedback::Info(line));
         cx.notify();
     }
 }
@@ -997,13 +998,13 @@ impl Shell {
             Some(guest) => {
                 let (text, label) = if guest.joined() {
                     (
-                        format!("Playing {}\u{2019}s Local Run", guest.host_name),
-                        "Leave",
+                        t!("localrun3-playing", host = guest.host_name),
+                        t!("localrun3-leave"),
                     )
                 } else {
                     (
-                        format!("Waiting for {} to let you in\u{2026}", guest.host_name),
-                        "Cancel",
+                        t!("localrun3-waiting", host = guest.host_name),
+                        t!("localrun3-cancel"),
                     )
                 };
                 vec![v_flex()
@@ -1028,14 +1029,13 @@ impl Shell {
                         let from = host.from;
                         v_flex()
                             .gap_1()
-                            .child(line(format!("{} is running a Local Run", host.name)))
+                            .child(line(t!("localrun3-is-running", host = host.name)))
                             .when(!hosting, |this| {
                                 this.child(
-                                    action(("remote-play-join", i), "Join as player").on_click(
-                                        cx.listener(move |shell, _, _, cx| {
+                                    action(("remote-play-join", i), t!("localrun3-join-as-player"))
+                                        .on_click(cx.listener(move |shell, _, _, cx| {
                                             shell.remote_join(from, cx)
-                                        }),
-                                    ),
+                                        })),
                                 )
                             })
                             .into_any_element()

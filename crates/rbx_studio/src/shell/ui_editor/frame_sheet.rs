@@ -90,6 +90,8 @@ pub(super) struct FrameSheet {
     pub(super) request: Cell<Option<FrameRequest>>,
     pub(super) focus: FocusHandle,
     pub(super) fov: Entity<InputState>,
+    /// The language `query`'s placeholder was last written in.
+    lang: usize,
     _subscriptions: [Subscription; 2],
 }
 
@@ -113,7 +115,9 @@ impl Shell {
         };
         let speed = frame::contents(&self.dom, &self.database, target)
             .map_or(10.0, |(_, radius)| radius * 1.5);
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search the Workspace"));
+        let query = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("uieditor-sheet-search-placeholder"))
+        });
         let fov = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = [
             cx.observe(&query, |_, _, cx| cx.notify()),
@@ -147,6 +151,7 @@ impl Shell {
             request: Cell::new(None),
             focus,
             fov,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         });
         cx.notify();
@@ -219,7 +224,7 @@ impl Shell {
         match step {
             Step::First => {
                 let opened = self.edit_gui_tree(
-                    "viewport camera",
+                    t!("uieditor-step-viewport-camera"),
                     |dom, database| {
                         frame::write_pose(dom, database, target, pose);
                         (Vec::new(), None)
@@ -312,6 +317,13 @@ impl Shell {
     /// Puts the frame's field of view back in its field, unless it is
     /// being typed in.
     pub(super) fn show_frame_fov(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = &mut self.ui.sheet {
+            if crate::i18n::changed(&mut sheet.lang) {
+                sheet.query.update(cx, |state, cx| {
+                    state.set_placeholder(t!("uieditor-sheet-search-placeholder"), window, cx)
+                });
+            }
+        }
         let Some((target, input)) = self
             .ui
             .sheet
@@ -339,7 +351,7 @@ impl Shell {
         };
         let aspect = self.frame_aspect(target, cx);
         self.edit_gui_tree(
-            "insert into the viewport",
+            t!("uieditor-step-viewport-insert"),
             |dom, database| {
                 super::super::clipboard::clone_into(dom, source, target);
                 if frame::pose_of(dom, database, target).is_none() {
@@ -362,7 +374,7 @@ impl Shell {
     /// never touched.
     pub(super) fn remove_from_frame(&mut self, child: Ref, cx: &mut Context<Self>) {
         self.edit_gui_tree(
-            "remove from the viewport",
+            t!("uieditor-step-viewport-remove"),
             |dom, _| {
                 dom.remove(child);
                 (Vec::new(), None)

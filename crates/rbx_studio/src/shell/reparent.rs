@@ -48,7 +48,7 @@ impl DraggedInstances {
         };
         let label = match references.len() {
             0 | 1 => name.clone(),
-            count => SharedString::from(format!("{count} instances")),
+            count => SharedString::from(tn!(count, "misc7-drag-instances")),
         };
 
         DraggedInstances { references, label }

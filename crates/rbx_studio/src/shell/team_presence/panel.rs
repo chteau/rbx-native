@@ -17,39 +17,34 @@ use crate::launcher::ui;
 use crate::tokens;
 
 /// Shown at the top of the dock at all times, whatever the state.
-pub(super) const NOTE: &str = "Presence only works for collaborators who have Studio open with the rbx-native presence plugin running.";
+pub(super) const NOTE: &str = key!("teampresence2-note");
 
 /// Under [`NOTE`] with the hosted relay, the one that goes through ntfy.sh
 /// and a Cloudflare quick tunnel: what Studio asks the first time.
-const STUDIO_NOTE: &str = "First time in Studio? It asks if the plugin can reach ntfy.sh and 127.0.0.1. Allow both. With RbxNative on the same computer, that's all it ever asks. For someone in RbxNative on another computer, it also asks about a trycloudflare.com address, new every time they open RbxNative.";
+const STUDIO_NOTE: &str = key!("teampresence2-studio-note");
 
 /// The status line's words for a connection.
 fn status_text(connection: &Connection, route: Option<&rbx_presence::client::Route>) -> String {
     use rbx_presence::client::Route;
     match (connection, route) {
         (Connection::Connected, Some(Route::Hosting(_))) => {
-            return "Connected · hosting the room for collaborators".into()
+            return t!("teampresence2-status-hosting").into()
         }
         (Connection::Retrying(_), Some(Route::Waiting)) => {
-            return "Waiting for collaborators to open the place".into()
+            return t!("teampresence2-status-waiting").into()
         }
         _ => {}
     }
     match connection {
-        Connection::Off => "Off".into(),
-        Connection::NoPlace => "Link this file to a Roblox place (Publish) first".into(),
-        Connection::NoSecret => {
-            "This place isn't shared yet. Share it to put a presence key in it and open the room."
-                .into()
-        }
-        Connection::NoUser => {
-            "Sign in to Roblox (Settings > Account) so collaborators know who you are".into()
-        }
-        Connection::Connecting => "Connecting...".into(),
-        Connection::Connected => "Connected".into(),
-        Connection::Rejected(why) => format!("Refused: {why}"),
-        Connection::Retrying(why) => format!("Reconnecting: {why}"),
-        Connection::Mock => "Mock room".into(),
+        Connection::Off => t!("teampresence2-status-off").into(),
+        Connection::NoPlace => t!("teampresence2-status-no-place").into(),
+        Connection::NoSecret => t!("teampresence2-status-no-secret").into(),
+        Connection::NoUser => t!("teampresence2-status-no-user").into(),
+        Connection::Connecting => t!("teampresence2-status-connecting").into(),
+        Connection::Connected => t!("teampresence2-status-connected").into(),
+        Connection::Rejected(why) => t!("teampresence2-status-refused", why = why),
+        Connection::Retrying(why) => t!("teampresence2-status-reconnecting", why = why),
+        Connection::Mock => t!("teampresence2-status-mock").into(),
     }
 }
 
@@ -57,19 +52,20 @@ fn status_text(connection: &Connection, route: Option<&rbx_presence::client::Rou
 /// try: Studio on this computer works, collaborators elsewhere don't yet.
 fn paused_text(paused: &rbx_presence::client::Paused, now_ms: u64) -> String {
     let why = if paused.rate_limited {
-        "Cloudflare is rate limiting this network"
+        t!("teampresence2-paused-rate-limited")
     } else {
         paused.why.lines().next().unwrap_or_default()
     };
     let left = std::time::Duration::from_millis(paused.retry_at_ms.saturating_sub(now_ms));
-    let when = if left.is_zero() {
-        "retrying now".to_owned()
+    if left.is_zero() {
+        t!("teampresence2-paused-now", why = why)
     } else {
-        format!("retrying in {}", rbx_play::tunnel::minutes(left))
-    };
-    format!(
-        "Connected · Studio on this computer sees you. Remote collaborators paused: {why}, {when}"
-    )
+        t!(
+            "teampresence2-paused-later",
+            why = why,
+            left = rbx_play::tunnel::minutes(left)
+        )
+    }
 }
 
 /// The status line and whether it reads as a failure: two editors on
@@ -96,10 +92,7 @@ fn status_line(presence: &super::TeamPresence) -> (String, bool) {
         && presence.collaborators.is_empty()
         && presence.connection != Connection::Off
     {
-        return (
-            format!("{text}. This place had no presence key, so I made one. Save it to Roblox (File > Save to Roblox) so Studio gets it. If Studio already has the place open with its own key, save it from Studio instead and this switches over by itself."),
-            false,
-        );
+        return (t!("teampresence2-status-minted", status = text), false);
     }
     (text, matches!(presence.connection, Connection::Rejected(_)))
 }
@@ -113,44 +106,34 @@ fn conflict_text(
 ) -> String {
     use rbx_presence::converge::Next;
     let studio = client == "studio";
-    let who = if studio {
-        "Studio"
+    let head = if studio {
+        t!("teampresence2-conflict-studio")
     } else {
-        "Another RbxNative"
+        t!("teampresence2-conflict-native")
     };
-    let head = format!(
-        "{who} has this place open with a different presence key, so you can't see each other."
-    );
     let todo = match (next, studio) {
-        (Some(Ok(Next::PeerReopens)), true) => "Studio has an older copy: close the place in Studio and open it again from Roblox.".to_owned(),
-        (Some(Ok(Next::PeerReopens)), false) => "It switches to the key saved on Roblox by itself.".to_owned(),
-        (Some(Err(why)), true) => format!("Couldn't read the place saved on Roblox ({why}). Save the place from Studio (File > Save to Roblox), then reopen it here from My Games and pick Download the published version."),
-        (Some(Err(why)), false) => format!("Couldn't read the place saved on Roblox ({why}). Publish it from one side, then reopen it on the other from My Games and pick Download the published version."),
-        (_, true) => "Save the place in Studio (File > Save to Roblox) and this switches to Studio's key by itself.".to_owned(),
-        (_, false) => "Publish the place from either one and the other switches over by itself.".to_owned(),
+        (Some(Ok(Next::PeerReopens)), true) => {
+            t!("teampresence2-conflict-studio-reopen").to_owned()
+        }
+        (Some(Ok(Next::PeerReopens)), false) => {
+            t!("teampresence2-conflict-native-switches").to_owned()
+        }
+        (Some(Err(why)), true) => t!("teampresence2-conflict-studio-unreadable", why = why),
+        (Some(Err(why)), false) => t!("teampresence2-conflict-native-unreadable", why = why),
+        (_, true) => t!("teampresence2-conflict-studio-save").to_owned(),
+        (_, false) => t!("teampresence2-conflict-native-publish").to_owned(),
     };
     format!("{head} {todo}")
 }
 
-fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
-    if n == 1 {
-        one
-    } else {
-        many
-    }
-}
-
 /// "Ada made 3 edits to 2 properties across 1 instance", with singulars.
 fn author_line(a: &rbx_presence::catchup::AuthorChange) -> String {
-    format!(
-        "{} made {} {} to {} {} across {} {}",
-        a.name,
-        a.edits,
-        plural(a.edits, "edit", "edits"),
-        a.properties,
-        plural(a.properties, "property", "properties"),
-        a.instances,
-        plural(a.instances, "instance", "instances"),
+    t!(
+        "teampresence2-author-line",
+        name = a.name,
+        edits = tn!(a.edits, "teampresence2-edits"),
+        properties = tn!(a.properties, "teampresence2-properties"),
+        instances = tn!(a.instances, "teampresence2-instances"),
     )
 }
 
@@ -232,21 +215,28 @@ fn collaborator_row(who: &Collaborator, image: Option<std::sync::Arc<RenderImage
         )
         .when(!who.selection.is_empty() || who.unresolved > 0, |this| {
             let total = who.selection.len() + who.unresolved;
-            let mut text = format!("Selected: {total}");
-            if who.unresolved > 0 {
-                text.push_str(&format!(" ({} not in this place)", who.unresolved));
-            }
+            let text = if who.unresolved > 0 {
+                t!(
+                    "teampresence2-selected-unresolved",
+                    total = total,
+                    unresolved = who.unresolved
+                )
+            } else {
+                t!("teampresence2-selected", total = total)
+            };
             this.child(line(text))
         })
         .children(
             who.script
                 .as_ref()
-                .map(|(path, _)| line(format!("Has {path} open"))),
+                .map(|(path, _)| line(t!("teampresence2-script-open", path = path))),
         )
         .children(who.edits.iter().max_by_key(|edit| edit.at).map(|edit| {
-            line(format!(
-                "{} of {} -> {}",
-                edit.property, edit.path, edit.value
+            line(t!(
+                "teampresence2-last-edit",
+                property = edit.property,
+                path = edit.path,
+                value = edit.value
             ))
         }))
 }
@@ -268,7 +258,7 @@ impl Shell {
                 "collaborators-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Collaborators dock options",
+                t!("teampresence2-dock-options"),
             ),
             self.move_items(Panel::Collaborators),
             cx,
@@ -283,11 +273,15 @@ impl Shell {
             .as_ref()
             .is_none_or(|config| config.kind == rbx_presence::relay::RelayKind::Hosted);
         let resolved = match relay {
-            Some(config) => format!("Relay: {} ({})", config.url, config.kind.as_str()),
-            None => format!(
-                "Relay: {} ({})",
-                rbx_presence::relay::COMMUNITY_URL,
-                rbx_presence::relay::COMMUNITY_LABEL
+            Some(config) => t!(
+                "teampresence2-relay",
+                url = config.url,
+                kind = config.kind.as_str()
+            ),
+            None => t!(
+                "teampresence2-relay",
+                url = rbx_presence::relay::COMMUNITY_URL,
+                kind = rbx_presence::relay::COMMUNITY_LABEL
             ),
         };
 
@@ -299,8 +293,10 @@ impl Shell {
             .rounded_sm()
             .text_size(tokens::text_xs())
             .text_color(tokens::text2())
-            .child(NOTE)
-            .when(hosted, |this| this.child(div().mt_1().child(STUDIO_NOTE)));
+            .child(crate::i18n::text(NOTE))
+            .when(hosted, |this| {
+                this.child(div().mt_1().child(crate::i18n::text(STUDIO_NOTE)))
+            });
 
         let toggle_row = h_flex()
             .w_full()
@@ -318,7 +314,7 @@ impl Shell {
                 div()
                     .text_size(tokens::text_xs())
                     .text_color(tokens::text())
-                    .child("Share my presence"),
+                    .child(t!("teampresence2-share-presence")),
             );
 
         // Owner setup: pick a transport, type its URL; each change goes into
@@ -331,7 +327,7 @@ impl Shell {
                 div()
                     .text_size(tokens::text_xs())
                     .text_color(tokens::text3())
-                    .child("Owner setup, saved into the place as you change it"),
+                    .child(t!("teampresence2-owner-setup")),
             )
             .child(
                 h_flex()
@@ -342,7 +338,9 @@ impl Shell {
                         ui::button(
                             "collaborators-relay-kind",
                             match owner_kind {
-                                rbx_presence::relay::RelayKind::Hosted => "Auto",
+                                rbx_presence::relay::RelayKind::Hosted => {
+                                    t!("teampresence2-relay-auto")
+                                }
                                 rbx_presence::relay::RelayKind::Worker => "Worker",
                                 rbx_presence::relay::RelayKind::Ntfy => "ntfy",
                             },
@@ -381,7 +379,7 @@ impl Shell {
                 .text_size(tokens::text_xs())
                 .text_color(tokens::accent_line())
                 .cursor_pointer()
-                .child("Share this place")
+                .child(t!("teampresence2-share-place"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|shell, _, _, cx| shell.share_place(cx)),
@@ -397,9 +395,9 @@ impl Shell {
                 .text_color(tokens::text3())
                 .cursor_pointer()
                 .child(if show_advanced {
-                    "Advanced ▾"
+                    t!("teampresence2-advanced-open")
                 } else {
-                    "Advanced ▸"
+                    t!("teampresence2-advanced-closed")
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -436,7 +434,7 @@ impl Shell {
                             div()
                                 .text_size(tokens::text_xs())
                                 .text_color(tokens::text_strong())
-                                .child("While you were away"),
+                                .child(t!("teampresence2-away-title")),
                         )
                         .child(
                             div()
@@ -444,7 +442,7 @@ impl Shell {
                                 .text_size(tokens::text_xs())
                                 .text_color(tokens::text3())
                                 .cursor_pointer()
-                                .child("Dismiss")
+                                .child(t!("teampresence2-dismiss"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|shell, _, _, cx| shell.dismiss_catchup(cx)),
@@ -460,15 +458,12 @@ impl Shell {
                 );
             }
             if has_before && away > 0 {
-                let plural = if away == 1 { "change" } else { "changes" };
                 block
                     .child(
                         div()
                             .text_size(tokens::text_xs())
                             .text_color(tokens::text2())
-                            .child(format!(
-                                "{away} {plural} to the place since you were last here"
-                            )),
+                            .child(tn!(away, "teampresence2-away-changes")),
                     )
                     .child(
                         div()
@@ -476,7 +471,7 @@ impl Shell {
                             .text_size(tokens::text_xs())
                             .text_color(tokens::accent_line())
                             .cursor_pointer()
-                            .child("View changes")
+                            .child(t!("teampresence2-view-changes"))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|shell, _, _, cx| shell.open_presence_diff(cx)),
@@ -487,7 +482,7 @@ impl Shell {
                     div()
                         .text_size(tokens::text_xs())
                         .text_color(tokens::text3())
-                        .child("Edit values are not shared; see the place history for details."),
+                        .child(t!("teampresence2-values-not-shared")),
                 )
             }
         });
@@ -536,18 +531,22 @@ impl Shell {
         use super::super::native_tc::TcStatus;
         let status = self.native_tc_status.as_ref()?;
         let (text, failed, action): (SharedString, bool, Option<(&str, bool)>) = match status {
-            TcStatus::Joining => ("Joining Team Create\u{2026}".into(), false, None),
+            TcStatus::Joining => (t!("teampresence2-tc-joining").into(), false, None),
             TcStatus::Connected => (
-                "In Team Create: this is the live place.".into(),
+                t!("teampresence2-tc-connected").into(),
                 false,
-                Some(("Leave", false)),
+                Some((t!("teampresence2-tc-leave"), false)),
             ),
             TcStatus::Ended { text, rejoin } => {
                 let mut text = text.clone();
                 if let Some(first) = text.get(..1) {
                     text.replace_range(..1, &first.to_uppercase());
                 }
-                (text.into(), true, rejoin.then_some(("Rejoin", true)))
+                (
+                    text.into(),
+                    true,
+                    rejoin.then_some((t!("teampresence2-tc-rejoin"), true)),
+                )
             }
         };
         Some(

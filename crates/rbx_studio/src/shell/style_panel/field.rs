@@ -86,7 +86,8 @@ impl Shell {
                     return;
                 }
                 let Some((name, value)) = text.split_once('=') else {
-                    self.style_edits.error = Some(format!("{text:?} is not a Name = value pair"));
+                    self.style_edits.error =
+                        Some(t!("misc9-style-not-pair", text = format!("{text:?}")));
                     cx.notify();
                     return;
                 };

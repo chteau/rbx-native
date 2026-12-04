@@ -112,14 +112,17 @@ impl Shell {
     fn discord_detail(&self) -> String {
         use super::chrome::Document;
         match self.document {
-            Document::Viewport => "Viewport".into(),
-            Document::UiEditor => "UI Editor".into(),
-            Document::Animation => format!("Animation Editor: {}", self.anim.editor.clip.name),
+            Document::Viewport => t!("misc5-discord-viewport").into(),
+            Document::UiEditor => t!("misc5-discord-ui-editor").into(),
+            Document::Animation => t!(
+                "misc5-discord-animation-editor",
+                name = self.anim.editor.clip.name
+            ),
             Document::Scripts => {
                 let active = self.scripts.tabs.active();
                 match active.and_then(|r| self.dom.get(r)) {
                     Some(inst) => inst.name().to_string(),
-                    None => "Script Editor".into(),
+                    None => t!("misc5-discord-script-editor").into(),
                 }
             }
         }

@@ -39,7 +39,7 @@ pub(super) fn load_from(path: &Path, place_id: u64) -> Labels {
 /// Re-reads the file first, so another editor's labels for the same place
 /// survive.
 pub(super) fn save(place_id: u64, version: u64, label: &str) -> Result<Labels, String> {
-    let path = store_path().ok_or("no config directory to keep labels in")?;
+    let path = store_path().ok_or(t!("robloxpublish-no-labels-dir"))?;
     save_to(&path, place_id, version, label)
 }
 

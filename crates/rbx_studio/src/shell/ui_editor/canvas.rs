@@ -322,11 +322,8 @@ impl Shell {
     fn canvas_hint(&self, drawing: bool) -> Option<AnyElement> {
         let text = match (drawing, self.ui.screen.is_some()) {
             (true, _) => return None,
-            (false, true) => "The GUI on the canvas is gone.",
-            (false, false) => {
-                "Select a ScreenGui, BillboardGui or SurfaceGui, or anything inside one, \
-                 to put it on the canvas — or start a ScreenGui from the + below."
-            }
+            (false, true) => t!("uieditor-canvas-gone"),
+            (false, false) => t!("uieditor-canvas-empty"),
         };
         Some(
             div()

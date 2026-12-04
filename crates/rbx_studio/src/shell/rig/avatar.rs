@@ -194,24 +194,20 @@ pub(crate) fn fetch(user: Option<u64>) -> Result<Fetched, String> {
 
 /// The Output line that opens an import's download log.
 pub(crate) fn route_header(keyed: bool, source: impl std::fmt::Display) -> String {
-    format!(
-        "Asset downloads: anonymous first, then {}",
-        if keyed {
-            format!("the Open Cloud key from {source} when Roblox refuses")
-        } else {
-            "nothing (no Open Cloud key is stored)".to_string()
-        }
-    )
+    if keyed {
+        t!("rig2-route-keyed", source = source)
+    } else {
+        t!("rig2-route-anonymous").to_string()
+    }
 }
 
 /// The Output line for one asset that downloaded.
 pub(crate) fn served_line(id: u64, keyed: bool) -> String {
-    let route = if keyed {
-        "the stored key"
+    if keyed {
+        t!("rig2-served-keyed", id = id)
     } else {
-        "anonymously"
-    };
-    format!("Asset {id}: served {route}")
+        t!("rig2-served-anonymous", id = id)
+    }
 }
 
 const DOWNLOAD_ATTEMPTS: u32 = 3;
@@ -249,7 +245,8 @@ fn download(
                     })
                 });
                 let why = download_error(&err, keyed, legacy.and_then(Option::as_ref));
-                log.borrow_mut().push(format!("Asset {id}: {why}"));
+                log.borrow_mut()
+                    .push(t!("rig2-asset-failed", id = id, why = &why));
                 return Err(why);
             }
         }
@@ -272,36 +269,39 @@ const KEY_PAGE: &str = "Creator Hub \u{203a} Open Cloud \u{203a} API Keys";
 /// what the stored key grants for [`LEGACY_ASSET`] when that is known.
 fn download_error(err: &CloudError, keyed: bool, legacy: Option<&Grant>) -> String {
     match err {
-        CloudError::AuthRequired { .. } => format!(
-            "HTTP 401: Roblox serves this only to a signed-in account, and no Open Cloud key is stored (Home \u{203a} Manage key; it needs {LEGACY_ASSET})"
-        ),
+        CloudError::AuthRequired { .. } => t!("rig2-download-auth", scope = LEGACY_ASSET),
         CloudError::KeyedAssetRefused {
-            status, why, detail, ..
-        } => {
-            let add = format!("add {LEGACY_ASSET} at {KEY_PAGE} (edit the key, add the legacy-asset system, operation Manage)");
-            match (legacy, why) {
-                (Some(Grant::Missing), _) | (None, KeyedRefusal::Scope) => {
-                    format!("HTTP {status}: the stored key lacks the {LEGACY_ASSET} permission: {add}")
-                }
-                (Some(Grant::Universes(_)), KeyedRefusal::Scope | KeyedRefusal::NoAccess) => format!(
-                    "HTTP {status}: the stored key grants {LEGACY_ASSET} only for specific experiences, which do not cover this asset: edit the key at {KEY_PAGE} to allow it for every experience"
-                ),
-                (_, KeyedRefusal::InvalidKey) => format!(
-                    "HTTP {status}: Roblox rejected the stored key ({detail}); it may be revoked, expired or limited to another IP address: check it at {KEY_PAGE}"
-                ),
-                _ => format!(
-                    "HTTP {status}: not publicly downloadable, and the stored key\u{2019}s account may not read it: Roblox releases clothing and items only to accounts that own or created them ({detail})"
-                ),
-            }
-        }
+            status,
+            why,
+            detail,
+            ..
+        } => match (legacy, why) {
+            (Some(Grant::Missing), _) | (None, KeyedRefusal::Scope) => t!(
+                "rig2-download-missing-scope",
+                status = status,
+                scope = LEGACY_ASSET,
+                page = KEY_PAGE
+            ),
+            (Some(Grant::Universes(_)), KeyedRefusal::Scope | KeyedRefusal::NoAccess) => t!(
+                "rig2-download-limited-scope",
+                status = status,
+                scope = LEGACY_ASSET,
+                page = KEY_PAGE
+            ),
+            (_, KeyedRefusal::InvalidKey) => t!(
+                "rig2-download-invalid-key",
+                status = status,
+                detail = detail,
+                page = KEY_PAGE
+            ),
+            _ => t!("rig2-download-no-access", status = status, detail = detail),
+        },
         CloudError::Http {
             status: status @ (401 | 403),
             ..
-        } if keyed => format!(
-            "HTTP {status}: not publicly downloadable, and the stored Open Cloud key\u{2019}s account may not read it either"
-        ),
-        CloudError::Http { status: 404, .. } => "HTTP 404: deleted or moderated".into(),
-        CloudError::RateLimited { .. } => "HTTP 429: Roblox is rate limiting downloads".into(),
+        } if keyed => t!("rig2-download-forbidden", status = status),
+        CloudError::Http { status: 404, .. } => t!("rig2-download-gone").into(),
+        CloudError::RateLimited { .. } => t!("rig2-download-rate-limited").into(),
         other => other.to_string(),
     }
 }
@@ -379,14 +379,11 @@ fn ready(
     download: impl Fn(u64) -> Result<Vec<u8>, String>,
 ) -> Result<Fetched, String> {
     if avatar.assets.is_empty() {
-        let whose = if user == 0 {
-            "this avatar".to_string()
+        return Err(if user == 0 {
+            t!("rig2-empty-this-avatar").to_string()
         } else {
-            format!("user {user}\u{2019}s avatar")
-        };
-        return Err(format!(
-            "{whose} wears no assets, so there is nothing to import (Roblox gives the same empty avatar to ids that don't exist, private avatars and never-dressed accounts)"
-        ));
+            t!("rig2-empty-user-avatar", user = user)
+        });
     }
     Ok(gather(avatar, download))
 }
@@ -399,7 +396,7 @@ pub(crate) fn gather(avatar: Avatar, download: impl Fn(u64) -> Result<Vec<u8>, S
         .map(|asset| Worn {
             asset: asset.clone(),
             dom: download(asset.id).and_then(|bytes| {
-                read_model(&bytes).map_err(|e| format!("not a readable model: {e}"))
+                read_model(&bytes).map_err(|e| t!("rig2-unreadable-model-error", error = e))
             }),
         })
         .collect();
@@ -418,23 +415,19 @@ fn user_error(err: &CloudError, user: u64) -> String {
         }
         | CloudError::Refused {
             status: 400 | 404, ..
-        } => format!("No Roblox user has the id {user}"),
+        } => t!("rig2-user-unknown", user = user),
         CloudError::Http {
             status: status @ 500..,
             ..
-        } => format!(
-            "Roblox has no avatar for user {user} (HTTP {status}): the id may not exist, or the account may be banned"
-        ),
-        CloudError::RateLimited { retry_after } => format!(
-            "Roblox is rate limiting avatar requests (HTTP 429){}. Wait a moment and insert again",
-            retry_after.map_or_else(String::new, |s| format!(", retry in {s}s"))
-        ),
-        CloudError::Transport(message) => {
-            format!("Couldn\u{2019}t reach Roblox ({message}). Check your connection")
+        } => t!("rig2-user-no-avatar", user = user, status = status),
+        CloudError::RateLimited { retry_after } => match retry_after {
+            Some(seconds) => t!("rig2-user-rate-limited-retry", seconds = seconds),
+            None => t!("rig2-user-rate-limited").to_string(),
+        },
+        CloudError::Transport(message) => t!("rig2-user-unreachable", message = message),
+        CloudError::Json(_) | CloudError::UnexpectedShape(_) => {
+            t!("rig2-user-unreadable", user = user, error = err)
         }
-        CloudError::Json(_) | CloudError::UnexpectedShape(_) => format!(
-            "Roblox sent an avatar for user {user} that can\u{2019}t be read ({err}); the account may be banned or private"
-        ),
         other => describe(other),
     }
 }
@@ -450,37 +443,38 @@ pub(crate) fn settle(avatar: &Avatar, worn: &[Worn], fates: &[Fate]) -> (usize, 
             next += 1;
             match (&worn[next - 1].dom, &fates[next - 1]) {
                 (Err(err), _) if kind == DYNAMIC_HEAD => {
-                    Some(format!("{err}; the rig keeps its stock head and face"))
+                    Some(t!("rig2-keeps-stock-head", error = err))
                 }
                 (Err(err), _) => Some(err.clone()),
                 (_, Fate::Left(why)) => Some(why.clone()),
-                (_, Fate::Elsewhere) => Some("no step of the import took it".into()),
+                (_, Fate::Elsewhere) => Some(t!("rig2-no-step").into()),
                 (_, Fate::Used) => None,
                 (_, Fate::Approximated(how)) => {
-                    notes.push(format!(
-                        "{} (id {}, {}): {how}",
-                        asset.name, asset.id, asset.asset_type.name
-                    ));
+                    notes.push(asset_note(asset, how));
                     None
                 }
             }
         } else if kind == MOOD {
-            Some("a face mood animation: it drives the dynamic head\u{2019}s FaceControls through an Animator, which the editor does not run, so the head keeps its default expression".into())
+            Some(t!("rig2-mood-skipped").into())
         } else {
-            Some(format!(
-                "the rig has no place for a {}",
-                asset.asset_type.name
-            ))
+            Some(t!("rig2-no-place", kind = &asset.asset_type.name))
         };
         match why {
             None => used += 1,
-            Some(why) => notes.push(format!(
-                "{} (id {}, {}): {why}",
-                asset.name, asset.id, asset.asset_type.name
-            )),
+            Some(why) => notes.push(asset_note(asset, &why)),
         }
     }
     (used, notes)
+}
+
+fn asset_note(asset: &AvatarAsset, why: &str) -> String {
+    t!(
+        "rig2-asset-note",
+        name = &asset.name,
+        id = asset.id,
+        kind = &asset.asset_type.name,
+        why = why
+    )
 }
 
 /// The step that took each asset, from the two that may.
@@ -505,18 +499,15 @@ pub(crate) fn apply_packages(options: &mut RigOptions, worn: &[Worn]) -> Vec<Fat
             } else if is_body_part(kind) {
                 let pieces = pieces_in(dom);
                 let why = if has_class(dom, "CharacterMesh") {
-                    "an R6 package (CharacterMeshes); the R15 rig takes R15 parts"
+                    t!("rig2-r6-package")
                 } else {
-                    "no R15 part in the package carries every rig attachment the stock part has"
+                    t!("rig2-no-complete-part")
                 };
                 let ok = !pieces.is_empty();
                 options.pieces.extend(pieces);
                 Fate::used(ok, why)
             } else if kind == DYNAMIC_HEAD {
-                Fate::used(
-                    dynamic_head(options, dom),
-                    "no head mesh found in the model",
-                )
+                Fate::used(dynamic_head(options, dom), t!("rig2-no-head-mesh"))
             } else {
                 Fate::Elsewhere
             }
@@ -689,12 +680,12 @@ pub(crate) fn dress(dom: &mut WeakDom, rig: Ref, worn: &[Worn]) -> Vec<Fate> {
                 if animate::replace(dom, rig, source) > 0 {
                     Ok(None)
                 } else {
-                    Err("no animation in it matches a state of the Animate script".into())
+                    Err(t!("rig2-no-animation").into())
                 }
             } else if is_body_part(kind) && !r15 {
                 wear_character_meshes(dom, rig, source).map(|()| None)
             } else if kind == DYNAMIC_HEAD && !r15 {
-                Err("a dynamic head is R15-only; the R6 rig keeps its block head".into())
+                Err(t!("rig2-dynamic-head-r15").into())
             } else if kind == DYNAMIC_HEAD {
                 neutral_face(dom, rig).map(|()| None)
             } else {
@@ -750,8 +741,8 @@ fn wear_clothing(rig_dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Result<()
         source.root_refs(),
         &["Shirt", "Pants", "ShirtGraphic"],
     )
-    .ok_or("no Shirt, Pants or ShirtGraphic in the model")?;
-    let instance = source.get(item).ok_or("unreadable model")?;
+    .ok_or(t!("rig2-no-clothing"))?;
+    let instance = source.get(item).ok_or(t!("rig2-unreadable-model"))?;
     let template = match instance.class() {
         "Shirt" => "ShirtTemplate",
         "Pants" => "PantsTemplate",
@@ -760,7 +751,7 @@ fn wear_clothing(rig_dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Result<()
     let value = instance
         .properties()
         .get(template)
-        .ok_or("the clothing has no texture")?;
+        .ok_or(t!("rig2-clothing-no-texture"))?;
     let value = normalised_template(value)?;
     let own = child_of_class(rig_dom, rig, instance.class())
         .unwrap_or_else(|| rig_dom.new_instance(instance.class(), instance.class(), Some(rig)));
@@ -778,21 +769,20 @@ fn normalised_template(value: &Variant) -> Result<Variant, String> {
         Ok(rbx_assets::AssetRef::Id(id)) => {
             Ok(Variant::Content(Content::Uri(format!("rbxassetid://{id}"))))
         }
-        Ok(rbx_assets::AssetRef::Empty) => Err("the clothing has an empty texture".into()),
+        Ok(rbx_assets::AssetRef::Empty) => Err(t!("rig2-clothing-empty-texture").into()),
         _ => Ok(value.clone()),
     }
 }
 
 /// A classic face is a `Decal`; it replaces the texture of the Head's own.
 fn wear_face(dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Result<(), String> {
-    let (_, decal) =
-        find_of(source, source.root_refs(), &["Decal"]).ok_or("no Decal in the model")?;
+    let (_, decal) = find_of(source, source.root_refs(), &["Decal"]).ok_or(t!("rig2-no-decal"))?;
     let texture = source
         .get(decal)
         .and_then(|d| d.properties().get("Texture"))
-        .ok_or("the face has no texture")?
+        .ok_or(t!("rig2-face-no-texture"))?
         .clone();
-    let head = child_named(dom, rig, "Head").ok_or("the rig has no Head")?;
+    let head = child_named(dom, rig, "Head").ok_or(t!("rig2-no-head"))?;
     let own = child_of_class(dom, head, "Decal")
         .unwrap_or_else(|| dom.new_instance("Decal", "face", Some(head)));
     set(dom, own, "Texture", texture);
@@ -802,7 +792,7 @@ fn wear_face(dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Result<(), String
 /// A dynamic head is posed by a `FaceControls` on the Head; every FACS
 /// property left unset is its neutral 0, which is the face the head ships with.
 fn neutral_face(dom: &mut WeakDom, rig: Ref) -> Result<(), String> {
-    let head = child_named(dom, rig, "Head").ok_or("the rig has no Head")?;
+    let head = child_named(dom, rig, "Head").ok_or(t!("rig2-no-head"))?;
     if child_of_class(dom, head, "FaceControls").is_none() {
         dom.new_instance("FaceControls", "FaceControls", Some(head));
     }
@@ -824,15 +814,13 @@ fn wear_character_meshes(dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Resul
     if worn > 0 {
         Ok(())
     } else {
-        Err("an R15 package (parts, not CharacterMeshes); the R6 rig has block parts".into())
+        Err(t!("rig2-r15-package").into())
     }
 }
 
 /// Layered clothing (asset types 64 to 72) carries a `WrapLayer` its mesh is
 /// fitted by; every other accessory is rigid.
 const LAYERED: std::ops::RangeInclusive<u32> = 64..=72;
-
-const LAYERED_NOTE: &str = "the garment is fitted cage to cage, close to Roblox but not its exact deformer: Puffiness, ShrinkFactor and BindOffset are not applied, and a body that hides under the cloth in Roblox can still show through in a few spots";
 
 fn wear_accessory(
     dom: &mut WeakDom,
@@ -843,11 +831,11 @@ fn wear_accessory(
 ) -> Result<Option<String>, String> {
     let layered = LAYERED.contains(&kind);
     if layered && !r15 {
-        return Err("layered clothing is fitted to the R15 body cage; the R6 rig has none".into());
+        return Err(t!("rig2-layered-r15").into());
     }
     let (_, accessory) = find_of(source, source.root_refs(), &["Accessory", "Hat"])
-        .ok_or("no Accessory or Hat in the model")?;
-    let worn = clipboard::graft(dom, source, accessory, rig).ok_or("could not copy it in")?;
+        .ok_or(t!("rig2-no-accessory"))?;
+    let worn = clipboard::graft(dom, source, accessory, rig).ok_or(t!("rig2-copy-failed"))?;
     let wrap = child_named(dom, worn, "Handle")
         .and_then(|handle| child_of_class(dom, handle, "WrapLayer"));
     let welded = match wrap {
@@ -858,7 +846,7 @@ fn wear_accessory(
         .inspect_err(|_| {
             dom.remove(worn);
         })
-        .map(|()| layered.then(|| LAYERED_NOTE.to_owned()))
+        .map(|()| layered.then(|| t!("rig2-layered-note").to_owned()))
 }
 
 /// The body part a layered garment is cut for.
@@ -876,9 +864,9 @@ fn layered_part(kind: u32) -> &'static str {
 /// sits on the part with no offset. Its attachments are for the rigid fallback
 /// and would seat it a torso-length off.
 fn weld_layered(dom: &mut WeakDom, rig: Ref, worn: Ref, kind: u32) -> Result<(), String> {
-    let handle = child_named(dom, worn, "Handle").ok_or("it has no Handle")?;
+    let handle = child_named(dom, worn, "Handle").ok_or(t!("rig2-no-handle"))?;
     let name = layered_part(kind);
-    let part = child_named(dom, rig, name).ok_or_else(|| format!("the rig has no {name}"))?;
+    let part = child_named(dom, rig, name).ok_or_else(|| t!("rig2-no-part", part = name))?;
     let at = cframe_of(dom, part);
     set(dom, handle, "CFrame", Variant::CFrame(at.data()));
     let weld = dom.new_instance("Weld", "AccessoryWeld", Some(handle));
@@ -894,9 +882,7 @@ fn weld_layered(dom: &mut WeakDom, rig: Ref, worn: Ref, kind: u32) -> Result<(),
 /// the head's colour map rather than projecting it.
 fn wear_makeup(dom: &mut WeakDom, rig: Ref, source: &WeakDom, r15: bool) -> Result<(), String> {
     if !r15 {
-        return Err(
-            "makeup is painted in the R15 head\u{2019}s UVs; the R6 head is a block".into(),
-        );
+        return Err(t!("rig2-makeup-r15").into());
     }
     let decal = descendants(source, source.root_refs()[0])
         .into_iter()
@@ -911,15 +897,15 @@ fn wear_makeup(dom: &mut WeakDom, rig: Ref, source: &WeakDom, r15: bool) -> Resu
                     })
             })
         })
-        .ok_or("no Decal with a WrapTextureTransfer in the model")?;
-    let head = child_named(dom, rig, "Head").ok_or("the rig has no Head")?;
-    clipboard::graft(dom, source, decal, head).ok_or("could not copy it in")?;
+        .ok_or(t!("rig2-no-makeup-decal"))?;
+    let head = child_named(dom, rig, "Head").ok_or(t!("rig2-no-head"))?;
+    clipboard::graft(dom, source, decal, head).ok_or(t!("rig2-copy-failed"))?;
     Ok(())
 }
 
 /// Welds the grafted accessory to the rig attachment named like its own.
 fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> {
-    let handle = child_named(dom, worn, "Handle").ok_or("it has no Handle")?;
+    let handle = child_named(dom, worn, "Handle").ok_or(t!("rig2-no-handle"))?;
     // A legacy hat has no attachment of its own and sits on the head.
     let own = child_of_class(dom, handle, "Attachment");
     let wanted = own
@@ -934,8 +920,8 @@ fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> 
                     .get(*r)
                     .is_some_and(|i| i.class() == "Attachment" && i.name() == wanted)
         })
-        .ok_or_else(|| format!("the rig has no {wanted} to wear it on"))?;
-    let part = dom.parent(body).ok_or("the attachment has no part")?;
+        .ok_or_else(|| t!("rig2-no-attachment", attachment = &wanted))?;
+    let part = dom.parent(body).ok_or(t!("rig2-attachment-no-part"))?;
     let c0 = own.map_or(Cf::at([0.; 3]), |a| cframe_of(dom, a));
     let c1 = cframe_of(dom, body);
     let at = cframe_of(dom, part).joined(&c1, &c0);

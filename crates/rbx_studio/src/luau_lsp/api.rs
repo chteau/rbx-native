@@ -55,7 +55,7 @@ pub(super) fn files(dir: &Path) -> Result<Files, String> {
             let _ = fs::write(&stamp, current);
         }
         if let (Err(error), false) = (&types, definitions.exists()) {
-            return Err(format!("could not download Roblox's API types: {error}"));
+            return Err(t!("misc2-lsp-types-failed", error = error));
         }
     }
     Ok(Files {

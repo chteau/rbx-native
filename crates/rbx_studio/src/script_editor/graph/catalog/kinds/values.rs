@@ -7,7 +7,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Logic.
     node(
         "is_valid",
-        "Is Valid",
+        key!("graph-node-is-valid"),
         Logic,
         pins![wired("Value", Any)],
         pins![wired("Result", Bool)],
@@ -15,17 +15,33 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "not",
-        "Not",
+        key!("graph-node-not"),
         Logic,
         pins![literal("Value", Bool, "false")],
         pins![wired("Result", Bool)],
         expression("not {Value}", Prec::Unary),
     ),
-    binary("and", "And", Logic, Bool, Bool, "{A} and {B}", Prec::And),
-    binary("or", "Or", Logic, Bool, Bool, "{A} or {B}", Prec::Or),
+    binary(
+        "and",
+        key!("graph-node-and"),
+        Logic,
+        Bool,
+        Bool,
+        "{A} and {B}",
+        Prec::And,
+    ),
+    binary(
+        "or",
+        key!("graph-node-or"),
+        Logic,
+        Bool,
+        Bool,
+        "{A} or {B}",
+        Prec::Or,
+    ),
     binary(
         "equal",
-        "Equal",
+        key!("graph-node-equal"),
         Logic,
         Any,
         Bool,
@@ -34,7 +50,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "not_equal",
-        "Not Equal",
+        key!("graph-node-not-equal"),
         Logic,
         Any,
         Bool,
@@ -43,7 +59,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "greater",
-        "Greater Than",
+        key!("graph-node-greater"),
         Logic,
         Number,
         Bool,
@@ -52,7 +68,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "less",
-        "Less Than",
+        key!("graph-node-less"),
         Logic,
         Number,
         Bool,
@@ -61,7 +77,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "at_least",
-        "At Least",
+        key!("graph-node-at-least"),
         Logic,
         Number,
         Bool,
@@ -70,7 +86,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "at_most",
-        "At Most",
+        key!("graph-node-at-most"),
         Logic,
         Number,
         Bool,
@@ -79,7 +95,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "select",
-        "Select",
+        key!("graph-node-select"),
         Logic,
         pins![
             literal("Condition", Bool, "false"),
@@ -90,10 +106,18 @@ pub(super) const KINDS: &[Kind] = &[
         expression("if {Condition} then {True} else {False}", Prec::Or),
     ),
     // Math.
-    binary("add", "Add", Math, Number, Number, "{A} + {B}", Prec::Add),
+    binary(
+        "add",
+        key!("graph-node-add"),
+        Math,
+        Number,
+        Number,
+        "{A} + {B}",
+        Prec::Add,
+    ),
     binary(
         "subtract",
-        "Subtract",
+        key!("graph-node-subtract"),
         Math,
         Number,
         Number,
@@ -102,7 +126,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "multiply",
-        "Multiply",
+        key!("graph-node-multiply"),
         Math,
         Number,
         Number,
@@ -111,7 +135,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "divide",
-        "Divide",
+        key!("graph-node-divide"),
         Math,
         Number,
         Number,
@@ -120,7 +144,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "modulo",
-        "Modulo",
+        key!("graph-node-modulo"),
         Math,
         Number,
         Number,
@@ -129,7 +153,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "power",
-        "Power",
+        key!("graph-node-power"),
         Math,
         Number,
         Number,
@@ -138,7 +162,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "min",
-        "Min",
+        key!("graph-node-min"),
         Math,
         Number,
         Number,
@@ -147,7 +171,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "max",
-        "Max",
+        key!("graph-node-max"),
         Math,
         Number,
         Number,
@@ -156,7 +180,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "clamp",
-        "Clamp",
+        key!("graph-node-clamp"),
         Math,
         pins![
             literal("Value", Number, "0"),
@@ -168,7 +192,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "abs",
-        "Absolute",
+        key!("graph-node-abs"),
         Math,
         pins![literal("Value", Number, "0")],
         pins![wired("Result", Number)],
@@ -176,7 +200,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "round",
-        "Round",
+        key!("graph-node-round"),
         Math,
         pins![literal("Value", Number, "0")],
         pins![wired("Result", Number)],
@@ -184,7 +208,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "negate",
-        "Negate",
+        key!("graph-node-negate"),
         Math,
         pins![literal("Value", Number, "0")],
         pins![wired("Result", Number)],
@@ -192,7 +216,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "random",
-        "Random",
+        key!("graph-node-random"),
         Math,
         pins![literal("Min", Number, "1"), literal("Max", Number, "10")],
         pins![wired("Result", Number)],
@@ -201,7 +225,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Values.
     node(
         "number",
-        "Number",
+        key!("graph-node-number"),
         Values,
         pins![literal("Value", Number, "0")],
         pins![wired("Result", Number)],
@@ -209,7 +233,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "string",
-        "String",
+        key!("graph-node-string"),
         Values,
         pins![literal("Value", String, "")],
         pins![wired("Result", String)],
@@ -217,7 +241,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "boolean",
-        "Boolean",
+        key!("graph-node-boolean"),
         Values,
         pins![literal("Value", Bool, "true")],
         pins![wired("Result", Bool)],
@@ -225,7 +249,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "instance",
-        "Instance Path",
+        key!("graph-node-instance"),
         Values,
         pins![literal("Path", Instance, "workspace")],
         pins![wired("Instance", Instance)],
@@ -233,7 +257,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     binary(
         "join",
-        "Join Text",
+        key!("graph-node-join"),
         Values,
         String,
         String,
@@ -242,7 +266,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "to_string",
-        "To String",
+        key!("graph-node-to-string"),
         Values,
         pins![literal("Value", Any, "nil")],
         pins![wired("Result", String)],
@@ -250,7 +274,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "to_number",
-        "To Number",
+        key!("graph-node-to-number"),
         Values,
         pins![literal("Value", Any, "nil")],
         pins![wired("Result", Number)],
@@ -258,7 +282,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "vector3",
-        "Vector3",
+        key!("graph-node-vector3"),
         Values,
         pins![
             literal("X", Number, "0"),
@@ -270,7 +294,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "color3",
-        "Color From RGB",
+        key!("graph-node-color3"),
         Values,
         pins![
             literal("R", Number, "255"),
@@ -282,7 +306,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "count",
-        "Count",
+        key!("graph-node-count"),
         Values,
         pins![wired("List", List)],
         pins![wired("Count", Number)],
@@ -291,7 +315,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Output.
     node(
         "print",
-        "Print",
+        key!("graph-node-print"),
         Output,
         pins![IN, literal("Value", Any, "\"Hello\"")],
         pins![THEN],
@@ -299,7 +323,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "warn",
-        "Warn",
+        key!("graph-node-warn"),
         Output,
         pins![IN, literal("Value", Any, "\"Warning\"")],
         pins![THEN],

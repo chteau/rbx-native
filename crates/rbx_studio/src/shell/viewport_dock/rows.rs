@@ -111,7 +111,7 @@ impl Shell {
                 let index = first + offset;
                 let handle = handle.clone();
                 let rows = self.viewport_rows.clone();
-                let element = row(label, toggle_pill(Some(on)))
+                let element = row(crate::i18n::text(label), toggle_pill(Some(on)))
                     // Where this row landed, for the keyboard's scroll-into-view.
                     .on_children_prepainted(move |bounds, _, _| {
                         if let (Some(slot), Some(first)) =
@@ -185,9 +185,9 @@ impl Shell {
                     // toolkit's 15px one.
                     .icon(Icon::new(IconName::ChevronDown).size(px(10.)))
                     .menu_width(px(CONTROL_WIDTH))
-                    .accessibility_label("Graphics quality"),
+                    .accessibility_label(t!("viewportdock-quality")),
             );
-        row("Graphics quality", control).into_any_element()
+        row(t!("viewportdock-quality"), control).into_any_element()
     }
 
     /// "Screen size": a 26×26 swap button, 6px, then the 150×26 field,
@@ -202,12 +202,12 @@ impl Shell {
         let (w, h) = self.ui_resolution();
         let screen = self.viewport.read(cx).emulated_screen();
         let items = std::iter::once(
-            menu::item("Viewport size")
+            menu::item(t!("viewportdock-screen-viewport"))
                 .checked(screen.is_none())
                 .on_click(|shell, cx| shell.clear_viewport_screen(cx)),
         )
         .chain(PRESETS.iter().map(|&(label, pw, ph)| {
-            menu::item(label)
+            menu::item(crate::i18n::text(label))
                 .checked(screen == Some((pw, ph)))
                 .on_click(move |shell, cx| shell.set_resolution((pw, ph), cx))
         }))
@@ -264,7 +264,7 @@ impl Shell {
                     .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
                     .child(Icon::new(IconName::ChevronDown).size(px(10.))),
             )
-            .tooltip("Screen size presets"),
+            .tooltip(t!("viewportdock-screen-presets")),
             items,
             cx,
         );
@@ -307,13 +307,15 @@ impl Shell {
                     .text_color(tokens::text())
             })
             .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
-            .tooltip(|window, cx| super::super::tooltip::text("Swap width and height", window, cx))
+            .tooltip(|window, cx| {
+                super::super::tooltip::text(t!("viewportdock-screen-swap"), window, cx)
+            })
             .on_click(cx.listener(move |shell, _, _, cx| {
                 shell.set_resolution((h, w), cx);
             }))
             .child(Icon::new(IconName::ArrowLeftRight).size(px(13.)));
         row(
-            "Screen size",
+            t!("viewportdock-screen-size"),
             h_flex().items_center().gap(px(6.)).child(swap).child(field),
         )
         .into_any_element()
@@ -353,6 +355,6 @@ impl Shell {
                 .into_iter()
                 .flatten(),
             );
-        row("Frame rate", readout).into_any_element()
+        row(t!("viewportdock-frame-rate"), readout).into_any_element()
     }
 }

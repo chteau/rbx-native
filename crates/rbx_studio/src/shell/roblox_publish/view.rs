@@ -17,14 +17,14 @@ impl Shell {
             Dialog::Confirm { mode, target, name } => {
                 let (title, go, what) = match mode {
                     PublishMode::Published => (
-                        "Publish to Roblox?",
-                        "Publish",
-                        "This file is uploaded as a new version of the place and published: it becomes the version players join.",
+                        t!("robloxpublish2-publish-title"),
+                        t!("robloxpublish2-publish"),
+                        t!("robloxpublish2-publish-body"),
                     ),
                     PublishMode::Saved => (
-                        "Save to Roblox?",
-                        "Save",
-                        "This file is uploaded as a new saved version of the place, without publishing it: players keep joining the version published now.",
+                        t!("robloxpublish2-save-title"),
+                        t!("robloxpublish2-save"),
+                        t!("robloxpublish2-save-body"),
                     ),
                 };
                 let row = |label: &'static str, value: String| {
@@ -56,11 +56,12 @@ impl Shell {
                     .border_color(tokens::border())
                     .bg(ui::panel2())
                     .child(row(
-                        "Experience",
-                        name.clone()
-                            .unwrap_or_else(|| format!("Universe {}", target.universe_id)),
+                        t!("robloxpublish2-experience"),
+                        name.clone().unwrap_or_else(|| {
+                            t!("robloxpublish2-universe", id = target.universe_id)
+                        }),
                     ))
-                    .child(row("Place", target.place_id.to_string()))
+                    .child(row(t!("robloxpublish2-place"), target.place_id.to_string()))
                     .into_any_element();
                 // Covers the window like the veil inside it, so the dialog
                 // is placed as it would be without the focus wrapper.
@@ -72,7 +73,7 @@ impl Shell {
                         520.,
                         ui::dialog_glyph("cloud-upload", ui::accent(), ui::wash()),
                         title,
-                        format!("{what} Your local file isn\u{2019}t changed."),
+                        t!("robloxpublish2-local-unchanged", what = what),
                         Some(body),
                         vec![
                             cancel(cx),
@@ -107,23 +108,17 @@ impl Shell {
                 ui::dialog(
                     520.,
                     ui::dialog_glyph("circle-alert", ui::red(), ui::red_soft()),
-                    format!("{} failed", verb(mode).0),
+                    t!("robloxpublish2-failed-title", action = verb(mode).0),
                     if failure.unchanged {
-                        format!(
-                            "Place {} was not changed on Roblox. Your local file is untouched.",
-                            target.place_id
-                        )
+                        t!("robloxpublish2-failed-unchanged", place = target.place_id)
                     } else {
-                        format!(
-                            "The upload to place {} may or may not have been applied \u{2014} check its versions on the Creator Dashboard before trying again. Your local file is untouched.",
-                            target.place_id
-                        )
+                        t!("robloxpublish2-failed-unknown", place = target.place_id)
                     },
                     Some(body),
                     vec![
                         ui::button(
                             "roblox-relink",
-                            "Change place\u{2026}",
+                            t!("robloxpublish2-change-place"),
                             Weight::Ghost,
                             false,
                         )
@@ -132,11 +127,18 @@ impl Shell {
                         }))
                         .into_any_element(),
                         cancel(cx),
-                        ui::button("roblox-retry", "Try again", Weight::Primary, false)
-                            .on_click(cx.listener(move |shell, _, _, cx| {
+                        ui::button(
+                            "roblox-retry",
+                            t!("robloxpublish2-try-again"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .on_click(
+                            cx.listener(move |shell, _, _, cx| {
                                 shell.start_upload(target, mode, cx)
-                            }))
-                            .into_any_element(),
+                            }),
+                        )
+                        .into_any_element(),
                     ],
                 )
                 .into_any_element()
@@ -158,9 +160,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use super::super::prepublish::{checkbox, severity_icon, summary};
-        let go = match mode {
-            PublishMode::Published => "publishing",
-            PublishMode::Saved => "saving",
+        let (checking, found) = match mode {
+            PublishMode::Published => (
+                t!("robloxpublish2-check-before-publishing"),
+                t!("robloxpublish2-check-found-publishing"),
+            ),
+            PublishMode::Saved => (
+                t!("robloxpublish2-check-before-saving"),
+                t!("robloxpublish2-check-found-saving"),
+            ),
         };
         let skip = |label: &'static str, cx: &mut Context<Self>| {
             ui::button("roblox-check-continue", label, Weight::Primary, false)
@@ -179,7 +187,7 @@ impl Shell {
             .child(
                 ui::text(12., 18.)
                     .text_color(tokens::text2())
-                    .child("Don\u{2019}t ask again for this place"),
+                    .child(t!("robloxpublish2-dont-ask")),
             )
             .into_any_element();
         let findings = &self.prepublish.findings;
@@ -192,18 +200,16 @@ impl Shell {
                         .gap(px(8.))
                         .text_color(tokens::text2())
                         .child(ui::spinner("roblox-check-spinner", 14.))
-                        .child(
-                            ui::text(12., 18.).child("Checking assets, scripts and parts\u{2026}"),
-                        ),
+                        .child(ui::text(12., 18.).child(t!("robloxpublish2-checking"))),
                 )
                 .child(dont_ask_row)
                 .into_any_element();
             return self.check_frame(
                 ui::dialog_glyph("list-checks", ui::accent(), ui::wash()),
-                format!("Checking before {go}"),
-                "Broken asset ids, deprecated API, parts that fall at start, DataStore calls outside pcall, heavy geometry and the Security Audit's findings.".to_string(),
+                checking.to_string(),
+                t!("robloxpublish2-check-scope").to_string(),
                 body,
-                vec![cancel(cx), skip("Skip check", cx)],
+                vec![cancel(cx), skip(t!("robloxpublish2-skip-check"), cx)],
             );
         }
         let mut worst: Vec<&rbx_audit::Finding> = findings.iter().collect();
@@ -246,7 +252,7 @@ impl Shell {
                 this.child(
                     ui::text(12., 18.)
                         .text_color(tokens::text3())
-                        .child(format!("and {more} more in the Pre-publish dock")),
+                        .child(tn!(more, "robloxpublish2-more")),
                 )
             });
         let body = v_flex().child(list).child(dont_ask_row).into_any_element();
@@ -261,14 +267,19 @@ impl Shell {
         self.check_frame(
             ui::dialog_glyph(glyph, fg, fill),
             summary(findings),
-            format!("The pre-publish check found problems in this place. Review them in the Pre-publish dock, or go on {go} as it is."),
+            found.to_string(),
             body,
             vec![
-                ui::button("roblox-check-review", "Review", Weight::Secondary, false)
-                    .on_click(cx.listener(|shell, _, _, cx| shell.review_prepublish(cx)))
-                    .into_any_element(),
+                ui::button(
+                    "roblox-check-review",
+                    t!("robloxpublish2-review"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| shell.review_prepublish(cx)))
+                .into_any_element(),
                 cancel(cx),
-                skip("Continue", cx),
+                skip(t!("robloxpublish2-continue"), cx),
             ],
         )
     }
@@ -291,10 +302,15 @@ impl Shell {
 }
 
 fn cancel(cx: &mut Context<Shell>) -> AnyElement {
-    ui::button("roblox-cancel", "Cancel", Weight::Secondary, false)
-        .on_click(cx.listener(|shell, _, _, cx| {
-            shell.close_roblox_dialog();
-            cx.notify();
-        }))
-        .into_any_element()
+    ui::button(
+        "roblox-cancel",
+        t!("robloxpublish2-cancel"),
+        Weight::Secondary,
+        false,
+    )
+    .on_click(cx.listener(|shell, _, _, cx| {
+        shell.close_roblox_dialog();
+        cx.notify();
+    }))
+    .into_any_element()
 }

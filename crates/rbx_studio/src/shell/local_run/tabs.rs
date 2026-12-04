@@ -212,6 +212,7 @@ pub(crate) struct TestWindow {
     pub(super) offers: Vec<(u64, String)>,
     /// Players playing from their own editor.
     pub(super) afar: Vec<Ref>,
+    lang: usize,
 }
 
 impl TestWindow {
@@ -225,6 +226,7 @@ impl TestWindow {
             tab_row: Rc::default(),
             offers: Vec::new(),
             afar: Vec::new(),
+            lang: crate::i18n::generation(),
         }
     }
 
@@ -381,7 +383,17 @@ impl TestWindow {
 }
 
 impl Render for TestWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            // A collaborator's window is titled after the host, not this.
+            let remote = self.tabs.shown().is_some_and(|shell| {
+                let link = shell.read(cx).play.live.local.peer.as_ref();
+                link.is_some_and(|link| link.remote)
+            });
+            if !remote {
+                window.set_window_title(t!("localrun3-server-clients"));
+            }
+        }
         div()
             .size_full()
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -563,6 +575,17 @@ impl Shell {
                 .collect();
             (window.tabs().active(), tabs)
         };
+        let tabs: Vec<_> = tabs
+            .into_iter()
+            .map(|(index, home, title)| match home {
+                Home::Server => (
+                    index,
+                    home,
+                    SharedString::new_static(t!("localrun3-server")),
+                ),
+                Home::Player(_) => (index, home, title),
+            })
+            .collect();
         let count = tabs.len();
         let menu = menu_at.and_then(|(home, at)| {
             let label = tabs.iter().find(|(_, h, _)| *h == home)?.2.clone();
@@ -612,7 +635,7 @@ impl Shell {
                 .border_b_1()
                 .border_color(tokens::border())
                 .role(Role::TabList)
-                .aria_label("Server and players")
+                .aria_label(t!("localrun3-tabs-label"))
                 .children(tabs)
                 .children(offers)
                 // A collaborator's own window shows their player alone.
@@ -629,11 +652,7 @@ impl Shell {
                             .text_color(tokens::text3())
                             .hover(|this| this.text_color(tokens::text()))
                             .tooltip(|window, cx| {
-                                crate::shell::tooltip::text(
-                                    "Add a client to the current session.",
-                                    window,
-                                    cx,
-                                )
+                                crate::shell::tooltip::text(t!("localrun3-add-client"), window, cx)
                             })
                             .on_click(cx.listener(|shell, _, _, cx| shell.local_run_add_client(cx)))
                             .child(Icon::new(IconName::Plus).size(px(10.))),
@@ -739,7 +758,7 @@ fn peer_tab_menu(
         menu::row_chrome(
             "peer-tab-menu-dock",
             Some(IconName::AppWindow),
-            "Dock Back as a Tab".into(),
+            t!("localrun3-dock-back").into(),
             true,
             false,
         )
@@ -751,7 +770,7 @@ fn peer_tab_menu(
         menu::row_chrome(
             "peer-tab-menu-open",
             Some(IconName::ExternalLink),
-            "Open in New Window".into(),
+            t!("localrun3-open-new-window").into(),
             can_detach,
             false,
         )
@@ -769,7 +788,7 @@ fn peer_tab_menu(
             menu::row_chrome(
                 "peer-tab-menu-close",
                 Some(IconName::X),
-                format!("Close {label}").into(),
+                t!("localrun3-close-tab", name = label).into(),
                 true,
                 false,
             )
@@ -800,7 +819,7 @@ fn peer_tab_menu(
 
 /// A collaborator asking to join the session: their name, Accept and ✕.
 fn offer_chip(index: usize, from: u64, name: String, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let label = SharedString::from(format!("{name} wants to join as a player"));
+    let label = SharedString::from(t!("localrun3-wants-to-join", name = name));
     h_flex()
         .id(("peer-offer", index))
         .flex_none()
@@ -835,7 +854,7 @@ fn offer_chip(index: usize, from: u64, name: String, cx: &mut Context<Shell>) ->
                 .on_click(
                     cx.listener(move |shell, _, _, cx| shell.local_run_accept_remote(from, cx)),
                 )
-                .child("Accept"),
+                .child(t!("localrun3-accept")),
         )
         .child(
             h_flex()
@@ -846,7 +865,7 @@ fn offer_chip(index: usize, from: u64, name: String, cx: &mut Context<Shell>) ->
                 .rounded(tokens::radius_tile())
                 .cursor_pointer()
                 .role(Role::Button)
-                .aria_label(SharedString::from(format!("Turn {name} down")))
+                .aria_label(SharedString::from(t!("localrun3-turn-down", name = name)))
                 .text_color(tokens::text_label())
                 .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
                 .on_click(
@@ -969,7 +988,7 @@ fn peer_tab(view: &Entity<TestWindow>, tab: PeerTab, cx: &mut Context<Shell>) ->
         .child(Icon::new(icon).size(px(13.)))
         .child(div().truncate().child(label.clone()))
         .when_some(player, |this, player| {
-            let close = SharedString::from(format!("Close {label}"));
+            let close = SharedString::from(t!("localrun3-close-tab", name = label));
             this.child(
                 h_flex()
                     .id(("peer-tab-close", index))

@@ -39,12 +39,12 @@ impl Scale {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Scale::Height => "Height",
-            Scale::Width => "Width",
-            Scale::Depth => "Depth",
-            Scale::Head => "Head",
-            Scale::BodyType => "Body Type",
-            Scale::Proportion => "Proportion",
+            Scale::Height => t!("ugc3-scale-height"),
+            Scale::Width => t!("ugc3-scale-width"),
+            Scale::Depth => t!("ugc3-scale-depth"),
+            Scale::Head => t!("ugc3-scale-head"),
+            Scale::BodyType => t!("ugc3-scale-body-type"),
+            Scale::Proportion => t!("ugc3-scale-proportion"),
         }
     }
 

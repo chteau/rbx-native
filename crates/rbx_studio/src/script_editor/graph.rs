@@ -94,10 +94,12 @@ pub(crate) enum Refused {
 impl Refused {
     pub(crate) fn message(self) -> String {
         match self {
-            Refused::NoSuchPin => "Those pins cannot be wired together".into(),
-            Refused::SameNode => "A node cannot be wired to itself".into(),
-            Refused::Types(from, to) => format!("A {} cannot go into a {}", from.name(), to.name()),
-            Refused::Loop => "That wire would make a value depend on itself".into(),
+            Refused::NoSuchPin => t!("graph-refused-no-pin").into(),
+            Refused::SameNode => t!("graph-refused-same-node").into(),
+            Refused::Types(from, to) => {
+                t!("graph-refused-types", from = from.name(), to = to.name())
+            }
+            Refused::Loop => t!("graph-refused-loop").into(),
         }
     }
 }

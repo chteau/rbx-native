@@ -94,7 +94,7 @@ impl Shell {
     pub(super) fn network_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let network = &self.play.network;
         let current = network.shown().choice.clone();
-        let mut entries = vec![(Choice::Off, "Off (no simulation)".to_owned())];
+        let mut entries = vec![(Choice::Off, t!("play-network-menu-off").to_owned())];
         entries.extend(
             rbx_play::netsim::PRESETS
                 .iter()
@@ -120,11 +120,7 @@ impl Shell {
                         .px(px(8.))
                         .py(px(6.))
                         .text_color(tokens::text3())
-                        .child(
-                            "Not in the Flatpak build: shaping the network needs \
-                             the host's flatpak, unshare and slirp4netns. The \
-                             GitHub build of rbx-native has it.",
-                        ),
+                        .child(t!("play-network-flatpak")),
                 )
             })
             .children(entries.into_iter().enumerate().map(|(i, (choice, label))| {

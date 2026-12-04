@@ -45,15 +45,12 @@ pub(crate) struct ResolveError {
 
 impl std::fmt::Display for ResolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}/{}@{} — no published version matches",
-            self.scope, self.name, self.requirement
-        )?;
-        match &self.latest {
-            Some(latest) => write!(f, ", latest is {latest}"),
-            None => write!(f, " (nothing published at all)"),
-        }
+        let package = format!("{}/{}@{}", self.scope, self.name, self.requirement);
+        let message = match &self.latest {
+            Some(latest) => t!("misc11-wally-no-match", package = package, latest = latest),
+            None => t!("misc11-wally-nothing-published", package = package),
+        };
+        f.write_str(&message)
     }
 }
 

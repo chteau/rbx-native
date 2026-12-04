@@ -115,7 +115,7 @@ impl Shell {
                     ),
             );
         }
-        section("Face")
+        section(t!("animation3-face"))
             .child(picker(
                 self,
                 MenuId::AnimFaceRegion,

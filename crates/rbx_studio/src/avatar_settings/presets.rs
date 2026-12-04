@@ -49,8 +49,8 @@ impl Preset {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Preset::PlayerChoice => "Player Choice",
-            Preset::ConsistentGameplay => "Consistent Gameplay",
+            Preset::PlayerChoice => t!("avatarsettings-preset-player-choice"),
+            Preset::ConsistentGameplay => t!("avatarsettings-preset-consistent-gameplay"),
         }
     }
 

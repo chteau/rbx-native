@@ -35,7 +35,7 @@ impl ArgonDiffWindow {
                 .text_size(tokens::text_md())
                 .line_height(tokens::line_md())
                 .text_color(tokens::text3())
-                .child("No change selected");
+                .child(t!("argondiffwindow-detail-empty"));
         };
         let header = self.detail_header(node, pack, narrow);
         let body = self.detail_body(node, properties, pack, narrow, cx);
@@ -50,9 +50,12 @@ impl ArgonDiffWindow {
     /// `padding:16px 20px 14px` (16 14 14 narrow), a hairline under it.
     fn detail_header(&mut self, node: &DiffNode, pack: IconPack, narrow: bool) -> Div {
         let (pill_label, pill_bg) = match node.kind {
-            ChangeKind::Added => ("Added", tokens::diff_add_pill()),
-            ChangeKind::Updated => ("Updated", tokens::accent_soft()),
-            ChangeKind::Removed => ("Removed", tokens::diff_remove_pill()),
+            ChangeKind::Added => (t!("argondiffwindow-pill-added"), tokens::diff_add_pill()),
+            ChangeKind::Updated => (t!("argondiffwindow-pill-updated"), tokens::accent_soft()),
+            ChangeKind::Removed => (
+                t!("argondiffwindow-pill-removed"),
+                tokens::diff_remove_pill(),
+            ),
         };
         let ink = kind_colour(node.kind);
         let stats = self.stats(node);
@@ -159,14 +162,20 @@ impl ArgonDiffWindow {
                     tokens::text_badge(),
                     tokens::line_badge(),
                 ))
-                .child(word("lines".to_owned()))
+                .child(word(t!("argondiffwindow-stats-lines").to_owned()))
                 .into_any_element();
         }
         let text = match node.kind {
-            ChangeKind::Updated => format!("{} properties", node.properties.len()),
-            ChangeKind::Added if node.nested > 0 => format!("+{} nested", node.nested),
-            ChangeKind::Removed if node.nested > 0 => format!("{} nested", node.nested),
-            _ => format!("{} properties", node.properties.len()),
+            ChangeKind::Updated => {
+                tn!(node.properties.len(), "argondiffwindow-stats-properties")
+            }
+            ChangeKind::Added if node.nested > 0 => {
+                tn!(node.nested, "argondiffwindow-meta-added-nested")
+            }
+            ChangeKind::Removed if node.nested > 0 => {
+                tn!(node.nested, "argondiffwindow-stats-nested")
+            }
+            _ => tn!(node.properties.len(), "argondiffwindow-stats-properties"),
         };
         word(text).into_any_element()
     }
@@ -225,8 +234,8 @@ impl ArgonDiffWindow {
         let has_contents = node.kind != ChangeKind::Updated && node.nested > 0;
         if !has_properties && !has_source && !has_contents {
             let line = match node.kind {
-                ChangeKind::Removed => "This instance was removed, with nothing left to inspect.",
-                _ => "No properties set on this instance.",
+                ChangeKind::Removed => t!("argondiffwindow-detail-removed-bare"),
+                _ => t!("argondiffwindow-detail-no-properties"),
             };
             return body.child(
                 div()
@@ -238,18 +247,24 @@ impl ArgonDiffWindow {
         }
         if node.kind != ChangeKind::Removed && !node.properties.is_empty() {
             body = body
-                .child(section_label("PROPERTIES", None))
+                .child(section_label(
+                    t!("argondiffwindow-section-properties"),
+                    None,
+                ))
                 .child(properties_table(node, properties));
         }
         if let Some(rows) = self.code_rows(node, cx) {
             let unified = matches!(&node.source, Some(source) if source.old.is_some() && source.new.is_some());
             body = body
-                .child(section_label("SOURCE", None))
+                .child(section_label(t!("argondiffwindow-section-source"), None))
                 .child(self.code_card(rows, unified, narrow, cx));
         }
         if node.kind != ChangeKind::Updated && node.nested > 0 {
             body = body
-                .child(section_label("CONTENTS", Some(node.nested)))
+                .child(section_label(
+                    t!("argondiffwindow-section-contents"),
+                    Some(node.nested),
+                ))
                 .child(contents_grid(node, pack));
             if node.kind == ChangeKind::Added {
                 body = body.child(
@@ -257,10 +272,7 @@ impl ArgonDiffWindow {
                         .text_size(tokens::text_sm())
                         .line_height(tokens::line_sm())
                         .text_color(tokens::text3())
-                        .child(format!(
-                            "Select an item under {} in the list to see its own properties.",
-                            node.name
-                        )),
+                        .child(t!("argondiffwindow-contents-hint", name = node.name)),
                 );
             }
         }

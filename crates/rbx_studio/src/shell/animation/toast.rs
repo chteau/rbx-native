@@ -164,7 +164,11 @@ impl Shell {
                                     .hover(|s| s.text_color(rgb(0xe4e5e9)))
                                     .child(Icon::new(IconName::X).size(px(12.)))
                                     .tooltip(|window, cx| {
-                                        crate::shell::tooltip::text("Dismiss", window, cx)
+                                        crate::shell::tooltip::text(
+                                            t!("animation4-toast-dismiss"),
+                                            window,
+                                            cx,
+                                        )
                                     })
                                     .on_click(cx.listener(move |shell, _, _, cx| {
                                         *slot(shell) = None;

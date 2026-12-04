@@ -29,7 +29,7 @@ pub(super) fn select(
         Some(selector) => match &selector.class {
             Some(name) if db.class(name).is_none() => {
                 return Err(QueryError {
-                    message: format!("unknown class \"{name}\""),
+                    message: t!("query-unknown-class", name = name),
                     span: selector.span.clone(),
                 });
             }
@@ -45,7 +45,7 @@ pub(super) fn select(
             let found = crate::explorer::resolve(dom, &under.path)
                 .and_then(|reference| dom.get(reference))
                 .ok_or_else(|| QueryError {
-                    message: format!("nothing called \"{}\"", under.path),
+                    message: t!("query-nothing-called", path = under.path),
                     span: under.span.clone(),
                 })?;
             found.children().to_vec()

@@ -97,9 +97,9 @@ impl Shell {
             _ => (false, false, ref_text(NIL_REF)),
         };
         let clear_tip = if content {
-            "Clear (none)"
+            t!("misc7-ref-clear-none")
         } else {
-            "Clear (nil)"
+            t!("misc7-ref-clear-nil")
         };
         let hovered = self.edits.ref_pick.hovered.as_deref() == Some(row.name.as_str());
         let class = self
@@ -247,8 +247,8 @@ fn field_label(
     class: Option<&str>,
 ) -> String {
     match (is_nil, armed, hovered, class) {
-        (true, true, ..) => "Selecting…".to_owned(),
-        (true, false, true, Some(class)) => format!("Select {class}…"),
+        (true, true, ..) => t!("misc7-ref-selecting").to_owned(),
+        (true, false, true, Some(class)) => t!("misc7-ref-select-class", class = class),
         _ => value.to_owned(),
     }
 }

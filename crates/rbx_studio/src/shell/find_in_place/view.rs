@@ -16,9 +16,7 @@ use crate::tokens;
 
 mod widgets;
 
-use widgets::{
-    clear_button, field_input, hit_row, icon_button, labelled, plural, text_button, toggle,
-};
+use widgets::{clear_button, field_input, hit_row, icon_button, labelled, text_button, toggle};
 
 impl Shell {
     pub(in crate::shell) fn find_in_place_dock(
@@ -30,13 +28,13 @@ impl Shell {
         self.refresh_find_results(cx);
 
         let mut items = vec![
-            menu::item("Where to find")
+            menu::item(t!("misc5-find-where-to-find"))
                 .checked(self.find_place.show_filter)
                 .on_click(|shell, cx| {
                     shell.find_place.show_filter = !shell.find_place.show_filter;
                     cx.notify();
                 }),
-            menu::item("Replace")
+            menu::item(t!("misc5-find-replace"))
                 .checked(self.find_place.show_replace)
                 .on_click(|shell, cx| {
                     shell.find_place.show_replace = !shell.find_place.show_replace;
@@ -53,7 +51,7 @@ impl Shell {
                 "find-in-place-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Find in Place options",
+                t!("misc5-find-options"),
             ),
             items,
             cx,
@@ -110,7 +108,7 @@ impl Shell {
             .child(toggle(
                 "find-match-case",
                 "Aa",
-                "Match case",
+                t!("misc5-find-match-case"),
                 false,
                 options.match_case,
                 cx,
@@ -119,7 +117,7 @@ impl Shell {
             .child(toggle(
                 "find-whole-word",
                 "Ab",
-                "Match whole word",
+                t!("misc5-find-whole-word"),
                 true,
                 options.whole_word,
                 cx,
@@ -128,7 +126,7 @@ impl Shell {
             .child(toggle(
                 "find-regex",
                 ".*",
-                "Use regular expression",
+                t!("misc5-find-regex"),
                 false,
                 options.regex,
                 cx,
@@ -139,13 +137,11 @@ impl Shell {
         let files = results.files.len();
         let status = match (&results.error, query.read(cx).value().is_empty()) {
             (Some(error), _) => error.clone(),
-            (None, true) => "Type to search every script in the place".to_owned(),
-            (None, false) => format!(
-                "{} result{} in {} file{}",
-                results.total,
-                plural(results.total),
-                files,
-                plural(files)
+            (None, true) => t!("misc5-find-empty").to_owned(),
+            (None, false) => t!(
+                "misc5-find-status",
+                results = tn!(results.total, "misc5-find-results"),
+                files = tn!(files, "misc5-find-files")
             ),
         };
         let can_replace = find.show_replace && results.total > 0 && !self.live_shown();
@@ -170,28 +166,28 @@ impl Shell {
             .child(icon_button(
                 "find-previous",
                 IconName::ChevronUp,
-                "Previous result",
+                t!("misc5-find-previous"),
                 cx,
                 |shell, window, cx| shell.step_find_selection(false, window, cx),
             ))
             .child(icon_button(
                 "find-next",
                 IconName::ChevronDown,
-                "Next result",
+                t!("misc5-find-next"),
                 cx,
                 |shell, window, cx| shell.step_find_selection(true, window, cx),
             ))
             .when(find.show_replace, |this| {
                 this.child(text_button(
                     "find-replace-one",
-                    "Replace",
+                    t!("misc5-find-replace"),
                     can_replace,
                     cx,
                     |shell, _, cx| shell.replace_find_current(cx),
                 ))
                 .child(text_button(
                     "find-replace-all",
-                    "Replace All",
+                    t!("misc5-find-replace-all"),
                     can_replace,
                     cx,
                     |shell, _, cx| {
@@ -210,23 +206,21 @@ impl Shell {
                 .items_center()
                 .text_size(tokens::text_xs())
                 .text_color(tokens::text())
-                .child(div().flex_1().child(format!(
-                    "Replace {} match{} in {} script{}? Undo puts them all back.",
-                    results.total,
-                    if results.total == 1 { "" } else { "es" },
-                    files,
-                    plural(files)
+                .child(div().flex_1().child(t!(
+                    "misc5-find-confirm",
+                    matches = tn!(results.total, "misc5-find-matches"),
+                    scripts = tn!(files, "misc5-find-scripts")
                 )))
                 .child(text_button(
                     "find-confirm-yes",
-                    "Yes",
+                    t!("misc5-find-yes"),
                     true,
                     cx,
                     |shell, _, cx| shell.replace_find_all(cx),
                 ))
                 .child(text_button(
                     "find-confirm-no",
-                    "No",
+                    t!("misc5-find-no"),
                     true,
                     cx,
                     |shell, _, cx| {
@@ -268,10 +262,10 @@ impl Shell {
                     .gap(px(6.))
                     .child(search)
                     .when(find.show_filter, |this| {
-                        this.child(labelled("Where", &filter, cx))
+                        this.child(labelled(t!("misc5-find-where"), &filter, cx))
                     })
                     .when(find.show_replace, |this| {
-                        this.child(labelled("Replace", &replacement, cx))
+                        this.child(labelled(t!("misc5-find-replace"), &replacement, cx))
                     }),
             )
             .child(status_row)

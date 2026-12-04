@@ -21,10 +21,21 @@ pub(super) struct Counts {
     pub(super) updates: usize,
 }
 
-const PAGES: [(Page, &str, IconName); 3] = [
-    (Page::Home, "Home", IconName::House),
-    (Page::Installed, "Installed", IconName::Package),
-    (Page::Updates, "Updates", IconName::CircleArrowUp),
+/// Each page's element-id suffix, label key and icon.
+const PAGES: [(Page, &str, &str, IconName); 3] = [
+    (Page::Home, "Home", key!("wallydock-home"), IconName::House),
+    (
+        Page::Installed,
+        "Installed",
+        key!("wallydock-installed"),
+        IconName::Package,
+    ),
+    (
+        Page::Updates,
+        "Updates",
+        key!("wallydock-updates"),
+        IconName::CircleArrowUp,
+    ),
 ];
 
 impl Shell {
@@ -39,10 +50,10 @@ impl Shell {
     /// its last page.
     pub(super) fn rail(&mut self, counts: Counts, cx: &mut Context<Self>) -> Stateful<Div> {
         let current = self.wally_current_row();
-        let rows = PAGES.map(|(page, label, icon)| {
+        let rows = PAGES.map(|(page, id, label, icon)| {
             let selected = Some(page) == current;
             h_flex()
-                .id(SharedString::from(format!("wally-page-{label}")))
+                .id(SharedString::from(format!("wally-page-{id}")))
                 .h(px(28.))
                 .px(px(9.))
                 .gap(px(9.))
@@ -70,7 +81,7 @@ impl Shell {
                     }
                 })
                 .child(Icon::new(icon).size(px(14.)))
-                .child(label)
+                .child(crate::i18n::text(label))
                 .children(count_badge(page, counts, px(6.)).map(|badge| badge.ml_auto()))
         });
         v_flex()
@@ -89,10 +100,10 @@ impl Shell {
     /// 28px segmented control with the three pages.
     pub(super) fn band(&mut self, counts: Counts, cx: &mut Context<Self>) -> Div {
         let current = self.wally_current_row();
-        let segments = PAGES.map(|(page, label, _)| {
+        let segments = PAGES.map(|(page, id, label, _)| {
             let selected = Some(page) == current;
             h_flex()
-                .id(SharedString::from(format!("wally-page-{label}")))
+                .id(SharedString::from(format!("wally-page-{id}")))
                 .flex_1()
                 .min_w_0()
                 .h(px(24.))
@@ -121,7 +132,7 @@ impl Shell {
                             }))
                     }
                 })
-                .child(label)
+                .child(crate::i18n::text(label))
                 .children(count_badge(page, counts, px(5.)))
         });
         v_flex()
@@ -186,7 +197,9 @@ impl Shell {
                     .cursor_pointer()
                     .text_color(tokens::text3())
                     .hover(|this| tokens::hover_fx(this).text_color(tokens::text()))
-                    .tooltip(|window, cx| super::super::tooltip::text("Clear search", window, cx))
+                    .tooltip(|window, cx| {
+                        super::super::tooltip::text(t!("wallydock-clear-search"), window, cx)
+                    })
                     .on_click(cx.listener(|shell, _, window, cx| {
                         shell.wally_search_for(String::new(), window, cx);
                     }))

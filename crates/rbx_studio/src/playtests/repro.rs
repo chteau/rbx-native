@@ -104,9 +104,15 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 /// `512 B`, `12.3 KB`, `4.0 MB`.
 pub(crate) fn size_label(bytes: u64) -> String {
     match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{:.1} KB", bytes as f64 / 1024.0),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+        0..1024 => t!("playtests-size-bytes", size = bytes),
+        1024..1_048_576 => t!(
+            "playtests-size-kilobytes",
+            size = format!("{:.1}", bytes as f64 / 1024.0)
+        ),
+        _ => t!(
+            "playtests-size-megabytes",
+            size = format!("{:.1}", bytes as f64 / 1_048_576.0)
+        ),
     }
 }
 
@@ -161,14 +167,14 @@ pub(crate) fn pack(
 fn entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, String> {
     let file = archive
         .by_name(name)
-        .map_err(|_| format!("it has no {name} inside"))?;
+        .map_err(|_| t!("playtests-repro-no-entry", name = name))?;
     if file.size() > ENTRY_LIMIT {
-        return Err(format!("its {name} is too big to read"));
+        return Err(t!("playtests-repro-entry-too-big", name = name));
     }
     let mut out = Vec::with_capacity(file.size() as usize);
     file.take(ENTRY_LIMIT)
         .read_to_end(&mut out)
-        .map_err(|err| format!("its {name} is damaged ({err})"))?;
+        .map_err(|err| t!("playtests-repro-entry-damaged", name = name, error = err))?;
     Ok(out)
 }
 
@@ -176,43 +182,43 @@ fn entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec
 /// a recording kind this one can't replay, or damage.
 pub(crate) fn unpack(bytes: &[u8]) -> Result<Repro, String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|_| "it isn't a repro file (not a zip archive)".to_string())?;
-    let json = entry(&mut archive, MANIFEST)
-        .map_err(|_| "it isn't a repro file (no repro.json inside)".to_string())?;
+        .map_err(|_| t!("playtests-repro-not-zip").to_string())?;
+    let json =
+        entry(&mut archive, MANIFEST).map_err(|_| t!("playtests-repro-no-manifest").to_string())?;
     let value: serde_json::Value = serde_json::from_slice(&json)
-        .map_err(|err| format!("its repro.json can't be read ({err})"))?;
+        .map_err(|err| t!("playtests-repro-manifest-unreadable", error = err))?;
     if value.get("format").and_then(|v| v.as_str()) != Some(FORMAT) {
-        return Err("it isn't a repro file (repro.json names another format)".into());
+        return Err(t!("playtests-repro-other-format").into());
     }
     let version = value.get("version").and_then(|v| v.as_u64()).unwrap_or(0);
     if version > VERSION as u64 {
-        return Err(format!(
-            "it was made by a newer RbxNative ({}, repro format {version}); this one, {}, reads up to format {VERSION}. Update RbxNative to open it",
-            value
+        return Err(t!(
+            "playtests-repro-newer",
+            editor = value
                 .get("editor_version")
                 .and_then(|v| v.as_str())
-                .unwrap_or("unknown version"),
-            env!("CARGO_PKG_VERSION"),
+                .unwrap_or(t!("playtests-repro-unknown-version")),
+            format = version,
+            running = env!("CARGO_PKG_VERSION"),
+            supported = VERSION
         ));
     }
     let manifest: Manifest = serde_json::from_value(value)
-        .map_err(|err| format!("its repro.json is incomplete ({err})"))?;
+        .map_err(|err| t!("playtests-repro-manifest-incomplete", error = err))?;
     if manifest.kind != KIND_RBXREC {
-        return Err(format!(
-            "it holds a {} recording, which this RbxNative ({}) can't replay",
-            manifest.kind,
-            env!("CARGO_PKG_VERSION"),
+        return Err(t!(
+            "playtests-repro-unknown-kind",
+            kind = manifest.kind,
+            running = env!("CARGO_PKG_VERSION")
         ));
     }
     let recording = format::decode(&entry(&mut archive, &manifest.recording)?)
-        .map_err(|err| format!("its recording can't be read: {err}"))?;
+        .map_err(|err| t!("playtests-repro-recording-unreadable", error = err))?;
     let place = match &manifest.place.file {
         Some(name) => {
             let place = entry(&mut archive, name)?;
             if sha256_hex(&place) != manifest.place.sha256 {
-                return Err(
-                    "its place is damaged (it doesn't match the hash it was saved with)".into(),
-                );
+                return Err(t!("playtests-repro-place-damaged").into());
             }
             Some(place)
         }
@@ -241,9 +247,17 @@ pub(crate) fn version_note(made_with: &str, running: &str) -> Option<String> {
         _ => true,
     };
     Some(if newer {
-        format!("Made with RbxNative {made_with}, newer than this one ({running}): anything it recorded that this version doesn't know is left out of the replay.")
+        t!(
+            "playtests-repro-made-newer",
+            made = made_with,
+            running = running
+        )
     } else {
-        format!("Made with RbxNative {made_with}; this is {running}.")
+        t!(
+            "playtests-repro-made-other",
+            made = made_with,
+            running = running
+        )
     })
 }
 
@@ -267,32 +281,31 @@ pub(crate) fn open(
     let place = dir.join(PLACE);
     let _ = std::fs::remove_file(&place);
     let info = &repro.manifest.place;
-    let which = match info.place_id {
-        Some(id) => format!("place {id}"),
-        None => "its place".into(),
-    };
     let local = match repro.place {
         Some(_) => None,
-        None => info.place_id.and_then(find_local),
+        None => info
+            .place_id
+            .and_then(|id| find_local(id).map(|path| (id, path))),
     };
     match (&repro.place, local) {
         (Some(bytes), _) => crate::save::write_atomic(&place, bytes)?,
-        (None, Some(local)) => {
+        (None, Some((id, local))) => {
             let bytes =
                 std::fs::read(&local).map_err(|err| format!("{}: {err}", local.display()))?;
             if sha256_hex(&bytes) != info.sha256 {
-                notes.push(format!(
-                    "This repro doesn't carry its place, so it replays over your copy of {which} ({}), which isn't the same file as the one recorded: it was saved since, or in another format, so things may not line up.",
-                    local.display()
+                notes.push(t!(
+                    "playtests-repro-local-differs",
+                    id = id,
+                    path = local.display()
                 ));
             }
             crate::save::write_atomic(&place, &bytes)?;
         }
         (None, None) => {
-            notes.push(format!(
-                "This repro doesn't carry its place, and {which} isn't on this computer, so it replays over an empty Baseplate. Open {} from Home first to replay it over the real place.",
-                info.name
-            ));
+            notes.push(match info.place_id {
+                Some(id) => t!("playtests-repro-missing-place", id = id, name = info.name),
+                None => t!("playtests-repro-missing-own-place", name = info.name),
+            });
             crate::home::Template::Baseplate.create(&place)?;
         }
     }

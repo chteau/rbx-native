@@ -15,7 +15,6 @@ use super::layout::Panel;
 use super::Shell;
 use crate::command_bar::Feedback;
 
-const SOURCE: &str = "Insert";
 const PICK_VARIABLE: &str = "RBX_STUDIO_INSERT_FILE";
 
 /// Whether `path` names a model file, binary or XML. GPUI's file chooser has
@@ -29,7 +28,7 @@ pub(super) fn is_model_file(path: &Path) -> bool {
 /// The instances the model file at `path` holds, as roots.
 fn read(path: &Path) -> Result<WeakDom, String> {
     if !is_model_file(path) {
-        return Err(format!("{}: not a .rbxm or .rbxmx file", path.display()));
+        return Err(t!("misc5-insert-not-model", path = path.display()));
     }
     let bytes = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;
     crate::mcp::read_model(&bytes, path)
@@ -80,7 +79,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Insert from File".into()),
+            prompt: Some(t!("misc5-insert-prompt").into()),
         });
         cx.spawn(async move |shell, cx| {
             let Ok(picked) = prompt.await else {
@@ -89,9 +88,8 @@ impl Shell {
             let _ = shell.update(cx, |shell, cx| match picked {
                 Ok(Some(paths)) => shell.insert_model_files(paths, parent, cx),
                 Ok(None) => {}
-                Err(err) => {
-                    shell.insert_failed(format!("Insert from File: no file dialog: {err:#}"), cx)
-                }
+                Err(err) => shell
+                    .insert_failed(t!("misc5-insert-no-dialog", error = format!("{err:#}")), cx),
             });
         })
         .detach();
@@ -126,15 +124,17 @@ impl Shell {
         let parent = parent.filter(|&parent| self.dom.get(parent).is_some());
         let contents: Vec<&WeakDom> = contents.iter().collect();
         match self.insert_contents(&contents, &name, parent, true, cx) {
-            Ok(_) => self
-                .output
-                .push(SOURCE, Feedback::Output(format!("Inserted {name}"))),
+            Ok(_) => self.output.push(
+                t!("misc5-insert-source"),
+                Feedback::Output(t!("misc5-insert-done", name = name)),
+            ),
             Err(err) => self.insert_failed(err, cx),
         }
     }
 
     fn insert_failed(&mut self, message: String, cx: &mut Context<Self>) {
-        self.output.push(SOURCE, Feedback::Error(message));
+        self.output
+            .push(t!("misc5-insert-source"), Feedback::Error(message));
         self.reveal_output(cx);
     }
 

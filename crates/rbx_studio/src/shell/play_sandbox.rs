@@ -13,7 +13,16 @@ pub(in crate::shell) const NAME: &str = "RbxNative Sandbox";
 const DESCRIPTION: &str =
     "RbxNative's Play sandbox. Play publishes test copies here, so it is safe to leave private.";
 
-pub(in crate::shell) const SETTING: &str = "Settings \u{203a} Account \u{203a} Play";
+/// Where the sandbox is chosen, named in the UI's language when displayed.
+pub(in crate::shell) const SETTING: SettingPath = SettingPath;
+
+pub(in crate::shell) struct SettingPath;
+
+impl std::fmt::Display for SettingPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(t!("misc7-sandbox-setting"))
+    }
+}
 
 /// Where the experience is managed.
 pub(in crate::shell) fn dashboard_url(universe_id: u64) -> String {
@@ -23,10 +32,11 @@ pub(in crate::shell) fn dashboard_url(universe_id: u64) -> String {
 /// The Output line the session's first Play starts with, so the experience
 /// a test lands in is never a mystery.
 pub(in crate::shell) fn origin(sandbox: PlaySandbox) -> String {
-    format!(
-        "Play publishes test copies to your sandbox experience (place {}): {}. You can change it in {SETTING}.",
-        sandbox.place_id,
-        dashboard_url(sandbox.universe_id)
+    t!(
+        "misc7-sandbox-origin",
+        place = sandbox.place_id,
+        url = dashboard_url(sandbox.universe_id),
+        setting = SETTING
     )
 }
 
@@ -71,9 +81,8 @@ pub(in crate::shell) fn provision_with(
     list: impl FnOnce() -> Result<Vec<OwnExperience>, String>,
     create: impl FnOnce() -> Result<Made, String>,
 ) -> Result<Made, String> {
-    let listing = list().map_err(|err| {
-        format!("Could not check for an existing sandbox ({err}). Paste a place link in {SETTING} instead.")
-    })?;
+    let listing =
+        list().map_err(|err| t!("misc7-sandbox-list-failed", err = err, setting = SETTING))?;
     match find_existing(&listing) {
         Some(found) => Ok(Made {
             sandbox: sandbox_of(found),
@@ -89,9 +98,7 @@ pub(in crate::shell) fn provision(
     session: Option<SessionCookie>,
 ) -> Result<Made, String> {
     let Some(key) = key else {
-        return Err(format!(
-            "Play needs an API key to make its sandbox. Add one in Settings \u{203a} Account, or paste a place link in {SETTING}."
-        ));
+        return Err(t!("misc7-sandbox-no-key", setting = SETTING));
     };
     let client = Client::new(Some(key));
     provision_with(
@@ -111,9 +118,7 @@ pub(in crate::shell) fn provision(
         },
         || {
             let Some(cookie) = &session else {
-                return Err(format!(
-                    "Making the sandbox needs your Roblox sign-in. Sign in under Settings \u{203a} Account, or paste a place link in {SETTING}."
-                ));
+                return Err(t!("misc7-sandbox-no-sign-in", setting = SETTING));
             };
             create(&client, cookie)
         },
@@ -123,10 +128,9 @@ pub(in crate::shell) fn provision(
 fn create(client: &Client, cookie: &SessionCookie) -> Result<Made, String> {
     let created = rbx_cloud::create_experience(cookie, None).map_err(|err| match err {
         rbx_cloud::CloudError::Refused { status: 401, .. } => {
-            "Your Roblox sign-in has expired: sign in again in Settings \u{203a} Account."
-                .to_owned()
+            t!("misc7-sandbox-sign-in-expired").to_owned()
         }
-        other => format!("Roblox refused to make the sandbox ({other}). Paste a place link in {SETTING} instead."),
+        other => t!("misc7-sandbox-refused", err = other, setting = SETTING),
     })?;
     let sandbox = PlaySandbox {
         universe_id: created.universe_id,
@@ -136,17 +140,16 @@ fn create(client: &Client, cookie: &SessionCookie) -> Result<Made, String> {
     let mut warning = rbx_cloud::name_experience(cookie, created, NAME, DESCRIPTION)
         .err()
         .map(|err| {
-            format!(
-                "Roblox made experience {} but refused its name ({err}). Rename it to \u{201c}{NAME}\u{201d} in Game Settings.",
-                created.universe_id
+            t!(
+                "misc7-sandbox-name-refused",
+                id = created.universe_id,
+                err = err,
+                name = NAME
             )
         });
     if let Ok(universe) = client.universe(created.universe_id) {
         if universe.visibility != Visibility::Private {
-            let note = format!(
-                "The sandbox experience {} is not private. Set it to private in Game Settings.",
-                created.universe_id
-            );
+            let note = t!("misc7-sandbox-not-private", id = created.universe_id);
             warning = Some(warning.map_or(note.clone(), |w| format!("{w} {note}")));
         }
     }
@@ -169,7 +172,7 @@ mod tests {
         });
         assert!(line.contains("place 42"));
         assert!(line.contains(&dashboard_url(7)));
-        assert!(line.contains(SETTING));
+        assert!(line.contains(&SETTING.to_string()));
     }
 
     fn experience(universe_id: u64, name: &str, owner: Owner) -> OwnExperience {

@@ -111,17 +111,15 @@ impl Shell {
                     .unwrap_or("place");
                 let path = dir.join(format!("{stem}-{}.rbxnrec", seed() / 1_000_000));
                 match recording.save(&path) {
-                    Ok(()) => Feedback::Info(format!(
-                        "Recording saved ({} frames) to {}",
+                    Ok(()) => Feedback::Info(tn!(
                         recording.frame_count(),
-                        path.display()
+                        "localrun3-recording-saved",
+                        path = path.display()
                     )),
-                    Err(why) => {
-                        Feedback::Error(format!("Couldn\u{2019}t save the recording: {why}"))
-                    }
+                    Err(why) => Feedback::Error(t!("localrun3-save-failed", why = why)),
                 }
             }
-            None => Feedback::Error("Couldn\u{2019}t save the recording: no data directory".into()),
+            None => Feedback::Error(t!("localrun3-save-no-directory").into()),
         };
         push_row(&mut self.output, row);
         cx.notify();
@@ -146,7 +144,7 @@ impl Shell {
             Ok(recording) => self.local_run_replay_recording(recording, cx),
             Err(why) => push_row(
                 &mut self.output,
-                Feedback::Error(format!("Couldn\u{2019}t open the recording: {why}")),
+                Feedback::Error(t!("localrun3-open-failed", why = why)),
             ),
         }
     }
@@ -159,7 +157,7 @@ impl Shell {
             Err(why) => {
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("Replay couldn\u{2019}t start: {why}")),
+                    Feedback::Error(t!("localrun3-replay-start-failed", why = why)),
                 );
                 cx.notify();
                 return;
@@ -191,7 +189,7 @@ impl Shell {
         if let Some(divergence) = &first {
             push_row(
                 &mut self.output,
-                Feedback::Error(format!("Replay {divergence}")),
+                Feedback::Error(t!("localrun3-replay-divergence", divergence = divergence)),
             );
         }
         let clock = session.time();
@@ -231,21 +229,19 @@ impl Shell {
         });
         self.properties = Properties::new(self.database.clone());
         self.rebuild_explorer(cx);
-        let note = if engine == rbx_sim::replay::ENGINE {
-            String::new()
+        let seconds = format!("{:.1}", frames as f64 / super::FRAME_HZ);
+        let line = if engine == rbx_sim::replay::ENGINE {
+            tn!(frames, "localrun3-replaying", seconds = seconds)
         } else {
-            format!(
-                " (recorded on engine {engine}, this is {})",
-                rbx_sim::replay::ENGINE
+            tn!(
+                frames,
+                "localrun3-replaying-engine",
+                seconds = seconds,
+                recorded = engine,
+                current = rbx_sim::replay::ENGINE
             )
         };
-        push_row(
-            &mut self.output,
-            Feedback::Info(format!(
-                "Replaying the recording: {frames} frames, {:.1} s{note}",
-                frames as f64 / super::FRAME_HZ
-            )),
-        );
+        push_row(&mut self.output, Feedback::Info(line));
         cx.notify();
     }
 
@@ -264,7 +260,7 @@ impl Shell {
                 replay.seek = None;
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("Replay couldn\u{2019}t restart: {why}")),
+                    Feedback::Error(t!("localrun3-replay-restart-failed", why = why)),
                 );
                 return;
             }
@@ -366,7 +362,7 @@ impl Shell {
                 // The headline; the changes that differed are in the Output.
                 let full = d.to_string();
                 let text = match full.split_once("; in the replay") {
-                    Some((head, _)) => format!("{head} (details in the Output)"),
+                    Some((head, _)) => t!("localrun3-divergence-details", head = head),
                     None => full,
                 };
                 h_flex()
@@ -375,7 +371,7 @@ impl Shell {
                     .items_center()
                     .text_color(tokens::warning())
                     .child(Icon::new(IconName::TriangleAlert).size(tokens::text_sm()))
-                    .child(format!("Diverged at frame {}", d.frame))
+                    .child(t!("localrun3-diverged-at", frame = d.frame))
                     .tooltip(move |window, cx| {
                         crate::shell::tooltip::text(text.clone(), window, cx)
                     })
@@ -386,13 +382,9 @@ impl Shell {
                 .items_center()
                 .text_color(tokens::diff_add())
                 .child(Icon::new(IconName::CircleCheck).size(tokens::text_sm()))
-                .child("Matches the recording")
+                .child(t!("localrun3-matches"))
                 .tooltip(|window, cx| {
-                    crate::shell::tooltip::text(
-                        "Every frame so far hashed the same as when it was recorded.",
-                        window,
-                        cx,
-                    )
+                    crate::shell::tooltip::text(t!("localrun3-matches-tooltip"), window, cx)
                 }),
         };
         let readout = format!(
@@ -423,13 +415,17 @@ impl Shell {
                         .items_center()
                         .pr(px(6.))
                         .child(Icon::new(IconName::Film).size(tokens::text_sm()))
-                        .child(div().text_color(tokens::text_strong()).child("Replay")),
+                        .child(
+                            div()
+                                .text_color(tokens::text_strong())
+                                .child(t!("localrun3-replay")),
+                        ),
                 )
                 .child(
                     tool(
                         "replay-restart",
                         IconName::RotateCcw,
-                        "Back to the start",
+                        t!("localrun3-back-to-start"),
                         true,
                     )
                     .on_click(cx.listener(|shell, _, _, cx| shell.local_run_replay_seek(0., cx))),
@@ -442,7 +438,7 @@ impl Shell {
                         } else {
                             IconName::Pause
                         },
-                        "Play / pause",
+                        t!("localrun3-play-pause"),
                         true,
                     )
                     .on_click(cx.listener(|shell, _, _, cx| shell.local_run_pause(cx))),
@@ -451,7 +447,7 @@ impl Shell {
                     tool(
                         "replay-step",
                         IconName::ChevronRight,
-                        "Step one frame",
+                        t!("localrun3-step-frame"),
                         paused,
                     )
                     .on_click(cx.listener(|shell, _, _, cx| shell.local_run_step_frame(cx))),
@@ -470,7 +466,7 @@ impl Shell {
                         .cursor_pointer()
                         .child(speed_label)
                         .tooltip(|window, cx| {
-                            crate::shell::tooltip::text("Playback speed", window, cx)
+                            crate::shell::tooltip::text(t!("localrun3-playback-speed"), window, cx)
                         })
                         .on_click(cx.listener(|shell, _, _, cx| shell.local_run_replay_speed(cx))),
                 )
@@ -490,13 +486,22 @@ impl Shell {
                 .child(status)
                 .child(div().w(px(8.)))
                 .child(
-                    tool("replay-save", IconName::Save, "Save recording", true).on_click(
-                        cx.listener(|shell, _, _, cx| shell.local_run_save_recording(cx)),
-                    ),
+                    tool(
+                        "replay-save",
+                        IconName::Save,
+                        t!("localrun3-save-recording"),
+                        true,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| shell.local_run_save_recording(cx))),
                 )
                 .child(
-                    tool("replay-exit", IconName::Close, "Leave the replay", true)
-                        .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx))),
+                    tool(
+                        "replay-exit",
+                        IconName::Close,
+                        t!("localrun3-leave-replay"),
+                        true,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx))),
                 )
                 .into_any_element(),
         )

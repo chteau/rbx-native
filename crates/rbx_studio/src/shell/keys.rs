@@ -176,7 +176,8 @@ impl Shell {
         let mut dom = std::mem::replace(&mut self.dom, WeakDom::new());
         // A model losing its `PrimaryPart` keeps the pivot it had.
         if let Err(err) = rbx_lua::pivot::keep_pivots(&mut dom, &self.database, &doomed) {
-            self.output.push_warning(&format!("delete: {err}"));
+            self.output
+                .push_warning(&t!("keys-delete-failed", error = err));
         }
         let removed: Vec<Ref> = doomed
             .iter()

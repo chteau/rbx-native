@@ -87,7 +87,7 @@ impl HomeWindow {
                     }
                     Err(OpenError { status, message }) => {
                         this.dialog = Some(Dialog::Error {
-                            title: format!("Couldn\u{2019}t download {}", experience.name),
+                            title: t!("launcher-download-failed", name = &experience.name),
                             experience: Some(experience),
                             status,
                             reason: download_reason(status, &message),
@@ -136,10 +136,7 @@ impl HomeWindow {
                     }
                     Err(OpenError { status, message }) => {
                         this.dialog = Some(Dialog::Error {
-                            title: format!(
-                                "Couldn\u{2019}t open every place of {}",
-                                experience.name
-                            ),
+                            title: t!("launcher-open-all-failed", name = &experience.name),
                             experience: None,
                             status,
                             reason: download_reason(status, &message),
@@ -198,7 +195,7 @@ impl HomeWindow {
                 *self.boot.borrow_mut() = Some(boot);
                 self.dialog = Some(Dialog::Error {
                     experience: None,
-                    title: format!("Couldn\u{2019}t open {}", file_name(path)),
+                    title: t!("launcher-open-failed", name = file_name(path)),
                     status: None,
                     reason: message,
                 });
@@ -229,7 +226,7 @@ impl HomeWindow {
                 self.opening = false;
                 self.dialog = Some(Dialog::Error {
                     experience: None,
-                    title: "Couldn\u{2019}t create the place".to_string(),
+                    title: t!("launcher-create-place-failed").to_string(),
                     status: None,
                     reason,
                 });
@@ -250,7 +247,7 @@ impl HomeWindow {
                 self.opening = false;
                 self.dialog = Some(Dialog::Error {
                     experience: None,
-                    title: "Couldn\u{2019}t create the place".to_string(),
+                    title: t!("launcher-create-place-failed").to_string(),
                     status: None,
                     reason,
                 });
@@ -269,7 +266,7 @@ impl HomeWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Create Loren project here".into()),
+            prompt: Some(t!("launcher-loren-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let picked = match picked.await {
@@ -286,7 +283,7 @@ impl HomeWindow {
                 Err(err) => {
                     this.dialog = Some(Dialog::Error {
                         experience: None,
-                        title: "Couldn\u{2019}t open the file picker".to_string(),
+                        title: t!("launcher-picker-failed").to_string(),
                         status: None,
                         reason: format!("{err:#}"),
                     });
@@ -303,7 +300,7 @@ impl HomeWindow {
             Err(reason) => {
                 self.dialog = Some(Dialog::Error {
                     experience: None,
-                    title: "Couldn\u{2019}t create the Loren project".to_string(),
+                    title: t!("launcher-create-loren-failed").to_string(),
                     status: None,
                     reason,
                 });
@@ -317,7 +314,7 @@ impl HomeWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(t!("launcher-open-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let picked = match picked.await {
@@ -336,7 +333,7 @@ impl HomeWindow {
                 Err(err) => {
                     this.dialog = Some(Dialog::Error {
                         experience: None,
-                        title: "Couldn\u{2019}t open the file picker".to_string(),
+                        title: t!("launcher-picker-failed").to_string(),
                         status: None,
                         reason: format!("{err:#}"),
                     });
@@ -476,8 +473,8 @@ fn create_loren_project(picked: &Path) -> Result<PathBuf, String> {
 /// The DownloadError line after the status.
 fn download_reason(status: Option<u16>, message: &str) -> String {
     match status {
-        Some(401 | 403) => "legacy-asset:manage is not granted for this experience".to_string(),
-        Some(404) => "The place doesn\u{2019}t exist any more".to_string(),
+        Some(401 | 403) => t!("launcher-download-not-granted").to_string(),
+        Some(404) => t!("launcher-download-gone").to_string(),
         _ => message.to_string(),
     }
 }
@@ -486,7 +483,7 @@ fn download_reason(status: Option<u16>, message: &str) -> String {
 fn stored_key() -> Result<ApiKey, OpenError> {
     ApiKey::from_env_or_config().ok_or_else(|| OpenError {
         status: None,
-        message: "no Open Cloud key is stored".to_string(),
+        message: t!("launcher-no-key").to_string(),
     })
 }
 

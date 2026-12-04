@@ -49,7 +49,8 @@ impl Shell {
         if self.scripts.tabs.active().is_none() {
             return;
         }
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Filter functions"));
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc8-finder-placeholder")));
         let subscription = cx.subscribe(&query, |shell, _, event: &InputEvent, cx| {
             if let (InputEvent::Change, Some(finder)) = (event, shell.scripts.finder.as_mut()) {
                 finder.selected = 0;
@@ -95,7 +96,11 @@ impl Shell {
             .filter(|function| function.name.to_lowercase().contains(&needle))
             .map(|function| Hit {
                 reference: active,
-                detail: format!("line {}", find::line_at(&text, function.range.start).0).into(),
+                detail: t!(
+                    "misc8-finder-line",
+                    line = find::line_at(&text, function.range.start).0
+                )
+                .into(),
                 range: function.range,
                 label: function.name.into(),
             })
@@ -212,7 +217,13 @@ impl Shell {
                     .overflow_y_scroll()
                     .children(rows)
                     .when(empty, |list| {
-                        list.child(div().px_2().text_xs().text_color(muted).child("No matches"))
+                        list.child(
+                            div()
+                                .px_2()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("misc8-finder-no-matches")),
+                        )
                     }),
             );
         Some(overlay.into_any_element())

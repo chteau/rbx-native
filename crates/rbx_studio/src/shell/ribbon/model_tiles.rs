@@ -21,7 +21,7 @@ use crate::shell::menu::{self, MenuId};
 use crate::shell::{chrome, Shell};
 use crate::{properties, tokens};
 
-const NO_PART: &str = "no part is selected";
+const NO_PART: &str = key!("ribbon3-no-part");
 
 /// `Material` members that are terrain-only: a part can't be made of them.
 const TERRAIN_ONLY: [&str; 2] = ["Air", "Water"];
@@ -143,8 +143,13 @@ impl Shell {
 
     pub(super) fn material_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.selected_parts().is_empty() {
-            return unavailable_tile("ribbon-material", IconName::Layers, "Material", NO_PART)
-                .into_any_element();
+            return unavailable_tile(
+                "ribbon-material",
+                IconName::Layers,
+                t!("ribbon3-material"),
+                crate::i18n::text(NO_PART),
+            )
+            .into_any_element();
         }
         let items = materials(&self.database)
             .into_iter()
@@ -158,7 +163,7 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-material",
             IconName::Layers,
-            "Material",
+            t!("ribbon3-material"),
             cx,
         );
         menu::dropdown_in_group(
@@ -173,14 +178,19 @@ impl Shell {
 
     pub(super) fn color_tile(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if self.selected_parts().is_empty() {
-            return unavailable_tile("ribbon-color", IconName::Droplet, "Color", NO_PART)
-                .into_any_element();
+            return unavailable_tile(
+                "ribbon-color",
+                IconName::Droplet,
+                t!("ribbon3-color"),
+                crate::i18n::text(NO_PART),
+            )
+            .into_any_element();
         }
         let trigger = tile(
             &self.ribbon_nav,
             "ribbon-color",
             IconName::Droplet,
-            "Color",
+            t!("ribbon3-color"),
             cx,
         );
         let on_pick: OnPick = Rc::new(|shell, number, cx| {
@@ -195,12 +205,13 @@ impl Shell {
     /// when they were all set).
     pub(super) fn flag_tile(&self, flag: Flag, cx: &mut Context<Self>) -> AnyElement {
         let (id, icon, label) = match flag {
-            Flag::Locked => ("ribbon-lock", IconName::Lock, "Lock"),
-            Flag::Anchored => ("ribbon-anchor", IconName::Anchor, "Anchor"),
+            Flag::Locked => ("ribbon-lock", IconName::Lock, t!("ribbon3-lock")),
+            Flag::Anchored => ("ribbon-anchor", IconName::Anchor, t!("ribbon3-anchor")),
         };
         let parts = self.selected_parts();
         if parts.is_empty() {
-            return unavailable_tile(id, icon, label, NO_PART).into_any_element();
+            return unavailable_tile(id, icon, label, crate::i18n::text(NO_PART))
+                .into_any_element();
         }
         let property = flag.property();
         let state = state(&self.dom, &parts, property);
@@ -214,11 +225,7 @@ impl Shell {
             })
             .when(state == State::Mixed, |this| {
                 this.tooltip(move |window, cx| {
-                    crate::shell::tooltip::text(
-                        format!("{label} — only some of the selected parts are set"),
-                        window,
-                        cx,
-                    )
+                    crate::shell::tooltip::text(t!("ribbon3-flag-mixed", label = label), window, cx)
                 })
             })
             .on_click(cx.listener(move |shell, _, _, cx| {
@@ -235,19 +242,20 @@ impl Shell {
             menu::item(label).on_click(move |shell, cx| shell.choose_import(kind, cx))
         };
         if crate::offline::blocked() {
-            return vec![
-                super::base_tile("ribbon-import", IconName::Import, "Import", false)
-                    .tooltip(|window, cx| {
-                        super::super::tooltip::text(crate::offline::TIP, window, cx)
-                    })
-                    .into_any_element(),
-            ];
+            return vec![super::base_tile(
+                "ribbon-import",
+                IconName::Import,
+                t!("ribbon3-import"),
+                false,
+            )
+            .tooltip(|window, cx| super::super::tooltip::text(crate::offline::TIP, window, cx))
+            .into_any_element()];
         }
         let trigger = tile(
             &self.ribbon_nav,
             "ribbon-import",
             IconName::Import,
-            "Import",
+            t!("ribbon3-import"),
             cx,
         );
         vec![menu::dropdown_in_group(
@@ -255,12 +263,15 @@ impl Shell {
             MenuId::RibbonImport,
             chrome::Trigger::new(trigger),
             [
-                item("Model", ImportKind::Model),
-                item("Mesh", ImportKind::Mesh),
-                item("Image", ImportKind::Image),
+                item(t!("ribbon3-import-model"), ImportKind::Model),
+                item(t!("ribbon3-import-mesh"), ImportKind::Mesh),
+                item(t!("ribbon3-import-image"), ImportKind::Image),
             ]
             .into_iter()
-            .chain(super::super::video_upload::enabled().then(|| item("Video", ImportKind::Video)))
+            .chain(
+                super::super::video_upload::enabled()
+                    .then(|| item(t!("ribbon3-import-video"), ImportKind::Video)),
+            )
             .collect(),
             cx,
         )

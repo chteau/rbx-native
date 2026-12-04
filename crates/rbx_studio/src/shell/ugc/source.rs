@@ -14,7 +14,7 @@ pub(super) fn item_from_file(path: &Path, kind: ItemKind) -> Result<Collected, S
     );
     let source = rbx_import::read_geometry(path)?;
     if source.meshes.is_empty() {
-        return Err(format!("{file} holds no mesh"));
+        return Err(t!("ugc6-source-no-mesh", file = file));
     }
 
     let mut parts = Vec::new();
