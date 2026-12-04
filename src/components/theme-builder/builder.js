@@ -441,7 +441,7 @@ function buildPreview() {
     </div>
     <div class="e-rtabs">${["Home", "Avatar", "UI", "Script", "Model", "Test", "Plugins"].map((t, i) => `<span class="${i === 0 ? "on" : ""}">${t}</span>`).join("")}</div>
     <div class="e-ribbon">
-      <div class="e-grp">${rtile("mouse-pointer-2", "Select", " tool")}${rtile("move-3d", "Move")}${rtile("scale-3d", "Scale")}${rtile("rotate-3d", "Rotate")}${rtile("square-dashed", "Transform")}<span class="e-clu hov">${rglyph("axis-3d")}</span>${rtile("shapes", "Geometric")}
+      <div class="e-grp">${rtile("mouse-pointer-2", "Select", " tool")}${rtile("move-3d", "Move")}${rtile("scale-3d", "Scale")}${rtile("rotate-3d", "Rotate")}${rtile("square-dashed", "Transform")}${rtile("axis-3d", "Local")}${rtile("shapes", "Geometric")}
       <div class="e-fields"><span class="e-field">${rglyph("magnet", false)}1 stud</span><span class="e-field">${rglyph("rotate-cw", false)}45°</span></div></div>
       <span class="e-sep"></span>
       <div class="e-grp">${rtile("box", "Part")}${rtile("mountain", "Terrain")}${rtile("users", "Character")}${rtile("app-window", "GUI")}<div class="e-popwrap">${rtile("file-code", "Script", " open")}

@@ -208,15 +208,12 @@ input[type="range"] { accent-color: var(--indigo); width: 100%; margin: 0; }
 .e-tile.off { color: var(--c-text_disabled); }
 .e-tile.off img.ci { opacity: .4; }
 /* Local orientation: a bare cluster square at the top of the row. */
-.e-clu { width: calc(var(--s-ribbon_cluster) * 1px); height: calc(var(--s-ribbon_cluster) * 1px); display: grid; place-items: center; align-self: flex-start; flex: none; border-radius: calc(var(--s-radius_tile) * 1px); color: var(--c-text_muted); }
-.e-clu svg.i, .e-clu img.ci { width: calc(var(--s-ribbon_cluster_icon) * 1px); height: calc(var(--s-ribbon_cluster_icon) * 1px); }
 /* Dense, the shape a page takes when even folded it's wider than the
    window: narrower tiles and stacks, closer together. */
 .e-ribbon.dense { padding-left: 8px; padding-right: 8px; gap: 6px; }
 .dense .e-grp { gap: 2px; }
 .dense .e-tile { min-width: calc(var(--s-tile_width) * 0.8px); padding: 3px; }
 .dense .e-fields { width: calc(var(--s-stack_width) * 0.84px); }
-.dense .e-clu { width: min(calc(var(--s-ribbon_cluster) * 1px), 32px); height: min(calc(var(--s-ribbon_cluster) * 1px), 32px); }
 .e-tile.open { background: var(--c-hover); }
 .ed.script .e-tile.open { background: none; }
 .e-fields { width: calc(var(--s-stack_width) * 1px); display: flex; flex-direction: column; justify-content: center; gap: 6px; flex: none; }
