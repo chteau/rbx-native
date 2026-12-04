@@ -1,0 +1,31 @@
+# Faixa de opções › menus de inserção
+ribbon2-part-block = Bloco
+ribbon2-part-sphere = Esfera
+ribbon2-part-wedge = Cunha
+ribbon2-part-corner-wedge = Cunha de canto
+ribbon2-part-cylinder = Cilindro
+ribbon2-script-local = Script local
+ribbon2-script-module = Script de módulo
+# Paleta de comandos › comandos da faixa de opções
+ribbon2-category-part = Parte
+ribbon2-category-effect = Efeito
+ribbon2-category-ui = UI
+ribbon2-category-tool = Ferramenta
+ribbon2-local-orientation = Orientação local
+ribbon2-align-selection = Alinhar seleção
+ribbon2-toggle-move-scale-snap = Alternar encaixe de mover/escala
+ribbon2-toggle-rotate-snap = Alternar encaixe de rotação
+ribbon2-category-pivot = Pivô
+ribbon2-edit-pivot = Editar pivô
+ribbon2-toggle-snap = Alternar encaixe
+ribbon2-pivot-reset = Redefinir
+ribbon2-category-sun = Sol
+ribbon2-place-sun = Posicionar Sol
+ribbon2-place-moon = Posicionar Lua
+ribbon2-category-home = Início
+ribbon2-terrain = Terreno
+ribbon2-data-stores = Data Stores
+ribbon2-update-planning = Planejar atualizações
+ribbon2-category-avatar = Avatar
+ribbon2-rig-builder = Personagem (Rig Builder)
+ribbon2-animation-editor = Editor de clipes (Animation Editor)

@@ -1,0 +1,59 @@
+# Gwiriadennoù an Accessory a ra Studio war un Handle
+ugc2-scale-note-marked = Gwiriet evit korfoù { $scale }, ket { $picked }: AvatarPartScaleType e Handle a lavar { $value }, ha diouzh se e vent Roblox anezhañ. Ouzhpennit ur StringValue anvet AvatarPartScaleType dindan an Handle lakaet da { $wanted } evit e ventañ evit korfoù { $picked }.
+ugc2-scale-note-unmarked = Gwiriet evit korfoù { $scale }, ket { $picked }: n'eus talvoud AvatarPartScaleType ebet en e Handle, ha diouzh se e vent Roblox anezhañ. Ouzhpennit ur StringValue anvet AvatarPartScaleType dindan an Handle lakaet da { $wanted } evit e ventañ evit korfoù { $picked }.
+ugc2-missing-texture = Goullo eo TextureID an Handle ha n'eus SurfaceAppearance ebet. Lakait un TextureID pe ouzhpennit ur SurfaceAppearance; Roblox a nac'h an elfenn hepto.
+
+# Rakwel an dremm
+ugc2-face-title = Rakwel an dremm
+ugc2-face-select = Diuzit ur penn dinamek, ha pouezit war Implijout an diuzad.
+ugc2-face-mesh-failed = N'haller ket kargañ rouedad ar penn.
+ugc2-face-detail-one = { $n } poz FACS · { $found } diwar 3 merk war an dremm
+ugc2-face-detail-other = { $n } poz FACS · { $found } diwar 3 merk war an dremm
+ugc2-face-detail-two = { $n } boz FACS · { $found } diwar 3 merk war an dremm
+ugc2-face-detail-few = { $n } foz FACS · { $found } diwar 3 merk war an dremm
+ugc2-face-detail-many = { $n } a bozioù FACS · { $found } diwar 3 merk war an dremm
+ugc2-face-reading = O lenn ar penn…
+ugc2-face-no-head = Penn ebet
+ugc2-face-read-failed = N'haller ket lenn ar penn
+ugc2-face-landmarks = Merkoù
+ugc2-face-use-selection = Implijout an diuzad
+ugc2-face-left-blink = Serriñ al lagad kleiz
+ugc2-face-right-blink = Serriñ al lagad dehou
+ugc2-face-mouth-open = Genou digor
+ugc2-face-happy = Laouen
+ugc2-face-sad = Trist
+ugc2-face-neutral = Neptu
+ugc2-face-expressions = DREMMOÙ · AR 5 AMPROUADENN WIRIAÑ
+ugc2-face-sliders-empty = Diskouezet e vez riklerioù FACS pa vez karget ur penn dinamek.
+ugc2-face-not-in-head = N'emañ ket er penn-mañ
+ugc2-face-region-brows = Abrant
+ugc2-face-region-eyes = Daoulagad
+ugc2-face-region-jaw = Javed
+ugc2-face-region-mouth = Genou
+ugc2-face-region-tongue = Teod
+ugc2-face-passes = Tremen a ra gwiriadennoù ar penn dinamek
+ugc2-face-checks = Gwiriadennoù ar penn dinamek: { $summary }
+ugc2-face-nothing = Netra da wiriañ c'hoazh
+ugc2-face-open-check = Digeriñ e Gwiriañ an elfenn
+
+# Ostilh azasaat an Accessory
+ugc2-fit-title = Ostilh azasaat an Accessory
+ugc2-cage-inner = Diabarzh
+ugc2-cage-outer = Diavaez
+ugc2-cage-no-mesh = N'eus rouedad pellgaset pe lec'hel ebet gant { $name } evit sevel kaouedoù en-dro dezhañ
+ugc2-cage-no-template = N'eus kaoued { $part } ebet gant ar Mannequin
+ugc2-cage-no-part = N'eus { $part } ebet gant ar c'horf amprouiñ
+ugc2-cage-cache-failed = o lakaat { $file } er grubuilh: { $error }
+ugc2-region-head = Penn
+ugc2-region-torso = Bruched
+ugc2-region-left-arm = Brec'h kleiz
+ugc2-region-right-arm = Brec'h dehou
+ugc2-region-left-leg = Gar gleiz
+ugc2-region-right-leg = Gar dehou
+ugc2-export-no-cache = Teuliad krubuilh ebet evit skrivañ ar pellgas ennañ
+ugc2-export-no-workspace = N'eus Workspace ebet el lec'h
+ugc2-export-gone = N'emañ ket { $name } el lec'h ken
+ugc2-export-no-mesh = N'eus rouedad ebet da bellgas e handle { $name }
+ugc2-file-no-mesh = N'eus rouedad ebet er restr
+ugc2-file-cache-failed = o lakaat ar rouedad er grubuilh: { $error }
+ugc2-file-prompt = Azasaat

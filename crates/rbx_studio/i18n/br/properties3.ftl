@@ -1,0 +1,20 @@
+# Perzhioù › fazioù o kadarnaat un dalvoudenn skrivet
+properties3-instance-gone = n’eus ket ken eus an elfenn
+properties3-no-current-value = n’eus talvoudenn ebet gant { $name } evit gwiriañ ar seurt
+properties3-read-only = { $kind } a zo e lenn hepken
+properties3-not-a-number = n’eo ket { $text } un niver
+properties3-not-a-bool = n’eo ket { $text } true pe false
+properties3-expected-numbers-one = gortozet e oa { $n } niver dispartiet gant skejoù, bet { $got }
+properties3-expected-numbers-other = gortozet e oa { $n } niver dispartiet gant skejoù, bet { $got }
+properties3-expected-numbers-two = gortozet e oa { $n } niver dispartiet gant skejoù, bet { $got }
+properties3-expected-numbers-few = gortozet e oa { $n } niver dispartiet gant skejoù, bet { $got }
+properties3-expected-numbers-many = gortozet e oa { $n } a niveroù dispartiet gant skejoù, bet { $got }
+properties3-expected-flags-one = gortozet e oa { $n } banniel, bet { $got }
+properties3-expected-flags-other = gortozet e oa { $n } banniel, bet { $got }
+properties3-expected-flags-two = gortozet e oa { $n } vanniel, bet { $got }
+properties3-expected-flags-few = gortozet e oa { $n } banniel, bet { $got }
+properties3-expected-flags-many = gortozet e oa { $n } a bannieloù, bet { $got }
+properties3-no-reflection = roadennoù reflection ebet evit { $class }.{ $property }
+properties3-unknown-enum = n’eo ket { $name } un enum anavezet
+properties3-not-enum-member = n’eo ket { $text } un ezel eus { $name }
+properties3-this-type = ar seurt-mañ

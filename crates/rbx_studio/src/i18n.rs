@@ -56,15 +56,22 @@ macro_rules! t {
     };
 }
 
-/// The singular or plural form of a message for a count: the catalog has
-/// `<key>-one` and `<key>-other`, and both may use `{ $n }`.
+/// The plural form of a message for a count: the catalog has `<key>-one`
+/// and `<key>-other`, plus `-two`, `-few` or `-many` where the language's
+/// rule has them (see [`plural`]); every form may use `{ $n }`.
 macro_rules! tn {
     ($n:expr, $key:literal $(, $name:ident = $value:expr)* $(,)?) => {{
         let n = $n;
-        let text = match $crate::i18n::is_one(n as f64) {
-            true => $crate::i18n::text(concat!($key, "-one")),
-            false => $crate::i18n::text(concat!($key, "-other")),
-        };
+        let text = $crate::i18n::plural(
+            n as f64,
+            [
+                concat!($key, "-one"),
+                concat!($key, "-two"),
+                concat!($key, "-few"),
+                concat!($key, "-many"),
+                concat!($key, "-other"),
+            ],
+        );
         $crate::i18n::fill(
             text,
             &[("n", &n as &dyn ::std::fmt::Display) $(, (stringify!($name), &$value as &dyn ::std::fmt::Display))*],
@@ -83,11 +90,15 @@ macro_rules! key {
 /// The message `key` in the UI's language, else in English, else the key
 /// itself (which the tests make sure never happens).
 pub(crate) fn text(key: &'static str) -> &'static str {
-    let current = match SOURCE.get() {
+    lookup(CATALOGS, shown(), key)
+}
+
+/// The index of the catalog this thread draws from.
+fn shown() -> usize {
+    match SOURCE.get() {
         true => 0,
-        false => CURRENT.load(Relaxed),
-    };
-    lookup(CATALOGS, current, key)
+        false => CURRENT.load(Relaxed).min(CATALOGS.len() - 1),
+    }
 }
 
 /// `f`'s result with every message in English: for text that names
@@ -101,17 +112,36 @@ pub(crate) fn in_source<R>(f: impl FnOnce() -> R) -> R {
 }
 
 fn lookup(catalogs: &[(&str, Catalog)], current: usize, key: &'static str) -> &'static str {
-    let find = |catalog: Catalog| {
-        catalog
-            .binary_search_by(|(probe, _)| (*probe).cmp(key))
-            .ok()
-            .map(|at| catalog[at].1)
-    };
     catalogs
         .get(current)
-        .and_then(|(_, catalog)| find(catalog))
-        .or_else(|| find(catalogs[0].1))
+        .and_then(|(_, catalog)| find(catalog, key))
+        .or_else(|| find(catalogs[0].1, key))
         .unwrap_or(key)
+}
+
+fn find(catalog: Catalog, key: &str) -> Option<&'static str> {
+    catalog
+        .binary_search_by(|(probe, _)| (*probe).cmp(key))
+        .ok()
+        .map(|at| catalog[at].1)
+}
+
+/// The form of a plural message for `n`, from its keys in [`Plural`] order:
+/// the language's own form, else its `-other`, else English's form.
+pub(crate) fn plural(n: f64, keys: [&'static str; 5]) -> &'static str {
+    plural_in(CATALOGS, shown(), n, keys)
+}
+
+fn plural_in(
+    catalogs: &[(&str, Catalog)],
+    current: usize,
+    n: f64,
+    keys: [&'static str; 5],
+) -> &'static str {
+    let (code, catalog) = catalogs[current];
+    find(catalog, keys[category(code, n) as usize])
+        .or_else(|| find(catalog, keys[Plural::Other as usize]))
+        .unwrap_or_else(|| lookup(catalogs, 0, keys[category("en", n) as usize]))
 }
 
 /// The English text of each message shown as `shown` in the UI's language,
@@ -154,22 +184,53 @@ pub(crate) fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
     out
 }
 
-/// Whether `n` takes the singular form in the UI's language: French counts
-/// 0 and 1 as singular, English only 1.
-pub(crate) fn is_one(n: f64) -> bool {
-    one_in(current(), n)
+/// A CLDR plural category, in the order `tn!` lists a message's keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Plural {
+    One,
+    Two,
+    Few,
+    Many,
+    Other,
 }
 
-fn one_in(language: &str, n: f64) -> bool {
-    match language {
-        "fr" => n.abs() < 2. && n.fract() == 0.,
-        _ => n == 1.,
+/// The CLDR cardinal category of `n` in `language`
+/// (unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
+/// Counts are plain numbers, so CLDR's compact-exponent operand `e` is 0.
+fn category(language: &str, n: f64) -> Plural {
+    let n = n.abs();
+    let integer = n.fract() == 0.;
+    // CLDR's `i`: the integer digits.
+    let i = n.trunc();
+    let millions = integer && i != 0. && i % 1_000_000. == 0.;
+    match language.split('-').next().unwrap_or_default() {
+        "fr" | "pt" if i < 2. => Plural::One,
+        "fr" | "pt" | "es" if millions => Plural::Many,
+        "es" if n == 1. => Plural::One,
+        "br" if integer => breton(i),
+        "fr" | "pt" | "es" | "br" => Plural::Other,
+        // English, German and the rest: one for an integer 1.
+        _ if n == 1. => Plural::One,
+        _ => Plural::Other,
     }
 }
 
-/// The UI's language code (`"en"`, `"fr"`).
-pub(crate) fn current() -> &'static str {
-    CATALOGS[CURRENT.load(Relaxed).min(CATALOGS.len() - 1)].0
+/// Breton's rule, for an integer: one, two and few follow the last digit
+/// outside some teens and tens, many is a whole number of millions.
+fn breton(i: f64) -> Plural {
+    let (ones, tens) = (i % 10., i % 100.);
+    let teens = |from: f64| (from..from + 10.).contains(&tens);
+    if ones == 1. && ![11., 71., 91.].contains(&tens) {
+        Plural::One
+    } else if ones == 2. && ![12., 72., 92.].contains(&tens) {
+        Plural::Two
+    } else if [3., 4., 9.].contains(&ones) && !teens(10.) && !teens(70.) && !teens(90.) {
+        Plural::Few
+    } else if i != 0. && i % 1_000_000. == 0. {
+        Plural::Many
+    } else {
+        Plural::Other
+    }
 }
 
 /// Changes whenever the language does.
@@ -219,7 +280,9 @@ fn system(locales: impl IntoIterator<Item = String>) -> Option<usize> {
 }
 
 /// The catalog for one locale: `fr_FR.UTF-8`, `fr-CA` and `fr` all pick
-/// `fr`; a region-specific catalog (`pt-br`) wins over its language's.
+/// `fr`; a region-specific catalog (`pt-br`) wins over its language's, and
+/// stands in for it when the language has no other (`pt_PT` picks `pt-br`).
+/// A private-use catalog (`en-x-pirate`) is only ever picked by hand.
 fn matching(locale: &str) -> Option<usize> {
     let tag = locale
         .split(['.', '@'])
@@ -230,7 +293,16 @@ fn matching(locale: &str) -> Option<usize> {
     if tag.is_empty() || tag == "c" || tag == "posix" {
         return None;
     }
-    position(&tag).or_else(|| position(tag.split('-').next()?))
+    let language = tag.split('-').next()?;
+    let region = format!("{language}-");
+    position(&tag)
+        .or_else(|| position(language))
+        .or_else(|| {
+            CATALOGS
+                .iter()
+                .position(|(have, _)| have.starts_with(&region) && !have.contains("-x-"))
+        })
+        .filter(|&at| !CATALOGS[at].0.contains("-x-"))
 }
 
 fn position(code: &str) -> Option<usize> {
