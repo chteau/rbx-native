@@ -151,3 +151,42 @@ fn keys_pass_through_while_focus_is_outside_the_group(cx: &mut gpui_kit::TestApp
         assert!(nav.handle(0, cx).is_focused(window));
     });
 }
+
+/// A cached region keeps the stops it registered the last time it
+/// rendered, in its place in the window's order, however many renders of
+/// the window go by without it; and its own render replaces them.
+#[gpui_kit::test]
+fn a_region_s_stops_stay_in_place_while_only_the_window_renders(cx: &mut gpui_kit::TestAppContext) {
+    let cx = cx.add_empty_window();
+    cx.update(|window, cx| {
+        let order = TabOrder::default();
+        let render_window = |order: &TabOrder, cx: &mut App| {
+            order.restart();
+            let before = order.claim(cx);
+            order.splice(7);
+            let after = order.claim(cx);
+            (before, after)
+        };
+        let (before, after) = render_window(&order, cx);
+        order.enter(7);
+        let inside = order.claim(cx);
+        let index = order.next();
+        order.leave();
+        assert!(index > 10_000, "a region's numbers never meet the window's");
+
+        // Only the window renders: the region's stop is still between.
+        let (again, _) = render_window(&order, cx);
+        assert_eq!(again, before, "the window's own handles are stable");
+        before.focus(window, cx);
+        assert!(order.step(false, window, cx));
+        assert!(inside.is_focused(window));
+        assert!(order.step(false, window, cx));
+        assert!(after.is_focused(window));
+
+        // The region renders again with nothing focusable left.
+        order.enter(7);
+        order.leave();
+        assert!(order.step(true, window, cx));
+        assert!(before.is_focused(window));
+    });
+}

@@ -61,18 +61,12 @@ impl Shell {
             return self.ghost_dock(edge, window, cx);
         }
 
-        // Output collapses to its own strip, and only while it is the tab
-        // showing in the edge's only dock: a second dock beside it would
-        // still need the height, and showing another tab, the Viewport
-        // dock it shares a strip with by default, opens the edge again.
-        let collapsed = self.output_collapsed
-            && shown.len() == 1
-            && self.dock_showing(edge, shown[0]) == Some(Panel::Output);
+        let collapsed = self.edge_collapsed(edge);
         let size = self.layout.capped(edge, limit);
 
         let docks: Vec<AnyElement> = shown
             .into_iter()
-            .map(|index| self.dock_group(edge, index, collapsed, window, cx))
+            .map(|index| self.part(super::part_view::Part::Dock(edge, index), window, cx))
             .collect();
 
         let column = edge_column(edge, size, collapsed)
@@ -89,9 +83,22 @@ impl Shell {
         }
     }
 
+    /// Whether `edge` is folded down to Output's own strip: only while
+    /// Output is the tab showing in the edge's only dock. A second dock
+    /// beside it would still need the height, and showing another tab, the
+    /// Viewport dock it shares a strip with by default, opens the edge again.
+    pub(super) fn edge_collapsed(&self, edge: Edge) -> bool {
+        let mut shown = (0..self.layout.groups(edge).len())
+            .filter(|&index| self.dock_showing(edge, index).is_some());
+        let only = shown.next();
+        self.output_collapsed
+            && shown.next().is_none()
+            && only.and_then(|index| self.dock_showing(edge, index)) == Some(Panel::Output)
+    }
+
     /// One dock on an edge: its tab strip, whichever tab is showing, and
     /// the two halves a drop can split it on.
-    fn dock_group(
+    pub(super) fn dock_group(
         &mut self,
         edge: Edge,
         index: usize,

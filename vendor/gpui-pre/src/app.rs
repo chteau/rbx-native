@@ -1114,16 +1114,20 @@ impl App {
         &mut self,
         callback: impl FnOnce(&mut App) -> R,
     ) -> (R, FxHashSet<EntityId>) {
-        let accessed_entities_start = self.entities.accessed_entities.get_mut().clone();
+        // rbx-native fix: every entity the callback reads, including one
+        // something else read earlier in the frame. Taken as the difference
+        // from what had been read before, a cached view rendering from the
+        // root view's state never counted the root as read, so the
+        // `notified_entities` check (see `ViewElementState::reusable`)
+        // could not see it go stale.
+        let before = mem::take(self.entities.accessed_entities.get_mut());
         let result = callback(self);
-        let entities_accessed_in_callback = self
-            .entities
+        let accessed = mem::replace(self.entities.accessed_entities.get_mut(), before);
+        self.entities
             .accessed_entities
             .get_mut()
-            .difference(&accessed_entities_start)
-            .copied()
-            .collect::<FxHashSet<EntityId>>();
-        (result, entities_accessed_in_callback)
+            .extend(accessed.iter().copied());
+        (result, accessed)
     }
 
     pub(crate) fn record_entities_accessed(

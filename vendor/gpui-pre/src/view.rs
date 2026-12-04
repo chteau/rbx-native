@@ -232,6 +232,20 @@ impl<T: Render> Entity<T> {
     pub fn cached(self, style: StyleRefinement) -> ViewElement<Entity<T>> {
         ViewElement::new(self).cached(style)
     }
+
+    /// rbx-native addition: [`Entity::cached`] for a view whose height comes
+    /// from its contents, a bar or a strip of rows, rather than from `style`.
+    ///
+    /// Whenever it renders, it is laid out like an uncached view, measured
+    /// from its contents; while it is reused it keeps the height it was last
+    /// laid out at. A reuse at a new width renders it at that width and lays
+    /// it out from its contents again on the next frame.
+    #[track_caller]
+    pub fn cached_to_content(self, style: StyleRefinement) -> ViewElement<Entity<T>> {
+        let mut element = ViewElement::new(self).cached(style);
+        element.to_content = true;
+        element
+    }
 }
 
 /// The element type for [`View`] implementations. Wraps a `View` and hooks it
@@ -241,6 +255,11 @@ pub struct ViewElement<V: View> {
     view: Option<V>,
     entity_id: Option<EntityId>,
     cached_style: Option<StyleRefinement>,
+    /// rbx-native addition, see [`Entity::cached_to_content`].
+    to_content: bool,
+    /// What a `to_content` view read while it rendered during layout, kept
+    /// for its prepaint to record.
+    accessed_in_layout: Option<FxHashSet<EntityId>>,
     #[cfg(debug_assertions)]
     source: &'static core::panic::Location<'static>,
 }
@@ -253,6 +272,8 @@ impl<V: View> ViewElement<V> {
         ViewElement {
             entity_id,
             cached_style: None,
+            to_content: false,
+            accessed_in_layout: None,
             view: Some(view),
             #[cfg(debug_assertions)]
             source: core::panic::Location::caller(),
@@ -289,6 +310,35 @@ struct ViewElementState {
     accessed_entities: FxHashSet<EntityId>,
 }
 
+impl ViewElementState {
+    /// Whether the subtree recorded last frame can stand for this one, the
+    /// bounds aside.
+    fn reusable(&self, entity_id: EntityId, window: &Window) -> bool {
+        !window.dirty_views.contains(&entity_id)
+            // rbx-native addition: nor if anything it read while rendering
+            // has been notified since, which is what lets a cached view
+            // render from another entity's state without observing it.
+            && self.accessed_entities.is_disjoint(&window.notified_entities)
+            && !window.refreshing
+    }
+}
+
+/// rbx-native addition: the height a `to_content` view was last laid out at,
+/// if it can be reused this frame. Read in place: layout must not take the
+/// state its prepaint looks for.
+fn kept_height(window: &Window, id: &GlobalElementId, entity_id: EntityId) -> Option<Pixels> {
+    let key = (id.clone(), TypeId::of::<ViewElementState>());
+    let state = window
+        .next_frame
+        .element_states
+        .get(&key)
+        .or_else(|| window.rendered_frame.element_states.get(&key))?;
+    let state = state.inner.downcast_ref::<Option<ViewElementState>>()?.as_ref()?;
+    state
+        .reusable(entity_id, window)
+        .then_some(state.cache_key.bounds.size.height)
+}
+
 struct ViewElementCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
@@ -313,7 +363,7 @@ impl<V: View> Element for ViewElement<V> {
 
     fn request_layout(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
@@ -323,6 +373,29 @@ impl<V: View> Element for ViewElement<V> {
             window.with_rendered_view(entity_id, |window| {
                 let caching_disabled = window.is_inspector_picking(cx);
                 match self.cached_style.as_ref() {
+                    Some(style) if !caching_disabled && self.to_content => {
+                        if let Some(height) = id.and_then(|id| kept_height(window, id, entity_id))
+                        {
+                            let mut root_style = Style::default();
+                            root_style.refine(style);
+                            root_style.size.height = height.into();
+                            return (window.request_layout(root_style, None, cx), None);
+                        }
+                        let refreshing = mem::replace(&mut window.refreshing, true);
+                        let (element, accessed) = cx.detect_accessed_entities(|cx| {
+                            let mut element = self
+                                .view
+                                .take()
+                                .unwrap()
+                                .render(window, cx)
+                                .into_any_element();
+                            let layout_id = element.request_layout(window, cx);
+                            (element, layout_id)
+                        });
+                        window.refreshing = refreshing;
+                        self.accessed_in_layout = Some(accessed);
+                        (element.1, Some(element.0))
+                    }
                     Some(style) if !caching_disabled => {
                         let mut root_style = Style::default();
                         root_style.refine(style);
@@ -372,6 +445,33 @@ impl<V: View> Element for ViewElement<V> {
             // Stateful path.
             window.set_view_id(entity_id);
             window.with_rendered_view(entity_id, |window| {
+                if let Some(accessed) = self.accessed_in_layout.take() {
+                    // A `to_content` view rendered during layout: recorded
+                    // here, like one rendered below, for the next frame.
+                    let mut element = element.take().unwrap();
+                    return window.with_element_state::<ViewElementState, _>(
+                        global_id.unwrap(),
+                        |_, window| {
+                            let refreshing = mem::replace(&mut window.refreshing, true);
+                            let prepaint_start = window.prepaint_index();
+                            let (_, more) =
+                                cx.detect_accessed_entities(|cx| element.prepaint(window, cx));
+                            let prepaint_end = window.prepaint_index();
+                            window.refreshing = refreshing;
+                            let state = ViewElementState {
+                                accessed_entities: accessed.union(&more).copied().collect(),
+                                prepaint_range: prepaint_start..prepaint_end,
+                                paint_range: PaintIndex::default()..PaintIndex::default(),
+                                cache_key: ViewElementCacheKey {
+                                    bounds,
+                                    content_mask: window.content_mask(),
+                                    text_style: window.text_style(),
+                                },
+                            };
+                            (Some(element), state)
+                        },
+                    );
+                }
                 if let Some(mut element) = element.take() {
                     element.prepaint(window, cx);
                     return Some(element);
@@ -387,8 +487,7 @@ impl<V: View> Element for ViewElement<V> {
                             && element_state.cache_key.bounds == bounds
                             && element_state.cache_key.content_mask == content_mask
                             && element_state.cache_key.text_style == text_style
-                            && !window.dirty_views.contains(&entity_id)
-                            && !window.refreshing
+                            && element_state.reusable(entity_id, window)
                         {
                             let prepaint_start = window.prepaint_index();
                             window.reuse_prepaint(element_state.prepaint_range.clone());
@@ -400,6 +499,12 @@ impl<V: View> Element for ViewElement<V> {
                             return (None, element_state);
                         }
 
+                        // rbx-native addition: a `to_content` view reused at
+                        // a new width was laid out at its old height, so it
+                        // is measured from its contents again next frame.
+                        if self.to_content {
+                            window.request_animation_frame();
+                        }
                         let refreshing = mem::replace(&mut window.refreshing, true);
                         let prepaint_start = window.prepaint_index();
                         let (mut element, accessed_entities) = cx.detect_accessed_entities(|cx| {

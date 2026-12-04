@@ -27,6 +27,7 @@
 //! item was last current, because that is the one holding the index.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 use gpui_kit::{App, FocusHandle, InteractiveElement, Keystroke, Window};
 
@@ -70,64 +71,151 @@ pub(crate) fn install(cx: &mut gpui_kit::App) {
 /// So every stop gets its own number, handed out in paint order, which is
 /// reading order, which is the order WCAG 2.4.3 asks for anyway. `Shell`
 /// resets the counter at the top of each render.
+///
+/// A region drawn as a cached view of its own (a dock or a bar, see
+/// `shell::part_view`) is not rendered again with every frame of the
+/// window, so its stops live in a [`Segment`] of their own, kept from the
+/// last time it did render: the window's order holds a marker where the
+/// region sits ([`TabOrder::splice`]), and the region refills its segment
+/// whenever it renders ([`TabOrder::enter`]).
 #[derive(Default)]
 pub(crate) struct TabOrder {
-    /// The next index to hand out, for the toolkit widgets that take one.
-    next: Cell<isize>,
-    /// Stable handles, by position in paint order, for the controls this
-    /// module focuses directly.
-    pool: RefCell<Vec<FocusHandle>>,
-    cursor: Cell<usize>,
-    /// This render's stops, in paint order. Rebuilt every frame, because
-    /// what exists depends on the open ribbon page and the selection.
-    order: RefCell<Vec<FocusHandle>>,
+    /// The window's own stops, and where each region's segment goes.
+    root: RefCell<Segment>,
+    segments: RefCell<HashMap<u64, Segment>>,
+    /// The region rendering right now, whose segment takes every stop.
+    current: Cell<Option<u64>>,
     /// Where the walk last left off.
     ///
     /// Some stops hand focus straight on to something else, the Explorer's
     /// door focuses the tree inside it, a field's wrapper focuses the
-    /// field, so by the next keystroke nothing in `order` holds focus any
+    /// field, so by the next keystroke nothing in the order holds focus any
     /// more. Without this the walk would restart from the top every time it
     /// passed one of those, and the Explorer would be a wall.
     last: Cell<usize>,
 }
 
+/// One run of the order.
+#[derive(Default)]
+struct Segment {
+    /// The next index to hand out, for the toolkit widgets that take one.
+    next: isize,
+    /// Stable handles, by position in paint order, for the controls this
+    /// module focuses directly.
+    pool: Vec<FocusHandle>,
+    cursor: usize,
+    /// This render's stops, in paint order. Rebuilt every render, because
+    /// what exists depends on the open ribbon page and the selection.
+    order: Vec<Stop>,
+}
+
+enum Stop {
+    Handle(FocusHandle),
+    /// A region's segment goes here.
+    Segment(u64),
+}
+
+/// How far apart two regions' `tab_index` numbers start: more stops than
+/// any one region holds, so no two numbers ever meet.
+const SEGMENT_SPAN: isize = 10_000;
+
+impl Segment {
+    fn restart(&mut self, first: isize) {
+        self.next = first;
+        self.cursor = 0;
+        self.order.clear();
+    }
+}
+
 impl TabOrder {
     /// Called once at the top of each render.
     pub(crate) fn restart(&self) {
-        self.next.set(1);
-        self.cursor.set(0);
-        self.order.borrow_mut().clear();
+        self.root.borrow_mut().restart(1);
+    }
+
+    /// Marks where region `key`'s stops go in the window's order.
+    pub(crate) fn splice(&self, key: u64) {
+        self.root.borrow_mut().order.push(Stop::Segment(key));
+    }
+
+    /// Region `key` is rendering: its stops start again from nothing, and
+    /// every stop until [`TabOrder::leave`] is its.
+    pub(crate) fn enter(&self, key: u64) {
+        let first = (key as isize + 1).saturating_mul(SEGMENT_SPAN) + 1;
+        self.segments
+            .borrow_mut()
+            .entry(key)
+            .or_default()
+            .restart(first);
+        self.current.set(Some(key));
+    }
+
+    pub(crate) fn leave(&self) {
+        self.current.set(None);
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut Segment) -> R) -> R {
+        match self.current.get() {
+            Some(key) => f(self.segments.borrow_mut().entry(key).or_default()),
+            None => f(&mut self.root.borrow_mut()),
+        }
     }
 
     /// An index for a toolkit widget that exposes `tab_index` but not its
     /// handle. Numbered from 1: 0 is what every widget that never asked
     /// for one already carries.
     pub(crate) fn next(&self) -> isize {
-        let index = self.next.get();
-        self.next.set(index + 1);
-        index
+        self.with(|segment| {
+            let index = segment.next;
+            segment.next = index + 1;
+            index
+        })
     }
 
     /// A handle for one of this app's own controls, placed at this point in
     /// the order. Stable across renders by position, so focus survives a
     /// repaint.
     pub(crate) fn claim(&self, cx: &mut App) -> FocusHandle {
-        let position = self.cursor.get();
-        self.cursor.set(position + 1);
-
-        let mut pool = self.pool.borrow_mut();
-        while pool.len() <= position {
-            pool.push(cx.focus_handle());
-        }
-        let handle = pool[position].clone();
-        self.order.borrow_mut().push(handle.clone());
-        handle
+        self.with(|segment| {
+            let position = segment.cursor;
+            segment.cursor = position + 1;
+            while segment.pool.len() <= position {
+                segment.pool.push(cx.focus_handle());
+            }
+            let handle = segment.pool[position].clone();
+            segment.order.push(Stop::Handle(handle.clone()));
+            handle
+        })
     }
 
     /// Records a handle that belongs to somebody else (a roving group's
     /// current item) at this point in the order.
     pub(crate) fn register(&self, handle: &FocusHandle) {
-        self.order.borrow_mut().push(handle.clone());
+        self.with(|segment| segment.order.push(Stop::Handle(handle.clone())));
+    }
+
+    /// Every stop, in order, each region's in its place.
+    fn order(&self) -> Vec<FocusHandle> {
+        let segments = self.segments.borrow();
+        let mut order = Vec::new();
+        for stop in &self.root.borrow().order {
+            match stop {
+                Stop::Handle(handle) => order.push(handle.clone()),
+                Stop::Segment(key) => {
+                    let inner = segments.get(key).map(|segment| &segment.order[..]);
+                    order.extend(
+                        inner
+                            .unwrap_or_default()
+                            .iter()
+                            .filter_map(|stop| match stop {
+                                Stop::Handle(handle) => Some(handle.clone()),
+                                Stop::Segment(_) => None,
+                            }),
+                    );
+                }
+            }
+        }
+        order
     }
 
     /// Moves focus one stop, wrapping. Returns whether there was anywhere
@@ -142,7 +230,7 @@ impl TabOrder {
     /// landed: GPUI *defers* a focus change to the end of the frame, so the
     /// check reads the previous value every time.
     pub(crate) fn step(&self, backwards: bool, window: &mut Window, cx: &mut App) -> bool {
-        let order = self.order.borrow();
+        let order = self.order();
         if order.is_empty() {
             return false;
         }
