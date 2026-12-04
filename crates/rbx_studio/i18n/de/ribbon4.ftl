@@ -1,0 +1,40 @@
+# Menüband › Dock-Kacheln
+ribbon4-dock-explorer = Explorer
+ribbon4-dock-properties = Eigenschaften
+ribbon4-dock-toolbox = Toolbox
+ribbon4-dock-output = Ausgabe
+ribbon4-dock-viewport = Ansicht
+ribbon4-dock-layers = Ebenen
+ribbon4-dock-security-audit = Sicherheit
+ribbon4-dock-pre-publish = Vorab-Check
+ribbon4-dock-playtests = Spieltests
+ribbon4-dock-remote-inspector = Remote-Inspektor
+ribbon4-dock-leak-finder = Lecksuche
+ribbon4-dock-load-test = Lasttest
+ribbon4-dock-assets = Assets
+ribbon4-dock-analysis = Analyse
+ribbon4-dock-call-stack = Aufrufliste
+ribbon4-dock-watch = Überwachen
+ribbon4-dock-tests = Tests
+ribbon4-dock-bytecode = Bytecode
+ribbon4-dock-panel = Bereich
+ribbon4-toolbox-tooltip = Toolbox — Elemente aus dem Creator Store einfügen
+ribbon4-analysis-tooltip = Analyse — der Bereich „Script Analysis“
+ribbon4-bytecode-tooltip = Bytecode — wozu Luau dieses Skript kompiliert
+ribbon4-pre-publish-tooltip = Vorab-Check — was vor dem Veröffentlichen zu prüfen ist
+ribbon4-dock-toggle-tooltip = { $label } — den Bereich „{ $label }“ ein- oder ausblenden
+# Menüband › Tab Skript
+ribbon4-format = Formatieren
+ribbon4-format-no-script = im Skripteditor ist kein Skript geöffnet
+ribbon4-format-tooltip = Dokument formatieren — dieses Skript mit StyLua formatieren
+ribbon4-format-tooltip-with-key = Dokument formatieren — dieses Skript mit StyLua formatieren ({ $key })
+ribbon4-find = Suchen
+ribbon4-find-in-place = Im Ort suchen
+ribbon4-replace-in-place = Im Ort ersetzen
+# Menüband › Ansichtsschalter
+ribbon4-command = Befehl
+ribbon4-command-tooltip = Befehl — die Befehlszeile
+ribbon4-show-ui = UI zeigen
+ribbon4-fullbright = Fullbright
+ribbon4-pseudo-loc = Pseudo-Lok.
+ribbon4-pseudo-loc-tooltip = Pseudolokalisieren — jeden GUI-Text länger und mit Akzenten zeichnen und markieren, was nicht mehr passt

@@ -1,0 +1,74 @@
+# Data stores › prenestr kadarnaat: frazennoù boutin
+datastores3-in-store = { $store } (tachenn { $scope })
+datastores3-universe-unnamed = Universe { $id }
+datastores3-of-named = { $name } (universe { $id })
+datastores3-of-unnamed = universe { $id }
+# Skritelloù al linennoù munudoù
+datastores3-label-experience = C'hoari
+datastores3-label-scope = Tachenn
+datastores3-label-key = Alc'hwez
+datastores3-label-store = Data store
+datastores3-label-ordered-store = Data store urzhiet
+datastores3-label-map = Kartenn rummet
+datastores3-label-queue = Lostennad
+datastores3-label-value = Talvoud
+datastores3-label-expires = Diamzeriñ goude
+# Talvoudoù al linennoù munudoù
+datastores3-entry-value = { $size }, { $users }, { $attributes }
+datastores3-user-ids-one = { $n } UserId
+datastores3-user-ids-other = { $n } UserId
+datastores3-user-ids-two = { $n } UserId
+datastores3-user-ids-few = { $n } UserId
+datastores3-user-ids-many = { $n } a UserIds
+datastores3-attributes-one = { $n } doareenn
+datastores3-attributes-other = { $n } doareenn
+datastores3-attributes-two = { $n } zoareenn
+datastores3-attributes-few = { $n } doareenn
+datastores3-attributes-many = { $n } a zoareennoù
+datastores3-version-from = Handelv eus { $when }
+datastores3-seconds-short = { $seconds } s
+datastores3-add-value = { $size }, renk-kentañ { $priority }, diamzeriñ goude { $seconds } s
+datastores3-read-value-one = { $n } elfenn, kuzhet e-pad { $seconds } s
+datastores3-read-value-other = { $n } elfenn, kuzhet e-pad { $seconds } s
+datastores3-read-value-two = { $n } elfenn, kuzhet e-pad { $seconds } s
+datastores3-read-value-few = { $n } elfenn, kuzhet e-pad { $seconds } s
+datastores3-read-value-many = { $n } a elfennoù, kuzhet e-pad { $seconds } s
+# Boutonoù
+datastores3-create = Krouiñ
+datastores3-save = Enrollañ
+datastores3-delete = Dilemel
+datastores3-increment = Kreskiñ
+datastores3-rollback = Distreiñ
+datastores3-add = Ouzhpennañ
+datastores3-read = Lenn
+datastores3-discard = Dilezel
+# Titloù
+datastores3-create-title = Krouiñ “{ $key }”?
+datastores3-save-title = Enrollañ “{ $key }”?
+datastores3-delete-title = Dilemel “{ $key }”?
+datastores3-increment-title = Kreskiñ “{ $key }” a { $amount }?
+datastores3-rollback-title = Distreiñ “{ $key }”?
+datastores3-add-title = Ouzhpennañ un elfenn da “{ $queue }”?
+datastores3-read-title-one = Lenn { $n } elfenn eus “{ $queue }”?
+datastores3-read-title-other = Lenn { $n } elfenn eus “{ $queue }”?
+datastores3-read-title-two = Lenn { $n } elfenn eus “{ $queue }”?
+datastores3-read-title-few = Lenn { $n } elfenn eus “{ $queue }”?
+datastores3-read-title-many = Lenn { $n } a elfennoù eus “{ $queue }”?
+datastores3-discard-title-one = Dilezel { $n } elfenn al lostennad?
+datastores3-discard-title-other = Dilezel { $n } elfenn al lostennad?
+datastores3-discard-title-two = Dilezel { $n } elfenn al lostennad?
+datastores3-discard-title-few = Dilezel { $n } elfenn al lostennad?
+datastores3-discard-title-many = Dilezel { $n } a elfennoù al lostennad?
+# Korfoù
+datastores3-create-entry-body = Ouzhpennañ a ra “{ $key }” e { $store } { $of }.
+datastores3-save-entry-body = Flastrañ a ra “{ $key }” e { $store } { $of }.
+datastores3-delete-entry-body = Lemel a ra “{ $key }” eus { $store } { $of }. Roblox a vir e handelvoù e-pad 30 devezh.
+datastores3-increment-body = Ouzhpennañ a ra { $amount } da “{ $key }” e { $store } { $of }.
+datastores3-rollback-body = E { $store } { $of }. E dalvoud, e UserIds hag e zoareennoù eus { $when } a vez skrivet evel un handelv nevez; netra ne vez kollet.
+datastores3-save-ordered-body = Lakaat a ra “{ $key }” da { $value } e { $store } { $of }.
+datastores3-delete-ordered-body = Lemel a ra “{ $key }” eus { $store } { $of }.
+datastores3-save-map-body = Skrivañ a ra “{ $key }” er gartenn rummet “{ $map }” { $of }.
+datastores3-delete-map-body = Lemel a ra “{ $key }” eus ar gartenn rummet “{ $map }” { $of }.
+datastores3-add-body = Ouzhpennañ a ra un elfenn e dibenn al lostennad “{ $queue }” { $of }.
+datastores3-read-body = Al lenn a guzh an elfennoù ouzh ar servijerioù c'hoari e-pad { $seconds } eilenn e { $of }. Nemet ma tilezfec'h anezho, e teuint en-dro goude-se.
+datastores3-discard-body = Lemel a ra da viken an elfennoù emaoc'h o paouez lenn eus al lostennad “{ $queue }” { $of }.

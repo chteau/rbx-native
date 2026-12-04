@@ -1,0 +1,40 @@
+# Seizenn › karrezennoù panelloù
+ribbon4-dock-explorer = Ergerzher
+ribbon4-dock-properties = Perzhioù
+ribbon4-dock-toolbox = Boest ostilhoù
+ribbon4-dock-output = Ec'hankad
+ribbon4-dock-viewport = Viewport
+ribbon4-dock-layers = Gwiskadoù
+ribbon4-dock-security-audit = Surentez
+ribbon4-dock-pre-publish = Kent embann
+ribbon4-dock-playtests = Amprouadennoù
+ribbon4-dock-remote-inspector = Enseller remote
+ribbon4-dock-leak-finder = Kaver bevoù
+ribbon4-dock-load-test = Amprou karg
+ribbon4-dock-assets = Danvezioù
+ribbon4-dock-analysis = Dielfennañ
+ribbon4-dock-call-stack = Berniad galvoù
+ribbon4-dock-watch = Evezhiañ
+ribbon4-dock-tests = Testoù
+ribbon4-dock-bytecode = Bytecode
+ribbon4-dock-panel = Panell
+ribbon4-toolbox-tooltip = Boest ostilhoù — ensoc'hañ elfennoù eus ar Creator Store
+ribbon4-analysis-tooltip = Dielfennañ — panell Script Analysis
+ribbon4-bytecode-tooltip = Bytecode — ar pezh a gompil Luau ar skript-mañ ennañ
+ribbon4-pre-publish-tooltip = Kent embann — ar pezh da wiriañ a-raok embann
+ribbon4-dock-toggle-tooltip = { $label } — diskouez pe kuzhat ar banell { $label }
+# Seizenn › ivinell Skript
+ribbon4-format = Furmadiñ
+ribbon4-format-no-script = skript ebet digor en Aozer skriptoù
+ribbon4-format-tooltip = Furmadiñ an teul — furmadiñ ar skript-mañ gant StyLua
+ribbon4-format-tooltip-with-key = Furmadiñ an teul — furmadiñ ar skript-mañ gant StyLua ({ $key })
+ribbon4-find = Klask
+ribbon4-find-in-place = Klask el lec'h
+ribbon4-replace-in-place = Erlec'hiañ el lec'h
+# Seizenn › gweledoù
+ribbon4-command = Urzh
+ribbon4-command-tooltip = Urzh — ar Varrenn urzhioù
+ribbon4-show-ui = Diskouez UI
+ribbon4-fullbright = Fullbright
+ribbon4-pseudo-loc = Pseudo-loc
+ribbon4-pseudo-loc-tooltip = Pseudo-lec'helaat — tresañ pep testenn GUI hiroc'h ha gant tiredoù, ha merkañ ar pezh na zere ket ken

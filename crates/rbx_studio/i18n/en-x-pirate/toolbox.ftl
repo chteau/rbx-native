@@ -1,0 +1,69 @@
+# Categories and sources
+toolbox-category-models = Models
+toolbox-category-meshes = Meshes
+toolbox-category-images = Pictures
+toolbox-category-audio = Shanties
+toolbox-category-videos = Movin’ Pictures
+toolbox-source-store = Creator Store
+toolbox-source-kits = Free booty
+toolbox-search-store = Scour the Creator Store
+toolbox-search-kits = Sift free booty
+# Inserting
+toolbox-insert-live = Sail back to the edited place to insert.
+toolbox-insert-no-workspace = The place has no Workspace to insert into, matey.
+toolbox-insert-empty = { $name } holds nothin’ to insert.
+# Free kits
+toolbox-kits-add-prompt = Haul in a CC0 pack (.zip)
+toolbox-kits-added-one = Hauled in { $name } ({ $n } model)
+toolbox-kits-added-other = Hauled in { $name } ({ $n } models)
+toolbox-kits-models-one = { $n } model
+toolbox-kits-models-other = { $n } models
+toolbox-kits-imported = Brought aboard { $name }
+toolbox-kits-imported-notes = Brought aboard { $name }. { $notes }
+toolbox-kits-intro-count-one = { $n } CC0 pack from Poly Haven and the packs ye add
+toolbox-kits-intro-count-other = { $n } CC0 packs from Poly Haven and the packs ye add
+toolbox-kits-intro = CC0 packs from Poly Haven and the packs ye add
+toolbox-kits-add = Add pack
+toolbox-kits-missing = Poly Haven’s packs be missin’: { $err }
+toolbox-kits-loading = Hoistin’ free booty
+toolbox-kits-no-match = Nothin’ matches “{ $filter }”.
+toolbox-kits-import-picked = Haul in { $count }
+toolbox-kits-import-all = Haul in all
+toolbox-kits-pack-line-one = { $n } model · { $author } · CC0
+toolbox-kits-pack-line-other = { $n } models · { $author } · CC0
+toolbox-kits-pack-line-tick-one = { $n } model · { $author } · CC0 · tick up to { $limit }
+toolbox-kits-pack-line-tick-other = { $n } models · { $author } · CC0 · tick up to { $limit }
+toolbox-kits-importing = Haulin’ aboard…
+toolbox-kits-card-line-one = { $n } model · { $author }
+toolbox-kits-card-line-other = { $n } models · { $author }
+# Dock
+toolbox-options = Toolbox options
+toolbox-searching-store = Scourin’ the Creator Store
+toolbox-popular-models = Most beloved free models
+toolbox-popular-meshes = Most beloved free meshes
+toolbox-popular-images = Most beloved free pictures
+toolbox-popular-audio = Most beloved free shanties
+toolbox-popular-videos = Most beloved free movin’ pictures
+toolbox-found-models-one = { $n } free model for “{ $text }”
+toolbox-found-models-other = { $n } free models for “{ $text }”
+toolbox-found-meshes-one = { $n } free mesh for “{ $text }”
+toolbox-found-meshes-other = { $n } free meshes for “{ $text }”
+toolbox-found-images-one = { $n } free picture for “{ $text }”
+toolbox-found-images-other = { $n } free pictures for “{ $text }”
+toolbox-found-audio-one = { $n } free shanty for “{ $text }”
+toolbox-found-audio-other = { $n } free shanties for “{ $text }”
+toolbox-found-videos-one = { $n } free movin’ picture for “{ $text }”
+toolbox-found-videos-other = { $n } free movin’ pictures for “{ $text }”
+toolbox-search-failed = The search sank
+toolbox-the-store = the Creator Store
+toolbox-no-match = Nothin’ free matches “{ $text }”.
+toolbox-card-creator = by Cap’n { $name }
+# Scripts notice
+toolbox-notice-title-one = { $name } carries { $n } script.
+toolbox-notice-title-other = { $name } carries { $n } scripts.
+toolbox-notice-body = Give ’em a look before ye play, so they don't change yer experience in ways ye didn't expect. Belay tosses the asset back overboard.
+toolbox-cancel = Belay
+toolbox-ok = Aye
+# Network failures
+toolbox-offline = Ye be adrift offline, so { $what } can’t be reached.
+toolbox-unreachable = Couldn’t reach { $what }: { $err }

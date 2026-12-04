@@ -1,0 +1,34 @@
+# Grafik skript › titloù skoulmoù ereadur Luau hollek
+graph3-make-variable = Krouiñ un argemmenn
+graph3-set = Termeniñ
+graph3-change = Kemmañ
+graph3-run-function = Lañsañ un arc'hwel
+graph3-run-method = Lañsañ un hentenn
+graph3-if = Mar
+graph3-repeat-while = Adober keit ha
+graph3-repeat-until = Adober betek
+graph3-count = Kontañ
+graph3-for-each = Evit pep hini
+graph3-block = Bloc'h
+graph3-define-function = Termeniñ un arc'hwel
+graph3-return = Distreiñ
+graph3-stop-loop = Paouez ar wiskell
+graph3-skip-turn = Tremen d'an tro war-lerc'h
+graph3-type = Seurt
+graph3-note = Notenn
+# Talvoudoù
+graph3-variable = Argemmenn
+graph3-get-field = Kaout ur vaezienn
+graph3-get-item = Kaout un elfenn
+graph3-function-result = Disoc'h an arc'hwel
+graph3-method-result = Disoc'h an hentenn
+graph3-value = Talvoud
+graph3-operator = Oberier
+graph3-operator-unary = Oberier (un tu)
+graph3-brackets = Krommelloù
+graph3-function = Arc'hwel
+graph3-table = Taolenn
+graph3-keyed-item = Elfenn gant alc'hwez
+graph3-choose = Dibab
+graph3-text-with-values = Testenn gant talvoudoù
+graph3-as-type = Evel seurt

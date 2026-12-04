@@ -1,0 +1,40 @@
+# Faixa de opções › blocos de painéis
+ribbon4-dock-explorer = Explorer
+ribbon4-dock-properties = Propriedades
+ribbon4-dock-toolbox = Caixa de Ferramentas
+ribbon4-dock-output = Saída
+ribbon4-dock-viewport = Viewport
+ribbon4-dock-layers = Camadas
+ribbon4-dock-security-audit = Auditoria
+ribbon4-dock-pre-publish = Pré-publicação
+ribbon4-dock-playtests = Playtests
+ribbon4-dock-remote-inspector = Remote Inspector
+ribbon4-dock-leak-finder = Vazamentos
+ribbon4-dock-load-test = Teste de carga
+ribbon4-dock-assets = Ativos
+ribbon4-dock-analysis = Análise
+ribbon4-dock-call-stack = Pilha
+ribbon4-dock-watch = Observar
+ribbon4-dock-tests = Testes
+ribbon4-dock-bytecode = Bytecode
+ribbon4-dock-panel = Painel
+ribbon4-toolbox-tooltip = Caixa de Ferramentas — inserir itens da Creator Store
+ribbon4-analysis-tooltip = Análise — o painel Script Analysis
+ribbon4-bytecode-tooltip = Bytecode — para o que o Luau compila este script
+ribbon4-pre-publish-tooltip = Pré-publicação — o que verificar antes de publicar
+ribbon4-dock-toggle-tooltip = { $label } — mostrar ou ocultar o painel { $label }
+# Faixa de opções › guia Script
+ribbon4-format = Formatar
+ribbon4-format-no-script = nenhum script está aberto no Editor de Scripts
+ribbon4-format-tooltip = Formatar documento — formatar este script com StyLua
+ribbon4-format-tooltip-with-key = Formatar documento — formatar este script com StyLua ({ $key })
+ribbon4-find = Localizar
+ribbon4-find-in-place = Localizar no lugar
+ribbon4-replace-in-place = Substituir no lugar
+# Faixa de opções › alternâncias de visão
+ribbon4-command = Comando
+ribbon4-command-tooltip = Comando — a Barra de Comandos
+ribbon4-show-ui = Mostrar UI
+ribbon4-fullbright = Fullbright
+ribbon4-pseudo-loc = Pseudo-loc
+ribbon4-pseudo-loc-tooltip = Pseudolocalizar — desenhar todos os textos de GUI mais longos e acentuados, e marcar o que não couber mais

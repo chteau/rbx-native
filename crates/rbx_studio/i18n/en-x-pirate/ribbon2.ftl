@@ -1,0 +1,31 @@
+# Ribbon › insert menus
+ribbon2-part-block = Block
+ribbon2-part-sphere = Cannonball
+ribbon2-part-wedge = Wedge
+ribbon2-part-corner-wedge = Corner Wedge
+ribbon2-part-cylinder = Barrel
+ribbon2-script-local = Local Script
+ribbon2-script-module = Module Script
+# Command palette › ribbon commands
+ribbon2-category-part = Part
+ribbon2-category-effect = Effect
+ribbon2-category-ui = UI
+ribbon2-category-tool = Tool
+ribbon2-local-orientation = Local Bearin’
+ribbon2-align-selection = Line Up Yer Pick
+ribbon2-toggle-move-scale-snap = Toggle Move/Scale Snap
+ribbon2-toggle-rotate-snap = Toggle Rotate Snap
+ribbon2-category-pivot = Pivot
+ribbon2-edit-pivot = Tinker Pivot
+ribbon2-toggle-snap = Toggle Snap
+ribbon2-pivot-reset = Reset
+ribbon2-category-sun = Sun
+ribbon2-place-sun = Hoist the Sun
+ribbon2-place-moon = Hoist the Moon
+ribbon2-category-home = Home Port
+ribbon2-terrain = Terrain
+ribbon2-data-stores = Data Stores
+ribbon2-update-planning = Update Plottin’
+ribbon2-category-avatar = Avatar
+ribbon2-rig-builder = Character (Rig Builder)
+ribbon2-animation-editor = Clip Editor (Animation Editor)

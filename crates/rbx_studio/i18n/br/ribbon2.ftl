@@ -1,0 +1,31 @@
+# Seizenn › lañserioù ensoc'hañ
+ribbon2-part-block = Bloc'h
+ribbon2-part-sphere = Boul
+ribbon2-part-wedge = Kenn
+ribbon2-part-corner-wedge = Kenn korn
+ribbon2-part-cylinder = Kranell
+ribbon2-script-local = Skript lec'hel
+ribbon2-script-module = Skript modulenn
+# Paletenn urzhioù › urzhioù ar seizenn
+ribbon2-category-part = Pezh
+ribbon2-category-effect = Efed
+ribbon2-category-ui = UI
+ribbon2-category-tool = Ostilh
+ribbon2-local-orientation = Reteradur lec'hel
+ribbon2-align-selection = Linennañ an diuzad
+ribbon2-toggle-move-scale-snap = Snap fiñval/ment
+ribbon2-toggle-rotate-snap = Snap treiñ
+ribbon2-category-pivot = Pivot
+ribbon2-edit-pivot = Kemmañ ar pivot
+ribbon2-toggle-snap = Gweredekaat ar snap
+ribbon2-pivot-reset = Adderaouiñ
+ribbon2-category-sun = Heol
+ribbon2-place-sun = Lakaat an heol
+ribbon2-place-moon = Lakaat al loar
+ribbon2-category-home = Degemer
+ribbon2-terrain = Tirenn
+ribbon2-data-stores = Data Stores
+ribbon2-update-planning = Steuñviñ hizivadurioù
+ribbon2-category-avatar = Avatar
+ribbon2-rig-builder = Tudenn (Rig Builder)
+ribbon2-animation-editor = Aozer klipoù (Animation Editor)
