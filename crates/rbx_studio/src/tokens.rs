@@ -1057,17 +1057,9 @@ pub(crate) fn stack_width() -> Pixels {
     scaled(theme::size("stack_width"))
 }
 
-/// A ribbon tile's icon, and the transform cluster's square and glyph.
+/// A ribbon tile's icon.
 pub(crate) fn ribbon_icon() -> Pixels {
     scaled(theme::size("ribbon_icon"))
-}
-
-pub(crate) fn ribbon_cluster() -> Pixels {
-    scaled(theme::size("ribbon_cluster"))
-}
-
-pub(crate) fn ribbon_cluster_icon() -> Pixels {
-    scaled(theme::size("ribbon_cluster_icon"))
 }
 
 /// The ribbon tab strip: the space between tabs, and the selected tab's

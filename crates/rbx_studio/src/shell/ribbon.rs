@@ -1000,53 +1000,6 @@ pub(super) fn selected(tile: Stateful<Div>, accent: Rgba) -> Stateful<Div> {
         .text_color(accent)
 }
 
-/// A bare icon inside the transform-tools cluster: no fill or radius of its
-/// own at rest, so the icons read as members of one shared card rather than
-/// six tiles glued together, the border and the wash [`selected`] paints
-/// are what a hover or an active tool adds on top of this.
-pub(super) fn cluster_icon(
-    nav: &Roving,
-    id: impl Into<ElementId>,
-    icon: IconName,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let el = cluster_frame(id, icon)
-        .cursor_pointer()
-        .text_color(tokens::text_muted())
-        .hover(|this| {
-            tokens::hover_fx(this)
-                .bg(tokens::hover())
-                .text_color(tokens::text_full())
-        })
-        .active(|this| this.bg(tokens::ribbon_tab_active()));
-    nav.claim(el, cx)
-}
-
-/// What [`cluster_icon`] and [`refused_icon`] share: the tile and its
-/// glyph, with no pointer styles yet.
-fn cluster_frame(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
-    // 38x38, well over the WCAG floor: the icons this size sits next to
-    // (Part, Script, UI, Toolbox) are drawn at a similar weight, and a
-    // cluster of small glyphs beside them read as an afterthought.
-    div()
-        .id(id.into())
-        .flex_none()
-        .size(if dense() {
-            tokens::ribbon_cluster().min(tokens::scaled_width(32.))
-        } else {
-            tokens::ribbon_cluster()
-        })
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(tokens::radius_tile())
-        .focus_visible(|this| this.shadow(tokens::focus_ring(tokens::dock())))
-        .child(crate::ribbon_icons::glyph(
-            icon,
-            tokens::ribbon_cluster_icon(),
-        ))
-}
-
 /// The frame's tile: icon over label, one hit target, full ribbon height.
 pub(super) fn tile(
     nav: &Roving,
