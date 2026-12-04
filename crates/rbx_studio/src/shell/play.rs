@@ -1242,6 +1242,12 @@ impl Shell {
         self.play.phase == Phase::Running
     }
 
+    /// Nothing is ever embedded on macOS: Play runs in its own window.
+    #[cfg(not(any(target_os = "linux", windows)))]
+    pub(in crate::shell) fn play_embedding(&self) -> bool {
+        false
+    }
+
     /// Cuts the editor's popups out of the embedded game window, so they
     /// show above it (`gpui_base::occlusion` records where they were
     /// painted). Called after every frame while embedded and on each poll.
