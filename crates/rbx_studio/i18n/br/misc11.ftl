@@ -37,7 +37,7 @@ misc11-camera-mode-adaptive = Azasaus
 misc11-camera-mode-orbit = Orbit
 
 # Trevnad simulet
-misc11-device-no-vr = C'hoari: n'eo ket hegerz — n'en deus ket Sober a VR
+misc11-device-no-vr = C'hoari: n'eo ket hegerz, n’eus VR ebet c'hoazh
 misc11-device-too-big = Ne zere ket — brasait ar gwel 3D
 misc11-device-expected = gortozet { $size }
 misc11-keyboard-cover-note = Golo ar c'hlavier — ket roet d'ar c'hoari

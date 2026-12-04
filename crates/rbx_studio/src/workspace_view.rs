@@ -439,6 +439,9 @@ pub(crate) struct WorkspaceView {
     /// on-screen keyboard, a remote desktop sending characters) taps its
     /// key for the game too.
     keyed: bool,
+    /// Where the MCP input tools last put the game's pointer, in the
+    /// game's pixels.
+    mcp_pointer: Option<[f32; 2]>,
     /// The free camera from before Play (local), put back on Stop.
     play_return: Option<Pose>,
     /// The running game's camera projection the view follows, once it does
@@ -615,6 +618,7 @@ impl WorkspaceView {
             core_gui: core_gui::CoreGuiView::default(),
             composing: game_text::Composition::default(),
             keyed: false,
+            mcp_pointer: None,
             play_return: None,
             play_ortho: None,
             play_scale: 1.0,
@@ -1166,6 +1170,54 @@ impl WorkspaceView {
         true
     }
 
+    /// The MCP pointer at `x, y` in the game's pixels, as a person's
+    /// motion over the view arrives.
+    pub(crate) fn mcp_pointer(&mut self, x: f32, y: f32) {
+        let at = [x, y];
+        let previous = self.mcp_pointer.replace(at).unwrap_or(at);
+        if let Some(play) = self.play.as_mut() {
+            play.moved(at, [x - previous[0], y - previous[1]]);
+        }
+    }
+
+    pub(crate) fn mcp_button(&mut self, button: u8, down: bool) {
+        if let Some(play) = self.play.as_mut() {
+            play.button(button, down);
+        }
+    }
+
+    pub(crate) fn mcp_wheel(&mut self, notches: f32) {
+        if let Some(play) = self.play.as_mut() {
+            play.wheel(notches);
+        }
+    }
+
+    /// A key by its `Enum.KeyCode` name, through the same path as a
+    /// person's: the chat bar and the menu first, then the game.
+    pub(crate) fn mcp_key(&mut self, code: &str, down: bool, cx: &mut Context<Self>) {
+        let azerty = Layout::of(cx.keyboard_layout().name()) == Layout::Azerty;
+        match play_input::platform_key(code, azerty).and_then(|key| Keystroke::parse(&key).ok()) {
+            Some(keystroke) => {
+                self.key(&keystroke, down, cx);
+            }
+            None => {
+                if let Some(play) = self.play.as_mut() {
+                    play.code_name(code, down);
+                }
+            }
+        }
+    }
+
+    /// Text the MCP input tools type, into the open chat bar; `false` when
+    /// the chat bar isn't open.
+    pub(crate) fn mcp_chat_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let pasted = self.core_gui.paste(text);
+        if pasted {
+            cx.notify();
+        }
+        pasted
+    }
+
     /// Text the platform typed into the view while a game runs (see
     /// `game_text`): the open chat bar's, else the game's focused TextBox's.
     fn game_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -1375,7 +1427,17 @@ impl WorkspaceView {
         Some(self.pump.capture(at))
     }
 
-    /// Hands the keyboard and mouse to Play (local)'s game, or (`false`)
+    /// The edit camera's position and look, as the last frame drew them:
+    /// where Play Here puts the character.
+    pub(crate) fn edit_camera(&self) -> Option<([f32; 3], [f32; 3])> {
+        let pose = self.view.as_ref()?;
+        Some((
+            pose.position.to_array(),
+            crate::camera::free_flight_direction(pose.yaw, pose.pitch),
+        ))
+    }
+
+    /// Hands the keyboard and mouse to Play's game, or (`false`)
     /// back to the free camera where it was.
     pub(crate) fn set_play_local(&mut self, playing: bool) {
         self.core_gui.clear();

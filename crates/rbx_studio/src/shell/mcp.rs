@@ -109,6 +109,7 @@ impl Shell {
             return;
         };
         let requests = server.drain();
+        self.local_run_mcp_poll(cx);
         self.mcp_poll(cx);
         if requests.is_empty() {
             return;
@@ -119,18 +120,22 @@ impl Shell {
             self.flush_script_edits(cx);
         }
         let studio = self.mcp_studio();
-        let play = self.play_input();
+        let play = self.play_input().or_else(|| self.local_run_mcp_input());
         // A copy, so nothing a tool sets off can find the store borrowed.
         let policy = self.permissions.borrow().policy().clone();
         for request in requests {
-            let mut session = Session::new(self.edit_dom(), &self.properties, &studio);
-            session.permissions = Some(&policy);
-            session.client = self.live_dom(View::Client);
-            session.server = self.live_dom(View::Server);
-            session.play = play.clone();
-            session.selection = self.selected_all().to_vec();
-            let reply = mcp::protocol::handle(request.line(), &mut session);
-            let planned = session.planned.take();
+            let (reply, planned) = {
+                let local_client = self.local_run_mcp_dom(true);
+                let local_server = self.local_run_mcp_dom(false);
+                let mut session = Session::new(self.edit_dom(), &self.properties, &studio);
+                session.permissions = Some(&policy);
+                session.client = local_client.as_deref().or(self.live_dom(View::Client));
+                session.server = local_server.as_deref().or(self.live_dom(View::Server));
+                session.play = play.clone();
+                session.selection = self.selected_all().to_vec();
+                let reply = mcp::protocol::handle(request.line(), &mut session);
+                (reply, session.planned.take())
+            };
             if let Some(edit) = planned {
                 self.mcp_apply(&edit, cx);
             }
@@ -180,7 +185,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
         let insertion = fetched?;
-        if self.live_shown() {
+        if self.live_shown() || self.local_run_shown() {
             return Err(
                 "the editor is showing a running playtest; switch back to the edited place first"
                     .to_owned(),
@@ -217,7 +222,9 @@ impl Shell {
     }
 
     fn mcp_studio(&self) -> Studio {
-        let play = if self.live_shown() {
+        let play = if let Some(local) = self.local_run_mcp_state() {
+            local
+        } else if self.live_shown() {
             PlayState::ShowingLive
         } else {
             match self.play.phase {

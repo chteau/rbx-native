@@ -28,7 +28,7 @@ ribbon-stats-waiting = Aguardando o primeiro relatório.
 
 # Testar › controles de jogo
 ribbon-play = Jogar
-ribbon-play-offline-tooltip = Você está offline, e Jogar precisa dos servidores do Roblox. Jogar (local) funciona offline.
+ribbon-play-offline-tooltip = Você está offline, e o cliente antigo Sober / Roséline precisa dos servidores do Roblox. Volte Configurações › Arquivos e recuperação › Cliente de jogo para Local Run para jogar offline.
 ribbon-leave = Sair
 ribbon-leave-tooltip = Sair desta sessão; só o anfitrião pode encerrá-la.
 ribbon-end-session = Encerrar sessão
@@ -38,7 +38,6 @@ ribbon-invite = Convidar
 ribbon-step = Avançar
 ribbon-step-tooltip = Executar um quadro (1/60 s) do jogo pausado.
 ribbon-run = Executar
-ribbon-play-local = Jogar (local)
 ribbon-server-clients = Servidor e clientes
 ribbon-server-clients-tooltip = Inicia um servidor local e os jogadores de teste de Test › Players, cada um em sua própria janela, como faz o Server & Clients do Studio.
 ribbon-pause = Pausar
@@ -58,7 +57,7 @@ ribbon-reason-no-server = ainda não há servidor de teste
 ribbon-reason-no-run-to-pause = não há execução local para pausar
 ribbon-reason-replay-running = uma reprodução está em andamento
 ribbon-reason-run-first = execute o lugar localmente primeiro
-ribbon-reason-next-play-local = vale a partir do próximo Jogar (local)
+ribbon-reason-next-play-local = vale a partir do próximo Jogar
 
 # Testar › jogadores, dados, controle
 ribbon-players-1 = 1 jogador
@@ -81,7 +80,7 @@ ribbon-exit-tooltip = Sair da janela do cliente.
 ribbon-add-client = Novo cliente
 ribbon-add-client-tooltip = Adicionar um cliente à sessão atual.
 ribbon-remove-player-tooltip = Clique para fazer o último jogador sair do jogo.
-ribbon-players-menu-tooltip = Jogadores locais para Jogar (local) e Servidor e clientes
+ribbon-players-menu-tooltip = Jogadores locais para Jogar e Servidor e clientes
 ribbon-data-menu-tooltip = Quais DataStores as execuções locais usam
 ribbon-controller = Controle
 
@@ -92,3 +91,7 @@ ribbon-fullbright-off-tooltip = Fullbright — iluminar a visão 3D novamente co
 ribbon-fullbright-on-tooltip = Fullbright — luz uniforme e sem sombras, para enxergar em um lugar escuro. O Lighting não é alterado
 ribbon-tooltip-with-key = { $what } ({ $key })
 ribbon-manage-templates = Gerenciar modelos…
+ribbon-play-here = Jogar aqui
+ribbon-play-here-tooltip = Jogar a partir da câmera: seu personagem começa na câmera e depois renasce num SpawnLocation como sempre.
+ribbon-play-tooltip = Jogar o lugar no Local Run, aqui mesmo no editor. Funciona offline também.
+ribbon-play-legacy-tooltip = Jogar o lugar no cliente antigo Sober / Roséline (Configurações › Arquivos e recuperação › Cliente de jogo).

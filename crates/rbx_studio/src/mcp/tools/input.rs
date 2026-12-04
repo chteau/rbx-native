@@ -4,9 +4,11 @@
 //! `StudioMCP`).
 //!
 //! Studio's own versions act on its in-process client, so each tool here
-//! does what that one does, to the real Roblox client:
-//! - mouse buttons, the wheel and keys are real OS input into the embedded
-//!   client's window (XTest on Linux, `SendInput` on Windows): Studio's are
+//! does what that one does, to the Local Run's player (the default) or the
+//! legacy Roblox client:
+//! - mouse buttons, the wheel and keys go in as a person's: through the 3D
+//!   view's own input path in a Local Run, as real OS input into the legacy
+//!   client's window (XTest on Linux, `SendInput` on Windows). Studio's are
 //!   engine-level input events that games read through `UserInputService`
 //!   and GUI objects exactly like a person's;
 //! - walking is the client probe's `Humanoid:MoveTo` along a computed path at
@@ -44,7 +46,7 @@ pub(super) fn navigation(arguments: &Value, session: &mut Session) -> Outcome {
     let play = playtest(arguments, session)?;
     let arguments = arguments.clone();
     session.deferred = Some(Box::new(move || {
-        run::navigate(&mut run::Live::new(play), &arguments).map(Value::String)
+        run::navigate(run::client(play).as_mut(), &arguments).map(Value::String)
     }));
     Ok(Value::Null)
 }
@@ -53,7 +55,7 @@ pub(super) fn keyboard(arguments: &Value, session: &mut Session) -> Outcome {
     let steps = steps(arguments)?;
     let play = playtest(arguments, session)?;
     session.deferred = Some(Box::new(move || {
-        run::keyboard(&mut run::Live::new(play), &steps).map(Value::String)
+        run::keyboard(run::client(play).as_mut(), &steps).map(Value::String)
     }));
     Ok(Value::Null)
 }
@@ -62,7 +64,7 @@ pub(super) fn mouse(arguments: &Value, session: &mut Session) -> Outcome {
     let steps = steps(arguments)?;
     let play = playtest(arguments, session)?;
     session.deferred = Some(Box::new(move || {
-        run::mouse(&mut run::Live::new(play), &steps).map(Value::String)
+        run::mouse(run::client(play).as_mut(), &steps).map(Value::String)
     }));
     Ok(Value::Null)
 }

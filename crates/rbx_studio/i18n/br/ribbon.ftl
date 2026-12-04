@@ -28,7 +28,7 @@ ribbon-stats-waiting = O c'hortoz an danevell gentañ.
 
 # Amprouiñ › kontrolloù c'hoari
 ribbon-play = C'hoari
-ribbon-play-offline-tooltip = Ezlinenn emaoc'h, ha servijerioù Roblox a zo ezhomm evit C'hoari. C'hoari (lec'hel) a ya en-dro ezlinenn.
+ribbon-play-offline-tooltip = Ezlinenn emaoc'h, ha servijerioù Roblox a zo ezhomm evit ar c'hliant kozh Sober / Roséline. Lakait Arventennoù › Restroù & adtapout › Kliant c'hoari war Local Run en-dro evit c'hoari ezlinenn.
 ribbon-leave = Kuitaat
 ribbon-leave-tooltip = Kuitaat an dalc'h-mañ; e ostiz hepken a c'hall echuiñ anezhañ.
 ribbon-end-session = Echuiñ
@@ -38,7 +38,6 @@ ribbon-invite = Pediñ
 ribbon-step = Paz
 ribbon-step-tooltip = Lañsañ ur skeudenn (1/60 s) eus ar c'hoari ehanet.
 ribbon-run = Lañsañ
-ribbon-play-local = C'hoari (lec'hel)
 ribbon-server-clients = Servijer & Kliantoù
 ribbon-server-clients-tooltip = Loc'hañ ur servijer lec'hel ha c'hoarierien Amprouiñ › C'hoarierien, pep hini en e brenestr, evel ma ra Servijer & Kliantoù Studio.
 ribbon-pause = Ehan
@@ -58,7 +57,7 @@ ribbon-reason-no-server = servijer amprouiñ ebet c'hoazh
 ribbon-reason-no-run-to-pause = Run lec'hel ebet da ehanañ
 ribbon-reason-replay-running = un adc'hoari a zo o vont en-dro
 ribbon-reason-run-first = lañsit al lec'h e lec'hel da gentañ
-ribbon-reason-next-play-local = efed d’ar C'hoari (lec'hel) war-lerc'h
+ribbon-reason-next-play-local = efed d’ar C'hoari war-lerc'h
 
 # Amprouiñ › c'hoarierien, roadennoù, kontroller
 ribbon-players-1 = 1 c'hoarier
@@ -81,7 +80,7 @@ ribbon-exit-tooltip = Kuitaat prenestr ar c'hliant.
 ribbon-add-client = Ouzh. kliant
 ribbon-add-client-tooltip = Ouzhpennañ ur c'hliant d’an dalc'h bremanel.
 ribbon-remove-player-tooltip = Klikit evit ma kuitaio ar c'hoarier diwezhañ ar c'hoari.
-ribbon-players-menu-tooltip = C'hoarierien lec'hel evit C'hoari (lec'hel) ha Servijer & Kliantoù
+ribbon-players-menu-tooltip = C'hoarierien lec'hel evit C'hoari ha Servijer & Kliantoù
 ribbon-data-menu-tooltip = Peseurt DataStores a implij ar Runoù lec'hel
 ribbon-controller = Kontroller
 
@@ -92,3 +91,7 @@ ribbon-fullbright-off-tooltip = Fullbright — sklêrijennañ ar gweled 3D gant 
 ribbon-fullbright-on-tooltip = Fullbright — gouloù plat ha disheol ebet, evit gwelet en ul lec'h teñval. Ne vez ket kemmet Lighting
 ribbon-tooltip-with-key = { $what } ({ $key })
 ribbon-manage-templates = Merañ ar patromoù…
+ribbon-play-here = C'hoari amañ
+ribbon-play-here-tooltip = C'hoari adalek ar c'hamera: ho tudenn a grog er c'hamera, ha goude e tilamm en-dro war ur SpawnLocation evel boaz.
+ribbon-play-tooltip = C'hoari al lec'h e Local Run, amañ end-eeun en aozer. Mont a ra en-dro ezlinenn ivez.
+ribbon-play-legacy-tooltip = C'hoari al lec'h gant ar c'hliant kozh Sober / Roséline (Arventennoù › Restroù & adtapout › Kliant c'hoari).

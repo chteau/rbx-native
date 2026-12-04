@@ -114,7 +114,7 @@ menubar-leak-finder = Leak Hunter
 
 # Test
 menubar-play = Set Sail
-menubar-run-local = Run (local)
+menubar-run-local = Run
 menubar-stop = Avast
 menubar-controller-emulator = Helm Emulator
 
@@ -163,3 +163,5 @@ menubar-app-hide-others = Hide the Rest
 menubar-app-show-all = Show the Lot
 menubar-app-quit = Abandon RbxNative
 menubar-select-all = Select All Hands
+menubar-play-here = Sail From Here
+menubar-server-clients = Server & Clients, arr

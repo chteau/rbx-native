@@ -213,7 +213,7 @@
   {
     "name": "start_stop_play",
     "title": "Start/Stop Play",
-    "description": "Starts a playtest of the place in the embedded Roblox client, or stops the running one and goes back to editing.",
+    "description": "Starts a playtest of the place in Local Run (or the legacy Roblox client, if Settings picks it), or stops the running one and goes back to editing.",
     "inputSchema": {
       "properties": {
         "is_start": {

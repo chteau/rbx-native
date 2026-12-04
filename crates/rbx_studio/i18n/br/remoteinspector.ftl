@@ -1,6 +1,6 @@
 # Panell an enseller remote
 remoteinspector-options = Dibarzhioù an Enseller remote
-remoteinspector-empty = Loc'hit Lañsañ (lec'hel), C'hoari (lec'hel) pe Servijer & Kliantoù evit evezhiañ e remotes: pep galv RemoteEvent, UnreliableRemoteEvent ha RemoteFunction en daou du, e arguzennoù, e eizhbitoù hag e linenn skript, ar feurioù dre remote ha dre c'hoarier, ha kement tra bet laosket gant bevennoù Roblox pe ar rouedad simulet.
+remoteinspector-empty = Loc'hit Lañsañ, C'hoari pe Servijer & Kliantoù evit evezhiañ e remotes: pep galv RemoteEvent, UnreliableRemoteEvent ha RemoteFunction en daou du, e arguzennoù, e eizhbitoù hag e linenn skript, ar feurioù dre remote ha dre c'hoarier, ha kement tra bet laosket gant bevennoù Roblox pe ar rouedad simulet.
 remoteinspector-name-placeholder = Anv ar remote a endalc'h
 # Barrenn ostilhoù
 remoteinspector-all-players = An holl c'hoarierien

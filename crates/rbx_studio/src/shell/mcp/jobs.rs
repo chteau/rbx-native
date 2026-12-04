@@ -11,10 +11,10 @@ use serde_json::Value;
 use crate::command_bar::Feedback;
 use crate::mcp::endpoint::Request;
 use crate::mcp::protocol::job_reply;
-use crate::mcp::{text_content, DataModel, Job, JobOutcome};
+use crate::mcp::{text_content, DataModel, Job, JobOutcome, PlayState};
 
 use super::super::output::OutputLog;
-use super::super::play::session::{StopReason, PLAY_SOURCE};
+use super::super::play::session::PLAY_SOURCE;
 use super::super::play::Phase;
 use super::super::Shell;
 use super::capture;
@@ -169,8 +169,15 @@ impl Shell {
                 return request.answer(Some(job_reply(id, text_outcome(saved))));
             }
             Job::Luau { code, datamodel } => {
+                let local = self.local_run_active();
                 let wait = match datamodel {
                     DataModel::Edit => Ok(Wait::Luau(self.run_command_reported(&code, cx))),
+                    DataModel::Client if local => {
+                        self.local_run_mcp_exec(true, &code).map(Wait::Luau)
+                    }
+                    DataModel::Server if local => {
+                        self.local_run_mcp_exec(false, &code).map(Wait::Luau)
+                    }
                     DataModel::Client => self.mcp_exec(Side::Client, &code),
                     DataModel::Server => self.mcp_exec(Side::Server, &code),
                 };
@@ -179,12 +186,12 @@ impl Shell {
                     Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
                 }
             }
-            Job::Play { start } => match play_action(start, &self.play.phase) {
+            Job::Play { start } => match play_action(start, &self.mcp_play_phase()) {
                 PlayAction::Answer(result) => {
                     return request.answer(Some(job_reply(id, text_outcome(result))));
                 }
                 PlayAction::Stop => {
-                    self.play_stop(StopReason::Stopped, cx);
+                    self.menu_stop(cx);
                     let reply = job_reply(id, text_outcome(Ok("Game Stopped".to_owned())));
                     return request.answer(Some(reply));
                 }
@@ -221,6 +228,17 @@ impl Shell {
         self.play_send(body)
             .map(Wait::Ack)
             .ok_or_else(|| "the game is not running".to_owned())
+    }
+
+    /// Play's phase as start_stop_play sees it, whichever client runs: a
+    /// Local Run counts as started once its player is in.
+    fn mcp_play_phase(&self) -> Phase {
+        match self.local_run_mcp_state() {
+            Some(PlayState::Starting) => Phase::Starting("Local Run"),
+            Some(_) if self.local_run_joining() => Phase::Starting("Local Run"),
+            Some(_) => Phase::Running,
+            None => self.play.phase.clone(),
+        }
     }
 
     /// play_start needs the window, which a timer tick does not have.
@@ -277,7 +295,7 @@ impl Shell {
         match wait {
             Wait::Luau(reported) => reported.borrow().clone().map(text_outcome),
             Wait::Ack(id) => self.mcp_jobs.acks.remove(id).map(text_outcome),
-            Wait::PlayStart { begun } => match self.play.phase {
+            Wait::PlayStart { begun } => match self.mcp_play_phase() {
                 Phase::Running => Some(text_outcome(Ok("Game Started".to_owned()))),
                 Phase::Idle if *begun => Some(Err(last_play_error(&self.output)
                     .unwrap_or_else(|| "Play did not start".to_owned()))),

@@ -36,6 +36,7 @@ pub(super) fn state(studio: &Studio) -> Value {
     let (available, focused) = match studio.play {
         PlayState::Playing => ("Edit, Client, Server", "Client"),
         PlayState::ShowingLive => ("Client, Server", "Client"),
+        PlayState::Run => ("Server", "Server"),
         PlayState::Edit | PlayState::Starting => ("Edit", "Edit"),
     };
     Value::String(format!(

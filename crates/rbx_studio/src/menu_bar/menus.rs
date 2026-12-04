@@ -356,7 +356,9 @@ fn view_menu() -> Vec<MenuItem> {
 fn test_menu() -> Vec<MenuItem> {
     vec![
         MenuItem::action(t!("menubar-play"), MenuPlay),
+        MenuItem::action(t!("menubar-play-here"), MenuPlayHere),
         MenuItem::action(t!("menubar-run-local"), MenuRunLocal),
+        MenuItem::action(t!("menubar-server-clients"), MenuServerClients),
         MenuItem::action(t!("menubar-stop"), MenuStop),
         MenuItem::separator(),
         MenuItem::action(t!("menubar-controller-emulator"), MenuControllerEmulator),

@@ -15,6 +15,25 @@ impl Shell {
         }
     }
 
+    /// Studio's Test keys (F5, F8, F7, Shift+F5) from anywhere a script's
+    /// debugger didn't take them first (`script_panel`).
+    pub(super) fn handle_test_key(
+        &mut self,
+        keystroke: &gpui_kit::Keystroke,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::shortcuts::{pressed, Command};
+        if pressed(Command::Play, keystroke) {
+            self.menu_play(cx);
+        } else if pressed(Command::Run, keystroke) {
+            self.run_local(cx);
+        } else if pressed(Command::ServerClients, keystroke) {
+            self.server_and_clients(cx);
+        } else if pressed(Command::StopTest, keystroke) {
+            self.menu_stop(cx);
+        }
+    }
+
     /// Test › Stop: whatever the Test tab's Stop tile would end, a local run
     /// (or leaving someone else's), else a real-client test.
     pub(crate) fn menu_stop(&mut self, cx: &mut Context<Self>) {

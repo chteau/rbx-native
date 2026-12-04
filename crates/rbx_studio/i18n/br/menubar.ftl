@@ -114,7 +114,7 @@ menubar-leak-finder = Kaver bevennoù
 
 # Amprouiñ
 menubar-play = C'hoari
-menubar-run-local = Lañsañ (lec'hel)
+menubar-run-local = Lañsañ
 menubar-stop = Paouez
 menubar-controller-emulator = Kevatalier kontroller
 
@@ -163,3 +163,5 @@ menubar-app-hide-others = Kuzhat ar re all
 menubar-app-show-all = Diskouez pep tra
 menubar-app-quit = Kuitaat RbxNative
 menubar-select-all = Diuzañ pep tra
+menubar-play-here = C'hoari amañ
+menubar-server-clients = Servijer & Kliantoù

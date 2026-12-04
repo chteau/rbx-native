@@ -20,7 +20,7 @@ profilerdock-server = Server
 profilerdock-client = Arval { $number }
 # Stalaf
 profilerdock-options = Dibarzhioù MicroProfiler
-profilerdock-empty = Loc'hit Lañsañ (lec'hel) pe C'hoari (lec'hel) evit e brofilañ: amzer skript, fizik, eiladur ha rentañ pep skeudenn, ar maezioù debug.profilebegin a zigor ar skriptoù, ar ScriptProfiler ha memor Lua pep keveur.
+profilerdock-empty = Loc'hit Lañsañ pe C'hoari evit e brofilañ: amzer skript, fizik, eiladur ha rentañ pep skeudenn, ar maezioù debug.profilebegin a zigor ar skriptoù, ar ScriptProfiler ha memor Lua pep keveur.
 profilerdock-heading-frame = SKEUDENN
 profilerdock-heading-scripts = SCRIPT PROFILER
 profilerdock-heading-memory = MEMOR

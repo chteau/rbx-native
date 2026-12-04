@@ -32,12 +32,12 @@ localrun-purchase-title = Achat de test
 localrun-purchase-text = { $who } veut acheter { $what }. Ceci est un test : rien n’est facturé.
 
 # Output messages
-localrun-getting-avatar = Jouer (local) : récupération de votre avatar…
+localrun-getting-avatar = Jouer : récupération de votre avatar…
 localrun-start-failed = Impossible de démarrer l’exécution locale : { $why }
 localrun-clients-started = Serveur et clients démarrés
-localrun-play-started = Jouer (local) démarré
+localrun-play-started = Jouer démarré
 localrun-run-started = Exécution locale démarrée
-localrun-play-failed = Impossible de démarrer Jouer (local) : { $why }
+localrun-play-failed = Impossible de démarrer Jouer : { $why }
 localrun-player-left = { $name } a quitté le jeu
 localrun-session-ended = { $name } a mis fin à la session.
 localrun-clients-ended = Serveur et clients arrêtés après { $seconds } s de temps de jeu

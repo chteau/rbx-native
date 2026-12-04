@@ -35,12 +35,12 @@ localrun-purchase-title = Prenadenn amprou
 localrun-purchase-text = { $who } a fell dezhañ prenañ { $what }. Un amprou eo: netra n’eo paeet.
 
 # Kemennadennoù an ec'hankad
-localrun-getting-avatar = C'hoari (lec'hel): o tapout hoc'h avatar…
+localrun-getting-avatar = C'hoari: o tapout hoc'h avatar…
 localrun-start-failed = N’eus ket bet gallet loc'hañ Local Run: { $why }
 localrun-clients-started = Servijer & Kliantoù loc'het
-localrun-play-started = C'hoari (lec'hel) loc'het
+localrun-play-started = C'hoari loc'het
 localrun-run-started = Local Run loc'het
-localrun-play-failed = N’eus ket bet gallet loc'hañ C'hoari (lec'hel): { $why }
+localrun-play-failed = N’eus ket bet gallet loc'hañ C'hoari: { $why }
 localrun-player-left = { $name } a zo aet kuit eus ar c'hoari
 localrun-session-ended = { $name } en deus echuet an dalc'h.
 localrun-clients-ended = Servijer & Kliantoù echuet goude { $seconds } s a amzer c'hoari

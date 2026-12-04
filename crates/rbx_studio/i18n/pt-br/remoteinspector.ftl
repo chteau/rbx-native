@@ -1,6 +1,6 @@
 # Painel do inspetor de remotes
 remoteinspector-options = Opções do Remote Inspector
-remoteinspector-empty = Inicie Executar (local), Jogar (local) ou Servidor e clientes para observar os remotes: cada chamada de RemoteEvent, UnreliableRemoteEvent e RemoteFunction em cada direção, seus argumentos, bytes e linha do script, as taxas por remote e por jogador, e o que os limites do Roblox ou a rede simulada descartaram.
+remoteinspector-empty = Inicie Executar, Jogar ou Servidor e clientes para observar os remotes: cada chamada de RemoteEvent, UnreliableRemoteEvent e RemoteFunction em cada direção, seus argumentos, bytes e linha do script, as taxas por remote e por jogador, e o que os limites do Roblox ou a rede simulada descartaram.
 remoteinspector-name-placeholder = Nome do remote contém
 # Barra de ferramentas
 remoteinspector-all-players = Todos os jogadores

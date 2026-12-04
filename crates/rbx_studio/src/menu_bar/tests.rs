@@ -520,7 +520,7 @@ fn beta_items_stay_out_with_their_beta_off() {
     // Local Run, Pseudo-localization and the Require Graph graduated: their
     // menu items are present with no beta set.
     for graduated in [
-        "Run (local)",
+        "Run",
         "Localization",
         "MicroProfiler",
         "Require Graph",
@@ -534,7 +534,17 @@ fn beta_items_stay_out_with_their_beta_off() {
         );
     }
     let on = action_names(&menu("Test"));
-    assert_eq!(on, ["Play", "Run (local)", "Stop", "Controller Emulator"]);
+    assert_eq!(
+        on,
+        [
+            "Play",
+            "Play Here",
+            "Run",
+            "Server & Clients",
+            "Stop",
+            "Controller Emulator"
+        ]
+    );
 }
 
 /// The commands that left the old Model menu are all still in the bar.
@@ -560,7 +570,7 @@ fn the_old_model_menu_items_all_have_a_new_home() {
         "Unmark Shared",
         "Group",
         "Ungroup",
-        "Run (local)",
+        "Run",
     ] {
         assert!(all.iter().any(|n| n == name), "{name} was dropped");
     }

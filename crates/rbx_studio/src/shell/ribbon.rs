@@ -423,6 +423,7 @@ impl Shell {
         let nav = &self.ribbon_nav;
         let idle = self.play.phase == Phase::Idle;
         let local_active = self.local_run_active();
+        let legacy = self.play.client == super::PlayClient::Legacy;
         let play = if local_active {
             unavailable_tile(
                 "ribbon-play",
@@ -430,12 +431,25 @@ impl Shell {
                 t!("ribbon-play"),
                 t!("ribbon-reason-local-run-running"),
             )
-        } else if idle && rbx_net::is_offline() {
+        } else if self.play.live.local.starting {
+            unavailable_tile(
+                "ribbon-play",
+                IconName::Play,
+                t!("ribbon-play"),
+                t!("ribbon-reason-local-run-already"),
+            )
+        } else if idle && legacy && rbx_net::is_offline() {
             let why = t!("ribbon-play-offline-tooltip");
             base_tile("ribbon-play", IconName::Play, t!("ribbon-play"), false)
                 .tooltip(move |window, cx| super::tooltip::text(why, window, cx))
         } else if idle {
+            let tip = if legacy {
+                t!("ribbon-play-legacy-tooltip")
+            } else {
+                t!("ribbon-play-tooltip")
+            };
             tile(nav, "ribbon-play", IconName::Play, t!("ribbon-play"), cx)
+                .tooltip(move |window, cx| super::tooltip::text(tip, window, cx))
                 .on_click(cx.listener(|shell, _, window, cx| shell.play_start(window, cx)))
         } else {
             unavailable_tile(
@@ -502,7 +516,7 @@ impl Shell {
                 TestTile::Play => play
                     .take()
                     .map(|t| primary("ribbon-play", t).into_any_element()),
-                TestTile::PlayLocal => stack_at(0),
+                TestTile::PlayHere => stack_at(0),
                 TestTile::ServerClients => stack_at(1),
                 TestTile::Replay => stack_at(2),
                 // Stop is a tile of its own rather than a third stack row:
@@ -511,7 +525,11 @@ impl Shell {
                 TestTile::Stop => stop
                     .take()
                     .map(|t| primary("ribbon-stop", t).into_any_element()),
-                TestTile::Invite => invite.take().map(IntoElement::into_any_element),
+                // The real server's join link: the legacy client only.
+                TestTile::Invite => invite
+                    .take()
+                    .filter(|_| legacy || !idle)
+                    .map(IntoElement::into_any_element),
                 TestTile::View => Some(self.view_tile(cx).into_any_element()),
                 TestTile::Players => Some(self.players_tile(cx)),
                 TestTile::Data => Some(self.data_tile(cx)),
@@ -526,8 +544,8 @@ impl Shell {
         tiles
     }
 
-    /// Local Run's three stacks, only built with its beta on: Play (local)
-    /// over Run, Server & Clients over Pause, Replay over Save run.
+    /// Local Run's three stacks: Play Here over Run, Server & Clients over
+    /// Pause, Replay over Save run.
     fn local_run_stacks(&self, cx: &mut Context<Self>) -> [AnyElement; 3] {
         let nav = &self.ribbon_nav;
         let idle = self.play.phase == Phase::Idle;
@@ -567,27 +585,28 @@ impl Shell {
                 t!("ribbon-reason-test-running"),
             )
         };
-        let play_local = if local_active || self.play.live.local.starting {
+        let play_here = if local_active || self.play.live.local.starting {
             unavailable_row(
-                "ribbon-play-local",
+                "ribbon-play-here",
                 IconName::PersonStanding,
-                t!("ribbon-play-local"),
+                t!("ribbon-play-here"),
                 t!("ribbon-reason-local-run-already"),
             )
         } else if idle {
             live_stack_row(
                 nav,
-                "ribbon-play-local",
+                "ribbon-play-here",
                 IconName::PersonStanding,
-                t!("ribbon-play-local"),
+                t!("ribbon-play-here"),
                 cx,
             )
-            .on_click(cx.listener(|shell, _, _, cx| shell.play_local(cx)))
+            .tooltip(|window, cx| super::tooltip::text(t!("ribbon-play-here-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| shell.play_here(cx)))
         } else {
             unavailable_row(
-                "ribbon-play-local",
+                "ribbon-play-here",
                 IconName::PersonStanding,
-                t!("ribbon-play-local"),
+                t!("ribbon-play-here"),
                 t!("ribbon-reason-test-running"),
             )
         };
@@ -671,7 +690,7 @@ impl Shell {
             )
         };
         [
-            stack(vec![play_local, run]).into_any_element(),
+            stack(vec![play_here, run]).into_any_element(),
             stack(vec![server_clients, pause]).into_any_element(),
             stack(vec![replay, save_recording]).into_any_element(),
         ]
@@ -679,7 +698,7 @@ impl Shell {
 }
 
 impl Shell {
-    /// Test › Players: how many local players the next Play (local)
+    /// Test › Players: how many local players the next Play
     /// starts, picked from a menu as in Studio.
     fn players_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         use super::local_run::windows::Role;
@@ -835,7 +854,7 @@ impl Shell {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum TestTile {
     Play,
-    PlayLocal,
+    PlayHere,
     ServerClients,
     Replay,
     Stop,
@@ -853,7 +872,7 @@ pub(super) fn test_tile_order() -> Vec<TestTile> {
     use TestTile::*;
     vec![
         Play,
-        PlayLocal,
+        PlayHere,
         ServerClients,
         Replay,
         Stop,

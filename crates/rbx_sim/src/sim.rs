@@ -840,6 +840,21 @@ impl Simulation {
         });
     }
 
+    /// Play Here (see `Action::SpawnHere`): the next character spawned
+    /// stands at `position` facing `look`, as Studio's Test Here puts it at
+    /// its camera (measured: feet at the camera's position, facing its look
+    /// turned flat; later respawns use the spawns again).
+    pub fn spawn_here(&mut self, position: [f32; 3], look: [f32; 3]) {
+        let [x, y, z] = position;
+        // `players::put_on` only reads the back axis; a flat frame here.
+        let len = (look[0] * look[0] + look[2] * look[2]).sqrt().max(1e-6);
+        let (bx, bz) = (-look[0] / len, -look[2] / len);
+        self.shared.borrow_mut().players.here = Some(rbx_dom::CFrameData {
+            position: rbx_dom::Vector3Data { x, y, z },
+            rotation: [bz, 0.0, bx, 0.0, 1.0, 0.0, -bx, 0.0, bz],
+        });
+    }
+
     /// The menu's Reset button: what `ResetButtonCallback` asks for, a
     /// `BindableEvent` fired, nothing when it's `false`, or by default the
     /// character's death (on the server, where health is kept).

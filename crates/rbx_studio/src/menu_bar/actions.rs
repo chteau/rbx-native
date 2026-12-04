@@ -655,6 +655,12 @@ fn install_studio_menus(shell: Target, cx: &mut App) {
     on(cx, move |_: &MenuPlay, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_play(cx));
     });
+    on(cx, move |_: &MenuPlayHere, cx| {
+        let _ = shell.update(cx, |shell, cx| shell.play_here(cx));
+    });
+    on(cx, move |_: &MenuServerClients, cx| {
+        let _ = shell.update(cx, |shell, cx| shell.server_and_clients(cx));
+    });
     on(cx, move |_: &MenuStop, cx| {
         let _ = shell.update(cx, |shell, cx| shell.menu_stop(cx));
     });

@@ -1,7 +1,7 @@
 # Jogar: atualizações do cliente e etapas de início
 play-client-updated = { $name } foi atualizado para a versão mais recente.
 play-client-update-failed = Não foi possível atualizar { $name } ({ $why }), então este teste usa a versão instalada.
-play-real-client = Jogar (cliente real)
+play-real-client = Jogar antigo (Sober / Roséline)
 play-step-sandbox = Configurando a sandbox…
 play-sandbox-made = Uma sandbox privada foi criada para o Jogar: uma experiência chamada “{ $name }” na sua conta. Você pode mudar isso em { $setting }.
 play-step-checking = Procurando o Roblox…

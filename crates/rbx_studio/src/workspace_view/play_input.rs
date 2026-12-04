@@ -158,7 +158,48 @@ fn azerty_position(key: &str) -> Option<&'static str> {
     })
 }
 
+/// The platform's name for the key `code` (an `Enum.KeyCode` name) on this
+/// layout, [`key_code`] worked backwards.
+pub(crate) fn platform_key(code: &str, azerty: bool) -> Option<String> {
+    const NAMED: &[&str] = &[
+        "space",
+        "enter",
+        "tab",
+        "backspace",
+        "escape",
+        "delete",
+        "insert",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "up",
+        "down",
+        "left",
+        "right",
+        "shift",
+        "control",
+        "alt",
+    ];
+    let typed = ('a'..='z')
+        .chain('0'..='9')
+        .chain("&é\"'(-è_çà)=^$ù*,;:!<`~[]\\/.-'".chars())
+        .map(String::from);
+    let function = (1..=12).map(|n| format!("f{n}"));
+    NAMED
+        .iter()
+        .map(|key| (*key).to_owned())
+        .chain(function)
+        .chain(typed)
+        .find(|key| key_code(key, azerty).as_deref() == Some(code))
+}
+
 impl PlayInput {
+    /// A key by its `Enum.KeyCode` name, held or let go.
+    pub(crate) fn code_name(&mut self, code: &str, pressed: bool) {
+        self.code(code.to_owned(), pressed);
+    }
+
     /// A key pressed or released; `false` for one the game has no code for.
     pub(crate) fn key(&mut self, key: &str, pressed: bool, azerty: bool) -> bool {
         let Some(code) = key_code(key, azerty) else {

@@ -12,10 +12,11 @@ use crate::launcher::{self, ui, KeyTag};
 use crate::recovery::{self, INTERVAL_DEFAULT, INTERVAL_MINUTES};
 use crate::shell::play::copy_name;
 use crate::shell::play_sandbox;
+use crate::shell::PlayClient;
 use crate::tokens;
 
 use super::kit::{
-    icon, mono, readout, secondary_button, text, ticked_slider, toggle, Row, Section,
+    icon, mono, readout, secondary_button, segmented, text, ticked_slider, toggle, Row, Section,
 };
 use super::nav::tilde;
 use super::{SettingsWindow, Shell};
@@ -507,6 +508,24 @@ impl SettingsWindow {
         }
         let copy_input = self.recovery.copy_name.clone();
         let strip = self.shell.read(cx).strip_on_publish();
+        let client = self.shell.read(cx).play.client;
+        let client_picker = segmented(
+            "play-client",
+            26.,
+            [
+                (
+                    PlayClient::LocalRun,
+                    t!("settingswindow3-play-client-local"),
+                ),
+                (PlayClient::Legacy, t!("settingswindow3-play-client-legacy")),
+            ]
+            .into_iter()
+            .map(|(each, label)| {
+                let pick = self.shell_fn(move |shell, cx| shell.set_play_client(each, cx));
+                (label, client == each, pick)
+            })
+            .collect(),
+        );
         let updates = self.updates_section(cx);
         vec![
             Section::new(
@@ -565,14 +584,21 @@ impl SettingsWindow {
             ),
             Section::new(
                 t!("settingswindow3-play-section"),
-                vec![Row::new(
-                    t!("settingswindow3-copy-name"),
-                    div().w(px(200.)).child(Input::new(&copy_input)),
-                )
-                .describe(t!("settingswindow3-copy-name-describe", token = "{place}"))
-                .changed(template != copy_name::DEFAULT, |shell, cx| {
-                    shell.set_play_copy_name(copy_name::DEFAULT.to_owned(), cx)
-                })],
+                vec![
+                    Row::new(t!("settingswindow3-play-client"), client_picker)
+                        .describe(t!("settingswindow3-play-client-describe"))
+                        .changed(client != PlayClient::LocalRun, |shell, cx| {
+                            shell.set_play_client(PlayClient::LocalRun, cx)
+                        }),
+                    Row::new(
+                        t!("settingswindow3-copy-name"),
+                        div().w(px(200.)).child(Input::new(&copy_input)),
+                    )
+                    .describe(t!("settingswindow3-copy-name-describe", token = "{place}"))
+                    .changed(template != copy_name::DEFAULT, |shell, cx| {
+                        shell.set_play_copy_name(copy_name::DEFAULT.to_owned(), cx)
+                    }),
+                ],
             ),
             updates,
         ]

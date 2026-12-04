@@ -1,7 +1,7 @@
 # Play: client updates and start steps
 play-client-updated = Hizivaet eo bet { $name } d'e handelv diwezhañ.
 play-client-update-failed = N'eus ket bet gallet hizivaat { $name } ({ $why }), neuze an amprouadenn-mañ a implij an handelv staliet.
-play-real-client = C'hoari (gwir gliant)
+play-real-client = C'hoari kozh (Sober / Roséline)
 play-step-sandbox = O kempenn ar c'hoari-amprouiñ…
 play-sandbox-made = Krouet ur c'hoari-amprouiñ prevez evit C'hoari : ur c'hoari anvet “{ $name }” war ho kont. Gallout a rit cheñch anezhañ e { $setting }.
 play-step-checking = O klask Roblox…

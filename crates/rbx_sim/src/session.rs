@@ -536,6 +536,7 @@ impl Session {
                 }
             }
             Action::Network(network) => self.network_now(network),
+            Action::SpawnHere { position, look } => self.server.spawn_here(position, look),
             Action::Purchase { nth, bought } => {
                 let prompt = self
                     .trace

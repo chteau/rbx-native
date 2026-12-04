@@ -1,3 +1,7 @@
+//! The legacy Play client, kept until 1.0.0: Play starts Local Run
+//! (`shell::local_run`) unless Settings › Files & recovery › Play client picks
+//! "Legacy: Sober / Roséline" ([`PlayClient::Legacy`]).
+//!
 //! Play/Test without Roblox Studio (`docs/research/play-sandbox/README.md`,
 //! live-tested 2026-10-14): publish a probed copy of the place over the
 //! user's private sandbox, open it in the Roblox client (Sober on Linux, or
@@ -116,6 +120,34 @@ pub(super) enum Phase {
     Running,
 }
 
+/// What Play, the Test tab's main tile, starts. Local Run is the default;
+/// the real Roblox client through the sandbox (Sober or Roséline on Linux)
+/// stays as the legacy choice until 1.0.0.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum PlayClient {
+    #[default]
+    LocalRun,
+    Legacy,
+}
+
+impl PlayClient {
+    /// The name settings.json stores.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            PlayClient::LocalRun => "local-run",
+            PlayClient::Legacy => "legacy",
+        }
+    }
+
+    /// Anything unknown is the default.
+    pub(crate) fn from_key(key: &str) -> PlayClient {
+        match key {
+            "legacy" => PlayClient::Legacy,
+            _ => PlayClient::LocalRun,
+        }
+    }
+}
+
 /// The channel and the tunnel to it, open from the first Play until quit.
 struct Link {
     channel: Rc<ChannelServer>,
@@ -160,6 +192,8 @@ pub(super) struct Play {
     /// The name template for the sandbox while it runs a test (see
     /// `copy_name`); persisted in settings.
     pub(super) copy_name: String,
+    /// What Play starts; persisted in settings.
+    pub(super) client: PlayClient,
     /// The last test-copy name applied to the sandbox this session.
     named: Option<String>,
     pub(super) phase: Phase,
@@ -222,12 +256,14 @@ impl Play {
     pub(super) fn new(
         sandbox: Option<PlaySandbox>,
         copy_name: String,
+        client: PlayClient,
         network_presets: Vec<crate::settings::SavedNetworkPreset>,
     ) -> Self {
         Play {
             network: network::NetworkSim::new(network_presets),
             sandbox,
             copy_name,
+            client,
             named: None,
             phase: Phase::Idle,
             confirm_close: false,
@@ -358,8 +394,16 @@ fn session_id() -> String {
 }
 
 impl Shell {
-    /// The ribbon's Play tile.
+    /// Play: Local Run, or the legacy client when Settings picks it.
     pub(in crate::shell) fn play_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.play.client {
+            PlayClient::LocalRun => self.play_local(cx),
+            PlayClient::Legacy => self.legacy_play_start(window, cx),
+        }
+    }
+
+    /// The legacy client's Play (Sober / Roséline through the sandbox).
+    fn legacy_play_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.play.phase != Phase::Idle || self.offline_refuses(t!("play-real-client"), cx) {
             return;
         }
@@ -1220,7 +1264,7 @@ impl Shell {
         // Without an embedded window (macOS) the session only gates the probe.
         #[cfg_attr(not(any(target_os = "linux", windows)), allow(unused_variables))]
         let running = self.play.session.as_ref()?;
-        Some(crate::mcp::PlayInput {
+        Some(crate::mcp::PlayInput::Client(crate::mcp::ClientInput {
             probe: self.play.link.as_ref()?.channel.requester(),
             #[cfg(any(target_os = "linux", windows))]
             window: running
@@ -1228,7 +1272,7 @@ impl Shell {
                 .as_ref()
                 .filter(|_| !running.hidden)
                 .map(|embedded| embedded.window()),
-        })
+        }))
     }
 
     /// A window is embedded over the 3D view (a running Play, or
@@ -1399,6 +1443,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.play.sandbox = sandbox;
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Settings › Files › Play › Play client: stores it and saves settings.
+    pub(in crate::shell) fn set_play_client(&mut self, client: PlayClient, cx: &mut Context<Self>) {
+        self.play.client = client;
         self.save_settings();
         cx.notify();
     }

@@ -54,13 +54,14 @@ what's out of scope on purpose.
 
 ### New in 0.3.0
 
-![Play (local): the noob in a place running on our own runtime, with the Core GUI and player list](docs/screenshots/readme/local-run.webp)
+![Play: the noob in a place running on our own runtime, with the Core GUI and player list](docs/screenshots/readme/local-run.webp)
 
-- **Local Run.** Test › Play (local) plays your place right in the 3D view
+- **Local Run.** Test › Play plays your place right in the 3D view
   on our own runtime, written from scratch. No Roblox client, no Studio, no
-  sandbox publish, and it works offline. Run (local) and Server & Clients
-  are there too. It's always on now, no beta to turn on. Real Play is still
-  the reference, this is for testing fast
+  sandbox publish, and it works offline. Play Here, Run and Server &
+  Clients are there too, on Studio's keys. It's the default Play now; the
+  old Sober / Roséline client is still in Settings › Files & recovery › Play client as
+  "Legacy" until 1.0.0
 - **Offline mode.** With no internet the whole app keeps working from the
   cache, and what needs Roblox is greyed out and says so. Test › Offline ›
   Make available offline packs a place's assets so it plays with no network
@@ -77,7 +78,7 @@ what's out of scope on purpose.
   asset the place uses
 - **Menus like Studio 0.748**, with File, Edit and Window folded into
   Studio's own submenus
-- **EditableMesh and EditableImage for real**, in Play (local), the Command
+- **EditableMesh and EditableImage for real**, in Play, the Command
   Bar and plugins, and the 3D view redraws whatever a script changes
 - **One permission model for AI assistants and plugins.** Settings ›
   Permissions shows what each one may do, and plugins ask before they put
@@ -101,7 +102,7 @@ something's broken anyway, open an issue.
 |---|---|
 | Linux (X11) | Main target. I use it on this every day. |
 | Windows | **Supported, the editor runs.** CI runs clippy, the build and the tests on `windows-latest` for every change. Known gaps are listed under [Platform](ROADMAP.md#platform) in the roadmap. If something breaks on your machine, please open an issue. |
-| macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (local) runs in the 3D view like everywhere else, since it's our own runtime. Play with the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
+| macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (Local Run) runs in the 3D view like everywhere else, since it's our own runtime. The legacy Play with the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
 | Wayland | Works, but without pointer lock (the cursor isn't captured). |
 
 ## Installing
