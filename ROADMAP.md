@@ -3336,14 +3336,20 @@ both the plain fetch failure and the silent fall back to a default
 - [x] **Language support (UI translation)** (`src/i18n.rs`,
   `i18n/<language>/*.ftl`): every bit of the editor's own text (menus,
   ribbon, docks, Settings, Home, wizards, dialogs, toasts, Output messages)
-  comes from a Fluent-style catalog compiled in by `build/i18n.rs`, English
-  and French for now. The language follows the OS (`LANG`/`LC_MESSAGES`,
-  or the platform's locale list) and Settings › Appearance › Language
-  overrides it, switching live like themes. A missing translation falls
-  back to English; tests check every key the code names exists in English
-  and no translation has keys English lacks. Roblox names, Luau and the
-  user's place are never translated. `i18n/README.md` says how to add a
-  language.
+  comes from a Fluent-style catalog compiled in by `build/i18n.rs`, in
+  English, French, German, Spanish, Brazilian Portuguese, Breton (beta,
+  waiting on a native speaker's review) and Pirate English (picker only).
+  The language follows the OS (`LANG`/`LC_MESSAGES`, or the platform's
+  locale list) and Settings › Appearance › Language overrides it, switching
+  live like themes. `tn!` picks plural forms by each language's CLDR rule
+  (Breton's one/two/few/many included). A missing translation falls back to
+  English; tests check every key the code names exists in English, no
+  translation has keys or placeables English lacks, and translated plurals
+  have every form their language uses. Roblox names, Luau and the user's
+  place are never translated. `i18n/README.md` has the glossary of Roblox's
+  localized terms and says how to add a language;
+  `scripts/i18n-draft.py` drafts a new one through a local LibreTranslate,
+  shown as "(machine translated)" until reviewed.
 
 ### Play / Test (`rbx_play`, `shell::play`)
 - [x] **Play without Roblox Studio** (`crates/rbx_play`, `shell/play`):
