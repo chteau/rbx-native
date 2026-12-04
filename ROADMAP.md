@@ -1945,7 +1945,9 @@ both the plain fetch failure and the silent fall back to a default
   icon set** (`assets/themes/roblox-studio-light`, `assets/icons/ribbon`).
   Roblox Studio Light is Studio 0.749's light palette read the same way as
   Dark. Both Studio themes carry Studio's measured metrics as theme size
-  tokens (ribbon icon and button, tab plate size, gap and weight, menu bar,
+  tokens (ribbon icon and button, the ribbon's 59px with Studio's strip
+  padding, tile padding and icon to label gap, tab plate size, gap and
+  weight, menu bar,
   panel title bar, row and field heights, Explorer indent, corner radius),
   with Default's values as the defaults so no other theme moves, and turn
   on this project's own full-colour ribbon and toolbar icons (109 SVGs,
@@ -3818,8 +3820,10 @@ and written down as goldens. Plan and status in
   the newest it has, a refused handshake on a newer release says RbxNative
   needs an update, an eviction by the same account elsewhere (`0x114`)
   offers a Rejoin, and the daily watchdog keeps a `team-create-watchdog`
-  issue open while live Studio has no values. Not checked: what real Studio
-  shows when RbxNative takes its session (needs Studio on the same account).
+  issue open while live Studio has no values. Checked with real Studio on
+  the same account: Studio shows "Multiple Sessions Detected" (RCC-276)
+  when RbxNative takes its session, and RbxNative says so after joining
+  when the account was already in the session.
 
 ## What's planned
 

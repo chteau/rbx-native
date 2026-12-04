@@ -30,6 +30,9 @@ pub(super) struct NativeTc {
     /// Live Studio's release number when the join started, if it could be read.
     live: Option<String>,
     told_loaded: bool,
+    /// Whether the account was already in the session elsewhere when the
+    /// join started, so the join closed that one.
+    took_over: bool,
     /// The selection last announced, so only changes are sent.
     announced: Vec<rbx_dom::Ref>,
     /// Hash of the saved terrain last laid under the session's, and when it was read.
@@ -66,6 +69,16 @@ pub(super) fn explain_close(close: &Close, live: Option<&str>) -> (String, bool)
         _ => (t!("nativetc-close-disconnected", reason = close), true),
     }
 }
+
+/// Whether `own` is among the session's members: the account is already in
+/// it in Roblox Studio or another RbxNative, and joining closes that one.
+fn already_in(own: Option<u64>, members: &[rbx_cloud::SessionMember]) -> bool {
+    own.is_some_and(|own| members.iter().any(|m| m.id == own))
+}
+
+/// Said once connected after [`already_in`]: Roblox gives an account one
+/// session per place, and Studio only says "Multiple Sessions Detected".
+const TOOK_OVER: &str = "Team Create: this account was already in the session somewhere else (Roblox Studio or another RbxNative), so Roblox closed that one. Studio shows it as \"Multiple Sessions Detected\". Joining from there again takes the session back and disconnects this editor.";
 
 /// Live Studio's release number, from the same reply the newer-API check
 /// reads. `None` offline or when it can't be read.
@@ -310,11 +323,19 @@ impl Shell {
         self.output.push_warning(t!("nativetc-joining"));
         self.native_tc_status = Some(TcStatus::Joining);
         cx.spawn(async move |this, cx| {
-            let live = cx.background_spawn(async { live_studio_release() }).await;
+            let asked = cookie.clone();
+            let (live, members) = cx
+                .background_spawn(async move {
+                    // Unreadable members only cost the note, never the join.
+                    let members = rbx_cloud::team_create_members(&asked, place).unwrap_or_default();
+                    (live_studio_release(), members)
+                })
+                .await;
             let _ = this.update(cx, |shell, cx| {
                 // Left (or failed) while the release was asked for.
                 if shell.native_tc_status == Some(TcStatus::Joining) {
-                    shell.connect_native_tc(place, cookie, live, cx);
+                    let took_over = already_in(shell.presence_user_id(), &members);
+                    shell.connect_native_tc(place, cookie, live, took_over, cx);
                 }
             });
         })
@@ -327,6 +348,7 @@ impl Shell {
         place: u64,
         cookie: rbx_cloud::heartbeats::SessionCookie,
         live: Option<String>,
+        took_over: bool,
         cx: &mut Context<Self>,
     ) {
         let build = session::build_for(live.as_deref());
@@ -336,6 +358,7 @@ impl Shell {
             place,
             live,
             told_loaded: false,
+            took_over,
             announced: Vec::new(),
             seeded: None,
             seeded_at: Instant::now(),
@@ -472,6 +495,9 @@ impl Shell {
                 tc.told_loaded = true;
                 self.native_tc_status = Some(TcStatus::Connected);
                 self.output.push_warning(t!("nativetc-connected"));
+                if tc.took_over {
+                    self.output.push_warning(TOOK_OVER);
+                }
                 self.seed_native_terrain(tc.place, cx);
                 self.focus_native_terrain(&mut tc);
             }
@@ -527,7 +553,8 @@ fn saved_terrain(
 
 #[cfg(test)]
 mod tests {
-    use super::explain_close;
+    use super::{already_in, explain_close};
+    use rbx_cloud::SessionMember;
     use rbx_tc::session::{Close, CLOSE_EARLIER_SESSION, CLOSE_HANDSHAKE, CLOSE_OTHER_STUDIO};
 
     fn close(code: Option<u64>, during_handshake: bool) -> Close {
@@ -579,5 +606,20 @@ mod tests {
             assert!(text.contains("one session per place"), "{text}");
             assert!(rejoin);
         }
+    }
+
+    #[test]
+    fn joining_while_the_account_is_in_the_session_is_noticed() {
+        let member = |id| SessionMember {
+            id,
+            name: format!("user{id}"),
+            display_name: String::new(),
+        };
+        let members = [member(7), member(42)];
+        assert!(already_in(Some(42), &members));
+        assert!(!already_in(Some(5), &members));
+        // Signed out or no session: nothing to say.
+        assert!(!already_in(None, &members));
+        assert!(!already_in(Some(42), &[]));
     }
 }

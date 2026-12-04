@@ -11,7 +11,7 @@ use crate::probe::{assert_primary, rects_of};
 /// Large Click Targets off.
 #[gpui_kit::test]
 fn the_play_and_stop_tiles_lay_out_at_least_44_by_44(cx: &mut gpui_kit::TestAppContext) {
-    let area = f32::from(tokens::ribbon_height()) - 21.;
+    let area = f32::from(tokens::ribbon_height() - tokens::ribbon_strip_padding());
     for id in ["ribbon-play", "ribbon-stop"] {
         assert_primary(cx, id, area, move |_, _| {
             h_flex().h(px(area)).items_stretch().children(test_tiles())
@@ -27,7 +27,7 @@ fn a_tiles_icon_and_label_sit_together_in_the_middle(cx: &mut gpui_kit::TestAppC
     let _scale = crate::tokens::tests::SCALE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let area = f32::from(tokens::ribbon_height()) - 21.;
+    let area = f32::from(tokens::ribbon_height() - tokens::ribbon_strip_padding());
     let found = rects_of(cx, &["tile-icon", "tile-label"], area, move |_, _| {
         h_flex()
             .h(px(area))
@@ -40,7 +40,10 @@ fn a_tiles_icon_and_label_sit_together_in_the_middle(cx: &mut gpui_kit::TestAppC
     let above = f32::from(icon.top());
     let below = area - f32::from(label.bottom());
     assert!((above - below).abs() <= 0.5, "{above} above, {below} below");
-    assert!(above >= tokens::RIBBON_TILE_PAD, "{above}px above the icon");
+    assert!(
+        above >= f32::from(tokens::ribbon_tile_pad()),
+        "{above}px above the icon"
+    );
     let gap = f32::from(label.top() - icon.bottom());
     assert!(
         (gap - f32::from(tokens::ribbon_tile_gap())).abs() < 0.01,

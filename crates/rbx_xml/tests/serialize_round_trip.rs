@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 const TEST_PLACE: &[u8] = include_bytes!("../../../assets/tests/TestPlace.rbxl");
 
@@ -84,8 +85,19 @@ fn test_place_round_trips_through_serialize() {
             .iter()
             .map(|(name, value)| (name, remap(value, &map)))
             .collect();
-        let actual_properties: HashMap<&String, &Variant> =
-            round_tripped.properties().iter().collect();
+        // A Content property the fixture predates comes back as what a fresh
+        // instance holds, since the writer fills it in the way Studio does.
+        let fresh: HashMap<&str, Variant> = ReflectionDatabase::shared()
+            .saved_contents(original.class())
+            .map(|(name, content)| (name, Variant::Content(content)))
+            .collect();
+        let actual_properties: HashMap<&String, &Variant> = round_tripped
+            .properties()
+            .iter()
+            .filter(|(name, value)| {
+                expected_properties.contains_key(name) || fresh.get(name.as_str()) != Some(*value)
+            })
+            .collect();
         assert_eq!(
             expected_properties.len(),
             actual_properties.len(),

@@ -31,6 +31,41 @@ pub(crate) fn number_arg(value: &Value) -> Option<f32> {
     }
 }
 
+/// `value` the way Roblox writes the numbers of a `NumberRange` or a
+/// sequence in `tostring`: C's `%g`, six significant digits, no trailing
+/// zeros, an exponent past them (`0.333333`, `1e-07`, `1.23457e+08`).
+pub(crate) fn g6(value: f32) -> String {
+    let value = f64::from(value);
+    if !value.is_finite() {
+        return value.to_string().to_lowercase();
+    }
+    if value == 0.0 {
+        return if value.is_sign_negative() { "-0" } else { "0" }.into();
+    }
+    // Rounded to six digits first: that decides the exponent, as in C.
+    let sci = format!("{value:.5e}");
+    let (mantissa, exponent) = sci.split_once('e').expect("`e` formatting has an exponent");
+    let exponent: i32 = exponent
+        .parse()
+        .expect("`e` formatting has an integer exponent");
+    let trim = |text: String| -> String {
+        match text.contains('.') {
+            true => text.trim_end_matches('0').trim_end_matches('.').to_owned(),
+            false => text,
+        }
+    };
+    if (-4..6).contains(&exponent) {
+        trim(format!("{value:.*}", (5 - exponent) as usize))
+    } else {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        format!(
+            "{}e{sign}{:02}",
+            trim(mantissa.to_owned()),
+            exponent.unsigned_abs()
+        )
+    }
+}
+
 pub(crate) fn from_userdata<T: Copy + 'static>(value: &Value, expected: &str) -> Result<T> {
     if let Value::UserData(data) = value {
         if let Ok(inner) = data.borrow::<T>() {

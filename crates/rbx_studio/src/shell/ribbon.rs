@@ -161,9 +161,9 @@ impl Shell {
                 // simply loses its last buttons is WCAG 1.4.4's "loss of
                 // content".
                 .overflow_x_scroll()
-                .pt(px(9.))
+                .pt(tokens::ribbon_pad_top())
                 .px(px(if dense { 8. } else { 16. }))
-                .pb(px(11.))
+                .pb(tokens::ribbon_pad_bottom())
                 .gap(px(if dense { 6. } else { 14. }))
                 .bg(tokens::chrome())
                 .map(|this| match place {
@@ -1265,7 +1265,11 @@ pub(super) fn stack_width() -> Pixels {
 }
 
 fn tile_padding() -> Pixels {
-    px(if dense() { 3. } else { tokens::RIBBON_TILE_PAD })
+    if dense() {
+        px(3.)
+    } else {
+        tokens::ribbon_tile_pad()
+    }
 }
 
 /// A ribbon button's icon, and its hover lift.

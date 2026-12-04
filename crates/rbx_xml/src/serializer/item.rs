@@ -23,6 +23,7 @@ pub(super) fn write_item<'a>(
     dom: &'a WeakDom,
     this: Ref,
     shared: &mut BTreeMap<String, &'a [u8]>,
+    fill_contents: bool,
 ) -> Result<(), XmlError> {
     // `this` always comes from `dom`'s own `root_refs`/`children`, so it is
     // always present; a missing entry would mean `WeakDom`'s own tree invariant
@@ -78,13 +79,40 @@ pub(super) fn write_item<'a>(
             _ => value::encode(writer, name, prop_value, saved)?,
         }
     }
+    if fill_contents {
+        write_unheld_contents(writer, db, instance)?;
+    }
     writer.close("Properties");
 
     for &child in instance.children() {
-        write_item(writer, dom, child, shared)?;
+        write_item(writer, dom, child, shared, fill_contents)?;
     }
 
     writer.close("Item");
+    Ok(())
+}
+
+/// Every Content property `instance`'s class saves that it doesn't hold, as
+/// what a fresh one holds there: Studio writes them all, set or not. Not
+/// next to a ContentId twin the instance holds, though: that already
+/// carries the value, and Studio refuses a file whose twins disagree.
+fn write_unheld_contents(
+    writer: &mut Writer,
+    db: &ReflectionDatabase,
+    instance: &rbx_dom::Instance,
+) -> Result<(), XmlError> {
+    let class = instance.class();
+    let held = instance.properties();
+    let twins: Vec<String> = held
+        .keys()
+        .filter(|name| db.is_content_id(class, name))
+        .filter_map(|name| db.content_twin(class, name))
+        .collect();
+    for (name, fresh) in db.saved_contents(class) {
+        if !held.contains_key(name) && !twins.iter().any(|twin| twin == name) {
+            value::encode(writer, name, &Variant::Content(fresh), Some("Content"))?;
+        }
+    }
     Ok(())
 }
 

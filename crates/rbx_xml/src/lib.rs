@@ -16,4 +16,4 @@ mod xml_tree;
 pub use deserializer::deserialize;
 pub use error::XmlError;
 pub use format::is_xml;
-pub use serializer::serialize;
+pub use serializer::{serialize, serialize_as_held};

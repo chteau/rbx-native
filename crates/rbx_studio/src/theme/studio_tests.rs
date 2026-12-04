@@ -77,7 +77,8 @@ fn roblox_studio_light_is_studios_exact_palette() {
 }
 
 /// What real Studio 0.749 measures, in pixels at 100%: 24px ribbon icons in
-/// 32px buttons on a 59px ribbon, 80x24 tab plates 4px apart in a 36px
+/// 32px buttons on a 59px ribbon, the icon 9px under the ribbon's top and
+/// the label's line 6px under the icon, 6px clear under the label, 80x24 tab plates 4px apart in a 36px
 /// strip, an 18px menu bar, 22px panel title bars, 20px rows and fields,
 /// 12px Explorer indents, 4px corners. Both Studio themes carry the same
 /// numbers and the colour icons.
@@ -87,6 +88,10 @@ fn both_studio_themes_carry_studios_measured_sizes() {
         ("menu_bar_height", 18.),
         ("ribbon_tabs_height", 36.),
         ("ribbon_height", 59.),
+        ("ribbon_pad_top", 5.),
+        ("ribbon_pad_bottom", 1.),
+        ("ribbon_tile_pad", 4.),
+        ("ribbon_tile_gap", 6.),
         ("tile_width", 52.),
         ("ribbon_icon", 24.),
         ("ribbon_cluster", 32.),

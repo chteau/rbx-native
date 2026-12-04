@@ -13,7 +13,7 @@ pub(crate) fn content(node: &Node, ctx: &Ctx<'_>) -> Variant {
         // `url` is the child the older `ContentId` spelling used, and what a
         // catalogue model asset (a `Decal` wrapper) still carries under a
         // `Content` tag: same string, same meaning.
-        Content::Uri(uri.text_trim().to_owned())
+        uri_or_none(uri)
     } else if let Some(reference) = node.child("Ref") {
         // An unresolved referent is the same as no source at all: the property
         // still decodes, it just carries nothing.
@@ -30,11 +30,16 @@ pub(crate) fn content(node: &Node, ctx: &Ctx<'_>) -> Variant {
 // same in-memory type; the legacy `binary`/`hash` children are always empty per
 // xml.md, so anything other than `url` is treated as absence.
 pub(crate) fn content_id(node: &Node) -> Variant {
-    let value = match node.child("url") {
-        Some(url) => Content::Uri(url.text_trim().to_owned()),
-        None => Content::None,
-    };
-    Variant::Content(value)
+    Variant::Content(node.child("url").map_or(Content::None, uri_or_none))
+}
+
+/// Studio reads an empty `uri` or `url` as no content at all, never as an
+/// empty URI.
+fn uri_or_none(node: &Node) -> Content {
+    match node.text_trim() {
+        "" => Content::None,
+        uri => Content::Uri(uri.to_owned()),
+    }
 }
 
 #[cfg(test)]

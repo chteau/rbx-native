@@ -65,6 +65,44 @@ fn number_sequence_and_color_sequence_round_trip_through_a_real_property() {
     assert_eq!(output.lines(), ["0 0", "2 0.25 0.25", "1 1", "2 2"]);
 }
 
+/// Each expected line is what real Studio's command bar printed for the same
+/// expression.
+#[test]
+fn sequences_and_ranges_print_like_studio() {
+    let mut runtime = runtime();
+
+    let output = runtime
+        .run(
+            r#"
+            print(tostring(NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.1, 0.25),
+                NumberSequenceKeypoint.new(1/3, 1e-7),
+                NumberSequenceKeypoint.new(1, 123456789),
+            })) .. "|")
+            print(tostring(NumberSequence.new(-2.5, 1e20)) .. "|")
+            print(tostring(NumberSequenceKeypoint.new(0.5, 2, 0.1)) .. "|")
+            print(tostring(ColorSequence.new(Color3.new(1, 0.5, 1/3), Color3.fromRGB(10, 20, 30))) .. "|")
+            print(tostring(ColorSequenceKeypoint.new(0.5, Color3.new(0.1, 0.2, 0.3))) .. "|")
+            print(tostring(NumberRange.new(1/3, 2)) .. "|")
+            print(tostring(NumberRange.new(-1e-7, 1e20)) .. "|")
+        "#,
+        )
+        .expect("script must run");
+
+    assert_eq!(
+        output.lines(),
+        [
+            "0 0.1 0.25 0.333333 1e-07 0 1 1.23457e+08 0 |",
+            "0 -2.5 0 1 1e+20 0 |",
+            "0.5 2 0.1 |",
+            "0 1 0.5 0.333333 0 1 0.0392157 0.0784314 0.117647 0 |",
+            "0.5 0.1 0.2 0.3 0 |",
+            "0.333333 2 |",
+            "-1e-07 1e+20 |",
+        ]
+    );
+}
+
 #[test]
 fn keypoint_constructors_expose_their_fields() {
     let mut runtime = runtime();

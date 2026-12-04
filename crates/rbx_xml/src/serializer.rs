@@ -39,7 +39,22 @@ const EXPLICIT_AUTO_JOINTS: (&str, &str) = ("ExplicitAutoJoints", "true");
 /// A SharedString (`Variant::Unknown { 0x1C }`, how both readers hand one
 /// back) is written as a `SharedString` reference into a `SharedStrings`
 /// table after the last `Item`, keyed by its MD5 like Studio's own files.
+///
+/// Like Studio, every Content property an instance's class saves is written,
+/// the ones the DOM doesn't hold as what a fresh instance holds there.
 pub fn serialize(dom: &WeakDom) -> Result<String, XmlError> {
+    write(dom, true)
+}
+
+/// [`serialize`] with only the properties the DOM holds, none filled in: a
+/// snapshot that reads back as exactly the same tree, for a record and
+/// replay that compares instances property by property, not a file meant
+/// for Studio.
+pub fn serialize_as_held(dom: &WeakDom) -> Result<String, XmlError> {
+    write(dom, false)
+}
+
+fn write(dom: &WeakDom, fill_contents: bool) -> Result<String, XmlError> {
     let mut writer = Writer::new();
 
     writer.open("roblox", &[("version", "4")]);
@@ -50,7 +65,7 @@ pub fn serialize(dom: &WeakDom) -> Result<String, XmlError> {
     );
     let mut shared = BTreeMap::new();
     for &root in dom.root_refs() {
-        write_item(&mut writer, dom, root, &mut shared)?;
+        write_item(&mut writer, dom, root, &mut shared, fill_contents)?;
     }
     if !shared.is_empty() {
         writer.open("SharedStrings", &[]);

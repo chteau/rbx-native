@@ -322,8 +322,7 @@ fn primary_targets_are_44_by_default_at_every_scale() {
             f32::from(primary_target()) >= 44.,
             "primary target at {scale}x"
         );
-        // 21px of ribbon padding and rule around the tile.
-        let area = f32::from(ribbon_height()) - 21.;
+        let area = f32::from(ribbon_height() - ribbon_strip_padding());
         assert!(
             area >= f32::from(primary_target()),
             "ribbon too short for a primary tile at {scale}x"
