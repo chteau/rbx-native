@@ -25,6 +25,7 @@ struct ValidatorWindow {
     /// Where the shown finding was last drawn, so a redraw only happens
     /// when its part moved.
     drawn_at: Option<glam::Mat4>,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -92,7 +93,7 @@ impl ValidatorWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Check Avatar Item".into()),
+                title: Some(t!("ugc6-check-window-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -138,6 +139,7 @@ impl ValidatorWindow {
             scroll: ScrollHandle::new(),
             shown: None,
             drawn_at: None,
+            lang: crate::i18n::generation(),
             _subscriptions: vec![observe, release],
         };
         view.restart(cx);
@@ -224,7 +226,7 @@ impl ValidatorWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Check".into()),
+            prompt: Some(t!("ugc6-check-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {

@@ -69,7 +69,8 @@ pub(super) fn layout_for(width: f32) -> Columns {
     }
 }
 
-/// One view setting: what its row reads, whether it is on, and what sets it.
+/// One view setting: its row label's message key, whether it is on, and what
+/// sets it.
 type Toggle = (
     &'static str,
     bool,
@@ -161,7 +162,7 @@ impl Shell {
                 "viewport-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Viewport dock options",
+                t!("viewportdock-options"),
             ),
             self.move_items(Panel::Viewport),
             cx,
@@ -170,7 +171,7 @@ impl Shell {
         let columns = layout_for(self.viewport_ui.width.get());
         let [camera, overlays, dragging] = self.viewport_toggles();
         let cap: Toggle = (
-            "Cap at 25 fps when unfocused",
+            key!("viewportdock-unfocused-cap"),
             self.unfocused_fps == UnfocusedFps::Fps25,
             Shell::set_unfocused_cap,
         );
@@ -187,7 +188,7 @@ impl Shell {
         };
 
         let rendering = rows::section(
-            "RENDERING",
+            t!("viewportdock-section-rendering"),
             vec![
                 self.quality_row(window, cx),
                 self.screen_row(window, cx),
@@ -197,9 +198,18 @@ impl Shell {
             .chain(switches(self, vec![cap], cx))
             .collect(),
         );
-        let camera = rows::section("CAMERA", switches(self, camera, cx));
-        let overlays = rows::section("OVERLAYS", switches(self, overlays, cx));
-        let dragging = rows::section("DRAGGING & SNAPPING", switches(self, dragging, cx));
+        let camera = rows::section(
+            t!("viewportdock-section-camera"),
+            switches(self, camera, cx),
+        );
+        let overlays = rows::section(
+            t!("viewportdock-section-overlays"),
+            switches(self, overlays, cx),
+        );
+        let dragging = rows::section(
+            t!("viewportdock-section-dragging"),
+            switches(self, dragging, cx),
+        );
         let performance = self.perf_section(cx);
 
         let sections = match columns {

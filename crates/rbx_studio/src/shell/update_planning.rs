@@ -42,8 +42,8 @@ const HEIGHT: f32 = 820.;
 pub(super) struct Picked {
     pub(super) pixels: RgbaImage,
     pub(super) preview: Arc<RenderImage>,
-    /// "From Roblox", or the file's name.
-    pub(super) source: String,
+    /// The file's name, `None` when it was fetched from Roblox.
+    pub(super) source: Option<String>,
 }
 
 /// One timeline card: a composite (or the new icon) and when it shows.
@@ -83,6 +83,8 @@ pub(crate) struct UpdatePlanningWindow {
     /// What is running in the background, shown with a spinner.
     busy: Option<String>,
     focus: FocusHandle,
+    /// The language the placeholders, title and previews were last set in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
     _ticker: Task<()>,
 }
@@ -123,7 +125,7 @@ impl UpdatePlanningWindow {
             window_min_size: Some(size(px(960.), px(640.))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Update Planning".into()),
+                title: Some(t!("updateplanning-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -155,9 +157,12 @@ impl UpdatePlanningWindow {
             }));
             input
         };
-        let when = line("YYYY-MM-DD HH:MM", when::default_text(now));
-        let timer_label = line("Label, e.g. 30 Minutes", String::new());
-        let timer_hours = line("Hours before", String::new());
+        let when = line(
+            t!("updateplanning-when-placeholder"),
+            when::default_text(now),
+        );
+        let timer_label = line(t!("updateplanning-label-placeholder"), String::new());
+        let timer_hours = line(t!("updateplanning-hours-placeholder"), String::new());
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let mut this = UpdatePlanningWindow {
@@ -180,6 +185,7 @@ impl UpdatePlanningWindow {
             status: None,
             busy: None,
             focus,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
             _ticker: Task::ready(()),
         };
@@ -224,7 +230,7 @@ fn experiences(linked: Option<crate::home::Link>) -> Vec<Experience> {
                 root_place_id: link.place_id,
                 name: link
                     .name
-                    .unwrap_or_else(|| format!("Universe {}", link.universe_id)),
+                    .unwrap_or_else(|| t!("updateplanning-universe-name", id = link.universe_id)),
                 visibility: rbx_cloud::Visibility::Other(String::new()),
                 owner: rbx_cloud::Owner::User(0),
             },

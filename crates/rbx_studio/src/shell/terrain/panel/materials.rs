@@ -40,7 +40,11 @@ impl Shell {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(div().text_color(tokens::text2()).child(title))
+                    .child(
+                        div()
+                            .text_color(tokens::text2())
+                            .child(crate::i18n::text(title)),
+                    )
                     .child(
                         div()
                             .text_color(tokens::text3())
@@ -115,7 +119,7 @@ impl Shell {
             Some(crate::terrain::TerrainTool::Paint) => MaterialChoice::PaintTarget,
             _ => MaterialChoice::Brush,
         };
-        let grid = self.material_picker("Material", choice, false, cx);
+        let grid = self.material_picker(key!("terrain-material"), choice, false, cx);
         let surface = super::super::super::menu::surface()
             .id("terrain-material-picker")
             .w(px(260.))

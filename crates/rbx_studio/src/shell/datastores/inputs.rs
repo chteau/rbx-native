@@ -81,6 +81,30 @@ impl Inputs {
         value.to_string()
     }
 
+    /// Puts the translated placeholders back after a language switch.
+    pub(super) fn retranslate(&self, window: &mut Window, cx: &mut App) {
+        for (input, placeholder) in [
+            (&self.store_search, t!("datastores-store-search")),
+            (&self.key_search, t!("datastores-key-prefix")),
+            (&self.new_key, t!("datastores-new-key")),
+            (&self.users, t!("datastores-users")),
+            (&self.ordered_store, t!("datastores-ordered-name")),
+            (&self.ordered_min, t!("datastores-min")),
+            (&self.ordered_max, t!("datastores-max")),
+            (&self.ordered_key, t!("datastores-key")),
+            (&self.ordered_value, t!("datastores-whole-number")),
+            (&self.map_name, t!("datastores-map-name")),
+            (&self.map_after, t!("datastores-keys-after")),
+            (&self.map_key, t!("datastores-key")),
+            (&self.map_ttl, t!("datastores-seconds")),
+            (&self.map_sort_key, t!("datastores-sort-key")),
+            (&self.queue_name, t!("datastores-queue-name")),
+            (&self.queue_ttl, t!("datastores-seconds")),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+        }
+    }
+
     pub(super) fn new(
         window: &mut Window,
         subscriptions: &mut Vec<Subscription>,
@@ -99,28 +123,28 @@ impl Inputs {
             );
             input
         };
-        let store_search = line(Field::StoreSearch, "Search data stores", "");
+        let store_search = line(Field::StoreSearch, t!("datastores-store-search"), "");
         let scope = line(Field::Scope, "global", "global");
-        let key_search = line(Field::KeySearch, "Key prefix", "");
-        let new_key = line(Field::NewKey, "New key name", "");
-        let users = line(Field::Users, "UserIds, comma separated", "");
+        let key_search = line(Field::KeySearch, t!("datastores-key-prefix"), "");
+        let new_key = line(Field::NewKey, t!("datastores-new-key"), "");
+        let users = line(Field::Users, t!("datastores-users"), "");
         let increment = line(Field::Increment, "1", "1");
-        let ordered_store = line(Field::OrderedStore, "Ordered data store name", "");
+        let ordered_store = line(Field::OrderedStore, t!("datastores-ordered-name"), "");
         let ordered_scope = line(Field::OrderedScope, "global", "global");
-        let ordered_min = line(Field::OrderedMin, "Min", "");
-        let ordered_max = line(Field::OrderedMax, "Max", "");
-        let ordered_key = line(Field::OrderedKey, "Key", "");
-        let ordered_value = line(Field::OrderedValue, "Whole number", "");
-        let map_name = line(Field::MapName, "Sorted map name", "");
-        let map_after = line(Field::MapAfter, "Keys after\u{2026}", "");
-        let map_key = line(Field::MapKey, "Key", "");
-        let map_ttl = line(Field::MapTtl, "Seconds", "3600");
-        let map_sort_key = line(Field::MapSortKey, "Sort key (optional)", "");
-        let queue_name = line(Field::QueueName, "Queue name", "");
+        let ordered_min = line(Field::OrderedMin, t!("datastores-min"), "");
+        let ordered_max = line(Field::OrderedMax, t!("datastores-max"), "");
+        let ordered_key = line(Field::OrderedKey, t!("datastores-key"), "");
+        let ordered_value = line(Field::OrderedValue, t!("datastores-whole-number"), "");
+        let map_name = line(Field::MapName, t!("datastores-map-name"), "");
+        let map_after = line(Field::MapAfter, t!("datastores-keys-after"), "");
+        let map_key = line(Field::MapKey, t!("datastores-key"), "");
+        let map_ttl = line(Field::MapTtl, t!("datastores-seconds"), "3600");
+        let map_sort_key = line(Field::MapSortKey, t!("datastores-sort-key"), "");
+        let queue_name = line(Field::QueueName, t!("datastores-queue-name"), "");
         let queue_count = line(Field::QueueCount, "10", "10");
         let queue_invisibility = line(Field::QueueInvisibility, "30", "30");
         let queue_priority = line(Field::QueuePriority, "0", "0");
-        let queue_ttl = line(Field::QueueTtl, "Seconds", "3600");
+        let queue_ttl = line(Field::QueueTtl, t!("datastores-seconds"), "3600");
         let mut area = |field: Field, rows: usize| {
             let input = cx.new(|cx| {
                 let mut state = TextareaState::new(window, cx).rows(rows);

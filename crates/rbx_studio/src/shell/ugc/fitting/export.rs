@@ -112,7 +112,7 @@ fn write_file(
         .filter(|b| b.starts_with(PNG));
     let text = rbx_viewer::export::gltf(&scene(name, &item, cages.as_ref(), png));
     let dir = rbx_assets::cache_root()
-        .ok_or("No cache folder to write the upload into")?
+        .ok_or(t!("ugc2-export-no-cache"))?
         .join("fitting");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = dir.join(format!("{name}.gltf"));
@@ -143,9 +143,9 @@ impl FittingWindow {
         let uris = self.cages.ready().map(|c| c.uris.clone());
         let made = self.shell.update(cx, |shell, cx| -> Result<Ref, String> {
             let (out, _) = preview::output(&shell.dom, rig, &settings, uris.as_ref())?;
-            let ws = workspace(&shell.dom).ok_or("The place has no Workspace")?;
+            let ws = workspace(&shell.dom).ok_or(t!("ugc2-export-no-workspace"))?;
             if shell.dom.get(source.part).is_none() {
-                return Err(format!("{} is no longer in the place", source.name));
+                return Err(t!("ugc2-export-gone", name = source.name));
             }
             preview::clear(&mut shell.dom, ws);
             shell.commit_preview(true, cx);
@@ -197,7 +197,7 @@ impl FittingWindow {
                 name,
                 class: "Accessory".into(),
             }),
-            (None, _) => Job::Failed(format!("{name}'s handle has no mesh to upload")),
+            (None, _) => Job::Failed(t!("ugc2-export-no-mesh", name = name)),
             (Some(key), _) => {
                 let task = cx
                     .background_spawn(async move { write_file(&name, key, size, cages, texture) });

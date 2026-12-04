@@ -77,9 +77,10 @@ pub(super) fn run(
         }
     };
     if !version_compatible(&project.version) {
-        let _ = events.send(ArgonEvent::Error(format!(
-            "Argon server speaks v{}, this client speaks v{CLIENT_VERSION} — need a matching major.minor",
-            project.version
+        let _ = events.send(ArgonEvent::Error(t!(
+            "argonclient-version-mismatch",
+            server = project.version,
+            client = CLIENT_VERSION
         )));
         return;
     }
@@ -240,13 +241,13 @@ fn open_in_editor(agent: &ureq::Agent, base: &str, id: ArgonRef, line: u32) -> R
 fn fetch_details(agent: &ureq::Agent, base: &str) -> Result<Project, String> {
     let raw = call_body(agent.get(format!("{base}/details")).call())?;
     let value = decode_body(&raw)?;
-    Project::decode(&value).ok_or_else(|| "malformed /details response".to_owned())
+    Project::decode(&value).ok_or_else(|| t!("argonclient-malformed-details").to_owned())
 }
 
 fn fetch_snapshot(agent: &ureq::Agent, base: &str, root: ArgonRef) -> Result<Snapshot, String> {
     let body = Value::Map(vec![(Value::from("instance"), root.encode())]);
     let value = post_msgpack(agent, &format!("{base}/snapshot"), &body)?;
-    Snapshot::decode(&value).ok_or_else(|| "malformed /snapshot response".to_owned())
+    Snapshot::decode(&value).ok_or_else(|| t!("argonclient-malformed-snapshot").to_owned())
 }
 
 fn read_once(agent: &ureq::Agent, base: &str, client_id: u32) -> Result<Option<Message>, String> {

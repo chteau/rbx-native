@@ -64,7 +64,9 @@ impl HomeWindow {
                         let info = client.introspect().ok()?;
                         let owner = client
                             .user_display_name(info.authorized_user_id)
-                            .unwrap_or_else(|_| format!("User {}", info.authorized_user_id));
+                            .unwrap_or_else(|_| {
+                                t!("launcher-user-fallback", id = info.authorized_user_id)
+                            });
                         Some((
                             info.authorized_user_id,
                             owner,

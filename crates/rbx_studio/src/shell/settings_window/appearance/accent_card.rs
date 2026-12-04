@@ -64,7 +64,7 @@ impl SettingsWindow {
         let custom_bounds = self.custom_swatch.clone();
         let custom = swatch(
             "swatch-custom",
-            "Custom",
+            t!("settingswindow2-accent-custom"),
             preset.is_none(),
             if preset.is_none() {
                 // Chosen: the custom colour itself, checked like a preset.
@@ -130,12 +130,13 @@ impl SettingsWindow {
                     .child(
                         text(12.5, 17.)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Accent colour"),
+                            .child(t!("settingswindow2-accent-colour")),
                     )
-                    .child(text(11.5, 16.).text_color(tokens::text2()).child(
-                        "Selection, focus, the active tab, toggles and primary buttons. \
-                         Its soft and line variants follow it.",
-                    ))
+                    .child(
+                        text(11.5, 16.)
+                            .text_color(tokens::text2())
+                            .child(t!("settingswindow2-accent-describe")),
+                    )
                     .child(
                         mono(11., 18.)
                             .mt(px(6.))

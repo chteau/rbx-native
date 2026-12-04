@@ -16,8 +16,8 @@ use super::super::{tokens, GameSettingsWindow};
 use super::extras::creator_hub_link;
 use super::rows::row;
 
-const PLAYABILITY: &str = "Playability";
-const PLAYABILITY_DESCRIPTION: &str = "Private experiences only let in you and people who can edit it. Going private drops everyone in its servers.";
+const PLAYABILITY: &str = key!("gamesettings3-playability");
+const PLAYABILITY_DESCRIPTION: &str = key!("gamesettings3-playability-describe");
 
 impl GameSettingsWindow {
     pub(super) fn permissions_extras(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -34,17 +34,17 @@ impl GameSettingsWindow {
         {
             let universe_id = self.link.as_ref().map_or(0, |l| l.universe_id);
             let description = v_flex()
-                .child(format!("Roblox won't make this one public yet: {why}."))
+                .child(t!("gamesettings3-not-public-yet", why = why))
                 .child(creator_hub_link(
                     "gs-public-manage",
-                    "Change this on the Creator Hub",
+                    t!("gamesettings3-change-on-hub"),
                     universe_id,
                 ));
             let control = kit::text(12.5, 18.)
                 .text_color(tokens::text2())
-                .child("Private");
+                .child(t!("gamesettings3-private"));
             return vec![row(
-                PLAYABILITY,
+                crate::i18n::text(PLAYABILITY),
                 description,
                 None,
                 false,
@@ -64,15 +64,15 @@ impl GameSettingsWindow {
                 "gs-public",
                 26.,
                 vec![
-                    ("Public", public, pick(true)),
-                    ("Private", !public, pick(false)),
+                    (t!("gamesettings3-public"), public, pick(true)),
+                    (t!("gamesettings3-private"), !public, pick(false)),
                 ],
             )
             .into_any_element()
         });
         vec![row(
-            PLAYABILITY,
-            PLAYABILITY_DESCRIPTION,
+            crate::i18n::text(PLAYABILITY),
+            crate::i18n::text(PLAYABILITY_DESCRIPTION),
             None,
             self.extras.public.pending().is_some(),
             control,
@@ -85,11 +85,9 @@ impl GameSettingsWindow {
 fn refusal(gate: rbx_cloud::PublicEligibility) -> Option<&'static str> {
     match gate {
         g if g.eligible => None,
-        g if !g.maturity_rated => Some("it needs the Maturity & Compliance Questionnaire first"),
-        g if !g.user_eligible => {
-            Some("your account hasn't passed its checks for public experiences")
-        }
-        _ => Some("it isn't eligible"),
+        g if !g.maturity_rated => Some(t!("gamesettings3-gate-questionnaire")),
+        g if !g.user_eligible => Some(t!("gamesettings3-gate-account")),
+        _ => Some(t!("gamesettings3-gate-other")),
     }
 }
 

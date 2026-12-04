@@ -77,15 +77,15 @@ impl Tool {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Tool::Select => "Select",
-            Tool::Move => "Move",
-            Tool::Scale => "Scale",
-            Tool::Rotate => "Rotate",
-            Tool::Transform => "Transform",
-            Tool::Sun => "Sun",
-            Tool::Pivot => "Edit Pivot",
-            Tool::Terrain => "Terrain Editor",
-            Tool::Constraint => "Constraint",
+            Tool::Select => t!("misc11-tool-select"),
+            Tool::Move => t!("misc11-tool-move"),
+            Tool::Scale => t!("misc11-tool-scale"),
+            Tool::Rotate => t!("misc11-tool-rotate"),
+            Tool::Transform => t!("misc11-tool-transform"),
+            Tool::Sun => t!("misc11-tool-sun"),
+            Tool::Pivot => t!("misc11-tool-pivot"),
+            Tool::Terrain => t!("misc11-tool-terrain"),
+            Tool::Constraint => t!("misc11-tool-constraint"),
         }
     }
 
@@ -148,8 +148,8 @@ impl SnapKind {
     /// What the increment is measured in, for the field's own suffix.
     pub(crate) fn unit(self) -> &'static str {
         match self {
-            SnapKind::Translate => "studs",
-            SnapKind::Rotate => "degrees",
+            SnapKind::Translate => t!("misc11-unit-studs"),
+            SnapKind::Rotate => t!("misc11-unit-degrees"),
         }
     }
 }
@@ -310,11 +310,9 @@ impl Transform {
             return None;
         }
         match tool {
-            Tool::Scale => Some("Scale can't be keyed on joints"),
-            Tool::Transform => {
-                Some("Its Scale handles can't be keyed on joints; use Move or Rotate")
-            }
-            Tool::Pivot => Some("A joint turns about its own pivot (C0/C1)"),
+            Tool::Scale => Some(t!("misc11-refusal-scale")),
+            Tool::Transform => Some(t!("misc11-refusal-transform")),
+            Tool::Pivot => Some(t!("misc11-refusal-pivot")),
             _ => None,
         }
     }

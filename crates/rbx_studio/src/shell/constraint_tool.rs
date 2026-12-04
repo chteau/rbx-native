@@ -62,11 +62,19 @@ impl Kind {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Kind::Attachment => "Attachment",
+            Kind::Attachment => t!("constrainttool-attachment"),
+            Kind::Bone => t!("constrainttool-bone"),
+            Kind::Constraint(index) => crate::i18n::text(CONSTRAINTS[index].label),
+            Kind::Weld => t!("constrainttool-weld"),
+            Kind::NoCollision => t!("constrainttool-no-collision"),
+        }
+    }
+
+    /// The class an attachment kind makes.
+    fn attachment_class(self) -> &'static str {
+        match self {
             Kind::Bone => "Bone",
-            Kind::Constraint(index) => CONSTRAINTS[index].label,
-            Kind::Weld => "Weld",
-            Kind::NoCollision => "No Collision",
+            _ => "Attachment",
         }
     }
 
@@ -81,12 +89,14 @@ impl Kind {
     /// What the next click is for, for the tooltip and the hint.
     fn prompt(self, first: bool) -> &'static str {
         match (self, first) {
-            (Kind::Attachment | Kind::Bone, _) => "click a part to place one",
-            (Kind::Weld | Kind::NoCollision, false) => "click the first part",
-            (Kind::Weld | Kind::NoCollision, true) => "click the part to join it to",
-            (Kind::Constraint(i), _) if CONSTRAINTS[i].single => "click a part or an attachment",
-            (Kind::Constraint(_), false) => "click a part or an attachment to start",
-            (Kind::Constraint(_), true) => "click a part or an attachment to finish",
+            (Kind::Attachment | Kind::Bone, _) => t!("constrainttool-prompt-place"),
+            (Kind::Weld | Kind::NoCollision, false) => t!("constrainttool-prompt-first-part"),
+            (Kind::Weld | Kind::NoCollision, true) => t!("constrainttool-prompt-second-part"),
+            (Kind::Constraint(i), _) if CONSTRAINTS[i].single => {
+                t!("constrainttool-prompt-single")
+            }
+            (Kind::Constraint(_), false) => t!("constrainttool-prompt-start"),
+            (Kind::Constraint(_), true) => t!("constrainttool-prompt-finish"),
         }
     }
 }
@@ -119,6 +129,8 @@ pub(super) struct ConstraintTool {
     /// on (Studio's constraint and weld visualization), read when the tool
     /// starts and after each edit it makes.
     links: Vec<Segment>,
+    /// The language the key help was last written in.
+    lang: usize,
 }
 
 impl Default for ConstraintTool {
@@ -133,6 +145,7 @@ impl Default for ConstraintTool {
             turns: 0,
             help: true,
             links: Vec::new(),
+            lang: crate::i18n::generation(),
         }
     }
 }
@@ -362,22 +375,26 @@ impl Shell {
     /// Studio's key help, bottom right of the view, while the tool is on.
     fn show_constraint_help(&mut self, cx: &mut Context<Self>) {
         let tool = &self.constraint_tool;
-        let on = |on: bool| if on { "on" } else { "off" };
         let help = (self.transform.tool == Tool::Constraint).then(|| {
-            let mut keys = vec![("H", "Toggle hotkey help".to_owned())];
+            let mut keys = vec![("H", t!("constrainttool-help-toggle").to_owned())];
             if tool.help {
+                let multiple = if tool.multiple {
+                    t!("constrainttool-help-multiple-on")
+                } else {
+                    t!("constrainttool-help-multiple-off")
+                };
                 keys = vec![
-                    ("Esc", "Exit tool".to_owned()),
+                    ("Esc", t!("constrainttool-help-exit").to_owned()),
                     (
                         "R",
-                        format!("Rotate around normal ({}°)", u32::from(tool.turns) * 90),
+                        t!(
+                            "constrainttool-help-rotate",
+                            degrees = u32::from(tool.turns) * 90
+                        ),
                     ),
-                    (
-                        "M",
-                        format!("Multiple Constraint Mode ({})", on(tool.multiple)),
-                    ),
-                    ("Shift", "Disable snapping".to_owned()),
-                    ("H", "Toggle hotkey help".to_owned()),
+                    ("M", multiple.to_owned()),
+                    ("Shift", t!("constrainttool-help-snapping").to_owned()),
+                    ("H", t!("constrainttool-help-toggle").to_owned()),
                 ];
             }
             keys.into_iter()
@@ -408,6 +425,9 @@ impl Shell {
             viewport.set_hover(hovered.clone());
         });
         self.hovered = hovered;
+        if crate::i18n::changed(&mut self.constraint_tool.lang) {
+            self.show_constraint_help(cx);
+        }
         self.draw_constraint_guides(spot, cx);
     }
 
@@ -461,7 +481,7 @@ impl Shell {
         let (kind, first, multiple, turns) = (tool.kind, tool.first, tool.multiple, tool.turns);
         match kind {
             Kind::Attachment | Kind::Bone => {
-                let class = kind.label();
+                let class = kind.attachment_class();
                 // A click on one already there places nothing.
                 self.commit_joints(cx, |dom, _| match spot {
                     Spot::Existing(_) => Vec::new(),

@@ -65,7 +65,7 @@ pub(crate) fn check(model: &Model) -> Vec<Issue> {
         issues.push(Issue {
             target: action.referent,
             kind: IssueKind::OutsideContext,
-            message: format!("{} is not inside an InputContext.", action.name),
+            message: t!("inputactions-outside-context", name = action.name),
         });
         action_issues(action, &mut issues);
         for binding in &action.bindings {
@@ -96,7 +96,10 @@ fn inputs(binding: &Binding) -> Vec<(InputId, String)> {
         .map(|(_, name)| (InputId::Key(name.clone()), name.clone()))
         .collect();
     if let Some((referent, name)) = &binding.ui_button {
-        list.push((InputId::Button(*referent), format!("Button: {name}")));
+        list.push((
+            InputId::Button(*referent),
+            t!("inputactions-button", name = name),
+        ));
     }
     list
 }
@@ -111,7 +114,11 @@ fn action_issues(action: &Action, issues: &mut Vec<Issue>) {
             issues.push(Issue {
                 target: action.referent,
                 kind: IssueKind::MissingFamily(family),
-                message: format!("{} has no binding for {}.", action.name, family.label()),
+                message: t!(
+                    "inputactions-missing-family",
+                    name = action.name,
+                    family = family.label()
+                ),
             });
         }
     }
@@ -165,9 +172,11 @@ fn binding_issues(
             } else {
                 IssueKind::DuplicateAcrossContexts { other: other_ref }
             },
-            message: format!(
-                "{label} is also bound by {}/{}.",
-                other.action.name, other.binding.name
+            message: t!(
+                "inputactions-duplicate",
+                input = label,
+                action = other.action.name,
+                binding = other.binding.name
             ),
         });
     }
@@ -189,7 +198,7 @@ fn binding_local_issues(action: &Action, binding: &Binding, issues: &mut Vec<Iss
     if !binding.scriptable && binding.keys.is_empty() && binding.ui_button.is_none() {
         push(
             IssueKind::NoInput,
-            format!("{} has no key and no UIButton.", binding.name),
+            t!("inputactions-no-input", name = binding.name),
         );
     }
 
@@ -205,43 +214,52 @@ fn binding_local_issues(action: &Action, binding: &Binding, issues: &mut Vec<Iss
     let composite = binding.keys.iter().find(|(p, _)| *p != "KeyCode");
 
     if binding.scriptable && (!binding.keys.is_empty() || binding.ui_button.is_some()) {
-        inconsistent(format!(
-            "{} is scriptable, so its keys and UIButton are ignored.",
-            binding.name
-        ));
+        inconsistent(t!("inputactions-scriptable-ignored", name = binding.name));
     }
     if known {
         match kind {
             ActionKind::Bool => {
                 if let Some((property, _)) = composite {
-                    inconsistent(format!("{property} is ignored by a Bool action."));
+                    inconsistent(t!(
+                        "inputactions-ignored",
+                        property = property,
+                        kind = "Bool"
+                    ));
                 }
             }
             ActionKind::Direction1D => {
                 for property in ["Left", "Right", "Forward", "Backward"] {
                     if has_key(property) {
-                        inconsistent(format!("{property} is ignored by a Direction1D action."));
+                        inconsistent(t!(
+                            "inputactions-ignored",
+                            property = property,
+                            kind = "Direction1D"
+                        ));
                     }
                 }
             }
             ActionKind::Direction2D => {
                 for property in ["Forward", "Backward"] {
                     if has_key(property) {
-                        inconsistent(format!("{property} is ignored by a Direction2D action."));
+                        inconsistent(t!(
+                            "inputactions-ignored",
+                            property = property,
+                            kind = "Direction2D"
+                        ));
                     }
                 }
             }
             ActionKind::ViewportPosition => {
                 if let Some((property, _)) = composite {
-                    inconsistent(format!(
-                        "{property} is ignored by a ViewportPosition action."
+                    inconsistent(t!(
+                        "inputactions-ignored",
+                        property = property,
+                        kind = "ViewportPosition"
                     ));
                 }
                 if let Some(name) = key_code {
                     if name != "MousePosition" && name != "TouchPosition" {
-                        inconsistent(format!(
-                            "{name} is not a position input for a ViewportPosition action."
-                        ));
+                        inconsistent(t!("inputactions-not-position", name = name));
                     }
                 }
             }
@@ -258,40 +276,38 @@ fn binding_local_issues(action: &Action, binding: &Binding, issues: &mut Vec<Iss
                         | "MousePosition"
                         | "TouchPosition"
                 ) {
-                    inconsistent(format!("{name} gives a vector, not a button or axis."));
+                    inconsistent(t!("inputactions-vector-input", name = name));
                 }
             }
         }
         if binding.ui_button.is_some() && kind != ActionKind::Bool {
-            inconsistent("UIButton only drives a Bool action.".to_string());
+            inconsistent(t!("inputactions-button-bool-only").to_string());
         }
     }
     if binding.pressed_threshold < binding.released_threshold {
-        inconsistent("PressedThreshold is below ReleasedThreshold.".to_string());
+        inconsistent(t!("inputactions-thresholds").to_string());
     }
     if !(1.0..=10.0).contains(&binding.response_curve) {
-        inconsistent("ResponseCurve is outside 1 to 10.".to_string());
+        inconsistent(t!("inputactions-curve-range").to_string());
     }
     if known
         && binding.response_curve != 1.0
         && !(kind == ActionKind::Direction2D
             && matches!(key_code, Some("Thumbstick1" | "Thumbstick2")))
     {
-        inconsistent(
-            "ResponseCurve only applies to a thumbstick on a Direction2D action.".to_string(),
-        );
+        inconsistent(t!("inputactions-curve-thumbstick").to_string());
     }
     if known {
         if binding.vector2_scaled && kind != ActionKind::Direction2D {
-            inconsistent("Vector2Scale only applies to a Direction2D action.".to_string());
+            inconsistent(t!("inputactions-vector2-scale").to_string());
         }
         if binding.vector3_scaled && kind != ActionKind::Direction3D {
-            inconsistent("Vector3Scale only applies to a Direction3D action.".to_string());
+            inconsistent(t!("inputactions-vector3-scale").to_string());
         }
     }
     for (i, (_, name)) in binding.keys.iter().enumerate() {
         if binding.keys[..i].iter().any(|(_, earlier)| earlier == name) {
-            inconsistent(format!("{name} is set more than once."));
+            inconsistent(t!("inputactions-set-twice", name = name));
         }
     }
 }

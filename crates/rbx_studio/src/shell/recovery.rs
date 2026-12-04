@@ -149,11 +149,7 @@ impl Shell {
 
         let state = &mut self.recovery;
         if dunce::canonicalize(&folder).is_ok_and(|folder| state.place.starts_with(folder)) {
-            self.output.push_warning(
-                "This place is in the Auto-Recovery folder, so no recovery copies are written \
-                 of it, and Ctrl+S saves it there. To keep working on it, use File › Save to File As… \
-                 to save it outside that folder.",
-            );
+            self.output.push_warning(t!("misc3-recovery-inside-folder"));
             return;
         }
         let copy = match recovery::claim(&folder, &state.place) {
@@ -162,10 +158,8 @@ impl Shell {
                 copy
             }
             Err(err) => {
-                self.output.push_warning(&format!(
-                    "Auto-Recovery could not lock its copy of this place ({err}), so it \
-                     writes no copies this session rather than risk another editor's."
-                ));
+                self.output
+                    .push_warning(&t!("misc3-recovery-lock-failed", err = err));
                 return;
             }
         };
@@ -186,22 +180,18 @@ impl Shell {
                     if old == copy {
                         self.recovery.copy = Some(copy.clone());
                     }
-                    self.output.push_warning(&format!(
-                        "Auto-Recovery found a copy of this place from an earlier session and \
-                         kept it as {} (Studio Settings › Files & recovery › Open auto-saves).",
-                        kept.display()
-                    ));
+                    self.output
+                        .push_warning(&t!("misc3-recovery-kept", path = kept.display()));
                 }
-                Err(err) if old == copy => self.output.push_warning(&format!(
-                    "Auto-Recovery found a copy of this place from an earlier session at {} \
-                     but could not move it aside ({err}), so it writes no copies this \
-                     session, leaving that one as it is.",
-                    old.display()
+                Err(err) if old == copy => self.output.push_warning(&t!(
+                    "misc3-recovery-move-failed-own",
+                    path = old.display(),
+                    err = err
                 )),
-                Err(err) => self.output.push_warning(&format!(
-                    "Auto-Recovery found a copy of this place from an earlier session at {} \
-                     but could not move it aside ({err}); it is left as it is.",
-                    old.display()
+                Err(err) => self.output.push_warning(&t!(
+                    "misc3-recovery-move-failed",
+                    path = old.display(),
+                    err = err
                 )),
             }
         }
@@ -278,7 +268,7 @@ impl Shell {
                     shell.recovery.changed = true;
                     shell
                         .output
-                        .push_warning(&format!("Auto-Recovery could not write a copy: {message}"));
+                        .push_warning(&t!("misc3-recovery-write-failed", err = message));
                     cx.notify();
                 }
             });

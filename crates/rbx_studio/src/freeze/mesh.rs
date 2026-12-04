@@ -61,20 +61,17 @@ pub(crate) fn plan(
     target: Ref,
     mesh: &rbx_mesh::Mesh,
 ) -> Result<Plan, String> {
-    let instance = dom.get(target).ok_or("the part is gone")?;
+    let instance = dom.get(target).ok_or(t!("freeze-part-gone"))?;
     if !freezable(dom, database, target) {
-        return Err(format!("{} is not a turned MeshPart", instance.name()));
+        return Err(t!("freeze-not-turned-mesh", name = instance.name()));
     }
     if has_bones(dom, target) {
         // A skinned mesh's vertices are bound to its bones' rest poses;
         // turning them alone would tear the skin from the rig.
-        return Err(format!(
-            "{} is skinned (it has Bones); freezing would break its rig",
-            instance.name()
-        ));
+        return Err(t!("freeze-skinned", name = instance.name()));
     }
-    let old = cframe_of(database, instance, "CFrame").ok_or("the part has no CFrame")?;
-    let size = vector_of(database, instance, "Size").ok_or("the part has no Size")?;
+    let old = cframe_of(database, instance, "CFrame").ok_or(t!("freeze-part-no-cframe"))?;
+    let size = vector_of(database, instance, "Size").ok_or(t!("freeze-part-no-size"))?;
     // Only a stored `InitialSize` counts, as in `rbx_viewer`'s fit: a class
     // default is not the extent of any particular mesh.
     let native = match instance.properties().get("InitialSize") {
@@ -96,7 +93,7 @@ pub(crate) fn plan(
         |(lo, hi), &p| (lo.min(p), hi.max(p)),
     );
     if !min.is_finite() {
-        return Err("the mesh has no vertices".to_string());
+        return Err(t!("freeze-no-vertices").to_string());
     }
     let centre = (min + max) / 2.0;
     let baked = ExportMesh {
@@ -175,9 +172,7 @@ pub(crate) fn apply(
     mesh_id: u64,
     native: Vec3,
 ) -> Result<(), String> {
-    let instance = dom
-        .get(plan.target)
-        .ok_or("the part was deleted meanwhile")?;
+    let instance = dom.get(plan.target).ok_or(t!("freeze-part-deleted"))?;
     let uri = format!("rbxassetid://{mesh_id}");
     let mut writes: Vec<(Ref, &str, Variant)> = Vec::new();
     for key in ["MeshId", "MeshContent"] {

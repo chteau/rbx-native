@@ -111,25 +111,27 @@ impl HomeWindow {
                 .child(error.to_string())
                 .into_any_element()
         });
-        let (verb, busy_label, weight, glyph, fg, fill, text) = if restore {
+        let (verb, title, busy_label, weight, glyph, fg, fill, text) = if restore {
             (
-                "Restore",
-                "Restoring\u{2026}",
+                t!("launcher3-restore"),
+                t!("launcher3-restore-title", name = name),
+                t!("launcher3-restoring"),
                 Weight::Primary,
                 "archive-restore",
                 ui::accent(),
                 tokens::accent_soft(),
-                "It goes back to your experiences on Roblox, set up as it was before it was archived. Your local file stays as is.",
+                t!("launcher3-restore-body"),
             )
         } else {
             (
-                "Archive",
-                "Archiving\u{2026}",
+                t!("launcher3-archive"),
+                t!("launcher3-archive-title", name = name),
+                t!("launcher3-archiving"),
                 Weight::Danger,
                 "archive",
                 ui::red(),
                 ui::red_soft(),
-                "It comes off Roblox and nobody can join it. You can restore it from this menu or the Creator Dashboard, and your local file stays as is.",
+                t!("launcher3-archive-body"),
             )
         };
         let confirm = if busy {
@@ -142,15 +144,20 @@ impl HomeWindow {
         ui::dialog(
             480.,
             ui::dialog_glyph(glyph, fg, fill),
-            format!("{verb} {name}?"),
+            title,
             text,
             body,
             vec![
-                ui::button("archive-cancel", "Cancel", Weight::Secondary, false)
-                    .when(!busy, |this| {
-                        this.on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
-                    })
-                    .into_any_element(),
+                ui::button(
+                    "archive-cancel",
+                    t!("launcher3-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .when(!busy, |this| {
+                    this.on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
+                })
+                .into_any_element(),
                 confirm,
             ],
         )

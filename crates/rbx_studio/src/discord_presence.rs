@@ -35,11 +35,11 @@ pub(crate) enum Kind {
 impl Kind {
     fn asset(self) -> (&'static str, &'static str) {
         match self {
-            Kind::Building => ("building", "Building"),
-            Kind::Scripting => ("scripting", "Scripting"),
-            Kind::UiDesigning => ("uidesigning", "Designing UI"),
-            Kind::Animating => ("animating", "Animating"),
-            Kind::Idling => ("idling", "Idle"),
+            Kind::Building => ("building", t!("misc2-presence-building")),
+            Kind::Scripting => ("scripting", t!("misc2-presence-scripting")),
+            Kind::UiDesigning => ("uidesigning", t!("misc2-presence-ui")),
+            Kind::Animating => ("animating", t!("misc2-presence-animating")),
+            Kind::Idling => ("idling", t!("misc2-presence-idle")),
         }
     }
 }
@@ -165,9 +165,9 @@ fn read_reply(pipe: &mut ipc::Pipe) -> Result<String, ()> {
 
 fn activity_json(activity: &Activity) -> String {
     let details = if activity.place.is_empty() {
-        "Editing in RbxNative".to_owned()
+        t!("misc2-presence-editing-app").to_owned()
     } else {
-        format!("Editing {}", activity.place)
+        t!("misc2-presence-editing", place = activity.place)
     };
     let state = if activity.detail.is_empty() {
         None
@@ -189,7 +189,7 @@ fn activity_json(activity: &Activity) -> String {
         state = state.as_deref().unwrap_or(""),
         start = activity.started,
         image = activity.kind.asset().0,
-        image_text = activity.kind.asset().1,
+        image_text = json_escape(activity.kind.asset().1),
         nonce = nonce(),
     )
 }

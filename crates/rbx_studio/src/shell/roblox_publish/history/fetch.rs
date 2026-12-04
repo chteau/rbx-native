@@ -48,11 +48,9 @@ pub(super) fn describe_read(err: &CloudError, scope: &str) -> String {
     match err {
         CloudError::Http {
             status: 401 | 403, ..
-        } => format!(
-            "The API key can\u{2019}t read this place: it needs {scope} on this experience \u{2014} Home \u{203a} Manage key. ({err})"
-        ),
+        } => t!("robloxpublish-key-cannot-read", scope = scope, error = err),
         CloudError::Http { status: 404, .. } => {
-            format!("Roblox has no such place or version. ({err})")
+            t!("robloxpublish-no-such-version", error = err)
         }
         _ => describe(err),
     }
@@ -97,7 +95,7 @@ pub(super) fn open_copy(place_id: u64, version: u64) -> Result<PathBuf, String> 
         .download_place_version(place_id, version)
         .map_err(|err| describe_read(&err, "legacy-asset:manage"))?;
     let dir = crate::home::places_dir()
-        .ok_or("no config directory to download into")?
+        .ok_or(t!("robloxpublish-no-download-dir"))?
         .join("versions");
     let ext = match crate::save::Format::sniff(&bytes) {
         crate::save::Format::Binary => "rbxl",
@@ -117,7 +115,7 @@ pub(super) fn open_copy(place_id: u64, version: u64) -> Result<PathBuf, String> 
     editor
         .arg(&path)
         .spawn()
-        .map_err(|err| format!("the editor couldn\u{2019}t be started: {err}"))?;
+        .map_err(|err| t!("robloxpublish-editor-not-started", message = err))?;
     Ok(path)
 }
 
@@ -168,9 +166,10 @@ pub(super) fn restore_with(
     publish: impl FnOnce(u64, u64, &[u8], PublishMode) -> Result<u64, CloudError>,
 ) -> Result<Restored, Failure> {
     let bytes = download(target.place_id, version).map_err(|err| {
-        Failure::before_sending(format!(
-            "Version {version} couldn\u{2019}t be downloaded: {}",
-            describe_read(&err, "legacy-asset:manage")
+        Failure::before_sending(t!(
+            "robloxpublish-download-failed",
+            version = version,
+            message = describe_read(&err, "legacy-asset:manage")
         ))
     })?;
     let warning = parse(&bytes).and_then(|dom| upload::not_updated(&dom));

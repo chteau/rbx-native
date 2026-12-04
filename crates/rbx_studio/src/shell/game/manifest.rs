@@ -48,12 +48,17 @@ pub(crate) fn is_manifest(path: &Path) -> bool {
 /// Reads and parses the manifest at `path`. The error is a line for the user
 /// naming the file. A manifest with no places is an error.
 pub(crate) fn read(path: &Path) -> Result<Manifest, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|err| format!("Couldn't read {}: {err}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        t!(
+            "game-manifest-read-failed",
+            path = path.display(),
+            err = err
+        )
+    })?;
     let manifest: Manifest = serde_json::from_str(&text)
-        .map_err(|err| format!("{} isn't a valid game file: {err}", path.display()))?;
+        .map_err(|err| t!("game-manifest-invalid", path = path.display(), err = err))?;
     if manifest.places.is_empty() {
-        return Err(format!("{} lists no places", path.display()));
+        return Err(t!("game-manifest-no-places", path = path.display()));
     }
     Ok(manifest)
 }
@@ -61,8 +66,13 @@ pub(crate) fn read(path: &Path) -> Result<Manifest, String> {
 /// Writes `manifest` to `path` as pretty-printed JSON, atomically
 /// (`crate::save::write_atomic`).
 pub(crate) fn write(path: &Path, manifest: &Manifest) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(manifest)
-        .map_err(|err| format!("Couldn't encode {}: {err}", path.display()))?;
+    let json = serde_json::to_string_pretty(manifest).map_err(|err| {
+        t!(
+            "game-manifest-encode-failed",
+            path = path.display(),
+            err = err
+        )
+    })?;
     crate::save::write_atomic(path, json.as_bytes())
 }
 

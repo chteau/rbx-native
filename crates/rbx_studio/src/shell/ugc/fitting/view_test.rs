@@ -26,7 +26,7 @@ fn order_buttons(
         return h_flex().child(
             ui::text(11., 14.)
                 .text_color(tokens::text3())
-                .child("Rigid"),
+                .child(t!("ugc5-rigid")),
         );
     };
     let arrow = |suffix: &str, glyph: &'static str| {
@@ -51,7 +51,7 @@ fn order_buttons(
         .child(
             ui::text(11.5, 16.)
                 .text_color(tokens::text2())
-                .child(format!("Order {order}")),
+                .child(t!("ugc5-order-value", order = order)),
         )
         .child(arrow("down", "chevron-down").on_click(move |_, w, cx| down(w, cx)))
         .child(arrow("up", "chevron-up").on_click(move |_, w, cx| up(w, cx)))
@@ -63,7 +63,7 @@ impl FittingWindow {
         match text.parse::<u64>() {
             Ok(id) if id > 0 => self.set_body(Body::Player(id), cx),
             _ => {
-                self.avatar = Job::Failed(format!("\u{201c}{text}\u{201d} is not a user ID"));
+                self.avatar = Job::Failed(t!("ugc5-bad-user-id", text = text));
                 cx.notify();
             }
         }
@@ -71,15 +71,27 @@ impl FittingWindow {
 
     fn body_card(&self, cx: &mut Context<Self>) -> Div {
         let presets = [
-            (Body::Preset(BodyScale::Normal), "Normal"),
-            (Body::Preset(BodyScale::Slender), "Slender"),
-            (Body::Preset(BodyScale::Classic), "Classic"),
+            (
+                Body::Preset(BodyScale::Normal),
+                "Normal",
+                t!("ugc5-body-normal"),
+            ),
+            (
+                Body::Preset(BodyScale::Slender),
+                "Slender",
+                t!("ugc5-body-slender"),
+            ),
+            (
+                Body::Preset(BodyScale::Classic),
+                "Classic",
+                t!("ugc5-body-classic"),
+            ),
         ];
         let mut pills: Vec<Stateful<Div>> = presets
             .into_iter()
-            .map(|(body, label)| {
+            .map(|(body, id, label)| {
                 choice(
-                    SharedString::from(format!("ugc-fit-body-{label}")),
+                    SharedString::from(format!("ugc-fit-body-{id}")),
                     label,
                     Some("person-standing"),
                     self.body == body,
@@ -95,7 +107,7 @@ impl FittingWindow {
         pills.push(
             choice(
                 "ugc-fit-body-player",
-                "Player",
+                t!("ugc5-player"),
                 Some("user"),
                 matches!(self.body, Body::Player(_)),
                 true,
@@ -105,7 +117,7 @@ impl FittingWindow {
         pills.push(
             choice(
                 "ugc-fit-body-me",
-                "My Avatar",
+                t!("ugc5-my-avatar"),
                 Some("user-round"),
                 self.body == Body::MyAvatar,
                 true,
@@ -130,17 +142,14 @@ impl FittingWindow {
                     .child(
                         ui::text(12., 16.)
                             .text_color(tokens::text2())
-                            .child("Downloading the avatar\u{2026}"),
+                            .child(t!("ugc5-avatar-downloading")),
                     ),
             ),
             (Job::Failed(e), _) => Some(note("circle-x", tokens::text_error(), e.clone())),
             (Job::Ready(a), _) => Some(note(
                 "badge-check",
                 ui::green(),
-                format!(
-                    "Wearing the avatar\u{2019}s {} items with this one.",
-                    a.fetched.worn.len()
-                ),
+                tn!(a.fetched.worn.len(), "ugc5-avatar-wearing"),
             )),
             (Job::Idle, _) => None,
         };
@@ -148,20 +157,25 @@ impl FittingWindow {
             .gap(px(GAP))
             .child(choices(pills))
             .child(group(
-                "Player",
+                t!("ugc5-player"),
                 h_flex()
                     .gap(px(8.))
                     .child(div().flex_1().child(user))
                     .child(
-                        ui::button("ugc-fit-load-player", "Load", Weight::Secondary, true)
-                            .on_click(cx.listener(|v, _, _, cx| v.load_player(cx))),
+                        ui::button(
+                            "ugc-fit-load-player",
+                            t!("ugc5-load"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.load_player(cx))),
                     ),
             ))
             .children(status);
         card(
             "person-standing",
-            "Body",
-            "Stock bodies, a player\u{2019}s avatar, or yours (needs an API key)",
+            t!("ugc5-body-title"),
+            t!("ugc5-body-hint"),
             body,
         )
     }
@@ -170,7 +184,7 @@ impl FittingWindow {
         let pills = Motion::ALL.map(|m| {
             choice(
                 SharedString::from(format!("ugc-fit-anim-{}", m.label())),
-                m.label(),
+                m.name(),
                 None,
                 self.motion == Some(m),
                 true,
@@ -178,18 +192,23 @@ impl FittingWindow {
             .on_click(cx.listener(move |v, _, _, cx| v.play(m, cx)))
         });
         let (glyph, label) = if self.playing {
-            ("pause", "Pause")
+            ("pause", t!("ugc5-pause"))
         } else {
-            ("play", "Play")
+            ("play", t!("ugc5-play"))
         };
         let toggle_play = ui::icon_button("ugc-fit-play", glyph, label, Weight::Secondary, true)
             .on_click(cx.listener(|v, _, _, cx| v.toggle_play(cx)));
-        let stop = ui::icon_button("ugc-fit-stop", "square", "Rest", Weight::Ghost, true).on_click(
-            cx.listener(|v, _, _, cx| {
-                v.stop_motion(cx);
-                cx.notify();
-            }),
-        );
+        let stop = ui::icon_button(
+            "ugc-fit-stop",
+            "square",
+            t!("ugc5-rest"),
+            Weight::Ghost,
+            true,
+        )
+        .on_click(cx.listener(|v, _, _, cx| {
+            v.stop_motion(cx);
+            cx.notify();
+        }));
         let status = match &self.clip {
             Job::Busy => Some(
                 h_flex()
@@ -198,7 +217,7 @@ impl FittingWindow {
                     .child(
                         ui::text(12., 16.)
                             .text_color(tokens::text2())
-                            .child("Downloading the animation\u{2026}"),
+                            .child(t!("ugc5-animation-downloading")),
                     ),
             ),
             Job::Failed(e) => Some(note("circle-x", tokens::text_error(), e.clone())),
@@ -211,8 +230,8 @@ impl FittingWindow {
             .children(status);
         card(
             "film",
-            "Animation",
-            "Roblox\u{2019}s default Animate clips",
+            t!("ugc5-animation-title"),
+            t!("ugc5-animation-hint"),
             body,
         )
     }
@@ -242,7 +261,7 @@ impl FittingWindow {
         let reset = ui::icon_button(
             "ugc-fit-reset-scales",
             "rotate-ccw",
-            "Reset",
+            t!("ugc5-reset"),
             Weight::Secondary,
             true,
         )
@@ -256,12 +275,7 @@ impl FittingWindow {
             .gap(px(8.))
             .children(rows)
             .child(h_flex().child(div().flex_1()).child(reset));
-        card(
-            "ruler",
-            "Body scale",
-            "The Humanoid\u{2019}s six scales",
-            body,
-        )
+        card("ruler", t!("ugc5-body-scale"), t!("ugc5-scales-hint"), body)
     }
 
     fn layer_row(&self, index: usize, layer: &Layer, cx: &mut Context<Self>) -> Div {
@@ -300,7 +314,7 @@ impl FittingWindow {
         let name = self
             .source
             .as_ref()
-            .map_or("This item".into(), |s| s.name.clone());
+            .map_or(t!("ugc5-this-item").into(), |s| s.name.clone());
         let this = cx.entity();
         let (up, down) = (this.clone(), this);
         let mine = h_flex()
@@ -346,8 +360,8 @@ impl FittingWindow {
         );
         card(
             "layers",
-            "Layer with",
-            "Catalog garments and the place\u{2019}s accessories; higher Order is worn over lower",
+            t!("ugc5-layers-title"),
+            t!("ugc5-layers-hint"),
             body,
         )
     }

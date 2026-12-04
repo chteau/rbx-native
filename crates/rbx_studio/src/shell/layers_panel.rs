@@ -112,7 +112,7 @@ impl Shell {
                 "layers-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Layers dock options",
+                t!("misc6-layers-options"),
             ),
             self.move_items(Panel::Layers),
             cx,
@@ -144,13 +144,15 @@ impl Shell {
                     .w_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.layers.panel.scroll)
-                    .child(heading("Layers"))
+                    .child(heading(t!("misc6-layers-heading")))
                     .when(layer_rows.is_empty(), |this| {
-                        this.child(empty("No layers yet"))
+                        this.child(empty(t!("misc6-layers-empty")))
                     })
                     .children(layer_rows)
-                    .child(heading("Notes"))
-                    .when(note_rows.is_empty(), |this| this.child(empty("No notes")))
+                    .child(heading(t!("misc6-notes-heading")))
+                    .when(note_rows.is_empty(), |this| {
+                        this.child(empty(t!("misc6-notes-empty")))
+                    })
                     .children(note_rows),
             )
             .into_any_element();
@@ -168,19 +170,19 @@ impl Shell {
             .border_b_1()
             .border_color(tokens::border())
             .child(
-                chrome::button("layers-add", "+ Layer", false)
+                chrome::button("layers-add", t!("misc6-layers-add"), false)
                     .track_focus(&self.tab_order.claim(cx))
                     .on_click(cx.listener(|shell, _, _, cx| shell.add_layer(cx))),
             )
             .child(
-                chrome::button("layers-assign", "Assign selection", false)
+                chrome::button("layers-assign", t!("misc6-layers-assign"), false)
                     .track_focus(&self.tab_order.claim(cx))
                     .on_click(
                         cx.listener(|shell, _, _, cx| shell.assign_selection_to_active_layer(cx)),
                     ),
             )
             .child(
-                chrome::button("layers-pin", "Pin note", false)
+                chrome::button("layers-pin", t!("misc6-layers-pin"), false)
                     .track_focus(&self.tab_order.claim(cx))
                     .on_click(cx.listener(|shell, _, window, cx| shell.pin_note(window, cx))),
             )

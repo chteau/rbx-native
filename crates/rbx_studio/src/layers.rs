@@ -126,10 +126,10 @@ pub(crate) fn layers(dom: &WeakDom) -> Vec<Layer> {
 /// Defines a new layer and returns its id: `L1`, `L2`, … the first not
 /// already defined. Refused without a `Workspace` or with a blank name.
 pub(crate) fn add_layer(dom: &mut WeakDom, name: &str, color: Rgb) -> Result<String, String> {
-    let ws = workspace(dom).ok_or("The place has no Workspace")?;
+    let ws = workspace(dom).ok_or(t!("misc2-layer-no-workspace"))?;
     let name = name.trim();
     if name.is_empty() {
-        return Err("A layer needs a name".to_owned());
+        return Err(t!("misc2-layer-needs-name").to_owned());
     }
     let taken = attributes(dom, ws);
     let id = (1..)
@@ -142,27 +142,27 @@ pub(crate) fn add_layer(dom: &mut WeakDom, name: &str, color: Rgb) -> Result<Str
 
 /// Refused for an unknown id or a blank name.
 pub(crate) fn rename_layer(dom: &mut WeakDom, id: &str, name: &str) -> Result<(), String> {
-    let layer = definition(dom, id).ok_or_else(|| format!("No layer {id}"))?;
+    let layer = definition(dom, id).ok_or_else(|| t!("misc2-layer-unknown", id = id))?;
     let name = name.trim();
     if name.is_empty() {
-        return Err("A layer needs a name".to_owned());
+        return Err(t!("misc2-layer-needs-name").to_owned());
     }
-    let ws = workspace(dom).ok_or("The place has no Workspace")?;
+    let ws = workspace(dom).ok_or(t!("misc2-layer-no-workspace"))?;
     put_attribute(dom, ws, &def_key(id), Some(encode_def(name, layer.color)))
 }
 
 /// Refused for an unknown id.
 pub(crate) fn recolor_layer(dom: &mut WeakDom, id: &str, color: Rgb) -> Result<(), String> {
-    let layer = definition(dom, id).ok_or_else(|| format!("No layer {id}"))?;
-    let ws = workspace(dom).ok_or("The place has no Workspace")?;
+    let layer = definition(dom, id).ok_or_else(|| t!("misc2-layer-unknown", id = id))?;
+    let ws = workspace(dom).ok_or(t!("misc2-layer-no-workspace"))?;
     put_attribute(dom, ws, &def_key(id), Some(encode_def(&layer.name, color)))
 }
 
 /// Removes the definition and every instance's membership of it. Refused
 /// for an unknown id.
 pub(crate) fn delete_layer(dom: &mut WeakDom, id: &str) -> Result<(), String> {
-    definition(dom, id).ok_or_else(|| format!("No layer {id}"))?;
-    let ws = workspace(dom).ok_or("The place has no Workspace")?;
+    definition(dom, id).ok_or_else(|| t!("misc2-layer-unknown", id = id))?;
+    let ws = workspace(dom).ok_or(t!("misc2-layer-no-workspace"))?;
     for member in members(dom, id) {
         put_attribute(dom, member, MEMBER_ATTRIBUTE, None)?;
     }
@@ -195,12 +195,12 @@ pub(crate) fn layer_of(dom: &WeakDom, referent: Ref) -> Option<String> {
 /// referent is gone; services and `Workspace` itself are refused too.
 pub(crate) fn assign(dom: &mut WeakDom, refs: &[Ref], id: Option<&str>) -> Result<(), String> {
     if let Some(id) = id {
-        definition(dom, id).ok_or_else(|| format!("No layer {id}"))?;
+        definition(dom, id).ok_or_else(|| t!("misc2-layer-unknown", id = id))?;
     }
     for &r in refs {
-        let instance = dom.get(r).ok_or("The instance is gone")?;
+        let instance = dom.get(r).ok_or(t!("misc2-layer-instance-gone"))?;
         if dom.parent(r).is_none() || instance.class() == "Workspace" {
-            return Err(format!("{} cannot be put on a layer", instance.name()));
+            return Err(t!("misc2-layer-refused", name = instance.name()));
         }
     }
     for &r in refs {

@@ -62,13 +62,14 @@ pub(crate) enum Blocked {
 impl Blocked {
     pub(crate) fn reason(&self) -> String {
         match self {
-            Blocked::DevBuild => "A development build doesn\u{2019}t update itself.".to_owned(),
-            Blocked::Flatpak => "Installed from Flathub, which keeps it up to date.".to_owned(),
-            Blocked::ReadOnly(dir) => format!(
-                "{} isn\u{2019}t writable, so whatever installed RbxNative there updates it.",
-                dir.display()
-            ),
-            Blocked::Platform => "There are no release builds for this platform.".to_owned(),
+            Blocked::DevBuild => t!("updater-blocked-dev-build").to_owned(),
+            Blocked::Flatpak => t!("updater-blocked-flatpak").to_owned(),
+            // An empty path: the install folder couldn't be found.
+            Blocked::ReadOnly(dir) if dir.as_os_str().is_empty() => {
+                t!("updater-blocked-read-only-unknown").to_owned()
+            }
+            Blocked::ReadOnly(dir) => t!("updater-blocked-read-only", dir = dir.display()),
+            Blocked::Platform => t!("updater-blocked-platform").to_owned(),
         }
     }
 }
@@ -112,7 +113,7 @@ fn find_blocked() -> Option<Blocked> {
     match install::Location::current() {
         Ok(location) if install::writable(location.dir()) => None,
         Ok(location) => Some(Blocked::ReadOnly(location.dir().to_owned())),
-        Err(_) => Some(Blocked::ReadOnly(PathBuf::from("The install folder"))),
+        Err(_) => Some(Blocked::ReadOnly(PathBuf::new())),
     }
 }
 
@@ -169,7 +170,7 @@ impl Prefs {
         let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         let mut prefs = Self::load();
         change(&mut prefs);
-        let path = Self::path().ok_or("no config folder")?;
+        let path = Self::path().ok_or(t!("updater-error-no-config"))?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         }
@@ -309,7 +310,7 @@ pub(crate) fn finish() -> Status {
 }
 
 fn run() -> Result<Status, String> {
-    let current = current().ok_or("not a release build")?;
+    let current = current().ok_or(t!("updater-error-not-release"))?;
     let agent = agent();
     let latest = release::Release::parse(&get_text(
         &agent,
@@ -325,7 +326,7 @@ fn run() -> Result<Status, String> {
     {
         return Ok(Status::Installed(version));
     }
-    let target = release::TARGET.ok_or("no release builds for this platform")?;
+    let target = release::TARGET.ok_or(t!("updater-error-no-platform"))?;
     let location = install::Location::current()?;
     let package = latest.asset(&location.package_name(&version, target))?;
     let sums = get_text(&agent, &latest.asset(release::SUMS)?.browser_download_url)?;
@@ -340,10 +341,7 @@ fn run() -> Result<Status, String> {
     let archive = staging.path().join(&package.name);
     let actual = download(&agent, &package.browser_download_url, &archive)?;
     if actual != expected {
-        return Err(format!(
-            "{} does not match its signed checksum",
-            package.name
-        ));
+        return Err(t!("updater-error-checksum", name = package.name));
     }
     location.install(&archive, staging.path())?;
     #[cfg(windows)]
@@ -404,7 +402,10 @@ fn download(agent: &ureq::Agent, url: &str, path: &Path) -> Result<String, Strin
         }
         total += read as u64;
         if total > MAX_PACKAGE {
-            return Err(failed(&format!("bigger than {} MiB", MAX_PACKAGE >> 20)));
+            return Err(failed(&t!(
+                "updater-error-too-big",
+                size = MAX_PACKAGE >> 20
+            )));
         }
         hasher.update(&buffer[..read]);
         file.write_all(&buffer[..read]).map_err(|e| failed(&e))?;

@@ -59,10 +59,7 @@ impl Shell {
                     .truncate()
                     .text_size(tokens::text_sm())
                     .text_color(tokens::text_muted())
-                    .child(match sheets {
-                        1 => SharedString::from("1 style sheet"),
-                        n => format!("{n} style sheets").into(),
-                    }),
+                    .child(SharedString::from(tn!(sheets, "misc9-style-sheets"))),
             )
             .child(self.new_sheet_button(cx))
             .into_any_element()
@@ -87,7 +84,7 @@ impl Shell {
                     .text_size(tokens::text_md())
                     .font_weight(tokens::WEIGHT_BOLD)
                     .text_color(tokens::text_strong())
-                    .child("No style sheets yet"),
+                    .child(t!("misc9-style-empty-title")),
             )
             .child(
                 div()
@@ -95,9 +92,7 @@ impl Shell {
                     .text_size(tokens::text_sm())
                     .line_height(tokens::line_sm())
                     .text_color(tokens::text_muted())
-                    .child(
-                        "A StyleSheet holds rules that restyle every matching GUI object at once.",
-                    ),
+                    .child(t!("misc9-style-empty-describe")),
             )
             .child(
                 div()
@@ -108,7 +103,7 @@ impl Shell {
     }
 
     fn new_sheet_button(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        chrome::button("style-new-sheet", "New StyleSheet", false)
+        chrome::button("style-new-sheet", t!("misc9-style-new-sheet"), false)
             .track_focus(&self.tab_order.claim(cx))
             .on_click(cx.listener(|shell, _, _, cx| {
                 let mut sheet = None;
@@ -186,8 +181,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (icon, label) = match open {
-            true => (IconName::ChevronDown, "Collapse"),
-            false => (IconName::ChevronRight, "Expand"),
+            true => (IconName::ChevronDown, t!("misc9-style-collapse")),
+            false => (IconName::ChevronRight, t!("misc9-style-expand")),
         };
         keep_selection(chrome::icon_button(id, icon, label))
             .track_focus(&self.tab_order.claim(cx))
@@ -233,7 +228,7 @@ impl Shell {
             Some(target) => keep_selection(chrome::icon_button(
                 ("style-link", id),
                 IconName::Link2,
-                "Link to the selected ScreenGui",
+                t!("misc9-style-link"),
             ))
             .track_focus(&self.tab_order.claim(cx))
             .on_click(cx.listener(move |shell, _, _, cx| {
@@ -253,15 +248,13 @@ impl Shell {
                 .justify_center()
                 .cursor_not_allowed()
                 .text_color(tokens::text_disabled())
-                .tooltip(|window, cx| {
-                    tooltip::text("Select a ScreenGui to link this sheet to it", window, cx)
-                })
+                .tooltip(|window, cx| tooltip::text(t!("misc9-style-link-unavailable"), window, cx))
                 .child(Icon::new(IconName::Link2).size(tokens::text_md())),
         };
         let add_rule = keep_selection(chrome::icon_button(
             ("style-add-rule", id),
             IconName::Plus,
-            "Add rule",
+            t!("misc9-style-add-rule"),
         ))
         .track_focus(&self.tab_order.claim(cx))
         .on_click(cx.listener(move |shell, _, _, cx| {
@@ -327,7 +320,7 @@ impl Shell {
             .pl(indent(1))
             .text_size(tokens::text_sm())
             .text_color(tokens::text_muted())
-            .child("No rules yet. Add one with +.")
+            .child(t!("misc9-style-no-rules"))
             .into_any_element()
     }
 
@@ -364,7 +357,7 @@ impl Shell {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(SharedString::from(format!("Derives {sheet}"))),
+                .child(SharedString::from(t!("misc9-style-derives", sheet = sheet))),
         )
         .child(
             div()

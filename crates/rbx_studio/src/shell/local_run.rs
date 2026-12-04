@@ -324,12 +324,12 @@ fn queue_players(
 fn test_players_note(count: usize, name: &str, note: &str) -> String {
     let players = match count {
         1 => "Player1".to_owned(),
-        n => format!("Player1 to Player{n}"),
+        n => t!("localrun-player-range", n = n),
     };
-    if note == format!("Playing as {name}") {
-        format!("Playing as {players}, wearing {name}\u{2019}s avatar")
+    if note == t!("localrun2-playing-as", name = name) {
+        t!("localrun-playing-wearing", players = players, name = name)
     } else {
-        format!("Playing as {players}. {note}")
+        t!("localrun-playing-note", players = players, note = note)
     }
 }
 
@@ -572,7 +572,7 @@ fn push_rows(
 /// The name a view goes by: Server, or the player's.
 pub(crate) fn view_label(session: &rbx_sim::Session, view: rbx_sim::Peer) -> String {
     match view {
-        rbx_sim::Peer::Server => "Server".to_owned(),
+        rbx_sim::Peer::Server => t!("localrun-view-server").to_owned(),
         rbx_sim::Peer::Client(i) => session
             .clients
             .get(i)
@@ -590,66 +590,66 @@ fn purchase_text(
         .clients
         .iter()
         .find(|c| c.player == prompt.player)
-        .map_or_else(|| "A player".to_owned(), |c| c.name.clone());
+        .map_or_else(
+            || t!("localrun-purchase-someone").to_owned(),
+            |c| c.name.clone(),
+        );
     let what = match prompt.kind.as_str() {
-        "Product" => format!("developer product {}", prompt.id),
-        "GamePass" => format!("game pass {}", prompt.id),
-        "Bundle" => format!("bundle {}", prompt.id),
-        "Subscription" => format!("subscription {}", prompt.subscription),
+        "Product" => t!("localrun-purchase-product", id = prompt.id),
+        "GamePass" => t!("localrun-purchase-game-pass", id = prompt.id),
+        "Bundle" => t!("localrun-purchase-bundle", id = prompt.id),
+        "Subscription" => t!("localrun-purchase-subscription", id = prompt.subscription),
         "GroupService.PromptJoinAsync" => {
             return (
-                "Join group (test)".to_owned(),
-                format!(
-                    "{who} is asked to join group {}. This is a test: nobody joins anything.",
-                    prompt.id
-                ),
+                t!("localrun-group-title").to_owned(),
+                t!("localrun-group-text", who = who, id = prompt.id),
             )
         }
         "MarketplaceService.PromptBulkPurchase" => {
-            format!("{} avatar items ({})", prompt.id, prompt.subscription)
+            tn!(
+                prompt.id,
+                "localrun-purchase-avatar-items",
+                detail = prompt.subscription
+            )
         }
-        "MarketplaceService.PromptRobloxSubscriptionPurchase" => "a Roblox subscription".to_owned(),
+        "MarketplaceService.PromptRobloxSubscriptionPurchase" => {
+            t!("localrun-purchase-roblox-subscription").to_owned()
+        }
         "MarketplaceService.PromptRobuxTransferAsync" => {
             let receiver = prompt.subscription.split(',').nth(1).unwrap_or("?");
             return (
-                "Robux transfer (test)".to_owned(),
-                format!(
-                    "{who} sends {} Robux to user {receiver}. This is a test: no Robux move.",
-                    prompt.id
+                t!("localrun-transfer-title").to_owned(),
+                t!(
+                    "localrun-transfer-text",
+                    who = who,
+                    amount = prompt.id,
+                    receiver = receiver
                 ),
             );
         }
         "MarketplaceService.PromptCancelSubscription" => {
             return (
-                "Cancel subscription (test)".to_owned(),
-                format!(
-                    "{who} is asked to cancel subscription {}. This is a test: nothing is charged or refunded.",
-                    prompt.subscription
-                ),
+                t!("localrun-cancel-title").to_owned(),
+                t!("localrun-cancel-text", who = who, id = prompt.subscription),
             );
         }
         kind if kind.starts_with("AvatarEditorService.") => {
-            let what = match kind.trim_start_matches("AvatarEditorService.Prompt") {
-                "SaveAvatar" => "save this avatar",
-                "CreateOutfit" => "create an outfit",
-                "DeleteOutfit" => "delete an outfit",
-                "RenameOutfit" => "rename an outfit",
-                "UpdateOutfit" => "update an outfit",
-                "SetFavorite" => "change a favorite",
-                _ => "let the game read their inventory",
+            let text = match kind.trim_start_matches("AvatarEditorService.Prompt") {
+                "SaveAvatar" => t!("localrun-avatar-save", who = who),
+                "CreateOutfit" => t!("localrun-avatar-create-outfit", who = who),
+                "DeleteOutfit" => t!("localrun-avatar-delete-outfit", who = who),
+                "RenameOutfit" => t!("localrun-avatar-rename-outfit", who = who),
+                "UpdateOutfit" => t!("localrun-avatar-update-outfit", who = who),
+                "SetFavorite" => t!("localrun-avatar-favorite", who = who),
+                _ => t!("localrun-avatar-inventory", who = who),
             };
-            return (
-                "Avatar (test)".to_owned(),
-                format!(
-                    "The game asks {who} to {what}. This is a test: nothing changes on the account."
-                ),
-            );
+            return (t!("localrun-avatar-title").to_owned(), text);
         }
-        _ => format!("item {}", prompt.id),
+        _ => t!("localrun-purchase-item", id = prompt.id),
     };
     (
-        "Test purchase".to_owned(),
-        format!("{who} wants to buy {what}. This is a test: nothing is charged."),
+        t!("localrun-purchase-title").to_owned(),
+        t!("localrun-purchase-text", who = who, what = what),
     )
 }
 
@@ -761,7 +761,7 @@ impl Shell {
         self.play.live.local.starting = true;
         push_row(
             &mut self.output,
-            Feedback::Info("Play (local): getting your avatar\u{2026}".to_owned()),
+            Feedback::Info(t!("localrun-getting-avatar").to_owned()),
         );
         cx.notify();
         let universe = crate::home::link_of(&self.path).map_or(0, |l| l.universe_id);
@@ -803,7 +803,7 @@ impl Shell {
             Err(why) => {
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("Local Run couldn\u{2019}t start: {why}")),
+                    Feedback::Error(t!("localrun-start-failed", why = why)),
                 );
                 cx.notify();
                 return;
@@ -944,7 +944,7 @@ impl Shell {
         if windowed {
             push_row(
                 &mut self.output,
-                Feedback::Info("Server & Clients started".to_owned()),
+                Feedback::Info(t!("localrun-clients-started").to_owned()),
             );
             self.local_run_open_windows(output, cx);
             if let Some(note) = note {
@@ -964,9 +964,9 @@ impl Shell {
         self.properties = Properties::new(self.database.clone());
         self.rebuild_explorer(cx);
         let started = if playing {
-            "Play (local) started"
+            t!("localrun-play-started")
         } else {
-            "Local Run started"
+            t!("localrun-run-started")
         };
         push_row(&mut self.output, Feedback::Info(started.to_owned()));
         if let Some(note) = note {
@@ -1043,7 +1043,7 @@ impl Shell {
         if let Some(why) = run.session.take_join_failures().into_iter().next() {
             push_row(
                 &mut self.output,
-                Feedback::Error(format!("Play (local) couldn\u{2019}t start: {why}")),
+                Feedback::Error(t!("localrun-play-failed", why = why)),
             );
             self.local_run_stop(cx);
             return;
@@ -1134,7 +1134,7 @@ impl Shell {
         run.session.leave(count - 1);
         push_row(
             &mut self.output,
-            Feedback::Info(format!("{name} left the game")),
+            Feedback::Info(t!("localrun-player-left", name = name)),
         );
         cx.notify();
     }
@@ -1214,7 +1214,7 @@ impl Shell {
             ..
         } = run;
         drop(task);
-        let bye = Down::Ended(format!("{} ended the session.", self.presence_name()));
+        let bye = Down::Ended(t!("localrun-session-ended", name = self.presence_name()));
         for to in remote.end() {
             self.play.live.local.remote.send_down(to, &bye);
         }
@@ -1235,8 +1235,9 @@ impl Shell {
             }
             push_row(
                 &mut self.output,
-                Feedback::Info(format!(
-                    "Server & Clients ended after {seconds:.1} s of game time"
+                Feedback::Info(t!(
+                    "localrun-clients-ended",
+                    seconds = format!("{seconds:.1}")
                 )),
             );
             cx.notify();
@@ -1262,8 +1263,9 @@ impl Shell {
         push_rows(&mut self.output, output, playing);
         push_row(
             &mut self.output,
-            Feedback::Info(format!(
-                "Local Run stopped after {seconds:.1} s of game time"
+            Feedback::Info(t!(
+                "localrun-run-stopped",
+                seconds = format!("{seconds:.1}")
             )),
         );
         cx.notify();
@@ -1283,7 +1285,11 @@ impl Shell {
                 Err(why) => {
                     push_row(
                         &mut self.output,
-                        Feedback::Error(format!("Teleport to {} failed: {why}", file.display())),
+                        Feedback::Error(t!(
+                            "localrun-teleport-failed",
+                            file = file.display(),
+                            why = why
+                        )),
                     );
                     return;
                 }
@@ -1323,7 +1329,7 @@ impl Shell {
             .then_some(run.session.clients.len().saturating_sub(carried.len()));
         push_row(
             &mut self.output,
-            Feedback::Info(format!("Teleporting to place {place}\u{2026}")),
+            Feedback::Info(t!("localrun-teleporting", place = place)),
         );
         self.play.live.local.arriving = Some(Arriving {
             place: target,
@@ -1471,7 +1477,7 @@ impl Shell {
         if let Some(divergence) = diverged {
             push_row(
                 &mut self.output,
-                Feedback::Error(format!("Replay {divergence}")),
+                Feedback::Error(t!("localrun-replay-divergence", divergence = divergence)),
             );
             if let Some(replay) = run.replay.as_mut() {
                 replay.divergence = Some(divergence);
@@ -1530,7 +1536,7 @@ impl Shell {
         for (name, message) in &kicked {
             push_row(
                 &mut self.output,
-                Feedback::Info(format!("{name} was kicked: {message}")),
+                Feedback::Info(t!("localrun-player-kicked", name = name, message = message)),
             );
         }
         if let Some(player) = viewed_player {

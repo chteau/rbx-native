@@ -244,7 +244,7 @@ pub(crate) fn set_rule_property(
     let mut properties = decode(instance);
 
     let class = class_of(database, &selector, name)
-        .ok_or_else(|| format!("no GUI class has a {name} property"))?;
+        .ok_or_else(|| t!("styleeditor-no-class-property", name = name))?;
 
     let value = if is_token(text.trim()) {
         // A `$Token` reference stands in for a value of any type and is
@@ -259,7 +259,7 @@ pub(crate) fn set_rule_property(
             // the property's real type, so the dump answers that instead.
             Some(value) if !is_token_value(value) => value.clone(),
             _ => zero(database, class, name)
-                .ok_or_else(|| format!("{name} has a type this editor cannot write"))?,
+                .ok_or_else(|| t!("styleeditor-unwritable-type", name = name))?,
         };
         edit::parse(&current, database, class, name, text)?
     };
@@ -279,7 +279,7 @@ pub(crate) fn remove_rule_property(
     let selector = text(instance, SELECTOR_PROPERTY).to_owned();
     let mut properties = decode(instance);
     if properties.remove(name).is_none() {
-        return Err(format!("{name} is not one of this rule's properties"));
+        return Err(t!("styleeditor-not-rule-property", name = name));
     }
     let class = class_of(database, &selector, name).unwrap_or(FALLBACK_CLASSES[0]);
     write_properties(dom, database, rule, class, &properties)
@@ -304,7 +304,7 @@ fn write_properties(
             .resolve_property(class, name)
             .map(|property| property.value_type.clone())
     })
-    .ok_or_else(|| "this rule holds a property type that cannot be written back".to_owned())?;
+    .ok_or_else(|| t!("styleeditor-unwritable-rule").to_owned())?;
 
     dom.set_property(
         rule,
@@ -429,9 +429,7 @@ pub(crate) fn add_link(
 ) -> Result<Ref, String> {
     let class = dom.get(parent).ok_or_else(gone)?.class().to_owned();
     if !database.is_subclass_of(&class, "LayerCollector") {
-        return Err(format!(
-            "a StyleLink styles the tree under a ScreenGui, not a {class}"
-        ));
+        return Err(t!("styleeditor-link-parent", class = class));
     }
     let link = dom.new_instance(LINK_CLASS, LINK_CLASS, Some(parent));
     let _ = dom.set_property(link, SHEET_PROPERTY, Variant::Ref(sheet));
@@ -447,7 +445,7 @@ fn is_token_value(value: &Variant) -> bool {
 }
 
 fn gone() -> String {
-    "the instance no longer exists".to_owned()
+    t!("styleeditor-instance-gone").to_owned()
 }
 
 #[cfg(test)]

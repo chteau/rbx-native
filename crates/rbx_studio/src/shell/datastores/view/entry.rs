@@ -110,7 +110,7 @@ impl DataStoresWindow {
                             div()
                                 .text_size(px(15.))
                                 .font_weight(FontWeight::BOLD)
-                                .child("New entry"),
+                                .child(t!("datastores4-new-entry")),
                         )
                         .child(
                             div()
@@ -127,7 +127,7 @@ impl DataStoresWindow {
             }
             return div()
                 .text_color(tokens::text3())
-                .child("Select a key to see its value.")
+                .child(t!("datastores4-select-key"))
                 .into_any_element();
         };
         let key = entry.key.clone();
@@ -152,19 +152,37 @@ impl DataStoresWindow {
                             .font_weight(FontWeight::BOLD),
                     )
                     .child(
-                        ui::icon_button("ds-copy-key", "copy", "Copy key", Weight::Ghost, true)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.copy(copy_key.clone(), "the key", cx)
-                            })),
+                        ui::icon_button(
+                            "ds-copy-key",
+                            "copy",
+                            t!("datastores4-copy-key"),
+                            Weight::Ghost,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy(copy_key.clone(), t!("datastores4-copy-what-key"), cx)
+                        })),
                     )
                     .child(div().flex_1())
                     .child(
-                        ui::icon_button("ds-edit", "pencil", "Edit", Weight::Secondary, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.start_edit(false, cx))),
+                        ui::icon_button(
+                            "ds-edit",
+                            "pencil",
+                            t!("datastores4-edit"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.start_edit(false, cx))),
                     )
                     .child(
-                        ui::icon_button("ds-delete", "trash", "Delete", Weight::Danger, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.ask_delete(cx))),
+                        ui::icon_button(
+                            "ds-delete",
+                            "trash",
+                            t!("datastores4-delete"),
+                            Weight::Danger,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.ask_delete(cx))),
                     ),
             )
             .child(
@@ -177,12 +195,22 @@ impl DataStoresWindow {
                     .border_b_1()
                     .border_color(tokens::border())
                     .child(
-                        tab("ds-tab-value", "Value", tab_now == EntryTab::Value).on_click(
+                        tab(
+                            "ds-tab-value",
+                            t!("datastores4-value"),
+                            tab_now == EntryTab::Value,
+                        )
+                        .on_click(
                             cx.listener(|this, _, _, cx| this.set_entry_tab(EntryTab::Value, cx)),
                         ),
                     )
                     .child(
-                        tab("ds-tab-versions", "Versions", tab_now == EntryTab::Versions).on_click(
+                        tab(
+                            "ds-tab-versions",
+                            t!("datastores4-tab-versions"),
+                            tab_now == EntryTab::Versions,
+                        )
+                        .on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.set_entry_tab(EntryTab::Versions, cx)
                             }),
@@ -205,9 +233,9 @@ impl DataStoresWindow {
                 etag: old.etag.clone(),
                 deleted: old.deleted,
             };
-            let banner = format!(
-                "Viewing the version from {} \u{2014} read-only.",
-                time_label(old.revision_create_time.as_deref())
+            let banner = t!(
+                "datastores4-viewing-version",
+                time = time_label(old.revision_create_time.as_deref())
             );
             return v_flex()
                 .gap(px(10.))
@@ -222,7 +250,7 @@ impl DataStoresWindow {
                         .child(
                             ui::button(
                                 "ds-rollback-this",
-                                "Roll back to this version",
+                                t!("datastores4-rollback-this"),
                                 Weight::Primary,
                                 true,
                             )
@@ -233,8 +261,13 @@ impl DataStoresWindow {
                             ),
                         )
                         .child(
-                            ui::button("ds-back-current", "Back to current", Weight::Ghost, true)
-                                .on_click(cx.listener(|this, _, _, cx| this.back_to_current(cx))),
+                            ui::button(
+                                "ds-back-current",
+                                t!("datastores4-back-current"),
+                                Weight::Ghost,
+                                true,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.back_to_current(cx))),
                         ),
                 )
                 .child(value_view(
@@ -247,7 +280,9 @@ impl DataStoresWindow {
                 .into_any_element();
         }
         let users = if entry.users.is_empty() {
-            div().text_color(tokens::text3()).child("None")
+            div()
+                .text_color(tokens::text3())
+                .child(t!("datastores4-none"))
         } else {
             h_flex()
                 .flex_wrap()
@@ -255,7 +290,9 @@ impl DataStoresWindow {
                 .children(entry.users.iter().map(|u| chip(u.to_string())))
         };
         let attributes = if entry.attributes.is_empty() {
-            div().text_color(tokens::text3()).child("None")
+            div()
+                .text_color(tokens::text3())
+                .child(t!("datastores4-none"))
         } else {
             h_flex().flex_wrap().gap(px(4.)).children(
                 entry
@@ -285,42 +322,68 @@ impl DataStoresWindow {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(meta_row("Size", json_tree::size_label(bytes)))
-                    .child(meta_row("Version", mono(entry.revision_id.clone())))
+                    .child(meta_row(
+                        t!("datastores4-size"),
+                        json_tree::size_label(bytes),
+                    ))
+                    .child(meta_row(
+                        t!("datastores4-version"),
+                        mono(entry.revision_id.clone()),
+                    ))
                     .child(meta_row("Etag", mono(entry.etag.clone())))
                     .child(meta_row(
-                        "Created",
+                        t!("datastores4-created"),
                         time_label(entry.create_time.as_deref()),
                     ))
                     .child(meta_row(
-                        "Updated",
+                        t!("datastores4-updated"),
                         time_label(entry.revision_create_time.as_deref()),
                     ))
                     .child(meta_row("UserIds", users))
-                    .child(meta_row("Attributes", attributes)),
+                    .child(meta_row(t!("datastores4-attributes"), attributes)),
             )
             .child(
                 h_flex()
                     .gap(px(8.))
                     .items_center()
-                    .child(div().w(px(110.)).text_color(tokens::text3()).child("Value"))
-                    .child(seg("ds-view-tree", "Tree", ValueView::Tree))
-                    .child(seg("ds-view-raw", "Raw", ValueView::Raw))
                     .child(
-                        ui::button("ds-copy-value", "Copy value", Weight::Ghost, true).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.copy(pretty.clone(), "the value", cx)
-                            }),
-                        ),
+                        div()
+                            .w(px(110.))
+                            .text_color(tokens::text3())
+                            .child(t!("datastores4-value")),
+                    )
+                    .child(seg(
+                        "ds-view-tree",
+                        t!("datastores4-view-tree"),
+                        ValueView::Tree,
+                    ))
+                    .child(seg(
+                        "ds-view-raw",
+                        t!("datastores4-view-raw"),
+                        ValueView::Raw,
+                    ))
+                    .child(
+                        ui::button(
+                            "ds-copy-value",
+                            t!("datastores4-copy-value"),
+                            Weight::Ghost,
+                            true,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy(pretty.clone(), t!("datastores4-copy-what-value"), cx)
+                        })),
                     )
                     .when(integer, |d| {
                         d.child(div().flex_1())
                             .child(boxed(&self.inputs.increment, 80.))
                             .child(
-                                ui::button("ds-increment", "Increment", Weight::Secondary, true)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.submit_increment(cx)),
-                                    ),
+                                ui::button(
+                                    "ds-increment",
+                                    t!("datastores4-increment"),
+                                    Weight::Secondary,
+                                    true,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.submit_increment(cx))),
                             )
                     }),
             )
@@ -344,16 +407,16 @@ impl DataStoresWindow {
             .gap(px(8.))
             .when(draft.creating, |d| {
                 let scope = self.inputs.scope.read(cx).value().to_string();
-                d.child(label("Key"))
+                d.child(label(t!("datastores4-key")))
                     .child(boxed(&self.inputs.new_key, 320.))
-                    .child(label("").child(format!("Scope: {scope}")))
+                    .child(label("").child(t!("datastores4-scope-line", scope = scope)))
             })
-            .child(label("Value (JSON)"))
+            .child(label(t!("datastores4-value-json")))
             .child(json_area_rows(&self.inputs.value, 14))
-            .child(label("").child(format!("{size} of 4 MB")))
+            .child(label("").child(t!("datastores4-size-of-max", size = size)))
             .child(label("UserIds"))
             .child(boxed(&self.inputs.users, 320.))
-            .child(label("Attributes (JSON object, 300 characters max)"))
+            .child(label(t!("datastores4-attributes-json")))
             .child(json_area_rows(&self.inputs.attributes, 3))
             .children(
                 draft
@@ -364,13 +427,18 @@ impl DataStoresWindow {
                 h_flex()
                     .gap(px(8.))
                     .child(
-                        ui::button("ds-edit-cancel", "Cancel", Weight::Ghost, false)
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel_edit(cx))),
+                        ui::button(
+                            "ds-edit-cancel",
+                            t!("datastores4-cancel"),
+                            Weight::Ghost,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel_edit(cx))),
                     )
                     .child(
                         ui::button(
                             "ds-edit-save",
-                            "Review and save\u{2026}",
+                            t!("datastores4-review-save"),
                             Weight::Primary,
                             false,
                         )

@@ -33,7 +33,7 @@ fn chip(id: ElementId, active: bool) -> Stateful<Div> {
         .hover(|style| style.bg(tokens::secondary_hover()))
 }
 
-const RECORDING: &str = "Press a key…";
+const RECORDING: &str = key!("misc8-shortcuts-recording");
 
 /// `recording` is `Some(slot)` while this row waits for a key (`None` slot:
 /// adding); `conflicts` names what the last change's key also runs.
@@ -50,7 +50,7 @@ pub(super) fn row(
     for (slot, key) in keys.iter().enumerate() {
         let active = recording == Some(Some(slot));
         let label: SharedString = if active {
-            RECORDING.into()
+            crate::i18n::text(RECORDING).into()
         } else {
             shortcuts::display(key).into()
         };
@@ -84,7 +84,11 @@ pub(super) fn row(
             } else {
                 tokens::text2()
             })
-            .child(if adding { RECORDING } else { "+" })
+            .child(if adding {
+                crate::i18n::text(RECORDING)
+            } else {
+                "+"
+            })
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.start_recording(command, None, window, cx)
             })),
@@ -93,13 +97,19 @@ pub(super) fn row(
         .gap_3()
         .py_1p5()
         .items_center()
-        .child(div().w(px(220.)).flex_none().truncate().child(spec.name))
+        .child(
+            div()
+                .w(px(220.))
+                .flex_none()
+                .truncate()
+                .child(crate::i18n::text(spec.name)),
+        )
         .child(div().flex_1().child(chips))
         .when(!is_default, |line| {
             line.child(
                 ui::button(
                     ElementId::Name(format!("reset-{}", spec.id).into()),
-                    "Reset",
+                    t!("misc8-shortcuts-reset"),
                     ui::Weight::Ghost,
                     true,
                 )
@@ -111,7 +121,11 @@ pub(super) fn row(
             .iter()
             .map(|other| {
                 let spec = other.spec();
-                format!("{} ({})", spec.name, spec.category.label())
+                format!(
+                    "{} ({})",
+                    crate::i18n::text(spec.name),
+                    spec.category.label()
+                )
             })
             .collect();
         div()
@@ -119,7 +133,7 @@ pub(super) fn row(
             .pb_1()
             .text_size(px(12.))
             .text_color(tokens::text_error())
-            .child(format!("Also runs: {}", names.join(", ")))
+            .child(t!("misc8-shortcuts-also-runs", names = names.join(", ")))
     });
     v_flex()
         .border_b_1()

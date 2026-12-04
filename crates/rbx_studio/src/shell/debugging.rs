@@ -53,6 +53,8 @@ pub(super) struct Debugging {
     /// The Watch dock's "add expression" field, made on first use.
     watch_input: Option<Entity<InputState>>,
     watch_subscription: Option<Subscription>,
+    /// The language the watch field's placeholder was last set in.
+    watch_lang: usize,
     clear_watch_input: bool,
     tab: panels::WatchTab,
     /// The Watch and Call Stack lists, for their scrollbars.
@@ -198,8 +200,8 @@ impl Shell {
         // The debugger runs against the edited place, which a test stashes.
         if self.live_shown() {
             self.output.push(
-                "Debugger",
-                Feedback::Warning("Stop the test to debug a script.".to_owned()),
+                t!("debugging-output-source"),
+                Feedback::Warning(t!("debugging-stop-test-first").to_owned()),
             );
             cx.notify();
             return;
@@ -559,10 +561,7 @@ impl Shell {
                 } else {
                     // The probe only sees the paused frame's locals.
                     for watch in &mut self.debug.watches {
-                        watch.value = Some(Err(
-                            "Only the frame where the game stopped can be read during Play"
-                                .to_owned(),
-                        ));
+                        watch.value = Some(Err(t!("debugging-play-frame-unreadable").to_owned()));
                     }
                 }
             }
@@ -593,11 +592,8 @@ impl Shell {
                 self.push_history_snapshot(before);
                 self.rebuild_after_script(cx);
             } else {
-                self.output.push_warning(&format!(
-                    "The place was edited while {} was being debugged, so the \
-                     script's own changes were discarded",
-                    run.name
-                ));
+                self.output
+                    .push_warning(&t!("debugging-changes-discarded", name = run.name));
             }
         }
         self.sync_gutters(cx);

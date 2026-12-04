@@ -41,7 +41,8 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes.clone());
         if let Err(err) = written {
-            self.output.push_warning(&format!("{what}: {err}"));
+            self.output
+                .push_warning(&t!("uieditor6-edit-failed", what = what, error = err));
         }
         cx.notify();
         changes

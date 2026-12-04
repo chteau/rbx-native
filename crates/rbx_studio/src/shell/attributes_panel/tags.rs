@@ -39,7 +39,7 @@ impl Shell {
         v_flex()
             .w_full()
             .child(self.properties_nav.claim(
-                section_header(SharedString::from(TAGS_CATEGORY), open, {
+                section_header(SharedString::from(t!("misc4-tags")), open, {
                     let handle = handle.clone();
                     move |_, _, cx| {
                         handle.update(cx, |shell, cx| shell.toggle_category(TAGS_CATEGORY, cx));
@@ -104,7 +104,7 @@ impl Shell {
                     chrome::icon_button(
                         SharedString::from(format!("tag-remove-{tag}")),
                         IconName::X,
-                        "Remove tag",
+                        t!("misc4-tag-remove"),
                     )
                     .on_click(move |_, _, cx| {
                         let removed = removed.clone();
@@ -123,9 +123,18 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let input = match &self.attribute_edits.new_tag {
-            Some(input) => input.clone(),
+            Some(input) => {
+                if crate::i18n::changed(&mut self.attribute_edits.tag_lang) {
+                    input.update(cx, |state, cx| {
+                        state.set_placeholder(t!("misc4-tag-new"), window, cx)
+                    });
+                }
+                input.clone()
+            }
             None => {
-                let input = cx.new(|cx| InputState::new(window, cx).placeholder("New tag"));
+                self.attribute_edits.tag_lang = crate::i18n::generation();
+                let input =
+                    cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-tag-new")));
                 let subscription = cx.subscribe(&input, move |shell, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         shell.commit_add_tag(cx);
@@ -156,7 +165,7 @@ impl Shell {
                     chrome::icon_button(
                         SharedString::from(format!("tag-add-{}", reference.value())),
                         IconName::Plus,
-                        "Add tag",
+                        t!("misc4-tag-add"),
                     )
                     .on_click(move |_, _, cx| {
                         handle.update(cx, |shell, cx| shell.commit_add_tag(cx));

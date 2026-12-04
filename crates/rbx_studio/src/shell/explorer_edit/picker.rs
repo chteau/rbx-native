@@ -150,7 +150,7 @@ impl Shell {
     fn open_picker(&mut self, purpose: Purpose, window: &mut Window, cx: &mut Context<Self>) {
         // `window` is what `InputState::new` needs; the caret itself lands a
         // frame later (see `Shell::focus_explorer_edit`).
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("exploreredit-search")));
         let subscription = cx.subscribe_in(
             &query,
             window,
@@ -234,10 +234,10 @@ impl Shell {
         let mut painted: Vec<AnyElement> = Vec::new();
         for (index, choice) in listed.iter().take(MAX_ROWS).enumerate() {
             if !listed.suggested.is_empty() && index == 0 {
-                painted.push(caption("Suggested"));
+                painted.push(caption(t!("exploreredit-suggested")));
             }
             if !listed.suggested.is_empty() && index == listed.suggested.len() {
-                painted.push(caption("All classes"));
+                painted.push(caption(t!("exploreredit-all-classes")));
             }
             let icon = resolve_icon(&choice.class, pack);
             let refusal = (!choice.legal).then(|| self.refusal(picker, &choice.class));
@@ -320,7 +320,7 @@ impl Shell {
                     .scrollbar_y(&picker.scroll),
             )
             .when(hidden > 0, |this| {
-                this.child(note(format!("{hidden} more — keep typing")))
+                this.child(note(tn!(hidden, "exploreredit-more")))
             })
             .when_some(footer, |this, footer| this.child(note(footer)))
             .relative()
@@ -340,11 +340,11 @@ impl Shell {
     /// Why a refused row's `class` cannot be picked, for its tooltip.
     fn refusal(&self, picker: &Picker, class: &str) -> String {
         match &picker.purpose {
-            Purpose::Insert(_) => format!("{class} cannot be created here"),
+            Purpose::Insert(_) => t!("exploreredit-refused-here", class = class),
             Purpose::ChangeClass(_) if change_class::is_target(&self.database, class) => {
-                format!("Already a {class}")
+                t!("exploreredit-refused-already", class = class)
             }
-            Purpose::ChangeClass(_) => format!("{class} cannot be created"),
+            Purpose::ChangeClass(_) => t!("exploreredit-refused-never", class = class),
         }
     }
 

@@ -38,7 +38,7 @@ impl ArgonDiffWindow {
                 .line_height(tokens::line_md())
                 .text_color(tokens::text2())
                 .text_center()
-                .child(format!("No changes match \u{201c}{query}\u{201d}"))
+                .child(t!("argondiffwindow-list-no-match", query = query))
                 .into_any_element()
         } else {
             v_flex()
@@ -88,13 +88,13 @@ impl ArgonDiffWindow {
         open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = match kind {
-            ChangeKind::Added => "ADDITIONS",
-            ChangeKind::Updated => "UPDATES",
-            ChangeKind::Removed => "REMOVALS",
+        let (id, label) = match kind {
+            ChangeKind::Added => ("ADDITIONS", t!("argondiffwindow-section-additions")),
+            ChangeKind::Updated => ("UPDATES", t!("argondiffwindow-section-updates")),
+            ChangeKind::Removed => ("REMOVALS", t!("argondiffwindow-section-removals")),
         };
         h_flex()
-            .id(SharedString::from(format!("argon-diff-section-{label}")))
+            .id(SharedString::from(format!("argon-diff-section-{id}")))
             .h(px(28.))
             .flex_none()
             .px(px(8.))
@@ -241,9 +241,9 @@ impl ArgonDiffWindow {
                 .into_any_element();
         }
         let text = if node.nested > 0 {
-            format!("+{} nested", node.nested)
+            tn!(node.nested, "argondiffwindow-meta-added-nested")
         } else if !node.properties.is_empty() {
-            format!("{} props", node.properties.len())
+            tn!(node.properties.len(), "argondiffwindow-meta-props")
         } else {
             return div().into_any_element();
         };

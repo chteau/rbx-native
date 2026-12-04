@@ -22,18 +22,22 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let states: Vec<String> = node.inputs.iter().map(|i| i.pin.clone()).collect();
-        let mut out = v_flex().gap(px(6.)).child(label("Transitions".into()));
+        let mut out = v_flex()
+            .gap(px(6.))
+            .child(label(t!("animation-transitions").into()));
         for (t, tr) in list.iter().enumerate() {
             let from_label = tr
                 .from
                 .and_then(|f| states.get(f))
                 .cloned()
-                .unwrap_or_else(|| "(Any)".into());
+                .unwrap_or_else(|| t!("animation-transition-any").into());
             let to_label = states.get(tr.to).cloned().unwrap_or_default();
             let froms: Vec<menu::Item> = std::iter::once(None)
                 .chain((0..states.len()).map(Some))
                 .map(|f| {
-                    let text = f.map_or("(Any)".to_owned(), |i| states[i].clone());
+                    let text = f.map_or(t!("animation-transition-any").to_owned(), |i| {
+                        states[i].clone()
+                    });
                     menu::item(text)
                         .checked(f == tr.from)
                         .on_click(move |s, cx| {
@@ -103,9 +107,9 @@ impl Shell {
                                 keyed_button(
                                     ("graph-tr-wait", t).into(),
                                     if finished {
-                                        "When finished"
+                                        t!("animation-transition-when-finished")
                                     } else {
-                                        "When true"
+                                        t!("animation-transition-when-true")
                                     },
                                     true,
                                 )
@@ -144,23 +148,31 @@ impl Shell {
                                 )),
                             ),
                     )
-                    .when(!finished, |this| this.child(field_row_owned("When", &expr)))
-                    .child(field_row_owned("Fade s", &duration))
-                    .child(field_row_owned("Priority", &priority)),
+                    .when(!finished, |this| {
+                        this.child(field_row_owned(t!("animation-transition-when"), &expr))
+                    })
+                    .child(field_row_owned(t!("animation-transition-fade"), &duration))
+                    .child(field_row_owned(
+                        t!("animation-transition-priority"),
+                        &priority,
+                    )),
             );
         }
         out.child(
-            wide_button("graph-add-transition", "Add transition", states.len() >= 2).on_click(
-                cx.listener(move |s, _, _, cx| {
-                    let count = s.anim.graph.graph.nodes[n].inputs.len();
-                    if count >= 2 {
-                        s.anim
-                            .graph
-                            .edit(|g| g.nodes[n].transitions.push(Transition::new(Some(0), 1)));
-                    }
-                    cx.notify();
-                }),
-            ),
+            wide_button(
+                "graph-add-transition",
+                t!("animation-transition-add"),
+                states.len() >= 2,
+            )
+            .on_click(cx.listener(move |s, _, _, cx| {
+                let count = s.anim.graph.graph.nodes[n].inputs.len();
+                if count >= 2 {
+                    s.anim
+                        .graph
+                        .edit(|g| g.nodes[n].transitions.push(Transition::new(Some(0), 1)));
+                }
+                cx.notify();
+            })),
         )
     }
 }

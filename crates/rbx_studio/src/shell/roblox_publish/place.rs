@@ -94,5 +94,5 @@ pub(super) fn link(path: &Path, target: Target, name: Option<String>) -> Result<
         name,
         opened: None,
     })
-    .map_err(|err| format!("the link couldn\u{2019}t be saved: {err}"))
+    .map_err(|err| t!("robloxpublish-link-not-saved", message = err))
 }

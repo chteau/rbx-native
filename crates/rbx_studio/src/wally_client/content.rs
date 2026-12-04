@@ -28,9 +28,9 @@ impl Realm {
     /// The manifest section's name, as the dock's realm switch shows it.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Realm::Shared => "Shared",
-            Realm::Server => "Server",
-            Realm::Dev => "Dev",
+            Realm::Shared => t!("misc11-wally-realm-shared"),
+            Realm::Server => t!("misc11-wally-realm-server"),
+            Realm::Dev => t!("misc11-wally-realm-dev"),
         }
     }
 
@@ -153,7 +153,7 @@ pub(crate) fn fetch(scope: &str, name: &str, version: &semver::Version) -> Resul
         .iter()
         .find(|(path, _)| path == "wally.toml")
         .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
-        .ok_or_else(|| "package contents had no wally.toml".to_owned())?;
+        .ok_or_else(|| t!("misc11-wally-no-manifest").to_owned())?;
     let manifest = parse_manifest(&manifest_text)?;
     let tree = tree::build(&files, name);
     Ok(Package { manifest, tree })

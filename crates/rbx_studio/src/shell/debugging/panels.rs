@@ -51,8 +51,16 @@ impl Shell {
             .border_color(tokens::border())
             .children(
                 [
-                    (WatchTab::Variables, "watch-variables", "Variables"),
-                    (WatchTab::MyWatches, "watch-mine", "My Watches"),
+                    (
+                        WatchTab::Variables,
+                        "watch-variables",
+                        t!("debugging-tab-variables"),
+                    ),
+                    (
+                        WatchTab::MyWatches,
+                        "watch-mine",
+                        t!("debugging-tab-watches"),
+                    ),
                 ]
                 .map(|(this_tab, id, label)| {
                     div()
@@ -82,15 +90,12 @@ impl Shell {
         let rows: Vec<AnyElement> = match tab {
             // The probe captures the locals where the game stopped only.
             WatchTab::Variables if pause.is_some() && outer_play_frame => {
-                vec![
-                    note("Only the frame where the game stopped has variables during Play")
-                        .into_any_element(),
-                ]
+                vec![note(t!("debugging-play-frame-no-variables")).into_any_element()]
             }
             WatchTab::Variables => match pause {
                 None => vec![placeholder(self.debug_running())],
                 Some(pause) if pause.variables.is_empty() => {
-                    vec![note("No variables in scope").into_any_element()]
+                    vec![note(t!("debugging-no-variables")).into_any_element()]
                 }
                 Some(pause) => pause
                     .variables
@@ -181,7 +186,7 @@ impl Shell {
                             div()
                                 .flex_none()
                                 .text_color(tokens::text2())
-                                .child(format!("Line {}", frame.line)),
+                                .child(t!("debugging-line", line = frame.line)),
                         )
                         .into_any_element()
                 })
@@ -228,8 +233,8 @@ impl Shell {
                         .icon(IconName::BugPlay)
                         .ghost()
                         .xsmall()
-                        .tooltip("Debug this script (F5)")
-                        .accessibility_label("Debug this script")
+                        .tooltip(t!("debugging-run-tooltip"))
+                        .accessibility_label(t!("debugging-run-label"))
                         .on_click(cx.listener(|shell, _, _, cx| shell.start_debugging(cx))),
                 ),
                 true => this
@@ -237,32 +242,32 @@ impl Shell {
                         this.child(control(
                             "debug-resume",
                             IconName::Play,
-                            "Resume (F5)",
+                            t!("debugging-resume"),
                             Some(Resume::Continue),
                         ))
                         .child(control(
                             "debug-step-into",
                             IconName::ArrowDownToDot,
-                            "Step Into (F11)",
+                            t!("debugging-step-into"),
                             Some(Resume::StepInto),
                         ))
                         .child(control(
                             "debug-step-over",
                             IconName::RedoDot,
-                            "Step Over (F10)",
+                            t!("debugging-step-over"),
                             Some(Resume::StepOver),
                         ))
                         .child(control(
                             "debug-step-out",
                             IconName::ArrowUpFromDot,
-                            "Step Out (Shift+F11)",
+                            t!("debugging-step-out"),
                             Some(Resume::StepOut),
                         ))
                     })
                     .child(control(
                         "debug-stop",
                         IconName::Square,
-                        "Stop (Shift+F5)",
+                        t!("debugging-stop"),
                         None,
                     )),
             })
@@ -281,7 +286,7 @@ impl Shell {
         menu::dropdown(
             self,
             menu_id,
-            chrome::dock_options_trigger(id, IconName::Ellipsis, 16., "Dock options"),
+            chrome::dock_options_trigger(id, IconName::Ellipsis, 16., t!("debugging-dock-options")),
             self.move_items(panel),
             cx,
         )
@@ -294,7 +299,7 @@ impl Shell {
                     .icon(IconName::Close)
                     .ghost()
                     .xsmall()
-                    .accessibility_label("Remove watch")
+                    .accessibility_label(t!("debugging-remove-watch"))
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         if index < shell.debug.watches.len() {
                             shell.debug.watches.remove(index);
@@ -320,10 +325,17 @@ impl Shell {
     }
 
     fn watch_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        if let Some(input) = &self.debug.watch_input {
-            return input.clone();
+        if let Some(input) = self.debug.watch_input.clone() {
+            if crate::i18n::changed(&mut self.debug.watch_lang) {
+                input.update(cx, |state, cx| {
+                    state.set_placeholder(t!("debugging-watch-placeholder"), window, cx)
+                });
+            }
+            return input;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Add a watch expression"));
+        self.debug.watch_lang = crate::i18n::generation();
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("debugging-watch-placeholder")));
         let subscription = cx.subscribe(&input, |shell, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 let expression = input.read(cx).value().trim().to_owned();
@@ -378,9 +390,9 @@ fn value_row(name: &str, value: Option<Result<String, String>>) -> Div {
 
 fn placeholder(running: bool) -> AnyElement {
     note(if running {
-        "Running — values show when the script pauses"
+        t!("debugging-values-running")
     } else {
-        "Values show while a debugged script is paused"
+        t!("debugging-values-idle")
     })
     .into_any_element()
 }

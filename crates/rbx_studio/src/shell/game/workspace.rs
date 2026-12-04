@@ -173,7 +173,12 @@ impl GameWorkspace {
         if let Some(shell) = self.shell(index) {
             return Ok(shell.clone());
         }
-        let path = self.slots.get(index).ok_or("no such place")?.path.clone();
+        let path = self
+            .slots
+            .get(index)
+            .ok_or(t!("game-no-such-place"))?
+            .path
+            .clone();
         let boot = crate::fresh_boot();
         let place = crate::load(&path, &boot.launch, boot.settings.icon_pack)
             .map_err(|err| format!("{}: {err}", self.slots[index].label))?;
@@ -203,7 +208,7 @@ impl GameWorkspace {
                 self.retarget(cx);
                 cx.notify();
             }
-            Err(err) => self.warn(format!("Couldn\u{2019}t open {err}"), cx),
+            Err(err) => self.warn(t!("game-activate-failed", err = err), cx),
         }
     }
 
@@ -299,7 +304,9 @@ impl GameWorkspace {
             let open = |path: &Path, cx: &mut App| match crate::open_place(path, cx) {
                 Ok(()) => remove(cx),
                 Err(err) => {
-                    let _ = this.update(cx, |game, cx| game.warn(format!("Open: {err}"), cx));
+                    let _ = this.update(cx, |game, cx| {
+                        game.warn(t!("game-leave-open-failed", err = err), cx)
+                    });
                 }
             };
             match after {
@@ -320,7 +327,9 @@ impl GameWorkspace {
                 AfterClose::New => match super::super::open_place::create_baseplate() {
                     Ok(path) => open(&path, cx),
                     Err(err) => {
-                        let _ = this.update(cx, |game, cx| game.warn(format!("New: {err}"), cx));
+                        let _ = this.update(cx, |game, cx| {
+                            game.warn(t!("game-leave-new-failed", err = err), cx)
+                        });
                     }
                 },
             }
@@ -434,12 +443,7 @@ impl Shell {
         match self.game.as_ref().and_then(WeakEntity::upgrade) {
             Some(game) => Some((game, self.window_handle)),
             None => {
-                self.warn(
-                    "This is a single place. Find in Game, Sync Shared, Save All and Publish All \
-                     work in a game window: File \u{203a} Open Game\u{2026}"
-                        .into(),
-                    cx,
-                );
+                self.warn(t!("game-single-place").into(), cx);
                 None
             }
         }

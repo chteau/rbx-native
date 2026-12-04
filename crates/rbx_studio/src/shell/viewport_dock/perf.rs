@@ -28,7 +28,7 @@ impl Shell {
     pub(super) fn perf_section(&mut self, cx: &mut Context<Self>) -> Div {
         let current = self.perf.as_ref().map(|perf| perf.metric);
         let items = std::iter::once(
-            menu::item("Off")
+            menu::item(t!("viewportdock-perf-off"))
                 .checked(current.is_none())
                 .on_click(|shell, cx| shell.set_perf_metric(None, cx)),
         )
@@ -53,19 +53,19 @@ impl Shell {
             .text_color(tokens::text2())
             .cursor_pointer()
             .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
-            .child(current.map_or("Off", Metric::label))
+            .child(current.map_or(t!("viewportdock-perf-off"), Metric::label))
             .child(Icon::new(IconName::ChevronDown).size(px(10.)));
         let control: AnyElement = if live {
             div()
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text3())
-                .child("Edit only")
+                .child(t!("viewportdock-perf-edit-only"))
                 .into_any_element()
         } else {
             menu::dropdown(
                 self,
                 MenuId::ViewportPerformance,
-                chrome::Trigger::new(trigger).tooltip("Tint parts by what they cost"),
+                chrome::Trigger::new(trigger).tooltip(t!("viewportdock-perf-tooltip")),
                 items,
                 cx,
             )
@@ -76,11 +76,11 @@ impl Shell {
         let mut body = v_flex().child(
             div()
                 .max_w(px(300.))
-                .child(row("Performance view", control)),
+                .child(row(t!("viewportdock-perf-view"), control)),
         );
         if let Some(perf) = &self.perf {
             body = body.child(match &perf.report {
-                None => note("Measuring…"),
+                None => note(t!("viewportdock-perf-measuring")),
                 Some(report) => {
                     let handle = cx.entity();
                     let focus = |target: Ref| {
@@ -127,17 +127,26 @@ impl Shell {
                         .child(legend(&report.legend));
                     if !report.models.is_empty() {
                         lists = lists
-                            .child(heading(format!("COSTLIEST MODELS {}", report.models.len())))
+                            .child(heading(t!(
+                                "viewportdock-perf-costliest-models",
+                                count = report.models.len()
+                            )))
                             .child(list(models));
                     }
                     lists
-                        .child(heading(format!("COSTLIEST {}", report.worst.len())))
+                        .child(heading(t!(
+                            "viewportdock-perf-costliest",
+                            count = report.worst.len()
+                        )))
                         .child(list(worst))
                         .into_any_element()
                 }
             });
         }
-        super::rows::section("PERFORMANCE", vec![body.into_any_element()])
+        super::rows::section(
+            t!("viewportdock-section-performance"),
+            vec![body.into_any_element()],
+        )
     }
 }
 

@@ -47,9 +47,9 @@ const MAX_ROWS: usize = 10;
 
 /// Studio's own placeholder, with this platform's run key.
 const PLACEHOLDER: &str = if cfg!(target_os = "macos") {
-    "Execute a command with ⌘↵ or use ⌘↑/↓ for history"
+    key!("misc1-command-placeholder-mac")
 } else {
-    "Execute a command with Ctrl+Enter or use Ctrl+Up/Down for history"
+    key!("misc1-command-placeholder")
 };
 
 /// Ctrl+Up / Ctrl+Down (⌘ on macOS): `Some(true)` for the older command,
@@ -89,6 +89,8 @@ pub(crate) struct CommandBar {
     /// pressed on. Shown only while the field still holds that text, so the
     /// first edit after it clears it with no subscription to keep.
     format_failure: Option<(String, String)>,
+    /// The language the field's placeholder was last written in.
+    lang: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
 impl CommandBar {
@@ -103,14 +105,38 @@ impl CommandBar {
                     // Ctrl+F belongs to the script editor; a find bar inside
                     // a one-line field would have nowhere to go.
                     .searchable(false)
-                    .placeholder(PLACEHOLDER);
+                    .placeholder(crate::i18n::text(PLACEHOLDER));
                 state.set_highlighter_factory(highlight::factory(), cx);
                 state
             }),
             feedback: Feedback::default(),
             recall: Recall::default(),
             format_failure: None,
+            lang: std::rc::Rc::new(std::cell::Cell::new(crate::i18n::generation())),
         }
+    }
+
+    /// Rewrites the placeholder after a language switch. [`Self::render`] has
+    /// no window to do it with, so a zero-sized element does it from the frame.
+    fn follow_language(&self) -> impl IntoElement {
+        let lang = self.lang.clone();
+        let input = self.input.clone();
+        canvas(
+            move |_, window, cx| {
+                let mut seen = lang.get();
+                if crate::i18n::changed(&mut seen) {
+                    lang.set(seen);
+                    window.defer(cx, move |window, cx| {
+                        input.update(cx, |state, cx| {
+                            state.set_placeholder(crate::i18n::text(PLACEHOLDER), window, cx)
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
     }
 
     pub(crate) fn input(&self) -> &Entity<EditorState> {
@@ -197,6 +223,7 @@ impl CommandBar {
             .border_color(tokens::border())
             .text_size(tokens::text_sm())
             .line_height(tokens::line_sm())
+            .child(self.follow_language())
             .when(!label.is_empty(), |this| {
                 this.child(h_flex().px(px(8.)).text_color(color).child(label))
             })

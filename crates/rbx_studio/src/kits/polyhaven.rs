@@ -29,7 +29,7 @@ pub(super) fn resolve(slug: &str) -> Result<Resolved, String> {
     let catalogue = catalogue()?;
     let asset = catalogue
         .get(slug)
-        .ok_or_else(|| format!("Poly Haven has no model called {slug}"))?;
+        .ok_or_else(|| t!("kits-polyhaven-model-unknown", model = slug))?;
     let file = download(slug)?;
     Ok(Resolved {
         file,
@@ -58,11 +58,12 @@ fn catalogue() -> Result<BTreeMap<String, Value>, String> {
                 write(&path, &bytes)?;
                 bytes
             }
-            Err(err) => std::fs::read(&path)
-                .map_err(|_| format!("couldn\u{2019}t reach Poly Haven ({err})"))?,
+            Err(err) => {
+                std::fs::read(&path).map_err(|_| t!("kits-polyhaven-unreachable", error = err))?
+            }
         },
     };
-    serde_json::from_slice(&bytes).map_err(|err| format!("Poly Haven\u{2019}s catalogue: {err}"))
+    serde_json::from_slice(&bytes).map_err(|err| t!("kits-polyhaven-catalogue-error", error = err))
 }
 
 pub(super) fn group(catalogue: &BTreeMap<String, Value>) -> Vec<Pack> {
@@ -151,24 +152,29 @@ fn download(slug: &str) -> Result<PathBuf, String> {
         }
     }
     let files: Value = serde_json::from_slice(&get(&format!("{API}/files/{slug}"), 4 << 20)?)
-        .map_err(|err| format!("Poly Haven\u{2019}s files for {slug}: {err}"))?;
+        .map_err(|err| t!("kits-polyhaven-files-error", model = slug, error = err))?;
     let gltf = &files["gltf"][RESOLUTION]["gltf"];
-    let url = gltf["url"]
-        .as_str()
-        .ok_or_else(|| format!("Poly Haven has no {RESOLUTION} glTF of {slug}"))?;
+    let url = gltf["url"].as_str().ok_or_else(|| {
+        t!(
+            "kits-polyhaven-no-gltf",
+            resolution = RESOLUTION,
+            model = slug
+        )
+    })?;
     let main = url
         .rsplit('/')
         .next()
         .filter(|name| name.ends_with(".gltf"))
-        .ok_or_else(|| format!("Poly Haven\u{2019}s glTF link for {slug} is not a .gltf"))?;
+        .ok_or_else(|| t!("kits-polyhaven-bad-link", model = slug))?;
     let mut wanted = vec![(PathBuf::from(main), url.to_owned())];
     for (relative, entry) in gltf["include"].as_object().into_iter().flatten() {
         let relative = enclosed(relative)
-            .ok_or_else(|| format!("Poly Haven named an unsafe path for {slug}: {relative}"))?;
+            .ok_or_else(|| t!("kits-polyhaven-unsafe-path", model = slug, path = relative))?;
         let url = entry["url"].as_str().ok_or_else(|| {
-            format!(
-                "Poly Haven gave no link for {slug}'s {}",
-                relative.display()
+            t!(
+                "kits-polyhaven-no-file-link",
+                model = slug,
+                path = relative.display()
             )
         })?;
         wanted.push((relative, url.to_owned()));

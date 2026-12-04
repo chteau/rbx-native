@@ -35,11 +35,11 @@ impl BarPlace {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            BarPlace::Top => "Top",
-            BarPlace::Bottom => "Bottom",
-            BarPlace::Left => "Left",
-            BarPlace::Right => "Right",
-            BarPlace::Floating => "Floating",
+            BarPlace::Top => t!("layout-side-top"),
+            BarPlace::Bottom => t!("layout-side-bottom"),
+            BarPlace::Left => t!("layout-side-left"),
+            BarPlace::Right => t!("layout-side-right"),
+            BarPlace::Floating => t!("layout-side-floating"),
         }
     }
 
@@ -138,7 +138,7 @@ impl Bars {
     /// The first "Toolbar N" no toolbar is called yet.
     pub(crate) fn unused_name(&self) -> String {
         (1..)
-            .map(|n| format!("Toolbar {n}"))
+            .map(|n| t!("layout-toolbar-name", n = n))
             .find(|name| self.toolbar(name).is_none())
             .unwrap_or_default()
     }

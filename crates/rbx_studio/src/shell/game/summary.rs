@@ -64,28 +64,28 @@ impl GameWorkspace {
             let Some(shell) = slot.shell.clone() else {
                 rows.push(Row {
                     label,
-                    state: State::Skipped("Not opened, nothing to save".into()),
+                    state: State::Skipped(t!("game-save-not-opened").into()),
                 });
                 continue;
             };
             if !self.dirty(&shell, cx) {
                 rows.push(Row {
                     label,
-                    state: State::Skipped("No unsaved changes".into()),
+                    state: State::Skipped(t!("game-save-no-changes").into()),
                 });
                 continue;
             }
             shell.update(cx, |shell, cx| shell.save(cx));
             let state = if self.dirty(&shell, cx) {
-                State::Failed("Not saved; the reason is in this place\u{2019}s Output".into())
+                State::Failed(t!("game-save-failed").into())
             } else {
                 let file = self.slots[index].path.file_name().unwrap_or_default();
-                State::Done(format!("Saved to {}", file.to_string_lossy()))
+                State::Done(t!("game-save-done", file = file.to_string_lossy()))
             };
             rows.push(Row { label, state });
         }
         self.summary = Some(Summary {
-            title: "Save All",
+            title: key!("game-save-all"),
             rows,
             confirm: None,
             _watching: Vec::new(),
@@ -96,7 +96,9 @@ impl GameWorkspace {
     /// File › Publish All: the question first, listing what each place would do.
     pub(crate) fn ask_publish_all(&mut self, cx: &mut Context<Self>) {
         if let Some(shell) = self.active_shell().cloned() {
-            if shell.update(cx, |shell, cx| shell.offline_refuses("Publish All", cx)) {
+            if shell.update(cx, |shell, cx| {
+                shell.offline_refuses(t!("game-publish-all"), cx)
+            }) {
                 return;
             }
         }
@@ -106,8 +108,8 @@ impl GameWorkspace {
             .map(|slot| Row {
                 label: slot.label.clone(),
                 state: match home::link_of(&slot.path) {
-                    Some(link) => State::Ready(format!("Publish to place {}", link.place_id)),
-                    None => State::Skipped("Not linked to a Roblox place".into()),
+                    Some(link) => State::Ready(t!("game-publish-to-place", id = link.place_id)),
+                    None => State::Skipped(t!("game-publish-not-linked").into()),
                 },
             })
             .collect();
@@ -116,7 +118,7 @@ impl GameWorkspace {
             .filter(|row| matches!(row.state, State::Ready(_)))
             .count();
         self.summary = Some(Summary {
-            title: "Publish All",
+            title: key!("game-publish-all"),
             rows,
             confirm: Some(count),
             _watching: Vec::new(),
@@ -170,9 +172,10 @@ impl GameWorkspace {
                                         &bytes,
                                         PublishMode::Published,
                                     ),
-                                    Err(err) => Feedback::Error(format!(
-                                        "Couldn\u{2019}t read {}: {err}",
-                                        path.display()
+                                    Err(err) => Feedback::Error(t!(
+                                        "game-publish-read-failed",
+                                        path = path.display(),
+                                        err = err
                                     )),
                                 }
                             })
@@ -215,18 +218,24 @@ impl GameWorkspace {
             .children(summary.rows.iter().map(row_view));
         let footer = match summary.confirm {
             Some(count) => vec![
-                ui::button("game-summary-cancel", "Cancel", Weight::Secondary, false)
-                    .on_click(cx.listener(|game, _, _, cx| {
-                        game.summary = None;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+                ui::button(
+                    "game-summary-cancel",
+                    t!("game-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(cx.listener(|game, _, _, cx| {
+                    game.summary = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
                 if count == 0 {
-                    ui::disabled_button("game-summary-publish", "Publish").into_any_element()
+                    ui::disabled_button("game-summary-publish", t!("game-publish"))
+                        .into_any_element()
                 } else {
                     ui::button(
                         "game-summary-publish",
-                        format!("Publish {count} place{}", if count == 1 { "" } else { "s" }),
+                        tn!(count, "game-publish-places"),
                         Weight::Primary,
                         false,
                     )
@@ -234,25 +243,24 @@ impl GameWorkspace {
                     .into_any_element()
                 },
             ],
-            None => vec![
-                ui::button("game-summary-close", "Close", Weight::Primary, false)
-                    .on_click(cx.listener(|game, _, _, cx| {
-                        game.summary = None;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            ],
+            None => vec![ui::button(
+                "game-summary-close",
+                t!("game-close"),
+                Weight::Primary,
+                false,
+            )
+            .on_click(cx.listener(|game, _, _, cx| {
+                game.summary = None;
+                cx.notify();
+            }))
+            .into_any_element()],
         };
         let text = match summary.confirm {
-            Some(_) => format!(
-                "Every place of {} linked to Roblox is uploaded as its new published \
-                 version, as Publish to Roblox does for one place.",
-                self.manifest.name
-            ),
+            Some(_) => t!("game-publish-confirm", name = &self.manifest.name),
             None => format!(
-                "{} \u{b7} {} places",
+                "{} \u{b7} {}",
                 self.manifest.name,
-                summary.rows.len()
+                tn!(summary.rows.len(), "game-places")
             ),
         };
         Some(
@@ -262,7 +270,7 @@ impl GameWorkspace {
                 .child(ui::dialog(
                     520.,
                     ui::dialog_glyph("layers", ui::accent(), ui::wash()),
-                    summary.title,
+                    crate::i18n::text(summary.title),
                     text,
                     Some(rows.into_any_element()),
                     footer,
@@ -275,7 +283,7 @@ impl GameWorkspace {
 fn row_view(row: &Row) -> impl IntoElement {
     let (glyph, color, text) = match &row.state {
         State::Ready(text) => ("upload", tokens::text3(), text.clone()),
-        State::Running => ("loader", tokens::text3(), "Uploading\u{2026}".to_owned()),
+        State::Running => ("loader", tokens::text3(), t!("game-uploading").to_owned()),
         State::Done(text) => ("check", ui::green(), text.clone()),
         State::Failed(text) => ("triangle-alert", ui::red(), text.clone()),
         State::Skipped(text) => ("minus", tokens::text3(), text.clone()),

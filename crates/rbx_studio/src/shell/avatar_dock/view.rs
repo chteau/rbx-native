@@ -17,16 +17,20 @@ use super::Tab;
 
 /// `GameAvatarType` as the "…" menu offers it, in Studio's order and words.
 const AVATAR_TYPES: [(u32, &str, &str); 3] = [
-    (1, "R15 Only", "Players join as their R15 avatar"),
+    (
+        1,
+        key!("avatardock2-r15-only"),
+        key!("avatardock2-r15-only-hint"),
+    ),
     (
         0,
-        "R6 Only",
-        "Players join as their R6 avatar, or an R6 fallback avatar",
+        key!("avatardock2-r6-only"),
+        key!("avatardock2-r6-only-hint"),
     ),
     (
         2,
-        "R15 & R6",
-        "Players join as their choice in the Customize Avatar page",
+        key!("avatardock2-r15-r6"),
+        key!("avatardock2-r15-r6-hint"),
     ),
 ];
 
@@ -85,9 +89,9 @@ impl Shell {
         let mut items: Vec<menu::Item> = AVATAR_TYPES
             .into_iter()
             .map(|(value, text, hint)| {
-                menu::item(text)
+                menu::item(crate::i18n::text(text))
                     .checked(value == current)
-                    .hint(hint)
+                    .hint(crate::i18n::text(hint))
                     .on_click(move |shell, cx| {
                         shell.apply_avatar_writes(set_avatar_type(value), cx)
                     })
@@ -98,7 +102,12 @@ impl Shell {
         menu::dropdown_at(
             self,
             menu::MenuId::AvatarOverflow,
-            chrome::dock_options_trigger("avatar-overflow", IconName::Ellipsis, 16., "Avatar type"),
+            chrome::dock_options_trigger(
+                "avatar-overflow",
+                IconName::Ellipsis,
+                16.,
+                t!("avatardock2-avatar-type"),
+            ),
             items,
             Anchor::TopRight,
             cx,
@@ -141,7 +150,7 @@ impl Shell {
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .child(note("Preset"))
+                .child(note(t!("avatardock2-preset")))
                 .child(menu::dropdown(
                     self,
                     menu::MenuId::AvatarPreset,
@@ -169,12 +178,12 @@ impl Shell {
                     .opacity(0.5)
                     .tooltip(|window, cx| {
                         super::super::tooltip::text(
-                            "Preview needs sample avatars, which this editor doesn't load",
+                            t!("avatardock2-preview-unavailable"),
                             window,
                             cx,
                         )
                     })
-                    .child(note("Preview"))
+                    .child(note(t!("avatardock2-preview")))
                     .child(super::super::rows::toggle_pill(Some(false))),
             )
     }
@@ -233,7 +242,7 @@ impl Shell {
                 })
                 .size(px(16.)),
             )
-            .when(!hidden, |this| this.child("Hide Sidebar"));
+            .when(!hidden, |this| this.child(t!("avatardock2-hide-sidebar")));
         v_flex()
             .h_full()
             .flex_none()

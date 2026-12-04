@@ -31,8 +31,8 @@ impl Shell {
             .enumerate()
             .map(|(index, option)| {
                 let tip = match option {
-                    View::Code => "Edit this script as code",
-                    View::Graph => "Edit this script as a node graph",
+                    View::Code => t!("misc8-view-code-tooltip"),
+                    View::Graph => t!("misc8-view-graph-tooltip"),
                 };
                 let pill = div()
                     .id(option.key())
@@ -126,7 +126,7 @@ impl Shell {
             .child(tool(
                 "code-undo",
                 IconName::Undo2,
-                "Undo",
+                t!("misc8-undo"),
                 false,
                 cx,
                 move |shell, window, cx| {
@@ -137,7 +137,7 @@ impl Shell {
             .child(tool(
                 "code-redo",
                 IconName::Redo2,
-                "Redo",
+                t!("misc8-redo"),
                 false,
                 cx,
                 move |shell, window, cx| {
@@ -148,7 +148,7 @@ impl Shell {
             .child(tool(
                 "code-format",
                 IconName::WandSparkles,
-                "Format Document with StyLua",
+                t!("misc8-format-document"),
                 false,
                 cx,
                 move |shell, window, cx| {
@@ -169,11 +169,7 @@ impl Shell {
                     .text_color(tokens::text_muted())
                     .hover(|this| this.bg(tokens::hover()))
                     .tooltip(|window, cx| {
-                        super::tooltip::text(
-                            "Script font size — Studio Settings › Appearance",
-                            window,
-                            cx,
-                        )
+                        super::tooltip::text(t!("misc8-font-size-tooltip"), window, cx)
                     })
                     .on_click(cx.listener(|shell, _, _, cx| shell.open_settings(cx)))
                     .child(format!("{size:.0} px")),
@@ -206,21 +202,21 @@ impl Shell {
             .child(pick(
                 "graph-select",
                 IconName::MousePointer2,
-                "Select",
+                t!("misc8-graph-select"),
                 Tool::Select,
                 cx,
             ))
             .child(pick(
                 "graph-hand",
                 IconName::Hand,
-                "Pan (or hold Space)",
+                t!("misc8-graph-pan"),
                 Tool::Hand,
                 cx,
             ))
             .child(pick(
                 "graph-marquee",
                 IconName::SquareDashed,
-                "Box select",
+                t!("misc8-graph-box-select"),
                 Tool::Marquee,
                 cx,
             ))
@@ -228,7 +224,7 @@ impl Shell {
             .child(tool(
                 "graph-undo",
                 IconName::Undo2,
-                "Undo",
+                t!("misc8-undo"),
                 false,
                 cx,
                 |shell, _, cx| shell.undo(cx),
@@ -236,7 +232,7 @@ impl Shell {
             .child(tool(
                 "graph-redo",
                 IconName::Redo2,
-                "Redo",
+                t!("misc8-redo"),
                 false,
                 cx,
                 |shell, _, cx| shell.redo(cx),
@@ -245,7 +241,7 @@ impl Shell {
             .child(tool(
                 "graph-optimize",
                 IconName::Sparkle,
-                "Optimize graph: tidy the layout",
+                t!("misc8-graph-optimize"),
                 false,
                 cx,
                 move |shell, _, cx| {
@@ -255,7 +251,7 @@ impl Shell {
             .child(tool(
                 "graph-fit",
                 IconName::Maximize,
-                "Fit the graph (F)",
+                t!("misc8-graph-fit"),
                 false,
                 cx,
                 move |shell, _, cx| {
@@ -265,7 +261,7 @@ impl Shell {
             .child(tool(
                 "graph-zoom-out",
                 IconName::Minus,
-                "Zoom out",
+                t!("misc8-zoom-out"),
                 false,
                 cx,
                 move |shell, _, cx| {
@@ -284,7 +280,7 @@ impl Shell {
             .child(tool(
                 "graph-zoom-in",
                 IconName::Plus,
-                "Zoom in",
+                t!("misc8-zoom-in"),
                 false,
                 cx,
                 move |shell, _, cx| {
@@ -311,7 +307,7 @@ impl Shell {
                 self.graph_status(active)
                     .map(|status| status.summary)
                     .unwrap_or_default(),
-                "Shift+A add a node · Space + drag pan · Del remove".to_owned(),
+                t!("misc8-graph-hint").to_owned(),
             ),
         };
         h_flex()
@@ -363,17 +359,17 @@ impl Shell {
             count(DiagnosticSeverity::ERROR),
             count(DiagnosticSeverity::WARNING),
         );
-        let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
         let problems = match (errors, warnings) {
-            (0, 0) => "no errors".to_owned(),
-            (e, 0) => plural(e, "error"),
-            (0, w) => plural(w, "warning"),
-            (e, w) => format!("{}, {}", plural(e, "error"), plural(w, "warning")),
+            (0, 0) => t!("misc8-no-errors").to_owned(),
+            (e, 0) => tn!(e, "misc8-errors"),
+            (0, w) => tn!(w, "misc8-warnings"),
+            (e, w) => format!("{}, {}", tn!(e, "misc8-errors"), tn!(w, "misc8-warnings")),
         };
-        format!(
-            "Ln {}, Col {} · Luau · {problems}",
-            at.line + 1,
-            at.character + 1
+        t!(
+            "misc8-code-status",
+            line = at.line + 1,
+            column = at.character + 1,
+            problems = problems
         )
     }
 }

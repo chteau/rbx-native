@@ -266,7 +266,7 @@ impl GameSettingsWindow {
             Web::Live(cookie) => {
                 let (id, _) = rbx_cloud::user_by_name(cookie, &name)
                     .map_err(|e| describe(&e))?
-                    .ok_or_else(|| format!("No Roblox user is named {name}."))?;
+                    .ok_or_else(|| t!("gamesettings3-no-user", name = name))?;
                 rbx_cloud::set_access(cookie, universe, id, access).map_err(|e| describe(&e))
             }
             Web::Mock => Ok(()),
@@ -425,9 +425,9 @@ fn members(web: &Web, place_id: u64) -> Result<Vec<SessionMember>, String> {
 /// Roblox's "Authorization has been denied" doesn't say how to fix.
 pub(super) fn describe(err: &CloudError) -> String {
     match err {
-        CloudError::Refused { status: 401, .. } => format!(
-            "{err}. Your Roblox sign-in has expired: sign in again in Settings \u{203a} Account \u{203a} Roblox sign-in."
-        ),
+        CloudError::Refused { status: 401, .. } => {
+            t!("gamesettings3-sign-in-expired", err = err)
+        }
         _ => err.to_string(),
     }
 }

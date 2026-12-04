@@ -34,7 +34,7 @@ impl Client {
         let mut child = super::bundle::retry_busy(|| command.spawn())?;
         rbx_play::child_job::kill_with_editor(&child);
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(io::Error::other("the server's stdio was not piped"));
+            return Err(io::Error::other(t!("misc2-lsp-not-piped")));
         };
         let mut client = Client::over(BufReader::new(stdout), stdin);
         client.child = Some(child);
@@ -118,7 +118,10 @@ fn read_loop(mut reader: impl BufRead, writer: &Writer, pending: &Pending) {
                     continue;
                 };
                 let reply = match message.get("error") {
-                    Some(error) => Err(error["message"].as_str().unwrap_or("error").to_owned()),
+                    Some(error) => Err(error["message"]
+                        .as_str()
+                        .unwrap_or(t!("misc2-lsp-error"))
+                        .to_owned()),
                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };
                 let _ = sender.send(reply);

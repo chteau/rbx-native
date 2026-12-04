@@ -17,7 +17,7 @@ use crate::freeze::{self, Plan, Route};
 
 use super::Shell;
 
-const SOURCE: &str = "Freeze Rotation";
+const SOURCE: &str = key!("freeze-source");
 
 /// Answers the upload with a canned result instead of reaching Roblox, for
 /// screenshots: `ok` (mesh 1, proportions taken from the bake) or anything
@@ -64,10 +64,7 @@ impl Shell {
                 .and_then(|uri| AssetRef::parse(uri).ok())
                 .and_then(|asset| meshes.get(&asset).cloned());
             let Some(mesh) = mesh else {
-                self.report(
-                    Err(format!("{name}: its mesh hasn\u{2019}t loaded yet")),
-                    cx,
-                );
+                self.report(Err(t!("freeze-mesh-not-loaded", name = name)), cx);
                 continue;
             };
             let plan = match freeze::plan(&self.dom, &self.database, target, &mesh) {
@@ -77,9 +74,8 @@ impl Shell {
                     continue;
                 }
             };
-            self.command_bar.set_feedback(Feedback::Output(format!(
-                "Uploading the frozen mesh of {name}\u{2026}"
-            )));
+            self.command_bar
+                .set_feedback(Feedback::Output(t!("freeze-uploading", name = name)));
             let document = rbx_viewer::export::gltf(&plan.export);
             cx.spawn(async move |this, cx| {
                 let result = cx
@@ -106,7 +102,7 @@ impl Shell {
                 .unwrap_or_default();
             match freeze::freeze_local(&mut self.dom, &self.database, target) {
                 Ok(notes) => {
-                    lines.push(Ok(format!("Froze {name}\u{2019}s rotation")));
+                    lines.push(Ok(t!("freeze-done", name = name)));
                     lines.extend(notes.into_iter().map(Err));
                 }
                 Err(err) => lines.push(Err(err)),
@@ -118,7 +114,9 @@ impl Shell {
         for line in lines {
             match line {
                 Ok(done) => self.report(Ok(done), cx),
-                Err(note) => self.output.push(SOURCE, Feedback::Warning(note)),
+                Err(note) => self
+                    .output
+                    .push(crate::i18n::text(SOURCE), Feedback::Warning(note)),
             }
         }
     }
@@ -135,8 +133,8 @@ impl Shell {
             self.reflect_changes(&changes, cx);
             self.record_history_change(changes);
             written
-                .map(|()| format!("Froze {}\u{2019}s rotation into mesh {mesh_id}", plan.name))
-                .map_err(|err| format!("{}: {err}", plan.name))
+                .map(|()| t!("freeze-done-mesh", name = plan.name, mesh = mesh_id))
+                .map_err(|err| t!("freeze-named-error", name = plan.name, error = err))
         });
         self.report(outcome, cx);
     }
@@ -146,7 +144,8 @@ impl Shell {
             Ok(message) => Feedback::Output(message),
             Err(message) => Feedback::Error(message),
         };
-        self.output.push(SOURCE, feedback.clone());
+        self.output
+            .push(crate::i18n::text(SOURCE), feedback.clone());
         self.command_bar.set_feedback(feedback);
         cx.notify();
     }
@@ -177,13 +176,12 @@ fn upload(plan: &Plan, gltf: Vec<u8>) -> Result<(u64, Vec3), String> {
         .map_err(|err| describe(&err))?;
     let fetch = |id: u64| fetch_asset(&client, id);
     resolve(&fetch(model)?, fetch, plan.size)
-        .map_err(|err| format!("uploaded as model {model}, but {err}"))
+        .map_err(|err| t!("freeze-uploaded-but", model = model, error = err))
 }
 
 /// A client for the key the editor holds, and the user it belongs to.
 pub(super) fn authorize() -> Result<(Client, u64), String> {
-    let key = ApiKey::from_env_or_config()
-        .ok_or("No Open Cloud API key is set up. Add one from Home \u{203a} Manage key.")?;
+    let key = ApiKey::from_env_or_config().ok_or(t!("freeze-no-api-key"))?;
     let client = Client::new(Some(key));
     let user = client
         .introspect()
@@ -204,7 +202,7 @@ pub(super) fn fetch_asset(client: &Client, id: u64) -> Result<Vec<u8>, String> {
                 attempt += 1;
                 std::thread::sleep(Duration::from_secs(2 * u64::from(attempt)));
             }
-            Err(err) => return Err(format!("asset {id}: {err}")),
+            Err(err) => return Err(t!("freeze-asset-error", id = id, error = err)),
         }
     }
 }
@@ -232,7 +230,7 @@ pub(super) fn resolve(
         let instance = stack
             .pop()
             .and_then(|r| dom.get(r))
-            .ok_or("Roblox's import holds no MeshPart")?;
+            .ok_or(t!("freeze-import-no-mesh"))?;
         stack.extend_from_slice(instance.children());
         if instance.class() == "MeshPart" {
             if let Some(id) = freeze::mesh_asset_id(instance.properties()) {
@@ -240,11 +238,14 @@ pub(super) fn resolve(
             }
         }
     };
-    let mesh = rbx_mesh::parse(&fetch(mesh_id)?).map_err(|err| format!("mesh {mesh_id}: {err}"))?;
+    let mesh = rbx_mesh::parse(&fetch(mesh_id)?)
+        .map_err(|err| t!("freeze-mesh-error", id = mesh_id, error = err))?;
     let native = Vec3::from(mesh.bounds.size());
     if !freeze::same_shape(baked, native) {
-        return Err(format!(
-            "Roblox's import changed the mesh's proportions ({native} for {baked}); the part was left as it was"
+        return Err(t!(
+            "freeze-proportions-changed",
+            native = native,
+            baked = baked
         ));
     }
     Ok((mesh_id, native))
@@ -256,15 +257,17 @@ pub(super) fn describe(err: &CloudError) -> String {
     match err {
         // Roblox's answer for a key it no longer knows: no permission would
         // help, only a new key.
-        CloudError::Refused { status: 401, message } if message.contains("Invalid API Key") => format!(
-            "Roblox doesn\u{2019}t accept the stored API key: it has expired, been revoked or was mistyped. Create a new one and add it from Home \u{203a} Manage key. ({err})"
-        ),
-        CloudError::Http { status: 401 | 403, .. } | CloudError::Refused { status: 401 | 403, .. } => format!(
-            "The API key can\u{2019}t upload assets: it needs the asset:read and asset:write permissions \u{2014} Home \u{203a} Manage key. ({err})"
-        ),
-        CloudError::NoApiKey => {
-            "No Open Cloud API key is set up. Add one from Home \u{203a} Manage key.".to_string()
+        CloudError::Refused {
+            status: 401,
+            message,
+        } if message.contains("Invalid API Key") => t!("freeze-key-rejected", error = err),
+        CloudError::Http {
+            status: 401 | 403, ..
         }
+        | CloudError::Refused {
+            status: 401 | 403, ..
+        } => t!("freeze-key-scopes", error = err),
+        CloudError::NoApiKey => t!("freeze-no-api-key").to_string(),
         _ => err.to_string(),
     }
 }

@@ -67,7 +67,8 @@ pub(super) struct Asset {
 
 impl Release {
     pub(super) fn parse(json: &str) -> Result<Release, String> {
-        serde_json::from_str(json).map_err(|error| format!("unreadable release: {error}"))
+        serde_json::from_str(json)
+            .map_err(|error| t!("updater-error-release-unreadable", error = error))
     }
 
     pub(super) fn version(&self) -> Result<Version, String> {
@@ -84,7 +85,7 @@ impl Release {
         self.assets
             .iter()
             .find(|asset| asset.name == name)
-            .ok_or_else(|| format!("release {} has no {name}", self.tag_name))
+            .ok_or_else(|| t!("updater-error-no-asset", tag = self.tag_name, name = name))
     }
 }
 
@@ -105,5 +106,5 @@ pub(super) fn appimage_name(version: &Version) -> String {
 /// `v0.2.0` or `0.2.0`.
 pub(super) fn parse_tag(tag: &str) -> Result<Version, String> {
     Version::parse(tag.strip_prefix('v').unwrap_or(tag))
-        .map_err(|error| format!("release tag {tag} is not a version: {error}"))
+        .map_err(|error| t!("updater-error-tag", tag = tag, error = error))
 }

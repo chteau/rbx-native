@@ -20,14 +20,12 @@ pub(crate) fn open_whole_game(
     client: &Client,
     experience: &Experience,
 ) -> Result<PathBuf, OpenError> {
-    let dir = places_dir().ok_or("no config directory to download into".to_string())?;
+    let dir = places_dir().ok_or(t!("home-no-download-dir").to_string())?;
     let mut places = client
         .universe_places(experience.universe_id)
         .map_err(OpenError::from_cloud)?;
     if places.is_empty() {
-        return Err("Roblox listed no places for this experience"
-            .to_string()
-            .into());
+        return Err(t!("home-no-places").to_string().into());
     }
     places.sort_by_key(|place| place.id != experience.root_place_id);
     let mut entries = Vec::new();
@@ -83,7 +81,7 @@ pub(crate) fn open_whole_game(
 /// Links `path` to its Roblox place without putting it on Recent: the game
 /// is what Recent lists, not each of its places.
 fn record_link(path: &std::path::Path, link: Link) -> Result<(), String> {
-    let file = links_path().ok_or("no config directory for links.json")?;
+    let file = links_path().ok_or(t!("home-no-links-dir"))?;
     let mut links = read_links(&file);
     links.insert(link_key(path), link);
     let bytes = serde_json::to_vec_pretty(&links).expect("Links serialize");

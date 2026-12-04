@@ -120,18 +120,23 @@ impl DataStoresWindow {
                             live_ack,
                             cx.listener(move |this, _, _, cx| this.set_live_ack(!live_ack, cx)),
                         ))
-                        .child("I know this is live player data")
+                        .child(t!("datastores2-live-ack"))
                 });
                 let body = v_flex()
                     .child(details_box(text.details.clone()))
                     .children(live_box)
                     .into_any_element();
-                let cancel = ui::button("ds-dialog-cancel", "Cancel", Weight::Ghost, false)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.dialog = None;
-                        cx.notify();
-                    }))
-                    .into_any_element();
+                let cancel = ui::button(
+                    "ds-dialog-cancel",
+                    t!("datastores2-cancel"),
+                    Weight::Ghost,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.dialog = None;
+                    cx.notify();
+                }))
+                .into_any_element();
                 let action = if blocked {
                     ui::disabled_button("ds-dialog-confirm-off", text.action.clone())
                         .into_any_element()
@@ -180,16 +185,21 @@ impl DataStoresWindow {
                     .mt(px(14.))
                     .gap(px(12.))
                     .items_start()
-                    .child(column("Theirs (newer)", &newer.value))
-                    .child(column("Yours", &yours))
+                    .child(column(t!("datastores2-conflict-theirs"), &newer.value))
+                    .child(column(t!("datastores2-conflict-yours"), &yours))
                     .into_any_element();
                 let footer = vec![
-                    ui::button("ds-conflict-keep", "Keep theirs", Weight::Ghost, false)
-                        .on_click(cx.listener(|this, _, _, cx| this.keep_theirs(cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "ds-conflict-keep",
+                        t!("datastores2-conflict-keep"),
+                        Weight::Ghost,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.keep_theirs(cx)))
+                    .into_any_element(),
                     ui::button(
                         "ds-conflict-overwrite",
-                        "Overwrite with mine\u{2026}",
+                        t!("datastores2-conflict-overwrite"),
                         Weight::Primary,
                         false,
                     )
@@ -200,8 +210,8 @@ impl DataStoresWindow {
                     ui::dialog(
                         640.,
                         ui::dialog_glyph("triangle-alert", tokens::warning(), tokens::error_soft()),
-                        format!("“{}” changed since you opened it", pending_key(&pending)),
-                        "Roblox has a newer version, probably written by a game server. Yours was not saved.",
+                        t!("datastores2-conflict-title", key = pending_key(&pending)),
+                        t!("datastores2-conflict-body"),
                         Some(body),
                         footer,
                     )

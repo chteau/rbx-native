@@ -17,7 +17,7 @@ impl Shell {
     fn wally_unreachable(&mut self, message: String) {
         self.output.push(
             LOG_SOURCE,
-            Feedback::Warning(format!("Couldn't reach the Wally registry: {message}")),
+            Feedback::Warning(t!("misc10-wally-unreachable", error = message)),
         );
     }
 
@@ -197,7 +197,7 @@ fn fetch_featured() -> Result<Vec<Listing>, String> {
         }
     }
     if listings.is_empty() {
-        return Err(first_error.unwrap_or_else(|| "nothing featured".to_owned()));
+        return Err(first_error.unwrap_or_else(|| t!("misc10-wally-nothing-featured").to_owned()));
     }
     Ok(listings)
 }

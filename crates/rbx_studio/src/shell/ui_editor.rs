@@ -101,8 +101,8 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Tab::Canvas => "UI Editor",
-            Tab::Stylesheet => "Stylesheet",
+            Tab::Canvas => t!("uieditor-tab-canvas"),
+            Tab::Stylesheet => t!("uieditor-tab-stylesheet"),
         }
     }
 }

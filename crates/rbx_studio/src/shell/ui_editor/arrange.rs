@@ -148,7 +148,7 @@ impl Shell {
         let (position, size) = grouping.frame;
         let selected = selected.to_vec();
         self.edit_gui_tree(
-            "group",
+            t!("uieditor-step-group"),
             |dom, _| {
                 let frame = dom.new_instance("Frame", "Group", Some(parent));
                 let mut writes = vec![
@@ -232,7 +232,7 @@ impl Shell {
             plan.push((frame, up, writes));
         }
         self.edit_gui_tree(
-            "ungroup",
+            t!("uieditor-step-ungroup"),
             |dom, _| {
                 let mut freed = Vec::new();
                 let mut all = Writes::new();

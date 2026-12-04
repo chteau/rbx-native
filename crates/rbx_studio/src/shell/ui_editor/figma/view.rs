@@ -17,7 +17,16 @@ use crate::tokens;
 const INDENT: f32 = 14.;
 
 impl Render for FigmaWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("uieditor-figma-title"));
+            self.link.update(cx, |state, cx| {
+                state.set_placeholder(t!("uieditor-figma-link-placeholder"), window, cx)
+            });
+            self.filter.update(cx, |state, cx| {
+                state.set_placeholder(t!("uieditor-figma-filter-placeholder"), window, cx)
+            });
+        }
         let body = match &self.page {
             Page::Home => self.home_page(cx),
             Page::File(browse) => self.file_page(browse, cx),
@@ -32,7 +41,7 @@ impl Render for FigmaWindow {
             .text_size(px(13.))
             .text_color(tokens::text())
             .child(chrome::window_topbar(
-                "Import from Figma".into(),
+                t!("uieditor-figma-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -46,35 +55,48 @@ impl FigmaWindow {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.busy > 0;
         let (crumb, back): (SharedString, bool) = match &self.page {
-            Page::Home => ("Home".into(), false),
+            Page::Home => (t!("uieditor-figma-home").into(), false),
             Page::File(browse) => (
                 browse
                     .outline
                     .as_ref()
-                    .map_or("Loading\u{2026}".into(), |o| o.name.clone().into()),
+                    .map_or(t!("uieditor-figma-loading").into(), |o| {
+                        o.name.clone().into()
+                    }),
                 true,
             ),
             Page::Review(review) => (
-                format!("Review \u{b7} node {}", review.link.node_id).into(),
+                t!("uieditor-figma-review-crumb", id = review.link.node_id).into(),
                 true,
             ),
         };
         let account = match &self.source {
             Some(super::source::Source::Fixture(_)) => {
-                ui::pill("Fixture", Some("flask-conical"), false).into_any_element()
+                ui::pill(t!("uieditor-figma-fixture"), Some("flask-conical"), false)
+                    .into_any_element()
             }
-            Some(_) => ui::button("figma-disconnect", "Disconnect", Weight::Ghost, true)
-                .on_click(cx.listener(|this, _, _, cx| this.disconnect(cx)))
-                .into_any_element(),
+            Some(_) => ui::button(
+                "figma-disconnect",
+                t!("uieditor-figma-disconnect"),
+                Weight::Ghost,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.disconnect(cx)))
+            .into_any_element(),
             None if oauth::CLIENT_SECRET.is_none() => div().into_any_element(),
-            None => ui::button("figma-connect", "Connect to Figma", Weight::Primary, true)
-                .when(busy, |this| this.opacity(0.5))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !busy {
-                        this.connect(cx);
-                    }
-                }))
-                .into_any_element(),
+            None => ui::button(
+                "figma-connect",
+                t!("uieditor-figma-connect"),
+                Weight::Primary,
+                true,
+            )
+            .when(busy, |this| this.opacity(0.5))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !busy {
+                    this.connect(cx);
+                }
+            }))
+            .into_any_element(),
         };
         h_flex()
             .w_full()
@@ -87,11 +109,17 @@ impl FigmaWindow {
             .border_color(tokens::border())
             .when(back, |this| {
                 this.child(
-                    ui::icon_button("figma-back", "chevron-left", "Back", Weight::Ghost, true)
-                        .on_click(cx.listener(|this, _, _, cx| match this.page {
-                            Page::Review(_) => this.back(cx),
-                            _ => this.home(cx),
-                        })),
+                    ui::icon_button(
+                        "figma-back",
+                        "chevron-left",
+                        t!("uieditor-figma-back"),
+                        Weight::Ghost,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| match this.page {
+                        Page::Review(_) => this.back(cx),
+                        _ => this.home(cx),
+                    })),
                 )
             })
             .child(
@@ -142,9 +170,9 @@ impl FigmaWindow {
             .p(px(16.));
         if self.source.is_none() {
             let text = match oauth::CLIENT_SECRET {
-                None if rbx_play::sandbox::is_flatpak() => oauth::NO_SECRET_FLATPAK,
-                None => oauth::NO_SECRET,
-                Some(_) => "Connect your Figma account to browse your files. rbx-native only asks to read file content.",
+                None if rbx_play::sandbox::is_flatpak() => t!("uieditor-figma-no-secret-flatpak"),
+                None => t!("uieditor-figma-no-secret"),
+                Some(_) => t!("uieditor-figma-connect-hint"),
             };
             page = page.child(
                 div()
@@ -165,13 +193,18 @@ impl FigmaWindow {
                         .child(Input::new(&self.link).with_size(tokens::field_size())),
                 )
                 .child(
-                    ui::button("figma-open-link", "Open", Weight::Secondary, true)
-                        .when(!connected, |this| this.opacity(0.5))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if connected {
-                                this.open_link(cx);
-                            }
-                        })),
+                    ui::button(
+                        "figma-open-link",
+                        t!("uieditor-figma-open"),
+                        Weight::Secondary,
+                        true,
+                    )
+                    .when(!connected, |this| this.opacity(0.5))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if connected {
+                            this.open_link(cx);
+                        }
+                    })),
                 ),
         );
         page = page.child(
@@ -179,14 +212,14 @@ impl FigmaWindow {
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text3())
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("RECENT FILES"),
+                .child(t!("uieditor-figma-recent")),
         );
         if self.recent.files.is_empty() {
             return page
                 .child(
                     div()
                         .text_color(tokens::text_muted())
-                        .child("Files you open here show up in this list."),
+                        .child(t!("uieditor-figma-recent-empty")),
                 )
                 .into_any_element();
         }
@@ -351,7 +384,7 @@ impl FigmaWindow {
             return pane.child(
                 div()
                     .text_color(tokens::text_muted())
-                    .child("Select a layer to preview it."),
+                    .child(t!("uieditor-figma-select-layer")),
             );
         };
         let picture = match &browse.preview {
@@ -388,12 +421,17 @@ impl FigmaWindow {
                     div()
                         .text_size(tokens::text_sm())
                         .text_color(tokens::text3())
-                        .child(format!("Node {id}")),
+                        .child(t!("uieditor-figma-node", id = id)),
                 ),
         )
         .child(
-            ui::button("figma-review", "Review import", Weight::Primary, true)
-                .on_click(cx.listener(|this, _, _, cx| this.review_selected(cx))),
+            ui::button(
+                "figma-review",
+                t!("uieditor-figma-review-import"),
+                Weight::Primary,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.review_selected(cx))),
         )
     }
 
@@ -414,8 +452,8 @@ impl FigmaWindow {
             .count();
         let busy = self.busy > 0;
         let summary = match low {
-            0 => format!("{} layers", rows.len()),
-            n => format!("{} layers \u{b7} {n} to check", rows.len()),
+            0 => tn!(rows.len(), "uieditor-figma-layers"),
+            n => tn!(rows.len(), "uieditor-figma-layers-check", check = n),
         };
         let table = v_flex()
             .id("figma-review-rows")
@@ -437,9 +475,13 @@ impl FigmaWindow {
                     .gap(px(8.))
                     .text_size(tokens::text_sm())
                     .text_color(tokens::text3())
-                    .child(div().flex_1().child("FIGMA LAYER"))
-                    .child(div().w(px(150.)).child("CLASS"))
-                    .child(div().w(px(70.)).child("CONFIDENCE"))
+                    .child(div().flex_1().child(t!("uieditor-figma-column-layer")))
+                    .child(div().w(px(150.)).child(t!("uieditor-figma-column-class")))
+                    .child(
+                        div()
+                            .w(px(70.))
+                            .child(t!("uieditor-figma-column-confidence")),
+                    )
                     .child(div().w(px(110.)).child("")),
             )
             .child(table)
@@ -459,17 +501,27 @@ impl FigmaWindow {
                             .child(summary),
                     )
                     .child(
-                        ui::button("figma-cancel", "Back", Weight::Secondary, false)
-                            .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                        ui::button(
+                            "figma-cancel",
+                            t!("uieditor-figma-back"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
                     )
                     .child(
-                        ui::button("figma-import", "Import", Weight::Primary, false)
-                            .when(busy, |this| this.opacity(0.5))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !busy {
-                                    this.import(cx);
-                                }
-                            })),
+                        ui::button(
+                            "figma-import",
+                            t!("uieditor-figma-import"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .when(busy, |this| this.opacity(0.5))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !busy {
+                                this.import(cx);
+                            }
+                        })),
                     ),
             )
             .into_any_element()
@@ -485,9 +537,21 @@ impl FigmaWindow {
         let low = row.confidence == Confidence::Low;
         let menu_open = review.menu.as_deref() == Some(row.id.as_str());
         let (confidence, fg, fill) = match row.confidence {
-            Confidence::Low => ("LOW", ui::red(), ui::red_soft()),
-            Confidence::Medium => ("MEDIUM", tokens::warning(), ui::wash()),
-            Confidence::High => ("HIGH", ui::green(), ui::green_soft()),
+            Confidence::Low => (
+                t!("uieditor-figma-confidence-low"),
+                ui::red(),
+                ui::red_soft(),
+            ),
+            Confidence::Medium => (
+                t!("uieditor-figma-confidence-medium"),
+                tokens::warning(),
+                ui::wash(),
+            ),
+            Confidence::High => (
+                t!("uieditor-figma-confidence-high"),
+                ui::green(),
+                ui::green_soft(),
+            ),
         };
         let menu_id = row.id.clone();
         let flat_id = row.id.clone();
@@ -593,9 +657,9 @@ impl FigmaWindow {
                 ui::button(
                     ("figma-flat", index),
                     if row.flattened {
-                        "Image \u{2713}"
+                        t!("uieditor-figma-flattened")
                     } else {
-                        "Flatten to image"
+                        t!("uieditor-figma-flatten")
                     },
                     if row.flattened {
                         Weight::Secondary

@@ -227,7 +227,10 @@ impl Shell {
     pub(super) fn properties_title(&self) -> SharedString {
         self.properties
             .title(&self.dom, self.selected_all())
-            .map_or_else(|| SharedString::from("Properties"), SharedString::from)
+            .map_or_else(
+                || SharedString::from(t!("misc6-properties-title")),
+                SharedString::from,
+            )
     }
 
     /// A row becomes whichever widget its `EditKind` calls for (see
@@ -338,7 +341,9 @@ impl Shell {
                                     .w_full()
                                     .child(self.properties_nav.claim(
                                         section_header(
-                                            SharedString::from(category),
+                                            SharedString::from(crate::properties::category_label(
+                                                &category,
+                                            )),
                                             open,
                                             move |_, _, cx| {
                                                 let name = name.clone();
@@ -374,8 +379,8 @@ impl Shell {
 /// key focuses the field now.
 pub(super) fn filter_hint() -> SharedString {
     crate::shortcuts::hint(crate::shortcuts::Command::FocusPropertiesFilter).map_or_else(
-        || "Filter Properties".into(),
-        |key| format!("Filter Properties ({key})").into(),
+        || t!("misc6-properties-filter").into(),
+        |key| t!("misc6-properties-filter-key", key = key).into(),
     )
 }
 

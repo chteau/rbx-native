@@ -21,10 +21,10 @@ impl Filter {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Filter::All => "All",
-            Filter::Added => "Added",
-            Filter::Updated => "Updated",
-            Filter::Removed => "Removed",
+            Filter::All => t!("argondiffwindow-filter-all"),
+            Filter::Added => t!("argondiffwindow-filter-added"),
+            Filter::Updated => t!("argondiffwindow-filter-updated"),
+            Filter::Removed => t!("argondiffwindow-filter-removed"),
         }
     }
 

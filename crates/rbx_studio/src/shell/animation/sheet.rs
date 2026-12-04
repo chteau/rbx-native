@@ -121,15 +121,13 @@ impl Shell {
                         .size(px(12.))
                         .text_color(tokens::text_muted()),
                     )
-                    .child(
-                        div()
-                            .truncate()
-                            .child(face.map_or(row.name.clone(), |c| format!("Face · {c}"))),
-                    )
+                    .child(div().truncate().child(face.map_or(row.name.clone(), |c| {
+                        t!("animation4-sheet-face", channel = c)
+                    })))
                     .when(!row.in_rig, |this| {
                         this.tooltip(|window, cx| {
                             super::super::tooltip::text(
-                                "Not a joint of this rig: it will not play",
+                                t!("animation4-sheet-not-in-rig"),
                                 window,
                                 cx,
                             )
@@ -175,7 +173,10 @@ impl Shell {
                 }),
             );
 
-        let summary_label = format!("Summary · {}", self.anim.editor.clip.name);
+        let summary_label = t!(
+            "animation4-sheet-summary",
+            name = self.anim.editor.clip.name
+        );
         div()
             .id("anim-sheet")
             .relative()
@@ -223,7 +224,7 @@ impl Shell {
                             .border_color(tokens::border())
                             .text_size(tokens::text_xs())
                             .text_color(tokens::text_muted())
-                            .child(format!("{} fps", fps)),
+                            .child(t!("animation4-sheet-fps", fps = fps)),
                     )
                     .child(ruler),
             )

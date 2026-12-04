@@ -41,13 +41,18 @@ impl SettingsWindow {
             KeyRemoval::Idle | KeyRemoval::Failed(_)
         );
         (idle && removable()).then(|| {
-            ui::button("remove-key", "Remove key", Weight::Ghost, true)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.recovery.key_removal = KeyRemoval::Asking;
-                    crate::activity::info("dialog opened: Remove this key?");
-                    cx.notify();
-                }))
-                .into_any_element()
+            ui::button(
+                "remove-key",
+                t!("settingswindow4-remove-key"),
+                Weight::Ghost,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.recovery.key_removal = KeyRemoval::Asking;
+                crate::activity::info("dialog opened: Remove this key?");
+                cx.notify();
+            }))
+            .into_any_element()
         })
     }
 
@@ -83,27 +88,33 @@ impl SettingsWindow {
                         .flex_1()
                         .min_w_0()
                         .text_color(tokens::text2())
-                        .child(
-                            "Remove this key from RbxNative? It\u{2019}s deleted from your system \
-                             keychain, and Home asks for a key again. It keeps working on Roblox \
-                             until you revoke it on the Creator Dashboard.",
-                        ),
+                        .child(t!("settingswindow4-remove-key-question")),
                 )
                 .child(
-                    ui::button("remove-key-cancel", "Cancel", Weight::Secondary, true)
-                        .when(busy, |this| this.opacity(0.5))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.recovery.key_removal == KeyRemoval::Asking {
-                                this.recovery.key_removal = KeyRemoval::Idle;
-                                crate::activity::info("dialog closed: Remove this key? (Cancel)");
-                                cx.notify();
-                            }
-                        })),
+                    ui::button(
+                        "remove-key-cancel",
+                        t!("settingswindow4-cancel"),
+                        Weight::Secondary,
+                        true,
+                    )
+                    .when(busy, |this| this.opacity(0.5))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.recovery.key_removal == KeyRemoval::Asking {
+                            this.recovery.key_removal = KeyRemoval::Idle;
+                            crate::activity::info("dialog closed: Remove this key? (Cancel)");
+                            cx.notify();
+                        }
+                    })),
                 )
                 .child(
-                    ui::button("remove-key-confirm", "Remove key", Weight::Danger, true)
-                        .when(busy, |this| this.opacity(0.5))
-                        .on_click(cx.listener(|this, _, _, cx| this.remove_key(cx))),
+                    ui::button(
+                        "remove-key-confirm",
+                        t!("settingswindow4-remove-key"),
+                        Weight::Danger,
+                        true,
+                    )
+                    .when(busy, |this| this.opacity(0.5))
+                    .on_click(cx.listener(|this, _, _, cx| this.remove_key(cx))),
                 )
                 .into_any_element(),
         )
@@ -127,10 +138,7 @@ impl SettingsWindow {
                         KeyRemoval::Idle
                     }
                     Err(err) => KeyRemoval::Failed(
-                        format!(
-                            "The key couldn\u{2019}t be removed from your system keychain: {err}"
-                        )
-                        .into(),
+                        t!("settingswindow4-remove-key-failed", error = err).into(),
                     ),
                 };
                 cx.notify();

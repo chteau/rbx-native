@@ -189,7 +189,7 @@ impl Shell {
                 let _ = this.update(cx, |shell, cx| {
                     shell.output.push(
                         "Roblox",
-                        Feedback::Error(format!("Could not store the Roblox sign-in: {error}")),
+                        Feedback::Error(t!("misc9-presence-store-failed", error = error)),
                     );
                     cx.notify();
                 });
@@ -216,7 +216,7 @@ impl Shell {
                 let _ = this.update(cx, |shell, cx| {
                     shell.output.push(
                         "Roblox",
-                        Feedback::Error(format!("Could not remove the Roblox sign-in: {error}")),
+                        Feedback::Error(t!("misc9-presence-remove-failed", error = error)),
                     );
                     cx.notify();
                 });

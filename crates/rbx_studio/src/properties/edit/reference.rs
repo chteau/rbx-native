@@ -38,7 +38,7 @@ pub(super) fn parse_ref(text: &str) -> Result<Variant, String> {
     }
     text.parse::<u32>()
         .map(|id| Variant::Ref(Ref::new(id)))
-        .map_err(|_| format!("{text:?} is not an instance"))
+        .map_err(|_| t!("properties4-not-instance", text = format!("{text:?}")))
 }
 
 /// The class `name` holds an instance of on `class` (`BasePart` for a
@@ -85,18 +85,24 @@ pub(super) fn check_target(
     }
     let instance = dom
         .get(target)
-        .ok_or_else(|| "that instance no longer exists".to_owned())?;
+        .ok_or_else(|| t!("properties4-instance-gone").to_owned())?;
     match target_class(db, class, name) {
-        Some(wanted) if !db.is_subclass_of(instance.class(), wanted) => Err(format!(
-            "{name} takes a {wanted}, not a {}",
-            instance.class()
+        Some(wanted) if !db.is_subclass_of(instance.class(), wanted) => Err(t!(
+            "properties4-ref-wrong-class",
+            name = name,
+            wanted = wanted,
+            got = instance.class()
         )),
         _ if name == "PrimaryPart"
             && db.is_subclass_of(class, "Model")
             && !std::iter::successors(dom.parent(target), |&r| dom.parent(r))
                 .any(|r| r == owner) =>
         {
-            Err(format!("{name} must be a part inside this {class}"))
+            Err(t!(
+                "properties4-ref-part-inside",
+                name = name,
+                class = class
+            ))
         }
         _ => Ok(()),
     }

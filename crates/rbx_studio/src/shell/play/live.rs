@@ -400,9 +400,9 @@ impl Shell {
         let Some(script) = self.play_place_script(context, &location.path) else {
             self.output.push(
                 "Play",
-                crate::command_bar::Feedback::Warning(format!(
-                    "{} only exists in the running game, so its source cannot be shown.",
-                    location.path
+                crate::command_bar::Feedback::Warning(t!(
+                    "play-script-only-in-game",
+                    path = &location.path
                 )),
             );
             cx.notify();

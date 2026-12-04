@@ -41,6 +41,8 @@ struct Inputs {
     query: Entity<InputState>,
     filter: Entity<InputState>,
     replacement: Entity<InputState>,
+    /// The language the placeholders were set in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,15 +95,26 @@ fn rows_of(results: &Results, collapsed: &HashSet<Ref>) -> Vec<(usize, usize)> {
 
 impl Shell {
     fn ensure_find_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.find_place.inputs.is_some() {
+        if let Some(inputs) = &mut self.find_place.inputs {
+            if crate::i18n::changed(&mut inputs.lang) {
+                for (input, placeholder) in [
+                    (&inputs.query, t!("misc5-find-title")),
+                    (&inputs.filter, t!("misc5-find-filter-placeholder")),
+                    (&inputs.replacement, t!("misc5-find-replace-placeholder")),
+                ] {
+                    input.update(cx, |state, cx| {
+                        state.set_placeholder(placeholder, window, cx)
+                    });
+                }
+            }
             return;
         }
         let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
-        let query = field("Find in Place", window, cx);
-        let filter = field("Script name contains", window, cx);
-        let replacement = field("Replace with", window, cx);
+        let query = field(t!("misc5-find-title"), window, cx);
+        let filter = field(t!("misc5-find-filter-placeholder"), window, cx);
+        let replacement = field(t!("misc5-find-replace-placeholder"), window, cx);
         // A changed query starts the list over from its first row.
         let subscriptions = [&query, &filter, &replacement]
             .into_iter()
@@ -119,6 +132,7 @@ impl Shell {
             query,
             filter,
             replacement,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         });
     }

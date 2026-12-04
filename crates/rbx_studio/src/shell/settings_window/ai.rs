@@ -62,9 +62,12 @@ impl SettingsWindow {
     pub(super) fn ai_page(&mut self, cx: &mut Context<Self>) -> Vec<Section> {
         self.keep_ticking(cx);
         vec![
-            Section::new("Server", vec![self.server_row(cx), self.clients_row(cx)]),
-            Section::new("Connect a client", self.client_rows(cx)),
-            Section::new("What it can do", capabilities()),
+            Section::new(
+                t!("settingswindow-ai-server"),
+                vec![self.server_row(cx), self.clients_row(cx)],
+            ),
+            Section::new(t!("settingswindow-ai-connect"), self.client_rows(cx)),
+            Section::new(t!("settingswindow-ai-capabilities"), capabilities()),
         ]
     }
 
@@ -95,23 +98,24 @@ impl SettingsWindow {
         let enabled = shell.mcp_enabled();
         let (status, color, description): (&str, Rgba, SharedString) = match &running {
             Some(endpoint) => (
-                "RUNNING",
+                t!("settingswindow-ai-status-running"),
                 tokens::diff_add(),
-                format!(
-                    "Listening on 127.0.0.1:{} for the stdio bridge \u{b7} studio {}",
-                    endpoint.port, endpoint.studio_id
+                t!(
+                    "settingswindow-ai-listening",
+                    port = endpoint.port,
+                    studio = endpoint.studio_id
                 )
                 .into(),
             ),
             None if enabled => (
-                "FAILED",
+                t!("settingswindow-ai-status-failed"),
                 tokens::text_error(),
-                "It couldn\u{2019}t start; the Output says why.".into(),
+                t!("settingswindow-ai-failed-describe").into(),
             ),
             None => (
-                "OFF",
+                t!("settingswindow-ai-status-off"),
                 tokens::text3(),
-                "Switch it on to let an AI client read and edit the open place.".into(),
+                t!("settingswindow-ai-off-describe").into(),
             ),
         };
         let shell = self.shell.clone();
@@ -122,29 +126,20 @@ impl SettingsWindow {
             .child(toggle("ai-mcp-toggle", enabled, move |_, _, cx| {
                 shell.update(cx, |shell, cx| shell.set_mcp_enabled(!enabled, cx));
             }));
-        Row::new("MCP server", control).describe(description)
+        Row::new(t!("settingswindow-ai-mcp-server"), control).describe(description)
     }
 
     fn clients_row(&self, cx: &mut Context<Self>) -> Row {
         let shell = self.shell.read(cx);
         let description: SharedString = match shell.mcp.as_ref() {
-            None => "None while the server is off.".into(),
+            None => t!("settingswindow-ai-clients-server-off").into(),
             Some(server) => {
                 let ago = server.last_call().map(|at| age(at.elapsed()));
                 match (server.clients(), ago) {
-                    (0, None) => "None yet. A client attaches on its first tool call.".into(),
-                    (0, Some(ago)) => format!("None attached \u{b7} last call {ago}").into(),
-                    (n, ago) => {
-                        let who = if n == 1 {
-                            "1 attached".to_owned()
-                        } else {
-                            format!("{n} attached")
-                        };
-                        match ago {
-                            Some(ago) => format!("{who} \u{b7} last call {ago}").into(),
-                            None => who.into(),
-                        }
-                    }
+                    (0, None) => t!("settingswindow-ai-clients-none-yet").into(),
+                    (0, Some(ago)) => t!("settingswindow-ai-clients-none-last", ago = ago).into(),
+                    (n, Some(ago)) => tn!(n, "settingswindow-ai-attached-last", ago = ago).into(),
+                    (n, None) => tn!(n, "settingswindow-ai-attached").into(),
                 }
             }
         };
@@ -153,15 +148,15 @@ impl SettingsWindow {
             "ai-test",
             if running { "loader" } else { "plug-zap" },
             if running {
-                "Testing\u{2026}"
+                t!("settingswindow-ai-testing")
             } else {
-                "Test connection"
+                t!("settingswindow-ai-test")
             },
         )
         .when(!running, |button| {
             button.on_click(cx.listener(|this, _, _, cx| this.test_connection(cx)))
         });
-        let row = Row::new("Clients", button).describe(description);
+        let row = Row::new(t!("settingswindow-ai-clients"), button).describe(description);
         match &self.ai.probe {
             Testing::Done(outcome) => {
                 let ours = shell.mcp.as_ref().map(|s| s.endpoint().studio_id.clone());
@@ -216,30 +211,36 @@ impl SettingsWindow {
         let copy = secondary_button(
             "ai-copy",
             if copied { "check" } else { "copy" },
-            if copied { "Copied" } else { "Copy" },
+            if copied {
+                t!("settingswindow-ai-copied")
+            } else {
+                t!("settingswindow-ai-copy")
+            },
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(snippet.clone()));
             this.ai.copied = Some(Instant::now());
             cx.notify();
         }));
-        let mut rows = vec![Row::new("Client", picker)
+        let mut rows = vec![Row::new(t!("settingswindow-ai-client"), picker)
             .describe(setup.how)
             .below(code_block(&setup.snippet, copy))];
         if let Some(file) = setup.file {
-            let mut row = Row::new("Config file", div()).describe_mono(super::tilde(&file));
+            let mut row = Row::new(t!("settingswindow-ai-config-file"), div())
+                .describe_mono(super::tilde(&file));
             if client == Client::ClaudeDesktop {
                 let path = file.clone();
-                row.control = secondary_button("ai-install", "plus", "Add to Claude Desktop")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let stamp = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map_or(0, |since| since.as_secs());
-                        let entry = this.ai.launch.entry();
-                        this.ai.installed = Some(desktop::install(&path, &entry, stamp));
-                        cx.notify();
-                    }))
-                    .into_any_element();
+                row.control =
+                    secondary_button("ai-install", "plus", t!("settingswindow-ai-add-desktop"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let stamp = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .map_or(0, |since| since.as_secs());
+                            let entry = this.ai.launch.entry();
+                            this.ai.installed = Some(desktop::install(&path, &entry, stamp));
+                            cx.notify();
+                        }))
+                        .into_any_element();
                 if let Some(installed) = &self.ai.installed {
                     row = row.below(install_line(installed));
                 }
@@ -253,9 +254,9 @@ impl SettingsWindow {
 /// "4 s ago", "3 min ago".
 fn age(elapsed: Duration) -> String {
     match elapsed.as_secs() {
-        0..=59 => format!("{} s ago", elapsed.as_secs()),
-        60..=3599 => format!("{} min ago", elapsed.as_secs() / 60),
-        secs => format!("{} h ago", secs / 3600),
+        0..=59 => t!("settingswindow-ai-age-seconds", n = elapsed.as_secs()),
+        60..=3599 => t!("settingswindow-ai-age-minutes", n = elapsed.as_secs() / 60),
+        secs => t!("settingswindow-ai-age-hours", n = secs / 3600),
     }
 }
 
@@ -326,29 +327,22 @@ fn outcome_line(ok: bool, message: String) -> Div {
 
 fn probe_line(outcome: &Result<Probe, String>, ours: Option<&str>) -> Div {
     match outcome {
-        Err(error) => outcome_line(false, format!("The bridge didn\u{2019}t work: {error}.")),
+        Err(error) => outcome_line(false, t!("settingswindow-ai-probe-error", error = error)),
         Ok(probe) => {
             let reached = ours.is_some_and(|id| probe.studios.iter().any(|s| s == id));
-            let editors = match probe.studios.len() {
-                1 => "1 editor".to_owned(),
-                n => format!("{n} editors"),
-            };
+            let editors = tn!(probe.studios.len(), "settingswindow-ai-editors");
             if reached {
                 outcome_line(
                     true,
-                    format!(
-                        "The bridge answered with {} tools and reached {editors}, this one \
-                         included. A client set up as below will work.",
-                        probe.tools
-                    ),
+                    tn!(probe.tools, "settingswindow-ai-probe-ok", editors = editors),
                 )
             } else {
                 outcome_line(
                     false,
-                    format!(
-                        "The bridge answered with {} tools but didn\u{2019}t reach this editor \
-                         ({editors} found). Is the MCP server running here?",
-                        probe.tools
+                    tn!(
+                        probe.tools,
+                        "settingswindow-ai-probe-missed",
+                        editors = editors
                     ),
                 )
             }
@@ -363,26 +357,36 @@ fn install_line(installed: &Result<Installed, String>) -> Div {
     };
     let kept = match installed.others {
         0 => String::new(),
-        1 => " Your other server was kept.".to_owned(),
-        n => format!(" Your {n} other servers were kept."),
+        n => format!(" {}", tn!(n, "settingswindow-ai-kept")),
     };
     let backup = installed
         .backup
         .as_ref()
-        .map(|backup| format!(" The old file is saved as {}.", super::tilde(backup)))
+        .map(|backup| {
+            format!(
+                " {}",
+                t!("settingswindow-ai-backup", file = super::tilde(backup))
+            )
+        })
         .unwrap_or_default();
+    let reload = t!("settingswindow-ai-reload");
     let message = match &installed.change {
-        Change::Unchanged => {
-            format!("{SERVER_NAME} is already set up there; nothing changed.")
-        }
+        Change::Unchanged => t!("settingswindow-ai-unchanged", name = SERVER_NAME),
         Change::Added => {
-            format!("Added {SERVER_NAME}.{kept}{backup} Quit and reopen Claude Desktop to load it.")
+            let added = t!("settingswindow-ai-added", name = SERVER_NAME);
+            format!("{added}{kept}{backup} {reload}")
         }
-        Change::Replaced(old) => format!(
-            "Updated {SERVER_NAME} (it ran {}).{kept}{backup} Quit and reopen Claude Desktop \
-             to load it.",
-            old["command"].as_str().unwrap_or("something else")
-        ),
+        Change::Replaced(old) => {
+            let command = old["command"]
+                .as_str()
+                .unwrap_or_else(|| t!("settingswindow-ai-something-else"));
+            let updated = t!(
+                "settingswindow-ai-updated",
+                name = SERVER_NAME,
+                command = command
+            );
+            format!("{updated}{kept}{backup} {reload}")
+        }
     };
     outcome_line(true, message)
 }
@@ -391,56 +395,51 @@ fn install_line(installed: &Result<Installed, String>) -> Div {
 /// group holds (30 in all, as `tools/list` answers).
 const GROUPS: [(&str, &str, &str, usize); 8] = [
     (
-        "Explore the place",
+        key!("settingswindow-ai-group-explore"),
         "search",
-        "Search the tree, inspect any instance\u{2019}s properties, tell open editors apart.",
+        key!("settingswindow-ai-group-explore-describe"),
         4,
     ),
     (
-        "Read and edit scripts",
+        key!("settingswindow-ai-group-scripts"),
         "file-code",
-        "Read, search and grep every script. Each edit is an undo step of its own.",
+        key!("settingswindow-ai-group-scripts-describe"),
         4,
     ),
     (
-        "Run Luau",
+        key!("settingswindow-ai-group-luau"),
         "terminal",
-        "Run code in the edited place, or in a playtest\u{2019}s client or server.",
+        key!("settingswindow-ai-group-luau-describe"),
         1,
     ),
     (
-        "Playtest",
+        key!("settingswindow-ai-group-playtest"),
         "play",
-        "Start and stop Play, read the Output, capture the viewport, walk the character, \
-         type and click.",
+        key!("settingswindow-ai-group-playtest-describe"),
         6,
     ),
     (
-        "Assets",
+        key!("settingswindow-ai-group-assets"),
         "image",
-        "Search the Creator Store, insert models, import model files and free CC0 kits, \
-         upload and store images.",
+        key!("settingswindow-ai-group-assets-describe"),
         5,
     ),
     (
-        "Roblox docs and guides",
+        key!("settingswindow-ai-group-docs"),
         "book-open",
-        "Read creator-docs pages, and guides on scripting, building worlds, UI style, \
-         monetization, performance and more.",
+        key!("settingswindow-ai-group-docs-describe"),
         2,
     ),
     (
-        "Helper agents and saving",
+        key!("settingswindow-ai-group-helpers"),
         "bot",
-        "Hand a task to a helper on your client\u{2019}s own model (when it supports \
-         sampling), and save the place.",
+        key!("settingswindow-ai-group-helpers-describe"),
         2,
     ),
     (
-        "Studio\u{2019}s AI generation",
+        key!("settingswindow-ai-group-generation"),
         "sparkles",
-        "Listed so prompts written for Studio still work. Roblox has no public API for \
-         them, so each says why it can\u{2019}t run here.",
+        key!("settingswindow-ai-group-generation-describe"),
         6,
     ),
 ];
@@ -449,13 +448,9 @@ fn capabilities() -> Vec<Row> {
     GROUPS
         .into_iter()
         .map(|(label, glyph, description, tools)| {
-            let count = if tools == 1 {
-                "1 tool".to_owned()
-            } else {
-                format!("{tools} tools")
-            };
+            let count = tn!(tools, "settingswindow-ai-tools");
             Row::new(
-                label,
+                crate::i18n::text(label),
                 h_flex()
                     .gap(px(8.))
                     .items_center()
@@ -463,7 +458,7 @@ fn capabilities() -> Vec<Row> {
                     .child(text(11.5, 16.).child(count))
                     .child(icon(glyph, 14.)),
             )
-            .describe(description)
+            .describe(crate::i18n::text(description))
         })
         .collect()
 }

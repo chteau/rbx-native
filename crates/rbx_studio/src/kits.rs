@@ -249,7 +249,7 @@ fn root() -> Result<PathBuf, String> {
     std::env::var_os(DIR_VARIABLE)
         .map(PathBuf::from)
         .or_else(|| rbx_assets::cache_root().map(|root| root.join("kits")))
-        .ok_or_else(|| "no cache folder to keep kits in (HOME is not set)".to_owned())
+        .ok_or_else(|| t!("kits-no-cache-folder").to_owned())
 }
 
 /// Through the offline gate: offline, a download fails at once with the

@@ -63,10 +63,12 @@ impl Feedback {
     pub(crate) fn label_within(&self, max_len: usize) -> SharedString {
         match self {
             Feedback::Idle => SharedString::default(),
-            Feedback::Output(text) if text.is_empty() => SharedString::from("(no output)"),
+            Feedback::Output(text) if text.is_empty() => {
+                SharedString::from(t!("misc1-command-no-output"))
+            }
             Feedback::Output(text) | Feedback::Info(text) => truncate(text, max_len),
-            Feedback::Error(text) => truncate(&format!("Error: {text}"), max_len),
-            Feedback::Warning(text) => truncate(&format!("Warning: {text}"), max_len),
+            Feedback::Error(text) => truncate(&t!("misc1-command-error", text = text), max_len),
+            Feedback::Warning(text) => truncate(&t!("misc1-command-warning", text = text), max_len),
         }
     }
 }

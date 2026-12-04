@@ -15,8 +15,13 @@ use super::nav::Page;
 use super::SettingsWindow;
 
 /// Each row's key in `settings.json`, by its label: what a search for
-/// `snap_to_parts` finds.
+/// `snap_to_parts` finds, whatever language the label is shown in.
 fn key(label: &str) -> Option<String> {
+    crate::i18n::english(label).find_map(english_key)
+}
+
+/// [`key`] for a label in English, or an Argon row's label as shown.
+fn english_key(label: &str) -> Option<String> {
     let key = match label {
         "Graphics quality" => "quality",
         "Frame rate when unfocused" => "unfocused_fps",
@@ -95,7 +100,10 @@ impl SettingsWindow {
             self.page = page;
             let mut sections: Vec<Section> = self.sections(window, cx);
             if page == Page::Beta {
-                sections.push(Section::new("Beta features", self.beta_rows()));
+                sections.push(Section::new(
+                    t!("settingswindow6-beta-section"),
+                    self.beta_rows(),
+                ));
             }
             let mut group = Group {
                 page,
@@ -149,9 +157,8 @@ impl SettingsWindow {
             .map(|group| group.rows.len() + group.heads.len())
             .sum();
         let heading = match count {
-            0 => format!("No results for \u{201c}{query}\u{201d}"),
-            1 => format!("1 result for \u{201c}{query}\u{201d}"),
-            n => format!("{n} results for \u{201c}{query}\u{201d}"),
+            0 => t!("settingswindow6-no-results", query = query),
+            n => tn!(n, "settingswindow6-results", query = query),
         };
         let shell = self.shell.clone();
         let groups = groups.into_iter().enumerate().map(|(i, group)| {
@@ -219,16 +226,18 @@ impl SettingsWindow {
                                     .text_size(px(12.5))
                                     .line_height(px(18.))
                                     .text_color(tokens::text2())
-                                    .child("Change them right here, or open the page they live on.")
+                                    .child(t!("settingswindow6-search-hint"))
                                     .child(key_hint("Esc"))
-                                    .child("clears the search."),
+                                    .child(t!("settingswindow6-search-clears")),
                             ),
                     )
                     .children(groups)
                     .when(count > 0, |this| {
-                        this.child(text(11.5, 16.).text_color(tokens::text3()).child(
-                            "Searches labels, descriptions and the setting\u{2019}s key in settings.json.",
-                        ))
+                        this.child(
+                            text(11.5, 16.)
+                                .text_color(tokens::text3())
+                                .child(t!("settingswindow6-search-scope")),
+                        )
                     }),
             )
             .into_any_element()

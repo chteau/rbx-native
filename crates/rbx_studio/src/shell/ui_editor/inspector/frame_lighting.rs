@@ -20,7 +20,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut rows = Vec::new();
-        for (key, label) in [(Key::Ambient, "Ambient"), (Key::LightColor, "Light")] {
+        for (key, label) in [
+            (Key::Ambient, t!("uieditor3-lighting-ambient")),
+            (Key::LightColor, t!("uieditor3-lighting-light")),
+        ] {
             rows.push(self.color_row(key, label, window, cx));
         }
         // A line of its own over the three fields: beside the caption they
@@ -30,13 +33,13 @@ impl Shell {
                 .h(px(18.))
                 .flex()
                 .items_center()
-                .child(caption("Direction"))
+                .child(caption(t!("uieditor3-lighting-direction")))
                 .into_any_element(),
         );
         let axes = [(Key::LightX, "X"), (Key::LightY, "Y"), (Key::LightZ, "Z")]
             .map(|(key, axis)| self.field(key, Label::Text(axis), None, window, cx));
         rows.push(line(axes.into()));
-        section("Lighting", Vec::new(), rows).into_any_element()
+        section(t!("uieditor3-lighting-title"), Vec::new(), rows).into_any_element()
     }
 
     /// `ImageColor3` and `ImageTransparency`: what the rendered picture is
@@ -46,9 +49,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tint = self.color_row(Key::ImageTint, "Tint", window, cx);
+        let tint = self.color_row(Key::ImageTint, t!("uieditor3-image-tint"), window, cx);
         let opacity = line(vec![
-            caption("Opacity"),
+            caption(t!("uieditor3-image-opacity")),
             self.field(
                 Key::ImageAlpha,
                 Label::Icon(IconName::Droplet),
@@ -57,7 +60,7 @@ impl Shell {
                 cx,
             ),
         ]);
-        section("Image", Vec::new(), vec![tint, opacity]).into_any_element()
+        section(t!("uieditor3-image-title"), Vec::new(), vec![tint, opacity]).into_any_element()
     }
 
     /// A caption, a swatch that opens the palette, and the hex.

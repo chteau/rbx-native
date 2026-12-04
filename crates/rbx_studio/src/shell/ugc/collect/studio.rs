@@ -29,12 +29,20 @@ pub(super) fn handle_rules(
         let marked = scale_of(dom, handle);
         let scale = marked.unwrap_or(BodyScale::Classic);
         if scale != kind.scale {
-            let why = match marked {
-                Some(_) => format!(
-                    "its Handle\u{2019}s AvatarPartScaleType says {}",
-                    scale.part_scale_type()
+            let message = match marked {
+                Some(_) => t!(
+                    "ugc2-scale-note-marked",
+                    scale = scale.label(),
+                    picked = kind.scale.label(),
+                    value = scale.part_scale_type(),
+                    wanted = kind.scale.part_scale_type()
                 ),
-                None => "its Handle has no AvatarPartScaleType value".to_string(),
+                None => t!(
+                    "ugc2-scale-note-unmarked",
+                    scale = scale.label(),
+                    picked = kind.scale.label(),
+                    wanted = kind.scale.part_scale_type()
+                ),
             };
             out.push(Finding {
                 rule: Rule::ItemSize,
@@ -42,13 +50,7 @@ pub(super) fn handle_rules(
                 subject: format!("{item}.Handle"),
                 measured: Some(Value::Text(scale.label().into())),
                 limit: Some(Value::Text(kind.scale.label().into())),
-                message: format!(
-                    "Checked for {} bodies, not {}: {why}, and that is what Roblox sizes it by. Add a StringValue named AvatarPartScaleType under the Handle set to {} to size it for {} bodies.",
-                    scale.label(),
-                    kind.scale.label(),
-                    kind.scale.part_scale_type(),
-                    kind.scale.label(),
-                ),
+                message,
             });
             kind.scale = scale;
         }
@@ -60,7 +62,7 @@ pub(super) fn handle_rules(
             subject: format!("{item}.Handle"),
             measured: None,
             limit: None,
-            message: "The Handle has an empty TextureID and no SurfaceAppearance. Set a TextureID or add a SurfaceAppearance; Roblox refuses the item without one.".into(),
+            message: t!("ugc2-missing-texture").into(),
         });
     }
 }

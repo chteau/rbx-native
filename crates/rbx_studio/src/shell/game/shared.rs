@@ -73,7 +73,7 @@ pub(crate) fn new_id() -> String {
 /// existing id. Errors when `reference` does not resolve.
 pub(crate) fn mark(dom: &mut WeakDom, reference: Ref, id: &str) -> Result<(), String> {
     if dom.get(reference).is_none() {
-        return Err("the instance is gone".into());
+        return Err(t!("game-shared-instance-gone").into());
     }
     let mut current = attributes::attributes(dom, reference);
     current.insert(SHARED_ATTRIBUTE.to_owned(), Variant::String(id.to_owned()));

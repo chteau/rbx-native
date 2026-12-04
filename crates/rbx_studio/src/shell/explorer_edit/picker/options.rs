@@ -18,15 +18,19 @@ impl Shell {
         menu::dropdown(
             self,
             MenuId::InsertOptions,
-            chrome::icon_trigger("insert-options", IconName::Ellipsis, "Insertion options"),
+            chrome::icon_trigger(
+                "insert-options",
+                IconName::Ellipsis,
+                t!("exploreredit-options"),
+            ),
             vec![
-                menu::item("Increment names for new instances")
+                menu::item(t!("exploreredit-increment-names"))
                     .checked(increment)
                     .on_click(move |shell, cx| shell.set_increment_names(!increment, cx)),
-                menu::item("Expand hierarchy when selecting")
+                menu::item(t!("exploreredit-expand-on-select"))
                     .checked(expand)
                     .on_click(move |shell, cx| shell.set_expand_on_select(!expand, cx)),
-                menu::item("Insert parts anchored")
+                menu::item(t!("exploreredit-insert-anchored"))
                     .checked(anchored)
                     .on_click(move |shell, cx| shell.set_insert_anchored(!anchored, cx)),
             ],

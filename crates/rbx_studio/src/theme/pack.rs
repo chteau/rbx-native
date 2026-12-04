@@ -98,19 +98,17 @@ impl Manifest {
             ("preview", &manifest.preview, 256),
         ] {
             if value.trim().is_empty() {
-                return Err(format!("manifest.json: \"{field}\" is empty"));
+                return Err(t!("theme-manifest-field-empty", field = field));
             }
             if value.chars().count() > max {
-                return Err(format!(
-                    "manifest.json: \"{field}\" is longer than {max} characters"
-                ));
+                return Err(t!("theme-manifest-field-long", field = field, max = max));
             }
         }
         if let Some(dir) = dir {
             let preview = inside(dir, &manifest.preview).ok_or_else(|| {
-                format!(
-                    "manifest.json: preview {:?} is not inside the theme",
-                    manifest.preview
+                t!(
+                    "theme-preview-outside",
+                    preview = format!("{:?}", manifest.preview)
                 )
             })?;
             let is_image = matches!(
@@ -124,9 +122,9 @@ impl Manifest {
             let fits = fs::metadata(&preview)
                 .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_IMAGE_BYTES);
             if !is_image || !fits {
-                return Err(format!(
-                    "manifest.json: preview {:?} is not a PNG, JPEG or WebP file in the theme",
-                    manifest.preview
+                return Err(t!(
+                    "theme-preview-not-image",
+                    preview = format!("{:?}", manifest.preview)
                 ));
             }
         }
@@ -190,7 +188,7 @@ impl ThemePack {
         if let Some(pack) = Self::embedded(id) {
             return Ok(pack);
         }
-        let themes = themes_dir().ok_or("there is no config directory")?;
+        let themes = themes_dir().ok_or(t!("theme-no-config-dir"))?;
         Self::load_from(&themes, id)
     }
 
@@ -199,7 +197,7 @@ impl ThemePack {
             return Ok(pack);
         }
         if !is_plain_name(id) {
-            return Err(format!("{id:?} is not a theme folder name"));
+            return Err(t!("theme-not-folder-name", id = format!("{id:?}")));
         }
         let dir = themes.join(id);
         if !dir.is_dir() {
@@ -207,7 +205,7 @@ impl ThemePack {
             if legacy.is_file() {
                 return Self::legacy(id, &legacy);
             }
-            return Err(format!("theme {id:?} is not installed"));
+            return Err(t!("theme-not-installed", id = format!("{id:?}")));
         }
         Self::read(id, &dir)
     }
@@ -258,8 +256,8 @@ impl ThemePack {
         pack.id = id.to_owned();
         pack.manifest = Manifest {
             name: id.to_owned(),
-            author: "unknown".to_owned(),
-            description: "A widgets-only theme file.".to_owned(),
+            author: t!("theme-legacy-author").to_owned(),
+            description: t!("theme-legacy-description").to_owned(),
             version: "0".to_owned(),
             preview: String::new(),
         };
@@ -280,7 +278,7 @@ pub(super) fn widgets_config(json: &str, mode: ThemeMode) -> Result<ThemeConfig,
     set.themes
         .into_iter()
         .find(|theme| theme.mode == mode)
-        .ok_or_else(|| format!("widgets.json defines no {} theme", mode.name()))
+        .ok_or_else(|| t!("theme-widgets-no-mode", mode = mode.name()))
 }
 
 /// The widget colours a built-in `widgets.json` copies from its palette,
@@ -376,16 +374,17 @@ pub(crate) fn preview(themes: &Path, id: &str, manifest: &Manifest) -> Option<Pa
 /// editor are not folders and cannot be removed.
 pub(crate) fn uninstall(themes: &Path, id: &str) -> Result<(), String> {
     if is_reserved(id) {
-        return Err(format!("the built-in theme {id:?} cannot be uninstalled"));
+        return Err(t!("theme-builtin-uninstall", id = format!("{id:?}")));
     }
     if !is_plain_name(id) {
-        return Err(format!("{id:?} is not a theme folder name"));
+        return Err(t!("theme-not-folder-name", id = format!("{id:?}")));
     }
     let dir = themes.join(id);
     if !dir.is_dir() {
-        return Err(format!("theme {id:?} is not installed"));
+        return Err(t!("theme-not-installed", id = format!("{id:?}")));
     }
-    fs::remove_dir_all(&dir).map_err(|err| format!("could not remove {}: {err}", dir.display()))
+    fs::remove_dir_all(&dir)
+        .map_err(|err| t!("theme-remove-failed", path = dir.display(), error = err))
 }
 
 /// `relative` joined onto `dir`, or `None` when it could reach outside it:
@@ -407,7 +406,7 @@ pub(crate) fn inside(dir: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 fn read_json(path: &Path) -> Result<String, String> {
-    optional_json(path)?.ok_or_else(|| format!("{} is missing", file_label(path)))
+    optional_json(path)?.ok_or_else(|| t!("theme-file-missing", file = file_label(path)))
 }
 
 /// A missing file is `None`; one that is there but unreadable or too big is
@@ -417,7 +416,7 @@ fn optional_json(path: &Path) -> Result<Option<String>, String> {
         return Ok(None);
     };
     if !meta.is_file() || meta.len() > MAX_JSON_BYTES {
-        return Err(format!("{} is not a file under 1 MiB", file_label(path)));
+        return Err(t!("theme-file-not-small", file = file_label(path)));
     }
     fs::read_to_string(path)
         .map(Some)

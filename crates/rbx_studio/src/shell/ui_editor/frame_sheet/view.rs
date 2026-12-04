@@ -108,7 +108,7 @@ impl Shell {
                 text_button(
                     "frame-sheet-back",
                     IconName::ArrowLeft,
-                    "Canvas",
+                    t!("uieditor2-canvas"),
                     Look::Ghost,
                 )
                 .on_click(cx.listener(|shell, _, window, cx| shell.close_frame_sheet(window, cx))),
@@ -119,7 +119,7 @@ impl Shell {
                     .line_height(px(16.))
                     .font_weight(tokens::WEIGHT_BOLD)
                     .text_color(tokens::text())
-                    .child("Edit viewport"),
+                    .child(t!("uieditor2-edit-viewport")),
             )
             .child(
                 h_flex()
@@ -138,9 +138,13 @@ impl Shell {
             .child(div().flex_1())
             .child(mono(sized(size), 11.0, tokens::text2()))
             .child(
-                text_button("frame-sheet-done", IconName::Check, "Done", Look::Primary).on_click(
-                    cx.listener(|shell, _, window, cx| shell.close_frame_sheet(window, cx)),
-                ),
+                text_button(
+                    "frame-sheet-done",
+                    IconName::Check,
+                    t!("uieditor2-done"),
+                    Look::Primary,
+                )
+                .on_click(cx.listener(|shell, _, window, cx| shell.close_frame_sheet(window, cx))),
             )
     }
 
@@ -179,7 +183,7 @@ impl Shell {
                 text_button(
                     "frame-sheet-insert",
                     IconName::PackagePlus,
-                    "Insert…",
+                    t!("uieditor2-insert"),
                     insert_look,
                 )
                 .on_click(
@@ -191,7 +195,7 @@ impl Shell {
                 icon_tool(
                     "frame-sheet-orbit",
                     IconName::Orbit,
-                    "Orbit",
+                    t!("uieditor2-orbit"),
                     tool == Tool::Orbit,
                 )
                 .on_click(set_tool(Tool::Orbit)),
@@ -200,24 +204,29 @@ impl Shell {
                 icon_tool(
                     "frame-sheet-hand",
                     IconName::Hand,
-                    "Pan",
+                    t!("uieditor2-pan"),
                     tool == Tool::Hand,
                 )
                 .on_click(set_tool(Tool::Hand)),
             )
             .child(separator())
             .child(
-                text_button("frame-sheet-fit", IconName::Scan, "Fit", fit_look)
-                    .child(Icon::new(IconName::ChevronDown).size(px(12.)))
-                    .on_click(
-                        cx.listener(|shell, _, _, cx| shell.toggle_frame_popover(Popover::Fit, cx)),
-                    ),
+                text_button(
+                    "frame-sheet-fit",
+                    IconName::Scan,
+                    t!("uieditor2-fit"),
+                    fit_look,
+                )
+                .child(Icon::new(IconName::ChevronDown).size(px(12.)))
+                .on_click(
+                    cx.listener(|shell, _, _, cx| shell.toggle_frame_popover(Popover::Fit, cx)),
+                ),
             )
             .child(
                 icon_tool(
                     "frame-sheet-reset",
                     IconName::RotateCcw,
-                    "Reset camera (Home)",
+                    t!("uieditor2-reset-camera-tooltip"),
                     false,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| shell.reset_frame_camera(cx))),
@@ -239,7 +248,7 @@ impl Shell {
                         })
                         .size(px(14.)),
                     )
-                    .child("Frame background")
+                    .child(t!("uieditor2-frame-background"))
                     .on_click(cx.listener(|shell, _, _, cx| {
                         if let Some(sheet) = &mut shell.ui.sheet {
                             sheet.background = !sheet.background;
@@ -285,7 +294,12 @@ impl Shell {
         // The picture even when empty: it is the frame's own background.
         let picture = image.map(|image| img(image).size_full());
         let empty = empty.then(|| self.sheet_empty(cx).absolute().inset_0());
-        let readout = format!("stage {} × {} · frame {}", stage.0, stage.1, sized(size));
+        let readout = t!(
+            "uieditor2-stage-readout",
+            width = stage.0,
+            height = stage.1,
+            frame = sized(size)
+        );
         div()
             .id("frame-sheet-area")
             .flex_1()

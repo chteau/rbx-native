@@ -38,7 +38,7 @@ pub(super) fn fetch_clip_with(
         }
         Err(e) => cached
             .and_then(|bytes| clip_from_model(&bytes, &name).ok())
-            .ok_or_else(|| format!("Animation {id}: {e}")),
+            .ok_or_else(|| t!("animation4-published-error", id = id, error = e)),
     }
 }
 
@@ -84,8 +84,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some((id, rig)) = playable(&self.dom, target, self.anim_bound_model()) else {
-            self.anim
-                .warn("This animation has no published AnimationId or no rig to play on");
+            self.anim.warn(t!("animation4-published-unplayable"));
             cx.notify();
             return;
         };
@@ -94,7 +93,8 @@ impl Shell {
         if self.anim_bound_model() != Some(rig) {
             self.bind_rig(rig, cx);
         }
-        self.anim.say(format!("Downloading animation {id}…"));
+        self.anim
+            .say(t!("animation4-published-downloading", id = id));
         cx.notify();
         cx.spawn(async move |shell, cx| {
             let result = cx

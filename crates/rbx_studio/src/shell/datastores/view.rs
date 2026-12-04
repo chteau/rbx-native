@@ -46,7 +46,7 @@ impl Render for DataStoresWindow {
                 this.handle_key(e, window, cx);
             }))
             .child(crate::shell::chrome::window_topbar(
-                "Data Stores".into(),
+                t!("datastores2-window-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -115,12 +115,12 @@ impl DataStoresWindow {
         let title = universe
             .name
             .clone()
-            .unwrap_or_else(|| format!("Universe {}", universe.id));
+            .unwrap_or_else(|| t!("datastores2-universe-title", id = universe.id));
         let source = match universe.source {
-            UniverseSource::Linked => "Linked to this place",
-            UniverseSource::Sandbox => "Your Play sandbox",
-            UniverseSource::Picked => "Picked experience",
-            UniverseSource::Mock => "Mock universe",
+            UniverseSource::Linked => t!("datastores2-source-linked"),
+            UniverseSource::Sandbox => t!("datastores2-source-sandbox"),
+            UniverseSource::Picked => t!("datastores2-source-picked"),
+            UniverseSource::Mock => t!("datastores2-source-mock"),
         };
         let sandbox_other = self
             .shell
@@ -130,12 +130,16 @@ impl DataStoresWindow {
             .is_some_and(|s| s.universe_id != universe.id);
         let (tag, glyph) = if universe.live {
             (
-                ui::tag("LIVE", tokens::warning(), tokens::error_soft()),
+                ui::tag(
+                    t!("datastores2-tag-live"),
+                    tokens::warning(),
+                    tokens::error_soft(),
+                ),
                 "shield-alert",
             )
         } else {
             (
-                ui::tag("SANDBOX", ui::green(), ui::green_soft()),
+                ui::tag(t!("datastores2-tag-sandbox"), ui::green(), ui::green_soft()),
                 "shield-check",
             )
         };
@@ -167,7 +171,11 @@ impl DataStoresWindow {
                             .font_family(tokens::font_mono())
                             .text_size(px(11.5))
                             .text_color(tokens::text3())
-                            .child(format!("Universe {} \u{b7} {source}", universe.id)),
+                            .child(t!(
+                                "datastores2-universe-source",
+                                id = universe.id,
+                                source = source
+                            )),
                     ),
             )
             .child(div().flex_1())
@@ -176,7 +184,11 @@ impl DataStoresWindow {
                     .gap(px(6.))
                     .items_center()
                     .when(universe.source == UniverseSource::Mock, |d| {
-                        d.child(ui::tag("MOCK", ui::accent(), ui::wash()))
+                        d.child(ui::tag(
+                            t!("datastores2-tag-mock"),
+                            ui::accent(),
+                            ui::wash(),
+                        ))
                     })
                     .child(tag)
                     .child(
@@ -188,7 +200,7 @@ impl DataStoresWindow {
             .child(
                 ui::button(
                     "ds-change-experience",
-                    "Change experience\u{2026}",
+                    t!("datastores2-change-experience"),
                     Weight::Secondary,
                     true,
                 )
@@ -196,22 +208,33 @@ impl DataStoresWindow {
             )
             .when(sandbox_other, |d| {
                 d.child(
-                    ui::button("ds-use-sandbox", "Use sandbox", Weight::Ghost, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.use_sandbox(cx))),
+                    ui::button(
+                        "ds-use-sandbox",
+                        t!("datastores2-use-sandbox"),
+                        Weight::Ghost,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.use_sandbox(cx))),
                 )
             })
             .child(
-                ui::icon_button("ds-refresh", "refresh-cw", "Refresh", Weight::Ghost, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                ui::icon_button(
+                    "ds-refresh",
+                    "refresh-cw",
+                    t!("datastores2-refresh"),
+                    Weight::Ghost,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
             .into_any_element()
     }
 
     fn section_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         const TABS: [(&str, Section); 3] = [
-            ("Data Stores", Section::Standard),
-            ("Ordered Data Stores", Section::Ordered),
-            ("Memory Store", Section::Memory),
+            (key!("datastores2-tab-standard"), Section::Standard),
+            (key!("datastores2-tab-ordered"), Section::Ordered),
+            (key!("datastores2-tab-memory"), Section::Memory),
         ];
         h_flex()
             .h(px(36.))
@@ -237,7 +260,7 @@ impl DataStoresWindow {
                         d.border_b_2().border_color(tokens::check_on())
                     })
                     .when(!selected, |d| d.hover(|h| h.text_color(tokens::text())))
-                    .child(label)
+                    .child(crate::i18n::text(label))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_section(section, cx)))
             }))
     }
@@ -252,9 +275,7 @@ impl DataStoresWindow {
                 .bg(tokens::error_soft())
                 .text_color(tokens::warning())
                 .text_size(px(12.))
-                .child(
-                    "Live experience: reads are safe, but every write changes real player data and asks you to confirm first.",
-                )
+                .child(t!("datastores2-live-strip"))
         })
     }
 
@@ -284,7 +305,7 @@ impl DataStoresWindow {
                 d.child(
                     div()
                         .text_color(tokens::warning())
-                        .child("Roblox is rate limiting this experience \u{2014} retrying\u{2026}"),
+                        .child(t!("datastores2-rate-limited-retrying")),
                 )
             })
             .when(!self.rate_limited && self.in_flight > 0, |d| {
@@ -294,7 +315,7 @@ impl DataStoresWindow {
                         .items_center()
                         .text_color(tokens::text2())
                         .child(ui::spinner("ds-footer-spin", 12.))
-                        .child("Working\u{2026}"),
+                        .child(t!("datastores2-working")),
                 )
             })
     }
@@ -317,23 +338,33 @@ impl DataStoresWindow {
                         div()
                             .text_size(px(15.))
                             .font_weight(FontWeight::BOLD)
-                            .child("No experience to browse"),
+                            .child(t!("datastores2-empty-title")),
                     )
                     .child(
-                        div().text_color(tokens::text2()).child(
-                            "This place isn\u{2019}t linked to Roblox and no Play sandbox is set (Settings \u{203a} Account). Choose one of your experiences to browse its data.",
-                        ),
+                        div()
+                            .text_color(tokens::text2())
+                            .child(t!("datastores2-empty-body")),
                     )
                     .child(
                         h_flex()
                             .gap(px(8.))
                             .child(
-                                ui::button("ds-choose-experience", "Choose an experience\u{2026}", Weight::Primary, false)
-                                    .on_click(cx.listener(|this, _, _, cx| this.pick_experience(cx))),
+                                ui::button(
+                                    "ds-choose-experience",
+                                    t!("datastores2-choose-experience"),
+                                    Weight::Primary,
+                                    false,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.pick_experience(cx))),
                             )
                             .child(
-                                ui::button("ds-manage-key-empty", "Manage key", Weight::Secondary, false)
-                                    .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
+                                ui::button(
+                                    "ds-manage-key-empty",
+                                    t!("datastores2-manage-key"),
+                                    Weight::Secondary,
+                                    false,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
                             ),
                     ),
             )

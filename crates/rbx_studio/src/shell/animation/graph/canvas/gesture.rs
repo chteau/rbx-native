@@ -91,7 +91,7 @@ impl Shell {
                 let mut ok = false;
                 doc.edit(|g| ok = g.connect(from, n, &pin));
                 if !ok {
-                    self.anim.warn("That wire would make a loop");
+                    self.anim.warn(t!("animation-graph-wire-loop"));
                 }
             }
         }

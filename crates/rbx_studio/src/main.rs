@@ -123,6 +123,10 @@ macro_rules! eprintln {
     ($($arg:tt)*) => { $crate::console::line(&mut ::std::io::stderr().lock(), format_args!($($arg)*)) };
 }
 
+// The UI text macros (`t!`, `tn!`, `key!`), for every module below.
+#[macro_use]
+mod i18n;
+
 mod accent;
 mod activity;
 mod align;
@@ -391,6 +395,7 @@ fn main() {
         user.icon_overlay.take(),
     ));
     ribbon_icons::set_choice(user.appearance.ribbon_icons);
+    i18n::apply(user.appearance.language.as_deref());
     let theme = user.theme.clone();
     let overrides = user.appearance.overrides();
     let settings = themed(settings, theme.palette.mode);
@@ -641,7 +646,7 @@ fn open_repro(
     } = boot;
     let failed = |message: String, settings, launch, user| {
         Err(Box::new((
-            format!("Can't open {}: {message}", file_name(path)),
+            t!("core-cant-open", file = file_name(path), message = message),
             EditorBoot {
                 settings,
                 launch,

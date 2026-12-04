@@ -96,7 +96,7 @@ pub(super) fn chips<T: Copy + PartialEq + 'static>(
                 .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
                 .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
                 .on_click(cx.listener(move |shell, _, _, cx| pick(shell, value, cx)))
-                .child(text)
+                .child(crate::i18n::text(text))
         }))
         .into_any_element()
 }
@@ -207,6 +207,6 @@ pub(super) fn file_row(
                     .child(file),
             ),
         )
-        .child(action_button(id, "Choose…", false, cx, choose))
+        .child(action_button(id, t!("terrain-choose"), false, cx, choose))
         .into_any_element()
 }

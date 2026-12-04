@@ -173,9 +173,9 @@ impl Level {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Level::Place => "Place",
-            Level::Game => "Game",
-            Level::Global => "Global",
+            Level::Place => t!("settings-argon-level-place"),
+            Level::Game => t!("settings-argon-level-game"),
+            Level::Global => t!("settings-argon-level-global"),
         }
     }
 }

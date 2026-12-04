@@ -445,7 +445,7 @@ impl Pump {
         if let Err(mpsc::SendError(Command::Capture { reply, .. })) =
             self.commands.send(Command::Capture { at, reply })
         {
-            let _ = reply.send(Err("the viewport is closed".to_string()));
+            let _ = reply.send(Err(t!("misc12-capture-closed").to_string()));
         }
         answer
     }
@@ -1065,7 +1065,7 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::Capture { at, reply } => {
             let (width, height) = *rendering.size;
             let outcome = if width == 0 || height == 0 {
-                Err("the viewport has no size yet".to_string())
+                Err(t!("misc12-capture-no-size").to_string())
             } else {
                 rendering
                     .viewer

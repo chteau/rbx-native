@@ -30,7 +30,7 @@ fn mesh_of(geometry: rbx_import::SourceGeometry) -> Result<(String, Mesh), Strin
         .into_iter()
         .filter(|m| !m.name.ends_with("_InnerCage") && !m.name.ends_with("_OuterCage"))
         .max_by_key(|m| m.triangles.len())
-        .ok_or("The file holds no mesh")?;
+        .ok_or(t!("ugc2-file-no-mesh"))?;
     let mut positions: Vec<Vec3> = source.positions.iter().copied().map(Vec3::from).collect();
     let mut mesh = Mesh {
         positions: positions.clone(),
@@ -63,7 +63,7 @@ fn load(path: &std::path::Path) -> Result<Loaded, String> {
     );
     rbx_assets::AssetCache::new(None)
         .and_then(|c| c.put_native(&relative, &bytes))
-        .map_err(|e| format!("caching the mesh: {e}"))?;
+        .map_err(|e| t!("ugc2-file-cache-failed", error = e))?;
     Ok(Loaded {
         name,
         uri: format!("rbxasset://{relative}"),
@@ -85,7 +85,7 @@ impl FittingWindow {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Fit".into()),
+            prompt: Some(t!("ugc2-file-prompt").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {

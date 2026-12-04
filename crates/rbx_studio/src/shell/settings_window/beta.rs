@@ -62,7 +62,7 @@ impl SettingsWindow {
                                             .bg(tokens::accent_soft())
                                             .text_color(tokens::check_on())
                                             .text_size(px(10.5))
-                                            .child("Restart to apply"),
+                                            .child(t!("settingswindow3-beta-restart-to-apply")),
                                     )
                                 }),
                         )
@@ -86,7 +86,7 @@ impl SettingsWindow {
                 if let Err(error) = beta::choose(id, !on) {
                     shell
                         .output
-                        .push_warning(&format!("could not save beta.json: {error}"));
+                        .push_warning(&t!("settingswindow3-beta-save-failed", error = error));
                 }
                 cx.notify();
             });
@@ -111,11 +111,7 @@ impl SettingsWindow {
 
     fn restart_banner(&self, pending: usize) -> impl IntoElement {
         let shell = self.shell.clone();
-        let message = if pending == 1 {
-            "1 change applies after a restart.".to_string()
-        } else {
-            format!("{pending} changes apply after a restart.")
-        };
+        let message = tn!(pending, "settingswindow3-beta-pending");
         h_flex()
             .gap(px(12.))
             .pt(px(10.))
@@ -154,7 +150,7 @@ impl SettingsWindow {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .font_weight(FontWeight::BOLD)
-                    .child("Restart now")
+                    .child(t!("settingswindow3-beta-restart-now"))
                     .on_click(move |_, _, cx| {
                         shell.update(cx, |shell, cx| shell.request_restart(cx))
                     }),
@@ -188,16 +184,13 @@ fn empty_state() -> Div {
         .child(
             text(14., 19.)
                 .font_weight(FontWeight::BOLD)
-                .child("No beta features right now"),
+                .child(t!("settingswindow3-beta-empty-title")),
         )
         .child(
             text(12.5, 19.)
                 .max_w(px(420.))
                 .text_center()
                 .text_color(tokens::text2())
-                .child(
-                    "Features still being built show up here when there are any, each with \
-                     its own switch; a switch applies after a restart.",
-                ),
+                .child(t!("settingswindow3-beta-empty-describe")),
         )
 }

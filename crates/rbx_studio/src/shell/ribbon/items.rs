@@ -46,15 +46,15 @@ impl Shell {
                 "ribbon-data-stores",
                 IconName::Database,
                 "Data Stores",
-                "Data Stores \u{2014} browse and edit the experience's data stores",
+                t!("ribbon3-data-stores-tooltip"),
                 |shell, cx| RibbonCommand::DataStores.run(shell, cx),
                 cx,
             ),
             Item::UpdatePlanning => self.labelled(
                 "ribbon-update-planning",
                 IconName::CalendarClock,
-                "Update Planning",
-                "Update Planning \u{2014} countdown icons swapped in on schedule",
+                t!("ribbon3-update-planning"),
+                t!("ribbon3-update-planning-tooltip"),
                 |shell, _, cx| RibbonCommand::UpdatePlanning.run(shell, cx),
                 cx,
             ),
@@ -63,16 +63,16 @@ impl Shell {
             Item::Accessory => self.labelled(
                 "ribbon-accessory",
                 IconName::Package,
-                "Accessory",
-                "Accessory \u{2014} fit a mesh to a body as an accessory or layered clothing, test it, and generate it",
+                t!("ribbon3-accessory"),
+                t!("ribbon3-accessory-tooltip"),
                 |shell, _, cx| shell.open_ugc_fitting(None, None, cx),
                 cx,
             ),
             Item::UgcValidation => self.labelled(
                 "ribbon-check-item",
                 IconName::ShieldCheck,
-                "UGC Validation",
-                "UGC Validation \u{2014} check an avatar item against Roblox\u{2019}s Marketplace limits",
+                t!("ribbon3-ugc-validation"),
+                t!("ribbon3-ugc-validation-tooltip"),
                 |shell, _, cx| shell.open_ugc_validator(None, None, cx),
                 cx,
             ),
@@ -80,16 +80,16 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-upload-item",
                 IconName::CloudUpload,
-                "Upload Item",
-                "Upload Item \u{2014} upload an avatar item and finish it on the Creator Hub",
+                t!("ribbon3-upload-item"),
+                t!("ribbon3-upload-item-tooltip"),
                 |shell, cx| shell.open_ugc_upload(None, None, cx),
                 cx,
             ),
             Item::FacePreview => self.labelled(
                 "ribbon-face-preview",
                 IconName::ScanFace,
-                "Face Preview",
-                "Face Preview \u{2014} pose a dynamic head\u{2019}s FACS controls and see its landmarks",
+                t!("ribbon3-face-preview"),
+                t!("ribbon3-face-preview-tooltip"),
                 |shell, _, cx| shell.open_face_preview(cx),
                 cx,
             ),
@@ -107,7 +107,7 @@ impl Shell {
                     &self.ribbon_nav,
                     "ribbon-insert-effect",
                     IconName::WandSparkles,
-                    "Effect",
+                    t!("ribbon3-effect"),
                     cx,
                 )),
                 EFFECT_INSERTS.iter().map(insert_item).collect(),
@@ -120,10 +120,10 @@ impl Shell {
                         &self.ribbon_nav,
                         "tool-align",
                         IconName::AlignStartVertical,
-                        "Align",
+                        t!("ribbon3-align"),
                         cx,
                     ))
-                    .tooltip("Align \u{2014} line the selection up")
+                    .tooltip(t!("ribbon3-align-tooltip"))
                     .accent(tokens::tool_align()),
                     cx,
                 )
@@ -134,15 +134,19 @@ impl Shell {
             Item::ViewportSettings => self.labelled(
                 "ribbon-viewport-settings",
                 IconName::Settings,
-                "Settings",
-                "Settings \u{2014} the viewport's settings",
+                t!("ribbon3-settings"),
+                t!("ribbon3-settings-tooltip"),
                 |shell, _, cx| shell.open_settings_on("viewport", cx),
                 cx,
             ),
             Item::ShowUi => self.show_ui_tile(cx),
             Item::Fullbright => self.fullbright_tile(cx),
             Item::PluginToolbars => {
-                return self.plugin_toolbar_groups(cx).into_iter().flatten().collect()
+                return self
+                    .plugin_toolbar_groups(cx)
+                    .into_iter()
+                    .flatten()
+                    .collect()
             }
             Item::PluginTools => return self.plugin_tools(cx),
         };
@@ -181,7 +185,9 @@ impl Shell {
                 .when(active == tool, |this| selected(this, tool_accent(tool)))
                 .tooltip(move |window, cx| {
                     let text = match (refusal, tool.shortcut()) {
-                        (Some(reason), _) => format!("{} \u{2014} {reason}", tool.label()),
+                        (Some(reason), _) => {
+                            t!("ribbon3-tool-refused", tool = tool.label(), reason = reason)
+                        }
                         (None, Some(key)) => format!("{} ({key})", tool.label()),
                         (None, None) => tool.label().to_owned(),
                     };
@@ -209,7 +215,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-insert-part",
                 IconName::Box,
-                "Part",
+                t!("ribbon3-part"),
                 cx,
             )),
             PART_INSERTS.iter().map(insert_item).collect(),
@@ -226,7 +232,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-insert-script",
                 IconName::FileCode,
-                "Script",
+                t!("ribbon3-script"),
                 cx,
             )),
             script_items(&self.script_templates),
@@ -245,7 +251,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-group",
                 IconName::Group,
-                "Group",
+                t!("ribbon3-group"),
                 cx,
             )
             .on_click(cx.listener(|shell, _, _, cx| shell.group_selected(cx)))
@@ -253,8 +259,8 @@ impl Shell {
             unavailable_tile(
                 "ribbon-group",
                 IconName::Group,
-                "Group",
-                "nothing groupable is selected",
+                t!("ribbon3-group"),
+                t!("ribbon3-group-none"),
             )
             // See `solid_modeling_tiles`: the selection may have changed
             // since this was drawn.
@@ -277,7 +283,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-ungroup",
                 IconName::Ungroup,
-                "Ungroup",
+                t!("ribbon3-ungroup"),
                 cx,
             )
             .on_click(cx.listener(|shell, _, _, cx| {
@@ -293,8 +299,8 @@ impl Shell {
             unavailable_tile(
                 "ribbon-ungroup",
                 IconName::Ungroup,
-                "Ungroup",
-                "no Model is selected",
+                t!("ribbon3-ungroup"),
+                t!("ribbon3-ungroup-none"),
             )
             .on_click(cx.listener(|shell, _, _, cx| {
                 if super::super::group::has_ungroupable(
@@ -333,7 +339,7 @@ impl Shell {
                 Item::DataStores => vec![menu::item("Data Stores")
                     .icon(IconName::Database)
                     .on_click(|shell, cx| RibbonCommand::DataStores.run(shell, cx))],
-                Item::UpdatePlanning => vec![menu::item("Update Planning")
+                Item::UpdatePlanning => vec![menu::item(t!("ribbon3-update-planning"))
                     .icon(IconName::CalendarClock)
                     .on_click(|shell, cx| RibbonCommand::UpdatePlanning.run(shell, cx))],
                 Item::Sun => self.sun_rows(),
@@ -341,15 +347,15 @@ impl Shell {
             })
             .collect();
         let tip = if items.contains(&Item::Sun) {
-            "More \u{2014} the Sun tool: place the sun or the moon"
+            t!("ribbon3-more-sun-tooltip")
         } else {
-            "More \u{2014} Layers, Loren, Data Stores and the place checks"
+            t!("ribbon3-more-tooltip")
         };
         let trigger = tile(
             &self.ribbon_nav,
             "ribbon-more",
             IconName::Ellipsis,
-            "More",
+            t!("ribbon3-more"),
             cx,
         )
         .tooltip(move |window, cx| tooltip::text(tip, window, cx));

@@ -94,12 +94,12 @@ impl Shell {
             let mut errors = Vec::new();
             if reports.session {
                 if let Err(error) = crate::key_store::forget_session(cx).await {
-                    errors.push(format!("Could not remove the Roblox sign-in: {error}"));
+                    errors.push(t!("misc5-credential-sign-in-remove-failed", error = error));
                 }
             }
             if reports.key && !from_env {
                 if let Err(error) = crate::key_store::forget(cx).await {
-                    errors.push(format!("Could not remove the API key: {error}"));
+                    errors.push(t!("misc5-credential-key-remove-failed", error = error));
                 }
             }
             if errors.is_empty() {
@@ -159,12 +159,16 @@ impl Shell {
                 },
             ))
         });
-        let dismiss = ui::button("credential-dismiss", "Dismiss", Weight::Ghost, true).on_click(
-            cx.listener(|shell, _, _, cx| {
-                shell.credential_watch.notice = None;
-                cx.notify();
-            }),
-        );
+        let dismiss = ui::button(
+            "credential-dismiss",
+            t!("misc5-credential-dismiss"),
+            Weight::Ghost,
+            true,
+        )
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.credential_watch.notice = None;
+            cx.notify();
+        }));
         Some(
             h_flex()
                 .w_full()
@@ -213,9 +217,9 @@ fn merged(
 
 fn action_label(plan: &SetupPlan) -> Option<&'static str> {
     match (plan.sign_in, plan.key) {
-        (true, false) => Some("Sign in again"),
-        (false, true) => Some("Set up key"),
-        (true, true) => Some("Set up again"),
+        (true, false) => Some(t!("misc5-credential-sign-in-again")),
+        (false, true) => Some(t!("misc5-credential-set-up-key")),
+        (true, true) => Some(t!("misc5-credential-set-up-again")),
         (false, false) => None,
     }
 }

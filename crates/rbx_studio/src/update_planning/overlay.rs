@@ -28,9 +28,9 @@ impl Style {
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Style::Hourglass => "Hourglass band",
-            Style::Sash => "Corner sash",
-            Style::Badge => "Round badge",
+            Style::Hourglass => t!("updateplanning2-style-hourglass"),
+            Style::Sash => t!("updateplanning2-style-sash"),
+            Style::Badge => t!("updateplanning2-style-badge"),
         }
     }
 }

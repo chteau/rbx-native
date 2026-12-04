@@ -1,0 +1,30 @@
+# Home › Assets: the Asset Manager dock
+assetmanager-source-place = This place
+assetmanager-source-inventory = Inventory
+assetmanager-kind-mesh = Mesh
+assetmanager-kind-audio = Audio
+assetmanager-kind-animation = Animation
+assetmanager-kind-video = Video
+assetmanager-kind-font = Font
+assetmanager-kind-image = Image
+assetmanager-kind-model = Model
+assetmanager-kind-package = Package
+assetmanager-kind-decal = Decal
+assetmanager-kind-plugin = Plugin
+# Errors
+assetmanager-no-key = No Open Cloud API key is set up: add one from Home › Manage key.
+assetmanager-key-scope = { $error } (the key needs user.inventory-item:read)
+assetmanager-offline = You’re offline
+assetmanager-unnamed = Asset { $id }
+# Dock
+assetmanager-search = Search assets
+assetmanager-options = Asset Manager options
+assetmanager-refresh = Refresh
+assetmanager-place-empty = This place uses no uploaded assets yet.
+assetmanager-no-match = No asset matches “{ $query }”.
+assetmanager-inventory-loading = Loading your inventory
+assetmanager-inventory-no-match = Nothing in your inventory matches.
+assetmanager-instances-one = { $n } instance
+assetmanager-instances-other = { $n } instances
+assetmanager-insert = Insert
+assetmanager-select-users = Select what uses it

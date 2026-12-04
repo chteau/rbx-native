@@ -22,7 +22,7 @@ use super::ribbon;
 use super::Shell;
 
 /// Why the whole group is greyed in a file with nothing for it to write to.
-const NO_LIGHTING: &str = "this place has no Lighting service";
+const NO_LIGHTING: &str = key!("misc9-sun-no-lighting");
 
 impl Shell {
     /// One step of the Sun tool's gesture, see `ViewportAction::Sun`.
@@ -101,10 +101,10 @@ impl Shell {
     /// gesture enters the tool too: nobody picks one to leave it unused.
     pub(super) fn sun_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let nav = &self.ribbon_nav;
-        let bodies = ribbon::SUN_BODIES.map(|(body, label)| {
-            let (id, icon) = match body {
-                Body::Sun => ("ribbon-sun", IconName::Sun),
-                Body::Moon => ("ribbon-moon", IconName::Moon),
+        let bodies = ribbon::SUN_BODIES.map(|(body, _)| {
+            let (id, icon, label) = match body {
+                Body::Sun => ("ribbon-sun", IconName::Sun, t!("misc9-sun-body-sun")),
+                Body::Moon => ("ribbon-moon", IconName::Moon, t!("misc9-sun-body-moon")),
             };
             (body, id, icon, label)
         });
@@ -114,12 +114,13 @@ impl Shell {
             let mut group: Vec<AnyElement> = bodies
                 .into_iter()
                 .map(|(_, id, icon, label)| {
-                    ribbon::unavailable_tile(id, icon, label, NO_LIGHTING).into_any_element()
+                    ribbon::unavailable_tile(id, icon, label, crate::i18n::text(NO_LIGHTING))
+                        .into_any_element()
                 })
                 .collect();
             for pair in ribbon::SUN_MODES {
                 let rows = rows(pair).map(|(mode, id, icon)| {
-                    ribbon::unavailable_row(id, icon, mode.label(), NO_LIGHTING)
+                    ribbon::unavailable_row(id, icon, mode.label(), crate::i18n::text(NO_LIGHTING))
                 });
                 group.push(ribbon::stack(rows.into()).into_any_element());
             }
@@ -136,11 +137,7 @@ impl Shell {
                         ribbon::selected(this, tokens::tool_sun())
                     })
                     .tooltip(move |window, cx| {
-                        super::tooltip::text(
-                            format!("{label} — place it by pointing at the scene"),
-                            window,
-                            cx,
-                        )
+                        super::tooltip::text(t!("misc9-sun-body-tip", body = label), window, cx)
                     })
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         ribbon::RibbonCommand::SunBody(body).run(shell, cx);
@@ -158,7 +155,11 @@ impl Shell {
                     })
                     .tooltip(move |window, cx| {
                         super::tooltip::text(
-                            format!("{} — {}", mode.label(), mode.hint()),
+                            t!(
+                                "misc9-sun-mode-tip",
+                                mode = mode.label(),
+                                hint = mode.hint()
+                            ),
                             window,
                             cx,
                         )
@@ -177,10 +178,10 @@ impl Shell {
     /// The Sun group as menu rows, for a Model tab folded into More.
     pub(super) fn sun_rows(&self) -> Vec<menu::Item> {
         let lit = sun::lighting(&self.dom).is_some();
-        let bodies = ribbon::SUN_BODIES.map(|(body, label)| {
-            let icon = match body {
-                Body::Sun => IconName::Sun,
-                Body::Moon => IconName::Moon,
+        let bodies = ribbon::SUN_BODIES.map(|(body, _)| {
+            let (icon, label) = match body {
+                Body::Sun => (IconName::Sun, t!("misc9-sun-body-sun")),
+                Body::Moon => (IconName::Moon, t!("misc9-sun-body-moon")),
             };
             (
                 menu::item(label).icon(icon),
@@ -200,7 +201,7 @@ impl Shell {
                 if lit {
                     row.on_click(move |shell, cx| command.run(shell, cx))
                 } else {
-                    row.hint(NO_LIGHTING).disabled()
+                    row.hint(crate::i18n::text(NO_LIGHTING)).disabled()
                 }
             })
             .collect()

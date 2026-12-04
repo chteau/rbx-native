@@ -32,8 +32,6 @@ use crate::save::{write_atomic, Format};
 use super::{clipboard, Shell};
 
 pub(in crate::shell) const EXPORT_DIR_VARIABLE: &str = "RBX_STUDIO_EXPORT_DIR";
-/// The `source` an export's row carries in the Output dock.
-const SOURCE: &str = "Export";
 
 /// The folder the last save dialog was confirmed in, where the next opens.
 static LAST_DIRECTORY: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
@@ -129,7 +127,7 @@ fn encode(
     let solids = || {
         let solids = export::meshes_of(dom, database, meshes, roots);
         match solids.meshes.is_empty() {
-            true => Err("nothing to export: the selection holds no parts".to_string()),
+            true => Err(t!("misc5-export-no-parts").to_string()),
             false => Ok(solids),
         }
     };
@@ -189,21 +187,18 @@ impl Shell {
             Export::Gltf | Export::Fbx => match workspace(&self.dom) {
                 Some(workspace) => vec![workspace],
                 None => {
-                    self.report_export(
-                        Err("nothing to export: the place has no Workspace".into()),
-                        cx,
-                    );
+                    self.report_export(Err(t!("misc5-export-no-workspace").into()), cx);
                     return;
                 }
             },
             _ => self.dom.root_refs().to_vec(),
         };
         let mut name = self.path.file_stem().map_or_else(
-            || "Place".to_owned(),
+            || t!("misc5-export-place-name").to_owned(),
             |stem| stem.to_string_lossy().into_owned(),
         );
         if kind == Export::CleanPlace {
-            name.push_str(" (clean)");
+            name = t!("misc5-export-clean-name", name = name);
         }
         self.ask_and_export(kind, roots, &name, cx);
     }
@@ -244,7 +239,10 @@ impl Shell {
                 Ok(None) => {}
                 // No file chooser portal to ask: say so rather than a menu
                 // row that silently does nothing.
-                Err(err) => shell.report_export(Err(format!("no save dialog: {err:#}")), cx),
+                Err(err) => shell.report_export(
+                    Err(t!("misc5-export-no-dialog", error = format!("{err:#}"))),
+                    cx,
+                ),
             });
         })
         .detach();
@@ -265,7 +263,7 @@ impl Shell {
             self.flush_script_edits(cx);
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let result = super::project::export(&self.dom, path, &name)
-                .map(|project| format!("Exported {}", project.display()));
+                .map(|project| t!("misc5-export-done", path = project.display()));
             self.report_export(result, cx);
             return;
         }
@@ -279,7 +277,7 @@ impl Shell {
                     .iter()
                     .try_for_each(|(path, bytes)| write_atomic(path, bytes))
             })
-            .map(|()| format!("Exported {}", path.display()));
+            .map(|()| t!("misc5-export-done", path = path.display()));
         self.report_export(result, cx);
     }
 
@@ -288,7 +286,8 @@ impl Shell {
             Ok(message) => Feedback::Output(message),
             Err(message) => Feedback::Error(message),
         };
-        self.output.push(SOURCE, feedback.clone());
+        self.output
+            .push(t!("misc5-export-source"), feedback.clone());
         self.command_bar.set_feedback(feedback);
         cx.notify();
     }

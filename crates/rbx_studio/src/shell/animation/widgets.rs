@@ -144,9 +144,9 @@ pub(super) fn publish_button(id: &'static str, busy: bool) -> Stateful<Div> {
     primary_button(
         id,
         if busy {
-            "Publishing\u{2026}"
+            t!("animation4-publishing")
         } else {
-            "Publish"
+            t!("animation4-publish")
         },
     )
     .when(busy, |this| this.opacity(0.5).cursor_not_allowed())

@@ -133,7 +133,7 @@ impl Shell {
             .unwrap_or_default();
         let doc = &mut self.anim.graph;
         if name.is_empty() || name.contains(':') || doc.graph.param(&name).is_some() {
-            self.anim.warn("Name the parameter (unique, no ':') first");
+            self.anim.warn(t!("animation-param-name-first"));
         } else {
             let default = match kind {
                 ParamKind::Number => Value::Number(0.0),

@@ -354,21 +354,23 @@ impl Render for CrashNotice {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("RbxNative crashed last time"),
+                            .child(t!("misc2-crash-notice")),
                     )
                     .child(
-                        action("crash-notice-open", "Open log")
+                        action("crash-notice-open", t!("misc2-crash-open-log"))
                             .on_click(move |_, _, cx| cx.open_with_system(&log)),
                     )
                     .child(
-                        action("crash-notice-copy", "Copy").on_click(move |_, _, cx| {
-                            if let Ok(text) = fs::read_to_string(&copied) {
-                                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                            }
-                        }),
+                        action("crash-notice-copy", t!("misc2-crash-copy")).on_click(
+                            move |_, _, cx| {
+                                if let Ok(text) = fs::read_to_string(&copied) {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                                }
+                            },
+                        ),
                     )
                     .child(
-                        action("crash-notice-report", "Report on GitHub")
+                        action("crash-notice-report", t!("misc2-crash-report"))
                             .on_click(|_, _, cx| cx.open_url(ISSUES_URL)),
                     )
                     .child(
@@ -385,7 +387,7 @@ impl Render for CrashNotice {
                             .hover(|this| this.bg(tokens::hover()).text_color(tokens::text()))
                             .child(icon("x", 13.))
                             .tooltip(|window, cx| {
-                                crate::shell::tooltip::text("Dismiss", window, cx)
+                                crate::shell::tooltip::text(t!("misc2-crash-dismiss"), window, cx)
                             })
                             .on_click(cx.listener(|notice, _, _, cx| {
                                 notice.log = None;

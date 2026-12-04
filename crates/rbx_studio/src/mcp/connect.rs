@@ -126,7 +126,7 @@ impl Client {
             Client::ClaudeDesktop => "Claude Desktop",
             Client::Cursor => "Cursor",
             Client::VsCode => "VS Code",
-            Client::Other => "Other",
+            Client::Other => t!("mcpconnect-client-other"),
         }
     }
 
@@ -134,33 +134,27 @@ impl Client {
     pub(crate) fn setup(self, launch: &Launch, os: Os, home: &Path) -> Setup {
         match self {
             Client::ClaudeCode => Setup {
-                how: "Run this once in a terminal. It adds the server for every project, \
-                      and claude mcp list should then show it connected.",
+                how: t!("mcpconnect-how-claude-code"),
                 snippet: claude_code_command(launch, os),
                 file: None,
             },
             Client::ClaudeDesktop => Setup {
-                how: "Merge this into the config file below, or let Add to Claude Desktop do it, \
-                      then quit and reopen Claude Desktop.",
+                how: t!("mcpconnect-how-claude-desktop"),
                 snippet: servers_json("mcpServers", launch.entry()),
                 file: Some(desktop::config_path(os, &desktop::Dirs::current(home))),
             },
             Client::Cursor => Setup {
-                how: "Merge this into Cursor's global MCP file (Settings \u{203a} MCP \u{203a} \
-                      Add new global MCP server opens it).",
+                how: t!("mcpconnect-how-cursor"),
                 snippet: servers_json("mcpServers", launch.entry()),
                 file: Some(home.join(".cursor").join("mcp.json")),
             },
             Client::VsCode => Setup {
-                how:
-                    "Save this as .vscode/mcp.json in your project, or run MCP: Open User \
-                      Configuration and merge it there. Copilot Chat lists the tools in Agent mode.",
+                how: t!("mcpconnect-how-vscode"),
                 snippet: servers_json("servers", vscode_entry(launch)),
                 file: None,
             },
             Client::Other => Setup {
-                how: "Any MCP client that launches a stdio server: give it this command and \
-                      these arguments.",
+                how: t!("mcpconnect-how-other"),
                 snippet: generic(launch),
                 file: None,
             },

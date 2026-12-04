@@ -96,7 +96,7 @@ impl Location {
     pub(super) fn install(&self, package: &Path, staging: &Path) -> Result<(), String> {
         if let Location::AppImage(image) = self {
             return swap_over(package, image)
-                .map_err(|error| format!("could not replace the install: {error}"));
+                .map_err(|error| t!("updater-error-replace", error = error));
         }
         let unpacked = staging.join("unpacked");
         unpack(package, &unpacked)?;
@@ -110,7 +110,7 @@ impl Location {
                 let new = find(unpacked, &|path| {
                     path.is_dir() && path.extension().is_some_and(|ext| ext == "app")
                 })
-                .ok_or("the package has no .app bundle")?;
+                .ok_or(t!("updater-error-no-bundle"))?;
                 swap_aside(&new, bundle, &old_bundle(bundle)).map(|()| {
                     // Already out of the way; the running process doesn't
                     // need the files to be there.
@@ -121,7 +121,7 @@ impl Location {
                 let new = find(unpacked, &|path| {
                     path.is_file() && path.file_name().is_some_and(|name| name == EXE_NAME)
                 })
-                .ok_or_else(|| format!("the package has no {EXE_NAME}"))?;
+                .ok_or_else(|| t!("updater-error-no-exe", name = EXE_NAME))?;
                 if cfg!(windows) {
                     swap_aside(&new, exe, &old_exe(exe)).map(|()| {
                         add_missing_sidecars(new.parent().unwrap_or(unpacked), self.dir())
@@ -130,11 +130,9 @@ impl Location {
                     swap_over(&new, exe)
                 }
             }
-            Location::AppImage(_) => Err(std::io::Error::other(
-                "an AppImage is replaced whole, not unpacked",
-            )),
+            Location::AppImage(_) => Err(std::io::Error::other(t!("updater-error-appimage-whole"))),
         };
-        result.map_err(|error| format!("could not replace the install: {error}"))
+        result.map_err(|error| t!("updater-error-replace", error = error))
     }
 
     /// What an earlier swap left: Windows' `RbxNative.old.exe`, a bundle's
@@ -296,7 +294,7 @@ fn find(dir: &Path, wanted: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
 /// Unpacks a `.tar.gz` or `.zip` into `into`. Both readers refuse entries
 /// that would land outside it.
 pub(super) fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
-    let failed = |error: &dyn std::fmt::Display| format!("could not unpack the update: {error}");
+    let failed = |error: &dyn std::fmt::Display| t!("updater-error-unpack", error = error);
     fs::create_dir_all(into).map_err(|e| failed(&e))?;
     let file = fs::File::open(archive).map_err(|e| failed(&e))?;
     let name = archive.to_string_lossy();
@@ -309,7 +307,7 @@ pub(super) fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
             .unpack(into)
             .map_err(|e| failed(&e))
     } else {
-        Err(failed(&"not a .zip or .tar.gz"))
+        Err(failed(&t!("updater-error-archive-type")))
     }
 }
 

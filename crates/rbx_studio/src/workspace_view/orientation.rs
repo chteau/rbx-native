@@ -45,8 +45,8 @@ const AXIS_FACES: [AxisFaces; 3] = [
         axis: Vec3::X,
         a: Vec3::Y,
         b: Vec3::Z,
-        positive: "Right",
-        negative: "Left",
+        positive: key!("misc11-face-right"),
+        negative: key!("misc11-face-left"),
         name: "X",
         color: tokens::viewport_axis_x,
     },
@@ -54,8 +54,8 @@ const AXIS_FACES: [AxisFaces; 3] = [
         axis: Vec3::Y,
         a: Vec3::Z,
         b: Vec3::X,
-        positive: "Top",
-        negative: "Bottom",
+        positive: key!("misc11-face-top"),
+        negative: key!("misc11-face-bottom"),
         name: "Y",
         color: tokens::viewport_axis_y,
     },
@@ -63,8 +63,8 @@ const AXIS_FACES: [AxisFaces; 3] = [
         axis: Vec3::Z,
         a: Vec3::X,
         b: Vec3::Y,
-        positive: "Front",
-        negative: "Back",
+        positive: key!("misc11-face-front"),
+        negative: key!("misc11-face-back"),
         name: "Z",
         color: tokens::viewport_axis_z,
     },
@@ -131,11 +131,11 @@ pub(super) fn visible_faces(pose: Pose) -> [Face; 3] {
         let alignment = group.axis.dot(forward);
         let front = alignment > 0.0;
         let normal = if front { group.axis } else { -group.axis };
-        let label = if front {
+        let label = crate::i18n::text(if front {
             group.positive
         } else {
             group.negative
-        };
+        });
 
         Face {
             label,

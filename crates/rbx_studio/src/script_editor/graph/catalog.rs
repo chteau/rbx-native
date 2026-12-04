@@ -85,15 +85,15 @@ pub(crate) enum Category {
 impl Category {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Category::Events => "Events",
-            Category::Flow => "Flow",
-            Category::Instances => "Instances",
-            Category::Properties => "Properties",
-            Category::Logic => "Logic",
-            Category::Math => "Math",
-            Category::Values => "Values",
-            Category::Output => "Output",
-            Category::Code => "Code",
+            Category::Events => t!("graph-category-events"),
+            Category::Flow => t!("graph-category-flow"),
+            Category::Instances => t!("graph-category-instances"),
+            Category::Properties => t!("graph-category-properties"),
+            Category::Logic => t!("graph-category-logic"),
+            Category::Math => t!("graph-category-math"),
+            Category::Values => t!("graph-category-values"),
+            Category::Output => t!("graph-category-output"),
+            Category::Code => t!("graph-category-code"),
         }
     }
 }
@@ -261,6 +261,11 @@ pub(crate) struct Kind {
 }
 
 impl Kind {
+    /// The title as the UI shows it: `title` is its catalog key.
+    pub(crate) fn name(&self) -> &'static str {
+        crate::i18n::text(self.title)
+    }
+
     /// The pins of a node of this kind holding `values`.
     pub(crate) fn pins(&self, values: &BTreeMap<String, String>) -> Pins {
         self.pins_with(|repeat| repeat.count_in(values))
@@ -357,7 +362,7 @@ pub(crate) fn search(query: &str, wanted: Option<Wanted>) -> Vec<&'static Kind> 
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut found: Vec<&'static Kind> = all()
         .filter(|kind| {
-            let title = kind.title.to_lowercase();
+            let title = kind.name().to_lowercase();
             words.iter().all(|word| title.contains(word.as_str()))
         })
         .filter(|kind| wanted.is_none_or(|wanted| wanted.pin(kind).is_some()))

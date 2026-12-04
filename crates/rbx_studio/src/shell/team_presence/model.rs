@@ -32,9 +32,9 @@ impl Status {
     /// "Sending presence", "In session without the plugin", "Not in Studio".
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Status::Sending => "Sending presence",
-            Status::InSessionWithoutPlugin => "In session without the plugin",
-            Status::NotInStudio => "Not in Studio",
+            Status::Sending => t!("teampresence-status-sending"),
+            Status::InSessionWithoutPlugin => t!("teampresence-status-no-plugin"),
+            Status::NotInStudio => t!("teampresence-status-not-in-studio"),
         }
     }
 }
@@ -145,7 +145,7 @@ pub(crate) fn collaborators(
             // The signed-in user in Studio at the same time (another
             // machine, or both editors side by side).
             name: if user.user_id == own_id {
-                format!("{} (you, in Studio)", user.name)
+                t!("teampresence-you-in-studio", name = user.name)
             } else {
                 user.name.clone()
             },

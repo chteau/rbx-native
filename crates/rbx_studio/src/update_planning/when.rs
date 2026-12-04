@@ -1,21 +1,21 @@
 //! The update time as the user types and reads it: local wall-clock time,
 //! `2026-10-30 18:00`, stored as Unix seconds.
 
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Datelike, Local, NaiveDateTime, TimeZone};
 
 const FORMAT: &str = "%Y-%m-%d %H:%M";
 
 /// `text` in `tz`, as Unix seconds, if it is a time after `now`.
 pub(crate) fn parse_in<Tz: TimeZone>(text: &str, tz: &Tz, now: i64) -> Result<i64, String> {
     let naive = NaiveDateTime::parse_from_str(text.trim(), FORMAT)
-        .map_err(|_| "Write it as YYYY-MM-DD HH:MM".to_string())?;
+        .map_err(|_| t!("updateplanning2-when-format").to_string())?;
     let at = tz
         .from_local_datetime(&naive)
         .earliest()
-        .ok_or("That time is skipped by a clock change")?
+        .ok_or(t!("updateplanning2-when-skipped"))?
         .timestamp();
     if at <= now {
-        return Err("That time has already passed".to_string());
+        return Err(t!("updateplanning2-when-passed").to_string());
     }
     Ok(at)
 }
@@ -39,12 +39,46 @@ pub(crate) fn label_in<Tz: TimeZone>(at: i64, tz: &Tz) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    DateTime::from_timestamp(at, 0)
+    let local = DateTime::from_timestamp(at, 0)
         .unwrap_or_default()
-        .with_timezone(tz)
-        .format("%a %-d %b, %H:%M")
-        .to_string()
+        .with_timezone(tz);
+    let weekday = WEEKDAYS[local.weekday().num_days_from_monday() as usize];
+    let month = MONTHS[local.month0() as usize];
+    t!(
+        "core-date-short",
+        weekday = crate::i18n::text(weekday),
+        day = local.day(),
+        month = crate::i18n::text(month),
+        time = local.format("%H:%M"),
+    )
 }
+
+/// Short day names, Monday first, as the UI language writes them.
+const WEEKDAYS: [&str; 7] = [
+    key!("core-weekday-mon"),
+    key!("core-weekday-tue"),
+    key!("core-weekday-wed"),
+    key!("core-weekday-thu"),
+    key!("core-weekday-fri"),
+    key!("core-weekday-sat"),
+    key!("core-weekday-sun"),
+];
+
+/// Short month names, January first.
+const MONTHS: [&str; 12] = [
+    key!("core-month-jan"),
+    key!("core-month-feb"),
+    key!("core-month-mar"),
+    key!("core-month-apr"),
+    key!("core-month-may"),
+    key!("core-month-jun"),
+    key!("core-month-jul"),
+    key!("core-month-aug"),
+    key!("core-month-sep"),
+    key!("core-month-oct"),
+    key!("core-month-nov"),
+    key!("core-month-dec"),
+];
 
 pub(crate) fn label(at: i64) -> String {
     label_in(at, &Local)

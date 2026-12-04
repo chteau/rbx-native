@@ -76,6 +76,8 @@ pub(super) struct StyleEdits {
     open_rules: HashSet<Ref>,
     /// The selection [`Shell::follow_selection`] last acted on.
     followed: Option<Ref>,
+    /// The language the cached fields' placeholders were written in.
+    lang: usize,
 }
 
 impl Shell {
@@ -85,6 +87,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.style_edits.lang) {
+            self.style_edits.fields.clear();
+        }
         let rows = style_editor::rows(&self.dom);
         let selected = self.selected();
         self.follow_selection(selected);

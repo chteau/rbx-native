@@ -77,16 +77,14 @@ pub(crate) fn freeze_local(
     let name = dom
         .get(target)
         .map(|i| i.name().to_string())
-        .ok_or("the instance is gone")?;
+        .ok_or(t!("freeze-instance-gone"))?;
     let Some(kind) = kind(dom, database, target) else {
-        return Err(format!(
-            "{name} can\u{2019}t be frozen: only a Model, a Ball, a Block turned by quarter turns, or a MeshPart can"
-        ));
+        return Err(t!("freeze-not-freezable", name = name));
     };
     let quarter = match kind {
         Kind::Model => {
             let pivot =
-                rbx_lua::pivot::pivot(dom, database, target).ok_or("the model has no pivot")?;
+                rbx_lua::pivot::pivot(dom, database, target).ok_or(t!("freeze-model-no-pivot"))?;
             let unturned = CFrameData {
                 rotation: IDENTITY,
                 ..pivot
@@ -97,8 +95,8 @@ pub(crate) fn freeze_local(
         Kind::Block(quarter) => Some(quarter),
         Kind::Ball(quarter) => quarter,
     };
-    let instance = dom.get(target).ok_or("the instance is gone")?;
-    let old = cframe_of(database, instance, "CFrame").ok_or("the part has no CFrame")?;
+    let instance = dom.get(target).ok_or(t!("freeze-instance-gone"))?;
+    let old = cframe_of(database, instance, "CFrame").ok_or(t!("freeze-part-no-cframe"))?;
     let new = CFrameData {
         rotation: IDENTITY,
         ..old
@@ -107,7 +105,7 @@ pub(crate) fn freeze_local(
     writes.push((target, "CFrame", Variant::CFrame(new)));
     let mut notes = Vec::new();
     if let Some(quarter) = quarter {
-        let size = vector_of(database, instance, "Size").ok_or("the part has no Size")?;
+        let size = vector_of(database, instance, "Size").ok_or(t!("freeze-part-no-size"))?;
         writes.push((
             target,
             "Size",
@@ -140,9 +138,10 @@ pub(crate) fn freeze_local(
                         "Face",
                         Variant::Enum(to_face(&quarter, face as usize) as u32),
                     ));
-                    notes.push(format!(
-                        "{name}: {} moved to the face now pointing its way; its image may be turned a quarter within it",
-                        dom.get(child).map_or("a child", |c| c.name())
+                    notes.push(t!(
+                        "freeze-face-moved",
+                        name = name,
+                        child = dom.get(child).map_or(t!("freeze-a-child"), |c| c.name())
                     ));
                 }
             }
@@ -152,9 +151,10 @@ pub(crate) fn freeze_local(
             _ => None,
         };
         if material.is_some_and(|m| !PLAIN.contains(&m)) {
-            notes.push(format!(
-                "{name}: its {} pattern follows the part\u{2019}s own axes and may now run another way on some faces",
-                material.unwrap_or_default()
+            notes.push(t!(
+                "freeze-material-pattern",
+                name = name,
+                material = material.unwrap_or_default()
             ));
         }
     }

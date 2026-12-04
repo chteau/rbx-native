@@ -32,8 +32,11 @@ impl DataStoresWindow {
                 value,
                 creating,
             } => {
-                let verb = if creating { "Created" } else { "Saved" };
-                let done = format!("{verb} \u{201c}{key}\u{201d}.");
+                let done = if creating {
+                    t!("datastores-created", key = key)
+                } else {
+                    t!("datastores-saved", key = key)
+                };
                 let reselect = key.clone();
                 self.more_write(
                     done,
@@ -52,7 +55,7 @@ impl DataStoresWindow {
                 );
             }
             Pending::IncrementOrdered { at, key, amount } => {
-                let done = format!("Incremented \u{201c}{key}\u{201d} by {amount}.");
+                let done = t!("datastores-incremented-by", key = key, amount = amount);
                 let reselect = key.clone();
                 self.more_write(
                     done,
@@ -67,7 +70,7 @@ impl DataStoresWindow {
                 );
             }
             Pending::DeleteOrdered { at, key } => {
-                let done = format!("Deleted \u{201c}{key}\u{201d}.");
+                let done = t!("datastores-deleted", key = key);
                 self.more_write(
                     done,
                     move || {
@@ -90,8 +93,11 @@ impl DataStoresWindow {
                 write,
                 creating,
             } => {
-                let verb = if creating { "Created" } else { "Saved" };
-                let done = format!("{verb} \u{201c}{key}\u{201d}.");
+                let done = if creating {
+                    t!("datastores-created", key = key)
+                } else {
+                    t!("datastores-saved", key = key)
+                };
                 self.more_write(
                     done,
                     move || {
@@ -112,7 +118,7 @@ impl DataStoresWindow {
                 );
             }
             Pending::DeleteMapItem { map, key } => {
-                let done = format!("Deleted \u{201c}{key}\u{201d}.");
+                let done = t!("datastores-deleted", key = key);
                 self.more_write(
                     done,
                     move || {
@@ -130,7 +136,7 @@ impl DataStoresWindow {
                 priority,
                 ttl_seconds,
             } => {
-                let done = format!("Added an item to \u{201c}{queue}\u{201d}.");
+                let done = t!("datastores-queue-added", queue = queue);
                 self.more_write(
                     done,
                     move || {
@@ -166,11 +172,7 @@ impl DataStoresWindow {
                         match reply {
                             Ok(read) => {
                                 let n = read.items.len();
-                                let text = if n == 1 {
-                                    "Read 1 item.".to_string()
-                                } else {
-                                    format!("Read {n} items.")
-                                };
+                                let text = tn!(n, "datastores-read");
                                 this.more_say(true, text);
                                 this.queue.load = Load::Idle;
                                 this.queue.read = Some(read);
@@ -190,11 +192,7 @@ impl DataStoresWindow {
                 read_id,
                 count,
             } => {
-                let done = if count == 1 {
-                    "Discarded 1 item.".to_string()
-                } else {
-                    format!("Discarded {count} items.")
-                };
+                let done = tn!(count, "datastores-discarded");
                 self.more_write(
                     done,
                     move || {

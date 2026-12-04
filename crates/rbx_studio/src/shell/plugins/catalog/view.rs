@@ -100,7 +100,7 @@ fn badge() -> Div {
         .line_height(tokens::line_xxs())
         .font_weight(tokens::WEIGHT_SEMIBOLD)
         .child(ui::icon("badge-check", 11.))
-        .child("Runs in rbx-native")
+        .child(t!("plugins2-runs-badge"))
 }
 
 fn icon_tile(row: &Row) -> Div {
@@ -146,8 +146,11 @@ impl Shell {
     ) -> Div {
         let current = self.plugins.catalog.tab;
         let segments = [
-            (Tab::Installed, format!("Installed \u{b7} {installed}")),
-            (Tab::Popular, "Popular plugins".to_owned()),
+            (
+                Tab::Installed,
+                t!("plugins2-tab-installed", count = installed),
+            ),
+            (Tab::Popular, t!("plugins2-popular-plugins").to_owned()),
         ]
         .map(|(tab, label)| {
             let selected = tab == current;
@@ -190,34 +193,26 @@ impl Shell {
         let field = catalog
             .query
             .as_ref()
-            .map(|query| search_field(query, "Enter to search".into()));
+            .map(|query| search_field(query, t!("plugins2-search-hint").into()));
         let search = &catalog.search;
         // Always one line, so the list doesn't jump when a search starts.
         let (caption, warn) = match (&search.load, &catalog.listing) {
-            (Load::Idle, Load::Failed(err)) if rbx_net::is_offline_message(err) => (
-                "You\u{2019}re offline; showing saved names.".to_owned(),
-                true,
-            ),
-            (Load::Idle, Load::Failed(err)) => (
-                format!("Couldn't reach the Creator Store ({err}); showing saved names."),
-                true,
-            ),
+            (Load::Idle, Load::Failed(err)) if rbx_net::is_offline_message(err) => {
+                (t!("plugins2-offline-saved").to_owned(), true)
+            }
+            (Load::Idle, Load::Failed(err)) => {
+                (t!("plugins2-store-unreachable-saved", error = err), true)
+            }
             (Load::Idle, _) => (
-                format!(
-                    "{} plugins checked to run in rbx-native, most voted first",
-                    super::list::VERIFIED.len()
-                ),
+                tn!(super::list::VERIFIED.len(), "plugins2-verified-count"),
                 false,
             ),
             (Load::Ready, _) => (
-                match search.ids.len() {
-                    1 => format!("1 free plugin for \u{201c}{}\u{201d}", search.text),
-                    n => format!("{n} free plugins for \u{201c}{}\u{201d}", search.text),
-                },
+                tn!(search.ids.len(), "plugins2-results", query = search.text),
                 false,
             ),
-            (Load::Loading, _) => ("Searching the Creator Store".to_owned(), false),
-            (Load::Failed(_), _) => ("Search failed".to_owned(), true),
+            (Load::Loading, _) => (t!("plugins2-searching-store").to_owned(), false),
+            (Load::Failed(_), _) => (t!("plugins2-search-failed").to_owned(), true),
         };
         let list = match &search.load {
             Load::Loading => h_flex()
@@ -228,15 +223,14 @@ impl Shell {
                 .text_color(tokens::text2())
                 .text_size(tokens::text_sm())
                 .child(ui::spinner("plugin-catalog-searching", 14.))
-                .child(format!("Searching for \u{201c}{}\u{201d}", search.text)),
+                .child(t!("plugins2-searching-for", query = search.text)),
             Load::Failed(err) => notice(
-                crate::shell::toolbox::unreachable("the Creator Store", err),
+                crate::shell::toolbox::unreachable(t!("plugins2-the-store"), err),
                 true,
             ),
-            Load::Ready if search.ids.is_empty() => notice(
-                format!("No free plugins match \u{201c}{}\u{201d}.", search.text),
-                false,
-            ),
+            Load::Ready if search.ids.is_empty() => {
+                notice(t!("plugins2-no-match", query = search.text), false)
+            }
             _ => {
                 let rows: Vec<AnyElement> = self
                     .catalog_rows()
@@ -274,11 +268,14 @@ impl Shell {
     fn catalog_row(&mut self, row: Row, cx: &mut Context<Self>) -> AnyElement {
         let id = row.id;
         let action: AnyElement = match row.state {
-            State::Available => {
-                ui::button(("plugin-install", id), "Install", Weight::Primary, true)
-                    .on_click(cx.listener(move |shell, _, _, cx| shell.catalog_install(id, cx)))
-                    .into_any_element()
-            }
+            State::Available => ui::button(
+                ("plugin-install", id),
+                t!("plugins2-install"),
+                Weight::Primary,
+                true,
+            )
+            .on_click(cx.listener(move |shell, _, _, cx| shell.catalog_install(id, cx)))
+            .into_any_element(),
             State::Installing => h_flex()
                 .h(px(ui::button_height(true)))
                 .gap(px(6.))
@@ -287,19 +284,21 @@ impl Shell {
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text2())
                 .child(ui::spinner(("plugin-installing", id), 12.))
-                .child("Installing")
+                .child(t!("plugins2-installing"))
                 .into_any_element(),
             State::Installed | State::UpdateAvailable => {
-                let uninstall =
-                    ui::button(("plugin-uninstall", id), "Uninstall", Weight::Ghost, true)
-                        .on_click(
-                            cx.listener(move |shell, _, _, cx| shell.catalog_uninstall(id, cx)),
-                        );
+                let uninstall = ui::button(
+                    ("plugin-uninstall", id),
+                    t!("plugins2-uninstall"),
+                    Weight::Ghost,
+                    true,
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| shell.catalog_uninstall(id, cx)));
                 let lead = if row.state == State::UpdateAvailable {
                     ui::icon_button(
                         ("plugin-update", id),
                         "download",
-                        "Update",
+                        t!("plugins2-update"),
                         Weight::Primary,
                         true,
                     )
@@ -315,7 +314,7 @@ impl Shell {
                         .font_weight(tokens::WEIGHT_SEMIBOLD)
                         .text_color(tokens::check_on())
                         .child(ui::icon("check", 13.))
-                        .child("Installed")
+                        .child(t!("plugins2-installed"))
                         .into_any_element()
                 };
                 h_flex()
@@ -333,7 +332,11 @@ impl Shell {
             .text_size(tokens::text_sm())
             .line_height(tokens::line_sm())
             .text_color(tokens::text2())
-            .child(div().truncate().child(format!("by {}", row.creator)))
+            .child(
+                div()
+                    .truncate()
+                    .child(t!("plugins2-by-creator", creator = row.creator)),
+            )
             .when_some(row.votes, |this, votes| {
                 this.child(div().text_color(tokens::text3()).child("\u{b7}"))
                     .child(

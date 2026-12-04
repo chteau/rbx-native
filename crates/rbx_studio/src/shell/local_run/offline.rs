@@ -50,9 +50,12 @@ struct Summary {
 fn size_label(bytes: u64) -> String {
     const MB: f64 = 1024.0 * 1024.0;
     match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{:.1} MB", bytes as f64 / MB),
+        0..1024 => t!("localrun3-size-bytes", size = bytes),
+        1024..1_048_576 => t!("localrun3-size-kilobytes", size = bytes.div_ceil(1024)),
+        _ => t!(
+            "localrun3-size-megabytes",
+            size = format!("{:.1}", bytes as f64 / MB)
+        ),
     }
 }
 
@@ -61,9 +64,9 @@ fn size_label(bytes: u64) -> String {
 /// and the menu, where it doesn't read as a download still going.
 fn badge(complete: bool) -> (&'static str, Option<&'static str>) {
     if complete {
-        ("Ready", Some("check"))
+        (t!("localrun3-offline-ready"), Some("check"))
     } else {
-        ("Partial", None)
+        (t!("localrun3-offline-partial"), None)
     }
 }
 
@@ -137,17 +140,16 @@ impl Shell {
             let (badge, tip) = if p.found == 0 {
                 (
                     "\u{2026}".to_owned(),
-                    "Making this place available offline: getting your avatar. Click to cancel."
-                        .to_owned(),
+                    t!("localrun3-offline-getting-avatar").to_owned(),
                 )
             } else {
                 (
                     progress_badge(&p),
-                    format!(
-                        "Making this place available offline: {} of the {} assets found so far, {}. Models and packages reveal more as they come in. Click to cancel.",
-                        p.done - p.failed,
+                    tn!(
                         p.found,
-                        size_label(p.bytes)
+                        "localrun3-offline-progress",
+                        done = p.done - p.failed,
+                        size = size_label(p.bytes)
                     ),
                 )
             };
@@ -155,7 +157,7 @@ impl Shell {
                 &self.ribbon_nav,
                 ID,
                 IconName::CloudOff,
-                "Offline",
+                t!("localrun3-offline-tile"),
                 ui::pill(badge, None, true),
                 cx,
             )
@@ -164,15 +166,20 @@ impl Shell {
             .into_any_element();
         }
         if self.local_run_active() {
-            return unavailable_tile(ID, IconName::CloudOff, "Offline", "stop the run first")
-                .into_any_element();
+            return unavailable_tile(
+                ID,
+                IconName::CloudOff,
+                t!("localrun3-offline-tile"),
+                t!("localrun3-offline-stop-first"),
+            )
+            .into_any_element();
         }
         let summary = offline.summary(&self.path);
         let (pill, tip, status) = match summary {
             None => (
-                ui::pill("Off", None, false),
-                "Make available offline: download every mesh, texture, sound, animation, package and font this place uses, so Local Run plays it with no internet.".to_owned(),
-                "Not available offline yet".to_owned(),
+                ui::pill(t!("localrun3-offline-off"), None, false),
+                t!("localrun3-offline-off-tooltip").to_owned(),
+                t!("localrun3-offline-off-status").to_owned(),
             ),
             Some(summary) => {
                 let size = size_label(summary.bytes);
@@ -180,14 +187,14 @@ impl Shell {
                 if summary.complete {
                     (
                         ui::pill(label, glyph, true),
-                        format!("Available offline ({size}): Local Run plays this place with no internet."),
-                        format!("Available offline, {size}"),
+                        t!("localrun3-offline-ready-tooltip", size = size),
+                        t!("localrun3-offline-ready-status", size = size),
                     )
                 } else {
                     (
                         ui::pill(label, glyph, false),
-                        format!("Partly available offline ({size} so far): resume the pack to finish it."),
-                        format!("Partly available offline, {size}"),
+                        t!("localrun3-offline-partial-tooltip", size = size),
+                        t!("localrun3-offline-partial-status", size = size),
                     )
                 }
             }
@@ -196,15 +203,15 @@ impl Shell {
             &self.ribbon_nav,
             ID,
             IconName::CloudOff,
-            "Offline",
+            t!("localrun3-offline-tile"),
             pill,
             cx,
         )
         .tooltip(move |window, cx| crate::shell::tooltip::text(tip.clone(), window, cx));
         let pack = match summary {
-            None => "Make available offline",
-            Some(summary) if summary.complete => "Update offline pack",
-            Some(_) => "Resume offline pack",
+            None => t!("localrun3-offline-make"),
+            Some(summary) if summary.complete => t!("localrun3-offline-update"),
+            Some(_) => t!("localrun3-offline-resume"),
         };
         let mut items = vec![
             menu::item(status).disabled(),
@@ -212,7 +219,7 @@ impl Shell {
             menu::item(pack)
                 .icon(IconName::Download)
                 .on_click(|shell, cx| shell.offline_pack(cx)),
-            menu::item("Open offline folder")
+            menu::item(t!("localrun3-offline-open-folder"))
                 .icon(IconName::FolderOpen)
                 .on_click(|_, cx| {
                     if let Some(cache) = cache() {
@@ -224,9 +231,9 @@ impl Shell {
         ];
         if let Some(summary) = summary {
             items.push(
-                menu::item(format!(
-                    "Remove offline data ({})",
-                    size_label(summary.bytes)
+                menu::item(t!(
+                    "localrun3-offline-remove",
+                    size = size_label(summary.bytes)
                 ))
                 .on_click(|shell, cx| shell.offline_remove(cx)),
             );
@@ -249,17 +256,14 @@ impl Shell {
         if rbx_net::is_offline() {
             push_row(
                 &mut self.output,
-                Feedback::Error(
-                    "Make available offline needs the internet: Roblox can\u{2019}t be reached"
-                        .to_owned(),
-                ),
+                Feedback::Error(t!("localrun3-offline-needs-internet").to_owned()),
             );
             cx.notify();
             return;
         }
         push_row(
             &mut self.output,
-            Feedback::Info("Making this place available offline\u{2026}".to_owned()),
+            Feedback::Info(t!("localrun3-offline-making").to_owned()),
         );
         let key = data::key(&self.path);
         let dom = self.dom.clone();
@@ -311,7 +315,7 @@ impl Shell {
             Err(why) => {
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("Make available offline failed: {why}")),
+                    Feedback::Error(t!("localrun3-offline-failed", why = why)),
                 );
                 return;
             }
@@ -319,26 +323,28 @@ impl Shell {
         for (uri, why) in manifest.failed.iter().take(LISTED_FAILURES) {
             push_row(
                 &mut self.output,
-                Feedback::Warning(format!(
-                    "Offline pack: {uri} couldn\u{2019}t be downloaded ({why})"
-                )),
+                Feedback::Warning(t!("localrun3-offline-asset-failed", uri = uri, why = why)),
             );
         }
-        let mut line = format!(
-            "{} {} assets, {} ({note})",
-            if manifest.complete {
-                "Available offline:"
-            } else {
-                "Offline pack cancelled, kept so far:"
-            },
-            manifest.assets.len(),
-            size_label(manifest.bytes()),
-        );
+        let count = manifest.assets.len();
+        let size = size_label(manifest.bytes());
+        let mut line = if manifest.complete {
+            tn!(count, "localrun3-offline-done", size = size, note = note)
+        } else {
+            tn!(
+                count,
+                "localrun3-offline-cancelled",
+                size = size,
+                note = note
+            )
+        };
         if !manifest.failed.is_empty() {
-            line.push_str(&format!(
-                "; {} couldn\u{2019}t be downloaded",
-                manifest.failed.len()
-            ));
+            let failures = tn!(manifest.failed.len(), "localrun3-offline-failures");
+            line = t!(
+                "localrun3-offline-with-failures",
+                summary = line,
+                failures = failures
+            );
         }
         push_row(&mut self.output, Feedback::Info(line));
     }
@@ -357,7 +363,7 @@ impl Shell {
         self.play.live.local.offline.forget();
         push_row(
             &mut self.output,
-            Feedback::Info(format!("Offline data removed: {} freed", size_label(freed))),
+            Feedback::Info(t!("localrun3-offline-removed", size = size_label(freed))),
         );
         cx.notify();
     }

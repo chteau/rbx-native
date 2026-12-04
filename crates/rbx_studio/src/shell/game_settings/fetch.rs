@@ -66,7 +66,8 @@ pub(super) fn save(
             .map(|why| format!("{why} ({e})"))
             .unwrap_or_else(|| describe(e, scope));
         if !saved.is_empty() {
-            text.push_str(&format!(" Saved before that: {}.", saved.join(", ")));
+            text.push(' ');
+            text.push_str(&t!("gamesettings3-saved-before", parts = saved.join(", ")));
         }
         (Box::new(next.clone()), text)
     };
@@ -75,7 +76,7 @@ pub(super) fn save(
             Ok(fresh) => next.experience = fresh,
             Err(e) => return Err(refused(&next, &saved, &e, "universe:write")),
         }
-        saved.push("the experience settings");
+        saved.push(t!("gamesettings3-part-experience"));
     }
     if !updates.root_place.is_empty() {
         match client.update_place_settings(universe, root_id, &updates.root_place) {
@@ -84,7 +85,7 @@ pub(super) fn save(
         }
         next.experience.display_name = next.root_place.display_name.clone();
         next.experience.description = next.root_place.description.clone();
-        saved.push("the root place");
+        saved.push(t!("gamesettings3-part-root-place"));
     }
     if !updates.place.is_empty() {
         match client.update_place_settings(universe, link.place_id, &updates.place) {
@@ -101,19 +102,21 @@ pub(super) fn save(
 fn client() -> Result<Client, String> {
     ApiKey::from_env_or_config()
         .map(|key| Client::new(Some(key)))
-        .ok_or_else(|| {
-            "No Open Cloud API key is set up. Add one from Home \u{203a} Manage key.".to_string()
-        })
+        .ok_or_else(|| t!("gamesettings3-no-key").to_string())
 }
 
 /// A failed read: the GETs list no write scope, so a 401/403 means the key
 /// lacks access to this experience rather than a scope.
 fn describe_read(err: &CloudError) -> String {
     match err {
-        CloudError::Http { status: 401 | 403, .. }
-        | CloudError::Refused { status: 401 | 403, .. } => format!(
-            "This API key can\u{2019}t read this experience. Check it is granted access to it in Home \u{203a} Manage key. ({err})"
-        ),
+        CloudError::Http {
+            status: 401 | 403, ..
+        }
+        | CloudError::Refused {
+            status: 401 | 403, ..
+        } => {
+            t!("gamesettings3-key-cant-read", err = err)
+        }
         _ => describe(err, ""),
     }
 }
@@ -124,11 +127,9 @@ fn describe(err: &CloudError, scope: &str) -> String {
         _ => None,
     };
     let base = match (status, err) {
-        (Some(401 | 403), _) => {
-            format!("This key needs {scope} on this experience \u{2014} Home \u{203a} Manage key.")
-        }
-        (Some(404), _) => "There is no such experience or place.".to_string(),
-        (Some(409), _) => "The place is open in Team Create; close it there first.".to_string(),
+        (Some(401 | 403), _) => t!("gamesettings3-key-needs-scope", scope = scope),
+        (Some(404), _) => t!("gamesettings3-not-found").to_string(),
+        (Some(409), _) => t!("gamesettings3-open-in-team-create").to_string(),
         (_, CloudError::Refused { message, .. }) => message.clone(),
         _ => err.to_string(),
     };

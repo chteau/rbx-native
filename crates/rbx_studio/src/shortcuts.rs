@@ -60,7 +60,7 @@ macro_rules! defaults {
 }
 
 macro_rules! commands {
-    ($($variant:ident, $id:literal, $name:literal, $category:ident, [$($key:literal),*] $(mac [$($mac:literal),*])?;)*) => {
+    ($($variant:ident, $id:literal, $name:expr, $category:ident,[$($key:literal),*] $(mac [$($mac:literal),*])?;)*) => {
         /// One rebindable command.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         #[allow(clippy::enum_variant_names)]
@@ -80,115 +80,115 @@ macro_rules! commands {
 }
 
 commands! {
-    NewPlace, "new_place", "New", File, ["secondary-n"];
-    OpenPlace, "open_place", "Open…", File, ["secondary-o"];
-    Save, "save", "Save to File", File, ["secondary-s"];
-    SaveAs, "save_as", "Save to File As…", File, ["secondary-shift-s"];
+    NewPlace, "new_place", key!("shortcuts-new-place"), File, ["secondary-n"];
+    OpenPlace, "open_place", key!("shortcuts-open-place"), File, ["secondary-o"];
+    Save, "save", key!("shortcuts-save"), File, ["secondary-s"];
+    SaveAs, "save_as", key!("shortcuts-save-as"), File, ["secondary-shift-s"];
     // macOS's own Settings key first, so its menus show it.
-    StudioSettings, "studio_settings", "Studio Settings", File, ["alt-s"] mac ["secondary-,", "alt-s"];
+    StudioSettings, "studio_settings", key!("shortcuts-studio-settings"), File, ["alt-s"] mac ["secondary-,", "alt-s"];
     // The window manager closes the window elsewhere; Cmd+Q is macOS's.
-    Quit, "quit", "Quit", File, [] mac ["secondary-q"];
-    Undo, "undo", "Undo", Edit, ["secondary-z"];
-    Redo, "redo", "Redo", Edit, ["secondary-shift-z", "secondary-y"];
-    Cut, "cut", "Cut", Edit, ["secondary-x"];
-    Copy, "copy", "Copy", Edit, ["secondary-c"];
-    Paste, "paste", "Paste", Edit, ["secondary-v"];
-    PasteInto, "paste_into", "Paste Into", Edit, ["secondary-shift-v"];
-    Duplicate, "duplicate", "Duplicate", Edit, ["secondary-d"];
-    Group, "group", "Group", Edit, ["secondary-g"];
-    Ungroup, "ungroup", "Ungroup", Edit, ["secondary-u"];
-    MoveToLayer, "move_to_layer", "Move to Active Layer", Edit, ["secondary-alt-l"];
-    Union, "union", "Union", Edit, ["secondary-shift-g"];
-    Intersect, "intersect", "Intersect", Edit, ["secondary-shift-i"];
-    Separate, "separate", "Separate", Edit, ["secondary-shift-u"];
-    Negate, "negate", "Negate", Edit, ["secondary-shift-n"];
-    UiScaleIn, "ui_scale_in", "Zoom In (UI scale)", View, ["secondary-="];
-    UiScaleOut, "ui_scale_out", "Zoom Out (UI scale)", View, ["secondary--"];
-    UiScaleReset, "ui_scale_reset", "Reset UI Scale", View, ["secondary-0"];
-    CommandPalette, "command_palette", "Command Palette", View, ["secondary-alt-p"];
-    QuickOpen, "quick_open", "Quick Open", View, ["secondary-p"];
-    MenuBar, "menu_bar", "Focus the Menu Bar", View, ["f10"];
-    FocusPropertiesFilter, "focus_properties_filter", "Filter Properties", View, ["secondary-shift-p"];
-    Fullbright, "fullbright", "Fullbright", View, ["alt-l"];
-    MicroProfiler, "micro_profiler", "MicroProfiler", View, ["secondary-f6"];
-    Delete, "delete", "Delete", Explorer, ["delete", "backspace"];
-    Rename, "rename", "Rename", Explorer, ["f2"];
+    Quit, "quit", key!("shortcuts-quit"), File, [] mac ["secondary-q"];
+    Undo, "undo", key!("shortcuts-undo"), Edit, ["secondary-z"];
+    Redo, "redo", key!("shortcuts-redo"), Edit, ["secondary-shift-z", "secondary-y"];
+    Cut, "cut", key!("shortcuts-cut"), Edit, ["secondary-x"];
+    Copy, "copy", key!("shortcuts-copy"), Edit, ["secondary-c"];
+    Paste, "paste", key!("shortcuts-paste"), Edit, ["secondary-v"];
+    PasteInto, "paste_into", key!("shortcuts-paste-into"), Edit, ["secondary-shift-v"];
+    Duplicate, "duplicate", key!("shortcuts-duplicate"), Edit, ["secondary-d"];
+    Group, "group", key!("shortcuts-group"), Edit, ["secondary-g"];
+    Ungroup, "ungroup", key!("shortcuts-ungroup"), Edit, ["secondary-u"];
+    MoveToLayer, "move_to_layer", key!("shortcuts-move-to-layer"), Edit, ["secondary-alt-l"];
+    Union, "union", key!("shortcuts-union"), Edit, ["secondary-shift-g"];
+    Intersect, "intersect", key!("shortcuts-intersect"), Edit, ["secondary-shift-i"];
+    Separate, "separate", key!("shortcuts-separate"), Edit, ["secondary-shift-u"];
+    Negate, "negate", key!("shortcuts-negate"), Edit, ["secondary-shift-n"];
+    UiScaleIn, "ui_scale_in", key!("shortcuts-ui-scale-in"), View, ["secondary-="];
+    UiScaleOut, "ui_scale_out", key!("shortcuts-ui-scale-out"), View, ["secondary--"];
+    UiScaleReset, "ui_scale_reset", key!("shortcuts-ui-scale-reset"), View, ["secondary-0"];
+    CommandPalette, "command_palette", key!("shortcuts-command-palette"), View, ["secondary-alt-p"];
+    QuickOpen, "quick_open", key!("shortcuts-quick-open"), View, ["secondary-p"];
+    MenuBar, "menu_bar", key!("shortcuts-menu-bar"), View, ["f10"];
+    FocusPropertiesFilter, "focus_properties_filter", key!("shortcuts-filter-properties"), View, ["secondary-shift-p"];
+    Fullbright, "fullbright", key!("shortcuts-fullbright"), View, ["alt-l"];
+    MicroProfiler, "micro_profiler", key!("shortcuts-micro-profiler"), View, ["secondary-f6"];
+    Delete, "delete", key!("shortcuts-delete"), Explorer, ["delete", "backspace"];
+    Rename, "rename", key!("shortcuts-rename"), Explorer, ["f2"];
     // Unbound by default: Studio gives Ctrl+Shift+P to the Properties filter
     // (`studio/properties.md`) and Ctrl+Shift+F to Find in Place, and has no
     // key for inserting either.
-    InsertPart, "insert_part", "Insert Part", Explorer, [];
-    InsertFolder, "insert_folder", "Insert Folder", Explorer, [];
-    InsertObject, "insert_object", "Insert Object…", Explorer, ["secondary-i"];
-    RowMenu, "row_menu", "Row Menu", Explorer, ["shift-f10", "menu"];
-    ToolSelect, "tool_select", "Select Tool", Tools, ["1"];
-    ToolMove, "tool_move", "Move Tool", Tools, ["2"];
-    ToolScale, "tool_scale", "Scale Tool", Tools, ["3"];
-    ToolRotate, "tool_rotate", "Rotate Tool", Tools, ["4"];
-    ToolTransform, "tool_transform", "Transform Tool", Tools, ["5"];
-    ToggleLocal, "toggle_local", "Toggle Local/World Space", Tools, ["secondary-l"];
-    ToggleJoint, "toggle_joint", "Toggle Joint Posing", Tools, ["r"];
-    FocusMoveIncrement, "focus_move_increment", "Edit Move Increment", Tools, ["shift-2"];
-    FocusRotateIncrement, "focus_rotate_increment", "Edit Rotate Increment", Tools, ["alt-r"];
-    TurnTilt, "turn_tilt", "Tilt Held Part", Tools, ["t"];
-    TurnRotate, "turn_rotate", "Rotate Held Part", Tools, ["r"];
-    SummonHandles, "summon_handles", "Summon Handles", Tools, ["tab"];
-    CameraForward, "camera_forward", "Camera Forward", Camera, ["w", "up"];
-    CameraBack, "camera_back", "Camera Back", Camera, ["s", "down"];
-    CameraLeft, "camera_left", "Camera Left", Camera, ["a", "left"];
-    CameraRight, "camera_right", "Camera Right", Camera, ["d", "right"];
-    CameraUp, "camera_up", "Camera Up", Camera, ["e"];
-    CameraDown, "camera_down", "Camera Down", Camera, ["q"];
-    FocusSelection, "focus_selection", "Focus Selection", Camera, ["f"];
-    TerrainBrush, "terrain_brush", "Hold for Brush", Terrain, ["b"];
-    TerrainDelete, "terrain_delete", "Delete Region", Terrain, ["delete", "backspace"];
-    FindFunction, "find_function", "Go to Function", Script, ["alt-f"];
-    FindAll, "find_all", "Find in Place", Script, ["secondary-shift-f", "secondary-shift-h"];
-    SelectNextMatch, "select_next_match", "Select Next Occurrence", Script, ["secondary-d"];
-    SelectAllMatches, "select_all_matches", "Select All Occurrences", Script, ["shift-alt-l"];
-    FormatDocument, "format_document", "Format Document", Script, ["shift-alt-f"];
-    DebugContinue, "debug_continue", "Start / Continue Debugging", Debug, ["f5"];
-    DebugStop, "debug_stop", "Stop Debugging", Debug, ["shift-f5"];
-    StepOver, "step_over", "Step Over", Debug, ["f10"];
-    StepInto, "step_into", "Step Into", Debug, ["f11"];
-    StepOut, "step_out", "Step Out", Debug, ["shift-f11"];
-    ToggleBreakpoint, "toggle_breakpoint", "Toggle Breakpoint", Debug, ["f9"];
-    GraphAddNode, "graph_add_node", "Add Node", Graph, ["shift-a"];
-    GraphSelectAll, "graph_select_all", "Select All Nodes", Graph, ["secondary-a"];
-    GraphDuplicate, "graph_duplicate", "Duplicate Nodes", Graph, ["secondary-d"];
-    GraphGroup, "graph_group", "Group Nodes", Graph, ["secondary-g"];
-    GraphFrame, "graph_frame", "Frame Selection", Graph, ["f"];
-    GraphDelete, "graph_delete", "Delete Nodes", Graph, ["delete", "backspace"];
-    GraphPan, "graph_pan", "Hold to Pan", Graph, ["space"];
-    GraphMenu, "graph_menu", "Graph Menu", Graph, ["shift-f10"];
-    UiToolFrame, "ui_tool_frame", "Frame Tool", UiEditor, ["f"];
-    UiToolTextLabel, "ui_tool_text_label", "TextLabel Tool", UiEditor, ["t"];
-    UiToolTextButton, "ui_tool_text_button", "TextButton Tool", UiEditor, ["b"];
-    UiToolTextBox, "ui_tool_text_box", "TextBox Tool", UiEditor, ["x"];
-    UiToolImageLabel, "ui_tool_image_label", "ImageLabel Tool", UiEditor, ["l"];
-    UiToolImageButton, "ui_tool_image_button", "ImageButton Tool", UiEditor, ["g"];
-    UiDisarm, "ui_disarm", "Select (Disarm Tool)", UiEditor, ["v"];
-    UiPan, "ui_pan", "Hold to Pan", UiEditor, ["space"];
-    UiBringToFront, "ui_bring_to_front", "Bring to Front", UiEditor, ["shift-]"];
-    UiBringForward, "ui_bring_forward", "Bring Forward", UiEditor, ["]"];
-    UiSendToBack, "ui_send_to_back", "Send to Back", UiEditor, ["shift-["];
-    UiSendBackward, "ui_send_backward", "Send Backward", UiEditor, ["["];
-    UiZoomReset, "ui_zoom_reset", "Zoom to 100%", UiEditor, ["0"];
-    UiZoomFit, "ui_zoom_fit", "Zoom to Fit", UiEditor, ["1"];
-    UiDelete, "ui_delete", "Delete", UiEditor, ["delete", "backspace"];
-    AnimPlay, "anim_play", "Play / Pause", Animation, ["space"];
-    AnimInsertKey, "anim_insert_key", "Insert Keyframe", Animation, ["i"];
-    AnimDeleteKeys, "anim_delete_keys", "Delete Keyframes", Animation, ["x", "delete", "backspace"];
-    AnimPrevFrame, "anim_prev_frame", "Previous Frame", Animation, ["left"];
-    AnimNextFrame, "anim_next_frame", "Next Frame", Animation, ["right"];
-    AnimPrevKey, "anim_prev_key", "Previous Keyframe", Animation, ["up"];
-    AnimNextKey, "anim_next_key", "Next Keyframe", Animation, ["down"];
-    AnimStart, "anim_start", "Go to Start", Animation, ["home"];
-    AnimEnd, "anim_end", "Go to End", Animation, ["end"];
-    AnimSelectAll, "anim_select_all", "Select All Keyframes", Animation, ["a"];
-    AnimSelectNone, "anim_select_none", "Select No Keyframes", Animation, ["alt-a"];
-    AnimFit, "anim_fit", "Fit Timeline", Animation, ["f"];
-    AnimCopy, "anim_copy", "Copy Keyframes", Animation, ["secondary-c"];
-    AnimPaste, "anim_paste", "Paste Keyframes", Animation, ["secondary-v"];
+    InsertPart, "insert_part", key!("shortcuts-insert-part"), Explorer, [];
+    InsertFolder, "insert_folder", key!("shortcuts-insert-folder"), Explorer, [];
+    InsertObject, "insert_object", key!("shortcuts-insert-object"), Explorer, ["secondary-i"];
+    RowMenu, "row_menu", key!("shortcuts-row-menu"), Explorer, ["shift-f10", "menu"];
+    ToolSelect, "tool_select", key!("shortcuts-tool-select"), Tools, ["1"];
+    ToolMove, "tool_move", key!("shortcuts-tool-move"), Tools, ["2"];
+    ToolScale, "tool_scale", key!("shortcuts-tool-scale"), Tools, ["3"];
+    ToolRotate, "tool_rotate", key!("shortcuts-tool-rotate"), Tools, ["4"];
+    ToolTransform, "tool_transform", key!("shortcuts-tool-transform"), Tools, ["5"];
+    ToggleLocal, "toggle_local", key!("shortcuts-toggle-local"), Tools, ["secondary-l"];
+    ToggleJoint, "toggle_joint", key!("shortcuts-toggle-joint"), Tools, ["r"];
+    FocusMoveIncrement, "focus_move_increment", key!("shortcuts-move-increment"), Tools, ["shift-2"];
+    FocusRotateIncrement, "focus_rotate_increment", key!("shortcuts-rotate-increment"), Tools, ["alt-r"];
+    TurnTilt, "turn_tilt", key!("shortcuts-turn-tilt"), Tools, ["t"];
+    TurnRotate, "turn_rotate", key!("shortcuts-turn-rotate"), Tools, ["r"];
+    SummonHandles, "summon_handles", key!("shortcuts-summon-handles"), Tools, ["tab"];
+    CameraForward, "camera_forward", key!("shortcuts-camera-forward"), Camera, ["w", "up"];
+    CameraBack, "camera_back", key!("shortcuts-camera-back"), Camera, ["s", "down"];
+    CameraLeft, "camera_left", key!("shortcuts-camera-left"), Camera, ["a", "left"];
+    CameraRight, "camera_right", key!("shortcuts-camera-right"), Camera, ["d", "right"];
+    CameraUp, "camera_up", key!("shortcuts-camera-up"), Camera, ["e"];
+    CameraDown, "camera_down", key!("shortcuts-camera-down"), Camera, ["q"];
+    FocusSelection, "focus_selection", key!("shortcuts-focus-selection"), Camera, ["f"];
+    TerrainBrush, "terrain_brush", key!("shortcuts-terrain-brush"), Terrain, ["b"];
+    TerrainDelete, "terrain_delete", key!("shortcuts-terrain-delete"), Terrain, ["delete", "backspace"];
+    FindFunction, "find_function", key!("shortcuts-find-function"), Script, ["alt-f"];
+    FindAll, "find_all", key!("shortcuts-find-all"), Script, ["secondary-shift-f", "secondary-shift-h"];
+    SelectNextMatch, "select_next_match", key!("shortcuts-select-next-match"), Script, ["secondary-d"];
+    SelectAllMatches, "select_all_matches", key!("shortcuts-select-all-matches"), Script, ["shift-alt-l"];
+    FormatDocument, "format_document", key!("shortcuts-format-document"), Script, ["shift-alt-f"];
+    DebugContinue, "debug_continue", key!("shortcuts-debug-continue"), Debug, ["f5"];
+    DebugStop, "debug_stop", key!("shortcuts-debug-stop"), Debug, ["shift-f5"];
+    StepOver, "step_over", key!("shortcuts-step-over"), Debug, ["f10"];
+    StepInto, "step_into", key!("shortcuts-step-into"), Debug, ["f11"];
+    StepOut, "step_out", key!("shortcuts-step-out"), Debug, ["shift-f11"];
+    ToggleBreakpoint, "toggle_breakpoint", key!("shortcuts-toggle-breakpoint"), Debug, ["f9"];
+    GraphAddNode, "graph_add_node", key!("shortcuts-graph-add-node"), Graph, ["shift-a"];
+    GraphSelectAll, "graph_select_all", key!("shortcuts-graph-select-all"), Graph, ["secondary-a"];
+    GraphDuplicate, "graph_duplicate", key!("shortcuts-graph-duplicate"), Graph, ["secondary-d"];
+    GraphGroup, "graph_group", key!("shortcuts-graph-group"), Graph, ["secondary-g"];
+    GraphFrame, "graph_frame", key!("shortcuts-graph-frame"), Graph, ["f"];
+    GraphDelete, "graph_delete", key!("shortcuts-graph-delete"), Graph, ["delete", "backspace"];
+    GraphPan, "graph_pan", key!("shortcuts-hold-pan"), Graph, ["space"];
+    GraphMenu, "graph_menu", key!("shortcuts-graph-menu"), Graph, ["shift-f10"];
+    UiToolFrame, "ui_tool_frame", key!("shortcuts-ui-tool-frame"), UiEditor, ["f"];
+    UiToolTextLabel, "ui_tool_text_label", key!("shortcuts-ui-tool-text-label"), UiEditor, ["t"];
+    UiToolTextButton, "ui_tool_text_button", key!("shortcuts-ui-tool-text-button"), UiEditor, ["b"];
+    UiToolTextBox, "ui_tool_text_box", key!("shortcuts-ui-tool-text-box"), UiEditor, ["x"];
+    UiToolImageLabel, "ui_tool_image_label", key!("shortcuts-ui-tool-image-label"), UiEditor, ["l"];
+    UiToolImageButton, "ui_tool_image_button", key!("shortcuts-ui-tool-image-button"), UiEditor, ["g"];
+    UiDisarm, "ui_disarm", key!("shortcuts-ui-disarm"), UiEditor, ["v"];
+    UiPan, "ui_pan", key!("shortcuts-hold-pan"), UiEditor, ["space"];
+    UiBringToFront, "ui_bring_to_front", key!("shortcuts-ui-bring-to-front"), UiEditor, ["shift-]"];
+    UiBringForward, "ui_bring_forward", key!("shortcuts-ui-bring-forward"), UiEditor, ["]"];
+    UiSendToBack, "ui_send_to_back", key!("shortcuts-ui-send-to-back"), UiEditor, ["shift-["];
+    UiSendBackward, "ui_send_backward", key!("shortcuts-ui-send-backward"), UiEditor, ["["];
+    UiZoomReset, "ui_zoom_reset", key!("shortcuts-ui-zoom-reset"), UiEditor, ["0"];
+    UiZoomFit, "ui_zoom_fit", key!("shortcuts-ui-zoom-fit"), UiEditor, ["1"];
+    UiDelete, "ui_delete", key!("shortcuts-delete"), UiEditor, ["delete", "backspace"];
+    AnimPlay, "anim_play", key!("shortcuts-anim-play"), Animation, ["space"];
+    AnimInsertKey, "anim_insert_key", key!("shortcuts-anim-insert-key"), Animation, ["i"];
+    AnimDeleteKeys, "anim_delete_keys", key!("shortcuts-anim-delete-keys"), Animation, ["x", "delete", "backspace"];
+    AnimPrevFrame, "anim_prev_frame", key!("shortcuts-anim-prev-frame"), Animation, ["left"];
+    AnimNextFrame, "anim_next_frame", key!("shortcuts-anim-next-frame"), Animation, ["right"];
+    AnimPrevKey, "anim_prev_key", key!("shortcuts-anim-prev-key"), Animation, ["up"];
+    AnimNextKey, "anim_next_key", key!("shortcuts-anim-next-key"), Animation, ["down"];
+    AnimStart, "anim_start", key!("shortcuts-anim-start"), Animation, ["home"];
+    AnimEnd, "anim_end", key!("shortcuts-anim-end"), Animation, ["end"];
+    AnimSelectAll, "anim_select_all", key!("shortcuts-anim-select-all"), Animation, ["a"];
+    AnimSelectNone, "anim_select_none", key!("shortcuts-anim-select-none"), Animation, ["alt-a"];
+    AnimFit, "anim_fit", key!("shortcuts-anim-fit"), Animation, ["f"];
+    AnimCopy, "anim_copy", key!("shortcuts-anim-copy"), Animation, ["secondary-c"];
+    AnimPaste, "anim_paste", key!("shortcuts-anim-paste"), Animation, ["secondary-v"];
 }
 
 /// One row of [`ALL`].
@@ -197,6 +197,7 @@ pub(crate) struct Spec {
     pub(crate) command: Command,
     /// The stable name `shortcuts.json` uses.
     pub(crate) id: &'static str,
+    /// A catalog key: draw it through `crate::i18n::text`.
     pub(crate) name: &'static str,
     pub(crate) category: Category,
     /// GPUI keystroke spellings; more than one means any of them works.
@@ -207,18 +208,18 @@ impl Category {
     /// The heading the window shows.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Category::File => "File",
-            Category::Edit => "Edit",
-            Category::View => "View",
-            Category::Explorer => "Explorer",
-            Category::Tools => "Tools",
-            Category::Camera => "Camera",
-            Category::Terrain => "Terrain",
-            Category::Script => "Script Editor",
-            Category::Debug => "Debugger",
-            Category::Graph => "Script Graph",
-            Category::UiEditor => "UI Editor",
-            Category::Animation => "Animation Editor",
+            Category::File => t!("shortcuts-category-file"),
+            Category::Edit => t!("shortcuts-category-edit"),
+            Category::View => t!("shortcuts-category-view"),
+            Category::Explorer => t!("shortcuts-category-explorer"),
+            Category::Tools => t!("shortcuts-category-tools"),
+            Category::Camera => t!("shortcuts-category-camera"),
+            Category::Terrain => t!("shortcuts-category-terrain"),
+            Category::Script => t!("shortcuts-category-script"),
+            Category::Debug => t!("shortcuts-category-debug"),
+            Category::Graph => t!("shortcuts-category-graph"),
+            Category::UiEditor => t!("shortcuts-category-ui-editor"),
+            Category::Animation => t!("shortcuts-category-animation"),
         }
     }
 

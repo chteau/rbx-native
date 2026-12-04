@@ -19,8 +19,8 @@ pub(super) enum Which {
 impl Which {
     pub(super) fn label(self) -> &'static str {
         match self {
-            Which::Inner => "Inner",
-            Which::Outer => "Outer",
+            Which::Inner => t!("ugc2-cage-inner"),
+            Which::Outer => t!("ugc2-cage-outer"),
         }
     }
 }
@@ -61,9 +61,7 @@ impl FittingWindow {
             let handle = preview::frames(dom, live.rig, &self.settings).map(|f| f.0);
             let key = mesh_uri(dom, source.part)
                 .and_then(|u| mesh_key(&u))
-                .ok_or_else(|| {
-                    format!("{name} has no uploaded or local mesh to make cages around")
-                });
+                .ok_or_else(|| t!("ugc2-cage-no-mesh", name = name));
             handle.and_then(|h| key.map(|k| (placed, h, k, preview::size(dom, source.part))))
         };
         let (placed, handle, key, size) = match read {

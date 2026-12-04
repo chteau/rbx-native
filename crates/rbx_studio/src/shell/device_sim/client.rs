@@ -90,7 +90,7 @@ impl Shell {
             if let Some(Err(e)) = self.play_embedded().map(|client| client.type_keys(&keys)) {
                 self.output.push(
                     PLAY_SOURCE,
-                    Feedback::Warning(format!("Keyboard cover: {e}")),
+                    Feedback::Warning(t!("devicesim-cover-error", error = e)),
                 );
             }
         }
@@ -103,7 +103,7 @@ impl Shell {
         if let Some(Err(e)) = self.play_embedded().map(|client| client.press_escape()) {
             self.output.push(
                 PLAY_SOURCE,
-                Feedback::Warning(format!("Android back button: {e}")),
+                Feedback::Warning(t!("devicesim-back-error", error = e)),
             );
         }
     }

@@ -125,16 +125,15 @@ impl Shell {
 
     fn save_in_place(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         if self.playtests.repro.is_some() {
-            let message =
-                "This repro is read-only: File › Save to File As… keeps a copy of its place.";
+            let message = t!("misc3-repro-read-only");
             self.warn(message.to_owned(), cx);
             return Err(message.to_owned());
         }
         let path = self.path.clone();
         // A new place's first save gives it a home in the places folder.
         if crate::home::untitled::is_untitled(&path) {
-            let places = crate::home::places_dir()
-                .ok_or_else(|| "no config directory to save the place in".to_string())?;
+            let places =
+                crate::home::places_dir().ok_or_else(|| t!("misc3-no-places-dir").to_string())?;
             std::fs::create_dir_all(&places)
                 .map_err(|err| format!("{}: {err}", places.display()))?;
             self.save_as(&crate::home::untitled::save_target(&path, &places), cx)?;
@@ -146,7 +145,7 @@ impl Shell {
         let linked = crate::home::link_of(&path).is_some();
         if let Some(note) = offline_save_note(crate::offline::blocked(), linked) {
             let note = Feedback::Output(note.to_owned());
-            self.output.push(SOURCE, note.clone());
+            self.output.push(crate::i18n::text(SOURCE), note.clone());
             self.command_bar.set_feedback(note);
         }
         Ok(())
@@ -221,7 +220,7 @@ impl Shell {
             opened: None,
         }) {
             self.output
-                .push_warning(&format!("Could not update the Recent list: {err}"));
+                .push_warning(&t!("misc3-recent-failed", err = err));
         }
         self.saved();
         self.repoint_recovery();
@@ -280,10 +279,8 @@ impl Shell {
             .any(|&r| crate::shell::rig::has_local_meshes(&self.dom, r));
         if saved && local {
             self.output.push(
-                SOURCE,
-                Feedback::Warning(
-                    "An auto-rigged body is not published yet: its meshes exist only on this machine until you press Publish".into(),
-                ),
+                crate::i18n::text(SOURCE),
+                Feedback::Warning(t!("misc3-local-meshes").into()),
             );
         }
         self.command_bar.set_feedback(feedback);
@@ -307,10 +304,10 @@ fn record_outcome(
     path: &std::path::Path,
 ) -> Feedback {
     let feedback = match result {
-        Ok(()) => Feedback::Output(format!("Saved {}", path.display())),
+        Ok(()) => Feedback::Output(t!("misc3-saved", path = path.display())),
         Err(message) => Feedback::Error(message),
     };
-    output.push(SOURCE, feedback.clone());
+    output.push(crate::i18n::text(SOURCE), feedback.clone());
     feedback
 }
 
@@ -319,14 +316,12 @@ fn record_outcome(
 /// Save to Roblox and Publish to Roblox); Studio's Ctrl+S on a cloud place
 /// saves to Roblox, so this says the upload didn't happen.
 fn offline_save_note(offline: bool, linked: bool) -> Option<&'static str> {
-    (offline && linked).then_some(
-        "Saved on this computer only: you\u{2019}re offline. Save to Roblox once you\u{2019}re back online.",
-    )
+    (offline && linked).then(|| t!("misc3-saved-offline"))
 }
 
 /// The `source` a save's row carries, where a Command Bar run's carries the
 /// command that was typed.
-const SOURCE: &str = "Save";
+const SOURCE: &str = key!("misc3-save-source");
 
 #[cfg(test)]
 mod tests {

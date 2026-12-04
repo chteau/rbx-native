@@ -40,14 +40,14 @@ impl Tab {
 
     pub(super) fn title(self) -> &'static str {
         match self {
-            Tab::BasicInfo => "Basic Info",
-            Tab::Communication => "Communication",
-            Tab::Permissions => "Permissions",
-            Tab::Monetization => "Monetization",
-            Tab::Localization => "Localization",
-            Tab::Avatar => "Avatar",
-            Tab::Security => "Security",
-            Tab::Places => "Places",
+            Tab::BasicInfo => t!("gamesettings-tab-basic-info"),
+            Tab::Communication => t!("gamesettings-tab-communication"),
+            Tab::Permissions => t!("gamesettings-tab-permissions"),
+            Tab::Monetization => t!("gamesettings-tab-monetization"),
+            Tab::Localization => t!("gamesettings-tab-localization"),
+            Tab::Avatar => t!("gamesettings-tab-avatar"),
+            Tab::Security => t!("gamesettings-tab-security"),
+            Tab::Places => t!("gamesettings-tab-places"),
         }
     }
 
@@ -67,14 +67,14 @@ impl Tab {
 
     pub(super) fn subtitle(self) -> &'static str {
         match self {
-            Tab::BasicInfo => "How the experience is listed, and which devices can join.",
-            Tab::Communication => "Voice chat, and the voice defaults this place sets up.",
-            Tab::Permissions => "Who can play, and who can edit.",
-            Tab::Monetization => "Private servers and paid access.",
-            Tab::Localization => "Languages and automatic translation.",
-            Tab::Avatar => "The avatar defaults this place file carries.",
-            Tab::Security => "What scripts in this place are allowed to reach.",
-            Tab::Places => "The linked place's own name, description and server size.",
+            Tab::BasicInfo => t!("gamesettings-tab-basic-info-subtitle"),
+            Tab::Communication => t!("gamesettings-tab-communication-subtitle"),
+            Tab::Permissions => t!("gamesettings-tab-permissions-subtitle"),
+            Tab::Monetization => t!("gamesettings-tab-monetization-subtitle"),
+            Tab::Localization => t!("gamesettings-tab-localization-subtitle"),
+            Tab::Avatar => t!("gamesettings-tab-avatar-subtitle"),
+            Tab::Security => t!("gamesettings-tab-security-subtitle"),
+            Tab::Places => t!("gamesettings-tab-places-subtitle"),
         }
     }
 }
@@ -140,45 +140,39 @@ impl CloudField {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            CloudField::Name => "Name",
-            CloudField::Description => "Description",
-            CloudField::AgeRating => "Maturity rating",
-            CloudField::Desktop => "Computer",
-            CloudField::Mobile => "Phone",
-            CloudField::Tablet => "Tablet",
-            CloudField::Console => "Console",
-            CloudField::Vr => "VR",
-            CloudField::VoiceChat => "Enable Voice Chat",
-            CloudField::Visibility => "Playability",
-            CloudField::PrivateServers => "Private Servers",
-            CloudField::PlaceName => "Place name",
-            CloudField::PlaceDescription => "Place description",
-            CloudField::ServerSize => "Max players",
+            CloudField::Name => t!("gamesettings-field-name"),
+            CloudField::Description => t!("gamesettings-field-description"),
+            CloudField::AgeRating => t!("gamesettings-field-age-rating"),
+            CloudField::Desktop => t!("gamesettings-field-desktop"),
+            CloudField::Mobile => t!("gamesettings-field-mobile"),
+            CloudField::Tablet => t!("gamesettings-field-tablet"),
+            CloudField::Console => t!("gamesettings-field-console"),
+            CloudField::Vr => t!("gamesettings-field-vr"),
+            CloudField::VoiceChat => t!("gamesettings-field-voice-chat"),
+            CloudField::Visibility => t!("gamesettings-field-visibility"),
+            CloudField::PrivateServers => t!("gamesettings-field-private-servers"),
+            CloudField::PlaceName => t!("gamesettings-field-place-name"),
+            CloudField::PlaceDescription => t!("gamesettings-field-place-description"),
+            CloudField::ServerSize => t!("gamesettings-field-server-size"),
         }
     }
 
     pub(super) fn description(self) -> &'static str {
         match self {
-            CloudField::Name | CloudField::Description => {
-                "Written to the root place; Roblox lists the experience under it."
-            }
-            CloudField::AgeRating => "Set by Roblox from the maturity questionnaire.",
+            CloudField::Name | CloudField::Description => t!("gamesettings-field-name-describe"),
+            CloudField::AgeRating => t!("gamesettings-field-age-rating-describe"),
             CloudField::Desktop
             | CloudField::Mobile
             | CloudField::Tablet
             | CloudField::Console
-            | CloudField::Vr => "Whether players on this device can join.",
-            CloudField::VoiceChat => "Running servers keep their old setting until they restart.",
-            CloudField::Visibility => {
-                "Open Cloud only reads this. Sign in to Roblox (Settings \u{203a} Account) to change it here."
-            }
-            CloudField::PrivateServers => {
-                "Turning them off shuts every private server; a new price cancels their subscriptions."
-            }
+            | CloudField::Vr => t!("gamesettings-field-device-describe"),
+            CloudField::VoiceChat => t!("gamesettings-field-voice-chat-describe"),
+            CloudField::Visibility => t!("gamesettings-field-visibility-describe"),
+            CloudField::PrivateServers => t!("gamesettings-field-private-servers-describe"),
             CloudField::PlaceName | CloudField::PlaceDescription => {
-                "For the root place, the same as Basic Info\u{2019}s."
+                t!("gamesettings-field-place-text-describe")
             }
-            CloudField::ServerSize => "Players per server. Voice chat needs 100 or fewer.",
+            CloudField::ServerSize => t!("gamesettings-field-server-size-describe"),
         }
     }
 

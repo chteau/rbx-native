@@ -113,13 +113,8 @@ impl WorkspaceView {
             let whole = to_rect(panel);
             match self.play_screen(whole) {
                 Some(rect) => (Some(rect), None),
-                None if !device.plays => {
-                    (None, Some("Play: not available \u{2014} Sober has no VR"))
-                }
-                None => (
-                    None,
-                    Some("Doesn\u{2019}t fit \u{2014} enlarge the 3D view"),
-                ),
+                None if !device.plays => (None, Some(t!("misc11-device-no-vr"))),
+                None => (None, Some(t!("misc11-device-too-big"))),
             }
         } else {
             (Some(to_rect(self.viewport.get())), None)
@@ -186,7 +181,8 @@ impl WorkspaceView {
             label.push_str(&format!(" \u{b7} {summary}"));
             mismatch = *differs;
             if let (true, Some((w, h))) = (mismatch, self.screen) {
-                label.push_str(&format!(" \u{b7} expected {w}\u{d7}{h}"));
+                let expected = t!("misc11-device-expected", size = format!("{w}\u{d7}{h}"));
+                label.push_str(&format!(" \u{b7} {expected}"));
             }
         }
         let badge_text = if mismatch {

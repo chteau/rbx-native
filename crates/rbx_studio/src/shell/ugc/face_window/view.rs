@@ -60,6 +60,17 @@ fn caption(text: &'static str) -> Div {
         .child(text)
 }
 
+fn region_title(region: &'static str) -> &'static str {
+    match region {
+        "Brows" => t!("ugc2-face-region-brows"),
+        "Eyes" => t!("ugc2-face-region-eyes"),
+        "Jaw" => t!("ugc2-face-region-jaw"),
+        "Mouth" => t!("ugc2-face-region-mouth"),
+        "Tongue" => t!("ugc2-face-region-tongue"),
+        other => other,
+    }
+}
+
 /// Whether the check found the `index`th expression moving its landmark.
 fn passes(face: &Face, index: usize) -> bool {
     !face.findings.iter().any(|f| {
@@ -78,15 +89,15 @@ impl FaceWindow {
                     .count();
                 (
                     face.name.clone(),
-                    format!(
-                        "{} FACS poses \u{b7} {found} of 3 landmarks on the face",
-                        face.controls.len()
-                    ),
+                    tn!(face.controls.len(), "ugc2-face-detail", found = found),
                 )
             }
-            Load::Loading => ("Reading the head\u{2026}".into(), String::new()),
-            Load::Idle(hint) => ("No head".into(), hint.to_string()),
-            Load::Failed(message) => ("Could not read the head".into(), message.clone()),
+            Load::Loading => (t!("ugc2-face-reading").into(), String::new()),
+            Load::Idle(hint) => (
+                t!("ugc2-face-no-head").into(),
+                crate::i18n::text(hint).to_string(),
+            ),
+            Load::Failed(message) => (t!("ugc2-face-read-failed").into(), message.clone()),
         };
         let ready = self.face().is_some();
         let on = self.show_landmarks;
@@ -136,7 +147,7 @@ impl FaceWindow {
                         .child(
                             ui::text(12., 16.)
                                 .text_color(tokens::text())
-                                .child("Landmarks"),
+                                .child(t!("ugc2-face-landmarks")),
                         )
                         .child(toggle_pill(Some(on)))
                         .on_click(cx.listener(|view, _, _, cx| view.toggle_landmarks(cx))),
@@ -146,7 +157,7 @@ impl FaceWindow {
                 ui::icon_button(
                     "face-use-selection",
                     "mouse-pointer-2",
-                    "Use Selection",
+                    t!("ugc2-face-use-selection"),
                     Weight::Secondary,
                     true,
                 )
@@ -184,19 +195,29 @@ impl FaceWindow {
                 )
         };
         const IDS: [&str; 5] = ["face-x-0", "face-x-1", "face-x-2", "face-x-3", "face-x-4"];
-        const LABELS: [&str; 5] = ["Left Blink", "Right Blink", "Mouth Open", "Happy", "Sad"];
+        const LABELS: [&str; 5] = [
+            key!("ugc2-face-left-blink"),
+            key!("ugc2-face-right-blink"),
+            key!("ugc2-face-mouth-open"),
+            key!("ugc2-face-happy"),
+            key!("ugc2-face-sad"),
+        ];
         let mut row = h_flex().flex_wrap().gap(px(8.)).child(
-            chip("face-neutral", "Neutral", None)
+            chip("face-neutral", t!("ugc2-face-neutral"), None)
                 .on_click(cx.listener(|view, _, _, cx| view.expression(None, cx))),
         );
         for i in 0..ACTIONS.len() {
             row = row.child(
-                chip(IDS[i], LABELS[i], face.map(|f| passes(f, i)))
-                    .on_click(cx.listener(move |view, _, _, cx| view.expression(Some(i), cx))),
+                chip(
+                    IDS[i],
+                    crate::i18n::text(LABELS[i]),
+                    face.map(|f| passes(f, i)),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.expression(Some(i), cx))),
             );
         }
         card()
-            .child(caption("EXPRESSIONS \u{b7} THE 5 VALIDATION TESTS"))
+            .child(caption(t!("ugc2-face-expressions")))
             .child(row)
     }
 
@@ -205,7 +226,7 @@ impl FaceWindow {
             return card().child(
                 ui::text(12.5, 18.)
                     .text_color(tokens::text2())
-                    .child("The FACS sliders show up once a dynamic head is loaded."),
+                    .child(t!("ugc2-face-sliders-empty")),
             );
         };
         let present: Vec<String> = face.controls.clone();
@@ -266,7 +287,7 @@ impl FaceWindow {
                     ui::text(11.5, 16.)
                         .flex_1()
                         .text_color(tokens::text_muted())
-                        .child("Not in this head")
+                        .child(t!("ugc2-face-not-in-head"))
                         .into_any_element()
                 };
                 rows.push(h_flex().h(px(30.)).gap(px(12.)).child(label).child(control));
@@ -274,7 +295,7 @@ impl FaceWindow {
             sections.push(
                 v_flex()
                     .gap(px(2.))
-                    .child(caption(region).pb(px(4.)))
+                    .child(caption(region_title(region)).pb(px(4.)))
                     .children(rows),
             );
         }
@@ -286,14 +307,17 @@ impl FaceWindow {
             Some(face) if face.findings.is_empty() => (
                 "circle-check",
                 ui::green(),
-                "Passes the dynamic head checks".to_string(),
+                t!("ugc2-face-passes").to_string(),
             ),
             Some(face) => (
                 "circle-x",
                 ui::red(),
-                format!("Dynamic head checks: {}", report::summary(&face.findings)),
+                t!(
+                    "ugc2-face-checks",
+                    summary = report::summary(&face.findings)
+                ),
             ),
-            None => ("info", tokens::text2(), "Nothing to check yet".to_string()),
+            None => ("info", tokens::text2(), t!("ugc2-face-nothing").to_string()),
         };
         let ready = self.face().is_some();
         h_flex()
@@ -315,7 +339,7 @@ impl FaceWindow {
                 el.child(
                     ui::button(
                         "face-check-item",
-                        "Open in Check Item",
+                        t!("ugc2-face-open-check"),
                         Weight::Secondary,
                         true,
                     )
@@ -327,6 +351,9 @@ impl FaceWindow {
 
 impl Render for FaceWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("ugc2-face-title"));
+        }
         let head = card().child(self.head_card(cx));
         let expressions = self.expressions(cx);
         let controls = self.controls(window, cx);
@@ -336,7 +363,7 @@ impl Render for FaceWindow {
             .bg(tokens::dock())
             .font_family(tokens::font_ui())
             .child(crate::shell::chrome::window_topbar(
-                "Face Preview".into(),
+                t!("ugc2-face-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

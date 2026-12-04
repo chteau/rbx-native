@@ -543,7 +543,8 @@ impl Shell {
         }
 
         if let Err(err) = written {
-            self.output.push_warning(&format!("viewport drag: {err}"));
+            self.output
+                .push_warning(&t!("misc5-drag-failed", error = err));
         }
         cx.notify();
     }

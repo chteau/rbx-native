@@ -105,7 +105,7 @@ impl Shell {
         };
         const PAD: f32 = 24.0;
         editor.graph.groups.push(Group {
-            title: "Group".into(),
+            title: t!("scriptgraph-group-default").into(),
             x: area.x - PAD,
             y: area.y - PAD,
             w: area.w + PAD * 2.0,

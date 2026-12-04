@@ -53,7 +53,7 @@ impl Shell {
                         })
                         .child(Icon::new(IconName::CircleQuestionMark).size(px(15.)))
                 })
-                .tooltip("How to use Argon"),
+                .tooltip(t!("argondock-help-tooltip")),
             )
             .content(move |_, _, cx| help_popover(geometry, cx))
     }
@@ -147,7 +147,7 @@ fn help_popover(geometry: HelpGeometry, cx: &mut App) -> AnyElement {
     // Text goes in as one element per word (each keeping its trailing
     // space), so a wrapping row breaks between words and never starts a
     // line with a space.
-    let words = |s: &'static str, color: Option<Rgba>| -> Vec<AnyElement> {
+    let words = |s: &str, color: Option<Rgba>| -> Vec<AnyElement> {
         let mut out = Vec::new();
         let mut rest = s;
         while !rest.is_empty() {
@@ -156,7 +156,7 @@ fn help_popover(geometry: HelpGeometry, cx: &mut App) -> AnyElement {
             out.push(
                 div()
                     .when_some(color, |this, color| this.text_color(color))
-                    .child(word)
+                    .child(word.to_owned())
                     .into_any_element(),
             );
             rest = tail;
@@ -164,7 +164,6 @@ fn help_popover(geometry: HelpGeometry, cx: &mut App) -> AnyElement {
         out
     };
     let text = |s: &'static str| words(s, None);
-    let strong = |s: &'static str| words(s, Some(tokens::text()));
     // The chip's borders sit outside the 16px line, as an inline box's
     // would: 18 tall on screen, 16 in the layout.
     let chip = |s: &'static str| {
@@ -181,6 +180,27 @@ fn help_popover(geometry: HelpGeometry, cx: &mut App) -> AnyElement {
             .text_color(tokens::text())
             .child(s)
             .into_any_element()
+    };
+    // A translated sentence whose `\u{1}` marks the command chip and `\u{2}`
+    // the VS Code action, so each language places them itself.
+    let rich = |sentence: String, command: &'static str, action: &'static str| {
+        let mut out = Vec::new();
+        let mut rest = sentence.as_str();
+        while let Some(at) = rest.find(['\u{1}', '\u{2}']) {
+            out.extend(words(&rest[..at], None));
+            let is_command = rest[at..].starts_with('\u{1}');
+            rest = &rest[at + 1..];
+            if is_command {
+                out.push(chip(command));
+            } else if let Some(tail) = rest.strip_prefix(' ') {
+                out.extend(words(&format!("{action} "), Some(tokens::text())));
+                rest = tail;
+            } else {
+                out.extend(words(action, Some(tokens::text())));
+            }
+        }
+        out.extend(words(rest, None));
+        out
     };
     let _ = cx;
 
@@ -204,7 +224,7 @@ fn help_popover(geometry: HelpGeometry, cx: &mut App) -> AnyElement {
                         .line_height(tokens::line_lg())
                         .font_weight(tokens::WEIGHT_BOLD)
                         .text_color(tokens::text())
-                        .child("Getting started"),
+                        .child(t!("argondock-help-title")),
                 )
                 .child(
                     h_flex()
@@ -227,43 +247,39 @@ fn help_popover(geometry: HelpGeometry, cx: &mut App) -> AnyElement {
                 .gap(px(12.))
                 .child(step(
                     "1",
-                    "Set up the project",
-                    [
-                        text("Run "),
-                        vec![chip("argon init")],
-                        text(", or "),
-                        strong("Argon: Initialize Project "),
-                        text("from the VS Code command palette."),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect(),
+                    t!("argondock-help-setup-title"),
+                    rich(
+                        t!(
+                            "argondock-help-setup-body",
+                            command = "\u{1}",
+                            action = "\u{2}"
+                        ),
+                        "argon init",
+                        "Argon: Initialize Project",
+                    ),
                 ))
                 .child(step(
                     "2",
-                    "Start the server",
-                    [
-                        text("Run "),
-                        vec![chip("argon run")],
-                        text(", or "),
-                        strong("Argon: Start Server "),
-                        text("in VS Code."),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect(),
+                    t!("argondock-help-server-title"),
+                    rich(
+                        t!(
+                            "argondock-help-server-body",
+                            command = "\u{1}",
+                            action = "\u{2}"
+                        ),
+                        "argon run",
+                        "Argon: Start Server",
+                    ),
                 ))
                 .child(step(
                     "3",
-                    "Connect",
-                    text("Check that the host and port match the server, then press Connect."),
+                    t!("argondock-help-connect-title"),
+                    text(t!("argondock-help-connect-body")),
                 ))
                 .child(step(
                     "4",
-                    "Sync",
-                    text(
-                        "Save your files to see changes in Studio. Turn on Two-Way Sync to send Studio edits back to disk.",
-                    ),
+                    t!("argondock-help-sync-title"),
+                    text(t!("argondock-help-sync-body")),
                 )),
         );
 

@@ -97,7 +97,7 @@ pub(crate) struct GameSettingsWindow {
 impl Shell {
     /// Brings Game Settings forward, opening it if it isn't.
     pub(crate) fn open_game_settings(&mut self, cx: &mut Context<Self>) {
-        if self.offline_refuses("Game Settings", cx) {
+        if self.offline_refuses(t!("gamesettings-window-title"), cx) {
             return;
         }
         self.show_game_settings(Tab::BasicInfo, cx);
@@ -145,7 +145,7 @@ impl GameSettingsWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Game Settings".into()),
+                title: Some(t!("gamesettings-window-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -202,7 +202,10 @@ impl GameSettingsWindow {
         Self::poll_members(cx);
         let tab = std::env::var("RBX_STUDIO_GAME_SETTINGS_TAB")
             .ok()
-            .and_then(|name| Tab::ALL.into_iter().find(|t| t.title() == name))
+            .and_then(|name| {
+                let name = name.replace(' ', "");
+                Tab::ALL.into_iter().find(|t| format!("{t:?}") == name)
+            })
             .unwrap_or(tab);
         let mut this = GameSettingsWindow {
             link: home::link_of(&path),

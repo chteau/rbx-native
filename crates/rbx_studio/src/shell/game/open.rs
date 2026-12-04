@@ -24,7 +24,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Open Game".into()),
+            prompt: Some(t!("game-open-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(picked) = picked.await else {
@@ -33,7 +33,7 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| match picked {
                 Ok(Some(paths)) => shell.open_game_paths(paths, cx),
                 Ok(None) => {}
-                Err(err) => shell.warn(format!("Open Game: no file dialog: {err:#}"), cx),
+                Err(err) => shell.warn(t!("game-open-no-dialog", err = format!("{err:#}")), cx),
             });
         })
         .detach();
@@ -42,7 +42,7 @@ impl Shell {
     fn open_game_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         match open_target(paths) {
             Ok(path) => self.request_open(path, cx),
-            Err(err) => self.warn(format!("Open Game: {err}"), cx),
+            Err(err) => self.warn(t!("game-open-error", err = err), cx),
         }
     }
 }
@@ -56,14 +56,14 @@ fn open_target(paths: Vec<PathBuf>) -> Result<PathBuf, String> {
         }
     }
     if let Some(other) = paths.iter().find(|path| !is_place_file(path)) {
-        return Err(format!(
-            "{} is neither a place file nor a .{} manifest",
-            other.display(),
-            manifest::EXTENSION
+        return Err(t!(
+            "game-open-not-place",
+            path = other.display(),
+            extension = manifest::EXTENSION
         ));
     }
     if paths.len() < 2 {
-        return Err("pick a .rbxgame manifest, or two or more place files".into());
+        return Err(t!("game-open-pick-more").into());
     }
     let (path, _) = Manifest::for_files(&paths, None);
     let existing = path.exists().then(|| manifest::read(&path)).transpose()?;

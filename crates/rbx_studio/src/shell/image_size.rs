@@ -74,7 +74,9 @@ enum Measured {
         height: u32,
         thumb: Arc<RenderImage>,
     },
-    Failed(String),
+    /// The decoder's reason, or `None` when it gave fewer pixels than the
+    /// size calls for.
+    Failed(Option<String>),
 }
 
 #[derive(Default)]
@@ -144,7 +146,10 @@ impl Shell {
                     })
             }
             Measured::Failed(why) => {
-                let why = SharedString::from(why.clone());
+                let why = match why {
+                    Some(why) => SharedString::from(t!("imagesize-load-failed", why = why)),
+                    None => SharedString::from(t!("imagesize-short-pixels")),
+                };
                 div()
                     .id(id)
                     .flex_none()
@@ -173,11 +178,11 @@ impl Shell {
 fn measure(uri: &str) -> Measured {
     let decoded = match rbx_viewer::decode_image_uri(uri) {
         Ok(decoded) => decoded,
-        Err(why) => return Measured::Failed(format!("Couldn\u{2019}t load the image: {why}")),
+        Err(why) => return Measured::Failed(Some(why.to_string())),
     };
     let (width, height) = (decoded.width, decoded.height);
     let Some(full) = image::RgbaImage::from_raw(width, height, decoded.pixels) else {
-        return Measured::Failed("The image decoded short of pixels".into());
+        return Measured::Failed(None);
     };
     let scale = (THUMB as f32 / width.max(height).max(1) as f32).min(1.);
     let mut thumb = image::imageops::thumbnail(
@@ -193,7 +198,7 @@ fn measure(uri: &str) -> Measured {
             height,
             thumb,
         },
-        None => Measured::Failed("The image decoded short of pixels".into()),
+        None => Measured::Failed(None),
     }
 }
 

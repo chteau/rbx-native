@@ -14,9 +14,9 @@ use crate::tokens;
 impl HomeWindow {
     pub(super) fn games_page(&mut self, grid: &Grid, cx: &mut Context<Self>) -> AnyElement {
         let title = if self.pick.is_some() {
-            "Pick a game"
+            t!("launcher2-pick-title")
         } else {
-            "My Games"
+            t!("launcher2-games-title")
         };
         if !self.has_key() {
             return v_flex()
@@ -35,7 +35,7 @@ impl HomeWindow {
                         .items_center()
                         .gap(px(8.))
                         .child(ui::icon("house", 12.).text_color(tokens::text3()))
-                        .child(Self::section_title("Personal"))
+                        .child(Self::section_title(t!("launcher2-personal")))
                         .child(
                             h_flex()
                                 .ml(px(4.))
@@ -44,18 +44,13 @@ impl HomeWindow {
                                 .line_height(px(16.))
                                 .text_color(tokens::text3())
                                 .child(ui::spinner("games-loading", 12.))
-                                .child("Loading your experiences\u{2026}"),
+                                .child(t!("launcher2-games-loading")),
                         ),
                 )
                 .child(self.skeleton_row(grid, grid.columns * 2))
                 .into_any_element(),
             Games::Failed(reason) => self
-                .empty_state(
-                    "Couldn\u{2019}t load your experiences",
-                    reason.clone(),
-                    false,
-                    cx,
-                )
+                .empty_state(t!("launcher2-games-failed"), reason.clone(), false, cx)
                 .into_any_element(),
             Games::Loaded(_) => {
                 let query = self.search.read(cx).value().to_lowercase();
@@ -72,14 +67,14 @@ impl HomeWindow {
                     self.refreshing
                 };
                 let (glyph, title): (&'static str, SharedString) = match group {
-                    None => ("house", "Personal".into()),
+                    None => ("house", t!("launcher2-personal").into()),
                     Some(id) => (
                         "users",
                         self.owner_options
                             .iter()
                             .find(|(o, _)| *o == Some(id))
                             .map(|(_, name)| name.clone())
-                            .unwrap_or_else(|| format!("Group {id}").into()),
+                            .unwrap_or_else(|| t!("launcher2-group-fallback", id = id).into()),
                     ),
                 };
                 let section: AnyElement = if !games.is_empty() {
@@ -97,9 +92,9 @@ impl HomeWindow {
                         .child(self.section_head_busy(glyph, title, false))
                         .child(ui::text(12.5, 19.).text_color(tokens::text2()).child(
                             if query.is_empty() {
-                                "This group has no public experiences."
+                                t!("launcher2-group-empty")
                             } else {
-                                "No experience matches."
+                                t!("launcher2-no-match")
                             },
                         ))
                         .into_any_element()
@@ -108,8 +103,8 @@ impl HomeWindow {
                         .gap(px(20.))
                         .child(head)
                         .child(self.empty_state(
-                            "No experiences to show",
-                            "Your key sees every experience you own, public and private. Publish a new place, or add one you can edit by its place ID or link.".to_string(),
+                            t!("launcher2-empty-title"),
+                            t!("launcher2-empty-body").to_string(),
                             true,
                             cx,
                         ))
@@ -184,7 +179,7 @@ impl HomeWindow {
                         .line_height(px(16.))
                         .text_color(tokens::text3())
                         .child(ui::spinner("games-updating", 12.))
-                        .child("Updating\u{2026}"),
+                        .child(t!("launcher2-updating")),
                 )
             })
     }
@@ -265,7 +260,7 @@ impl HomeWindow {
                                 false => this
                                     .hover(|this| tokens::hover_fx(this).bg(ui::wash()).text_color(tokens::text()))
                                     .tooltip(|window, cx| {
-                                        crate::shell::tooltip::text("Open every place as one game", window, cx)
+                                        crate::shell::tooltip::text(t!("launcher2-open-all-places"), window, cx)
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
@@ -283,7 +278,7 @@ impl HomeWindow {
                             .text_color(tokens::text3())
                             .hover(|this| tokens::hover_fx(this).bg(ui::wash()).text_color(tokens::text()))
                             .tooltip(|window, cx| {
-                                crate::shell::tooltip::text("Open on the Creator Dashboard", window, cx)
+                                crate::shell::tooltip::text(t!("launcher2-open-dashboard-tooltip"), window, cx)
                             })
                             .child(ui::icon("external-link", 12.))
                             .on_click(move |_, _, cx| {
@@ -309,7 +304,7 @@ impl HomeWindow {
                         ui::mono(10.5, 15.)
                             .truncate()
                             .text_color(tokens::text3())
-                            .child(format!("Place {}", game.root_place_id)),
+                            .child(t!("launcher2-card-place", id = game.root_place_id)),
                     ),
             )
             .when(!cut_off, |this| {
@@ -337,7 +332,7 @@ impl HomeWindow {
                         .text_color(tokens::text3())
                         .child(ui::icon("image", if size > 60. { 30. } else { 18. }))
                         .when(size > 60., |this| {
-                            this.child(ui::text(10.5, 14.).child("No icon yet"))
+                            this.child(ui::text(10.5, 14.).child(t!("launcher2-no-icon")))
                         }),
                 ),
             })
@@ -397,7 +392,5 @@ fn starting_place_note() -> impl IntoElement {
         .line_height(px(17.))
         .text_color(tokens::text2())
         .child(ui::icon("info", 14.).text_color(tokens::text3()))
-        .child(
-            "A game links this file to its starting place. To link another place of the same experience, add it by its place ID or link.",
-        )
+        .child(t!("launcher2-starting-place-note"))
 }

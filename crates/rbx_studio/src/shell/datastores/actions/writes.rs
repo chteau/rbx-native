@@ -18,7 +18,7 @@ enum Written {
 fn when(time: Option<&str>) -> String {
     match time.and_then(|t| t.get(..16)) {
         Some(minute) => format!("{} UTC", minute.replace('T', " ")),
-        None => "an earlier time".to_string(),
+        None => t!("datastores-earlier-time").to_string(),
     }
 }
 
@@ -56,11 +56,7 @@ fn perform(pending: &Pending) -> Result<Written, Problem> {
         } => client
             .rollback_entry(at, key, &revision.revision_id, current_etag)
             .map(|e| Written::Entry(Box::new(e))),
-        _ => {
-            return Err(Problem::Other(
-                "That is not a data store write.".to_string(),
-            ))
-        }
+        _ => return Err(Problem::Other(t!("datastores-not-a-write").to_string())),
     };
     reply.map_err(|e| fetch::problem(&e))
 }
@@ -85,23 +81,23 @@ impl DataStoresWindow {
 
     fn build_save(&self, cx: &App) -> Result<Pending, String> {
         let Some(draft) = &self.pane.editing else {
-            return Err("Nothing is being edited.".to_string());
+            return Err(t!("datastores-nothing-edited").to_string());
         };
         let (Some(universe), Some(store)) =
             (self.universe.as_ref().map(|u| u.id), self.store.as_ref())
         else {
-            return Err("Pick a data store first.".to_string());
+            return Err(t!("datastores-pick-store").to_string());
         };
         let (at, key, etag) = if draft.creating {
             let scope = self.scope_value(cx);
             if scope == ALL_SCOPES {
-                return Err("Pick a scope to create the entry in.".to_string());
+                return Err(t!("datastores-pick-scope").to_string());
             }
             let key = self.inputs.get(Field::NewKey, cx).trim().to_string();
             (store_ref(universe, store, &scope), key, None)
         } else {
             let Some(entry) = &self.pane.entry else {
-                return Err("Nothing is being edited.".to_string());
+                return Err(t!("datastores-nothing-edited").to_string());
             };
             (
                 store_ref(universe, store, &entry.scope),
@@ -180,17 +176,18 @@ impl DataStoresWindow {
                     Pending::SaveEntry {
                         at, key, creating, ..
                     } => (
-                        format!("Saved \u{201c}{key}\u{201d} in {}.", at.store),
+                        t!("datastores-saved-in", key = key, store = at.store),
                         *creating,
                     ),
                     Pending::IncrementEntry { key, .. } => (
-                        format!("Incremented \u{201c}{key}\u{201d} to {}.", entry.value),
+                        t!("datastores-incremented-to", key = key, value = entry.value),
                         false,
                     ),
                     Pending::Rollback { key, revision, .. } => (
-                        format!(
-                            "Rolled \u{201c}{key}\u{201d} back to the version from {}.",
-                            when(revision.revision_create_time.as_deref())
+                        t!(
+                            "datastores-rolled-back",
+                            key = key,
+                            time = when(revision.revision_create_time.as_deref())
                         ),
                         false,
                     ),
@@ -210,7 +207,7 @@ impl DataStoresWindow {
                     self.keys.selected = None;
                     self.say(
                         true,
-                        format!("Deleted \u{201c}{key}\u{201d} from {}.", at.store),
+                        t!("datastores-deleted-from", key = key, store = at.store),
                     );
                 }
                 self.show_written(None, cx);
@@ -267,7 +264,7 @@ impl DataStoresWindow {
             | Pending::IncrementEntry { at, key, .. }
             | Pending::Rollback { at, key, .. } => (at.clone(), key.clone()),
             _ => {
-                self.say(false, "It changed since it was read.".to_string());
+                self.say(false, t!("datastores-changed").to_string());
                 return;
             }
         };
@@ -333,10 +330,7 @@ impl DataStoresWindow {
         match self.inputs.get(Field::Increment, cx).trim().parse::<i64>() {
             Ok(amount) if amount != 0 => self.ask(Pending::IncrementEntry { at, key, amount }, cx),
             _ => {
-                self.say(
-                    false,
-                    "Enter a whole number other than 0 to increment by.".to_string(),
-                );
+                self.say(false, t!("datastores-increment-invalid").to_string());
                 cx.notify();
             }
         }

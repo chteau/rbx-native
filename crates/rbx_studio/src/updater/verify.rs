@@ -9,12 +9,12 @@ pub(super) const PUBLIC_KEY: &str = "RWTH57MZqQ9zSpsJv14IQQqWjzpg9EdLyKUQ610z7gC
 
 /// Checks `minisig` (a `.minisig` file's text) over `data`.
 pub(super) fn signature(public_key: &str, data: &[u8], minisig: &str) -> Result<(), String> {
-    let key =
-        PublicKey::from_base64(public_key).map_err(|error| format!("bad public key: {error}"))?;
-    let signature =
-        Signature::decode(minisig).map_err(|error| format!("unreadable signature: {error}"))?;
+    let key = PublicKey::from_base64(public_key)
+        .map_err(|error| t!("updater-error-public-key", error = error))?;
+    let signature = Signature::decode(minisig)
+        .map_err(|error| t!("updater-error-signature-unreadable", error = error))?;
     key.verify(data, &signature, false)
-        .map_err(|_| "SHA256SUMS is not signed by the RbxNative release key".to_owned())
+        .map_err(|_| t!("updater-error-unsigned").to_owned())
 }
 
 /// The lowercase hex SHA-256 `sums` (`sha256sum` output) lists for `name`.
@@ -26,7 +26,7 @@ pub(super) fn sum_for(sums: &str, name: &str) -> Result<String, String> {
             (file == name).then(|| hash.to_ascii_lowercase())
         })
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(|| format!("SHA256SUMS lists no checksum for {name}"))
+        .ok_or_else(|| t!("updater-error-no-sum", name = name))
 }
 
 pub(super) fn hex(digest: &[u8]) -> String {

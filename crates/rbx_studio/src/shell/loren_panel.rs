@@ -99,7 +99,7 @@ impl Shell {
                 "loren-overflow",
                 gpui_kit::assets::IconName::Ellipsis,
                 16.,
-                "Loren dock options",
+                t!("misc6-loren-options"),
             ),
             self.move_items(Panel::Loren),
             cx,

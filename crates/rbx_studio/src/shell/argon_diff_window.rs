@@ -96,6 +96,7 @@ pub(crate) struct ArgonDiffWindow {
     grab: Rc<Cell<bool>>,
     filter: Filter,
     search: Entity<InputState>,
+    lang: usize,
     _search_changed: Subscription,
     selected: Option<usize>,
     expanded: HashSet<usize>,
@@ -119,12 +120,12 @@ pub(crate) struct ArgonDiffWindow {
 /// The window's title for a given provider.
 pub(super) fn window_title(provider: &Provider, project: &str) -> SharedString {
     match provider {
-        Provider::Argon => SharedString::from(format!("Argon Diff \u{2014} {project}")),
-        Provider::Presence(_) => SharedString::from("Changes while you were away"),
+        Provider::Argon => SharedString::from(t!("argondiffwindow-title-argon", project = project)),
+        Provider::Presence(_) => SharedString::from(t!("argondiffwindow-title-presence")),
         Provider::Shared(_, title) => title.clone(),
-        Provider::Merge(session) => SharedString::from(format!(
-            "Merge Place \u{2014} {}",
-            session.borrow().theirs_label
+        Provider::Merge(session) => SharedString::from(t!(
+            "argondiffwindow-title-merge",
+            name = session.borrow().theirs_label
         )),
     }
 }
@@ -205,7 +206,10 @@ impl ArgonDiffWindow {
 
         cx.open_window(options, move |window, cx| {
             let view = cx.new(|cx| {
-                let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter changes"));
+                let search = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(t!("argondiffwindow-search-placeholder"))
+                });
                 let search_changed =
                     cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
                         if matches!(event, InputEvent::Change) {
@@ -229,6 +233,7 @@ impl ArgonDiffWindow {
                     grab: Rc::new(Cell::new(false)),
                     filter: Filter::All,
                     search,
+                    lang: crate::i18n::generation(),
                     _search_changed: search_changed,
                     selected: None,
                     expanded: HashSet::new(),
@@ -290,6 +295,12 @@ impl Render for ArgonDiffWindow {
             (shell.argon_project_name(), shell.icon_pack())
         };
         let title = window_title(&self.provider, &project);
+        if crate::i18n::changed(&mut self.lang) {
+            self.search.update(cx, |search, cx| {
+                search.set_placeholder(t!("argondiffwindow-search-placeholder"), window, cx)
+            });
+            window.set_window_title(&title);
+        }
 
         let header = self.header(&project, counts, narrow, cx);
         let (footer, detail) = if let Provider::Merge(session) = &self.provider {

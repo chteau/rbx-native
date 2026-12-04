@@ -64,10 +64,7 @@ pub(super) fn parse_number_sequence(text: &str) -> Result<NumberSequence, String
                 value,
                 envelope,
             }),
-            _ => Err(
-                "each keypoint is \"time, value\" or \"time, value, envelope\", separated by ';'"
-                    .to_owned(),
-            ),
+            _ => Err(t!("properties4-sequence-number-format").to_owned()),
         })
         .collect::<Result<_, String>>()?;
     validate(&times(&keypoints, |k| k.time))?;
@@ -114,7 +111,7 @@ pub(super) fn parse_color_sequence(
                     .get(index)
                     .map_or(0.0, |keypoint| keypoint.envelope),
             }),
-            _ => Err("each keypoint is \"time, r, g, b\", separated by ';'".to_owned()),
+            _ => Err(t!("properties4-sequence-color-format").to_owned()),
         })
         .collect::<Result<_, String>>()?;
     validate(&times(&keypoints, |k| k.time))?;
@@ -143,16 +140,18 @@ fn keypoint_numbers(text: &str) -> Result<Vec<Vec<f32>>, String> {
 /// drawn slightly wrong, it is never reached at all.
 fn validate(times: &[f32]) -> Result<(), String> {
     if times.len() < MIN_KEYPOINTS || times.len() > MAX_KEYPOINTS {
-        return Err(format!(
-            "a sequence needs {MIN_KEYPOINTS} to {MAX_KEYPOINTS} keypoints, got {}",
-            times.len()
+        return Err(t!(
+            "properties4-sequence-count",
+            min = MIN_KEYPOINTS,
+            max = MAX_KEYPOINTS,
+            got = times.len()
         ));
     }
     if times.windows(2).any(|pair| pair[1] < pair[0]) {
-        return Err("keypoint times must not go backwards".to_owned());
+        return Err(t!("properties4-sequence-backwards").to_owned());
     }
     if times[0] != 0.0 || times[times.len() - 1] != 1.0 {
-        return Err("the first keypoint must be at time 0 and the last at time 1".to_owned());
+        return Err(t!("properties4-sequence-ends").to_owned());
     }
     Ok(())
 }

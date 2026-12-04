@@ -111,9 +111,9 @@ pub(super) fn banner(glyph: &'static str, tone: Tone, parts: Vec<Part>, window: 
 /// the limit never reads as exactly the limit).
 pub(super) fn size_label(len: u64) -> String {
     if len < 1024 {
-        format!("{len} B")
+        t!("templateswindow-size-bytes", n = len)
     } else {
-        format!("{} KiB", len.div_ceil(1024))
+        t!("templateswindow-size-kib", n = len.div_ceil(1024))
     }
 }
 
@@ -123,15 +123,27 @@ pub(super) fn status_line(save: &SaveState, len: u64) -> Div {
     let (glyph, label, color): (&'static str, SharedString, Rgba) = match save {
         SaveState::BuiltIn => (
             "info",
-            "Built in, nothing on disk yet".into(),
+            t!("templateswindow-status-built-in").into(),
             tokens::text3(),
         ),
-        SaveState::Saved => ("check", "Saved".into(), ui::green()),
-        SaveState::Saving => ("refresh-cw", "Saving\u{2026}".into(), tokens::text2()),
-        SaveState::TooLarge => ("circle-alert", "Not saved".into(), ui::red()),
+        SaveState::Saved => (
+            "check",
+            t!("templateswindow-status-saved").into(),
+            ui::green(),
+        ),
+        SaveState::Saving => (
+            "refresh-cw",
+            t!("templateswindow-status-saving").into(),
+            tokens::text2(),
+        ),
+        SaveState::TooLarge => (
+            "circle-alert",
+            t!("templateswindow-status-not-saved").into(),
+            ui::red(),
+        ),
         SaveState::Failed(err) => (
             "circle-alert",
-            format!("Not saved: {err}").into(),
+            t!("templateswindow-status-failed", error = err).into(),
             ui::red(),
         ),
     };
@@ -164,7 +176,11 @@ pub(super) fn status_line(save: &SaveState, len: u64) -> Div {
             mono(10.5, 14.)
                 .flex_none()
                 .text_color(if full { ui::red() } else { tokens::text2() })
-                .child(format!("{} of {} KiB", size_label(len), MAX_BYTES / 1024)),
+                .child(t!(
+                    "templateswindow-size-of-limit",
+                    size = size_label(len),
+                    max = MAX_BYTES / 1024
+                )),
         )
         .child(
             div()
@@ -219,10 +235,18 @@ pub(super) fn shows_up_as(name: &str, class: &str) -> Div {
             text(10.5, 14.)
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens::text3())
-                .child("SHOWS UP AS"),
+                .child(t!("templateswindow-shows-up-as")),
         )
-        .child(chip(format!("Model \u{203a} Insert {name} ({class})")))
-        .child(chip(format!("Script \u{25be} \u{203a} {name} ({class})")))
+        .child(chip(t!(
+            "templateswindow-menu-model",
+            name = name,
+            class = class
+        )))
+        .child(chip(t!(
+            "templateswindow-menu-script",
+            name = name,
+            class = class
+        )))
 }
 
 #[cfg(test)]

@@ -30,9 +30,8 @@ pub(super) fn source_card(
         }
         None => (
             "scan-search",
-            "Nothing picked".to_string(),
-            "Select an Accessory, MeshPart or Model, or choose a .fbx, .obj, .gltf or .glb."
-                .to_string(),
+            t!("ugc6-source-none").to_string(),
+            t!("ugc6-source-none-detail").to_string(),
         ),
     };
     h_flex()
@@ -71,7 +70,7 @@ pub(super) fn source_card(
             ui::icon_button(
                 SharedString::from(format!("{id}-selection")),
                 "mouse-pointer-click",
-                "Use Selection",
+                t!("ugc6-source-use-selection"),
                 Weight::Secondary,
                 true,
             )
@@ -82,7 +81,7 @@ pub(super) fn source_card(
             ui::icon_button(
                 SharedString::from(format!("{id}-file")),
                 "folder-open",
-                "Choose File\u{2026}",
+                t!("ugc6-source-choose-file"),
                 Weight::Secondary,
                 true,
             )
@@ -134,9 +133,9 @@ pub(super) fn kind_picker(
     on_pick: impl Fn(ItemKind, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let groups = [
-        (Category::Rigid, "Rigid"),
-        (Category::Layered, "Layered"),
-        (Category::Body, "Body"),
+        (Category::Rigid, t!("ugc6-category-rigid")),
+        (Category::Layered, t!("ugc6-category-layered")),
+        (Category::Body, t!("ugc6-category-body")),
     ];
     let mut types = v_flex().gap(px(8.));
     for (category, caption) in groups {
@@ -168,7 +167,7 @@ pub(super) fn kind_picker(
     let rigid = kind.asset.category() == Category::Rigid;
     v_flex()
         .gap(px(12.))
-        .child(label_row("Asset type", types))
+        .child(label_row(t!("ugc6-asset-type"), types))
         .when(rigid, |el| {
             let pills = BodyScale::ALL.iter().map(|scale| {
                 let scale = *scale;
@@ -182,7 +181,7 @@ pub(super) fn kind_picker(
                 )
             });
             el.child(label_row(
-                "Body scale",
+                t!("ugc6-body-scale"),
                 h_flex().flex_wrap().gap(px(6.)).children(pills),
             ))
         })

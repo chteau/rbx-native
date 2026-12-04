@@ -31,7 +31,7 @@ fn filtered(store: &Store, query: &str) -> Vec<&'static Spec> {
         .filter(|spec| spec.command.available())
         .filter(|spec| {
             query.is_empty()
-                || spec.name.to_lowercase().contains(&query)
+                || crate::i18n::text(spec.name).to_lowercase().contains(&query)
                 || spec.category.label().to_lowercase().contains(&query)
                 || store
                     .bindings(spec.command)
@@ -58,6 +58,7 @@ pub(crate) struct ShortcutsWindow {
     /// The window's own focus, so a recorded key reaches it rather than the
     /// search field.
     focus: FocusHandle,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -95,7 +96,7 @@ impl ShortcutsWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Customize Shortcuts".into()),
+                title: Some(t!("misc8-shortcuts-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -111,7 +112,8 @@ impl ShortcutsWindow {
     }
 
     fn new(shell: Entity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search shortcuts"));
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc8-shortcuts-search")));
         let subscriptions = vec![cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -125,6 +127,7 @@ impl ShortcutsWindow {
             recording: None,
             conflict: None,
             focus,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         }
     }
@@ -228,7 +231,7 @@ impl ShortcutsWindow {
             .child(
                 ui::button(
                     "shortcuts-reset-all",
-                    "Reset all",
+                    t!("misc8-shortcuts-reset-all"),
                     ui::Weight::Secondary,
                     true,
                 )
@@ -278,7 +281,7 @@ impl ShortcutsWindow {
                 div()
                     .pt_6()
                     .text_color(tokens::text3())
-                    .child("No shortcut matches the search."),
+                    .child(t!("misc8-shortcuts-no-match")),
             );
         }
         div()
@@ -291,7 +294,13 @@ impl ShortcutsWindow {
 }
 
 impl Render for ShortcutsWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("misc8-shortcuts-title"));
+            self.filter.update(cx, |filter, cx| {
+                filter.set_placeholder(t!("misc8-shortcuts-search"), window, cx)
+            });
+        }
         v_flex()
             .id("shortcuts-window")
             .track_focus(&self.focus)
@@ -306,7 +315,7 @@ impl Render for ShortcutsWindow {
             .text_size(px(13.))
             .text_color(tokens::text())
             .child(super::chrome::window_topbar(
-                "Customize Shortcuts".into(),
+                t!("misc8-shortcuts-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

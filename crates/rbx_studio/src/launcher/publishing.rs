@@ -78,9 +78,7 @@ impl Publishing {
                         (this.on_change)(cx);
                     }
                     Err(err) => {
-                        this.error = Some(format!(
-                            "The key couldn\u{2019}t be stored in your system keychain: {err}"
-                        ))
+                        this.error = Some(t!("launcher5-publishing-store-failed", err = err))
                     }
                 }
                 cx.notify();
@@ -100,9 +98,7 @@ impl Publishing {
                 }
                 Err(err) => {
                     this.confirm_remove = false;
-                    this.error = Some(format!(
-                        "The key couldn\u{2019}t be removed from your system keychain: {err}"
-                    ));
+                    this.error = Some(t!("launcher5-publishing-remove-failed", err = err));
                     cx.notify();
                 }
             });
@@ -111,11 +107,26 @@ impl Publishing {
     }
 
     fn status_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let summary = key_check::summary(self.current.read(cx), "checked just now");
+        let summary = key_check::summary(
+            self.current.read(cx),
+            t!("launcher5-publishing-checked-now"),
+        );
         let tag = summary.tag.map(|tag| match tag {
-            key_check::Tag::Ready => ui::tag("READY", ui::green(), ui::green_soft()),
-            key_check::Tag::NeedsAttention => ui::tag("NEEDS ATTENTION", ui::red(), ui::red_soft()),
-            key_check::Tag::Refused => ui::tag("REFUSED", ui::red(), ui::red_soft()),
+            key_check::Tag::Ready => ui::tag(
+                t!("launcher5-publishing-tag-ready"),
+                ui::green(),
+                ui::green_soft(),
+            ),
+            key_check::Tag::NeedsAttention => ui::tag(
+                t!("launcher5-publishing-tag-attention"),
+                ui::red(),
+                ui::red_soft(),
+            ),
+            key_check::Tag::Refused => ui::tag(
+                t!("launcher5-publishing-tag-refused"),
+                ui::red(),
+                ui::red_soft(),
+            ),
         });
         let (name, meta) = (summary.name, summary.meta);
         let current = self.current.clone();
@@ -169,7 +180,7 @@ impl Publishing {
                         ui::icon_button(
                             "publishing-check",
                             "refresh-cw",
-                            "Check again",
+                            t!("launcher5-publishing-check-again"),
                             Weight::Secondary,
                             true,
                         )
@@ -188,13 +199,13 @@ impl Publishing {
                     .child(
                         ui::text(11.5, 16.)
                             .flex_1()
-                            .child("Stored encrypted in your system keychain."),
+                            .child(t!("launcher5-publishing-stored")),
                     )
                     .child(
                         ui::icon_button(
                             "publishing-remove",
                             "trash",
-                            "Remove key",
+                            t!("launcher5-publishing-remove-key"),
                             Weight::Secondary,
                             true,
                         )
@@ -205,15 +216,20 @@ impl Publishing {
                         })),
                     )
                     .child(
-                        ui::button("publishing-replace", "Replace key", Weight::Secondary, true)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.replacement.is_some() {
-                                    this.replacement = None;
-                                    cx.notify();
-                                } else {
-                                    this.start_replace(cx);
-                                }
-                            })),
+                        ui::button(
+                            "publishing-replace",
+                            t!("launcher5-publishing-replace-key"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.replacement.is_some() {
+                                this.replacement = None;
+                                cx.notify();
+                            } else {
+                                this.start_replace(cx);
+                            }
+                        })),
                     ),
             )
     }
@@ -226,11 +242,16 @@ impl Publishing {
                 .min_h_0()
                 .gap(px(14.))
                 .child(key_check::field(replacement, window, cx))
-                .when(matches!(replacement.read(cx).status, Status::Idle), |this| {
-                    this.child(ui::text(12., 17.).text_color(tokens::text3()).child(
-                        "RbxNative checks the new key first. The current one stays until you press Continue.",
-                    ))
-                })
+                .when(
+                    matches!(replacement.read(cx).status, Status::Idle),
+                    |this| {
+                        this.child(
+                            ui::text(12., 17.)
+                                .text_color(tokens::text3())
+                                .child(t!("launcher5-publishing-replace-note")),
+                        )
+                    },
+                )
                 .children(key_check::result(replacement, None, cx))
                 .child(div().flex_1())
                 .child(
@@ -238,19 +259,29 @@ impl Publishing {
                         .gap(px(8.))
                         .justify_end()
                         .child(
-                            ui::button("replace-cancel", "Cancel", Weight::Secondary, false)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.replacement = None;
-                                    cx.notify();
-                                })),
+                            ui::button(
+                                "replace-cancel",
+                                t!("launcher5-cancel"),
+                                Weight::Secondary,
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.replacement = None;
+                                cx.notify();
+                            })),
                         )
                         .child(if ready {
-                            ui::button("replace-continue", "Continue", Weight::Primary, false)
-                                .min_w(px(112.))
-                                .on_click(cx.listener(|this, _, _, cx| this.save_replacement(cx)))
-                                .into_any_element()
+                            ui::button(
+                                "replace-continue",
+                                t!("launcher5-continue"),
+                                Weight::Primary,
+                                false,
+                            )
+                            .min_w(px(112.))
+                            .on_click(cx.listener(|this, _, _, cx| this.save_replacement(cx)))
+                            .into_any_element()
                         } else {
-                            ui::disabled_button("replace-continue", "Continue")
+                            ui::disabled_button("replace-continue", t!("launcher5-continue"))
                                 .min_w(px(112.))
                                 .into_any_element()
                         }),
@@ -273,19 +304,29 @@ impl Render for Publishing {
             ui::dialog(
                 460.,
                 ui::dialog_glyph("trash", ui::red(), ui::red_soft()),
-                "Remove this key from RbxNative?",
-                "It\u{2019}s deleted from your system keychain and the setup wizard opens next time. The key keeps working on Roblox until you revoke it on the Creator Dashboard.",
+                t!("launcher5-publishing-remove-title"),
+                t!("launcher5-publishing-remove-body"),
                 None,
                 vec![
-                    ui::button("remove-cancel", "Cancel", Weight::Secondary, false)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.confirm_remove = false;
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    ui::button("remove-confirm", "Remove key", Weight::Danger, false)
-                        .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "remove-cancel",
+                        t!("launcher5-cancel"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.confirm_remove = false;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                    ui::button(
+                        "remove-confirm",
+                        t!("launcher5-publishing-remove-key"),
+                        Weight::Danger,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))
+                    .into_any_element(),
                 ],
             )
         });
@@ -298,7 +339,9 @@ impl Render for Publishing {
             .font_family(tokens::font_ui())
             .text_color(tokens::text())
             .text_size(px(13.))
-            .child(crate::shell::chrome::window_topbar("Roblox publishing".into(), true,
+            .child(crate::shell::chrome::window_topbar(
+                t!("launcher5-publishing-title").into(),
+                true,
                 |window, _| window.remove_window(),
             ))
             .child(
@@ -316,16 +359,20 @@ impl Render for Publishing {
                                 ui::text(20., 28.)
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(tokens::text())
-                                    .child("Roblox publishing"),
+                                    .child(t!("launcher5-publishing-title")),
                             )
-                            .child(ui::text(12.5, 19.).text_color(tokens::text2()).child(
-                                "The Open Cloud key RbxNative uses to open, save and publish your places.",
-                            )),
+                            .child(
+                                ui::text(12.5, 19.)
+                                    .text_color(tokens::text2())
+                                    .child(t!("launcher5-publishing-subtitle")),
+                            ),
                     )
                     .child(self.status_card(cx))
-                    .children(self.error.clone().map(|error| {
-                        ui::text(11.5, 16.).text_color(ui::red()).child(error)
-                    }))
+                    .children(
+                        self.error
+                            .clone()
+                            .map(|error| ui::text(11.5, 16.).text_color(ui::red()).child(error)),
+                    )
                     .child(self.lower(window, cx)),
             )
             .children(dialog)

@@ -18,10 +18,7 @@ use super::super::super::Shell;
 /// as one code block.
 pub(super) fn banner(editor: &GraphEditor) -> Option<AnyElement> {
     let broken = editor.broken.as_ref()?;
-    let text = format!(
-        "This script has a syntax error on line {}, so it is shown as one code block. Fix it in Code mode to see it as nodes.",
-        broken.line
-    );
+    let text = t!("scriptgraph-broken-banner", line = broken.line);
     Some(
         div()
             .absolute()

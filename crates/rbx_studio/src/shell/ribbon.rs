@@ -80,13 +80,13 @@ impl Tab {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Tab::Home => "Home",
-            Tab::Avatar => "Avatar",
-            Tab::Ui => "UI",
-            Tab::Script => "Script",
-            Tab::Model => "Model",
-            Tab::Test => "Test",
-            Tab::Plugins => "Plugins",
+            Tab::Home => t!("ribbon-tab-home"),
+            Tab::Avatar => t!("ribbon-tab-avatar"),
+            Tab::Ui => t!("ribbon-tab-ui"),
+            Tab::Script => t!("ribbon-tab-script"),
+            Tab::Model => t!("ribbon-tab-model"),
+            Tab::Test => t!("ribbon-tab-test"),
+            Tab::Plugins => t!("ribbon-tab-plugins"),
         }
     }
 }
@@ -218,15 +218,16 @@ impl Shell {
             .text_color(tokens::warning())
             .child(crate::ribbon_icons::fill(IconName::PersonStanding, size))
             .child(badge);
-        let tile = tile_frame("ribbon-avatar-settings", icon, "Settings", true);
+        let tile = tile_frame(
+            "ribbon-avatar-settings",
+            icon,
+            t!("ribbon-avatar-settings"),
+            true,
+        );
         self.ribbon_nav
             .claim(tile, cx)
             .tooltip(|window, cx| {
-                super::tooltip::text(
-                    "Avatar Settings \u{2014} the place's avatar rules",
-                    window,
-                    cx,
-                )
+                super::tooltip::text(t!("ribbon-avatar-settings-tooltip"), window, cx)
             })
             .on_click(cx.listener(|shell, _, _, cx| shell.toggle_avatar_settings(cx)))
             .into_any_element()
@@ -239,16 +240,10 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-avatar-setup",
             IconName::Settings,
-            "Setup",
+            t!("ribbon-avatar-setup"),
             cx,
         )
-        .tooltip(|window, cx| {
-            super::tooltip::text(
-                "Setup \u{2014} auto-rig a character mesh into an R15 rig",
-                window,
-                cx,
-            )
-        })
+        .tooltip(|window, cx| super::tooltip::text(t!("ribbon-avatar-setup-tooltip"), window, cx))
         .on_click(cx.listener(|shell, _, _, cx| shell.choose_autorig(cx)))
         .into_any_element()
     }
@@ -261,20 +256,14 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-style-editor",
             IconName::Palette,
-            "Style Editor",
+            t!("ribbon-style-editor"),
             cx,
         )
         .when(shown, |this| {
             this.bg(tokens::accent_soft())
                 .text_color(tokens::check_on())
         })
-        .tooltip(|window, cx| {
-            super::tooltip::text(
-                "Style Editor \u{2014} the place's style sheets and rules",
-                window,
-                cx,
-            )
-        })
+        .tooltip(|window, cx| super::tooltip::text(t!("ribbon-style-editor-tooltip"), window, cx))
         .on_click(cx.listener(|shell, _, _, cx| shell.reveal_style_editor(cx)))
         .into_any_element()
     }
@@ -287,7 +276,7 @@ impl Shell {
                 &self.ribbon_nav,
                 "ribbon-insert-gui",
                 IconName::AppWindow,
-                "GUI",
+                t!("ribbon-gui"),
                 cx,
             )),
             vec![
@@ -322,17 +311,13 @@ impl Shell {
         match self.local_run_role() {
             Some(Role::Server { client_view }) => {
                 let (icon, label) = if client_view {
-                    (IconName::Globe, "Current: Client")
+                    (IconName::Globe, t!("ribbon-view-current-client"))
                 } else {
-                    (IconName::Server, "Current: Server")
+                    (IconName::Server, t!("ribbon-view-current-server"))
                 };
                 return tile(&self.ribbon_nav, "ribbon-view", icon, label, cx)
                     .tooltip(|window, cx| {
-                        super::tooltip::text(
-                            "Switch this window between the server and Player1's client.",
-                            window,
-                            cx,
-                        )
+                        super::tooltip::text(t!("ribbon-view-switch-tooltip"), window, cx)
                     })
                     .on_click(
                         cx.listener(|shell, _, _, cx| shell.local_run_toggle_server_view(cx)),
@@ -342,8 +327,8 @@ impl Shell {
                 return unavailable_tile(
                     "ribbon-view",
                     IconName::Globe,
-                    "Client",
-                    "a player's window shows their client; the Server window shows the server",
+                    t!("ribbon-view-client"),
+                    t!("ribbon-view-player-reason"),
                 );
             }
             _ => {}
@@ -359,20 +344,14 @@ impl Shell {
                 .ribbon_nav
                 .claim(tile, cx)
                 .tooltip(move |window, cx| {
-                    super::tooltip::text(
-                        format!(
-                            "Showing {label}. Click for the next of the server and each player."
-                        ),
-                        window,
-                        cx,
-                    )
+                    super::tooltip::text(t!("ribbon-view-next-tooltip", view = label), window, cx)
                 })
                 .on_click(cx.listener(|shell, _, _, cx| shell.local_run_next_view(cx)));
         }
         let view = self.play.live.view;
         let (icon, label) = match view {
-            View::Client => (IconName::Globe, "Client"),
-            View::Server => (IconName::Server, "Server"),
+            View::Client => (IconName::Globe, t!("ribbon-view-client")),
+            View::Server => (IconName::Server, t!("ribbon-view-server")),
         };
         if self.play.phase == Phase::Running {
             let next = match view {
@@ -382,7 +361,7 @@ impl Shell {
             tile(&self.ribbon_nav, "ribbon-view", icon, label, cx)
                 .on_click(cx.listener(move |shell, _, _, cx| shell.live_set_view(next, cx)))
         } else {
-            unavailable_tile("ribbon-view", icon, label, "no test is running")
+            unavailable_tile("ribbon-view", icon, label, t!("ribbon-reason-no-test"))
         }
     }
 
@@ -398,10 +377,7 @@ impl Shell {
         let row = |id: &'static str, icon: IconName, side: Side, metrics| {
             let (line, details) = match metrics {
                 Some(metrics) => (stats_line(side, metrics), stats_details(metrics)),
-                None => (
-                    "\u{2014}".to_owned(),
-                    "Waiting for the first report.".to_owned(),
-                ),
+                None => ("\u{2014}".to_owned(), t!("ribbon-stats-waiting").to_owned()),
             };
             h_flex()
                 .id(id)
@@ -451,64 +427,70 @@ impl Shell {
             unavailable_tile(
                 "ribbon-play",
                 IconName::Play,
-                "Play",
-                "Local Run is running",
+                t!("ribbon-play"),
+                t!("ribbon-reason-local-run-running"),
             )
         } else if idle && rbx_net::is_offline() {
-            let why = "You\u{2019}re offline, and Play needs Roblox\u{2019}s servers. Play (local) works offline.";
-            base_tile("ribbon-play", IconName::Play, "Play", false)
+            let why = t!("ribbon-play-offline-tooltip");
+            base_tile("ribbon-play", IconName::Play, t!("ribbon-play"), false)
                 .tooltip(move |window, cx| super::tooltip::text(why, window, cx))
         } else if idle {
-            tile(nav, "ribbon-play", IconName::Play, "Play", cx)
+            tile(nav, "ribbon-play", IconName::Play, t!("ribbon-play"), cx)
                 .on_click(cx.listener(|shell, _, window, cx| shell.play_start(window, cx)))
         } else {
             unavailable_tile(
                 "ribbon-play",
                 IconName::Play,
-                "Play",
-                "a test is already running",
+                t!("ribbon-play"),
+                t!("ribbon-reason-test-running"),
             )
         };
         // Playing someone else's session: only its host ends it.
         let stop = if self.local_run_remote_viewer() {
-            tile(nav, "ribbon-stop", IconName::LogOut, "Leave", cx)
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Leave this session; only its host can end it.",
-                        window,
-                        cx,
-                    )
-                })
+            tile(nav, "ribbon-stop", IconName::LogOut, t!("ribbon-leave"), cx)
+                .tooltip(|window, cx| super::tooltip::text(t!("ribbon-leave-tooltip"), window, cx))
                 .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
         } else if self.local_run_role().is_some() {
-            tile(nav, "ribbon-stop", IconName::Square, "End Session", cx)
-                .tooltip(|window, cx| {
-                    super::tooltip::text("Close the server and all client windows.", window, cx)
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
+            tile(
+                nav,
+                "ribbon-stop",
+                IconName::Square,
+                t!("ribbon-end-session"),
+                cx,
+            )
+            .tooltip(|window, cx| {
+                super::tooltip::text(t!("ribbon-end-session-tooltip"), window, cx)
+            })
+            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
         } else if local_active {
-            tile(nav, "ribbon-stop", IconName::Square, "Stop", cx)
+            tile(nav, "ribbon-stop", IconName::Square, t!("ribbon-stop"), cx)
                 .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
         } else if idle {
             unavailable_tile(
                 "ribbon-stop",
                 IconName::Square,
-                "Stop",
-                "nothing is running",
+                t!("ribbon-stop"),
+                t!("ribbon-reason-nothing-running"),
             )
         } else {
-            tile(nav, "ribbon-stop", IconName::Square, "Stop", cx)
+            tile(nav, "ribbon-stop", IconName::Square, t!("ribbon-stop"), cx)
                 .on_click(cx.listener(|shell, _, _, cx| shell.play_stop(StopReason::Stopped, cx)))
         };
         let invite = if self.play.job_id.is_some() {
-            tile(nav, "ribbon-invite", IconName::Users, "Invite", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.play_copy_join_link(cx)))
+            tile(
+                nav,
+                "ribbon-invite",
+                IconName::Users,
+                t!("ribbon-invite"),
+                cx,
+            )
+            .on_click(cx.listener(|shell, _, _, cx| shell.play_copy_join_link(cx)))
         } else {
             unavailable_tile(
                 "ribbon-invite",
                 IconName::Users,
-                "Invite",
-                "no test server yet",
+                t!("ribbon-invite"),
+                t!("ribbon-reason-no-server"),
             )
         };
         let (mut play, mut stop, mut invite) = (Some(play), Some(stop), Some(invite));
@@ -552,42 +534,52 @@ impl Shell {
         let local_active = self.local_run_active();
         // Paused, the Run row steps the game one frame at a time.
         let run = if local_active && self.local_run_paused() {
-            live_stack_row(nav, "ribbon-run", IconName::SkipForward, "Step", cx)
-                .tooltip(|window, cx| {
-                    super::tooltip::text("Run one frame (1/60 s) of the paused game.", window, cx)
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_step_frame(cx)))
+            live_stack_row(
+                nav,
+                "ribbon-run",
+                IconName::SkipForward,
+                t!("ribbon-step"),
+                cx,
+            )
+            .tooltip(|window, cx| super::tooltip::text(t!("ribbon-step-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_step_frame(cx)))
         } else if local_active {
             unavailable_row(
                 "ribbon-run",
                 IconName::SquarePlay,
-                "Run",
-                "Local Run is already running",
+                t!("ribbon-run"),
+                t!("ribbon-reason-local-run-already"),
             )
         } else if idle {
-            live_stack_row(nav, "ribbon-run", IconName::SquarePlay, "Run", cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.run_local(cx)))
+            live_stack_row(
+                nav,
+                "ribbon-run",
+                IconName::SquarePlay,
+                t!("ribbon-run"),
+                cx,
+            )
+            .on_click(cx.listener(|shell, _, _, cx| shell.run_local(cx)))
         } else {
             unavailable_row(
                 "ribbon-run",
                 IconName::SquarePlay,
-                "Run",
-                "a test is already running",
+                t!("ribbon-run"),
+                t!("ribbon-reason-test-running"),
             )
         };
         let play_local = if local_active || self.play.live.local.starting {
             unavailable_row(
                 "ribbon-play-local",
                 IconName::PersonStanding,
-                "Play (local)",
-                "Local Run is already running",
+                t!("ribbon-play-local"),
+                t!("ribbon-reason-local-run-already"),
             )
         } else if idle {
             live_stack_row(
                 nav,
                 "ribbon-play-local",
                 IconName::PersonStanding,
-                "Play (local)",
+                t!("ribbon-play-local"),
                 cx,
             )
             .on_click(cx.listener(|shell, _, _, cx| shell.play_local(cx)))
@@ -595,8 +587,8 @@ impl Shell {
             unavailable_row(
                 "ribbon-play-local",
                 IconName::PersonStanding,
-                "Play (local)",
-                "a test is already running",
+                t!("ribbon-play-local"),
+                t!("ribbon-reason-test-running"),
             )
         };
         let server_clients = if idle && !local_active {
@@ -604,28 +596,24 @@ impl Shell {
                 nav,
                 "ribbon-server-clients",
                 IconName::Users,
-                "Server & Clients",
+                t!("ribbon-server-clients"),
                 cx,
             )
             .tooltip(|window, cx| {
-                super::tooltip::text(
-                    "Start a local server and Test \u{203a} Players test players, each in a window of their own, as Studio's Server & Clients does.",
-                    window,
-                    cx,
-                )
+                super::tooltip::text(t!("ribbon-server-clients-tooltip"), window, cx)
             })
             .on_click(cx.listener(|shell, _, _, cx| shell.server_and_clients(cx)))
         } else {
             unavailable_row(
                 "ribbon-server-clients",
                 IconName::Users,
-                "Server & Clients",
-                "a test is already running",
+                t!("ribbon-server-clients"),
+                t!("ribbon-reason-test-running"),
             )
         };
         let pause = if local_active {
             let paused = self.local_run_paused();
-            live_stack_row(nav, "ribbon-pause", IconName::Pause, "Pause", cx)
+            live_stack_row(nav, "ribbon-pause", IconName::Pause, t!("ribbon-pause"), cx)
                 .when(paused, |this| {
                     this.bg(tokens::accent_soft())
                         .text_color(tokens::check_on())
@@ -635,51 +623,51 @@ impl Shell {
             unavailable_row(
                 "ribbon-pause",
                 IconName::Pause,
-                "Pause",
-                "there is no local run to pause",
+                t!("ribbon-pause"),
+                t!("ribbon-reason-no-run-to-pause"),
             )
         };
         // Every Local Run is recorded: Replay plays it back frame for
         // frame, Save run keeps its recording.
         let recorded = self.local_run_has_recording();
         let replay = if recorded && !self.local_run_replaying() {
-            live_stack_row(nav, "ribbon-replay", IconName::Film, "Replay", cx)
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Play the last Local Run back exactly, frame for frame, and see where it first differs.",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_replay(cx)))
+            live_stack_row(
+                nav,
+                "ribbon-replay",
+                IconName::Film,
+                t!("ribbon-replay"),
+                cx,
+            )
+            .tooltip(|window, cx| super::tooltip::text(t!("ribbon-replay-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_replay(cx)))
         } else {
             unavailable_row(
                 "ribbon-replay",
                 IconName::Film,
-                "Replay",
+                t!("ribbon-replay"),
                 if recorded {
-                    "a replay is running"
+                    t!("ribbon-reason-replay-running")
                 } else {
-                    "run the place locally first"
+                    t!("ribbon-reason-run-first")
                 },
             )
         };
         let save_recording = if recorded {
-            live_stack_row(nav, "ribbon-save-recording", IconName::Save, "Save run", cx)
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Save the recording of the last Local Run, to replay later or in CI.",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_save_recording(cx)))
+            live_stack_row(
+                nav,
+                "ribbon-save-recording",
+                IconName::Save,
+                t!("ribbon-save-run"),
+                cx,
+            )
+            .tooltip(|window, cx| super::tooltip::text(t!("ribbon-save-run-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_save_recording(cx)))
         } else {
             unavailable_row(
                 "ribbon-save-recording",
                 IconName::Save,
-                "Save run",
-                "run the place locally first",
+                t!("ribbon-save-run"),
+                t!("ribbon-reason-run-first"),
             )
         };
         [
@@ -696,17 +684,17 @@ impl Shell {
     fn players_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         use super::local_run::windows::Role;
         const LABELS: [&str; super::local_run::MAX_PLAYERS] = [
-            "1 Player",
-            "2 Players",
-            "3 Players",
-            "4 Players",
-            "5 Players",
-            "6 Players",
-            "7 Players",
-            "8 Players",
+            key!("ribbon-players-1"),
+            key!("ribbon-players-2"),
+            key!("ribbon-players-3"),
+            key!("ribbon-players-4"),
+            key!("ribbon-players-5"),
+            key!("ribbon-players-6"),
+            key!("ribbon-players-7"),
+            key!("ribbon-players-8"),
         ];
         let count = self.play.live.local.players;
-        let label = LABELS[count.clamp(1, LABELS.len()) - 1];
+        let label = crate::i18n::text(LABELS[count.clamp(1, LABELS.len()) - 1]);
         // Server & Clients: a player window's Exit, Add Clients elsewhere.
         match self.local_run_role() {
             Some(Role::Player) => {
@@ -714,10 +702,10 @@ impl Shell {
                     &self.ribbon_nav,
                     "ribbon-players",
                     IconName::LogOut,
-                    "Exit",
+                    t!("ribbon-exit"),
                     cx,
                 )
-                .tooltip(|window, cx| super::tooltip::text("Exit client window.", window, cx))
+                .tooltip(|window, cx| super::tooltip::text(t!("ribbon-exit-tooltip"), window, cx))
                 .on_click(cx.listener(|shell, _, _, cx| shell.local_run_exit_client(cx)))
                 .into_any_element();
             }
@@ -726,11 +714,11 @@ impl Shell {
                     &self.ribbon_nav,
                     "ribbon-players",
                     IconName::UserPlus,
-                    "Add Client",
+                    t!("ribbon-add-client"),
                     cx,
                 )
                 .tooltip(|window, cx| {
-                    super::tooltip::text("Add a client to the current session.", window, cx)
+                    super::tooltip::text(t!("ribbon-add-client-tooltip"), window, cx)
                 })
                 .on_click(cx.listener(|shell, _, _, cx| shell.local_run_add_client(cx)))
                 .into_any_element();
@@ -739,15 +727,15 @@ impl Shell {
         }
         if let Some(count) = self.local_run_player_count().filter(|n| *n > 1) {
             const RUNNING: [&str; super::local_run::MAX_PLAYERS - 1] = [
-                "Players: 2",
-                "Players: 3",
-                "Players: 4",
-                "Players: 5",
-                "Players: 6",
-                "Players: 7",
-                "Players: 8",
+                key!("ribbon-running-players-2"),
+                key!("ribbon-running-players-3"),
+                key!("ribbon-running-players-4"),
+                key!("ribbon-running-players-5"),
+                key!("ribbon-running-players-6"),
+                key!("ribbon-running-players-7"),
+                key!("ribbon-running-players-8"),
             ];
-            let label = RUNNING[count.clamp(2, RUNNING.len() + 1) - 2];
+            let label = crate::i18n::text(RUNNING[count.clamp(2, RUNNING.len() + 1) - 2]);
             return tile(
                 &self.ribbon_nav,
                 "ribbon-players",
@@ -756,7 +744,7 @@ impl Shell {
                 cx,
             )
             .tooltip(|window, cx| {
-                super::tooltip::text("Click to have the last player leave the game.", window, cx)
+                super::tooltip::text(t!("ribbon-remove-player-tooltip"), window, cx)
             })
             .on_click(cx.listener(|shell, _, _, cx| shell.local_run_remove_player(cx)))
             .into_any_element();
@@ -766,7 +754,7 @@ impl Shell {
                 "ribbon-players",
                 IconName::Users,
                 label,
-                "takes effect on the next Play (local)",
+                t!("ribbon-reason-next-play-local"),
             )
             .into_any_element();
         }
@@ -779,7 +767,7 @@ impl Shell {
         );
         let items = (1..=LABELS.len())
             .map(|players| {
-                menu::item(LABELS[players - 1])
+                menu::item(crate::i18n::text(LABELS[players - 1]))
                     .checked(players == count)
                     .on_click(move |shell, cx| shell.set_local_run_players(players, cx))
             })
@@ -787,8 +775,7 @@ impl Shell {
         menu::dropdown_in_group(
             self,
             MenuId::TestPlayers,
-            super::chrome::Trigger::new(trigger)
-                .tooltip("Local players for Play (local) and Server & Clients"),
+            super::chrome::Trigger::new(trigger).tooltip(t!("ribbon-players-menu-tooltip")),
             items,
             cx,
         )
@@ -824,7 +811,7 @@ impl Shell {
         menu::dropdown_in_group(
             self,
             MenuId::TestData,
-            super::chrome::Trigger::new(trigger).tooltip("Which DataStores local runs use"),
+            super::chrome::Trigger::new(trigger).tooltip(t!("ribbon-data-menu-tooltip")),
             items,
             cx,
         )
@@ -837,7 +824,7 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-controller",
             IconName::Gamepad2,
-            "Controller",
+            t!("ribbon-controller"),
             cx,
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.open_controller_emulator(cx)))
@@ -901,21 +888,21 @@ fn test_tiles() -> Vec<AnyElement> {
 /// The tooltip of the Show UI tile for the overlay's current state.
 fn show_ui_tooltip(shown: bool) -> &'static str {
     if shown {
-        "Show UI \u{2014} hide the ScreenGuis drawn over the 3D view"
+        t!("ribbon-show-ui-hide-tooltip")
     } else {
-        "Show UI \u{2014} draw the ScreenGuis over the 3D view again"
+        t!("ribbon-show-ui-draw-tooltip")
     }
 }
 
 /// The Fullbright tile's tooltip, with its key when it has one.
 fn fullbright_tooltip(on: bool) -> String {
     let what = if on {
-        "Fullbright \u{2014} light the 3D view with the place\u{2019}s own Lighting again"
+        t!("ribbon-fullbright-off-tooltip")
     } else {
-        "Fullbright \u{2014} flat light and no shadows, to see in a dark place. Lighting is not changed"
+        t!("ribbon-fullbright-on-tooltip")
     };
     match crate::shortcuts::hint(crate::shortcuts::Command::Fullbright) {
-        Some(key) => format!("{what} ({key})"),
+        Some(key) => t!("ribbon-tooltip-with-key", what = what, key = key),
         None => what.to_owned(),
     }
 }
@@ -937,7 +924,7 @@ fn script_items(templates: &ScriptTemplates) -> Vec<menu::Item> {
     let mut items: Vec<menu::Item> = SCRIPT_INSERTS.iter().map(insert_item).collect();
     items.extend([
         menu::separator(),
-        menu::item("Manage templates\u{2026}")
+        menu::item(t!("ribbon-manage-templates"))
             .icon(IconName::Pencil)
             .on_click(|shell, cx| shell.open_script_templates(cx)),
     ]);
@@ -1138,8 +1125,13 @@ pub(super) fn unavailable_tile(
     label: &'static str,
     reason: &'static str,
 ) -> Stateful<Div> {
-    base_tile(id, icon, label, false)
-        .tooltip(move |window, cx| super::tooltip::text(format!("{label} — {reason}"), window, cx))
+    base_tile(id, icon, label, false).tooltip(move |window, cx| {
+        super::tooltip::text(
+            t!("ribbon-unavailable", label = label, reason = reason),
+            window,
+            cx,
+        )
+    })
 }
 
 pub(super) fn base_tile(
@@ -1332,7 +1324,13 @@ pub(super) fn unavailable_row(
     base_row(id, icon, label)
         .cursor_not_allowed()
         .text_color(tokens::text_disabled())
-        .tooltip(move |window, cx| super::tooltip::text(format!("{label} — {reason}"), window, cx))
+        .tooltip(move |window, cx| {
+            super::tooltip::text(
+                t!("ribbon-unavailable", label = label, reason = reason),
+                window,
+                cx,
+            )
+        })
 }
 
 /// A stack row that does something: the same geometry as [`unavailable_row`] with

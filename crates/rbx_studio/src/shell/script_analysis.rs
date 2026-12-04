@@ -39,7 +39,7 @@ impl Shell {
                 "script-analysis-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Script Analysis dock options",
+                t!("misc8-analysis-dock-options"),
             ),
             self.move_items(Panel::ScriptAnalysis),
             cx,
@@ -75,7 +75,7 @@ impl Shell {
                         .text_color(tokens::text())
                         .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
                         .on_click(cx.listener(|shell, _, _, cx| shell.restart_luau_lsp(cx)))
-                        .child("Retry"),
+                        .child(t!("misc8-retry")),
                 )
             });
 
@@ -149,10 +149,10 @@ fn problem_row(
             shell.reveal_problem(script, &target, window, cx);
         }))
         .child(Icon::new(icon).small().text_color(color))
-        .child(div().flex_none().text_color(tokens::text3()).child(format!(
-            "Ln {}, Col {}",
-            start.line + 1,
-            start.character + 1
+        .child(div().flex_none().text_color(tokens::text3()).child(t!(
+            "misc8-line-column",
+            line = start.line + 1,
+            column = start.character + 1
         )))
         .child(
             div()
@@ -165,7 +165,7 @@ fn problem_row(
 /// What the header says: where the server is, or what it found.
 fn summary(status: &Status, counts: Counts) -> String {
     match status {
-        Status::Off | Status::Starting => "Starting luau-lsp…".into(),
+        Status::Off | Status::Starting => t!("misc8-analysis-starting").into(),
         // Loren's warnings still show without the server.
         Status::Failed(reason) if counts == Counts::default() => reason.clone(),
         Status::Failed(reason) => format!("{reason} · {}", count_summary(counts)),
@@ -175,16 +175,15 @@ fn summary(status: &Status, counts: Counts) -> String {
 
 fn count_summary(counts: Counts) -> String {
     if counts == Counts::default() {
-        return "No problems found".into();
+        return t!("misc8-no-problems").into();
     }
     [
-        (counts.errors, "error"),
-        (counts.warnings, "warning"),
-        (counts.notes, "note"),
+        (counts.errors > 0).then(|| tn!(counts.errors, "misc8-errors")),
+        (counts.warnings > 0).then(|| tn!(counts.warnings, "misc8-warnings")),
+        (counts.notes > 0).then(|| tn!(counts.notes, "misc8-notes")),
     ]
     .into_iter()
-    .filter(|(n, _)| *n > 0)
-    .map(|(n, noun)| format!("{n} {noun}{}", if n == 1 { "" } else { "s" }))
+    .flatten()
     .collect::<Vec<_>>()
     .join(", ")
 }

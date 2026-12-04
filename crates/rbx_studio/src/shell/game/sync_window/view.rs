@@ -12,17 +12,13 @@ use super::{counts, SyncWindow, Target};
 impl SyncWindow {
     pub(super) fn header(&self, _: &mut Context<Self>) -> impl IntoElement {
         let text = if self.assets.is_empty() {
-            format!(
-                "{} holds no shared assets. Select a Model, Folder or ModuleScript and use \
-                 Model \u{203a} Mark as Shared; copy it into the other places, and Sync Shared \
-                 keeps every copy like this one.",
-                self.source_label
-            )
+            t!("game-sync-no-assets", place = &self.source_label)
         } else {
-            format!(
-                "From {}: {}. Each place below holding the same asset gets this version.",
-                self.source_label,
-                self.assets
+            t!(
+                "game-sync-from",
+                place = &self.source_label,
+                assets = self
+                    .assets
                     .iter()
                     .map(|(_, name)| name.as_str())
                     .collect::<Vec<_>>()
@@ -65,18 +61,15 @@ impl SyncWindow {
             .border_t_1()
             .border_color(tokens::border())
             .child(
-                ui::button("sync-refresh", "Refresh", Weight::Secondary, false)
+                ui::button("sync-refresh", t!("game-refresh"), Weight::Secondary, false)
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
             .child(if count == 0 {
-                ui::disabled_button("sync-apply", "Apply").into_any_element()
+                ui::disabled_button("sync-apply", t!("game-apply")).into_any_element()
             } else {
                 ui::button(
                     "sync-apply",
-                    format!(
-                        "Apply to {count} place{}",
-                        if count == 1 { "" } else { "s" }
-                    ),
+                    tn!(count, "game-apply-places"),
                     Weight::Primary,
                     false,
                 )
@@ -90,16 +83,15 @@ fn target_view(target: &Target, cx: &mut Context<SyncWindow>) -> impl IntoElemen
     let slot = target.slot;
     let changed = target.changed();
     let status = if target.pairs.is_empty() {
-        "Holds none of these assets".to_owned()
+        t!("game-sync-holds-none").to_owned()
     } else if changed {
-        format!(
-            "{} of {} asset{} differ",
-            target.pairs.iter().filter(|p| !p.nodes.is_empty()).count(),
+        tn!(
             target.pairs.len(),
-            if target.pairs.len() == 1 { "" } else { "s" }
+            "game-sync-differ",
+            changed = target.pairs.iter().filter(|p| !p.nodes.is_empty()).count()
         )
     } else {
-        "Up to date".to_owned()
+        t!("game-sync-up-to-date").to_owned()
     };
     v_flex()
         .border_b_1()
@@ -132,7 +124,7 @@ fn target_view(target: &Target, cx: &mut Context<SyncWindow>) -> impl IntoElemen
                     this.child(
                         ui::text(11., 15.)
                             .text_color(tokens::text3())
-                            .child("\u{b7} not opened, read from file"),
+                            .child(t!("game-read-from-file")),
                     )
                 }),
         )
@@ -157,7 +149,7 @@ fn target_view(target: &Target, cx: &mut Context<SyncWindow>) -> impl IntoElemen
                 .child(if pair.nodes.is_empty() {
                     ui::text(11.5, 16.)
                         .text_color(tokens::text3())
-                        .child("identical")
+                        .child(t!("game-sync-identical"))
                         .into_any_element()
                 } else {
                     h_flex()
@@ -171,7 +163,7 @@ fn target_view(target: &Target, cx: &mut Context<SyncWindow>) -> impl IntoElemen
                         .child(
                             ui::button(
                                 SharedString::from(format!("sync-diff-{slot}-{index}")),
-                                "View diff",
+                                t!("game-sync-view-diff"),
                                 Weight::Ghost,
                                 true,
                             )

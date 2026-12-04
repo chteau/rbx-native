@@ -104,8 +104,8 @@ impl Shell {
             .tooltip(move |window, cx| {
                 super::super::tooltip::text(
                     match unit {
-                        Unit::Offset => "Canvas edits write pixels (Offset)",
-                        Unit::Scale => "Canvas edits write shares of the parent (Scale)",
+                        Unit::Offset => t!("uieditor2-unit-offset-tooltip"),
+                        Unit::Scale => t!("uieditor2-unit-scale-tooltip"),
                     },
                     window,
                     cx,
@@ -135,7 +135,7 @@ impl Shell {
                 }),
         )
         .chain(std::iter::once({
-            let item = menu::item("Import from Figma\u{2026}");
+            let item = menu::item(t!("uieditor2-import-figma"));
             match target {
                 true => item.on_click(|shell, cx| shell.open_figma(cx)),
                 false => item.disabled(),
@@ -149,7 +149,7 @@ impl Shell {
             chrome::icon_trigger(
                 "ui-insert-more",
                 IconName::Plus,
-                "Insert a screen, layout or modifier",
+                t!("uieditor2-insert-more"),
             ),
             items,
             Anchor::BottomLeft,

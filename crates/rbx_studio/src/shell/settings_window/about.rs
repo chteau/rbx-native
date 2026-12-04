@@ -16,7 +16,12 @@ const RELEASES: &str = "https://github.com/chteau/rbx-native/releases";
 pub(super) fn version() -> String {
     updater::current()
         .map(|v| format!("v{v}"))
-        .unwrap_or_else(|| format!("v{} (development build)", env!("CARGO_PKG_VERSION")))
+        .unwrap_or_else(|| {
+            t!(
+                "settingswindow-about-dev-build",
+                version = env!("CARGO_PKG_VERSION")
+            )
+        })
 }
 
 /// A row's link out, opened in the browser.
@@ -29,13 +34,26 @@ impl SettingsWindow {
         let app = Section::new(
             "RbxNative",
             vec![
-                Row::new("Version", link("about-releases", "Releases", RELEASES))
-                    .describe(version()),
-                Row::new("Source code", link("about-source", "Repository", REPOSITORY))
-                    .describe("Open source under the MIT licence, at github.com/chteau/rbx-native."),
-                Row::new("Licence texts", div()).describe(
-                    "CREDITS.md and the licenses folder ship beside the program, with THIRD-PARTY-LICENSES.html for the Rust crates built in.",
-                ),
+                Row::new(
+                    t!("settingswindow-about-version"),
+                    link(
+                        "about-releases",
+                        t!("settingswindow-about-releases"),
+                        RELEASES,
+                    ),
+                )
+                .describe(version()),
+                Row::new(
+                    t!("settingswindow-about-source"),
+                    link(
+                        "about-source",
+                        t!("settingswindow-about-repository"),
+                        REPOSITORY,
+                    ),
+                )
+                .describe(t!("settingswindow-about-source-describe")),
+                Row::new(t!("settingswindow-about-licences"), div())
+                    .describe(t!("settingswindow-about-licences-describe")),
             ],
         );
         let groups = credits::groups().iter().enumerate().map(|(g, group)| {
@@ -48,7 +66,7 @@ impl SettingsWindow {
                         credit.name.as_str(),
                         link(
                             ("about-credit", g * 100 + e),
-                            "Open page",
+                            t!("settingswindow-about-open-page"),
                             credit.url.as_str(),
                         ),
                     )

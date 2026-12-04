@@ -72,7 +72,7 @@ pub(crate) fn latest_version(scope: &str, name: &str) -> Result<semver::Version,
     search::versions_of(scope, name)?
         .into_iter()
         .max()
-        .ok_or_else(|| format!("{scope}/{name} has no published versions"))
+        .ok_or_else(|| t!("misc11-wally-no-versions", scope = scope, name = name))
 }
 
 #[cfg(test)]

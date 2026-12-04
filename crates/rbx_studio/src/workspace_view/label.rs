@@ -16,7 +16,7 @@ use rbx_viewer::QualityLevel;
 /// on its own is otherwise read as the renderer misbehaving.
 pub(super) fn quality(mode: QualityLevel, level: u8) -> SharedString {
     match mode {
-        QualityLevel::Automatic => format!("Auto\u{b7}Q{level}"),
+        QualityLevel::Automatic => t!("misc11-quality-auto", level = level),
         QualityLevel::Level(_) => format!("Q{level}"),
     }
     .into()
@@ -29,20 +29,20 @@ pub(super) fn frame_rate(fps: f32, resting: bool) -> SharedString {
     if resting {
         // Nothing is being drawn: the view draws only when the picture can
         // change (see `pump`), so there is no rate to show.
-        "Idle".into()
+        t!("misc11-frame-rate-idle").into()
     } else if fps > 0.0 {
         // Formatted by `rbx_viewer::fps_readout`, which `rbxview`'s own title
         // bar reads the same way; the frame time is exactly 1/fps over the
         // same window, not a separate approximation.
         rbx_viewer::fps_readout(fps).into()
     } else {
-        "Measuring\u{2026}".into()
+        t!("misc11-frame-rate-measuring").into()
     }
 }
 
 /// The flight speed, while its moment on screen lasts.
 pub(super) fn speed(speed: f32) -> SharedString {
-    format!("{} studs/s", speed.round() as i64).into()
+    t!("misc11-speed", speed = speed.round() as i64).into()
 }
 
 #[cfg(test)]

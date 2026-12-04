@@ -41,13 +41,17 @@ impl Shell {
     pub(in crate::shell) fn constraint_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tool = &self.constraint_tool;
         [
-            (Family::Attachment, tool.attachment, "Attachment"),
+            (
+                Family::Attachment,
+                tool.attachment,
+                t!("constrainttool-attachment"),
+            ),
             (
                 Family::Constraint,
                 Kind::Constraint(tool.constraint),
-                "Constraint",
+                t!("constrainttool-constraint"),
             ),
-            (Family::Weld, tool.weld, "Weld"),
+            (Family::Weld, tool.weld, t!("constrainttool-weld")),
         ]
         .into_iter()
         .map(|(family, current, label)| self.constraint_tile(family, current, label, cx))
@@ -77,27 +81,23 @@ impl Shell {
         let active =
             self.transform.tool == Tool::Constraint && self.constraint_tool.kind.family() == family;
         let tip = match (active, family) {
-            (true, _) => format!(
-                "{} \u{2014} {}{}. Esc to stop",
-                self.constraint_tool.kind.label(),
-                self.constraint_prompt(),
-                if self.constraint_tool.multiple {
-                    " (Multiple Constraint Mode, M)"
-                } else {
-                    ""
-                }
+            (true, _) if self.constraint_tool.multiple => t!(
+                "constrainttool-tip-active-multiple",
+                kind = self.constraint_tool.kind.label(),
+                prompt = self.constraint_prompt()
+            ),
+            (true, _) => t!(
+                "constrainttool-tip-active",
+                kind = self.constraint_tool.kind.label(),
+                prompt = self.constraint_prompt()
             ),
             (false, Family::Attachment) => {
-                format!("{} \u{2014} click a part to place one", current.label())
+                t!("constrainttool-tip-attachment", kind = current.label())
             }
-            (false, Family::Constraint) => format!(
-                "{} \u{2014} join two parts or attachments with it",
-                current.label()
-            ),
-            (false, Family::Weld) => format!(
-                "{} \u{2014} join two parts, or the selected parts that touch",
-                current.label()
-            ),
+            (false, Family::Constraint) => {
+                t!("constrainttool-tip-constraint", kind = current.label())
+            }
+            (false, Family::Weld) => t!("constrainttool-tip-weld", kind = current.label()),
         };
         let main = ribbon::tile(&self.ribbon_nav, id, icon(current), label, cx)
             .when(active, |this| ribbon::selected(this, tokens::tool_pivot()))
@@ -124,8 +124,10 @@ impl Shell {
                     .on_click(move |shell, cx| shell.use_constraint_tool(kind, cx))
             })
             .collect();
-        let arrow = ribbon::arrow_strip(&self.ribbon_nav, arrow_id, cx)
-            .tooltip(move |window, cx| tooltip::text(format!("{label} kinds"), window, cx));
+        let arrow =
+            ribbon::arrow_strip(&self.ribbon_nav, arrow_id, cx).tooltip(move |window, cx| {
+                tooltip::text(t!("constrainttool-tip-kinds", name = label), window, cx)
+            });
         let dropdown = menu::dropdown_in_group(self, menu_id, Trigger::new(arrow), rows, cx)
             .into_any_element();
         h_flex()

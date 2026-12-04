@@ -93,11 +93,11 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Tab::People => "People",
-            Tab::Settings => "Settings",
-            Tab::Gallery => "Gallery",
-            Tab::Report => "Report",
-            Tab::Help => "Help",
+            Tab::People => t!("coregui-people"),
+            Tab::Settings => t!("coregui-tab-settings"),
+            Tab::Gallery => t!("coregui-tab-gallery"),
+            Tab::Report => t!("coregui-tab-report"),
+            Tab::Help => t!("coregui-tab-help"),
         }
     }
 
@@ -597,7 +597,7 @@ fn player_list(
         .pl(px(15.))
         .text_size(px(13.))
         .text_color(rgb(0xb8babf))
-        .child(div().flex_1().child("People"))
+        .child(div().flex_1().child(t!("coregui-people")))
         .children(stats.iter().map(|name| {
             // Too long for its column: cut with an ellipsis, never wrapped.
             // Headings cut shorter than values (the real client's "Mid...").
@@ -852,7 +852,7 @@ fn joining() -> Div {
         .bg(rgb(0x191b1d))
         .text_color(rgb(0xc4c6ca))
         .text_size(px(18.))
-        .child("Joining\u{2026}")
+        .child(t!("coregui-joining"))
 }
 
 fn kicked(message: &str) -> Div {
@@ -878,22 +878,22 @@ fn kicked(message: &str) -> Div {
                     div()
                         .text_size(px(20.))
                         .font_weight(FontWeight::BOLD)
-                        .child("Disconnected"),
+                        .child(t!("coregui-disconnected")),
                 )
                 .child(
                     div()
                         .text_color(rgb(0xc4c6ca))
                         .child(if message.is_empty() {
-                            "You were kicked from this experience.".to_owned()
+                            t!("coregui-kicked").to_owned()
                         } else {
-                            format!("You were kicked from this experience: {message}")
+                            t!("coregui-kicked-reason", message = message)
                         }),
                 )
                 .child(
                     div()
                         .text_color(rgb(0x8e9196))
                         .text_size(px(13.))
-                        .child("Stop the run to go back to editing."),
+                        .child(t!("coregui-kicked-hint")),
                 ),
         )
 }
@@ -1001,7 +1001,7 @@ impl WorkspaceView {
                     .child(chat_line(
                         &ChatLine {
                             prefix: String::new(),
-                            text: "\u{1f44b} Say hi to everyone playing now!".into(),
+                            text: t!("coregui-chat-welcome").into(),
                             channel: String::new(),
                             user_id: 0,
                         },
@@ -1019,33 +1019,39 @@ impl WorkspaceView {
                     .rev()
                     .map(|l| chat_line(l, !lit)),
             );
-        let tabs =
-            div()
-                .h(px(40.))
-                .flex()
-                .rounded_t(px(8.))
-                .bg(rgb(0x191b1d))
-                .text_size(px(17.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .children(["Here", "Global", "Friends"].into_iter().enumerate().map(
-                    |(i, name)| {
-                        div()
-                            .flex_1()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(i > 0, |this| {
-                                this.border_l_1().border_color(rgba(0xffffff26))
-                            })
-                            .when(i == 0, |this| {
-                                this.text_color(rgb(0xffffff))
-                                    .border_b(px(3.))
-                                    .border_color(rgb(0xffffff))
-                            })
-                            .when(i > 0, |this| this.text_color(rgb(0xafafaf)))
-                            .child(name)
-                    },
-                ));
+        let tabs = div()
+            .h(px(40.))
+            .flex()
+            .rounded_t(px(8.))
+            .bg(rgb(0x191b1d))
+            .text_size(px(17.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .children(
+                [
+                    t!("coregui-chat-here"),
+                    t!("coregui-chat-global"),
+                    t!("coregui-chat-friends"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(i > 0, |this| {
+                            this.border_l_1().border_color(rgba(0xffffff26))
+                        })
+                        .when(i == 0, |this| {
+                            this.text_color(rgb(0xffffff))
+                                .border_b(px(3.))
+                                .border_color(rgb(0xffffff))
+                        })
+                        .when(i > 0, |this| this.text_color(rgb(0xafafaf)))
+                        .child(name)
+                }),
+            );
         let bar = div()
             .h(px(52.))
             .px(px(10.))
@@ -1086,7 +1092,7 @@ impl WorkspaceView {
                             .child(format!("{text}\u{258f}")),
                         None => div()
                             .text_color(rgb(0x8e9196))
-                            .child("To chat click here or press Slash key"),
+                            .child(t!("coregui-chat-placeholder")),
                     })
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1167,16 +1173,16 @@ impl WorkspaceView {
         if let Some(confirm) = core.confirm {
             let (question, yes, no, yes_id, no_id) = match confirm {
                 Confirm::Respawn => (
-                    "Are you sure you want to respawn your character?",
-                    "Respawn",
-                    "Don't Respawn",
+                    t!("coregui-respawn-question"),
+                    t!("coregui-respawn"),
+                    t!("coregui-respawn-cancel"),
                     "core-confirm-respawn",
                     "core-cancel-respawn",
                 ),
                 Confirm::Leave => (
-                    "Are you sure you want to leave the experience?",
-                    "Leave",
-                    "Don't Leave",
+                    t!("coregui-leave-question"),
+                    t!("coregui-leave"),
+                    t!("coregui-leave-cancel"),
                     "core-confirm-leave",
                     "core-cancel-leave",
                 ),
@@ -1269,13 +1275,16 @@ impl WorkspaceView {
         let page = match core.tab {
             Tab::People => self.menu_people(short),
             Tab::Settings => self.menu_settings(cx),
-            tab => div().px(px(32.)).pt(px(24.)).text_size(px(16.)).text_color(rgb(0xc4c6ca)).child(
-                match tab {
-                    Tab::Gallery => "Captures aren't kept in Local Run.",
-                    Tab::Report => "There's no one to report in Local Run.",
-                    _ => "Move with WASD or the arrow keys, jump with Space, look around with the right mouse button and zoom with the wheel. / chats, Tab shows People, Escape opens this menu.",
-                },
-            ),
+            tab => div()
+                .px(px(32.))
+                .pt(px(24.))
+                .text_size(px(16.))
+                .text_color(rgb(0xc4c6ca))
+                .child(match tab {
+                    Tab::Gallery => t!("coregui-gallery-empty"),
+                    Tab::Report => t!("coregui-report-empty"),
+                    _ => t!("coregui-help-controls"),
+                }),
         };
         let buttons = div()
             .px(px(20.))
@@ -1286,7 +1295,7 @@ impl WorkspaceView {
                 menu_button("core-leave", false)
                     .flex_1()
                     .child(key_cap("L"))
-                    .child("Leave")
+                    .child(t!("coregui-leave"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -1301,7 +1310,7 @@ impl WorkspaceView {
                     .flex_1()
                     .when(!can_reset, |this| this.opacity(0.4).cursor_default())
                     .child(key_cap("R"))
-                    .child("Respawn")
+                    .child(t!("coregui-respawn"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -1315,7 +1324,7 @@ impl WorkspaceView {
                 menu_button("core-resume", true)
                     .flex_1()
                     .child(key_cap("ESC"))
-                    .child("Resume")
+                    .child(t!("coregui-resume"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -1377,7 +1386,7 @@ impl WorkspaceView {
                     .bg(rgba(0xffffff14))
                     .text_size(px(17.))
                     .child(icon(Glyph::Invite, 22.))
-                    .child("Invite Friends"),
+                    .child(t!("coregui-invite-friends")),
             )
             .child(
                 div()
@@ -1388,7 +1397,7 @@ impl WorkspaceView {
                         div()
                             .text_size(px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("In this server"),
+                            .child(t!("coregui-in-server")),
                     )
                     .child(
                         div()
@@ -1489,7 +1498,7 @@ impl WorkspaceView {
                 .rounded(px(6.))
                 .bg(rgba(0xffffff0d))
                 .text_size(px(17.))
-                .child(div().w(px(140.)).child("Volume"))
+                .child(div().w(px(140.)).child(t!("coregui-volume")))
                 .child(div().flex_1().flex().gap_1().children(segments))
                 .child(
                     div()
@@ -1503,10 +1512,12 @@ impl WorkspaceView {
     /// The test purchase dialog: Buy or Cancel, never real Robux; the other
     /// prompts (avatar saves, group joins) Allow or Cancel, nothing saved.
     fn purchase_dialog(&self, title: &str, line: &str, cx: &mut Context<Self>) -> Div {
-        let confirm = if title == "Test purchase" {
-            "Buy (test)"
+        // The shell builds the purchase title from this localrun key; the
+        // other prompts carry other titles.
+        let confirm = if title == crate::i18n::text("localrun-purchase-title") {
+            t!("coregui-purchase-buy")
         } else {
-            "Allow (test)"
+            t!("coregui-purchase-allow")
         };
         let button = |id: &'static str, label: &'static str, bought: bool| {
             menu_button(id, bought)
@@ -1553,7 +1564,7 @@ impl WorkspaceView {
                         div()
                             .flex()
                             .gap_2()
-                            .child(button("core-purchase-cancel", "Cancel", false))
+                            .child(button("core-purchase-cancel", t!("coregui-cancel"), false))
                             .child(button("core-purchase-buy", confirm, true)),
                     ),
             )

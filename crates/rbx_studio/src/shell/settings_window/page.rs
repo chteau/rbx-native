@@ -47,7 +47,7 @@ impl SettingsWindow {
                 if let Err(error) = crate::beta::reset_all() {
                     shell
                         .output
-                        .push_warning(&format!("could not save beta.json: {error}"));
+                        .push_warning(&t!("settingswindow4-beta-save-failed", error = error));
                 }
                 cx.notify();
             }));
@@ -62,7 +62,7 @@ impl SettingsWindow {
         let shell = self.shell.clone();
         let reset_page = kit::header_button(
             "reset-page",
-            "Reset page",
+            t!("settingswindow4-reset-page"),
             (!resets.is_empty()).then_some(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 shell.update(cx, |shell, cx| {
                     for reset in &resets {

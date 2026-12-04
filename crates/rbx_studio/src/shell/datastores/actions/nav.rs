@@ -119,7 +119,7 @@ impl DataStoresWindow {
 
     pub(in super::super) fn copy(&mut self, text: String, what: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.say(true, format!("Copied {what}."));
+        self.say(true, t!("datastores-copied", what = what));
         cx.notify();
     }
 

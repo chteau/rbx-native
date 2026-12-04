@@ -40,14 +40,14 @@ impl Shell {
             Ok(pack) => pack,
             Err(err) => {
                 self.output
-                    .push_warning(&format!("theme {id:?} was not applied: {err}"));
+                    .push_warning(&t!("misc10-theme-not-applied", id = id, error = err));
                 cx.notify();
                 return;
             }
         };
         for warning in &pack.warnings {
             self.output
-                .push_warning(&format!("theme {id:?}: {warning}"));
+                .push_warning(&t!("misc10-theme-warning", id = id, warning = warning));
         }
         self.theme_watch.retarget(pack.dir.clone());
         theme::apply(&pack, &overrides, cx);

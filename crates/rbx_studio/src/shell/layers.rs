@@ -16,7 +16,7 @@ use crate::workspace_view::NoteMark;
 use super::Shell;
 
 /// The Output dock's `source` for every row this module pushes.
-const SOURCE: &str = "Layers";
+const SOURCE: &str = key!("misc2-layers-source");
 
 pub(super) struct LayerState {
     views: LayerViews,
@@ -75,7 +75,8 @@ impl Shell {
         match result {
             Ok(value) => Some(value),
             Err(err) => {
-                self.output.push(SOURCE, Feedback::Error(err));
+                self.output
+                    .push(crate::i18n::text(SOURCE), Feedback::Error(err));
                 None
             }
         }
@@ -152,8 +153,8 @@ impl Shell {
         self.layers.views.set(&self.path, self.layers.view.clone());
         if let Err(err) = self.layers.views.save() {
             self.output.push(
-                SOURCE,
-                Feedback::Error(format!("Could not store the layer view: {err}")),
+                crate::i18n::text(SOURCE),
+                Feedback::Error(t!("misc2-layer-view-save-failed", error = err)),
             );
         }
         self.sync_layers(cx);
@@ -162,7 +163,7 @@ impl Shell {
     /// A new layer, `Layer <n>` in the next palette colour, made active.
     pub(super) fn add_layer(&mut self, cx: &mut Context<Self>) {
         let count = crate::layers::layers(&self.dom).len();
-        let name = format!("Layer {}", count + 1);
+        let name = t!("misc2-layer-default-name", number = count + 1);
         let color = PALETTE[count % PALETTE.len()];
         if let Some(id) =
             self.apply_layer_edit(|dom| crate::layers::add_layer(dom, &name, color), cx)
@@ -218,7 +219,7 @@ impl Shell {
         };
         let author = std::env::var("USER")
             .or_else(|_| std::env::var("USERNAME"))
-            .unwrap_or_else(|_| "Me".to_owned());
+            .unwrap_or_else(|_| t!("misc2-note-author-me").to_owned());
         let text = crate::notes::DEFAULT_TEXT;
         let created = self.apply_layer_edit(
             |dom| crate::notes::add_note(dom, text, &author, PALETTE[0], at, target),

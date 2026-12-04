@@ -27,17 +27,25 @@ impl Shell {
             h_flex().w_full().items_center().gap(px(8.))
         };
         if let View::Review { .. } = view {
-            let diff = secondary_button("argon-diff", "Diff", self.tab_order.next())
+            let diff = secondary_button("argon-diff", t!("argondock-diff"), self.tab_order.next())
                 .px(px(12.))
                 .gap(px(6.))
                 .child(Icon::new(IconName::GitCompare).size(px(13.)))
-                .child("Diff")
+                .child(t!("argondock-diff"))
                 .on_click(cx.listener(|shell, _, _, cx| shell.open_argon_diff(cx)));
-            let cancel = secondary_button("argon-cancel", "Cancel", self.tab_order.next())
-                .child("Cancel")
-                .on_click(cx.listener(|shell, _, _, cx| shell.argon_cancel_pending(cx)));
-            let accept = primary_button("argon-accept", "Accept", self.tab_order.next())
-                .on_click(cx.listener(|shell, _, _, cx| shell.argon_accept_pending(cx)));
+            let cancel = secondary_button(
+                "argon-cancel",
+                t!("argondock-cancel"),
+                self.tab_order.next(),
+            )
+            .child(t!("argondock-cancel"))
+            .on_click(cx.listener(|shell, _, _, cx| shell.argon_cancel_pending(cx)));
+            let accept = primary_button(
+                "argon-accept",
+                t!("argondock-accept"),
+                self.tab_order.next(),
+            )
+            .on_click(cx.listener(|shell, _, _, cx| shell.argon_accept_pending(cx)));
             return if layout.wrap_actions {
                 row.child(
                     h_flex()
@@ -63,19 +71,27 @@ impl Shell {
             .child(self.address_field(readonly))
             .child(self.help_button(layout));
         let button: Stateful<Div> = match view {
-            View::Disconnected => primary_button("argon-connect", "Connect", self.tab_order.next())
-                .on_click(cx.listener(|shell, _, _, cx| shell.argon_connect(cx))),
-            View::Connecting { .. } => disabled_button("argon-connect", "Connect"),
-            View::Connected { .. } => {
-                secondary_button("argon-disconnect", "Disconnect", self.tab_order.next())
-                    .child("Disconnect")
-                    .on_click(cx.listener(|shell, _, _, cx| shell.argon_disconnect(cx)))
-            }
-            View::Error { .. } => {
-                secondary_button("argon-dismiss", "Dismiss", self.tab_order.next())
-                    .child("Dismiss")
-                    .on_click(cx.listener(|shell, _, _, cx| shell.argon_disconnect(cx)))
-            }
+            View::Disconnected => primary_button(
+                "argon-connect",
+                t!("argondock-connect"),
+                self.tab_order.next(),
+            )
+            .on_click(cx.listener(|shell, _, _, cx| shell.argon_connect(cx))),
+            View::Connecting { .. } => disabled_button("argon-connect", t!("argondock-connect")),
+            View::Connected { .. } => secondary_button(
+                "argon-disconnect",
+                t!("argondock-disconnect"),
+                self.tab_order.next(),
+            )
+            .child(t!("argondock-disconnect"))
+            .on_click(cx.listener(|shell, _, _, cx| shell.argon_disconnect(cx))),
+            View::Error { .. } => secondary_button(
+                "argon-dismiss",
+                t!("argondock-dismiss"),
+                self.tab_order.next(),
+            )
+            .child(t!("argondock-dismiss"))
+            .on_click(cx.listener(|shell, _, _, cx| shell.argon_disconnect(cx))),
             View::Review { .. } => unreachable!("handled above"),
         };
         if layout.wrap_actions {

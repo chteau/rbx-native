@@ -82,81 +82,89 @@ impl SettingsWindow {
                     .child(div().truncate().child(name))
             }));
         let explorer = Section::new(
-            "Explorer",
+            t!("settingswindow5-explorer-section"),
             vec![
                 Row::new(
-                    "Show all services",
-                    toggle("all-services", all, self.set(move |shell, cx| shell.set_show_all_services(!all, cx))),
+                    t!("core-setting-show-all-services"),
+                    toggle(
+                        "all-services",
+                        all,
+                        self.set(move |shell, cx| shell.set_show_all_services(!all, cx)),
+                    ),
                 )
-                .describe("Include services Roblox hides by default.")
+                .describe(t!("settingswindow5-all-services-describe"))
                 .changed(all, |shell, cx| shell.set_show_all_services(false, cx)),
                 Row::new(
-                    "Increment names",
+                    t!("core-setting-increment-names"),
                     toggle(
                         "increment-names",
                         increment,
                         self.set(move |shell, cx| shell.set_increment_names(!increment, cx)),
                     ),
                 )
-                .describe("A pasted or new Part next to \u{201c}Part\u{201d} becomes \u{201c}Part2\u{201d}.")
+                .describe(t!("settingswindow5-increment-names-describe"))
                 .changed(!increment, |shell, cx| shell.set_increment_names(true, cx)),
                 Row::new(
-                    "Expand to selection",
+                    t!("core-setting-expand-to-selection"),
                     toggle(
                         "expand-selection",
                         expand,
                         self.set(move |shell, cx| shell.set_expand_on_select(!expand, cx)),
                     ),
                 )
-                .describe("Open the tree down to whatever you select in the viewport.")
+                .describe(t!("settingswindow5-expand-selection-describe"))
                 .changed(!expand, |shell, cx| shell.set_expand_on_select(true, cx)),
                 Row::new(
-                    "Insert parts anchored",
+                    t!("core-setting-insert-anchored"),
                     toggle(
                         "insert-anchored",
                         anchored,
                         self.set(move |shell, cx| shell.set_insert_anchored(!anchored, cx)),
                     ),
                 )
-                .describe("A Part or MeshPart from the ribbon, Insert Object or the Toolbox starts Anchored.")
+                .describe(t!("settingswindow5-insert-anchored-describe"))
                 .changed(anchored, |shell, cx| shell.set_insert_anchored(false, cx)),
-                Row::new("Default services", div())
-                    .describe("Click a service to list or hide it while Show all services is off.")
+                Row::new(t!("core-setting-default-services"), div())
+                    .describe(t!("settingswindow5-default-services-describe"))
                     .changed(!overrides.is_empty(), |shell, cx| {
                         shell.reset_service_overrides(cx)
                     })
                     .below(services),
                 Row::new(
-                    "Folder colours",
-                    text(11.5, 16.).text_color(tokens::text3()).child("Per place"),
+                    t!("settingswindow5-folder-colours"),
+                    text(11.5, 16.)
+                        .text_color(tokens::text3())
+                        .child(t!("settingswindow5-folder-colours-value")),
                 )
-                .describe("Set per place from a folder\u{2019}s right-click menu, so they travel with the place."),
+                .describe(t!("settingswindow5-folder-colours-describe")),
             ],
         );
         let output = Section::new(
-            "Output",
-            vec![Row::new(
-                "Timestamps",
-                toggle(
-                    "timestamps",
-                    timestamps,
-                    self.set(move |shell, cx| shell.set_output_timestamps(!timestamps, cx)),
-                ),
-            )
-            .describe("Show the time before every line. Remembered between launches.")
-            .changed(timestamps, |shell, cx| {
-                shell.set_output_timestamps(false, cx)
-            }),
-            Row::new(
-                "Rich text colours",
-                toggle(
-                    "output-rich-text",
-                    rich,
-                    self.set(move |shell, cx| shell.set_output_rich_text(!rich, cx)),
-                ),
-            )
-            .describe("Draw a printed line\u{2019}s rich text tags, <font color>, <b>, <u> and <s>, instead of showing them.")
-            .changed(rich, |shell, cx| shell.set_output_rich_text(false, cx))],
+            t!("settingswindow5-output-section"),
+            vec![
+                Row::new(
+                    t!("core-setting-timestamps"),
+                    toggle(
+                        "timestamps",
+                        timestamps,
+                        self.set(move |shell, cx| shell.set_output_timestamps(!timestamps, cx)),
+                    ),
+                )
+                .describe(t!("settingswindow5-timestamps-describe"))
+                .changed(timestamps, |shell, cx| {
+                    shell.set_output_timestamps(false, cx)
+                }),
+                Row::new(
+                    t!("core-setting-rich-text-colours"),
+                    toggle(
+                        "output-rich-text",
+                        rich,
+                        self.set(move |shell, cx| shell.set_output_rich_text(!rich, cx)),
+                    ),
+                )
+                .describe(t!("settingswindow5-rich-text-describe"))
+                .changed(rich, |shell, cx| shell.set_output_rich_text(false, cx)),
+            ],
         );
         vec![explorer, output]
     }
@@ -187,7 +195,7 @@ impl SettingsWindow {
                 this.child(
                     text(11.5, 16.)
                         .text_color(tokens::text3())
-                        .child("Nothing saved yet."),
+                        .child(t!("settingswindow5-layouts-empty")),
                 )
             })
             .children(saved.into_iter().map(|(name, active, armed)| {
@@ -247,14 +255,14 @@ impl SettingsWindow {
                                 .px(px(6.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::check_on())
-                                .child("Active"),
+                                .child(t!("settingswindow5-layout-active")),
                         )
                     })
                     .child(
                         ghost_icon(
                             SharedString::from(format!("rename-layout-{name}")),
                             "pencil",
-                            "Rename",
+                            t!("settingswindow5-layout-rename"),
                         )
                         .on_click({
                             let name = name.clone();
@@ -289,23 +297,27 @@ impl SettingsWindow {
                     )
             }));
         let docks = Section::new(
-            "Docks",
+            t!("settingswindow5-docks-section"),
             vec![
                 Row::new(
-                    "Dock layout",
-                    destructive_button("reset-layout", "rotate-ccw", "Reset layout")
-                        .on_click(self.set(|shell, cx| shell.reset_layout(cx))),
+                    t!("core-setting-dock-layout"),
+                    destructive_button(
+                        "reset-layout",
+                        "rotate-ccw",
+                        t!("settingswindow5-reset-layout"),
+                    )
+                    .on_click(self.set(|shell, cx| shell.reset_layout(cx))),
                 )
-                .describe("Which panel sits on which edge, and how big. Saved automatically when you close."),
+                .describe(t!("settingswindow5-dock-layout-describe")),
                 Row::new(
-                    "Output panel",
+                    t!("core-setting-output-panel"),
                     toggle(
                         "output-collapsed",
                         collapsed,
                         self.set(move |shell, cx| shell.set_output_collapsed(!collapsed, cx)),
                     ),
                 )
-                .describe("Start with the Output panel collapsed.")
+                .describe(t!("settingswindow5-output-panel-describe"))
                 .changed(collapsed, |shell, cx| shell.set_output_collapsed(false, cx)),
             ],
         );
@@ -326,16 +338,15 @@ impl SettingsWindow {
                     .child(Input::new(&field).appearance(false)),
             )
             .child(
-                secondary_button("save-layout", "plus", "Save current").on_click(
-                    cx.listener(|this, _, window, cx| this.save_named_layout(window, cx)),
-                ),
+                secondary_button("save-layout", "plus", t!("settingswindow5-save-current"))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.save_named_layout(window, cx)),
+                    ),
             );
         let named = Section::new(
-            "Named layouts",
-            vec![Row::new("Saved layouts", save)
-                .describe(
-                    "Save the current arrangement under a name, then click one to switch to it. Saving under a name you have already used replaces it.",
-                )
+            t!("settingswindow5-named-layouts-section"),
+            vec![Row::new(t!("settingswindow5-saved-layouts"), save)
+                .describe(t!("settingswindow5-saved-layouts-describe"))
                 .below(list)],
         );
         vec![docks, named]
@@ -382,9 +393,9 @@ impl SettingsWindow {
             "reduce-motion",
             26.,
             [
-                ("Follow system", None),
-                ("On", Some(true)),
-                ("Off", Some(false)),
+                (t!("settingswindow5-motion-follow"), None),
+                (t!("settingswindow5-motion-on"), Some(true)),
+                (t!("settingswindow5-motion-off"), Some(false)),
             ]
             .into_iter()
             .map(|(label, value)| {
@@ -405,7 +416,7 @@ impl SettingsWindow {
             .line_height(px(16.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(tokens::check_on())
-            .child("Appearance")
+            .child(t!("settingswindow5-appearance-link"))
             .child(icon("chevron-right", 11.))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.page = Page::Appearance;
@@ -413,31 +424,30 @@ impl SettingsWindow {
             }));
         vec![
             Section::new(
-                "Motion",
-                vec![Row::new("Reduce motion", motion)
-                    .describe(
-                        "Cuts panel slides, hover fades and camera easing. Follow system reads your OS setting.",
-                    )
-                    .changed(choice.is_some(), |shell, cx| shell.set_reduce_motion(None, cx))],
+                t!("settingswindow5-motion-section"),
+                vec![Row::new(t!("core-setting-reduce-motion"), motion)
+                    .describe(t!("settingswindow5-reduce-motion-describe"))
+                    .changed(choice.is_some(), |shell, cx| {
+                        shell.set_reduce_motion(None, cx)
+                    })],
             ),
             Section::new(
-                "Targets",
-                vec![
-                    Row::new(
-                        "Large click targets",
-                        toggle("large-targets", large, self.set(|shell, cx| shell.toggle_large_targets(cx))),
-                    )
-                    .describe(
-                        "Every clickable control grows to at least 44 px, from 24 px. \
-                         Save, Delete, Play and confirm buttons are 44 px either way.",
-                    )
-                    .changed(large, |shell, cx| shell.toggle_large_targets(cx)),
-                ],
+                t!("settingswindow5-targets-section"),
+                vec![Row::new(
+                    t!("core-setting-large-targets"),
+                    toggle(
+                        "large-targets",
+                        large,
+                        self.set(|shell, cx| shell.toggle_large_targets(cx)),
+                    ),
+                )
+                .describe(t!("settingswindow5-large-targets-describe"))
+                .changed(large, |shell, cx| shell.toggle_large_targets(cx))],
             ),
             Section::new(
-                "Also here",
-                vec![Row::new("UI scale", appearance)
-                    .describe("Lives in Appearance. It scales text and controls together.")],
+                t!("settingswindow5-also-here-section"),
+                vec![Row::new(t!("core-setting-ui-scale"), appearance)
+                    .describe(t!("settingswindow5-ui-scale-describe"))],
             ),
         ]
     }

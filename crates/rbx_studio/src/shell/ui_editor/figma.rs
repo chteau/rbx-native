@@ -24,7 +24,7 @@ mod source;
 mod view;
 mod window;
 
-const SOURCE: &str = "Figma import";
+const SOURCE: &str = key!("uieditor-figma-source");
 
 impl Shell {
     /// Brings the Figma window forward, opening it if it isn't.
@@ -70,7 +70,8 @@ impl Shell {
             Ok(text) => Feedback::Output(text.clone()),
             Err(text) => Feedback::Error(text.clone()),
         };
-        self.output.push(SOURCE, feedback.clone());
+        self.output
+            .push(crate::i18n::text(SOURCE), feedback.clone());
         self.command_bar.set_feedback(feedback);
         cx.notify();
     }
@@ -81,7 +82,7 @@ impl Shell {
             .canvas_request()
             .map(|request| request.screen)
             .filter(|&screen| self.dom.get(screen).is_some())
-            .ok_or("Open a ScreenGui on the canvas first.")?;
+            .ok_or(t!("uieditor-figma-no-screen"))?;
         self.push_history();
         let mut dom = std::mem::replace(&mut self.dom, WeakDom::new());
         let root = materialize(&mut dom, &self.database, screen, tree);
@@ -91,7 +92,7 @@ impl Shell {
         self.select(root, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        Ok("Imported from Figma.".into())
+        Ok(t!("uieditor-figma-imported").into())
     }
 }
 

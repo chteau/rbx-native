@@ -20,12 +20,12 @@ use rbx_viewer::GuiBox;
 /// Figma frame is stress-tested against, in Roblox's terms: a whole
 /// resolution per preset, since a `UDim2` resolves against both axes.
 pub(crate) const PRESETS: [(&str, u32, u32); 6] = [
-    ("Desktop 1920×1080", 1920, 1080),
-    ("Laptop 1366×768", 1366, 768),
-    ("Tablet 768×1024", 768, 1024),
-    ("Phone landscape 844×390", 844, 390),
-    ("Phone portrait 390×844", 390, 844),
-    ("Small phone 320×568", 320, 568),
+    (key!("core-resolution-desktop"), 1920, 1080),
+    (key!("core-resolution-laptop"), 1366, 768),
+    (key!("core-resolution-tablet"), 768, 1024),
+    (key!("core-resolution-phone-landscape"), 844, 390),
+    (key!("core-resolution-phone-portrait"), 390, 844),
+    (key!("core-resolution-small-phone"), 320, 568),
 ];
 
 /// How far the canvas zooms either way.

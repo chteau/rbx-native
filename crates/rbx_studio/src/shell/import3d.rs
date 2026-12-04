@@ -35,7 +35,7 @@ use crate::explorer;
 use super::freeze::{authorize, describe, fetch_asset, read_model};
 use super::{clipboard, Shell};
 
-const SOURCE: &str = "Import";
+const SOURCE: &str = key!("import3d-source");
 pub(super) const MOCK_VARIABLE: &str = "RBX_STUDIO_IMPORT_MOCK";
 /// With the mock, the asset id the "upload" answers with.
 pub(super) const MOCK_ID_VARIABLE: &str = "RBX_STUDIO_IMPORT_MOCK_ID";
@@ -83,9 +83,9 @@ impl Shell {
             multiple: true,
             prompt: Some(
                 match kind {
-                    ImportKind::Image => "Import Image",
-                    ImportKind::Video => "Import Video",
-                    _ => "Import 3D Model",
+                    ImportKind::Image => t!("import3d-prompt-image"),
+                    ImportKind::Video => t!("import3d-prompt-video"),
+                    _ => t!("import3d-prompt-model"),
                 }
                 .into(),
             ),
@@ -127,7 +127,7 @@ impl Shell {
                 self.import_model(path, kind == ImportKind::Mesh, avatar, cx);
             } else {
                 self.import_report(
-                    Err(format!("{}: not a file Import takes", path.display())),
+                    Err(t!("import3d-unsupported-file", path = path.display())),
                     cx,
                 );
             }
@@ -137,8 +137,8 @@ impl Shell {
     /// Every import is an upload, so none starts offline (unless the
     /// upload is mocked).
     fn import_offline(&mut self, cx: &mut Context<Self>) -> bool {
-        let refused =
-            std::env::var_os(MOCK_VARIABLE).is_none() && self.offline_refuses("Import", cx);
+        let refused = std::env::var_os(MOCK_VARIABLE).is_none()
+            && self.offline_refuses(t!("import3d-source"), cx);
         if refused {
             self.reveal_output(cx);
         }
@@ -154,7 +154,7 @@ impl Shell {
     ) {
         let name = stem(&path);
         self.command_bar
-            .set_feedback(Feedback::Output(format!("Importing {name}\u{2026}")));
+            .set_feedback(Feedback::Output(t!("import3d-importing", name = name)));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let file = path.clone();
@@ -182,7 +182,7 @@ impl Shell {
             Err(err) => return self.import_report(Err(err), cx),
         };
         let Some(workspace) = explorer::find_by_name(&self.dom, "Workspace") else {
-            return self.import_report(Err("The place has no Workspace".into()), cx);
+            return self.import_report(Err(t!("import3d-no-workspace").into()), cx);
         };
         self.push_history();
         let root = if mesh {
@@ -201,13 +201,12 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         if let Some(note) = imported.note {
-            self.output.push(SOURCE, Feedback::Warning(note));
+            self.output
+                .push(crate::i18n::text(SOURCE), Feedback::Warning(note));
         }
         let outcome = match root {
-            Some(_) => Ok(format!("Imported {name} as asset {}", imported.asset_id)),
-            None => Err(format!(
-                "{name}: Roblox\u{2019}s import holds nothing to place"
-            )),
+            Some(_) => Ok(t!("import3d-imported", name = name, id = imported.asset_id)),
+            None => Err(t!("import3d-nothing-to-place", name = name)),
         };
         self.import_report(outcome, cx);
         if let (Some(kind), Some(root)) = (avatar, root) {
@@ -225,7 +224,7 @@ impl Shell {
     fn import_image(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let name = stem(&path);
         self.command_bar
-            .set_feedback(Feedback::Output(format!("Uploading {name}\u{2026}")));
+            .set_feedback(Feedback::Output(t!("import3d-uploading", name = name)));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -247,7 +246,7 @@ impl Shell {
             .selected()
             .filter(|&r| is_base_part(&self.dom, &self.database, r));
         let Some(workspace) = explorer::find_by_name(&self.dom, "Workspace") else {
-            return self.import_report(Err("The place has no Workspace".into()), cx);
+            return self.import_report(Err(t!("import3d-no-workspace").into()), cx);
         };
         self.push_history();
         let target = selected.unwrap_or_else(|| {
@@ -279,10 +278,7 @@ impl Shell {
         self.reselect(vec![decal], cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        self.import_report(
-            Ok(format!("Added {name} as a Decal (rbxassetid://{id})")),
-            cx,
-        );
+        self.import_report(Ok(t!("import3d-added-decal", name = name, id = id)), cx);
     }
 
     fn import_report(&mut self, result: Result<String, String>, cx: &mut Context<Self>) {
@@ -291,7 +287,8 @@ impl Shell {
             Err(message) => Feedback::Error(message),
         };
         let failed = matches!(feedback, Feedback::Error(_));
-        self.output.push(SOURCE, feedback.clone());
+        self.output
+            .push(crate::i18n::text(SOURCE), feedback.clone());
         self.command_bar.set_feedback(feedback);
         if failed {
             self.reveal_output(cx);
@@ -333,9 +330,10 @@ pub(crate) fn upload_model(
                 .filter(|f| f.severity == rbx_ugc::Severity::Error)
                 .map(|f| f.message.as_str())
                 .collect();
-            return Err(format!(
-                "{name} can\u{2019}t be an avatar item yet: {}",
-                errors.join(" ")
+            return Err(t!(
+                "import3d-not-avatar-item",
+                name = name,
+                errors = errors.join(" ")
             ));
         }
         let rest: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
@@ -382,8 +380,8 @@ pub(crate) fn upload_model(
         let _ = std::fs::write(dir.join(format!("{asset_id}.{ext}")), &upload.bytes);
         let _ = std::fs::write(dir.join(format!("{asset_id}.rbxm")), &model);
     }
-    let dom =
-        read_model(&model).map_err(|err| format!("uploaded as model {asset_id}, but {err}"))?;
+    let dom = read_model(&model)
+        .map_err(|err| t!("import3d-uploaded-but", id = asset_id, error = err))?;
     Ok(Imported {
         dom,
         asset_id,

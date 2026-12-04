@@ -65,7 +65,7 @@ impl IconApi for Cloud {
         let (_, url) = urls
             .into_iter()
             .next()
-            .ok_or("Roblox has no approved icon for this experience yet")?;
+            .ok_or(t!("updateplanning-no-approved-icon"))?;
         let png = self.0.download_image(&url).map_err(|e| e.to_string())?;
         // The icon list names the languages that have an icon; without the
         // scope, or with none listed, English is the usual source language.

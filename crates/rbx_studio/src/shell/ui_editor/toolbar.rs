@@ -83,7 +83,15 @@ impl Shell {
         let (width, height) = self.ui.resolution;
 
         let count = self.selected_all().len();
-        let aligns = ALIGNS.map(|(axis, mode, icon, label)| {
+        let aligns = ALIGNS.map(|(axis, mode, icon, _)| {
+            let label = match (axis, mode) {
+                (0, Mode::Min) => t!("uieditor6-align-left"),
+                (0, Mode::Center) => t!("uieditor6-align-center-horizontal"),
+                (0, _) => t!("uieditor6-align-right"),
+                (_, Mode::Min) => t!("uieditor6-align-top"),
+                (_, Mode::Center) => t!("uieditor6-align-center-vertical"),
+                _ => t!("uieditor6-align-bottom"),
+            };
             tool(
                 ("ui-align", axis * 3 + mode as usize),
                 icon,
@@ -97,12 +105,12 @@ impl Shell {
             (
                 0,
                 IconName::AlignHorizontalDistributeCenter,
-                "Distribute horizontally",
+                t!("uieditor6-distribute-horizontal"),
             ),
             (
                 1,
                 IconName::AlignVerticalDistributeCenter,
-                "Distribute vertically",
+                t!("uieditor6-distribute-vertical"),
             ),
         ]
         .map(|(axis, icon, label)| {
@@ -113,21 +121,21 @@ impl Shell {
         let group = tool(
             "ui-group",
             IconName::Group,
-            "Group in a frame (Ctrl+G)",
+            t!("uieditor6-group-tooltip"),
             count >= 1,
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.group_selected(cx)));
         let responsive = chrome::icon_button(
             "ui-responsive",
             IconName::Scaling,
-            "Make responsive: offsets to scale, fixed shapes kept by aspect ratio",
+            t!("uieditor6-responsive-tooltip"),
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.make_responsive(cx)));
 
         let presets = PRESETS
             .iter()
             .map(|&(label, w, h)| {
-                menu::item(label)
+                menu::item(crate::i18n::text(label))
                     .checked((w, h) == (width, height))
                     .on_click(move |shell, cx| shell.set_resolution((w, h), cx))
             })
@@ -160,13 +168,9 @@ impl Shell {
                     .text_size(tokens::text_sm())
                     .text_color(tokens::text_label())
                     .tooltip(|window, cx| {
-                        super::super::tooltip::text(
-                            "A BillboardGui or SurfaceGui is drawn at its own canvas size",
-                            window,
-                            cx,
-                        )
+                        super::super::tooltip::text(t!("uieditor6-own-size-tooltip"), window, cx)
                     })
-                    .child(format!("{w}×{h} canvas"))
+                    .child(t!("uieditor6-own-size", width = w, height = h))
                     .into_any_element()]
             }
             false => vec![
@@ -180,7 +184,7 @@ impl Shell {
                 chrome::icon_button(
                     "ui-orientation",
                     IconName::RotateCw,
-                    "Turn the screen: portrait ⇄ landscape",
+                    t!("uieditor6-orientation-tooltip"),
                 )
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.set_resolution((height, width), cx);
@@ -195,11 +199,11 @@ impl Shell {
             super::frame_sheet::text_button(
                 "ui-edit-viewport",
                 IconName::Box,
-                "Edit viewport",
+                t!("uieditor6-edit-viewport"),
                 super::frame_sheet::Look::On,
             )
             .tooltip(|window, cx| {
-                super::super::tooltip::text("Edit the viewport (or double-click it)", window, cx)
+                super::super::tooltip::text(t!("uieditor6-edit-viewport-tooltip"), window, cx)
             })
             .on_click(cx.listener(|shell, _, window, cx| shell.open_frame_sheet(window, cx)))
         });
@@ -222,9 +226,10 @@ impl Shell {
             .children(screen)
             .child(separator())
             .child(
-                chrome::icon_button("ui-zoom-out", IconName::ZoomOut, "Zoom out").on_click(
-                    cx.listener(|shell, _, _, cx| shell.zoom_canvas(1.0 / ZOOM_STEP, cx)),
-                ),
+                chrome::icon_button("ui-zoom-out", IconName::ZoomOut, t!("uieditor6-zoom-out"))
+                    .on_click(
+                        cx.listener(|shell, _, _, cx| shell.zoom_canvas(1.0 / ZOOM_STEP, cx)),
+                    ),
             )
             .child(
                 div()
@@ -234,15 +239,16 @@ impl Shell {
                     .child(zoom),
             )
             .child(
-                chrome::icon_button("ui-zoom-in", IconName::ZoomIn, "Zoom in")
+                chrome::icon_button("ui-zoom-in", IconName::ZoomIn, t!("uieditor6-zoom-in"))
                     .on_click(cx.listener(|shell, _, _, cx| shell.zoom_canvas(ZOOM_STEP, cx))),
             )
             .child(
-                chrome::icon_button("ui-fit", IconName::Scan, "Fit the screen to the panel")
-                    .on_click(cx.listener(|shell, _, _, cx| {
+                chrome::icon_button("ui-fit", IconName::Scan, t!("uieditor6-fit")).on_click(
+                    cx.listener(|shell, _, _, cx| {
                         shell.ui.fitted = true;
                         cx.notify();
-                    })),
+                    }),
+                ),
             )
             .into_any_element()
     }

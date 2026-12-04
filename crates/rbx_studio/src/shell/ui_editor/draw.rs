@@ -130,7 +130,7 @@ impl Shell {
             false => class.to_owned(),
         };
         self.edit_gui_tree(
-            "insert",
+            t!("uieditor-step-insert"),
             |dom, database| {
                 let new = dom.new_instance(class, &name, Some(parent));
                 let seed = gui_defaults(database, class)

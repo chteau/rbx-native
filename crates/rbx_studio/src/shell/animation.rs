@@ -75,9 +75,9 @@ impl Mode {
 
     fn label(self) -> &'static str {
         match self {
-            Mode::DopeSheet => "Dope Sheet",
-            Mode::Curves => "Curve Editor",
-            Mode::Graph => "Animation Graph",
+            Mode::DopeSheet => t!("animation-mode-dope-sheet"),
+            Mode::Curves => t!("animation-mode-curves"),
+            Mode::Graph => t!("animation-mode-graph"),
         }
     }
 }
@@ -500,11 +500,13 @@ impl Shell {
             self.anim.graph.load(graph, None);
             self.anim.graph.dirty = true;
         }
-        if !restored.is_empty() {
-            self.anim.say(format!(
-                "Restored unsaved {} from the last session",
-                restored.join(" and ")
-            ));
+        match restored.as_slice() {
+            [] => {}
+            [name] => self.anim.say(t!("animation-restored", name = name)),
+            [clip, graph, ..] => {
+                self.anim
+                    .say(t!("animation-restored-both", first = clip, second = graph))
+            }
         }
     }
 
@@ -554,7 +556,8 @@ impl Shell {
             .map(|i| i.name().to_owned())
             .unwrap_or_default();
         let kinds = rig_summary(&rig);
-        self.anim.say(format!("Rig {name}: {kinds}"));
+        self.anim
+            .say(t!("animation-rig-bound", name = name, kinds = kinds));
         if frame {
             self.frame_rig(&rig, root, cx);
         }
@@ -593,7 +596,8 @@ impl Shell {
                         .get(sequence_ref)
                         .map(|i| i.name().to_string())
                         .unwrap_or_default();
-                    self.anim.fail(format!("Can't open {name}: {e}"));
+                    self.anim
+                        .fail(t!("animation-open-failed", name = name, error = e));
                     return;
                 }
             }
@@ -607,7 +611,7 @@ impl Shell {
     pub(super) fn new_animation(&mut self, cx: &mut Context<Self>) {
         self.anim.editor.load(rbx_animation::Clip::default(), None);
         self.anim.fitted = false;
-        self.anim.say("New animation");
+        self.anim.say(t!("animation-new"));
         cx.notify();
     }
 
@@ -675,7 +679,8 @@ impl Shell {
         self.record_history_change(changes);
         self.rebuild_explorer(cx);
         self.keep_draft(true);
-        self.anim.say(format!("Saved {} as a {class}", clip.name));
+        self.anim
+            .say(t!("animation-saved", name = clip.name, class = class));
         cx.notify();
     }
 
@@ -731,8 +736,13 @@ pub(super) fn rig_summary(rig: &Rig) -> String {
     );
     let total = motors + constraints;
     match (motors, constraints) {
-        (_, 0) => format!("{total} joints (Motor6D)"),
-        (0, _) => format!("{total} joints (AnimationConstraint)"),
-        _ => format!("{total} joints ({motors} Motor6D, {constraints} AnimationConstraint)"),
+        (_, 0) => tn!(total, "animation-joints-motors"),
+        (0, _) => tn!(total, "animation-joints-constraints"),
+        _ => tn!(
+            total,
+            "animation-joints-mixed",
+            motors = motors,
+            constraints = constraints
+        ),
     }
 }

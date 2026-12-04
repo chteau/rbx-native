@@ -60,26 +60,37 @@ impl Shell {
             ui::dialog(
                 460.,
                 ui::dialog_glyph("triangle-alert", ui::accent(), ui::wash()),
-                "Use this experience\u{2019}s live DataStores?",
-                format!(
-                    "Test \u{203a} Data is Live for this place, so this run reads and writes the real DataStores of experience {universe}, the data your players have, like Studio\u{2019}s Play with Enable Studio Access to API Services on. I only ask once for this place."
-                ),
+                t!("localrun2-live-title"),
+                t!("localrun2-live-body", universe = universe),
                 None,
                 vec![
-                    ui::button("live-data-cancel", "Cancel", Weight::Ghost, false)
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.cancel_live_prompt();
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    ui::button("live-data-yes", "Use live data", Weight::Secondary, false)
-                        .on_click(cx.listener(|shell, _, _, cx| shell.answer_live_prompt(true, cx)))
-                        .into_any_element(),
-                    ui::button("live-data-local", "Use local data", Weight::Primary, false)
-                        .on_click(
-                            cx.listener(|shell, _, _, cx| shell.answer_live_prompt(false, cx)),
-                        )
-                        .into_any_element(),
+                    ui::button(
+                        "live-data-cancel",
+                        t!("localrun2-cancel"),
+                        Weight::Ghost,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.cancel_live_prompt();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                    ui::button(
+                        "live-data-yes",
+                        t!("localrun2-use-live"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| shell.answer_live_prompt(true, cx)))
+                    .into_any_element(),
+                    ui::button(
+                        "live-data-local",
+                        t!("localrun2-use-local"),
+                        Weight::Primary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| shell.answer_live_prompt(false, cx)))
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),

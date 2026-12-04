@@ -46,19 +46,38 @@ impl Page {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Page::Appearance => "Appearance",
-            Page::Accessibility => "Accessibility",
-            Page::Layout => "Layout",
-            Page::Viewport => "Viewport",
-            Page::Dragger => "Dragger & snapping",
-            Page::ExplorerOutput => "Explorer & Output",
-            Page::Files => "Files & recovery",
+            Page::Appearance => t!("settingswindow4-page-appearance"),
+            Page::Accessibility => t!("settingswindow4-page-accessibility"),
+            Page::Layout => t!("settingswindow4-page-layout"),
+            Page::Viewport => t!("settingswindow4-page-viewport"),
+            Page::Dragger => t!("settingswindow4-page-dragger"),
+            Page::ExplorerOutput => t!("settingswindow4-page-explorer-output"),
+            Page::Files => t!("settingswindow4-page-files"),
             Page::Argon => "Argon",
-            Page::Ai => "AI assistants",
-            Page::Permissions => "Permissions",
-            Page::Account => "Account",
-            Page::Beta => "Beta features",
-            Page::About => "About",
+            Page::Ai => t!("settingswindow4-page-ai"),
+            Page::Permissions => t!("settingswindow4-page-permissions"),
+            Page::Account => t!("settingswindow4-page-account"),
+            Page::Beta => t!("settingswindow4-page-beta"),
+            Page::About => t!("settingswindow4-page-about"),
+        }
+    }
+
+    /// The word `from_key` knows the page by, whatever the UI language.
+    fn key(self) -> &'static str {
+        match self {
+            Page::Appearance => "appearance",
+            Page::Accessibility => "accessibility",
+            Page::Layout => "layout",
+            Page::Viewport => "viewport",
+            Page::Dragger => "dragger",
+            Page::ExplorerOutput => "explorer",
+            Page::Files => "files",
+            Page::Argon => "argon",
+            Page::Ai => "ai",
+            Page::Permissions => "permissions",
+            Page::Account => "account",
+            Page::Beta => "beta",
+            Page::About => "about",
         }
     }
 
@@ -93,33 +112,28 @@ impl Page {
     /// The page's h1 and the line under it.
     pub(super) fn heading(self) -> (&'static str, &'static str) {
         let subtitle = match self {
-            Page::Appearance => "How RbxNative looks. Changes apply as you make them.",
-            Page::Accessibility => "Motion and hit targets. RbxNative also follows the system\u{2019}s reduced-motion setting.",
-            Page::Layout => "Where the docks sit. The current arrangement is saved as you drag.",
-            Page::Viewport => "Rendering, camera and what the viewport draws on top of the scene.",
-            Page::Dragger => "How parts move under the mouse. The same switches sit in the Viewport dock.",
-            Page::ExplorerOutput => "Defaults for the Explorer tree and the Output log.",
-            Page::Files => "Recovery copies of unsaved work, and the copies Play will make, and updates.",
-            Page::Argon => "Live sync with an Argon project. The Argon dock shows the same settings.",
-            Page::Ai => "Let Claude or another MCP client read, edit and playtest the open place.",
-            Page::Permissions => "What AI assistants and plugins may look at and do. Changes apply to the next request.",
-            Page::Account => "Your Roblox access and what RbxNative shares about you.",
-            Page::Beta => "Try features before they\u{2019}re finished. Switch one off if it misbehaves.",
-            Page::About => "The version you\u{2019}re running, and the people whose work RbxNative is built on.",
+            Page::Appearance => t!("settingswindow4-appearance-subtitle"),
+            Page::Accessibility => t!("settingswindow4-accessibility-subtitle"),
+            Page::Layout => t!("settingswindow4-layout-subtitle"),
+            Page::Viewport => t!("settingswindow4-viewport-subtitle"),
+            Page::Dragger => t!("settingswindow4-dragger-subtitle"),
+            Page::ExplorerOutput => t!("settingswindow4-explorer-output-subtitle"),
+            Page::Files => t!("settingswindow4-files-subtitle"),
+            Page::Argon => t!("settingswindow4-argon-subtitle"),
+            Page::Ai => t!("settingswindow4-ai-subtitle"),
+            Page::Permissions => t!("settingswindow4-permissions-subtitle"),
+            Page::Account => t!("settingswindow4-account-subtitle"),
+            Page::Beta => t!("settingswindow4-beta-subtitle"),
+            Page::About => t!("settingswindow4-about-subtitle"),
         };
         (self.label(), subtitle)
     }
 
     /// A page by the key `RBX_STUDIO_SETTINGS_PAGE` names it with: its
-    /// label, lowercased, up to the first space.
+    /// English label, lowercased, up to the first space.
     pub(super) fn from_key(key: &str) -> Option<Page> {
         let key = key.to_lowercase();
-        Page::ALL.into_iter().find(|page| {
-            page.label()
-                .split_whitespace()
-                .next()
-                .is_some_and(|word| word.to_lowercase() == key)
-        })
+        Page::ALL.into_iter().find(|page| page.key() == key)
     }
 }
 
@@ -172,7 +186,7 @@ impl SettingsWindow {
                 ("own", 0usize),
                 "keyboard",
                 14.,
-                "Keyboard shortcuts",
+                t!("settingswindow4-keyboard-shortcuts"),
                 30.,
                 12.,
                 16.,
@@ -185,7 +199,7 @@ impl SettingsWindow {
                 ("own", 1usize),
                 "sliders-horizontal",
                 14.,
-                "Game settings",
+                t!("settingswindow4-game-settings"),
                 30.,
                 12.,
                 16.,
@@ -219,7 +233,7 @@ impl SettingsWindow {
                     .pb(px(6.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(tokens::text3())
-                    .child("OWN WINDOWS"),
+                    .child(t!("settingswindow4-own-windows")),
             )
             .child(v_flex().gap(px(2.)).children(own_windows))
             .child(div().flex_1())
@@ -228,7 +242,7 @@ impl SettingsWindow {
                     "open-config",
                     "folder",
                     14.,
-                    "Open config folder",
+                    t!("settingswindow4-open-config"),
                     30.,
                     12.,
                     16.,

@@ -170,7 +170,7 @@ impl Shell {
             return;
         }
         self.anim
-            .say(format!("Downloading {} animation(s)…", missing.len()));
+            .say(tn!(missing.len(), "animation-graph-downloading"));
         let (send, receive) = mpsc::channel();
         thread::spawn(move || {
             let results: Downloaded = missing
@@ -193,8 +193,7 @@ impl Shell {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
                 self.anim.graph.downloads = None;
-                self.anim
-                    .fail("The animation download stopped unexpectedly");
+                self.anim.fail(t!("animation-graph-download-stopped"));
                 return;
             }
         };
@@ -231,7 +230,7 @@ impl Shell {
 
     pub(super) fn anim_new_graph(&mut self, cx: &mut Context<Self>) {
         self.anim.graph.load(Graph::default(), None);
-        self.anim.say("New animation graph");
+        self.anim.say(t!("animation-graph-new"));
         cx.notify();
     }
 
@@ -274,10 +273,8 @@ impl Shell {
         self.record_history_change(changes);
         self.rebuild_explorer(cx);
         self.keep_draft(true);
-        self.anim.say(format!(
-            "Saved {} as an AnimationGraphDefinition",
-            graph.name
-        ));
+        self.anim
+            .say(t!("animation-graph-saved", name = graph.name));
         cx.notify();
     }
 
@@ -306,7 +303,7 @@ impl Shell {
             doc.inputs.clear();
             doc.subscriptions.clear();
             if !removed {
-                self.anim.warn("The output node stays");
+                self.anim.warn(t!("animation-graph-output-stays"));
             }
         }
         cx.notify();

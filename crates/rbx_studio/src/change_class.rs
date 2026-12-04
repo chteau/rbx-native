@@ -198,16 +198,24 @@ pub(crate) fn summary(plans: &[Plan]) -> String {
     if dropped.len() > NAMED {
         names.push_str(", …");
     }
-    let properties = |plan: &Plan| match plan.kept.len() + plan.reset.len() {
-        1 => "1 property".to_owned(),
-        count => format!("{count} properties"),
-    };
+    let properties =
+        |plan: &Plan| tn!(plan.kept.len() + plan.reset.len(), "misc1-class-properties");
     match (plans, dropped.len()) {
         ([], _) => String::new(),
-        ([plan], 0) => format!("Keeps {} · drops none", properties(plan)),
-        ([plan], count) => format!("Keeps {} · drops {count}: {names}", properties(plan)),
-        (_, 0) => format!("Keeps every property of all {}", plans.len()),
-        (_, count) => format!("Drops {count} across {}: {names}", plans.len()),
+        ([plan], 0) => t!("misc1-class-keeps-all", properties = properties(plan)),
+        ([plan], count) => t!(
+            "misc1-class-keeps-drops",
+            properties = properties(plan),
+            count = count,
+            names = names
+        ),
+        (_, 0) => t!("misc1-class-many-keeps-all", total = plans.len()),
+        (_, count) => t!(
+            "misc1-class-many-drops",
+            count = count,
+            total = plans.len(),
+            names = names
+        ),
     }
 }
 

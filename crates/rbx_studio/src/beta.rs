@@ -36,8 +36,10 @@ fn with_stored<T>(f: impl FnOnce(&mut Choices) -> T) -> T {
 pub(crate) struct Feature {
     /// The stable name `beta.json` stores.
     pub(crate) id: &'static str,
+    /// A catalog key in the tables here, its text as [`features`] returns it.
     pub(crate) name: &'static str,
-    /// One or two sentences: what it does and what is unfinished.
+    /// One or two sentences: what it does and what is unfinished. Keyed like
+    /// `name`.
     pub(crate) description: &'static str,
 }
 
@@ -45,68 +47,68 @@ pub(crate) struct Feature {
 pub(crate) const FEATURES: &[Feature] = &[
     Feature {
         id: crate::shell::COEDIT_BETA_ID,
-        name: "Live co-editing",
-        description: "Shares edits live with others in the place's Team Presence room (hosted relay only). Remote edits are undo steps of their own; concurrent script edits are merged, with conflicts kept side by side.",
+        name: key!("beta-coedit-name"),
+        description: key!("beta-coedit-describe"),
     },
     Feature {
         id: crate::update_planning::BETA_ID,
-        name: "Update planning",
-        description: "Countdown icons on autopilot: timers over the current icon, uploaded for review early, swapped in at their time by the editor or a background helper the OS runs while the PC is on. Not yet tried against Roblox: the icon swap needs the key's legacy-universe:manage permission.",
+        name: key!("beta-update-planning-name"),
+        description: key!("beta-update-planning-describe"),
     },
     Feature {
         id: LUAU_EXPORTS_BETA_ID,
-        name: "Luau Exports and Cyclic Requires",
-        description: "export local, export const and export function in a ModuleScript, like Studio's beta of the same name: the module returns a table of what it exports, and two modules that export can require each other. Mixing export with a top-level return is a compile error there too.",
+        name: key!("beta-luau-exports-name"),
+        description: key!("beta-luau-exports-describe"),
     },
     Feature {
         id: crate::camera::ORTHOGRAPHIC_BETA_ID,
-        name: "Orthographic Camera",
-        description: "The 3D view follows the place camera's ProjectionType, OrthographicSize and OrthographicMode, like Studio's beta of the same name: set workspace.CurrentCamera.ProjectionType to Orthographic and the view goes flat at that size, and zooming writes the size back.",
+        name: key!("beta-orthographic-name"),
+        description: key!("beta-orthographic-describe"),
     },
     Feature {
         id: crate::workspace_view::camera_row::BETA_ID,
-        name: "New Studio Camera Controls",
-        description: "The edit camera flies like Studio's beta of the same name: Adaptive, FPS and Orbit modes under the View Selector, fly speed that follows the focus distance, wheel zoom towards the cursor, Alt + right drag to dolly, and Focus that glides in and frames the selection at 70% of the view.",
+        name: key!("beta-camera-controls-name"),
+        description: key!("beta-camera-controls-describe"),
     },
     Feature {
         id: crate::transform::NEXT_GEN_DRAGGERS_BETA_ID,
-        name: "Next-Gen Draggers",
-        description: "Move and Rotate handles in the look of Studio's beta of the same name: its colours, smaller and thinner handles, positive arrows only with a square to drag along each plane, and rings drawn on their near half inside a white view ring, with a trackball inside them for a free turn.",
+        name: key!("beta-draggers-name"),
+        description: key!("beta-draggers-describe"),
     },
     Feature {
         id: crate::explorer::insert::UI_PARTICLES_BETA_ID,
-        name: "UI Particles",
-        description: "Lists ParticleEmitter2D in the Explorer's insert picker and the UI Editor's +, like Studio's beta of the same name. Particles draw on screen, on the UI Editor canvas and on BillboardGuis and SurfaceGuis whether this is on or not, and scripts can Emit and Clear them.",
+        name: key!("beta-ui-particles-name"),
+        description: key!("beta-ui-particles-describe"),
     },
     Feature {
         id: crate::shell::UGC_VISUAL_BETA_ID,
-        name: "Visualizing UGC Validation",
-        description: "Click a finding in Check Avatar Item and the 3D view draws where it failed on the item, in Studio's colours: open edges of a mesh that isn't watertight, and the vertices of a cage whose UVs moved off the template. Other checks have no spot to point at and draw nothing, as in Studio.",
+        name: key!("beta-ugc-visual-name"),
+        description: key!("beta-ugc-visual-describe"),
     },
     Feature {
         id: crate::properties::MATERIAL_VARIANT_ALPHA_MODE_BETA_ID,
-        name: "MaterialVariant Alpha Mode",
-        description: "Lists AlphaMode on a MaterialVariant and draws each mode the way Studio's beta of the same name does: Overlay shows the part colour where the colour map is clear, TintMask tints only where it is opaque, and Transparency cuts the surface out below half alpha. Off, the alpha is ignored, as in Studio, but the property still saves.",
+        name: key!("beta-alpha-mode-name"),
+        description: key!("beta-alpha-mode-describe"),
     },
     Feature {
         id: crate::shell::VIDEO_UPLOADS_BETA_ID,
-        name: "Video Uploads",
-        description: "Import takes .mp4 and .mov, like Studio's beta of the same name: Roblox's limits (5 minutes, 4096x2160, 3.75 GB) are checked first, the 2,000 Robux price is asked before anything goes up, and the video lands as a VideoFrame. Roblox takes videos only from 13+ ID-verified accounts.",
+        name: key!("beta-video-uploads-name"),
+        description: key!("beta-video-uploads-describe"),
     },
     Feature {
         id: crate::shell::AUTO_REIMPORT_BETA_ID,
-        name: "Auto-Reimport",
-        description: "Reimport for imported 3D models, like Studio's beta of the same name: the Explorer's menu can reimport a model from its file, pick the file, and turn on Auto-Reimport, which reimports whenever the file is saved, for this session. Each reimport uploads the file again, so the meshes get new asset ids.",
+        name: key!("beta-auto-reimport-name"),
+        description: key!("beta-auto-reimport-describe"),
     },
     Feature {
         id: SOLID_MESHES_BETA_ID,
-        name: "Solid Modeling On Meshes",
-        description: "Union, Intersect and Negate take MeshParts, like Studio's beta of the same name: a mesh carves as its own triangles, and one that isn't closed is refused in Studio's words. Studio makes a MeshPart that saves only as a box and can't be separated; this makes a union, so the shape saves and Separate gives the MeshPart back. Off, a MeshPart carves as its box.",
+        name: key!("beta-solid-meshes-name"),
+        description: key!("beta-solid-meshes-describe"),
     },
     Feature {
         id: IF_LOCAL_BETA_ID,
-        name: "If Local/Const Bindings",
-        description: "if local, if const and while local/while const, like Studio's beta of the same name: a binding scoped to the block that runs only when its value is truthy. One name and one value for now, as in Studio. Script Analysis knows the syntax too.",
+        name: key!("beta-if-local-name"),
+        description: key!("beta-if-local-describe"),
     },
 ];
 
@@ -117,8 +119,8 @@ pub(crate) const IF_LOCAL_BETA_ID: &str = "if-local";
 /// exercised (and captured) while [`FEATURES`] is empty. It gates nothing.
 pub(crate) const SAMPLE: Feature = Feature {
     id: "sample",
-    name: "Sample feature",
-    description: "Gates nothing. Listed only when RBX_STUDIO_BETA_SAMPLE is set, to try the page.",
+    name: key!("beta-sample-name"),
+    description: key!("beta-sample-describe"),
 };
 
 /// The stored choices. Pure; the app's copies are behind the functions
@@ -198,11 +200,16 @@ impl Choices {
     }
 }
 
-/// [`FEATURES`], plus [`SAMPLE`] when `RBX_STUDIO_BETA_SAMPLE` is set.
+/// [`FEATURES`], plus [`SAMPLE`] when `RBX_STUDIO_BETA_SAMPLE` is set, in the
+/// UI's language.
 pub(crate) fn features() -> Vec<Feature> {
     let mut all = FEATURES.to_vec();
     if std::env::var("RBX_STUDIO_BETA_SAMPLE").is_ok_and(|value| !value.is_empty()) {
         all.push(SAMPLE);
+    }
+    for feature in &mut all {
+        feature.name = crate::i18n::text(feature.name);
+        feature.description = crate::i18n::text(feature.description);
     }
     all
 }
@@ -248,7 +255,7 @@ pub(crate) fn chosen(id: &str) -> bool {
 /// Stores a choice; it applies at the next launch.
 pub(crate) fn choose(id: &str, on: bool) -> std::io::Result<()> {
     let path =
-        stored_path().ok_or_else(|| std::io::Error::other("no config directory for beta.json"))?;
+        stored_path().ok_or_else(|| std::io::Error::other(t!("beta-error-no-config-dir")))?;
     with_stored(|choices| {
         choices.set(id, on);
         choices.save(&path)
@@ -258,7 +265,7 @@ pub(crate) fn choose(id: &str, on: bool) -> std::io::Result<()> {
 /// Switches every listed feature back off, saved the way [`choose`] saves.
 pub(crate) fn reset_all() -> std::io::Result<()> {
     let path =
-        stored_path().ok_or_else(|| std::io::Error::other("no config directory for beta.json"))?;
+        stored_path().ok_or_else(|| std::io::Error::other(t!("beta-error-no-config-dir")))?;
     with_stored(|choices| {
         choices.reset(&features());
         choices.save(&path)

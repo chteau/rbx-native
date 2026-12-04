@@ -43,19 +43,19 @@ impl DataMode {
     /// What the mode means, as its menu row's tooltip.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            DataMode::Kept => "DataStores are kept from one local run of this place to the next.",
-            DataMode::Fresh => "Every local run of this place starts with empty DataStores.",
-            DataMode::Live => "Studio access to API services is on: local runs of this published place read and write its experience\u{2019}s real DataStores. The first one asks before it starts.",
-            DataMode::Off => "Studio access to API services is off: DataStore calls fail as they do in Studio.",
+            DataMode::Kept => t!("localrun2-data-kept-hint"),
+            DataMode::Fresh => t!("localrun2-data-fresh-hint"),
+            DataMode::Live => t!("localrun2-data-live-hint"),
+            DataMode::Off => t!("localrun2-data-off-hint"),
         }
     }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            DataMode::Kept => "Data: Kept",
-            DataMode::Fresh => "Data: Fresh",
-            DataMode::Live => "Data: Live",
-            DataMode::Off => "Data: Off",
+            DataMode::Kept => t!("localrun2-data-kept"),
+            DataMode::Fresh => t!("localrun2-data-fresh"),
+            DataMode::Live => t!("localrun2-data-live"),
+            DataMode::Off => t!("localrun2-data-off"),
         }
     }
 }
@@ -197,24 +197,24 @@ pub(crate) fn go_live(
     mode: DataMode,
     services: &mut rbx_lua::server::Services,
 ) -> String {
-    let local = |why: &str| format!("DataStores: local ({why})");
+    let local = |why: &str| t!("localrun2-stores-local", why = why);
     match mode {
-        DataMode::Off => return local("Studio access to API services is off"),
-        DataMode::Kept | DataMode::Fresh => return local("Test \u{203a} Data isn\u{2019}t Live"),
+        DataMode::Off => return local(t!("localrun2-why-api-off")),
+        DataMode::Kept | DataMode::Fresh => return local(t!("localrun2-why-not-live")),
         DataMode::Live => {}
     }
     let Some(link) = crate::home::link_of(path) else {
-        return local("the place isn\u{2019}t published");
+        return local(t!("localrun2-why-unpublished"));
     };
     let read_only = std::env::var("RBXNATIVE_LOCAL_RUN_READONLY").is_ok_and(|v| v == "1");
     match rbx_sim::live::connect(link.universe_id, read_only) {
         Ok(live) => {
             services.live = Some(live);
-            format!(
-                "DataStores: live, experience {}{}",
-                link.universe_id,
-                if read_only { " (read-only)" } else { "" }
-            )
+            if read_only {
+                t!("localrun2-stores-live-read-only", id = link.universe_id)
+            } else {
+                t!("localrun2-stores-live", id = link.universe_id)
+            }
         }
         Err(why) => local(&why.reason()),
     }

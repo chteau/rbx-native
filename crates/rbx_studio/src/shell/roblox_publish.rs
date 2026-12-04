@@ -125,7 +125,7 @@ impl Shell {
     /// The two File menu commands. An unlinked file picks its game first
     /// and then asks to confirm `mode`.
     pub(crate) fn upload_to_roblox(&mut self, mode: PublishMode, cx: &mut Context<Self>) {
-        if self.offline_refuses("Publishing", cx) {
+        if self.offline_refuses(t!("robloxpublish-publishing"), cx) {
             return;
         }
         match home::link_of(&self.path) {
@@ -143,9 +143,9 @@ impl Shell {
     /// Publish All's upload of this place to its link, without the
     /// confirmation (Publish All asked once for every place).
     pub(super) fn publish_linked(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let link = home::link_of(&self.path).ok_or("Not linked to a Roblox place")?;
+        let link = home::link_of(&self.path).ok_or(t!("robloxpublish-not-linked"))?;
         if self.roblox.busy {
-            return Err("An upload is already in progress".into());
+            return Err(t!("robloxpublish-upload-in-progress").into());
         }
         let target = Target {
             universe_id: link.universe_id,
@@ -159,7 +159,7 @@ impl Shell {
     /// and a failed upload's "Change place…": brings the game picker
     /// forward, opening it if it isn't.
     pub(crate) fn open_roblox_link(&mut self, then: Option<PublishMode>, cx: &mut Context<Self>) {
-        if self.offline_refuses("Link to Roblox Place", cx) {
+        if self.offline_refuses(t!("robloxpublish-link-command"), cx) {
             return;
         }
         self.roblox.dialog = None;
@@ -242,9 +242,10 @@ impl Shell {
                 super::play::copy_name::unmark(&self.play.copy_name, &experience.name).to_owned();
         }
         if let Err(message) = link(&self.path, target, Some(experience.name.clone())) {
-            let feedback = Feedback::Error(format!(
-                "Linking to place {} failed: {message}",
-                target.place_id
+            let feedback = Feedback::Error(t!(
+                "robloxpublish-link-failed",
+                place = target.place_id,
+                message = message
             ));
             self.output.push(SOURCE, feedback.clone());
             self.command_bar.set_feedback(feedback);
@@ -256,9 +257,10 @@ impl Shell {
         self.roblox.changes += 1;
         self.output.push(
             SOURCE,
-            Feedback::Output(format!(
-                "Linked to place {} of {}",
-                target.place_id, experience.name
+            Feedback::Output(t!(
+                "robloxpublish-linked",
+                place = target.place_id,
+                name = experience.name
             )),
         );
         if let Some(note) = note {
@@ -359,14 +361,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.roblox.busy {
-            self.output.push(
-                SOURCE,
-                Feedback::Error(format!(
-                    "{} place {} didn\u{2019}t start: an upload is already in progress.",
-                    verb(mode).0,
-                    target.place_id
-                )),
-            );
+            let message = match mode {
+                PublishMode::Saved => {
+                    t!("robloxpublish-save-not-started", place = target.place_id)
+                }
+                PublishMode::Published => {
+                    t!("robloxpublish-publish-not-started", place = target.place_id)
+                }
+            };
+            self.output.push(SOURCE, Feedback::Error(message));
             cx.notify();
             return;
         }
@@ -390,11 +393,13 @@ impl Shell {
         // upload runs aren't in it.
         let warning = not_updated(&self.dom);
         self.roblox.busy = true;
-        self.command_bar.set_feedback(Feedback::Output(format!(
-            "{} place {}\u{2026}",
-            verb(mode).0,
-            target.place_id
-        )));
+        let progress = match mode {
+            PublishMode::Saved => t!("robloxpublish-saving", place = target.place_id),
+            PublishMode::Published => {
+                t!("robloxpublish-publishing-place", place = target.place_id)
+            }
+        };
+        self.command_bar.set_feedback(Feedback::Output(progress));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx

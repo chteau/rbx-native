@@ -26,9 +26,7 @@ pub(crate) fn parse_user_id(text: &str) -> Result<u64, String> {
     let text = text.trim();
     match text.parse::<u64>() {
         Ok(id) if id > 0 && text.bytes().all(|b| b.is_ascii_digit()) => Ok(id),
-        _ => Err(format!(
-            "\u{201c}{text}\u{201d} is not a UserId: type the player\u{2019}s number, such as 156"
-        )),
+        _ => Err(t!("rig4-user-id-invalid", text = text)),
     }
 }
 
@@ -87,17 +85,17 @@ impl RigDialog {
     pub(crate) fn explanation(&self) -> Option<&'static str> {
         if let Some(rig_type) = self.avatar_type.filter(|_| self.body_fixed()) {
             Some(match (rig_type, self.character) {
-                (RigType::R6, Character::Player) => "Built as R6: the player\u{2019}s R15 body parts and scales are converted; no API key needed.",
-                (RigType::R15, Character::Player) => "Built as R15: an R6 player gets the standard R15 body; no API key needed.",
-                (RigType::R6, _) => "Built as R6: your R15 body parts and scales are converted.",
-                (RigType::R15, _) => "Built as R15: an R6 avatar gets the standard R15 body.",
+                (RigType::R6, Character::Player) => t!("rig4-built-r6-player"),
+                (RigType::R15, Character::Player) => t!("rig4-built-r15-player"),
+                (RigType::R6, _) => t!("rig4-built-r6-avatar"),
+                (RigType::R15, _) => t!("rig4-built-r15-avatar"),
             })
         } else if self.character == Character::Player {
-            Some("Type, shape and scale come from that player\u{2019}s public avatar. No API key needed.")
+            Some(t!("rig4-from-player"))
         } else if self.body_fixed() {
-            Some("Type, shape and scale come from your Roblox avatar.")
+            Some(t!("rig4-from-avatar"))
         } else if self.r6_only() {
-            Some("R6 has one body: Feminine and Rthro need R15.")
+            Some(t!("rig4-r6-one-body"))
         } else {
             None
         }
@@ -120,7 +118,7 @@ impl Shell {
     fn segmented(
         &self,
         row: &'static str,
-        items: Vec<(&'static str, bool, bool, Pick)>,
+        items: Vec<(&'static str, &'static str, bool, bool, Pick)>,
         cx: &mut Context<Self>,
     ) -> Div {
         h_flex()
@@ -130,38 +128,42 @@ impl Shell {
             .border_1()
             .border_color(tokens::border())
             .bg(tokens::dock())
-            .children(items.into_iter().map(|(label, selected, enabled, pick)| {
-                let segment = h_flex()
-                    .id(SharedString::from(format!("rig-{row}-{label}")))
-                    .h(px(ui::button_height(true)))
-                    .px(px(12.))
-                    .items_center()
-                    .rounded(px(4.))
-                    .text_size(px(12.))
-                    .child(label);
-                if selected {
-                    segment
-                        .bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                        .font_weight(FontWeight::SEMIBOLD)
-                } else if enabled {
-                    segment
-                        .text_color(tokens::text2())
-                        .cursor_pointer()
-                        .hover(|this| this.bg(ui::wash()))
-                        .on_click(cx.listener(move |shell, _, _, cx| {
-                            if let Some(dialog) = shell.rig_dialog.as_mut() {
-                                let before = dialog.character;
-                                pick(dialog);
-                                shell.rig_user_focus = before != Character::Player
-                                    && dialog.character == Character::Player;
-                            }
-                            cx.notify();
-                        }))
-                } else {
-                    segment.text_color(tokens::text3()).opacity(0.5)
-                }
-            }))
+            .children(
+                items
+                    .into_iter()
+                    .map(|(id, label, selected, enabled, pick)| {
+                        let segment = h_flex()
+                            .id(SharedString::from(format!("rig-{row}-{id}")))
+                            .h(px(ui::button_height(true)))
+                            .px(px(12.))
+                            .items_center()
+                            .rounded(px(4.))
+                            .text_size(px(12.))
+                            .child(label);
+                        if selected {
+                            segment
+                                .bg(tokens::accent_soft())
+                                .text_color(tokens::check_on())
+                                .font_weight(FontWeight::SEMIBOLD)
+                        } else if enabled {
+                            segment
+                                .text_color(tokens::text2())
+                                .cursor_pointer()
+                                .hover(|this| this.bg(ui::wash()))
+                                .on_click(cx.listener(move |shell, _, _, cx| {
+                                    if let Some(dialog) = shell.rig_dialog.as_mut() {
+                                        let before = dialog.character;
+                                        pick(dialog);
+                                        shell.rig_user_focus = before != Character::Player
+                                            && dialog.character == Character::Player;
+                                    }
+                                    cx.notify();
+                                }))
+                        } else {
+                            segment.text_color(tokens::text3()).opacity(0.5)
+                        }
+                    }),
+            )
     }
 
     fn rig_row(&self, label: &'static str, control: Div) -> Div {
@@ -186,80 +188,116 @@ impl Shell {
             vec![
                 (
                     "Avatar\u{2019}s type",
+                    t!("rig4-avatar-type"),
                     d.avatar_type.is_none(),
                     true,
                     (|d| d.avatar_type = None) as Pick,
                 ),
-                ("R6", d.avatar_type == Some(RigType::R6), true, |d| {
+                ("R6", "R6", d.avatar_type == Some(RigType::R6), true, |d| {
                     d.avatar_type = Some(RigType::R6)
                 }),
-                ("R15", d.avatar_type == Some(RigType::R15), true, |d| {
-                    d.avatar_type = Some(RigType::R15)
-                }),
+                (
+                    "R15",
+                    "R15",
+                    d.avatar_type == Some(RigType::R15),
+                    true,
+                    |d| d.avatar_type = Some(RigType::R15),
+                ),
             ]
         } else {
             vec![
                 (
                     "R6",
+                    "R6",
                     d.rig_type == RigType::R6,
                     true,
                     (|d| d.set_rig_type(RigType::R6)) as Pick,
                 ),
-                ("R15", d.rig_type == RigType::R15, true, |d| {
+                ("R15", "R15", d.rig_type == RigType::R15, true, |d| {
                     d.set_rig_type(RigType::R15)
                 }),
             ]
         };
         let shapes = [
-            ("Masculine", BodyShape::Masculine),
-            ("Feminine", BodyShape::Feminine),
+            (
+                "Masculine",
+                t!("rig4-shape-masculine"),
+                BodyShape::Masculine,
+            ),
+            ("Feminine", t!("rig4-shape-feminine"), BodyShape::Feminine),
         ]
-        .map(|(label, shape)| {
+        .map(|(id, label, shape)| {
             let pick: Pick = match shape {
                 BodyShape::Masculine => |d| d.shape = BodyShape::Masculine,
                 BodyShape::Feminine => |d| d.shape = BodyShape::Feminine,
             };
-            (label, d.shape == shape, d.shape_enabled(shape), pick)
+            (id, label, d.shape == shape, d.shape_enabled(shape), pick)
         });
         let scales = [
-            ("Classic", BodyScale::Classic),
-            ("Rthro Normal", BodyScale::RthroNormal),
-            ("Rthro Slender", BodyScale::RthroSlender),
+            ("Classic", t!("rig4-scale-classic"), BodyScale::Classic),
+            (
+                "Rthro Normal",
+                t!("rig4-scale-rthro-normal"),
+                BodyScale::RthroNormal,
+            ),
+            (
+                "Rthro Slender",
+                t!("rig4-scale-rthro-slender"),
+                BodyScale::RthroSlender,
+            ),
         ]
-        .map(|(label, scale)| {
+        .map(|(id, label, scale)| {
             let pick: Pick = match scale {
                 BodyScale::Classic => |d| d.scale = BodyScale::Classic,
                 BodyScale::RthroNormal => |d| d.scale = BodyScale::RthroNormal,
                 BodyScale::RthroSlender => |d| d.scale = BodyScale::RthroSlender,
             };
-            (label, d.scale == scale, d.scale_enabled(scale), pick)
+            (id, label, d.scale == scale, d.scale_enabled(scale), pick)
         });
         let characters = vec![
             (
                 "Mannequin",
+                t!("rig4-character-mannequin"),
                 d.character == Character::Mannequin,
                 true,
                 (|d| d.character = Character::Mannequin) as Pick,
             ),
-            ("My Avatar", d.character == Character::MyAvatar, true, |d| {
-                d.character = Character::MyAvatar
-            }),
-            ("Player", d.character == Character::Player, true, |d| {
-                d.character = Character::Player
-            }),
+            (
+                "My Avatar",
+                t!("rig4-my-avatar"),
+                d.character == Character::MyAvatar,
+                true,
+                |d| d.character = Character::MyAvatar,
+            ),
+            (
+                "Player",
+                t!("rig4-character-player"),
+                d.character == Character::Player,
+                true,
+                |d| d.character = Character::Player,
+            ),
         ];
         let body = v_flex()
             .px(px(20.))
             .pt(px(14.))
             .pl(px(78.))
             .gap(px(14.))
-            .child(self.rig_row("Rig Type", self.segmented("type", types, cx)))
-            .child(self.rig_row("Body Shape", self.segmented("shape", shapes.into(), cx)))
-            .child(self.rig_row("Body Scale", self.segmented("scale", scales.into(), cx)))
-            .child(self.rig_row("Character", self.segmented("character", characters, cx)))
+            .child(self.rig_row(t!("rig4-rig-type"), self.segmented("type", types, cx)))
+            .child(self.rig_row(
+                t!("rig4-body-shape"),
+                self.segmented("shape", shapes.into(), cx),
+            ))
+            .child(self.rig_row(
+                t!("rig4-body-scale"),
+                self.segmented("scale", scales.into(), cx),
+            ))
+            .child(self.rig_row(
+                t!("rig4-character"),
+                self.segmented("character", characters, cx),
+            ))
             .when(d.character == Character::Player, |this| {
                 this.child(self.rig_row(
-                    "User Id",
+                    t!("rig4-user-id"),
                     h_flex().child(Input::new(&self.rig_user).small().w(px(220.))),
                 ))
             })
@@ -275,17 +313,17 @@ impl Shell {
                 .child(ui::dialog(
                     520.,
                     ui::dialog_glyph("users", ui::accent(), ui::wash()),
-                    "Rig Builder",
-                    "Insert a character with a Humanoid, ready for animation.".to_string(),
+                    t!("rig4-rig-builder"),
+                    t!("rig4-dialog-describe"),
                     Some(body),
                     vec![
-                        ui::button("rig-cancel", "Cancel", Weight::Secondary, false)
+                        ui::button("rig-cancel", t!("rig4-cancel"), Weight::Secondary, false)
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.rig_dialog = None;
                                 cx.notify();
                             }))
                             .into_any_element(),
-                        ui::button("rig-insert", "Insert", Weight::Primary, false)
+                        ui::button("rig-insert", t!("rig4-insert"), Weight::Primary, false)
                             .on_click(cx.listener(|shell, _, _, cx| shell.confirm_rig_dialog(cx)))
                             .into_any_element(),
                     ],
@@ -302,16 +340,10 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-rig-builder",
             gpui_kit::assets::IconName::Users,
-            "Character",
+            t!("rig4-character"),
             cx,
         )
-        .tooltip(|window, cx| {
-            crate::shell::tooltip::text(
-                "Character \u{2014} the Rig Builder: insert an R6 or R15 character",
-                window,
-                cx,
-            )
-        })
+        .tooltip(|window, cx| crate::shell::tooltip::text(t!("rig4-character-tooltip"), window, cx))
         .on_click(cx.listener(|shell, _, _, cx| {
             crate::shell::ribbon::RibbonCommand::RigBuilder.run(shell, cx);
         }))
@@ -325,15 +357,11 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-animation",
             gpui_kit::assets::IconName::Film,
-            "Clip Editor",
+            t!("rig4-clip-editor"),
             cx,
         )
         .tooltip(|window, cx| {
-            crate::shell::tooltip::text(
-                "Clip Editor \u{2014} the Animation Editor: key a rig, import from Blender, build animation graphs",
-                window,
-                cx,
-            )
+            crate::shell::tooltip::text(t!("rig4-clip-editor-tooltip"), window, cx)
         })
         .on_click(cx.listener(|shell, _, _, cx| {
             crate::shell::ribbon::RibbonCommand::AnimationEditor.run(shell, cx);

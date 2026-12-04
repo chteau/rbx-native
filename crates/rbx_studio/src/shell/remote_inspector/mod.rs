@@ -41,6 +41,8 @@ pub(crate) struct RemoteInspectorDock {
     filter: Filter,
     /// The remote name field, made once a window can make it.
     input: Option<(Entity<InputState>, Subscription)>,
+    /// The language the field's placeholder was written in.
+    lang: usize,
     picked: Option<u64>,
     /// Argument tree nodes folded shut, by their path of keys.
     folded: HashSet<String>,
@@ -90,9 +92,12 @@ fn cell(width: f32, text: impl Into<SharedString>) -> Div {
 
 fn bytes_text(bytes: usize) -> String {
     if bytes >= 10_000 {
-        format!("{:.1} KB", bytes as f64 / 1000.0)
+        t!(
+            "remoteinspector-kilobytes",
+            n = format!("{:.1}", bytes as f64 / 1000.0)
+        )
     } else {
-        format!("{bytes} B")
+        t!("remoteinspector-bytes", n = bytes)
     }
 }
 
@@ -100,7 +105,7 @@ fn short_direction(direction: Direction) -> &'static str {
     match direction {
         Direction::ToServer => "C → S",
         Direction::ToClient => "S → C",
-        Direction::ToAll => "S → all",
+        Direction::ToAll => t!("remoteinspector-way-all-short"),
     }
 }
 
@@ -135,7 +140,7 @@ impl Shell {
                 "remote-inspector-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Remote Inspector options",
+                t!("remoteinspector-options"),
             ),
             self.move_items(Panel::RemoteInspector),
             cx,
@@ -146,12 +151,7 @@ impl Shell {
                 .p(px(12.))
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text2())
-                .child(
-                    "Start Run (local), Play (local) or Server & Clients to watch its remotes: \
-                     every RemoteEvent, UnreliableRemoteEvent and RemoteFunction call each way, \
-                     its arguments, bytes and script line, the rates per remote and per player, \
-                     and what Roblox's limits or the simulated network dropped.",
-                );
+                .child(t!("remoteinspector-empty"));
             return (
                 Some(overflow.into_any_element()),
                 Some(empty.into_any_element()),
@@ -172,10 +172,18 @@ impl Shell {
     }
 
     fn ensure_remote_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.remote_inspector.input.is_some() {
+        if let Some((input, _)) = &self.remote_inspector.input {
+            if crate::i18n::changed(&mut self.remote_inspector.lang) {
+                input.update(cx, |input, cx| {
+                    input.set_placeholder(t!("remoteinspector-name-placeholder"), window, cx)
+                });
+            }
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Remote name contains"));
+        self.remote_inspector.lang = crate::i18n::generation();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("remoteinspector-name-placeholder"))
+        });
         let subscription = cx.subscribe(&input, |shell, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 shell.remote_inspector.filter.name = input.read(cx).value().to_string();
@@ -198,19 +206,17 @@ impl Shell {
         let filter = &self.remote_inspector.filter;
         let player_toggle = |label: String, player: Option<String>| {
             let on = filter.player == player;
-            toggle(
-                SharedString::from(format!("remote-player-{label}")),
-                label,
-                on,
+            let id = player.as_deref().unwrap_or("All players");
+            toggle(SharedString::from(format!("remote-player-{id}")), label, on).on_click(
+                cx.listener(move |shell, _, _, cx| {
+                    shell.remote_inspector.filter.player = player.clone();
+                    cx.notify();
+                }),
             )
-            .on_click(cx.listener(move |shell, _, _, cx| {
-                shell.remote_inspector.filter.player = player.clone();
-                cx.notify();
-            }))
         };
         let direction_toggle = |label: &'static str, direction: Option<Direction>| {
             toggle(
-                SharedString::from(format!("remote-direction-{label}")),
+                SharedString::from(format!("remote-direction-{direction:?}")),
                 label,
                 filter.direction == direction,
             )
@@ -230,22 +236,32 @@ impl Shell {
                 this.child(div().w(px(180.)).child(Input::new(input).xsmall()))
             })
             .child(separator())
-            .child(player_toggle("All players".into(), None))
+            .child(player_toggle(
+                t!("remoteinspector-all-players").into(),
+                None,
+            ))
             .children(
                 players
                     .into_iter()
                     .map(|p| player_toggle(p.clone(), Some(p))),
             )
             .child(separator())
-            .child(direction_toggle("Both ways", None))
+            .child(direction_toggle(t!("remoteinspector-both-ways"), None))
             .child(direction_toggle("C → S", Some(Direction::ToServer)))
             .child(direction_toggle("S → C", Some(Direction::ToClient)))
-            .child(direction_toggle("S → all", Some(Direction::ToAll)))
+            .child(direction_toggle(
+                short_direction(Direction::ToAll),
+                Some(Direction::ToAll),
+            ))
             .child(div().flex_1())
             .child(
                 toggle(
                     "remote-pause",
-                    if paused { "Resume" } else { "Pause" },
+                    if paused {
+                        t!("remoteinspector-resume")
+                    } else {
+                        t!("remoteinspector-pause")
+                    },
                     paused,
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
@@ -253,12 +269,16 @@ impl Shell {
                 })),
             )
             .child(
-                ui::button("remote-clear", "Clear", ui::Weight::Ghost, true).on_click(cx.listener(
-                    |shell, _, _, cx| {
-                        shell.remote_inspector.picked = None;
-                        shell.remote_store_update(Store::clear, cx);
-                    },
-                )),
+                ui::button(
+                    "remote-clear",
+                    t!("remoteinspector-clear"),
+                    ui::Weight::Ghost,
+                    true,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.remote_inspector.picked = None;
+                    shell.remote_store_update(Store::clear, cx);
+                })),
             )
             .child(
                 ui::button("remote-csv", "CSV", ui::Weight::Ghost, true)
@@ -292,17 +312,21 @@ impl Shell {
                 .gap(px(1.))
                 .border_t_1()
                 .border_color(tokens::border())
-                .child(heading("ARGUMENTS"))
+                .child(heading(t!("remoteinspector-arguments-heading")))
                 .child(small(format!(
                     "{}  ·  {}  ·  {}  ·  {}",
                     row.call.path,
-                    row.call.direction.label(),
+                    match row.call.direction {
+                        Direction::ToServer => t!("remoteinspector-way-to-server"),
+                        Direction::ToClient => t!("remoteinspector-way-to-client"),
+                        Direction::ToAll => t!("remoteinspector-way-to-all"),
+                    },
                     bytes_text(row.call.bytes),
                     row.call
                         .caller
                         .as_ref()
                         .map(|c| format!("{}:{}", c.script, c.line))
-                        .unwrap_or_else(|| "no script line".into()),
+                        .unwrap_or_else(|| t!("remoteinspector-no-script-line").into()),
                 )))
                 .children(arg_tree(
                     &row.call.args,
@@ -322,21 +346,21 @@ impl Shell {
                     .px(px(8.))
                     .gap(px(8.))
                     .text_color(tokens::text3())
-                    .child(cell(54., "Time"))
-                    .child(cell(48., "Way"))
-                    .child(cell(130., "Remote"))
-                    .child(cell(64., "Player"))
+                    .child(cell(54., t!("remoteinspector-column-time")))
+                    .child(cell(48., t!("remoteinspector-column-way")))
+                    .child(cell(130., t!("remoteinspector-column-remote")))
+                    .child(cell(64., t!("remoteinspector-column-player")))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .text_size(tokens::text_xs())
-                            .child("Arguments"),
+                            .child(t!("remoteinspector-column-arguments")),
                     )
-                    .child(cell(52., "Bytes"))
-                    .child(cell(96., "Script"))
-                    .child(cell(120., "Flag")),
+                    .child(cell(52., t!("remoteinspector-column-bytes")))
+                    .child(cell(96., t!("remoteinspector-column-script")))
+                    .child(cell(120., t!("remoteinspector-column-flag"))),
             )
             .child(
                 v_flex()
@@ -348,7 +372,7 @@ impl Shell {
                         this.child(
                             div()
                                 .px(px(8.))
-                                .child(small("No calls yet. Fire a remote in the running game.")),
+                                .child(small(t!("remoteinspector-no-calls"))),
                         )
                     })
                     .children(rows.into_iter().map(|(id, row)| {
@@ -389,9 +413,9 @@ impl Shell {
         let Some(script) = self.remote_caller_script(&caller.script) else {
             self.output.push(
                 "Play",
-                crate::command_bar::Feedback::Warning(format!(
-                    "{} only exists in the running game, so its source cannot be shown.",
-                    caller.script
+                crate::command_bar::Feedback::Warning(t!(
+                    "remoteinspector-script-only-running",
+                    script = caller.script
                 )),
             );
             cx.notify();
@@ -440,21 +464,25 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| {
                 let feedback = match picked {
                     Ok(Some(path)) => match std::fs::write(&path, text) {
-                        Ok(()) => crate::command_bar::Feedback::Info(format!(
-                            "Exported the remote calls to {}",
-                            path.display()
+                        Ok(()) => crate::command_bar::Feedback::Info(t!(
+                            "remoteinspector-exported",
+                            path = path.display()
                         )),
-                        Err(err) => crate::command_bar::Feedback::Error(format!(
-                            "Couldn't write {}: {err}",
-                            path.display()
+                        Err(err) => crate::command_bar::Feedback::Error(t!(
+                            "remoteinspector-write-failed",
+                            path = path.display(),
+                            error = err
                         )),
                     },
                     Ok(None) => return,
-                    Err(err) => {
-                        crate::command_bar::Feedback::Error(format!("no save dialog: {err:#}"))
-                    }
+                    Err(err) => crate::command_bar::Feedback::Error(t!(
+                        "remoteinspector-no-save-dialog",
+                        error = format!("{err:#}")
+                    )),
                 };
-                shell.output.push("Remote Inspector", feedback);
+                shell
+                    .output
+                    .push(t!("remoteinspector-output-source"), feedback);
                 cx.notify();
             });
         })
@@ -513,8 +541,13 @@ fn remote_rates(store: &Store) -> impl IntoElement {
     });
     let players = store.by_player.iter().map(|(name, rate)| {
         let peak = rate.unreliable_peak();
-        let warn = (peak > UNRELIABLE_PER_SECOND)
-            .then(|| format!("{peak} unreliable/s up: over {UNRELIABLE_PER_SECOND} dropped"));
+        let warn = (peak > UNRELIABLE_PER_SECOND).then(|| {
+            t!(
+                "remoteinspector-unreliable-over",
+                peak = peak,
+                limit = UNRELIABLE_PER_SECOND
+            )
+        });
         card(name.clone(), rate, warn)
     });
     h_flex()
@@ -535,7 +568,7 @@ fn remote_rates(store: &Store) -> impl IntoElement {
                 } else {
                     tokens::text3()
                 })
-                .child(format!("{failed} dropped, lost or failed")),
+                .child(tn!(failed, "remoteinspector-failed")),
         )
 }
 

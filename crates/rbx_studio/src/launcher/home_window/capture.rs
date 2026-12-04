@@ -46,10 +46,10 @@ impl HomeWindow {
             }),
             Ok("downloading") => first().map(|experience| Dialog::Downloading { experience }),
             Ok("error") => first().map(|experience| Dialog::Error {
-                title: format!("Couldn\u{2019}t download {}", experience.name),
+                title: t!("launcher-download-failed", name = &experience.name),
                 experience: Some(experience),
                 status: Some(403),
-                reason: "legacy-asset:manage is not granted for this experience".to_string(),
+                reason: t!("launcher-download-not-granted").to_string(),
             }),
             _ => None,
         };

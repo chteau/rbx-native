@@ -25,10 +25,10 @@ pub(super) enum Command {
 impl Command {
     fn name(self) -> &'static str {
         match self {
-            Command::Union => "Union",
-            Command::Intersect => "Intersect",
-            Command::Separate => "Separate",
-            Command::Negate => "Negate",
+            Command::Union => t!("misc9-solid-union"),
+            Command::Intersect => t!("misc9-solid-intersect"),
+            Command::Separate => t!("misc9-solid-separate"),
+            Command::Negate => t!("misc9-solid-negate"),
         }
     }
 
@@ -76,9 +76,9 @@ pub(super) fn can(
 fn explain(reason: &str) -> String {
     match reason {
         // Studio's own words, from its "Intersect failed" dialog.
-        "Empty" => "Result was empty, possibly because everything got subtracted away.".into(),
-        "TooComplex" => "The result has too many triangles.".into(),
-        "Leaky" | "Inverted" => "These parts don't make a closed solid together.".into(),
+        "Empty" => t!("misc9-solid-error-empty").into(),
+        "TooComplex" => t!("misc9-solid-error-complex").into(),
+        "Leaky" | "Inverted" => t!("misc9-solid-error-open").into(),
         other => other.into(),
     }
 }
@@ -106,8 +106,8 @@ fn apply(
     };
     if made.is_empty() {
         return Err(match command {
-            Command::Separate => "The union holds no parts to give back.".into(),
-            _ => "None of the selected parts could be carved.".into(),
+            Command::Separate => t!("misc9-solid-error-no-parts").into(),
+            _ => t!("misc9-solid-error-none-carved").into(),
         });
     }
     Ok(made)
@@ -119,25 +119,25 @@ const TILES: [(Command, &str, IconName, &str); 4] = [
         Command::Union,
         "ribbon-union",
         IconName::Blend,
-        "select a part",
+        key!("misc9-solid-reason-part"),
     ),
     (
         Command::Intersect,
         "ribbon-intersect",
         IconName::Contrast,
-        "select two or more parts",
+        key!("misc9-solid-reason-two-parts"),
     ),
     (
         Command::Separate,
         "ribbon-separate",
         IconName::Scissors,
-        "select a union",
+        key!("misc9-solid-reason-union"),
     ),
     (
         Command::Negate,
         "ribbon-negate",
         IconName::SquareDashed,
-        "select a part",
+        key!("misc9-solid-reason-part"),
     ),
 ];
 
@@ -156,7 +156,7 @@ impl Shell {
                         )
                         .into_any_element()
                 } else {
-                    unavailable_tile(id, icon, label, reason)
+                    unavailable_tile(id, icon, label, crate::i18n::text(reason))
                         // Drawn from the last frame: a selection set since
                         // (a Command Bar run) may already allow it, and the
                         // press is acted on rather than lost.
@@ -197,7 +197,11 @@ impl Shell {
             Ok(made) => made,
             Err(reason) => {
                 self.dom = before;
-                let text = format!("{} failed: {}", command.name(), explain(&reason));
+                let text = t!(
+                    "misc9-solid-failed",
+                    command = command.name(),
+                    reason = explain(&reason)
+                );
                 show(&mut self.solid_toast, ToastKind::Error, text.into());
                 cx.notify();
                 return;

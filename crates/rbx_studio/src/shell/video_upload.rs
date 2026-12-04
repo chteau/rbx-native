@@ -60,9 +60,10 @@ impl Shell {
                     shell.pending_video = Some(PendingVideo { path, name, info });
                     cx.notify();
                 }
-                Err(why) => {
-                    shell.video_report(Err(format!("{name} can\u{2019}t be uploaded: {why}")), cx)
-                }
+                Err(why) => shell.video_report(
+                    Err(t!("misc10-video-cant-upload", name = name, why = why)),
+                    cx,
+                ),
             });
         })
         .detach();
@@ -73,7 +74,7 @@ impl Shell {
             return;
         };
         self.command_bar
-            .set_feedback(Feedback::Output(format!("Uploading {name}\u{2026}")));
+            .set_feedback(Feedback::Output(t!("misc10-video-uploading", name = name)));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let label = name.clone();
@@ -114,14 +115,12 @@ impl Shell {
         if uploaded.moderation_pending {
             self.output.push(
                 SOURCE,
-                Feedback::Warning(format!(
-                    "Roblox is still reviewing {name}; it plays once moderation approves it."
-                )),
+                Feedback::Warning(t!("misc10-video-moderation", name = name)),
             );
         }
         let id = uploaded.asset_id;
         self.video_report(
-            placed.map(|_| format!("Added {name} as a VideoFrame (rbxassetid://{id})")),
+            placed.map(|_| t!("misc10-video-added", name = name, id = id)),
             cx,
         );
     }
@@ -140,13 +139,13 @@ impl Shell {
     pub(super) fn video_upload_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pending = self.pending_video.as_ref()?;
         let info = pending.info;
-        let text = format!(
-            "{} ({}, {}\u{d7}{}, {:.1} MB) goes up as a video asset. Roblox charges 2,000 Robux for every video upload, paid by the account your API key belongs to, and takes them only from 13+ ID-verified accounts.",
-            pending.name,
-            video::clock(info.duration),
-            info.width,
-            info.height,
-            info.bytes as f64 / 1_000_000.0,
+        let text = t!(
+            "misc10-video-price",
+            name = pending.name,
+            duration = video::clock(info.duration),
+            width = info.width,
+            height = info.height,
+            size = format!("{:.1}", info.bytes as f64 / 1_000_000.0),
         );
         Some(
             div()
@@ -155,19 +154,24 @@ impl Shell {
                 .child(ui::dialog(
                     440.,
                     ui::dialog_glyph("video", ui::accent(), ui::wash()),
-                    format!("Upload {}?", pending.name),
+                    t!("misc10-video-confirm-title", name = pending.name),
                     text,
                     None,
                     vec![
-                        ui::button("video-upload-cancel", "Cancel", Weight::Secondary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.pending_video = None;
-                                cx.notify();
-                            }))
-                            .into_any_element(),
+                        ui::button(
+                            "video-upload-cancel",
+                            t!("misc10-video-cancel"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| {
+                            shell.pending_video = None;
+                            cx.notify();
+                        }))
+                        .into_any_element(),
                         ui::button(
                             "video-upload-ok",
-                            "Upload for 2,000 Robux",
+                            t!("misc10-video-confirm"),
                             Weight::Primary,
                             false,
                         )
@@ -199,7 +203,7 @@ fn upload(path: &Path, name: &str) -> Result<UploadedVideo, String> {
             moderation_pending: false,
         });
     }
-    let content_type = video::content_type(path).ok_or("Roblox takes video as .mp4 or .mov")?;
+    let content_type = video::content_type(path).ok_or(t!("misc10-video-format"))?;
     let (client, user) = authorize()?;
     let file_name = path
         .file_name()
@@ -238,7 +242,7 @@ pub(super) fn place(
         Some(gui) => gui,
         None => {
             let starter = explorer::find_by_name(dom, "StarterGui")
-                .ok_or("The place has no StarterGui to put the video in")?;
+                .ok_or(t!("misc10-video-no-starter-gui"))?;
             dom.new_instance("ScreenGui", name, Some(starter))
         }
     };
@@ -250,7 +254,7 @@ pub(super) fn place(
         "Video",
         &format!("rbxassetid://{asset_id}"),
     )
-    .map_err(|err| format!("the VideoFrame took no video: {err}"))?;
+    .map_err(|err| t!("misc10-video-not-set", error = err))?;
     Ok(frame)
 }
 

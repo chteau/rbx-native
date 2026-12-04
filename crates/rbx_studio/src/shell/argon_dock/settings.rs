@@ -52,44 +52,59 @@ pub(in crate::shell) const SECTIONS: [(&str, &[Setting]); 4] = [
 /// A card's title and one-line description.
 pub(in crate::shell) fn copy(setting: Setting) -> (&'static str, &'static str) {
     match setting {
-        Setting::AutoConnect => ("Auto Connect", "Connect when you open a place."),
-        Setting::AutoReconnect => (
-            "Auto Reconnect",
-            "Reconnect 5 s after the connection drops.",
+        Setting::AutoConnect => (
+            t!("argondock2-auto-connect"),
+            t!("argondock2-auto-connect-describe"),
         ),
-        Setting::Https => ("HTTPS", "Connect to the server over HTTPS."),
+        Setting::AutoReconnect => (
+            t!("argondock2-auto-reconnect"),
+            t!("argondock2-auto-reconnect-describe"),
+        ),
+        Setting::Https => ("HTTPS", t!("argondock2-https-describe")),
         Setting::InitialSyncPriority => (
-            "Initial Sync Priority",
-            "Which side wins when you first connect.",
+            t!("argondock2-sync-priority"),
+            t!("argondock2-sync-priority-describe"),
         ),
         Setting::KeepUnknowns => (
-            "Keep Unknowns",
-            "Keep instances the file system doesn\u{2019}t have.",
+            t!("argondock2-keep-unknowns"),
+            t!("argondock2-keep-unknowns-describe"),
         ),
         Setting::OverridePackages => (
-            "Override Packages",
-            "Let server changes write into packages.",
+            t!("argondock2-override-packages"),
+            t!("argondock2-override-packages-describe"),
         ),
         Setting::TwoWaySync => (
-            "Two-Way Sync",
-            "Send Studio changes back to the file system.",
+            t!("argondock2-two-way-sync"),
+            t!("argondock2-two-way-sync-describe"),
         ),
         Setting::SyncbackProperties => (
-            "Syncback Properties",
-            "Sync every property back, not only code.",
+            t!("argondock2-syncback-properties"),
+            t!("argondock2-syncback-properties-describe"),
         ),
         Setting::OnlyCodeMode => (
-            "Only Code Mode",
-            "Sync back scripts and their ancestors only.",
+            t!("argondock2-only-code"),
+            t!("argondock2-only-code-describe"),
         ),
-        Setting::DisplayPrompts => ("Display Prompts", "When to ask before applying changes."),
-        Setting::ChangesThreshold => ("Changes Threshold", "Changes applied before Argon asks."),
+        Setting::DisplayPrompts => (
+            t!("argondock2-display-prompts"),
+            t!("argondock2-display-prompts-describe"),
+        ),
+        Setting::ChangesThreshold => (
+            t!("argondock2-changes-threshold"),
+            t!("argondock2-changes-threshold-describe"),
+        ),
         Setting::DiffLinesLimit => (
-            "Diff Lines Limit",
-            "Lines the diff view shows before cutting off.",
+            t!("argondock2-diff-limit"),
+            t!("argondock2-diff-limit-describe"),
         ),
-        Setting::OpenInEditor => ("Open In Editor", "Open scripts in your OS default editor."),
-        Setting::LogLevel => ("Log Level", "How much Argon writes to Output."),
+        Setting::OpenInEditor => (
+            t!("argondock2-open-in-editor"),
+            t!("argondock2-open-in-editor-describe"),
+        ),
+        Setting::LogLevel => (
+            t!("argondock2-log-level"),
+            t!("argondock2-log-level-describe"),
+        ),
     }
 }
 
@@ -222,7 +237,9 @@ impl Shell {
                         .text_color(tokens::text())
                 })
                 .focus_visible(|this| this.shadow(tokens::focus_ring(tokens::dock())))
-                .tooltip(|window, cx| super::super::tooltip::text("Restore defaults", window, cx))
+                .tooltip(|window, cx| {
+                    super::super::tooltip::text(t!("argondock2-restore-defaults"), window, cx)
+                })
                 .on_click(
                     cx.listener(|shell, _, window, cx| shell.argon_restore_defaults(window, cx)),
                 )
@@ -251,7 +268,7 @@ impl Shell {
                     cx.listener(|shell, _, window, cx| shell.argon_restore_defaults(window, cx)),
                 )
                 .child(Icon::new(IconName::RotateCcw).size(px(12.)))
-                .child("Restore defaults")
+                .child(t!("argondock2-restore-defaults"))
         };
         h_flex()
             .h(px(26.))
@@ -264,7 +281,7 @@ impl Shell {
                     .line_height(tokens::line_md())
                     .font_weight(tokens::WEIGHT_BOLD)
                     .text_color(tokens::text())
-                    .child("Settings"),
+                    .child(t!("argondock2-title")),
             )
             .child(
                 h_flex()
@@ -312,7 +329,13 @@ impl Shell {
                     .line_height(tokens::line_xxs())
                     .font_weight(tokens::WEIGHT_BOLD)
                     .text_color(tokens::text3())
-                    .child(title),
+                    .child(match title {
+                        "CONNECTION" => t!("argondock2-section-connection"),
+                        "SYNC" => t!("argondock2-section-sync"),
+                        "TWO-WAY SYNC" => t!("argondock2-section-two-way"),
+                        "WORKFLOW" => t!("argondock2-section-workflow"),
+                        other => other,
+                    }),
             )
             .child(rows)
     }
@@ -369,7 +392,7 @@ impl Shell {
                                         .line_height(tokens::line_xxs())
                                         .font_weight(tokens::WEIGHT_SEMIBOLD)
                                         .text_color(tokens::text2())
-                                        .child("WIP"),
+                                        .child(t!("argondock2-wip")),
                                 )
                             }),
                     )

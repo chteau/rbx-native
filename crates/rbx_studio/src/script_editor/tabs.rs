@@ -45,8 +45,8 @@ impl View {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            View::Code => "Code",
-            View::Graph => "Graph",
+            View::Code => t!("misc3-view-code"),
+            View::Graph => t!("misc3-view-graph"),
         }
     }
 }

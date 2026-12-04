@@ -18,7 +18,7 @@ use crate::tokens;
 /// Why a button is greyed, or nothing when it can run.
 fn refusal(command: Option<&Command>) -> Option<&'static str> {
     match command {
-        None => Some("not available in this place or with these betas"),
+        None => Some(t!("bars-strip-unavailable")),
         Some(command) if command.cut_off() => Some(crate::offline::TIP),
         Some(_) => None,
     }
@@ -26,6 +26,7 @@ fn refusal(command: Option<&Command>) -> Option<&'static str> {
 
 /// A button's hover text: `Edit: Undo (Ctrl+Z)`, or why it is greyed.
 pub(super) fn tip(label: &str, command: Option<&Command>) -> String {
+    let label = command.map_or(label, |command| command.label.as_ref());
     match (refusal(command), command.and_then(|c| c.hint.as_deref())) {
         (Some(reason), _) => format!("{label} \u{2014} {reason}"),
         (None, Some(keys)) => format!("{label} ({keys})"),
@@ -42,7 +43,7 @@ impl Shell {
         registry: &[Command],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let command = commands::find(registry, label);
+        let command = self.saved_command(registry, label);
         let icon = command.and_then(|command| commands::icon(&command.run));
         let enabled = refusal(command).is_none();
         let text = command.map_or_else(
@@ -133,8 +134,10 @@ impl Shell {
                 .text_color(tokens::text_muted())
                 .hover(|this| tokens::hover_fx(this).text_color(tokens::text_full()))
                 .child(Icon::new(IconName::Plus).size(px(11.)))
-                .when(!side, |this| this.child("Add commands"))
-                .tooltip(|window, cx| tooltip::text("Add commands to this toolbar", window, cx))
+                .when(!side, |this| this.child(t!("bars-strip-add-commands")))
+                .tooltip(|window, cx| {
+                    tooltip::text(t!("bars-strip-add-commands-tooltip"), window, cx)
+                })
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.open_toolbar_editor(Some(edit.clone()), cx);
                 }))
@@ -169,7 +172,7 @@ impl Shell {
     /// Runs a toolbar button's command, resolved again at the click so it
     /// runs what the palette would run now.
     fn run_toolbar_command(&mut self, label: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let mut registry = self.command_registry();
+        let mut registry = crate::i18n::in_source(|| self.command_registry());
         let Some(index) = registry.iter().position(|command| command.label == label) else {
             return;
         };

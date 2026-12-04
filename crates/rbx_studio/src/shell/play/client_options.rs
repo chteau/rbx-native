@@ -46,21 +46,14 @@ impl Shell {
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value)
         };
-        let device = if key("touch_mode").is_some_and(|value| value == "on") {
-            "touch device"
+        let notice = if key("touch_mode").is_some_and(|value| value == "on") {
+            t!("play-desktop-menus-touch", client = launcher.name())
         } else if key("use_console_experience").is_some_and(|value| value == true) {
-            "console"
+            t!("play-desktop-menus-console", client = launcher.name())
         } else {
             return;
         };
-        self.output.push(
-            PLAY_SOURCE,
-            Feedback::Output(format!(
-                "{} runs Roblox's desktop client, so Roblox's own menus stay desktop ones. \
-                 Your scripts still see a {device}.",
-                launcher.name()
-            )),
-        );
+        self.output.push(PLAY_SOURCE, Feedback::Output(notice));
     }
 
     /// In the Flatpak build Sober is opened through the desktop portal, so
@@ -71,12 +64,7 @@ impl Shell {
         {
             self.output.push(
                 PLAY_SOURCE,
-                Feedback::Warning(
-                    "The Flatpak build opens Sober through the desktop portal, so the simulated \
-                     device and the controller emulator don't reach this test. The GitHub build \
-                     of rbx-native has them."
-                        .to_owned(),
-                ),
+                Feedback::Warning(t!("play-flatpak-options").to_owned()),
             );
         }
     }

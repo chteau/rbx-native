@@ -63,7 +63,16 @@ const WIDTH: f32 = 500.;
 const HEIGHT: f32 = 880.;
 const MIN_WIDTH: f32 = 440.;
 const MIN_HEIGHT: f32 = 600.;
-const TITLE: &str = "Accessory Fitting Tool";
+const TITLE: Title = Title;
+
+/// The tool's name, translated at the moment it is converted for display.
+struct Title;
+
+impl From<Title> for SharedString {
+    fn from(_: Title) -> Self {
+        t!("ugc2-fit-title").into()
+    }
+}
 
 /// Work done off the UI thread.
 enum Job<T> {

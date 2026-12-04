@@ -47,7 +47,10 @@ pub(super) fn node(graph: &Graph, node: &Node, view: View, mark: Mark) -> AnyEle
             .p(s(8.0))
             .text_size(s(11.0))
             .text_color(tokens::text_error())
-            .child(SharedString::from(format!("Unknown node {}", node.kind)))
+            .child(SharedString::from(t!(
+                "scriptgraph-node-unknown",
+                kind = node.kind
+            )))
             .into_any_element();
     };
     let (fill, icon) = style::header(kind.category);
@@ -76,7 +79,7 @@ pub(super) fn node(graph: &Graph, node: &Node, view: View, mark: Mark) -> AnyEle
                 .font_weight(tokens::WEIGHT_SEMIBOLD)
                 .text_color(tokens::text_strong())
                 .whitespace_nowrap()
-                .child(kind.title),
+                .child(kind.name()),
         );
 
     let label = |text: String, x: f32, row: usize, right: bool| {
@@ -138,9 +141,10 @@ pub(super) fn node(graph: &Graph, node: &Node, view: View, mark: Mark) -> AnyEle
     }
 
     let title = |id: u32| {
-        graph
-            .kind_of(id)
-            .map_or_else(|| "unknown".to_owned(), |kind| kind.title.to_owned())
+        graph.kind_of(id).map_or_else(
+            || t!("scriptgraph-node-unknown-title").to_owned(),
+            |kind| kind.name().to_owned(),
+        )
     };
     // The pins are painted on a layer of their own, so each gets an
     // invisible element here for a screen reader to find.
@@ -150,8 +154,8 @@ pub(super) fn node(graph: &Graph, node: &Node, view: View, mark: Mark) -> AnyEle
         for (row, pin) in list.iter().enumerate() {
             let end = End::new(node.id, pin.name);
             let name = match pin.name.is_empty() {
-                true => "Run",
-                false => pin.name,
+                true => t!("scriptgraph-pin-run"),
+                false => layout::pin_name(pin.name),
             };
             let links: Vec<String> = match side {
                 Side::Input => graph
@@ -164,13 +168,19 @@ pub(super) fn node(graph: &Graph, node: &Node, view: View, mark: Mark) -> AnyEle
                     .map(|wire| title(wire.to.node))
                     .collect(),
             };
-            let words = match side {
-                Side::Input => "input",
-                Side::Output => "output",
-            };
-            let label = match links.is_empty() {
-                true => format!("{name} {words}"),
-                false => format!("{name} {words}, connected to {}", links.join(", ")),
+            let label = match (side, links.is_empty()) {
+                (Side::Input, true) => t!("scriptgraph-pin-input", name = name),
+                (Side::Output, true) => t!("scriptgraph-pin-output", name = name),
+                (Side::Input, false) => t!(
+                    "scriptgraph-pin-input-linked",
+                    name = name,
+                    links = links.join(", ")
+                ),
+                (Side::Output, false) => t!(
+                    "scriptgraph-pin-output-linked",
+                    name = name,
+                    links = links.join(", ")
+                ),
             };
             let slot = node.id as usize * 1024 + row * 2 + (side == Side::Output) as usize;
             handles.push(
@@ -194,7 +204,7 @@ pub(super) fn node(graph: &Graph, node: &Node, view: View, mark: Mark) -> AnyEle
     div()
         .id(("graph-node", node.id as usize))
         .role(Role::Group)
-        .aria_label(format!("{} node", kind.title))
+        .aria_label(t!("scriptgraph-node-label", title = kind.name()))
         .aria_selected(mark == Mark::Selected)
         .absolute()
         .left(px(at[0]))

@@ -41,10 +41,10 @@ impl Shell {
                 .filter(|_| !found.from_studio);
             let mut tag = kind_label(&found.kind).to_string();
             if let Some(creator) = creator {
-                tag.push_str(&format!(" \u{b7} by {creator}"));
+                tag = t!("plugins2-tag-creator", kind = tag, creator = creator);
             }
             if found.from_studio {
-                tag.push_str(" \u{b7} from Studio");
+                tag = t!("plugins2-tag-from-studio", tag = tag);
             }
             if !matches(&query, &[&found.name, creator.unwrap_or_default(), &tag]) {
                 continue;
@@ -124,16 +124,14 @@ impl Shell {
                             .line_height(tokens::line_md())
                             .font_weight(tokens::WEIGHT_SEMIBOLD)
                             .text_color(tokens::text())
-                            .child(format!(
-                                "No installed plugins match \u{201c}{query}\u{201d}"
-                            )),
+                            .child(t!("plugins2-installed-no-match", query = query)),
                     )
                     .child(
                         div()
                             .text_size(tokens::text_sm())
                             .line_height(tokens::line_sm())
                             .text_color(tokens::text2())
-                            .child("Search by name, creator or kind."),
+                            .child(t!("plugins2-installed-search-help")),
                     ),
             );
         }
@@ -166,18 +164,16 @@ impl Shell {
                             .font_weight(tokens::WEIGHT_SEMIBOLD)
                             .text_color(tokens::text())
                             .child(if self.plugins.found.is_empty() {
-                                "No plugins yet"
+                                t!("plugins2-no-plugins")
                             } else {
-                                "Want more?"
+                                t!("plugins2-want-more")
                             }),
                     )
                     .child(
                         div()
                             .text_size(tokens::text_sm())
                             .line_height(tokens::line_sm())
-                            .child(
-                                "Install free plugins checked to run here from Popular plugins.",
-                            ),
+                            .child(t!("plugins2-browse-describe")),
                     ),
             )
             .child(ui::icon("chevron-right", 14.));
@@ -201,22 +197,24 @@ impl Shell {
                             .line_height(tokens::line_md())
                             .font_weight(tokens::WEIGHT_SEMIBOLD)
                             .text_color(tokens::text())
-                            .child("Load Roblox Studio plugins"),
+                            .child(t!("plugins2-load-studio")),
                     )
                     .child(
                         div()
                             .text_size(tokens::text_sm())
                             .line_height(tokens::line_sm())
                             .text_color(tokens::text2())
-                            .child(
-                                "Also runs the plugins in Studio's own folder. Applies on Reload.",
-                            ),
+                            .child(t!("plugins2-load-studio-describe")),
                     ),
             );
         let hint = if query.is_empty() {
             String::new()
         } else {
-            format!("{shown} of {}", self.plugins.found.len())
+            t!(
+                "plugins2-shown-of",
+                shown = shown,
+                total = self.plugins.found.len()
+            )
         };
         v_flex()
             .h(px(BODY_HEIGHT))

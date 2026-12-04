@@ -85,55 +85,59 @@ impl SettingsWindow {
             .changed(on != default, move |shell, cx| flip(shell, default, cx))
         };
         let dragging = Section::new(
-            "While dragging",
+            t!("settingswindow3-dragger-section-dragging"),
             vec![
                 switch(
                     "hover-ruler",
-                    "Hover ruler",
-                    "Distance to the part under the cursor.",
+                    t!("core-setting-hover-ruler"),
+                    t!("settingswindow3-dragger-hover-ruler-describe"),
                     |s| &mut s.show_hover_ruler,
                 ),
                 switch(
                     "target-snap",
-                    "Target snap",
-                    "Highlight the face or edge a drag will snap to.",
+                    t!("core-setting-target-snap"),
+                    t!("settingswindow3-dragger-target-snap-describe"),
                     |s| &mut s.show_target_snap,
                 ),
                 switch(
                     "measurement",
-                    "Measurement",
-                    "Live size and offset next to the cursor.",
+                    t!("core-setting-measurement"),
+                    t!("settingswindow3-dragger-measurement-describe"),
                     |s| &mut s.show_measurement,
                 ),
                 switch(
                     "dragged-point",
-                    "Dragged point",
-                    "Mark the point of the part you grabbed.",
+                    t!("core-setting-dragged-point"),
+                    t!("settingswindow3-dragger-dragged-point-describe"),
                     |s| &mut s.show_dragged_point,
                 ),
             ],
         );
         let defaults = Transform::default();
         let snapping = Section::new(
-            "Snapping",
+            t!("settingswindow3-dragger-section-snapping"),
             vec![
                 switch(
                     "snap-to-parts",
-                    "Snap to parts",
-                    "Stick to other parts\u{2019} faces and edges.",
+                    t!("core-setting-snap-to-parts"),
+                    t!("settingswindow3-dragger-snap-to-parts-describe"),
                     |s| &mut s.snap_to_parts,
                 ),
                 switch(
                     "align-dragged",
-                    "Align dragged objects",
-                    "Rotate the dragged part to match the surface under it.",
+                    t!("core-setting-align-dragged"),
+                    t!("settingswindow3-dragger-align-dragged-describe"),
                     |s| &mut s.align_dragged_objects,
                 ),
                 Row::new(
-                    "Move increment",
-                    number(&self.increments.translate.input, "studs", focused[0]),
+                    t!("core-setting-move-increment"),
+                    number(
+                        &self.increments.translate.input,
+                        t!("settingswindow3-dragger-unit-studs"),
+                        focused[0],
+                    ),
                 )
-                .describe("Also in the ribbon\u{2019}s Snap popover.")
+                .describe(t!("settingswindow3-dragger-move-increment-describe"))
                 .changed(
                     translate != defaults.translate.increment,
                     move |shell, cx| {
@@ -145,10 +149,10 @@ impl SettingsWindow {
                     },
                 ),
                 Row::new(
-                    "Rotate increment",
+                    t!("core-setting-rotate-increment"),
                     number(&self.increments.rotate.input, "\u{b0}", focused[1]),
                 )
-                .describe("Snap angle for the Rotate tool.")
+                .describe(t!("settingswindow3-dragger-rotate-increment-describe"))
                 .changed(rotate != defaults.rotate.increment, move |shell, cx| {
                     shell.set_snap_increment(SnapKind::Rotate, defaults.rotate.increment, cx)
                 }),

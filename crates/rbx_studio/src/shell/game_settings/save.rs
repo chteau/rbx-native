@@ -9,10 +9,10 @@ use super::{extras, fetch, team_create, GameSettingsWindow, Notice};
 /// The notice for a save that sent edits to Roblox, composed from what happened.
 fn save_notice(wrote_local: bool, refused: Option<&str>) -> Notice {
     let (ok, text) = match (wrote_local, refused) {
-        (false, None) => (true, "Saved to Roblox.".to_string()),
-        (true, None) => (true, "Saved to this place and to Roblox.".to_string()),
+        (false, None) => (true, t!("gamesettings3-saved-roblox").to_string()),
+        (true, None) => (true, t!("gamesettings3-saved-both").to_string()),
         (false, Some(why)) => (false, why.to_string()),
-        (true, Some(why)) => (false, format!("Saved to this place; Roblox refused: {why}")),
+        (true, Some(why)) => (false, t!("gamesettings3-saved-place-refused", why = why)),
     };
     Notice { ok, text }
 }
@@ -34,7 +34,7 @@ impl GameSettingsWindow {
                         Some(target) => targets.push((target, field.property, value)),
                         None => shell
                             .output
-                            .push_warning(&format!("This place has no {}.", field.class)),
+                            .push_warning(&t!("gamesettings3-no-service", class = field.class)),
                     }
                 }
                 let wrote = !targets.is_empty();
@@ -42,9 +42,11 @@ impl GameSettingsWindow {
                     shell.push_history();
                     for (target, property, value) in targets {
                         if let Err(e) = shell.dom.set_property(target, property, value) {
-                            shell
-                                .output
-                                .push_warning(&format!("Couldn\u{2019}t set {property}: {e}"));
+                            shell.output.push_warning(&t!(
+                                "gamesettings3-set-failed",
+                                property = property,
+                                error = e
+                            ));
                         }
                     }
                     let changes = shell.dom.take_changes();
@@ -71,7 +73,7 @@ impl GameSettingsWindow {
             (None, None, None) if wrote_local => {
                 self.notice = Some(Notice {
                     ok: true,
-                    text: "Saved to this place.".to_string(),
+                    text: t!("gamesettings3-saved-place").to_string(),
                 });
             }
             (None, None, None) => {}

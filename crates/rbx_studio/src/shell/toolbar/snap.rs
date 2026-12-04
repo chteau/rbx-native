@@ -262,9 +262,9 @@ fn watch_steps(
 /// anything else.
 pub(super) fn studs(increment: f32) -> String {
     if increment == 1. {
-        "1 stud".to_owned()
+        t!("misc10-snap-one-stud").to_owned()
     } else {
-        format!("{increment} studs")
+        t!("misc10-snap-studs", n = increment)
     }
 }
 
@@ -272,8 +272,8 @@ pub(super) fn studs(increment: f32) -> String {
 /// "Move/Scale": it names the element IDs and the shortcut tooltips.
 fn title(kind: SnapKind) -> &'static str {
     match kind {
-        SnapKind::Translate => "Move / Scale",
-        SnapKind::Rotate => "Rotate",
+        SnapKind::Translate => t!("misc10-snap-move-scale"),
+        SnapKind::Rotate => t!("misc10-snap-rotate"),
     }
 }
 
