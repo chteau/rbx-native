@@ -1,0 +1,69 @@
+# Kategorien und Quellen
+toolbox-category-models = Modelle
+toolbox-category-meshes = Meshes
+toolbox-category-images = Bilder
+toolbox-category-audio = Audio
+toolbox-category-videos = Videos
+toolbox-source-store = Creator Store
+toolbox-source-kits = Gratis-Kits
+toolbox-search-store = Im Creator Store suchen
+toolbox-search-kits = Gratis-Kits filtern
+# Einfügen
+toolbox-insert-live = Zum bearbeiteten Ort zurückwechseln, um einzufügen.
+toolbox-insert-no-workspace = Der Ort hat keinen Workspace zum Einfügen.
+toolbox-insert-empty = { $name } enthält nichts zum Einfügen.
+# Gratis-Kits
+toolbox-kits-add-prompt = CC0-Paket (.zip) hinzufügen
+toolbox-kits-added-one = { $name } hinzugefügt ({ $n } Modell)
+toolbox-kits-added-other = { $name } hinzugefügt ({ $n } Modelle)
+toolbox-kits-models-one = { $n } Modell
+toolbox-kits-models-other = { $n } Modelle
+toolbox-kits-imported = { $name } importiert
+toolbox-kits-imported-notes = { $name } importiert. { $notes }
+toolbox-kits-intro-count-one = { $n } CC0-Paket von Poly Haven und Ihre eigenen Pakete
+toolbox-kits-intro-count-other = { $n } CC0-Pakete von Poly Haven und Ihre eigenen Pakete
+toolbox-kits-intro = CC0-Pakete von Poly Haven und Ihre eigenen Pakete
+toolbox-kits-add = Paket laden
+toolbox-kits-missing = Die Pakete von Poly Haven fehlen: { $err }
+toolbox-kits-loading = Gratis-Kits werden geladen
+toolbox-kits-no-match = Nichts passt zu „{ $filter }“.
+toolbox-kits-import-picked = { $count } importieren
+toolbox-kits-import-all = Alle importieren
+toolbox-kits-pack-line-one = { $n } Modell · { $author } · CC0
+toolbox-kits-pack-line-other = { $n } Modelle · { $author } · CC0
+toolbox-kits-pack-line-tick-one = { $n } Modell · { $author } · CC0 · bis zu { $limit } ankreuzen
+toolbox-kits-pack-line-tick-other = { $n } Modelle · { $author } · CC0 · bis zu { $limit } ankreuzen
+toolbox-kits-importing = Importieren…
+toolbox-kits-card-line-one = { $n } Modell · { $author }
+toolbox-kits-card-line-other = { $n } Modelle · { $author }
+# Dock
+toolbox-options = Toolbox-Optionen
+toolbox-searching-store = Creator Store wird durchsucht
+toolbox-popular-models = Beliebteste kostenlose Modelle
+toolbox-popular-meshes = Beliebteste kostenlose Meshes
+toolbox-popular-images = Beliebteste kostenlose Bilder
+toolbox-popular-audio = Beliebteste kostenlose Audios
+toolbox-popular-videos = Beliebteste kostenlose Videos
+toolbox-found-models-one = { $n } kostenloses Modell für „{ $text }“
+toolbox-found-models-other = { $n } kostenlose Modelle für „{ $text }“
+toolbox-found-meshes-one = { $n } kostenloses Mesh für „{ $text }“
+toolbox-found-meshes-other = { $n } kostenlose Meshes für „{ $text }“
+toolbox-found-images-one = { $n } kostenloses Bild für „{ $text }“
+toolbox-found-images-other = { $n } kostenlose Bilder für „{ $text }“
+toolbox-found-audio-one = { $n } kostenloses Audio für „{ $text }“
+toolbox-found-audio-other = { $n } kostenlose Audios für „{ $text }“
+toolbox-found-videos-one = { $n } kostenloses Video für „{ $text }“
+toolbox-found-videos-other = { $n } kostenlose Videos für „{ $text }“
+toolbox-search-failed = Suche fehlgeschlagen
+toolbox-the-store = der Creator Store
+toolbox-no-match = Nichts Kostenloses passt zu „{ $text }“.
+toolbox-card-creator = von { $name }
+# Skript-Hinweis
+toolbox-notice-title-one = { $name } enthält { $n } Skript.
+toolbox-notice-title-other = { $name } enthält { $n } Skripte.
+toolbox-notice-body = Prüfen Sie sie vor dem Spielen, damit sie Ihr Erlebnis nicht unerwartet verändern. Abbrechen entfernt das Asset wieder.
+toolbox-cancel = Abbrechen
+toolbox-ok = OK
+# Netzwerkfehler
+toolbox-offline = Sie sind offline, daher ist { $what } nicht erreichbar.
+toolbox-unreachable = { $what } nicht erreichbar: { $err }

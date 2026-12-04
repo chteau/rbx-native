@@ -1,0 +1,31 @@
+# Menüband › Einfügemenüs
+ribbon2-part-block = Block
+ribbon2-part-sphere = Kugel
+ribbon2-part-wedge = Keil
+ribbon2-part-corner-wedge = Eckkeil
+ribbon2-part-cylinder = Zylinder
+ribbon2-script-local = Lokales Skript
+ribbon2-script-module = Modulskript
+# Befehlspalette › Menübandbefehle
+ribbon2-category-part = Teil
+ribbon2-category-effect = Effekt
+ribbon2-category-ui = UI
+ribbon2-category-tool = Werkzeug
+ribbon2-local-orientation = Lokale Ausrichtung
+ribbon2-align-selection = Auswahl ausrichten
+ribbon2-toggle-move-scale-snap = Bewegen/Skalieren-Raster umschalten
+ribbon2-toggle-rotate-snap = Drehraster umschalten
+ribbon2-category-pivot = Pivot
+ribbon2-edit-pivot = Pivot bearbeiten
+ribbon2-toggle-snap = Einrasten umschalten
+ribbon2-pivot-reset = Zurücksetzen
+ribbon2-category-sun = Sonne
+ribbon2-place-sun = Sonne setzen
+ribbon2-place-moon = Mond setzen
+ribbon2-category-home = Start
+ribbon2-terrain = Terrain
+ribbon2-data-stores = Data Stores
+ribbon2-update-planning = Update-Planung
+ribbon2-category-avatar = Avatar
+ribbon2-rig-builder = Charakter (Rig Builder)
+ribbon2-animation-editor = Clip-Editor (Animation Editor)

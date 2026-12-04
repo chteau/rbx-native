@@ -67,6 +67,7 @@ impl Shell {
             && (self.close_roblox_dialog()
                 | self.cancel_close_place(cx)
                 | self.cancel_live_prompt()
+                | self.dismiss_tc_kicked()
                 | self.cancel_rig_dialog()
                 | self.close_publish_result()
                 | self.close_animation_publish()

@@ -1,0 +1,34 @@
+# Script graph › generic Luau syntax node titles
+graph3-make-variable = Forge variable
+graph3-set = Set ’er
+graph3-change = Shift ’er
+graph3-run-function = Fire function
+graph3-run-method = Fire method
+graph3-if = If, perchance
+graph3-repeat-while = Repeat whilst
+graph3-repeat-until = Repeat ’til
+graph3-count = Tally
+graph3-for-each = Fer each
+graph3-block = Block, arr
+graph3-define-function = Chart function
+graph3-return = Sail back
+graph3-stop-loop = Belay loop
+graph3-skip-turn = Skip to next turn, arr
+graph3-type = Kind
+graph3-note = Scrawl
+# Values
+graph3-variable = Variable, arr
+graph3-get-field = Fetch field
+graph3-get-item = Fetch item
+graph3-function-result = Function’s booty
+graph3-method-result = Method’s booty
+graph3-value = Value, arr
+graph3-operator = Operator, arr
+graph3-operator-unary = Operator (one side), arr
+graph3-brackets = Brackets, arr
+graph3-function = Function, arr
+graph3-table = Table, arr
+graph3-keyed-item = Keyed loot
+graph3-choose = Pick
+graph3-text-with-values = Words with values
+graph3-as-type = As kind

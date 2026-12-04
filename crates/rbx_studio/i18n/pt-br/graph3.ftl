@@ -1,0 +1,34 @@
+# Grafo de script › títulos de nós de sintaxe genérica do Luau
+graph3-make-variable = Criar variável
+graph3-set = Definir
+graph3-change = Alterar
+graph3-run-function = Executar função
+graph3-run-method = Executar método
+graph3-if = Se
+graph3-repeat-while = Repetir enquanto
+graph3-repeat-until = Repetir até
+graph3-count = Contar
+graph3-for-each = Para cada
+graph3-block = Bloco
+graph3-define-function = Definir função
+graph3-return = Retornar
+graph3-stop-loop = Parar loop
+graph3-skip-turn = Pular para a próxima
+graph3-type = Tipo
+graph3-note = Nota
+# Valores
+graph3-variable = Variável
+graph3-get-field = Obter campo
+graph3-get-item = Obter item
+graph3-function-result = Resultado da função
+graph3-method-result = Resultado do método
+graph3-value = Valor
+graph3-operator = Operador
+graph3-operator-unary = Operador (um lado)
+graph3-brackets = Parênteses
+graph3-function = Função
+graph3-table = Tabela
+graph3-keyed-item = Item com chave
+graph3-choose = Escolher
+graph3-text-with-values = Texto com valores
+graph3-as-type = Como tipo

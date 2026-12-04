@@ -537,7 +537,7 @@ impl Shell {
                 false,
                 Some((t!("teampresence2-tc-leave"), false)),
             ),
-            TcStatus::Ended { text, rejoin } => {
+            TcStatus::Ended { text, rejoin, .. } => {
                 let mut text = text.clone();
                 if let Some(first) = text.get(..1) {
                     text.replace_range(..1, &first.to_uppercase());

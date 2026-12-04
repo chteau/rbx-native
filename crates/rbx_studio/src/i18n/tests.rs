@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{english_in, fill, lookup, matching, one_in, Catalog, CATALOGS};
+use super::{category, english_in, fill, lookup, matching, plural_in, Catalog, Plural, CATALOGS};
 
 /// Every key the code names: `t!("…")`, `key!("…")`, and both forms of a
 /// `tn!(n, "…")`.
@@ -66,12 +66,32 @@ fn every_english_message_is_used() {
     assert!(unused.is_empty(), "never named in code: {unused:?}");
 }
 
+/// The plural messages' names: English has `<base>-one` and `<base>-other`.
+fn plural_bases() -> BTreeSet<&'static str> {
+    let en = catalog("en");
+    en.keys()
+        .filter_map(|key| key.strip_suffix("-one"))
+        .filter(|base| en.contains_key(format!("{base}-other").as_str()))
+        .collect()
+}
+
+/// The English message a translated key stands for: itself, or a plural's
+/// `-other` for the `-two`, `-few` and `-many` forms only some languages have.
+fn source_of(en: &BTreeMap<&str, &'static str>, key: &str) -> Option<&'static str> {
+    en.get(key).copied().or_else(|| {
+        let (base, form) = key.rsplit_once('-')?;
+        ["two", "few", "many"].contains(&form).then_some(())?;
+        plural_bases().contains(base).then_some(())?;
+        en.get(format!("{base}-other").as_str()).copied()
+    })
+}
+
 #[test]
 fn translations_only_have_english_keys_and_placeables() {
     let en = catalog("en");
     for (code, messages) in &CATALOGS[1..] {
         for (key, text) in messages.iter() {
-            let Some(source) = en.get(key) else {
+            let Some(source) = source_of(&en, key) else {
                 panic!("i18n/{code} has `{key}`, which i18n/en lacks");
             };
             assert_eq!(
@@ -160,12 +180,100 @@ fn os_locales_pick_their_catalog() {
     assert_eq!(matching("xx-YY"), None);
     let first = super::system(["xx-YY".to_owned(), "fr-FR".to_owned(), "en".to_owned()]);
     assert_eq!(first, fr);
+    let at = |code: &str| CATALOGS.iter().position(|(have, _)| *have == code);
+    assert_eq!(matching("de_DE.UTF-8"), at("de"));
+    assert_eq!(matching("es-MX"), at("es"));
+    assert_eq!(matching("br_FR"), at("br"));
+    assert!(at("pt-br").is_some());
+    assert_eq!(matching("pt_BR.UTF-8"), at("pt-br"));
+    assert_eq!(matching("pt-PT"), at("pt-br"));
 }
 
 #[test]
-fn french_counts_zero_as_singular() {
-    assert!(one_in("fr", 0.) && one_in("fr", 1.) && !one_in("fr", 2.));
-    assert!(!one_in("en", 0.) && one_in("en", 1.) && !one_in("en", 2.));
+fn pirate_is_only_picked_by_hand() {
+    let pirate = CATALOGS.iter().position(|(code, _)| *code == "en-x-pirate");
+    assert!(pirate.is_some());
+    assert_eq!(matching("en-x-pirate"), None);
+    assert_eq!(matching("en_GB"), Some(0));
+    assert_eq!(super::position("en-x-pirate"), pirate);
+}
+
+/// A translated plural has every form its language's rule picks, so no
+/// count falls back to `-other` by accident.
+#[test]
+fn translated_plurals_have_every_form_their_language_uses() {
+    let samples = [
+        0., 1., 2., 3., 4., 5., 9., 11., 21., 22., 23., 1.5, 1e6, 2e6,
+    ];
+    let forms = ["one", "two", "few", "many", "other"];
+    for (code, messages) in &CATALOGS[1..] {
+        let messages: BTreeMap<_, _> = messages.iter().copied().collect();
+        let used: BTreeSet<_> = samples
+            .iter()
+            .map(|&n| category(code, n) as usize)
+            .collect();
+        for base in plural_bases() {
+            if !messages.contains_key(format!("{base}-other").as_str()) {
+                continue;
+            }
+            for form in used.iter().map(|&at| forms[at]) {
+                assert!(
+                    messages.contains_key(format!("{base}-{form}").as_str()),
+                    "i18n/{code} has `{base}-other` but not `{base}-{form}`"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn plural_categories_follow_cldr() {
+    use Plural::*;
+    let of = |code: &str, ns: &[f64]| ns.iter().map(|&n| category(code, n)).collect::<Vec<_>>();
+    for code in ["en", "de", "en-x-pirate"] {
+        assert_eq!(
+            of(code, &[0., 1., 2., 1.5, 1e6]),
+            [Other, One, Other, Other, Other]
+        );
+    }
+    for code in ["fr", "pt-br"] {
+        assert_eq!(
+            of(code, &[0., 1., 1.5, 2., 1e6, 1_000_001.]),
+            [One, One, One, Other, Many, Other]
+        );
+    }
+    assert_eq!(
+        of("es", &[0., 1., 1.5, 2., 1e6, 3e6]),
+        [Other, One, Other, Other, Many, Many]
+    );
+    assert_eq!(
+        of("br", &[1., 21., 11., 71., 91., 101.]),
+        [One, One, Other, Other, Other, One]
+    );
+    assert_eq!(
+        of("br", &[2., 22., 12., 72., 92., 102.]),
+        [Two, Two, Other, Other, Other, Two]
+    );
+    assert_eq!(
+        of("br", &[3., 4., 9., 23., 29., 13., 19., 74., 99., 109.]),
+        [Few, Few, Few, Few, Few, Other, Other, Other, Other, Few]
+    );
+    assert_eq!(of("br", &[0., 5., 8., 10., 70., 100., 1.5]), [Other; 7]);
+    assert_eq!(of("br", &[1e6, 2e6, 1_000_001.]), [Many, Many, One]);
+}
+
+#[test]
+fn a_missing_plural_form_falls_back_to_other_then_english() {
+    static EN: Catalog = &[("k-one", "1 thing"), ("k-other", "{ $n } things")];
+    static BR: Catalog = &[("k-one", "unan"), ("k-other", "lies"), ("k-two", "daou")];
+    static ES: Catalog = &[];
+    let catalogs = [("en", EN), ("br", BR), ("es", ES)];
+    let keys = ["k-one", "k-two", "k-few", "k-many", "k-other"];
+    assert_eq!(plural_in(&catalogs, 1, 2., keys), "daou");
+    assert_eq!(plural_in(&catalogs, 1, 3., keys), "lies");
+    assert_eq!(plural_in(&catalogs, 1, 21., keys), "unan");
+    assert_eq!(plural_in(&catalogs, 2, 1., keys), "1 thing");
+    assert_eq!(plural_in(&catalogs, 2, 1e6, keys), "{ $n } things");
 }
 
 #[test]
