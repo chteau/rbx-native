@@ -479,6 +479,12 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   one-second window `rbxstudio`'s does, and the title is composed
   (`app::title`, `app::fps` in `rbx_viewer`) with the identical fps/ms
   formatting the corner label uses, once the first window closes.
+- [x] **Fast hit tests on dense meshes**: a hover, drag step or click
+  tests the ray against each `MeshPart`'s box first, and a mesh of 256
+  triangles or more walks a bounding volume hierarchy built the first time
+  a ray reaches it (`pick::mesh::search`), with the same answers as testing
+  every triangle. `scripts/bench.sh` times it as `hover pick`, and
+  `examples/stress_place` writes a heavy synthetic place to measure on.
 - [x] **A `Model`'s aggregate bounding box**: a plain click resolves to
   the outermost enclosing `Model` (see Editor's Select bullet), which has
   no `CFrame`/`Size` of its own, so it is outlined by one world-axis
@@ -3857,6 +3863,11 @@ and written down as goldens. Plan and status in
   (`wait_job_finished` never finds a job for the same reason).
   `insert_asset` always answers `isPackage: false`, since Open Cloud does
   not say whether an asset is a package.
+
+- [ ] 📋 **Big maps: what's left after the hit-test fix**: file meshes
+  aren't frustum culled (every one is drawn every frame), each viewport
+  frame re-lays-out and repaints the whole window, and the hover hit test
+  still reads every part's properties from the DOM before its box check.
 
 - [ ] 📋 **Update planning: live check and what's left**: the shipped beta
   has never talked to Roblox. Still to prove with a real key: that the
