@@ -143,6 +143,95 @@ fn a_content_held_as_a_string_goes_out_as_a_uri() {
     );
 }
 
+/// What real Studio 0.749 wrote for a fresh MeshPart and ParticleEmitter
+/// saved to .rbxlx: every Content property, `null` when unset, the default
+/// URI where the class has one. Reading such a file in Studio gives back
+/// `ContentSourceType.None` and the default.
+#[test]
+fn unset_content_goes_out_like_studio_writes_it_and_reads_back_the_same() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    dom.new_instance("MeshPart", "Mesh", Some(workspace));
+    dom.new_instance("ParticleEmitter", "Emitter", Some(workspace));
+
+    let xml = serialize(&dom).unwrap();
+    for name in ["MeshContent", "TextureContent"] {
+        assert!(
+            xml.contains(&format!(
+                "<Content name=\"{name}\">\n          <null></null>\n        </Content>"
+            )),
+            "{name}: {xml}"
+        );
+    }
+    assert!(xml.contains("<uri>rbxasset://textures/particles/sparkles_main.dds</uri>"));
+
+    let back = crate::deserialize(&xml).unwrap();
+    let child = |name: &str| {
+        let root = back.get(back.root_refs()[0]).unwrap();
+        let found = root
+            .children()
+            .iter()
+            .find(|&&r| back.get(r).unwrap().name() == name);
+        back.get(*found.unwrap()).unwrap()
+    };
+    let none = Some(&Variant::Content(Content::None));
+    assert_eq!(child("Mesh").properties().get("TextureContent"), none);
+    assert_eq!(child("Mesh").properties().get("MeshContent"), none);
+    assert_eq!(
+        child("Emitter").properties().get("TextureContent"),
+        Some(&Variant::Content(Content::Uri(
+            "rbxasset://textures/particles/sparkles_main.dds".into()
+        )))
+    );
+}
+
+/// Studio refuses to open a file where `TextureID` and `TextureContent`
+/// disagree, so a held ContentId keeps its twin out, renamed ones too.
+#[test]
+fn a_held_content_id_keeps_its_content_twin_out() {
+    let mut dom = WeakDom::new();
+    let part = dom.new_instance("MeshPart", "Mesh", None);
+    dom.set_property(part, "TextureID", Variant::String("rbxassetid://5".into()))
+        .unwrap();
+    let sound = dom.new_instance("Sound", "Sound", None);
+    dom.set_property(sound, "SoundId", Variant::String("rbxassetid://6".into()))
+        .unwrap();
+
+    let xml = serialize(&dom).unwrap();
+    assert!(xml.contains("<url>rbxassetid://5</url>"));
+    assert!(!xml.contains("name=\"TextureContent\""), "{xml}");
+    assert!(xml.contains("name=\"MeshContent\""));
+    assert!(!xml.contains("name=\"AudioContent\""), "{xml}");
+}
+
+#[test]
+fn serialize_as_held_fills_nothing_in() {
+    let mut dom = WeakDom::new();
+    dom.new_instance("MeshPart", "Mesh", None);
+    let xml = super::serialize_as_held(&dom).unwrap();
+    assert!(!xml.contains("<Content"), "{xml}");
+    let back = crate::deserialize(&xml).unwrap();
+    assert!(only_root(&back).properties().is_empty());
+}
+
+#[test]
+fn an_empty_uri_reads_as_no_content_like_studio() {
+    let xml = "<roblox version=\"4\"><Item class=\"MeshPart\" referent=\"A\"><Properties>\
+        <Content name=\"TextureContent\"><uri></uri></Content>\
+        <Content name=\"MeshContent\"><url></url></Content>\
+        </Properties></Item></roblox>";
+    let dom = crate::deserialize(xml).unwrap();
+    let props = only_root(&dom).properties();
+    assert_eq!(
+        props.get("TextureContent"),
+        Some(&Variant::Content(Content::None))
+    );
+    assert_eq!(
+        props.get("MeshContent"),
+        Some(&Variant::Content(Content::None))
+    );
+}
+
 #[test]
 fn script_source_goes_out_as_a_protected_string() {
     let source = Variant::String("if a < b and c > d then print(\"&]]>\") end\n".into());

@@ -460,7 +460,9 @@ impl Session {
                 }
             }
         }
-        let place = rbx_xml::serialize(&place).unwrap_or_default().into_bytes();
+        let place = rbx_xml::serialize_as_held(&place)
+            .unwrap_or_default()
+            .into_bytes();
         let trace = Trace::record(seed, place);
         // Assets come through the trace even with no fetcher (cache hits
         // included), so a replay never depends on this machine's cache.

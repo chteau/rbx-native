@@ -76,7 +76,14 @@ fn check_xml(dom: &WeakDom) -> CheckResult {
         Ok(dom) => dom,
         Err(err) => return fail(label, format!("re-deserialize failed: {err}")),
     };
-    match compare_trees(dom, &after, &|_, _| None) {
+    // The writer fills every Content property a class saves, as Studio does.
+    let database = crate::default_reflection_database();
+    match compare_trees(dom, &after, &|class, key| {
+        database
+            .saved_contents(class)
+            .find(|(name, _)| *name == key)
+            .map(|(_, fresh)| Variant::Content(fresh))
+    }) {
         Ok(()) => ok(label),
         Err(message) => fail(label, message),
     }

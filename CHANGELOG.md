@@ -2,6 +2,7 @@
 
 ## 2026-12-04
 
+- **.rbxlx saves write every Content property, like Studio does.** I saved a place from real Studio as .rbxlx to see what it writes for an image or mesh nobody set: every Content property shows up, `null` when it's empty and the default (the sparkles texture on a ParticleEmitter) when the class has one. Our writer skipped the ones a part didn't hold, so it now writes the same thing Studio does. It leaves the Content out when the old Id property next to it (`TextureID`, `SoundId` and friends) is already there, because Studio flat out refuses to open a file where the two disagree. Reading an empty `uri` now gives no content instead of an empty link, which is how Studio reads it too. (@chteau)
 - **`tostring` on sequences prints what Studio prints.** In Local Run, `tostring(NumberSequence.new(0, 1))` gave a table address instead of `0 0 0 1 1 0 `. NumberSequence, ColorSequence and their keypoints now print their numbers like Studio does, each one followed by a space, and NumberRange got the same number style (`0.333333 2 ` and not `0.33333334 2 `). Checked every case against real Studio 0.749's Command Bar, small, huge and negative numbers too. (@chteau)
 ## v0.3.2
 
