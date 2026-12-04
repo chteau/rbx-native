@@ -94,8 +94,6 @@ fn both_studio_themes_carry_studios_measured_sizes() {
         ("ribbon_tile_gap", 6.),
         ("tile_width", 52.),
         ("ribbon_icon", 24.),
-        ("ribbon_cluster", 32.),
-        ("ribbon_cluster_icon", 24.),
         ("separator_height", 50.),
         ("ribbon_tab_gap", 4.),
         ("ribbon_tab_width", 80.),
@@ -128,8 +126,6 @@ fn a_theme_without_the_new_tokens_keeps_default_s_look() {
     let builtin = Palette::builtin();
     for name in [
         "ribbon_icon",
-        "ribbon_cluster",
-        "ribbon_cluster_icon",
         "ribbon_tab_gap",
         "ribbon_tab_width",
         "ribbon_tab_height",
@@ -177,4 +173,11 @@ fn the_studio_themes_labels_clear_aa() {
             assert!(ratio >= 4.5, "{id}: {ink} on {ground} is {ratio:.2}:1");
         }
     }
+}
+
+#[test]
+fn a_theme_with_the_retired_cluster_sizes_loads_without_warnings() {
+    let (_, warnings) =
+        palette_of(r#"{"sizes":{"ribbon_cluster":38,"ribbon_cluster_icon":17}}"#).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
 }

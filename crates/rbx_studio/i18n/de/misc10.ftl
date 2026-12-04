@@ -14,6 +14,7 @@ misc10-theme-not-applied = Design "{ $id }" wurde nicht angewendet: { $error }
 misc10-theme-warning = Design "{ $id }": { $warning }
 
 # Transform toolbar and snapping
+misc10-local = Lokal
 misc10-local-orientation = Lokale Ausrichtung
 misc10-snap-increments = Rasterschritte
 misc10-snap-one-stud = 1 Stud

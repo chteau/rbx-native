@@ -14,6 +14,7 @@ misc10-theme-not-applied = no se aplicó el tema "{ $id }": { $error }
 misc10-theme-warning = tema "{ $id }": { $warning }
 
 # Transform toolbar and snapping
+misc10-local = Local
 misc10-local-orientation = Orientación local
 misc10-snap-increments = Incrementos de ajuste
 misc10-snap-one-stud = 1 stud

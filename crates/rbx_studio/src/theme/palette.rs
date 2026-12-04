@@ -19,6 +19,10 @@ use super::blur;
 use super::pack::{inside, MAX_IMAGE_BYTES};
 use super::{Background, Effects, Fit, Fonts, Palette};
 
+/// Sizes earlier themes had and nothing reads now (the old transform
+/// cluster's square and glyph): taken quietly, so those themes still load clean.
+const RETIRED_SIZES: [&str; 2] = ["ribbon_cluster", "ribbon_cluster_icon"];
+
 pub(super) const DEFAULT_THEME_JSON: &str =
     include_str!("../../../../assets/themes/default/theme.json");
 
@@ -141,6 +145,7 @@ pub(super) fn build(
             }
             match sizes.get_mut(name) {
                 Some(slot) => *slot = *value,
+                None if RETIRED_SIZES.contains(&name.as_str()) => {}
                 None => warnings.push(t!("theme-unknown-size", name = format!("{name:?}"))),
             }
         }

@@ -129,12 +129,18 @@ impl Shell {
     pub(super) fn local_tile(&self, cx: &mut Context<Self>) -> impl IntoElement + 'static {
         let local = self.transform.local;
 
-        ribbon::cluster_icon(&self.ribbon_nav, "tool-local", IconName::Axis3d, cx)
-            .when(local, |this| ribbon::selected(this, tokens::tool_local()))
-            .tooltip(|window, cx| super::tooltip::text(t!("misc10-local-orientation"), window, cx))
-            .on_click(cx.listener(|shell, _, _, cx| {
-                ribbon::RibbonCommand::Local.run(shell, cx);
-            }))
+        ribbon::tile(
+            &self.ribbon_nav,
+            "tool-local",
+            IconName::Axis3d,
+            t!("misc10-local"),
+            cx,
+        )
+        .when(local, |this| ribbon::selected(this, tokens::tool_local()))
+        .tooltip(|window, cx| super::tooltip::text(t!("misc10-local-orientation"), window, cx))
+        .on_click(cx.listener(|shell, _, _, cx| {
+            ribbon::RibbonCommand::Local.run(shell, cx);
+        }))
     }
 
     /// The snap increments, as the stack that sits beside the tools: each

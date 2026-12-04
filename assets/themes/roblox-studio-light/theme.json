@@ -54,8 +54,6 @@
     "ribbon_tile_gap": 6,
     "tile_width": 52,
     "ribbon_icon": 24,
-    "ribbon_cluster": 32,
-    "ribbon_cluster_icon": 24,
     "separator_height": 50,
     "ribbon_tab_gap": 4,
     "ribbon_tab_width": 80,

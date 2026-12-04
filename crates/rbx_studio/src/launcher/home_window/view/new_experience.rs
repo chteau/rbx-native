@@ -12,6 +12,9 @@ use crate::launcher::home_window::HomeWindow;
 use crate::launcher::ui::{self, Weight};
 use crate::tokens;
 
+/// From the box's padding to the middle of the description's first line.
+const DESCRIPTION_GLYPH_TOP: f32 = 10.;
+
 fn label(text: &'static str) -> Div {
     ui::text(11.5, 17.).text_color(tokens::text2()).child(text)
 }
@@ -60,11 +63,13 @@ impl HomeWindow {
                     .gap(px(6.))
                     .child(label(t!("launcher2-field-description")))
                     .child(
-                        // The text starts where the one-line fields' text
-                        // does, past their glyph; the editor pads itself by
+                        // A glyph like the one-line fields', so the text
+                        // starts where theirs does; the editor pads itself by
                         // its Medium size whatever it's given, so the margin
-                        // takes that back.
+                        // takes that back. The glyph is drawn after the
+                        // editor, which would paint over it otherwise.
                         div()
+                            .relative()
                             .w_full()
                             .py(px(4.))
                             .pl(px(10. + 13. + 8.))
@@ -79,6 +84,14 @@ impl HomeWindow {
                                     .ml(-Size::Medium.input_px())
                                     .text_size(px(12.))
                                     .text_color(tokens::text()),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(10.))
+                                    .top(px(4. + DESCRIPTION_GLYPH_TOP))
+                                    .text_color(tokens::text3())
+                                    .child(ui::icon("file-text", 13.)),
                             ),
                     )
                     .children(field_problem(form.errors.description)),

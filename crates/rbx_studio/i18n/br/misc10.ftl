@@ -14,6 +14,7 @@ misc10-theme-not-applied = n'eo ket bet arloet an tem "{ $id }": { $error }
 misc10-theme-warning = tem "{ $id }": { $warning }
 
 # Barrenn treuzfurmiñ ha stagañ
+misc10-local = Lec'hel
 misc10-local-orientation = Reteradur lec'hel
 misc10-snap-increments = Paz stagañ
 misc10-snap-one-stud = 1 stud
