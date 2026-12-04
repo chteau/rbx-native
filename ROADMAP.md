@@ -3825,7 +3825,8 @@ and written down as goldens. Plan and status in
   join picks the live Studio release's handshake values (clientsettings) or
   the newest it has, a refused handshake on a newer release says RbxNative
   needs an update, an eviction by the same account elsewhere (`0x114`)
-  offers a Rejoin, and the daily watchdog keeps a `team-create-watchdog`
+  opens Studio's "Multiple Sessions Detected" box (Studio's wording, our
+  dialog) with Rejoin and Close, and the daily watchdog keeps a `team-create-watchdog`
   issue open while live Studio has no values. Checked with real Studio on
   the same account: Studio shows "Multiple Sessions Detected" (RCC-276)
   when RbxNative takes its session, and RbxNative says so after joining

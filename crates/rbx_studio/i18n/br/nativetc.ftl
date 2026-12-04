@@ -15,3 +15,12 @@ nativetc-terrain-unreadable = Team Create : n'eus ket bet gallet lenn tirenn enr
 nativetc-message = Team Create : { $message }
 nativetc-connected = Team Create : kevreet. Al lec'h-mañ eo an hini bev bremañ.
 nativetc-saved-place = al lec'h enrollet
+# Same account in another session
+nativetc-took-over = Team Create : emae ar gont-mañ en estez dija en un tu all (Roblox Studio pe ur RbxNative all), neuze en deus Roblox serret an hini all. Studio a ziskouez « Multiple Sessions Detected ». Adkevreañ eus eno a adkemer an estez hag a zigevre an aozer-mañ.
+nativetc-kicked-title = Meur a estez kavet
+nativetc-kicked-body = Kavet hon eus meur a estez evit al lec'h-mañ. Serret eo bet an estez-mañ evit un dro aes.
+nativetc-kicked-place = ID al lec'h : { $place }
+nativetc-kicked-code = Kod fazi : RCC-276
+nativetc-kicked-why = Ho kont he deus kemeret perzh e Team Create al lec'h-mañ en un estez all (Roblox Studio pe ur RbxNative all), ha ne ro Roblox nemet un estez dre lec'h evit pep kont.
+nativetc-kicked-close = Serriñ
+nativetc-kicked-rejoin = Adkevreañ
