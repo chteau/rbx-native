@@ -13,6 +13,7 @@
 
 mod pending;
 
+use rbx_assets::AssetRef;
 use rbx_dom::{Change, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -51,6 +52,7 @@ impl Headless {
             roles: &mut self.roles,
             loaded: &mut self.loaded,
             resident: &mut self.resident,
+            landed: &mut self.landed,
             offscreen: &mut self.offscreen,
             toggles: self.toggles,
             view: &self.view,
@@ -89,6 +91,10 @@ struct Patcher<'a> {
     offscreen: &'a mut Offscreen,
     toggles: Toggles,
     view: &'a View,
+    /// Assets the next swap-in folds into the picture: where an edit names
+    /// one the session already holds, it is filed here as if it had just
+    /// landed, since no fetch will ever land it.
+    landed: &'a mut Vec<AssetRef>,
     /// The material catalog's layer count as the renderer uploaded it, read
     /// once before the first part is touched: a part that lands on a layer
     /// past it needs maps only a reload uploads, and a refused part must
@@ -473,17 +479,28 @@ impl Patcher<'_> {
             .loaded
             .scene_mut()
             .wanted_assets_of(self.dom, self.database, referent);
-        if !wanted.meshes.is_empty() {
-            self.loaded.also_wants(&wanted.meshes);
-            self.resident.meshes(&wanted.meshes);
-        }
-        if !wanted.unions.is_empty() {
-            self.loaded.also_wants(&wanted.unions);
-            self.resident.bytes(&wanted.unions);
-        }
-        if !wanted.images.is_empty() {
-            self.loaded.also_wants(&wanted.images);
-            self.resident.images(&wanted.images);
+        // What the session already holds comes back at once and is never
+        // fetched, so nothing would ever land it: a part streamed out and
+        // back in (Local Run's StreamingEnabled) after a swap-in had
+        // dropped its mesh from the resolved set stayed a box for good.
+        // Filed as landed, the next swap-in resolves it like a download.
+        let resolved = self.loaded.scene().resolved_file_meshes();
+        let (meshes, _) = self.resident.meshes(&wanted.meshes);
+        let (images, _) = self.resident.images(&wanted.images);
+        self.landed.extend(
+            meshes
+                .into_keys()
+                .filter(|mesh| !resolved.meshes.contains_key(mesh))
+                .chain(
+                    images
+                        .into_keys()
+                        .filter(|image| !resolved.images.contains_key(image)),
+                ),
+        );
+        self.resident.images(&wanted.maps);
+        self.resident.bytes(&wanted.unions);
+        for references in [wanted.meshes, wanted.unions, wanted.images, wanted.maps] {
+            self.loaded.also_wants(&references);
         }
     }
 

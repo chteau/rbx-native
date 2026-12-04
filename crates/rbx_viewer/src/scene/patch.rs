@@ -48,6 +48,7 @@ impl Replanned {
                     meshes: vec![mesh],
                     unions: Vec::new(),
                     images,
+                    maps: Vec::new(),
                 }
             }
             // An inline tree is never downloaded: its own key names nothing
@@ -59,6 +60,7 @@ impl Replanned {
                     .into_iter()
                     .collect(),
                 images: Vec::new(),
+                maps: Vec::new(),
             },
         }
     }
@@ -70,4 +72,7 @@ pub(crate) struct Assets {
     pub(crate) meshes: Vec<AssetRef>,
     pub(crate) unions: Vec<AssetRef>,
     pub(crate) images: Vec<AssetRef>,
+    /// The part's material sample maps, which the material catalog draws
+    /// from rather than the resolved set.
+    pub(crate) maps: Vec<AssetRef>,
 }
