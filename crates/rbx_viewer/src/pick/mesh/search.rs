@@ -160,7 +160,7 @@ pub(in crate::pick) fn plant<'a>(
     if wanted.is_empty() {
         return None;
     }
-    wanted.sort_by(|a, b| b.0.cmp(&a.0));
+    wanted.sort_by_key(|wanted| std::cmp::Reverse(wanted.0));
     std::thread::Builder::new()
         .name("rbxview pick trees".into())
         .spawn(move || {

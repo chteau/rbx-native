@@ -184,8 +184,10 @@ fn differing(path: &Path, pixels: &[u8]) -> Result<usize, String> {
         return Err(format!("{path:?} is a different size"));
     }
     Ok(earlier
-        .chunks_exact(4)
-        .zip(pixels.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(pixels.as_chunks::<4>().0)
         .filter(|(a, b)| a != b)
         .count())
 }

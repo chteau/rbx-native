@@ -366,7 +366,7 @@ impl FileMeshes {
                     let (center, radius) = group.slots.side(index);
                     cull.visible(center, radius)
                 }),
-                None => vec![0..group.slots.count()],
+                None => std::iter::once(0..group.slots.count()).collect(),
             },
         });
         self.run(pass, bindings, &self.opaque_pipelines, batches);
@@ -380,7 +380,7 @@ impl FileMeshes {
             Draw {
                 geometry: &blended.geometry,
                 instances: &blended.instances,
-                runs: vec![0..blended.drawn],
+                runs: std::iter::once(0..blended.drawn).collect(),
             }
         });
         self.run(pass, bindings, &self.blended_pipelines, batches);
