@@ -18,8 +18,11 @@ use super::shape::Local;
 use super::Ray;
 
 mod face;
+mod search;
 pub(super) use face::flat_face;
 pub use face::FlatFace;
+use search::nearest_of_all;
+pub(super) use search::Pickable;
 
 /// Every file mesh a loaded place resolved, shared with whoever hit-tests
 /// against it.
@@ -39,6 +42,11 @@ pub use face::FlatFace;
 #[derive(Clone, Default)]
 pub struct Meshes {
     meshes: Arc<HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>>,
+    /// What a hit test keeps beside each mesh, its box worked out once here
+    /// rather than on every test: a hover tests the ray against every
+    /// file-mesh part in the place, and only the few whose box it crosses
+    /// are worth a triangle.
+    picks: Arc<HashMap<AssetRef, Arc<Pickable>>>,
     textures: Arc<HashMap<Ref, Arc<Image>>>,
     surfaces: Arc<HashMap<Ref, Surface>>,
     materials: Arc<HashMap<Ref, Arc<Pack>>>,
@@ -93,8 +101,13 @@ impl Meshes {
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
         textures: HashMap<Ref, Arc<Image>>,
     ) -> Self {
+        let picks = meshes
+            .iter()
+            .map(|(asset, mesh)| (asset.clone(), Arc::new(Pickable::of(mesh))))
+            .collect();
         Meshes {
             meshes: Arc::new(meshes),
+            picks: Arc::new(picks),
             textures: Arc::new(textures),
             surfaces: Arc::default(),
             materials: Arc::default(),
@@ -327,6 +340,21 @@ impl Meshes {
             .or_else(|| self.meshes.get(asset))
     }
 
+    /// [`Meshes::drawn`] together with what a hit test keeps beside it.
+    pub(super) fn drawn_pickable(
+        &self,
+        referent: Ref,
+        asset: &AssetRef,
+    ) -> Option<(&Arc<rbx_mesh::SkinnedMesh>, &Arc<Pickable>)> {
+        let posed = crate::scene::skinned_mesh_key(referent, asset);
+        let key = if self.meshes.contains_key(&posed) {
+            &posed
+        } else {
+            asset
+        };
+        Some((self.meshes.get(key)?, self.picks.get(key)?))
+    }
+
     pub(crate) fn texture(&self, referent: Ref) -> Option<&Arc<Image>> {
         self.textures.get(&referent)
     }
@@ -356,9 +384,11 @@ impl Meshes {
 /// from within, which keeps a part the camera sits in selectable. There is no
 /// "inside" answer of 0 as the solids have, since an arbitrary mesh need not
 /// even be closed.
-pub(super) fn hit(mesh: &Mesh, model: Mat4, ray: Ray) -> Option<f32> {
+///
+/// `pickable` must be `mesh`'s own (see [`Pickable::of`]).
+pub(super) fn hit(mesh: &Mesh, pickable: &Pickable, model: Mat4, ray: Ray) -> Option<f32> {
     let local = Local::of(model, ray)?;
-    let (distance, ..) = nearest(mesh, &local)?;
+    let (distance, ..) = pickable.nearest(mesh, &local)?;
     Some(distance / local.per_stud)
 }
 
@@ -366,9 +396,14 @@ pub(super) fn hit(mesh: &Mesh, model: Mat4, ray: Ray) -> Option<f32> {
 /// triangle's unit normal turned to face the ray, both in world space. Facing
 /// the ray rather than trusting the winding, because a downloaded mesh's
 /// winding is whatever its author exported.
-pub(super) fn surface(mesh: &Mesh, model: Mat4, ray: Ray) -> Option<(Vec3, Vec3)> {
+pub(super) fn surface(
+    mesh: &Mesh,
+    pickable: &Pickable,
+    model: Mat4,
+    ray: Ray,
+) -> Option<(Vec3, Vec3)> {
     let local = Local::of(model, ray)?;
-    let (distance, normal, _) = nearest(mesh, &local)?;
+    let (distance, normal, _) = pickable.nearest(mesh, &local)?;
     let normal = model.inverse().transpose().transform_vector3(normal);
     let normal = if normal.dot(ray.direction) > 0.0 {
         -normal
@@ -376,60 +411,6 @@ pub(super) fn surface(mesh: &Mesh, model: Mat4, ray: Ray) -> Option<(Vec3, Vec3)
         normal
     };
     Some((ray.at(distance / local.per_stud), normal.try_normalize()?))
-}
-
-/// The nearest triangle `local` crosses: how far along it, in the mesh's own
-/// units, the triangle's (unnormalized) plane normal, and which triangle of
-/// [`Mesh::lod0`] it is.
-fn nearest(mesh: &Mesh, local: &Local) -> Option<(f32, Vec3, usize)> {
-    let vertex = |index: u32| {
-        mesh.vertices
-            .get(index as usize)
-            .map(|vertex| Vec3::from(vertex.position))
-    };
-    mesh.lod0()
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .enumerate()
-        .filter_map(|(index, triangle)| {
-            let (a, b, c) = (
-                vertex(triangle[0])?,
-                vertex(triangle[1])?,
-                vertex(triangle[2])?,
-            );
-            let distance = triangle_hit(local.origin, local.direction, a, b, c)?;
-            Some((distance, (b - a).cross(c - a), index))
-        })
-        .min_by(|(a, ..), (b, ..)| a.total_cmp(b))
-}
-
-/// Möller–Trumbore: where the ray crosses the plane of triangle `abc`,
-/// expressed in the triangle's own barycentric coordinates so "inside" is
-/// two comparisons rather than a separate point-in-triangle test.
-fn triangle_hit(origin: Vec3, direction: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
-    let edge_ab = b - a;
-    let edge_ac = c - a;
-    let normal_ish = direction.cross(edge_ac);
-    let determinant = edge_ab.dot(normal_ish);
-    // Relative to the triangle's own size, so a small but real triangle isn't
-    // mistaken for one seen edge-on.
-    if determinant.abs() <= f32::EPSILON * edge_ab.length() * edge_ac.length() {
-        return None;
-    }
-    let inverse = 1.0 / determinant;
-    let from_a = origin - a;
-    let u = from_a.dot(normal_ish) * inverse;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let across = from_a.cross(edge_ab);
-    let v = direction.dot(across) * inverse;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let distance = edge_ac.dot(across) * inverse;
-    (distance >= 0.0).then_some(distance)
 }
 
 #[cfg(test)]

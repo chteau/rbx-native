@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3};
 use rbx_mesh::Mesh;
 
-use super::{nearest, Local, Ray};
+use super::{nearest_of_all, Local, Ray};
 
 /// The flat face of a mesh a ray meets: the outline of the triangles lying
 /// in one plane with the one it hits, reached from it across shared edges, in
@@ -46,7 +46,7 @@ const FACE_CEILING: usize = 4096;
 /// The [`FlatFace`] `ray` first meets on `mesh` carried through `model`.
 pub(in crate::pick) fn flat_face(mesh: &Mesh, model: Mat4, ray: Ray) -> Option<FlatFace> {
     let local = Local::of(model, ray)?;
-    let (.., hit) = nearest(mesh, &local)?;
+    let (.., hit) = nearest_of_all(mesh, &local)?;
     let triangles = mesh.lod0().as_chunks::<3>().0;
     let corners_of = |triangle: &[u32; 3]| -> Option<[Vec3; 3]> {
         let world = |index: u32| {

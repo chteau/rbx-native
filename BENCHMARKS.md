@@ -16,6 +16,12 @@ RBX_FIXTURES=../rbx-native-fixtures/places ./scripts/bench.sh                # w
 RBX_FIXTURES=../rbx-native-fixtures/places ./scripts/bench.sh --no-textures  # without
 ```
 
+For a heavy place anyone can make, `cargo run --release --example stress_place
+-p rbx_viewer -- target/stress` writes 2,000 dense `MeshPart`s on a dense
+ground mesh, with the meshes in an asset cache beside it, so it opens offline:
+`XDG_CACHE_HOME=target/stress/cache ./scripts/bench.sh --fixture
+target/stress/stress.rbxl`.
+
 Both write `target/bench/bench.json` alongside the table, with every individual
 sample, the adapter, the commit and the iteration counts in it. `--help` lists
 the knobs. A fixture that is not present is reported as skipped, so the run
@@ -56,6 +62,7 @@ The operations, in the order the harness reports them:
 | `cold load` | `Headless::load` to the first drawable frame. Its assets are *not* in this: the load asks for them and returns, and they arrive afterwards. |
 | `load complete` | The same load through to the frame after the last asset has landed and been swapped in, the finished picture. |
 | `full reload` | The whole scene re-derived from a DOM already in memory, against a place whose assets are all resident. |
+| `hover pick` | `pick::parts_along` through a 10x6 grid of points across the view the place opens at, against its settled meshes: what the editor runs on its UI thread for every cursor move over the viewport, every drag step and every click. Nothing is drawn, so `call` and `readable` are the same number. |
 | `patch instance` | One `BasePart`'s `CFrame` moved, patched in place. |
 | `canvas drag step` | One `GuiObject`'s `Position` in the place's largest `ScreenGui` nudged, patched in place, and, for `readable`, the UI editor's canvas drawn and read back with `Headless::render_gui` at 1920x1080: one step of a canvas drag. Skipped in a place with no `ScreenGui`. |
 | `edit: new mesh` / `new texture` | One `MeshPart` edited to name a `MeshId`/`TextureID` this session has never decoded: what the person typing waits for. Staged with `Headless::forget_asset` and a reload, so the fetch behind it is a disk-cache read rather than a download, see `examples/bench/streaming.rs`. |

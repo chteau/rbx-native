@@ -248,7 +248,7 @@ fn every_solid_agrees_with_the_mesh_it_is_drawn_as() {
                     continue;
                 }
                 let analytic = hit(*kind, model, ray);
-                let drawn = mesh::hit(&mesh, model, ray);
+                let drawn = mesh::hit(&mesh, &mesh::Pickable::of(&mesh), model, ray);
                 // The polygonal curve sits a hair inside the true one; a flat
                 // face is the same plane in both.
                 let tolerance = if *curved { 0.1 } else { 1e-3 };

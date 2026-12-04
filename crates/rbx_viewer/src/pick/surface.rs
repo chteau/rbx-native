@@ -43,7 +43,7 @@ pub struct PartSurface {
 #[derive(Clone)]
 enum Drawn {
     Shape(ShapeKind, Mat4),
-    Mesh(Arc<rbx_mesh::SkinnedMesh>, Mat4),
+    Mesh(Arc<rbx_mesh::SkinnedMesh>, Arc<mesh::Pickable>, Mat4),
 }
 
 impl PartSurface {
@@ -83,9 +83,9 @@ impl PartSurface {
         };
         let drawn = file_mesh_fit(dom, database, referent)
             .and_then(|(asset, fit)| {
-                let mesh = meshes.drawn(referent, &asset)?.clone();
-                let transform = fit.transform(&mesh);
-                Some(Drawn::Mesh(mesh, transform))
+                let (mesh, pickable) = meshes.drawn_pickable(referent, &asset)?;
+                let transform = fit.transform(mesh);
+                Some(Drawn::Mesh(mesh.clone(), pickable.clone(), transform))
             })
             .unwrap_or_else(|| {
                 let geometry = resolve_shape(dom, database, instance, size);
@@ -116,7 +116,7 @@ impl PartSurface {
     pub fn raycast(&self, ray: Ray) -> Option<(f32, Vec3)> {
         let (point, normal) = match &self.drawn {
             Drawn::Shape(kind, model) => shape::surface(*kind, *model, ray)?,
-            Drawn::Mesh(mesh, model) => mesh::surface(mesh, *model, ray)?,
+            Drawn::Mesh(mesh, pickable, model) => mesh::surface(mesh, pickable, *model, ray)?,
         };
         Some((point.distance(ray.origin), normal))
     }
@@ -126,7 +126,7 @@ impl PartSurface {
     /// a ray that misses.
     pub fn flat_face(&self, ray: Ray) -> Option<FlatFace> {
         match &self.drawn {
-            Drawn::Mesh(mesh, model) => mesh::flat_face(mesh, *model, ray),
+            Drawn::Mesh(mesh, _, model) => mesh::flat_face(mesh, *model, ray),
             Drawn::Shape(..) => None,
         }
     }

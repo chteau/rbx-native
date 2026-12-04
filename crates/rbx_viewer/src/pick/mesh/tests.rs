@@ -8,6 +8,10 @@ use rbx_mesh::{Aabb, Mesh, Vertex};
 use super::*;
 use crate::pick::tests::corner_tetrahedron;
 
+fn hit(mesh: &Mesh, model: Mat4, ray: Ray) -> Option<f32> {
+    super::hit(mesh, &Pickable::of(mesh), model, ray)
+}
+
 fn toward_neg_z(x: f32, y: f32) -> Ray {
     Ray::new(Vec3::new(x, y, 10.0), Vec3::NEG_Z)
 }
@@ -109,7 +113,10 @@ fn meshes_are_empty_by_default_and_shared_once_built() {
 fn a_surface_hit_on_the_slanted_face_faces_back_up_the_ray() {
     // The face x + y + z = -0.5, whatever way its triangle happens to wind.
     let ray = toward_neg_z(-0.4, -0.4);
-    let (point, normal) = surface(&corner_tetrahedron(), Mat4::IDENTITY, ray).unwrap();
+    let (point, normal) = {
+        let mesh = corner_tetrahedron();
+        surface(&mesh, &Pickable::of(&mesh), Mat4::IDENTITY, ray).unwrap()
+    };
     assert!((point - Vec3::new(-0.4, -0.4, 0.3)).length() < 1e-4);
     assert!((normal - Vec3::ONE.normalize()).length() < 1e-4, "{normal}");
 }

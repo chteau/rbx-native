@@ -1,11 +1,12 @@
 //! The measurements, taken through `Headless`'s public API and nothing else,
 //! so the same harness runs unchanged against a branch that rewrites what is
-//! underneath it: a cold load, a full reload, the edits in [`edits`], the
-//! steady-state frame, and, in `streaming`, the two edits that name an
+//! underneath it: a cold load, a full reload, a hover's hit test ([`pick`]),
+//! the edits in [`edits`], the steady-state frame, and, in `streaming`, the two edits that name an
 //! asset nobody has fetched.
 
 mod edits;
 mod gui;
+mod pick;
 
 use std::path::Path;
 use std::time::Instant;
@@ -70,6 +71,7 @@ pub(crate) fn fixture(path: &Path, args: &Args) -> Result<Measured, String> {
         cold_load(path, args)?,
         loaded(path, args)?,
         reload(path, &dom, args)?,
+        pick::hover(path, &dom, args)?,
     ];
     let mut notes = Vec::new();
     // `&mut` from here on: the patch and edit phases move parts around in
