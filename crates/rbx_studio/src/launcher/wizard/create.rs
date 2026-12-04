@@ -13,20 +13,21 @@ impl Wizard {
     pub(super) fn create(&self, cx: &mut Context<Self>) -> AnyElement {
         const SLIDES: [(&str, &str); 3] = [
             (
-                "Open API Keys and press Create API Key",
-                "Creator Dashboard \u{2192} Credentials \u{2192} API Keys. Name it RbxNative.",
+                key!("launcher5-create-slide-open"),
+                key!("launcher5-create-slide-open-sub"),
             ),
             (
-                "Add the three required permissions",
-                "universe-places \u{2192} Write, legacy-asset \u{2192} Manage, then Inventory \u{2192} Read.",
+                key!("launcher5-create-slide-permissions"),
+                key!("launcher5-create-slide-permissions-sub"),
             ),
             (
-                "Save & Generate, then copy the key",
-                "Set Security (your IP, an expiration) first. Roblox shows the key once.",
+                key!("launcher5-create-slide-copy"),
+                key!("launcher5-create-slide-copy-sub"),
             ),
         ];
         let slide = self.slide;
         let (title, sub) = SLIDES[slide];
+        let (title, sub) = (crate::i18n::text(title), crate::i18n::text(sub));
         let arrow = |id: &'static str, glyph: &'static str, enabled: bool, left: bool| {
             h_flex()
                 .id(id)
@@ -99,12 +100,17 @@ impl Wizard {
         v_flex()
             .gap(px(18.))
             .child(Self::heading(
-                "Create an API key",
-                "Follow along on the Creator Dashboard. Keep this window open.",
+                t!("launcher5-create-title"),
+                t!("launcher5-create-body"),
                 Some(
-                    ui::external_button("wizard-dashboard", "Open Creator Dashboard", Weight::Secondary, false)
-                        .on_click(|_, _, cx| cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL))
-                        .into_any_element(),
+                    ui::external_button(
+                        "wizard-dashboard",
+                        t!("launcher5-create-dashboard"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(|_, _, cx| cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL))
+                    .into_any_element(),
                 ),
             ))
             .child(
@@ -128,20 +134,28 @@ impl Wizard {
                             .border_b_1()
                             .border_color(tokens::border())
                             .children(slide_image(slide).map(|image| {
-                                img(image).max_w_full().max_h_full().object_fit(ObjectFit::Contain).rounded(px(4.))
+                                img(image)
+                                    .max_w_full()
+                                    .max_h_full()
+                                    .object_fit(ObjectFit::Contain)
+                                    .rounded(px(4.))
                             }))
-                            .child(arrow("slide-prev", "chevron-left", slide > 0, true).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.slide = this.slide.saturating_sub(1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(arrow("slide-next", "chevron-right", slide < 2, false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.slide = (this.slide + 1).min(2);
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(
+                                arrow("slide-prev", "chevron-left", slide > 0, true).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.slide = this.slide.saturating_sub(1);
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                arrow("slide-next", "chevron-right", slide < 2, false).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.slide = (this.slide + 1).min(2);
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -166,14 +180,23 @@ impl Wizard {
                                             .text_color(tokens::text())
                                             .child(title),
                                     )
-                                    .child(ui::text(11.5, 16.).truncate().text_color(tokens::text2()).child(sub)),
+                                    .child(
+                                        ui::text(11.5, 16.)
+                                            .truncate()
+                                            .text_color(tokens::text2())
+                                            .child(sub),
+                                    ),
                             )
                             .child(h_flex().flex_none().gap(px(5.)).children((0..3).map(|i| {
                                 div()
                                     .w(px(if i == slide { 16. } else { 6. }))
                                     .h(px(6.))
                                     .rounded(px(3.))
-                                    .bg(if i == slide { ui::accent() } else { tokens::border2() })
+                                    .bg(if i == slide {
+                                        ui::accent()
+                                    } else {
+                                        tokens::border2()
+                                    })
                             }))),
                     ),
             )
@@ -185,16 +208,20 @@ impl Wizard {
                             .h(px(14.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(tokens::text3())
-                            .child("USE THESE SETTINGS"),
+                            .child(t!("launcher5-create-settings-header")),
                     )
                     .child(
                         v_flex()
                             .rounded(px(8.))
                             .border_1()
                             .border_color(tokens::border())
-                            .child(row("Name", chip("RbxNative").into_any_element(), false))
                             .child(row(
-                                "Required",
+                                t!("launcher5-create-row-name"),
+                                chip("RbxNative").into_any_element(),
+                                false,
+                            ))
+                            .child(row(
+                                t!("launcher5-create-row-required"),
                                 h_flex()
                                     .gap(px(6.))
                                     .child(chip("universe-places:write"))
@@ -204,48 +231,65 @@ impl Wizard {
                                 false,
                             ))
                             .child(row(
-                                "Optional",
+                                t!("launcher5-create-row-optional"),
                                 h_flex()
                                     .gap(px(6.))
                                     .min_w_0()
-                                    .child(div().truncate().text_color(tokens::text2()).child(
-                                        "Anything from the list on the next step. Each one switches a feature on.",
-                                    ))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_color(tokens::text2())
+                                            .child(t!("launcher5-create-optional-note")),
+                                    )
                                     .into_any_element(),
                                 false,
                             ))
                             .child(row(
-                                "Experiences",
+                                t!("launcher5-create-row-experiences"),
                                 v_flex()
                                     .gap(px(2.))
                                     .child(
                                         h_flex()
                                             .gap(px(6.))
-                                            .child(ui::tag("RECOMMENDED", ui::accent(), tokens::accent_soft()))
-                                            .child("Restrict by Experience on, and pick your games."),
+                                            .child(ui::tag(
+                                                t!("launcher5-create-recommended"),
+                                                ui::accent(),
+                                                tokens::accent_soft(),
+                                            ))
+                                            .child(t!("launcher5-create-restrict")),
                                     )
-                                    .child(div().text_color(tokens::text2()).child(
-                                        "The key can\u{2019}t touch anything else.",
-                                    ))
-                                    .child(div().text_color(tokens::text3()).child(
-                                        "Leaving it off reaches every current and future experience.",
-                                    ))
+                                    .child(
+                                        div()
+                                            .text_color(tokens::text2())
+                                            .child(t!("launcher5-create-restrict-only")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(tokens::text3())
+                                            .child(t!("launcher5-create-restrict-off")),
+                                    )
                                     .into_any_element(),
                                 false,
                             ))
                             .child(row(
-                                "Security",
+                                t!("launcher5-create-row-security"),
                                 v_flex()
                                     .gap(px(2.))
                                     .child(
                                         h_flex()
                                             .gap(px(6.))
-                                            .child(ui::tag("RECOMMENDED", ui::accent(), tokens::accent_soft()))
-                                            .child("Add your IP address and an expiration date."),
+                                            .child(ui::tag(
+                                                t!("launcher5-create-recommended"),
+                                                ui::accent(),
+                                                tokens::accent_soft(),
+                                            ))
+                                            .child(t!("launcher5-create-security")),
                                     )
-                                    .child(div().text_color(tokens::text2()).child(
-                                        "A leaked key then can\u{2019}t be used. If your IP changes, add the new one.",
-                                    ))
+                                    .child(
+                                        div()
+                                            .text_color(tokens::text2())
+                                            .child(t!("launcher5-create-security-note")),
+                                    )
                                     .into_any_element(),
                                 true,
                             )),

@@ -85,7 +85,55 @@ pub(crate) fn label(graph: &Graph, node: &Node, pin: &Pin, side: Side) -> String
             }
         }
     }
-    pin.name.to_owned()
+    pin_name(pin.name).to_owned()
+}
+
+/// A pin's name as its row shows it. The code, wires and saved values keep
+/// the English name; Roblox and Luau names stay as they are.
+pub(crate) fn pin_name(name: &str) -> &str {
+    match name {
+        "Body" => t!("graph-pin-body"),
+        "Character" => t!("graph-pin-character"),
+        "Children" => t!("graph-pin-children"),
+        "Class" => t!("graph-pin-class"),
+        "Completed" => t!("graph-pin-completed"),
+        "Condition" => t!("graph-pin-condition"),
+        "Count" => t!("graph-pin-count"),
+        "Descendants" => t!("graph-pin-descendants"),
+        "Detector" => t!("graph-pin-detector"),
+        "Do" => t!("graph-pin-do"),
+        "Else" => t!("graph-pin-else"),
+        "False" => t!("graph-pin-false"),
+        "From" => t!("graph-pin-from"),
+        "Index" => t!("graph-pin-index"),
+        "Instance" => t!("graph-pin-instance"),
+        "Item" => t!("graph-pin-item"),
+        "List" => t!("graph-pin-list"),
+        "Loop" => t!("graph-pin-loop"),
+        "Max" => t!("graph-pin-max"),
+        "Min" => t!("graph-pin-min"),
+        "Name" => t!("graph-pin-name"),
+        "Parent" => t!("graph-pin-parent"),
+        "Part" => t!("graph-pin-part"),
+        "Path" => t!("graph-pin-path"),
+        "Player" => t!("graph-pin-player"),
+        "Property" => t!("graph-pin-property"),
+        "Result" => t!("graph-pin-result"),
+        "Seconds" => t!("graph-pin-seconds"),
+        "Service" => t!("graph-pin-service"),
+        "Step" => t!("graph-pin-step"),
+        "Tag" => t!("graph-pin-tag"),
+        "Target" => t!("graph-pin-target"),
+        "Then" => t!("graph-pin-then"),
+        "To" => t!("graph-pin-to"),
+        "True" => t!("graph-pin-true"),
+        "Value" => t!("graph-pin-value"),
+        "Vector" => t!("graph-pin-vector"),
+        "Code" => t!("graph-pin-code"),
+        "Clone" => t!("graph-pin-clone"),
+        "Color" => t!("graph-pin-color"),
+        other => other,
+    }
 }
 
 /// The literal an unwired value input shows in its chip, if it has one.
@@ -175,7 +223,7 @@ pub(crate) fn rect(graph: &Graph, node: &Node) -> Rect {
             h: HEADER + ROW + TOP + BOTTOM,
         };
     };
-    let title = 34.0 + kind.title.chars().count() as f32 * CHAR + 16.0;
+    let title = 34.0 + kind.name().chars().count() as f32 * CHAR + 16.0;
     let pins = graph.pins(node.id);
     let widest = (0..pins.rows())
         .map(|row| {

@@ -21,6 +21,7 @@ use gpui_kit::component::{h_flex, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::script_templates::ScriptTemplates;
 use crate::tokens;
 
 use super::alt_tap::AltTap;
@@ -84,6 +85,8 @@ pub(crate) struct MenuBar {
     /// Escape can put it back exactly there.
     restore: Option<FocusHandle>,
     alt: AltTap,
+    /// The language [`MenuBar::menus`] was last built in.
+    lang: usize,
     _dismissed: Option<Subscription>,
 }
 
@@ -97,8 +100,19 @@ impl MenuBar {
             popup: None,
             restore: None,
             alt: AltTap::default(),
+            lang: crate::i18n::generation(),
             _dismissed: None,
         })
+    }
+
+    /// This bar's menus built afresh: Home's Help alone, or an editor's full
+    /// set.
+    fn rebuilt(&self) -> Vec<OwnedMenu> {
+        if self.menus.len() == 1 {
+            vec![super::menus::help_menu()]
+        } else {
+            super::menus(ScriptTemplates::load().extras())
+        }
     }
 
     /// Swaps in rebuilt items; an open dropdown closes rather than go stale.
@@ -143,8 +157,7 @@ impl MenuBar {
             return;
         };
         self.toggle_entry(window, cx);
-        if let Some(index) = self
-            .menus
+        if let Some(index) = crate::i18n::in_source(|| self.rebuilt())
             .iter()
             .position(|menu| menu.name.as_ref() == spec)
         {
@@ -371,6 +384,12 @@ impl MenuBar {
 
 impl Render for MenuBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A switch made in another window reaches this bar only here.
+        if crate::i18n::changed(&mut self.lang) {
+            self.menus = self.rebuilt();
+            self.popup = None;
+        }
+
         // Built here rather than when the menu opened, because a `PopupMenu`
         // needs a `Window` to exist at all and the keyboard path that opens
         // one does not always have a render pass under it.

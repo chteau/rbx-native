@@ -87,7 +87,7 @@ impl Shell {
                     .py(tokens::row_padding())
                     .text_size(tokens::text_sm())
                     .text_color(tokens::text_muted())
-                    .child("Not in an InputContext")
+                    .child(t!("inputpanel-loose-actions"))
                     .into_any_element(),
             );
             for action in &model.loose {
@@ -115,14 +115,26 @@ impl Shell {
             .py(tokens::row_padding())
             .border_b_1()
             .border_color(tokens::border())
-            .child(column("Action").w(px(ACTION_WIDTH)).flex_none())
-            .child(column("Type").w(px(TYPE_WIDTH)).flex_none())
+            .child(
+                column(t!("inputpanel-column-action"))
+                    .w(px(ACTION_WIDTH))
+                    .flex_none(),
+            )
+            .child(
+                column(t!("inputpanel-column-type"))
+                    .w(px(TYPE_WIDTH))
+                    .flex_none(),
+            )
             .children(
                 Family::ALL
                     .iter()
                     .map(|family| column(family.label()).flex_1().min_w(px(CELL_MIN_WIDTH))),
             )
-            .child(column("Other").flex_1().min_w(px(CELL_MIN_WIDTH)))
+            .child(
+                column(t!("inputpanel-column-other"))
+                    .flex_1()
+                    .min_w(px(CELL_MIN_WIDTH)),
+            )
             .into_any_element()
     }
 
@@ -209,8 +221,8 @@ impl Shell {
         let key = r.value();
         let open = !self.input_edits.collapsed.contains(&r);
         let (icon, label) = match open {
-            true => (IconName::ChevronDown, "Collapse"),
-            false => (IconName::ChevronRight, "Expand"),
+            true => (IconName::ChevronDown, t!("inputpanel-collapse")),
+            false => (IconName::ChevronRight, t!("inputpanel-expand")),
         };
         let chevron = self
             .input_button(format!("input-chevron-{key}").into(), icon, label, cx)
@@ -236,7 +248,7 @@ impl Shell {
             .input_button(
                 format!("input-add-action-{key}").into(),
                 IconName::Plus,
-                "Add action",
+                t!("inputpanel-add-action"),
                 cx,
             )
             .on_click(cx.listener(move |shell, _, _, cx| shell.add_input_action(r, cx)));
@@ -244,7 +256,7 @@ impl Shell {
             .input_button(
                 format!("input-delete-{key}").into(),
                 IconName::Trash,
-                "Delete",
+                t!("inputpanel-delete"),
                 cx,
             )
             .on_click(cx.listener(move |shell, _, _, cx| shell.delete_input_instance(r, cx)));
@@ -343,7 +355,7 @@ impl Shell {
                 .input_button(
                     format!("input-add-binding-{key}-{index}").into(),
                     IconName::Plus,
-                    "Add binding",
+                    t!("inputpanel-add-binding"),
                     cx,
                 )
                 .on_click(
@@ -357,7 +369,7 @@ impl Shell {
                             div()
                                 .text_size(tokens::text_xs())
                                 .text_color(tokens::warning())
-                                .child("missing"),
+                                .child(t!("inputpanel-missing")),
                         )
                     })
                     .child(add),

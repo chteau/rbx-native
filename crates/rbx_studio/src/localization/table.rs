@@ -37,9 +37,8 @@ pub(crate) struct Entry {
 pub(crate) fn parse(contents: &str) -> Result<Vec<Entry>, String> {
     match contents.trim() {
         "" => Ok(Vec::new()),
-        json => {
-            serde_json::from_str(json).map_err(|err| format!("its Contents is not a table: {err}"))
-        }
+        json => serde_json::from_str(json)
+            .map_err(|err| t!("localization-error-not-table", error = err)),
     }
 }
 
@@ -108,7 +107,7 @@ pub(crate) fn write(dom: &mut WeakDom, found: &[Found]) -> Result<(Ref, usize), 
     if added.is_empty() {
         return table
             .map(|table| (table, 0))
-            .ok_or_else(|| "every string is already in a table".to_string());
+            .ok_or_else(|| t!("localization-error-all-known").to_string());
     }
     let mut entries = match table {
         Some(table) => parse(contents(dom, table))?,

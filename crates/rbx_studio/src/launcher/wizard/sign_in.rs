@@ -50,9 +50,7 @@ impl Wizard {
             let result = crate::key_store::save_session(&cookie, cx).await;
             if let Err(err) = result {
                 let _ = this.update(cx, |this, cx| {
-                    this.session_error = Some(format!(
-                        "Your system keychain couldn\u{2019}t be reached, so the sign-in wasn\u{2019}t kept; sign in again from Settings \u{203a} Account. ({err})"
-                    ));
+                    this.session_error = Some(t!("launcher5-sign-in-not-kept", err = err));
                     cx.notify();
                 });
             }
@@ -102,7 +100,7 @@ impl Wizard {
             Some(user_id) => {
                 let text = match &self.session_error {
                     Some(error) => error.clone(),
-                    None => format!("Roblox user {user_id}. Stored in your system keychain."),
+                    None => t!("launcher5-sign-in-user", id = user_id),
                 };
                 h_flex()
                     .items_start()
@@ -131,7 +129,7 @@ impl Wizard {
                                 ui::text(12.5, 17.)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(tokens::text())
-                                    .child("Signed in"),
+                                    .child(t!("launcher5-sign-in-done")),
                             )
                             .child(ui::text(12., 18.).text_color(tokens::text2()).child(text)),
                     )
@@ -148,17 +146,24 @@ impl Wizard {
                         .bg(ui::panel2())
                         .child(flow.read(cx).body(cx))
                 }))
-                .child(ui::text(11.5, 17.).text_color(tokens::text3()).child(
-                    "Skip it and the rest still works; Team Create, Play, In Studio presence and Home\u{2019}s Archive wait until you sign in (Settings \u{203a} Account).",
-                ))
+                .child(
+                    ui::text(11.5, 17.)
+                        .text_color(tokens::text3())
+                        .child(t!("launcher5-sign-in-skip-note")),
+                )
                 .into_any_element(),
         };
         v_flex()
             .gap(px(18.))
-            .child(Self::big_glyph("log-in", ui::accent(), tokens::accent_soft(), false))
+            .child(Self::big_glyph(
+                "log-in",
+                ui::accent(),
+                tokens::accent_soft(),
+                false,
+            ))
             .child(Self::heading(
-                "Sign in to Roblox",
-                "Approve this code on a device where you're signed in to Roblox. RbxNative keeps the session in your system keychain.",
+                t!("launcher5-sign-in-title"),
+                t!("launcher5-sign-in-body"),
                 None,
             ))
             .child(content)

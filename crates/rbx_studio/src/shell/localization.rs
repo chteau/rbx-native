@@ -117,7 +117,7 @@ impl Shell {
     fn write_localization_table(&mut self, cx: &mut Context<Self>) {
         if !std::ptr::eq(self.edit_dom(), &self.dom) {
             let stamp = self.edit_dom().mutations();
-            self.localization.status = Some((stamp, "Stop the playtest to write the table".into()));
+            self.localization.status = Some((stamp, t!("localization-stop-playtest").into()));
             cx.notify();
             return;
         }
@@ -133,12 +133,9 @@ impl Shell {
             Ok((table, added)) => {
                 self.select(table, cx);
                 let name = rbx_audit::full_name(&self.dom, table);
-                match added {
-                    1 => format!("Added 1 string to {name}"),
-                    n => format!("Added {n} strings to {name}"),
-                }
+                tn!(added, "localization-added", name = name)
             }
-            Err(err) => format!("Nothing written: {err}"),
+            Err(err) => t!("localization-nothing-written", error = err),
         };
         self.localization.status = Some((self.dom.mutations(), message));
         cx.notify();
@@ -155,7 +152,7 @@ impl Shell {
                 "localization-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Localization dock options",
+                t!("localization-dock-options"),
             ),
             self.move_items(Panel::Localization),
             cx,
@@ -186,31 +183,35 @@ impl Shell {
             .gap(px(4.))
             .child(tab(
                 "localization-tab-overflow",
-                format!("Overflow {}", overflowing.len()),
+                t!("localization-tab-overflow", count = overflowing.len()),
                 Tab::Overflow,
             ))
             .child(tab(
                 "localization-tab-strings",
-                format!("Strings {}", state.strings.len()),
+                t!("localization-tab-strings", count = state.strings.len()),
                 Tab::Strings,
             ))
             .child(div().flex_1());
         header = match state.tab {
             Tab::Overflow => header
                 .child(
-                    chrome::button("localization-pseudo", "Pseudo-localize", locale.is_some())
-                        .on_click(cx.listener(move |shell, _, _, cx| {
-                            let next = match locale {
-                                Some(_) => None,
-                                None => Some(PseudoLocale::default()),
-                            };
-                            shell.set_pseudo_locale(next, cx);
-                        })),
+                    chrome::button(
+                        "localization-pseudo",
+                        t!("localization-pseudo"),
+                        locale.is_some(),
+                    )
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        let next = match locale {
+                            Some(_) => None,
+                            None => Some(PseudoLocale::default()),
+                        };
+                        shell.set_pseudo_locale(next, cx);
+                    })),
                 )
                 .child(
                     chrome::button(
                         "localization-rtl",
-                        "Right to left",
+                        t!("localization-rtl"),
                         locale.is_some_and(|locale| locale.mirror),
                     )
                     .on_click(cx.listener(move |shell, _, _, cx| {
@@ -222,9 +223,8 @@ impl Shell {
                 chrome::button(
                     "localization-write",
                     match fresh {
-                        0 => "Nothing new to write".to_string(),
-                        1 => "Write 1 to table".to_string(),
-                        n => format!("Write {n} to table"),
+                        0 => t!("localization-write-none").to_string(),
+                        n => tn!(n, "localization-write"),
                     },
                     false,
                 )
@@ -270,10 +270,10 @@ impl Shell {
 
     fn overflow_rows(&self, overflowing: &[Ref], cx: &mut Context<Self>) -> AnyElement {
         if self.localization.locale.is_none() {
-            return empty("Turn on Pseudo-localize to draw every GUI text longer and accented, and list what no longer fits.");
+            return empty(t!("localization-overflow-off"));
         }
         if overflowing.is_empty() {
-            return empty("Every text still fits. Open the UI Editor or show the UI over the 3D view to check a screen.");
+            return empty(t!("localization-overflow-none"));
         }
         let dom = self.edit_dom();
         let rows = overflowing.iter().enumerate().map(|(index, &referent)| {
@@ -295,7 +295,7 @@ impl Shell {
     fn string_rows(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = &self.localization;
         if state.strings.is_empty() {
-            return empty("No user-facing strings: text objects with AutoLocalize on, and literals client scripts assign to .Text, show here.");
+            return empty(t!("localization-strings-none"));
         }
         let rows = state.strings.iter().enumerate().map(|(index, found)| {
             let (icon, line) = match found.origin {
@@ -309,14 +309,14 @@ impl Shell {
                 icon,
                 found.text.replace('\n', " "),
                 found.context.clone(),
-                line.map(|line| format!("Ln {line}")),
+                line.map(|line| t!("localization-line", line = line)),
             )
             .when(known, |this| {
                 this.child(
                     div()
                         .flex_none()
                         .text_color(tokens::text3())
-                        .child("In a table"),
+                        .child(t!("localization-in-table")),
                 )
             })
             .on_click(cx.listener(move |shell, _, window, cx| match origin {

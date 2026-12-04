@@ -74,18 +74,18 @@ impl Setting {
     /// The pill's short label: the connection type, as Studio's shows.
     pub(in crate::shell) fn pill(&self) -> &'static str {
         match self.choice {
-            Choice::Off => "Off",
+            Choice::Off => t!("play-network-off"),
             Choice::BuiltIn(index) => PRESETS[index].pill,
-            Choice::Saved(_) | Choice::Custom => "Custom",
+            Choice::Saved(_) | Choice::Custom => t!("play-network-custom"),
         }
     }
 
     pub(in crate::shell) fn name(&self) -> String {
         match &self.choice {
-            Choice::Off => "Off".to_owned(),
-            Choice::BuiltIn(index) => PRESETS[*index].name.to_owned(),
+            Choice::Off => t!("play-network-off").to_owned(),
+            Choice::BuiltIn(index) => preset_name(*index).to_owned(),
             Choice::Saved(name) => name.clone(),
-            Choice::Custom => "Custom".to_owned(),
+            Choice::Custom => t!("play-network-custom").to_owned(),
         }
     }
 }
@@ -221,9 +221,9 @@ impl NetworkSim {
     pub(in crate::shell) fn check_name(&self, name: &str) -> Result<bool, &'static str> {
         let name = name.trim();
         if name.is_empty() {
-            Err("Give the preset a name.")
+            Err(t!("play-network-name-empty"))
         } else if is_reserved_name(name) {
-            Err("Built-in preset names and \u{201c}Custom\u{201d} are reserved.")
+            Err(t!("play-network-name-reserved"))
         } else {
             Ok(self.saved.iter().any(|p| p.name == name))
         }
@@ -302,9 +302,8 @@ impl Shell {
         let status = if self.local_run_set_network(&applied.conditions) {
             None
         } else if !self.play.network.shaped_client {
-            (self.play.session.is_some() && applied.choice != Choice::Off).then(|| {
-                "Applies at the next Play: this test started without simulation.".to_owned()
-            })
+            (self.play.session.is_some() && applied.choice != Choice::Off)
+                .then(|| t!("play-network-next-play").to_owned())
         } else {
             self.network_push(&applied.conditions)
         };
@@ -315,6 +314,19 @@ impl Shell {
             popover.save_error = None;
         }
         cx.notify();
+    }
+}
+
+/// A built-in preset's name in the UI's language (`rbx_play` keeps Studio's
+/// English one, which saved choices and `is_reserved_name` match on).
+fn preset_name(index: usize) -> &'static str {
+    match PRESETS[index].name {
+        "Ideal Fiber" => t!("play-network-preset-fiber"),
+        "Wired Broadband" => t!("play-network-preset-broadband"),
+        "Home Wi-Fi" => t!("play-network-preset-wifi"),
+        "Standard Mobile (4G/LTE)" => t!("play-network-preset-4g"),
+        "Bad Connection (3G)" => t!("play-network-preset-3g"),
+        other => other,
     }
 }
 

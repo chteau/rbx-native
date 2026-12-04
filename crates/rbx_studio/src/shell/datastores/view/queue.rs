@@ -29,10 +29,10 @@ impl DataStoresWindow {
             })
             .collect();
         let side = side_column(SideColumn {
-            title: "QUEUE",
-            fields: vec![("Name", self.inputs.queue_name.clone())],
+            title: t!("datastores5-queue-title"),
+            fields: vec![(t!("datastores5-queue-name"), self.inputs.queue_name.clone())],
             open: Box::new(cx.listener(|this, _, _, cx| this.open_queue(cx))),
-            note: "Open Cloud can\u{2019}t list queues, so open one by name.",
+            note: t!("datastores5-queue-note"),
             recent,
         });
         let main = if self.queue.name.is_some() {
@@ -43,7 +43,7 @@ impl DataStoresWindow {
                 .items_center()
                 .justify_center()
                 .text_color(tokens::text3())
-                .child("Open a queue to read from it.")
+                .child(t!("datastores5-queue-empty"))
                 .into_any_element()
         };
         h_flex()
@@ -67,11 +67,7 @@ impl DataStoresWindow {
                 .border_1()
                 .border_color(tokens::border())
                 .text_color(tokens::text2())
-                .child(
-                    "Reading takes items from the front of the queue and hides them from game \
-                     servers for the invisibility window. Unless you discard them, they come \
-                     back when it ends.",
-                ),
+                .child(t!("datastores5-queue-warning")),
         );
         let toolbar = h_flex()
             .px(px(16.))
@@ -80,20 +76,33 @@ impl DataStoresWindow {
             .items_center()
             .border_b_1()
             .border_color(tokens::border())
-            .child(div().text_color(tokens::text2()).child("Items"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores5-queue-items")),
+            )
             .child(boxed(&self.inputs.queue_count, 70.))
-            .child(div().text_color(tokens::text2()).child("Invisible for (s)"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores5-queue-invisible")),
+            )
             .child(boxed(&self.inputs.queue_invisibility, 70.))
             .child(
-                ui::button("ds-queue-read", "Read", Weight::Primary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.read_queue(cx))),
+                ui::button(
+                    "ds-queue-read",
+                    t!("datastores5-queue-read"),
+                    Weight::Primary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.read_queue(cx))),
             )
             .child(div().flex_1())
             .child(
                 ui::icon_button(
                     "ds-queue-add",
                     "plus",
-                    "Add item\u{2026}",
+                    t!("datastores5-queue-add"),
                     Weight::Secondary,
                     true,
                 )
@@ -103,11 +112,7 @@ impl DataStoresWindow {
                 d.child(
                     ui::button(
                         "ds-queue-discard",
-                        SharedString::from(if count == 1 {
-                            "Discard this item\u{2026}".to_string()
-                        } else {
-                            format!("Discard these {count} items\u{2026}")
-                        }),
+                        SharedString::from(tn!(count, "datastores5-queue-discard")),
                         Weight::Danger,
                         true,
                     )
@@ -136,7 +141,7 @@ impl DataStoresWindow {
                 area = area.child(
                     div()
                         .text_color(tokens::text3())
-                        .child("The queue had nothing to read."),
+                        .child(t!("datastores5-queue-nothing")),
                 );
             }
             for (i, item) in read.items.iter().enumerate() {
@@ -153,12 +158,10 @@ impl DataStoresWindow {
                                 .text_color(tokens::text3())
                                 .child(item.id.clone()),
                         )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(tokens::text3())
-                                .child(format!("priority {}", item.priority)),
-                        )
+                        .child(div().flex_none().text_color(tokens::text3()).child(t!(
+                            "datastores5-queue-item-priority",
+                            priority = item.priority
+                        )))
                         .child(
                             div()
                                 .flex_none()
@@ -194,14 +197,22 @@ impl DataStoresWindow {
     fn queue_add_form(&mut self, cx: &mut Context<Self>) -> AnyElement {
         v_flex()
             .gap(px(8.))
-            .child(div().text_color(tokens::text2()).child("Data (JSON)"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores5-queue-data")),
+            )
             .child(json_area(&self.inputs.queue_data))
-            .child(div().text_color(tokens::text2()).child("Priority"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores5-queue-priority")),
+            )
             .child(boxed(&self.inputs.queue_priority, 120.))
             .child(
                 div()
                     .text_color(tokens::text2())
-                    .child("Expires after (seconds)"),
+                    .child(t!("datastores5-queue-expires")),
             )
             .child(boxed(&self.inputs.queue_ttl, 120.))
             .children(error_line(&self.queue.error))
@@ -209,14 +220,18 @@ impl DataStoresWindow {
                 h_flex()
                     .gap(px(8.))
                     .child(
-                        ui::button("ds-queue-cancel", "Cancel", Weight::Ghost, true).on_click(
-                            cx.listener(|this, _, _, cx| this.start_queue_add(false, cx)),
-                        ),
+                        ui::button(
+                            "ds-queue-cancel",
+                            t!("datastores5-queue-cancel"),
+                            Weight::Ghost,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.start_queue_add(false, cx))),
                     )
                     .child(
                         ui::button(
                             "ds-queue-add-go",
-                            "Review and add\u{2026}",
+                            t!("datastores5-queue-review"),
                             Weight::Primary,
                             true,
                         )

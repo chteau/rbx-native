@@ -201,7 +201,9 @@ fn chevron(handle: &ScrollHandle, forward: bool, side: bool) -> Stateful<Div> {
         .border_color(tokens::border())
         .text_color(tokens::text_label())
         .hover(|this| this.bg(tokens::hover()).text_color(tokens::text_full()))
-        .tooltip(move |window, cx| super::super::tooltip::text("More buttons", window, cx))
+        .tooltip(move |window, cx| {
+            super::super::tooltip::text(t!("ribbon3-more-buttons"), window, cx)
+        })
         .child(Icon::new(icon).size(px(14.)))
         .on_click(move |_, window, _| {
             let step = length(handle.bounds().size, side) * 0.6;

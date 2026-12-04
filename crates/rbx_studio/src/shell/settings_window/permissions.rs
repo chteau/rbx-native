@@ -34,16 +34,16 @@ impl SettingsWindow {
         let profiles = shell.plugin_profiles();
         v_flex()
             .gap(px(22.))
-            .child(group("AI assistants"))
+            .child(group(t!("settingswindow5-ai-group")))
             .child(self.mcp_card(&policy))
-            .child(group("Plugins"))
+            .child(group(t!("settingswindow5-plugins-group")))
             .map(|page| {
                 if profiles.is_empty() {
                     page.child(
                         card().p(px(14.)).child(
                             text(12., 17.)
                                 .text_color(tokens::text2())
-                                .child("No plugins are loaded. Plugins you install show up here."),
+                                .child(t!("settingswindow5-no-plugins")),
                         ),
                     )
                 } else {
@@ -70,7 +70,11 @@ impl SettingsWindow {
             })
             .collect();
         if shown.is_none() {
-            levels.push(("Custom", true, Rc::new(|_: &mut Window, _: &mut App| {})));
+            levels.push((
+                t!("settingswindow5-level-custom"),
+                true,
+                Rc::new(|_: &mut Window, _: &mut App| {}),
+            ));
         }
         let rows = MCP_CAPABILITIES.iter().enumerate().map(|(i, &capability)| {
             let allowed = policy.mcp_allows(capability);
@@ -92,8 +96,8 @@ impl SettingsWindow {
         card()
             .child(card_header(
                 "bot",
-                "AI assistants (MCP)",
-                Some("Claude and any other MCP client connected to this editor. Never prompted: a refused tool says what is missing.".into()),
+                t!("settingswindow5-mcp-title"),
+                Some(t!("settingswindow5-mcp-describe").into()),
                 segmented("mcp-level", 26., levels).into_any_element(),
             ))
             .children(rows)
@@ -146,13 +150,13 @@ impl SettingsWindow {
                     .into_any_element(),
             ));
         card().child(head).when(open, |card| {
-            card.children(caps.iter().enumerate().map(|(i, &capability)| {
-                self.plugin_row(index, i, profile, capability, policy)
-            }))
+            card.children(
+                caps.iter()
+                    .enumerate()
+                    .map(|(i, &capability)| self.plugin_row(index, i, profile, capability, policy)),
+            )
             .when(profile.kind != PluginKind::Wasm, |card| {
-                card.child(note(
-                    "Always looks at your game: a Luau plugin reaches everything through game, in Studio too.",
-                ))
+                card.child(note(t!("settingswindow5-luau-note")))
             })
         })
     }
@@ -189,7 +193,7 @@ impl SettingsWindow {
             ghost_icon(
                 ("perm-reset", card * 100 + row),
                 "rotate-ccw",
-                "Back to the plugin's default",
+                t!("settingswindow5-plugin-default"),
             )
             .on_click(move |_, _, cx| {
                 let name = name.clone();
@@ -222,9 +226,9 @@ impl SettingsWindow {
             return text(11.5, 16.)
                 .text_color(tokens::text3())
                 .child(if profile.kind == PluginKind::Roblox {
-                    "No host asked for yet. The first request to a host asks you."
+                    t!("settingswindow5-hosts-none-roblox")
                 } else {
-                    "Its plugin.toml lists no host, so every request is refused."
+                    t!("settingswindow5-hosts-none-native")
                 })
                 .into_any_element();
         }
@@ -237,7 +241,12 @@ impl SettingsWindow {
                     .map(|allow| {
                         let (name, host) = (profile.name.clone(), host.clone());
                         let pick = self.change(move |p| p.set_host(&name, &host, Some(allow)));
-                        (if allow { "Allow" } else { "Deny" }, allowed == allow, pick)
+                        let label = if allow {
+                            t!("settingswindow5-allow")
+                        } else {
+                            t!("settingswindow5-deny")
+                        };
+                        (label, allowed == allow, pick)
                     })
                     .collect();
                 let forget = policy.stored_host(&profile.name, &host).map(|_| {
@@ -246,7 +255,7 @@ impl SettingsWindow {
                     ghost_icon(
                         ("host-forget", card * 1000 + i),
                         "x",
-                        "Forget, ask again next time",
+                        t!("settingswindow5-host-forget"),
                     )
                     .on_click(move |_, _, cx| {
                         let (name, host) = (name.clone(), host.clone());
@@ -305,19 +314,19 @@ fn shown(policy: &Policy, profile: &PluginProfile, capability: Capability) -> De
 
 fn decision_label(decision: Decision, capability: Capability) -> &'static str {
     match decision {
-        Decision::Allow => "Allow",
-        Decision::Deny => "Deny",
-        Decision::Ask if capability == Capability::Network => "Per host",
-        Decision::Ask => "Ask",
+        Decision::Allow => t!("settingswindow5-allow"),
+        Decision::Deny => t!("settingswindow5-deny"),
+        Decision::Ask if capability == Capability::Network => t!("settingswindow5-per-host"),
+        Decision::Ask => t!("settingswindow5-ask"),
     }
 }
 
 fn summary(allowed: usize, asks: usize, denied: usize) -> String {
-    let mut parts = vec![format!("{allowed} allowed")];
+    let mut parts = vec![tn!(allowed, "settingswindow5-allowed")];
     if asks > 0 {
-        parts.push(format!("{asks} ask{}", if asks == 1 { "s" } else { "" }));
+        parts.push(tn!(asks, "settingswindow5-asks"));
     }
-    parts.push(format!("{denied} denied"));
+    parts.push(tn!(denied, "settingswindow5-denied"));
     parts.join(", ")
 }
 

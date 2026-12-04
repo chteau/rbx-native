@@ -41,7 +41,7 @@ use store::Store;
 pub(crate) use store::ID_ATTRIBUTE;
 
 pub(crate) const BETA_ID: &str = "auto-reimport";
-const SOURCE: &str = "Reimport";
+const SOURCE: &str = key!("reimport-source");
 
 pub(super) fn enabled() -> bool {
     crate::beta::enabled(BETA_ID)
@@ -166,8 +166,8 @@ impl Shell {
         let stamped = set_id(&mut self.dom, root, Some(&id)).and_then(|()| store.save());
         if let Err(err) = stamped {
             self.output.push(
-                SOURCE,
-                Feedback::Warning(format!("can\u{2019}t be reimported later: {err}")),
+                crate::i18n::text(SOURCE),
+                Feedback::Warning(t!("reimport-stamp-failed", error = err)),
             );
         }
     }
@@ -181,18 +181,13 @@ impl Shell {
         let file =
             id_of(&self.dom, target).and_then(|id| Store::load().file(&id).map(Path::to_path_buf));
         let Some(file) = file else {
-            return self.reimport_report(
-                Err(format!(
-                    "{name} has no reimport file on this device: use Configure Reimport\u{2026}"
-                )),
-                cx,
-            );
+            return self.reimport_report(Err(t!("reimport-no-file", name = name)), cx);
         };
         if !self.reimports.busy.insert(target) {
             return;
         }
         self.command_bar
-            .set_feedback(Feedback::Output(format!("Reimporting {name}\u{2026}")));
+            .set_feedback(Feedback::Output(t!("reimport-progress", name = name)));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let stem = name.clone();
@@ -219,10 +214,7 @@ impl Shell {
             Err(err) => return self.reimport_report(Err(format!("{name}: {err}")), cx),
         };
         if self.dom.get(target).is_none() {
-            return self.reimport_report(
-                Err(format!("{name} was deleted before its reimport finished")),
-                cx,
-            );
+            return self.reimport_report(Err(t!("reimport-deleted", name = name)), cx);
         }
         self.push_history();
         let merged = merge::reimport(&mut self.dom, &self.database, target, &imported.dom);
@@ -231,15 +223,16 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         if let Some(note) = imported.note {
-            self.output.push(SOURCE, Feedback::Warning(note));
+            self.output
+                .push(crate::i18n::text(SOURCE), Feedback::Warning(note));
         }
         let outcome = merged.map(|m| {
-            format!(
-                "Reimported {name} as asset {}: {} mesh{} updated, {} added",
-                imported.asset_id,
+            tn!(
                 m.updated,
-                if m.updated == 1 { "" } else { "es" },
-                m.added
+                "reimport-done",
+                name = name,
+                asset = imported.asset_id,
+                added = m.added
             )
         });
         self.reimport_report(outcome.map_err(|err| format!("{name}: {err}")), cx);
@@ -252,7 +245,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Reimport From".into()),
+            prompt: Some(t!("reimport-prompt").into()),
         });
         cx.spawn(async move |shell, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -268,7 +261,7 @@ impl Shell {
 
     fn save_reimport_file(&mut self, target: Ref, file: PathBuf, cx: &mut Context<Self>) {
         if rbx_import::Format::of(&file).is_none() {
-            return self.reimport_report(Err(format!("{}: not a 3D file", file.display())), cx);
+            return self.reimport_report(Err(t!("reimport-not-3d", file = file.display())), cx);
         }
         let id = match id_of(&self.dom, target) {
             Some(id) => id,
@@ -286,7 +279,7 @@ impl Shell {
         store.set(&id, file.clone());
         let saved = store
             .save()
-            .map(|()| format!("Reimports from {}", file.display()));
+            .map(|()| t!("reimport-configured", file = file.display()));
         if let Some(watch) = self.reimports.watched.get_mut(&target) {
             *watch = Watch::new(file);
         }
@@ -308,7 +301,8 @@ impl Shell {
         let mut store = Store::load();
         store.remove(&id);
         if let Err(err) = store.save() {
-            self.output.push(SOURCE, Feedback::Warning(err));
+            self.output
+                .push(crate::i18n::text(SOURCE), Feedback::Warning(err));
         }
         cx.notify();
     }
@@ -373,7 +367,8 @@ impl Shell {
             Ok(message) => Feedback::Output(message),
             Err(message) => Feedback::Error(message),
         };
-        self.output.push(SOURCE, feedback.clone());
+        self.output
+            .push(crate::i18n::text(SOURCE), feedback.clone());
         self.command_bar.set_feedback(feedback);
         cx.notify();
     }

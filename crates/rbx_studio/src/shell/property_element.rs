@@ -246,7 +246,7 @@ impl Shell {
             super::chrome::icon_button(
                 SharedString::from(format!("content-object-{name}")),
                 IconName::LocateFixed,
-                "Pick an object in the Explorer",
+                t!("misc7-property-pick-object"),
             )
             .on_click(move |_, _, cx| {
                 let name = name.clone();

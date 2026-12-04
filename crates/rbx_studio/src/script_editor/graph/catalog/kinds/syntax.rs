@@ -54,26 +54,33 @@ macro_rules! repeats {
 pub(super) const KINDS: &[Kind] = &[
     syn(
         "local",
-        "Make variable",
+        key!("graph3-make-variable"),
         pins![IN, word("Names", "x")],
         pins![THEN],
         Syn::Local,
     )
     .repeating(repeats![repeat!("#values", 0, val("Value", "nil"))]),
-    syn("assign", "Set", pins![IN], pins![THEN], Syn::Assign).repeating(repeats![
+    syn(
+        "assign",
+        key!("graph3-set"),
+        pins![IN],
+        pins![THEN],
+        Syn::Assign,
+    )
+    .repeating(repeats![
         repeat!("#targets", 1, need("Target")),
         repeat!("#values", 1, val("Value", "nil")),
     ]),
     syn(
         "compound",
-        "Change",
+        key!("graph3-change"),
         pins![IN, need("Target"), word("Op", "+="), val("Value", "1")],
         pins![THEN],
         Syn::Compound,
     ),
     syn(
         "call",
-        "Run function",
+        key!("graph3-run-function"),
         pins![IN, need("Function")],
         pins![THEN],
         Syn::Call,
@@ -81,13 +88,20 @@ pub(super) const KINDS: &[Kind] = &[
     .repeating(repeats![repeat!("#args", 0, val("Input", "nil"))]),
     syn(
         "method",
-        "Run method",
+        key!("graph3-run-method"),
         pins![IN, need("Object"), word("Method", "Method")],
         pins![THEN],
         Syn::Method,
     )
     .repeating(repeats![repeat!("#args", 0, val("Input", "nil"))]),
-    syn("if", "If", pins![IN], pins![THEN, exec("Else")], Syn::If).repeating(repeats![Repeat {
+    syn(
+        "if",
+        key!("graph3-if"),
+        pins![IN],
+        pins![THEN, exec("Else")],
+        Syn::If,
+    )
+    .repeating(repeats![Repeat {
         count: "#branches",
         inputs: pins![val("Condition", "true")],
         outputs: pins![exec("Then")],
@@ -95,21 +109,21 @@ pub(super) const KINDS: &[Kind] = &[
     }]),
     syn(
         "while",
-        "Repeat while",
+        key!("graph3-repeat-while"),
         pins![IN, val("Condition", "true")],
         pins![THEN, exec("Do")],
         Syn::While,
     ),
     syn(
         "repeat",
-        "Repeat until",
+        key!("graph3-repeat-until"),
         pins![IN, val("Condition", "true")],
         pins![THEN, exec("Do")],
         Syn::RepeatUntil,
     ),
     syn(
         "for_count",
-        "Count",
+        key!("graph3-count"),
         pins![
             IN,
             word("Variable", "i"),
@@ -122,43 +136,58 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     syn(
         "for_each",
-        "For each",
+        key!("graph3-for-each"),
         pins![IN, word("Variables", "k, v")],
         pins![THEN, exec("Do")],
         Syn::ForIn,
     )
     .repeating(repeats![repeat!("#values", 1, need("In"))]),
-    syn("do", "Block", pins![IN], pins![THEN, exec("Do")], Syn::Do),
+    syn(
+        "do",
+        key!("graph3-block"),
+        pins![IN],
+        pins![THEN, exec("Do")],
+        Syn::Do,
+    ),
     syn(
         "function",
-        "Define function",
+        key!("graph3-define-function"),
         pins![IN, word("Name", "name"), word("Parameters", "")],
         pins![THEN, exec("Body")],
         Syn::Function,
     ),
-    syn("return", "Return", pins![IN], pins![], Syn::Return).repeating(repeats![repeat!(
-        "#values",
-        0,
-        val("Value", "nil")
-    )]),
-    syn("break", "Stop loop", pins![IN], pins![THEN], Syn::Break),
+    syn(
+        "return",
+        key!("graph3-return"),
+        pins![IN],
+        pins![],
+        Syn::Return,
+    )
+    .repeating(repeats![repeat!("#values", 0, val("Value", "nil"))]),
+    syn(
+        "break",
+        key!("graph3-stop-loop"),
+        pins![IN],
+        pins![THEN],
+        Syn::Break,
+    ),
     syn(
         "continue",
-        "Skip to next turn",
+        key!("graph3-skip-turn"),
         pins![IN],
         pins![THEN],
         Syn::Continue,
     ),
     syn(
         "type",
-        "Type",
+        key!("graph3-type"),
         pins![IN, word("Text", "type T = any")],
         pins![THEN],
         Syn::Type,
     ),
     syn(
         "comment",
-        "Note",
+        key!("graph3-note"),
         pins![IN, word("Text", "-- note")],
         pins![THEN],
         Syn::Comment,
@@ -166,28 +195,28 @@ pub(super) const KINDS: &[Kind] = &[
     // Values.
     syn(
         "get",
-        "Variable",
+        key!("graph3-variable"),
         pins![word("Name", "x")],
         pins![VALUE],
         Syn::Get,
     ),
     syn(
         "field",
-        "Get field",
+        key!("graph3-get-field"),
         pins![need("Object"), word("Name", "Name")],
         pins![VALUE],
         Syn::Field,
     ),
     syn(
         "index",
-        "Get item",
+        key!("graph3-get-item"),
         pins![need("Object"), need("Key")],
         pins![VALUE],
         Syn::Index,
     ),
     syn(
         "call_value",
-        "Function result",
+        key!("graph3-function-result"),
         pins![need("Function")],
         pins![VALUE],
         Syn::CallValue,
@@ -195,7 +224,7 @@ pub(super) const KINDS: &[Kind] = &[
     .repeating(repeats![repeat!("#args", 0, val("Input", "nil"))]),
     syn(
         "method_value",
-        "Method result",
+        key!("graph3-method-result"),
         pins![need("Object"), word("Method", "Method")],
         pins![VALUE],
         Syn::MethodValue,
@@ -203,54 +232,57 @@ pub(super) const KINDS: &[Kind] = &[
     .repeating(repeats![repeat!("#args", 0, val("Input", "nil"))]),
     syn(
         "literal",
-        "Value",
+        key!("graph3-value"),
         pins![word("Text", "nil")],
         pins![VALUE],
         Syn::Literal,
     ),
     syn(
         "binary",
-        "Operator",
+        key!("graph3-operator"),
         pins![val("A", "0"), word("Op", "+"), val("B", "0")],
         pins![VALUE],
         Syn::Binary,
     ),
     syn(
         "unary",
-        "Operator (one side)",
+        key!("graph3-operator-unary"),
         pins![word("Op", "not"), val("Value", "true")],
         pins![VALUE],
         Syn::Unary,
     ),
     syn(
         "paren",
-        "Brackets",
+        key!("graph3-brackets"),
         pins![val("Value", "nil")],
         pins![VALUE],
         Syn::Paren,
     ),
     syn(
         "function_value",
-        "Function",
+        key!("graph3-function"),
         pins![word("Parameters", "")],
         pins![exec("Body"), VALUE],
         Syn::FunctionValue,
     ),
-    syn("table", "Table", pins![], pins![VALUE], Syn::Table).repeating(repeats![repeat!(
-        "#fields",
-        0,
-        val("Item", "nil")
-    )]),
+    syn(
+        "table",
+        key!("graph3-table"),
+        pins![],
+        pins![VALUE],
+        Syn::Table,
+    )
+    .repeating(repeats![repeat!("#fields", 0, val("Item", "nil"))]),
     syn(
         "pair",
-        "Keyed item",
+        key!("graph3-keyed-item"),
         pins![val("Key", "key"), val("Value", "nil")],
         pins![VALUE],
         Syn::Pair,
     ),
     syn(
         "if_value",
-        "Choose",
+        key!("graph3-choose"),
         pins![val("Else", "nil")],
         pins![VALUE],
         Syn::IfValue,
@@ -263,7 +295,7 @@ pub(super) const KINDS: &[Kind] = &[
     }]),
     syn(
         "interp",
-        "Text with values",
+        key!("graph3-text-with-values"),
         pins![],
         pins![VALUE],
         Syn::Interp,
@@ -271,7 +303,7 @@ pub(super) const KINDS: &[Kind] = &[
     .repeating(repeats![repeat!("#parts", 0, val("Value", "nil"))]),
     syn(
         "cast",
-        "As type",
+        key!("graph3-as-type"),
         pins![val("Value", "nil"), word("Type", "any")],
         pins![VALUE],
         Syn::Cast,

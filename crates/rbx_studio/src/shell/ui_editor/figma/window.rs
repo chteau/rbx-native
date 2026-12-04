@@ -101,6 +101,8 @@ pub(super) struct FigmaWindow {
     debug_page: Option<String>,
     /// `RBX_STUDIO_FIGMA_IMPORT`: import as soon as review has the tree.
     auto_import: bool,
+    /// The language the title and placeholders were last written in.
+    pub lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -133,7 +135,7 @@ impl FigmaWindow {
             window_min_size: Some(size(px(640.), px(420.))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Import from Figma".into()),
+                title: Some(t!("uieditor-figma-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -149,9 +151,12 @@ impl FigmaWindow {
     }
 
     fn new(shell: Entity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let link = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Paste a Figma file or frame link"));
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter loaded layers"));
+        let link = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("uieditor-figma-link-placeholder"))
+        });
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("uieditor-figma-filter-placeholder"))
+        });
         let subscriptions = vec![
             cx.subscribe(&link, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
@@ -184,6 +189,7 @@ impl FigmaWindow {
             menu_after: std::env::var(MENU_VARIABLE).ok(),
             debug_page: std::env::var(OPEN_VARIABLE).ok(),
             auto_import: false,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         if this.source.is_some() {
@@ -262,7 +268,7 @@ impl FigmaWindow {
             Err(err) => return self.report(Err(err), cx),
         };
         cx.open_url(&pending.url);
-        self.start("Waiting for Figma in your browser\u{2026}", cx);
+        self.start(t!("uieditor-figma-waiting"), cx);
         cx.spawn(async move |this, cx| {
             let signed_in = cx
                 .background_spawn(async move { pending.finish(SIGN_IN_WAIT) })
@@ -277,7 +283,7 @@ impl FigmaWindow {
                 match signed_in {
                     Ok(tokens) => {
                         this.source = Some(Source::Live(tokens));
-                        this.report(Ok("Connected to Figma.".into()), cx);
+                        this.report(Ok(t!("uieditor-figma-connected").into()), cx);
                         this.connected(cx);
                     }
                     Err(err) => this.report(Err(err), cx),
@@ -296,7 +302,7 @@ impl FigmaWindow {
             }
         })
         .detach();
-        self.report(Ok("Disconnected from Figma.".into()), cx);
+        self.report(Ok(t!("uieditor-figma-disconnected").into()), cx);
     }
 
     fn report(&mut self, outcome: Result<String, String>, cx: &mut Context<Self>) {
@@ -341,9 +347,9 @@ impl FigmaWindow {
         cx: &mut Context<Self>,
     ) {
         let Some(source) = self.source.clone() else {
-            return self.report(Err("Connect to Figma first.".into()), cx);
+            return self.report(Err(t!("uieditor-figma-connect-first").into()), cx);
         };
-        self.start("Asking Figma\u{2026}", cx);
+        self.start(t!("uieditor-figma-asking"), cx);
         cx.spawn(async move |this, cx| {
             let (result, refreshed) = cx.background_spawn(async move { work(source) }).await;
             if let Some(tokens) = &refreshed {

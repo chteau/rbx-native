@@ -67,10 +67,8 @@ impl Shell {
                 .map(|i| i.name().to_string())
                 .unwrap_or_default();
             self.output.push(
-                "Play",
-                crate::command_bar::Feedback::Warning(format!(
-                    "{name} only exists in the running game, so its source cannot be shown."
-                )),
+                t!("misc8-play-source"),
+                crate::command_bar::Feedback::Warning(t!("misc8-script-live-only", name = name)),
             );
             cx.notify();
             return;
@@ -78,12 +76,8 @@ impl Shell {
         if !self.play.live.script_note {
             self.play.live.script_note = true;
             self.output.push(
-                "Play",
-                crate::command_bar::Feedback::Output(
-                    "Scripts open from your place during a test. Edits are saved to the place \
-                     when the test stops; the running game keeps the code it started with."
-                        .to_owned(),
-                ),
+                t!("misc8-play-source"),
+                crate::command_bar::Feedback::Output(t!("misc8-script-live-note").to_owned()),
             );
         }
         self.open_place_script(place, window, cx);

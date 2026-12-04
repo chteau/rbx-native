@@ -36,38 +36,44 @@ impl HomeWindow {
         ui::dialog(
             480.,
             ui::dialog_glyph("trash", ui::red(), ui::red_soft()),
-            "Delete template?",
-            format!(
-                "{} is removed from New. Places already made from it are not touched.",
-                template.name
-            ),
+            t!("launcher2-template-delete-title"),
+            t!("launcher2-template-delete-body", name = template.name),
             body,
             vec![
-                ui::button("template-delete-cancel", "Cancel", Weight::Secondary, false)
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
-                    .into_any_element(),
-                ui::button("template-delete-confirm", "Delete", Weight::Danger, false)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let Some(Dialog::DeleteTemplate { template, .. }) = &this.dialog else {
-                            return;
-                        };
-                        match crate::place_templates::remove(template) {
-                            Ok(()) => {
-                                this.dialog = None;
-                                this.templates = crate::place_templates::dir()
-                                    .map(|d| crate::place_templates::list(&d))
-                                    .unwrap_or_default();
-                            }
-                            Err(reason) => {
-                                if let Some(Dialog::DeleteTemplate { error, .. }) = &mut this.dialog
-                                {
-                                    *error = Some(reason);
-                                }
+                ui::button(
+                    "template-delete-cancel",
+                    t!("launcher2-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
+                .into_any_element(),
+                ui::button(
+                    "template-delete-confirm",
+                    t!("launcher2-delete"),
+                    Weight::Danger,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let Some(Dialog::DeleteTemplate { template, .. }) = &this.dialog else {
+                        return;
+                    };
+                    match crate::place_templates::remove(template) {
+                        Ok(()) => {
+                            this.dialog = None;
+                            this.templates = crate::place_templates::dir()
+                                .map(|d| crate::place_templates::list(&d))
+                                .unwrap_or_default();
+                        }
+                        Err(reason) => {
+                            if let Some(Dialog::DeleteTemplate { error, .. }) = &mut this.dialog {
+                                *error = Some(reason);
                             }
                         }
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+                    }
+                    cx.notify();
+                }))
+                .into_any_element(),
             ],
         )
     }
@@ -176,7 +182,13 @@ impl HomeWindow {
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|d| d.as_secs() as i64)
                             .unwrap_or(0);
-                        format!(" \u{b7} saved {}", opened_label(secs).to_lowercase())
+                        format!(
+                            " \u{b7} {}",
+                            t!(
+                                "launcher2-local-saved",
+                                when = opened_label(secs).to_lowercase()
+                            )
+                        )
                     })
                     .unwrap_or_default();
                 let body = v_flex()
@@ -192,7 +204,13 @@ impl HomeWindow {
                             .text_size(px(11.))
                             .line_height(px(15.))
                             .text_color(tokens::text3())
-                            .child(div().flex_1().min_w_0().truncate().child(display_path(path)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(display_path(path)),
+                            )
                             .child(div().flex_shrink_0().whitespace_nowrap().child(saved)),
                     )
                     .child(
@@ -200,12 +218,21 @@ impl HomeWindow {
                             .gap(px(8.))
                             .pt(px(16.))
                             .px(px(20.))
-                            .child(radio("localcopy-keep", "folder-open", "Open my local copy", "Keep working where you left off.", !replace, false, false, cx))
+                            .child(radio(
+                                "localcopy-keep",
+                                "folder-open",
+                                t!("launcher2-local-keep-title"),
+                                t!("launcher2-local-keep-describe"),
+                                !replace,
+                                false,
+                                false,
+                                cx,
+                            ))
                             .child(radio(
                                 "localcopy-replace",
                                 "download",
-                                "Download the published version",
-                                "Replaces your local copy. Changes you haven\u{2019}t published are lost.",
+                                t!("launcher2-local-replace-title"),
+                                t!("launcher2-local-replace-describe"),
                                 replace,
                                 true,
                                 offline,
@@ -218,16 +245,25 @@ impl HomeWindow {
                 ui::dialog(
                     520.,
                     self.icon_box(&experience, 44., 8.).into_any_element(),
-                    format!("{} is already on this computer", experience.name),
-                    "You opened it before. Your local copy may have changes you haven\u{2019}t published.",
+                    t!("launcher2-local-title", name = experience.name),
+                    t!("launcher2-local-body"),
                     Some(body),
                     vec![
-                        ui::button("localcopy-cancel", "Cancel", Weight::Secondary, false)
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
-                            .into_any_element(),
+                        ui::button(
+                            "localcopy-cancel",
+                            t!("launcher2-cancel"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
+                        .into_any_element(),
                         ui::button(
                             "localcopy-go",
-                            if replace { "Download and replace" } else { "Open local copy" },
+                            if replace {
+                                t!("launcher2-local-replace-button")
+                            } else {
+                                t!("launcher2-local-open-button")
+                            },
                             Weight::Primary,
                             false,
                         )
@@ -265,18 +301,23 @@ impl HomeWindow {
                             .text_size(px(11.))
                             .line_height(px(15.))
                             .text_color(tokens::text3())
-                            .child("Downloading\u{2026}"),
+                            .child(t!("launcher2-downloading")),
                     )
                     .into_any_element();
                 ui::dialog(
                     520.,
                     self.icon_box(experience, 44., 8.).into_any_element(),
-                    format!("Opening {}", experience.name),
-                    "Downloading the published place. It opens in the editor when it\u{2019}s done.",
+                    t!("launcher2-opening-title", name = experience.name),
+                    t!("launcher2-downloading-body"),
                     Some(body),
-                    vec![ui::button("download-cancel", "Cancel", Weight::Secondary, false)
-                        .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
-                        .into_any_element()],
+                    vec![ui::button(
+                        "download-cancel",
+                        t!("launcher2-cancel"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
+                    .into_any_element()],
                 )
                 .into_any_element()
             }
@@ -300,8 +341,8 @@ impl HomeWindow {
                 ui::dialog(
                     520.,
                     icon.into_any_element(),
-                    format!("Opening {name}"),
-                    "Loading the place into the editor.",
+                    t!("launcher2-opening-title", name = name),
+                    t!("launcher2-opening-body"),
                     Some(body),
                     Vec::new(),
                 )
@@ -359,7 +400,7 @@ impl HomeWindow {
                         ui::icon_button(
                             "error-manage",
                             "key-round",
-                            "Manage key",
+                            t!("launcher2-manage-key"),
                             Weight::Secondary,
                             false,
                         )
@@ -368,17 +409,29 @@ impl HomeWindow {
                     );
                 }
                 footer.push(
-                    ui::button("error-close", "Close", Weight::Secondary, false)
-                        .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "error-close",
+                        t!("launcher2-close"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
+                    .into_any_element(),
                 );
                 if let Some(retry) = retry {
                     footer.push(
-                        ui::button("error-retry", "Try again", Weight::Primary, false)
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                        ui::button(
+                            "error-retry",
+                            t!("launcher2-try-again"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| {
                                 this.download(retry.clone(), true, cx)
-                            }))
-                            .into_any_element(),
+                            }),
+                        )
+                        .into_any_element(),
                     );
                 }
                 ui::dialog(
@@ -386,9 +439,9 @@ impl HomeWindow {
                     ui::dialog_glyph("circle-alert", ui::red(), ui::red_soft()),
                     title.clone(),
                     if experience.is_some() {
-                        "Roblox refused the download. Your local copy, if you have one, wasn\u{2019}t changed."
+                        t!("launcher2-error-download-body")
                     } else {
-                        "Nothing was changed."
+                        t!("launcher2-error-unchanged-body")
                     },
                     Some(body),
                     footer,

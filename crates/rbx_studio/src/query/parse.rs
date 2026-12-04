@@ -73,7 +73,7 @@ fn error(message: impl Into<String>, span: Range<usize>) -> QueryError {
 pub(super) fn parse_query(source: &str) -> Result<Ast, QueryError> {
     let tokens = lex(source)?;
     if tokens.is_empty() {
-        return Err(error("type a query", 0..0));
+        return Err(error(t!("query-empty"), 0..0));
     }
     let mut parser = Parser {
         source,
@@ -132,7 +132,7 @@ impl Parser<'_> {
         if let Some(extra) = self.peek() {
             let shown = &self.source[extra.span.clone()];
             return Err(error(
-                format!("unexpected \"{shown}\" after the query"),
+                t!("query-trailing", text = shown),
                 extra.span.clone(),
             ));
         }
@@ -171,7 +171,7 @@ impl Parser<'_> {
         }) = self.peek().cloned()
         else {
             let span = self.peek().map_or(self.end(), |t| t.span.clone());
-            return Err(error("expected a path after \"under\"", span));
+            return Err(error(t!("query-expected-path"), span));
         };
         self.pos += 1;
         let (segments, end) = self.dotted(first, span.end)?;
@@ -204,7 +204,7 @@ impl Parser<'_> {
                     end = span.end;
                     segments.push(name);
                 }
-                _ => return Err(error("expected a name after \".\"", dot)),
+                _ => return Err(error(t!("query-expected-name-after-dot"), dot)),
             }
         }
         Ok((segments, end))
@@ -246,7 +246,7 @@ impl Parser<'_> {
 
     fn atom(&mut self) -> Result<Expr, QueryError> {
         let Some(token) = self.peek().cloned() else {
-            return Err(error("expected a condition", self.end()));
+            return Err(error(t!("query-expected-condition"), self.end()));
         };
         let Kind::Ident(word) = &token.kind else {
             if token.kind == Kind::Open {
@@ -262,22 +262,23 @@ impl Parser<'_> {
                     self.pos += 1;
                     Ok(inner)
                 } else {
-                    Err(error("expected \")\" to close this \"(\"", token.span))
+                    Err(error(t!("query-expected-close"), token.span))
                 };
             }
-            return Err(error("expected a condition", token.span));
+            return Err(error(t!("query-expected-condition"), token.span));
         };
         if word.eq_ignore_ascii_case("has") {
             self.pos += 1;
             let tag = self.at_word("tag");
             if !tag && !self.at_word("attr") {
-                return Err(error(
-                    "\"has\" must be followed by \"tag\" or \"attr\"",
-                    token.span,
-                ));
+                return Err(error(t!("query-has-needs-kind"), token.span));
             }
             self.pos += 1;
-            let name = self.name(if tag { "tag" } else { "attribute" })?;
+            let name = self.name(if tag {
+                t!("query-expected-tag-name")
+            } else {
+                t!("query-expected-attribute-name")
+            })?;
             return Ok(if tag {
                 Expr::HasTag(name)
             } else {
@@ -286,7 +287,7 @@ impl Parser<'_> {
         }
         if word.eq_ignore_ascii_case("attr") {
             self.pos += 1;
-            let name = self.name("attribute")?;
+            let name = self.name(t!("query-expected-attribute-name"))?;
             let compare = self.compare()?;
             return Ok(Expr::Test {
                 target: Target::Attribute(name),
@@ -294,7 +295,7 @@ impl Parser<'_> {
             });
         }
         if is_keyword(word) {
-            return Err(error("expected a condition", token.span));
+            return Err(error(t!("query-expected-condition"), token.span));
         }
         self.pos += 1;
         let (path, _) = self.dotted(word.clone(), token.span.end)?;
@@ -305,7 +306,7 @@ impl Parser<'_> {
         })
     }
 
-    fn name(&mut self, what: &str) -> Result<String, QueryError> {
+    fn name(&mut self, missing: &str) -> Result<String, QueryError> {
         match self.peek().cloned() {
             Some(Token {
                 kind: Kind::Str(name) | Kind::Ident(name),
@@ -314,10 +315,7 @@ impl Parser<'_> {
                 self.pos += 1;
                 Ok(name)
             }
-            other => Err(error(
-                format!("expected a {what} name"),
-                other.map_or(self.end(), |t| t.span),
-            )),
+            other => Err(error(missing, other.map_or(self.end(), |t| t.span))),
         }
     }
 
@@ -337,7 +335,7 @@ impl Parser<'_> {
             None => {
                 let shown = &self.source[token.span.clone()];
                 Err(error(
-                    format!("expected a value after \"{shown}\""),
+                    t!("query-expected-value", operator = shown),
                     token.span,
                 ))
             }

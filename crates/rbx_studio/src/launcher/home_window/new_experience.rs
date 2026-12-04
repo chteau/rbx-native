@@ -21,9 +21,9 @@ pub(super) enum FieldError {
 impl FieldError {
     pub(super) fn message(self) -> &'static str {
         match self {
-            FieldError::NameEmpty => "Enter a name.",
-            FieldError::NameLong => "Names can be up to 50 characters.",
-            FieldError::DescriptionLong => "Descriptions can be up to 1000 characters.",
+            FieldError::NameEmpty => t!("launcher-name-empty"),
+            FieldError::NameLong => t!("launcher-name-long"),
+            FieldError::DescriptionLong => t!("launcher-description-long"),
         }
     }
 }
@@ -72,26 +72,41 @@ pub(in crate::launcher) struct NewExperienceForm {
 impl NewExperienceForm {
     pub(super) fn new(window: &mut Window, cx: &mut Context<HomeWindow>) -> Self {
         NewExperienceForm {
-            name: cx.new(|cx| InputState::new(window, cx).placeholder("Untitled Experience")),
+            name: cx
+                .new(|cx| InputState::new(window, cx).placeholder(t!("launcher-name-placeholder"))),
             description: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(3, 5)
-                    .placeholder("Optional")
+                    .placeholder(t!("launcher-description-placeholder"))
             }),
             creator: cx.new(|cx| {
                 SelectState::new(
-                    SearchableVec::new(vec![SharedString::from("Me")]),
+                    SearchableVec::new(vec![SharedString::from(t!("launcher-creator-me"))]),
                     Some(IndexPath::new(0)),
                     window,
                     cx,
                 )
             }),
-            creators: vec![(None, "Me".into())],
+            creators: vec![(None, t!("launcher-creator-me").into())],
             creators_dirty: false,
             chosen: None,
             loading_groups: false,
             groups_error: None,
             errors: FieldErrors::default(),
+        }
+    }
+
+    /// Puts the cached texts into the current language.
+    pub(super) fn relabel(&mut self, window: &mut Window, cx: &mut Context<HomeWindow>) {
+        self.name.update(cx, |input, cx| {
+            input.set_placeholder(t!("launcher-name-placeholder"), window, cx)
+        });
+        self.description.update(cx, |input, cx| {
+            input.set_placeholder(t!("launcher-description-placeholder"), window, cx)
+        });
+        if let Some((None, label)) = self.creators.first_mut() {
+            *label = t!("launcher-creator-me").into();
+            self.creators_dirty = true;
         }
     }
 }
@@ -115,7 +130,9 @@ pub(super) fn follow_creator(
 
 fn create_failure(err: &rbx_cloud::CloudError) -> String {
     match err {
-        rbx_cloud::CloudError::Refused { status: 401, .. } => "Your Roblox sign-in has expired: sign in again in Settings \u{203a} Account \u{203a} Roblox sign-in.".to_string(),
+        rbx_cloud::CloudError::Refused { status: 401, .. } => {
+            t!("launcher-sign-in-expired").to_string()
+        }
         _ => err.to_string(),
     }
 }
@@ -127,7 +144,7 @@ impl HomeWindow {
             .update(cx, |input, cx| input.set_value("", window, cx));
         form.description
             .update(cx, |input, cx| input.set_value("", window, cx));
-        form.creators = vec![(None, "Me".into())];
+        form.creators = vec![(None, t!("launcher-creator-me").into())];
         form.creators_dirty = true;
         form.chosen = None;
         form.groups_error = None;
@@ -240,23 +257,19 @@ impl HomeWindow {
                                 .map_err(|err| create_failure(&err))?;
                             // Named apart from the create: the experience
                             // exists either way, and is linked either way.
-                            let note = rbx_cloud::name_experience(
-                                &cookie,
-                                created,
-                                &sent,
-                                &description,
-                            )
-                            .err()
-                            .map(|err| {
-                                format!(
-                                    "Roblox made experience {} but refused its name: {}. Rename it in Game Settings.",
-                                    created.universe_id,
-                                    create_failure(&err)
-                                )
-                            });
+                            let note =
+                                rbx_cloud::name_experience(&cookie, created, &sent, &description)
+                                    .err()
+                                    .map(|err| {
+                                        t!(
+                                            "launcher-name-refused",
+                                            id = created.universe_id,
+                                            reason = create_failure(&err)
+                                        )
+                                    });
                             Ok((created, note))
                         }
-                        (None, None) => Err("Not signed in to Roblox.".to_string()),
+                        (None, None) => Err(t!("launcher-not-signed-in").to_string()),
                     }
                 })
                 .await;

@@ -150,16 +150,20 @@ impl Shell {
         let (script, line, position) = (menu.script, menu.line, menu.position);
         let rows: Vec<AnyElement> = match stored {
             None => [
-                ("insert", "Insert Breakpoint", Kind::Standard),
+                ("insert", t!("debugging-insert-breakpoint"), Kind::Standard),
                 (
                     "insert-conditional",
-                    "Insert Conditional Breakpoint",
+                    t!("debugging-insert-conditional"),
                     Kind::Conditional,
                 ),
-                ("insert-logpoint", "Insert Logpoint", Kind::Logpoint),
+                (
+                    "insert-logpoint",
+                    t!("debugging-insert-logpoint"),
+                    Kind::Logpoint,
+                ),
                 (
                     "insert-temporary",
-                    "Insert Temporary Breakpoint",
+                    t!("debugging-insert-temporary"),
                     Kind::Temporary,
                 ),
             ]
@@ -176,7 +180,7 @@ impl Shell {
                 menu::row_chrome(
                     "edit-breakpoint",
                     None,
-                    "Edit Breakpoint".into(),
+                    t!("debugging-edit-breakpoint").into(),
                     true,
                     false,
                 )
@@ -189,9 +193,9 @@ impl Shell {
                     "toggle-breakpoint",
                     None,
                     if stored.enabled {
-                        "Disable Breakpoint"
+                        t!("debugging-disable-breakpoint")
                     } else {
-                        "Enable Breakpoint"
+                        t!("debugging-enable-breakpoint")
                     }
                     .into(),
                     true,
@@ -207,7 +211,7 @@ impl Shell {
                 menu::row_chrome(
                     "delete-breakpoint",
                     None,
-                    "Delete Breakpoint".into(),
+                    t!("debugging-delete-breakpoint").into(),
                     true,
                     false,
                 )
@@ -278,15 +282,15 @@ impl Shell {
                     .py(px(4.))
                     .text_size(tokens::text_sm())
                     .text_color(tokens::text_strong())
-                    .child(format!("Edit Breakpoint — line {}", stored.breakpoint.line)),
+                    .child(t!("debugging-edit-title", line = stored.breakpoint.line)),
             )
-            .child(label("Condition"))
+            .child(label(t!("debugging-condition")))
             .child(
                 div()
                     .px(px(8.))
                     .child(Input::new(&editing.condition).xsmall()),
             )
-            .child(label("Log Message"))
+            .child(label(t!("debugging-log-message")))
             .child(
                 div()
                     .px(px(8.))
@@ -294,7 +298,7 @@ impl Shell {
             )
             .child(toggle(
                 "breakpoint-continue",
-                "Continue Execution",
+                t!("debugging-continue-execution"),
                 stored.breakpoint.continue_execution,
                 |stored| {
                     stored.breakpoint.continue_execution = !stored.breakpoint.continue_execution
@@ -302,34 +306,34 @@ impl Shell {
             ))
             .child(toggle(
                 "breakpoint-remove-on-hit",
-                "Remove Breakpoint on Hit",
+                t!("debugging-remove-on-hit"),
                 stored.temporary,
                 |stored| stored.temporary = !stored.temporary,
             ))
             .child(toggle(
                 "breakpoint-enabled",
-                "Enabled",
+                t!("debugging-enabled"),
                 stored.enabled,
                 |stored| stored.enabled = !stored.enabled,
             ))
             // Studio's "Trigger At": the Edit context is the editor's own
             // debug run, Client and Server the two sides of a Play session.
-            .child(label("Trigger At"))
+            .child(label(t!("debugging-trigger-at")))
             .child(toggle(
                 "breakpoint-context-client",
-                "Client",
+                t!("debugging-context-client"),
                 stored.contexts.client,
                 |stored| stored.contexts.client = !stored.contexts.client,
             ))
             .child(toggle(
                 "breakpoint-context-server",
-                "Server",
+                t!("debugging-context-server"),
                 stored.contexts.server,
                 |stored| stored.contexts.server = !stored.contexts.server,
             ))
             .child(toggle(
                 "breakpoint-context-edit",
-                "Edit",
+                t!("debugging-context-edit"),
                 stored.contexts.edit,
                 |stored| stored.contexts.edit = !stored.contexts.edit,
             ))
@@ -339,14 +343,16 @@ impl Shell {
                     .justify_end()
                     .gap(px(4.))
                     .pt(px(4.))
-                    .child(button("breakpoint-cancel", "Cancel").on_click(cx.listener(
-                        |shell, _, _, cx| {
-                            shell.debug.editing = None;
-                            cx.notify();
-                        },
-                    )))
                     .child(
-                        button("breakpoint-save", "Save").on_click(
+                        button("breakpoint-cancel", t!("debugging-cancel")).on_click(cx.listener(
+                            |shell, _, _, cx| {
+                                shell.debug.editing = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        button("breakpoint-save", t!("debugging-save")).on_click(
                             cx.listener(|shell, _, _, cx| shell.save_breakpoint_edit(cx)),
                         ),
                     ),

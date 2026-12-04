@@ -22,39 +22,34 @@ impl FittingWindow {
             .as_ref()
             .map(|g| g.name.clone())
             .or_else(|| self.source.as_ref().map(|s| s.name.clone()))
-            .unwrap_or_else(|| "The item".into());
+            .unwrap_or_else(|| t!("ugc5-item-subject").into());
         let (hint, body): (String, AnyElement) = match &self.check.run {
             Run::Done(done) => (
                 report::summary(&done.findings),
                 report::findings_view("ugc-fit-report", &done.findings, &subject, None),
             ),
             Run::Running => (
-                "Checking\u{2026}".into(),
+                t!("ugc5-checking").into(),
                 h_flex()
                     .gap(px(8.))
                     .child(ui::spinner("ugc-fit-check-spin", 14.))
                     .child(
                         ui::text(12., 16.)
                             .text_color(tokens::text2())
-                            .child("Reading the item\u{2026}"),
+                            .child(t!("ugc5-reading-item")),
                     )
                     .into_any_element(),
             ),
             Run::Failed(msg) => (
-                "The check could not run".into(),
+                t!("ugc5-check-failed").into(),
                 note("circle-x", tokens::text_error(), msg.clone()).into_any_element(),
             ),
             Run::Idle => (
-                "Runs on every change".into(),
-                note(
-                    "info",
-                    tokens::text3(),
-                    "Pick an item and the check runs on it as you fit it.",
-                )
-                .into_any_element(),
+                t!("ugc5-check-idle-hint").into(),
+                note("info", tokens::text3(), t!("ugc5-check-idle")).into_any_element(),
             ),
         };
-        card("shield-check", "Check", hint, body)
+        card("shield-check", t!("ugc5-check-title"), hint, body)
     }
 
     fn step_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -70,19 +65,17 @@ impl FittingWindow {
         let name = self.source.as_ref().map(|s| s.name.clone());
         let body = match &self.generated {
             None => {
-                let what = name.unwrap_or_else(|| "the item".into());
+                let what = name.unwrap_or_else(|| t!("ugc5-item-object").into());
                 let mut lines = v_flex().gap(px(8.)).child(note(
                     "package",
                     tokens::text2(),
-                    format!(
-                        "Writes {what} into Workspace as an Accessory, where it sits on the fitting body now, and selects it. Undo takes it back."
-                    ),
+                    t!("ugc5-generate-writes", what = what),
                 ));
                 if self.settings.layered() && self.cages.ready().is_none() {
                     lines = lines.child(note(
                         "triangle-alert",
                         tokens::warning(),
-                        "The cages aren\u{2019}t made yet. Open the Fit step to make them.",
+                        t!("ugc5-generate-no-cages"),
                     ));
                 }
                 lines
@@ -92,21 +85,16 @@ impl FittingWindow {
                     Job::Ready(super::super::ItemSource::File(path)) => note(
                         "file-box",
                         tokens::text2(),
-                        format!(
-                            "Upload Item sends {} (the mesh and both cages): Roblox can\u{2019}t read meshes that live only in this editor.",
-                            path.display()
-                        ),
+                        t!("ugc5-upload-file", path = path.display()),
                     ),
-                    Job::Ready(_) => note(
-                        "cloud-upload",
-                        tokens::text2(),
-                        "Upload Item sends the accessory itself: all of its meshes are already on Roblox.",
-                    ),
-                    Job::Busy => note("loader-circle", tokens::text2(), "Writing the upload file\u{2026}"),
+                    Job::Ready(_) => {
+                        note("cloud-upload", tokens::text2(), t!("ugc5-upload-accessory"))
+                    }
+                    Job::Busy => note("loader-circle", tokens::text2(), t!("ugc5-upload-writing")),
                     Job::Failed(e) => note(
                         "circle-x",
                         tokens::text_error(),
-                        format!("Upload Item can\u{2019}t send this item: {e}"),
+                        t!("ugc5-upload-failed", error = e),
                     ),
                     Job::Idle => note("info", tokens::text3(), ""),
                 };
@@ -115,15 +103,15 @@ impl FittingWindow {
                     .child(note(
                         "badge-check",
                         ui::green(),
-                        format!("{} is in Workspace and selected.", g.name),
+                        t!("ugc5-generated", name = g.name),
                     ))
                     .child(upload)
             }
         };
         vec![card(
             "package",
-            "Generate",
-            "The accessory Studio\u{2019}s fitting tool would write",
+            t!("ugc5-generate-title"),
+            t!("ugc5-generate-hint"),
             body,
         )]
     }
@@ -134,55 +122,54 @@ impl FittingWindow {
             ui::icon_button(
                 "ugc-fit-back",
                 "arrow-left",
-                "Back",
+                t!("ugc5-back"),
                 Weight::Secondary,
                 false,
             )
             .on_click(cx.listener(move |v, _, _, cx| v.go(Step::ALL[index - 1], cx)))
         });
-        let primary =
-            match self.step {
-                Step::Generate => match &self.generated {
-                    None if self.can_generate() => ui::icon_button(
-                        "ugc-fit-generate",
-                        "sparkles",
-                        "Generate Accessory",
+        let primary = match self.step {
+            Step::Generate => match &self.generated {
+                None if self.can_generate() => ui::icon_button(
+                    "ugc-fit-generate",
+                    "sparkles",
+                    t!("ugc5-generate-button"),
+                    Weight::Primary,
+                    false,
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.generate(cx)))
+                .into_any_element(),
+                None => ui::disabled_button("ugc-fit-generate", t!("ugc5-generate-button"))
+                    .into_any_element(),
+                Some(g) if matches!(g.upload, Job::Ready(_)) => ui::icon_button(
+                    "ugc-fit-upload",
+                    "cloud-upload",
+                    t!("ugc5-upload-button"),
+                    Weight::Primary,
+                    false,
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.open_upload(cx)))
+                .into_any_element(),
+                Some(_) => ui::disabled_button("ugc-fit-upload", t!("ugc5-upload-button"))
+                    .into_any_element(),
+            },
+            _ => {
+                let next = Step::ALL[index + 1];
+                if next.reachable(self.source.is_some()) {
+                    ui::button(
+                        "ugc-fit-next",
+                        t!("ugc5-next", step = next.name()),
                         Weight::Primary,
                         false,
                     )
-                    .on_click(cx.listener(|v, _, _, cx| v.generate(cx)))
-                    .into_any_element(),
-                    None => ui::disabled_button("ugc-fit-generate", "Generate Accessory")
-                        .into_any_element(),
-                    Some(g) if matches!(g.upload, Job::Ready(_)) => ui::icon_button(
-                        "ugc-fit-upload",
-                        "cloud-upload",
-                        "Upload Item\u{2026}",
-                        Weight::Primary,
-                        false,
-                    )
-                    .on_click(cx.listener(|v, _, _, cx| v.open_upload(cx)))
-                    .into_any_element(),
-                    Some(_) => ui::disabled_button("ugc-fit-upload", "Upload Item\u{2026}")
-                        .into_any_element(),
-                },
-                _ => {
-                    let next = Step::ALL[index + 1];
-                    if next.reachable(self.source.is_some()) {
-                        ui::button(
-                            "ugc-fit-next",
-                            format!("Next: {}", next.label()),
-                            Weight::Primary,
-                            false,
-                        )
-                        .child(ui::icon("arrow-right", 13.))
-                        .on_click(cx.listener(move |v, _, _, cx| v.go(next, cx)))
-                        .into_any_element()
-                    } else {
-                        ui::disabled_button("ugc-fit-next", "Pick an item first").into_any_element()
-                    }
+                    .child(ui::icon("arrow-right", 13.))
+                    .on_click(cx.listener(move |v, _, _, cx| v.go(next, cx)))
+                    .into_any_element()
+                } else {
+                    ui::disabled_button("ugc-fit-next", t!("ugc5-pick-first")).into_any_element()
                 }
-            };
+            }
+        };
         h_flex()
             .flex_none()
             .gap(px(8.))
@@ -192,7 +179,7 @@ impl FittingWindow {
             .border_color(tokens::border())
             .bg(ui::panel())
             .child(
-                ui::button("ugc-fit-close", "Close", Weight::Ghost, false)
+                ui::button("ugc-fit-close", t!("ugc5-close"), Weight::Ghost, false)
                     .on_click(|_, window, cx| FittingWindow::close(window, cx)),
             )
             .child(div().flex_1())

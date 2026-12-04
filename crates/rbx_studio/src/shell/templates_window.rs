@@ -119,6 +119,7 @@ pub(crate) struct TemplatesWindow {
     /// The window's own focus, so its keys reach it before anything inside
     /// it has been clicked.
     focus: FocusHandle,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -156,7 +157,7 @@ impl TemplatesWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Script Templates".into()),
+                title: Some(t!("templateswindow-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -172,7 +173,8 @@ impl TemplatesWindow {
     }
 
     fn new(shell: Entity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("templateswindow-filter")));
         let subscriptions = vec![
             // A reload, the poll, or this window's own write, notifies
             // the shell; the list is drawn from it.
@@ -204,6 +206,7 @@ impl TemplatesWindow {
             notice: None,
             list_scroll: ScrollHandle::new(),
             focus,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         this.open_editor(window, cx);
@@ -239,6 +242,12 @@ impl TemplatesWindow {
 
 impl Render for TemplatesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("templateswindow-title"));
+            self.filter.update(cx, |state, cx| {
+                state.set_placeholder(t!("templateswindow-filter"), window, cx)
+            });
+        }
         v_flex()
             .id("templates-window")
             .track_focus(&self.focus)
@@ -255,7 +264,7 @@ impl Render for TemplatesWindow {
             .text_size(px(13.))
             .text_color(tokens::text())
             .child(super::chrome::window_topbar(
-                "Script Templates".into(),
+                t!("templateswindow-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

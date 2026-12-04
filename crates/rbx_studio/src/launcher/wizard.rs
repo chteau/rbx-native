@@ -36,11 +36,17 @@ impl Step {
 
     pub(super) fn labels(self) -> (&'static str, &'static str) {
         match self {
-            Step::Welcome => ("Welcome", "Why RbxNative needs a key"),
-            Step::SignIn => ("Sign in to Roblox", "Team Create, Play, presence"),
-            Step::Create => ("Create a key", "On the Creator Dashboard"),
-            Step::Paste => ("Paste and check", "See what the key can do"),
-            Step::Done => ("Done", "Open your games"),
+            Step::Welcome => (
+                t!("launcher5-step-welcome"),
+                t!("launcher5-step-welcome-sub"),
+            ),
+            Step::SignIn => (
+                t!("launcher5-sign-in-title"),
+                t!("launcher5-step-sign-in-sub"),
+            ),
+            Step::Create => (t!("launcher5-step-create"), t!("launcher5-step-create-sub")),
+            Step::Paste => (t!("launcher5-step-paste"), t!("launcher5-step-paste-sub")),
+            Step::Done => (t!("launcher5-step-done"), t!("launcher5-open-games")),
         }
     }
 }
@@ -163,9 +169,9 @@ impl Wizard {
 
     pub(super) fn title(&self) -> &'static str {
         if self.plan.key {
-            "Set up publishing"
+            t!("launcher5-wizard-title")
         } else {
-            "Sign in to Roblox"
+            t!("launcher5-sign-in-title")
         }
     }
 
@@ -212,9 +218,7 @@ impl Wizard {
                     // fallback.
                     Err(err) => {
                         rbx_cloud::ApiKey::install(Some(session_key));
-                        this.save_error = Some(format!(
-                            "Your system keychain couldn\u{2019}t be reached, so the key works until RbxNative closes and setup opens again next launch. ({err})"
-                        ));
+                        this.save_error = Some(t!("launcher5-save-failed", err = err));
                         this.step = Step::Done;
                     }
                 }
@@ -227,19 +231,40 @@ impl Wizard {
     fn welcome(&self) -> AnyElement {
         v_flex()
             .gap(px(18.))
-            .child(Self::big_glyph("cloud-upload", ui::accent(), tokens::accent_soft(), false))
+            .child(Self::big_glyph(
+                "cloud-upload",
+                ui::accent(),
+                tokens::accent_soft(),
+                false,
+            ))
             .child(Self::heading(
-                "Connect RbxNative to Roblox",
-                "RbxNative opens, saves and publishes your places through Roblox Open Cloud. For that it needs an API key from your Creator Dashboard. You make it once, here, step by step.",
+                t!("launcher5-welcome-title"),
+                t!("launcher5-welcome-body"),
                 None,
             ))
             .child(
                 v_flex()
                     .gap(px(10.))
-                    .child(Self::feature_card("gamepad-2", "Open your games".into(), "Your experiences show up on Home. Pick one and it opens in the editor.".into()))
-                    .child(Self::feature_card("cloud-upload", "Save and publish".into(), "Send your place back to Roblox and publish updates without opening Roblox Studio.".into()))
-                    .child(Self::feature_card("shield-check", "Your key, your permissions".into(), "You choose exactly what the key can do. RbxNative never sees your Roblox password.".into()))
-                    .child(Self::feature_card("file", "Local files don\u{2019}t need it".into(), "Opening and saving .rbxl and .rbxlx files works with or without a key.".into())),
+                    .child(Self::feature_card(
+                        "gamepad-2",
+                        t!("launcher5-open-games").into(),
+                        t!("launcher5-welcome-games-body").into(),
+                    ))
+                    .child(Self::feature_card(
+                        "cloud-upload",
+                        t!("launcher5-welcome-publish").into(),
+                        t!("launcher5-welcome-publish-body").into(),
+                    ))
+                    .child(Self::feature_card(
+                        "shield-check",
+                        t!("launcher5-welcome-permissions").into(),
+                        t!("launcher5-welcome-permissions-body").into(),
+                    ))
+                    .child(Self::feature_card(
+                        "file",
+                        t!("launcher5-welcome-local").into(),
+                        t!("launcher5-welcome-local-body").into(),
+                    )),
             )
             .into_any_element()
     }
@@ -253,16 +278,18 @@ impl Wizard {
         v_flex()
             .gap(px(18.))
             .child(Self::heading(
-                "Paste your key",
-                "RbxNative checks it with Roblox and shows what it can do. Nothing is saved until you continue.",
+                t!("launcher5-paste-title"),
+                t!("launcher5-paste-body"),
                 None,
             ))
             .child(key_check::field(&self.check, window, cx))
             .children(key_check::result(&self.check, Some(table_height), cx))
             .when(ready, |this| {
-                this.child(ui::text(11.5, 17.).text_color(tokens::text3()).child(
-                    "Optional permissions only switch features on. Add them to the key on the Creator Dashboard any time, then check again.",
-                ))
+                this.child(
+                    ui::text(11.5, 17.)
+                        .text_color(tokens::text3())
+                        .child(t!("launcher5-paste-optional-note")),
+                )
             })
             .into_any_element()
     }
@@ -271,52 +298,66 @@ impl Wizard {
         let summary = match &self.check.read(cx).status {
             Status::Done(checked) => {
                 let ((req_on, req_all), (opt_on, opt_all)) = key_check::counts(&checked.report);
-                let expiry = if checked.info.expiration_time_utc.is_empty() {
-                    "Never expires.".to_string()
+                let owner = if checked.info.expiration_time_utc.is_empty() {
+                    t!("launcher5-done-owner-never", owner = checked.owner)
                 } else {
-                    format!(
-                        "Expires {}.",
-                        key_check::short_date(&checked.info.expiration_time_utc)
+                    t!(
+                        "launcher5-done-owner-expires",
+                        owner = checked.owner,
+                        date = key_check::short_date(&checked.info.expiration_time_utc)
                     )
                 };
                 (
-                    format!(
-                        "{} \u{b7} {req_on} of {req_all} required, {opt_on} of {opt_all} optional",
-                        checked.info.name
+                    t!(
+                        "launcher5-done-counts",
+                        name = checked.info.name,
+                        req_on = req_on,
+                        req_all = req_all,
+                        opt_on = opt_on,
+                        opt_all = opt_all
                     ),
-                    format!("Owned by {}. {expiry}", checked.owner),
+                    owner,
                 )
             }
             _ => (String::new(), String::new()),
         };
         v_flex()
             .gap(px(18.))
-            .child(Self::big_glyph("check", ui::green(), ui::green_soft(), true))
+            .child(Self::big_glyph(
+                "check",
+                ui::green(),
+                ui::green_soft(),
+                true,
+            ))
             .child(Self::heading(
-                "You\u{2019}re all set",
-                "Home lists your experiences now. Pick one and it opens in the editor; Save and Publish send it back to Roblox.",
+                t!("launcher5-done-title"),
+                t!("launcher5-done-body"),
                 None,
             ))
             .child(
                 v_flex()
                     .gap(px(10.))
-                    .child(Self::feature_card("key-round", summary.0.into(), summary.1.into()))
+                    .child(Self::feature_card(
+                        "key-round",
+                        summary.0.into(),
+                        summary.1.into(),
+                    ))
                     .child(match &self.save_error {
                         None => Self::feature_card(
                             "shield-check",
-                            "Stored encrypted in your system keychain".into(),
-                            "Your IP restriction and expiration are what make a copied key useless, so keep them on.".into(),
+                            t!("launcher5-done-stored").into(),
+                            t!("launcher5-done-stored-body").into(),
                         ),
                         Some(error) => Self::feature_card(
                             "triangle-alert",
-                            "Not stored: this session only".into(),
+                            t!("launcher5-done-not-stored").into(),
                             error.clone().into(),
                         ),
                     })
                     .child(Self::feature_card(
                         "refresh-cw",
-                        "Change it any time".into(),
-                        "Click your name at the bottom of Home to check the key again, replace it or remove it.".into(),
+                        t!("launcher5-done-change").into(),
+                        t!("launcher5-done-change-body").into(),
                     )),
             )
             .into_any_element()

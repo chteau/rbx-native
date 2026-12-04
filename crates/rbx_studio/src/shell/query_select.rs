@@ -81,7 +81,7 @@ impl Shell {
         self.command_bar.remember(source);
         let feedback = match self.run_query(query) {
             Ok(matches) => {
-                let message = format!("Selected {}", count(matches.len()));
+                let message = t!("misc7-query-selected", matches = count(matches.len()));
                 self.reselect(matches, cx);
                 Feedback::Output(message)
             }
@@ -94,7 +94,11 @@ impl Shell {
 
     /// The toggle beside the search field, lit while query mode is on.
     pub(super) fn query_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = chrome::icon_button("explorer-query-mode", IconName::Code, "Query mode");
+        let button = chrome::icon_button(
+            "explorer-query-mode",
+            IconName::Code,
+            t!("misc7-query-mode"),
+        );
         match self.query.enabled {
             true => button
                 .bg(tokens::accent_soft())
@@ -118,9 +122,10 @@ impl Shell {
                 .child(div().flex_1().child(count(matches.len())))
                 .when(!matches.is_empty(), |line| {
                     line.child(
-                        chrome::button("explorer-query-select", "Select", false).on_click(
-                            cx.listener(|shell, _, _, cx| shell.select_query_matches(cx)),
-                        ),
+                        chrome::button("explorer-query-select", t!("misc7-query-select"), false)
+                            .on_click(
+                                cx.listener(|shell, _, _, cx| shell.select_query_matches(cx)),
+                            ),
                     )
                 })
                 .into_any_element(),
@@ -144,15 +149,12 @@ impl Shell {
 pub(super) fn placeholder(query_mode: bool) -> &'static str {
     match query_mode {
         true => "Part where Anchored = false",
-        false => "Search",
+        false => t!("misc7-query-search"),
     }
 }
 
 fn count(matches: usize) -> String {
-    match matches {
-        1 => "1 match".to_owned(),
-        n => format!("{n} matches"),
-    }
+    tn!(matches, "misc7-query-matches")
 }
 
 #[cfg(test)]

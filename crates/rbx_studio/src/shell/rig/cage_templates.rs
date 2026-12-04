@@ -34,14 +34,14 @@ pub(crate) fn mannequin() -> Result<Arc<Vec<CageTemplate>>, String> {
             None => {
                 let bytes = client
                     .asset(id)
-                    .map_err(|e| format!("downloading the {} cage: {e}", piece.name))?
+                    .map_err(|e| t!("rig4-cage-download-failed", part = piece.name, error = e))?
                     .bytes;
                 let _ = cache.put_id(id, &bytes);
                 bytes
             }
         };
-        let mesh =
-            rbx_mesh::parse(&bytes).map_err(|e| format!("reading the {} cage: {e}", piece.name))?;
+        let mesh = rbx_mesh::parse(&bytes)
+            .map_err(|e| t!("rig4-cage-read-failed", part = piece.name, error = e))?;
         templates.push(template(part, piece, &mesh));
     }
     let done = Arc::new(templates);

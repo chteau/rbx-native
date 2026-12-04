@@ -61,6 +61,8 @@ pub(crate) struct ControllerEmulator {
     /// Where the drawing's sticks and triggers were last laid out.
     geometry: drawing::Geometry,
     focus: FocusHandle,
+    /// The language the window title was set in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -121,7 +123,7 @@ impl ControllerEmulator {
             is_resizable: false,
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Controller Emulator".into()),
+                title: Some(t!("misc5-controller-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -157,6 +159,7 @@ impl ControllerEmulator {
             drag: None,
             geometry: drawing::Geometry::default(),
             focus,
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         this.sync_connection(cx);
@@ -301,24 +304,24 @@ impl ControllerEmulator {
 
     fn status(&self, cx: &App) -> (SharedString, Rgba) {
         if let Some(reason) = self.device().unavailable() {
-            return (format!("Not available: {reason}.").into(), tokens::text3());
+            return (
+                t!("misc5-controller-unavailable", reason = reason).into(),
+                tokens::text3(),
+            );
         }
         if let Some(problem) = &self.problem {
             return (problem.clone().into(), tokens::text_error());
         }
         match &self.pad {
             Some(pad) => {
-                let node = pad
-                    .event_node()
-                    .map(|node| format!(" as {}", node.display()))
-                    .unwrap_or_default();
-                (format!("Connected{node}.").into(), tokens::text2())
+                let text: SharedString = match pad.event_node() {
+                    Some(node) => t!("misc5-controller-connected-as", node = node.display()).into(),
+                    None => t!("misc5-controller-connected").into(),
+                };
+                (text, tokens::text2())
             }
-            None if self.playing(cx) => ("Connecting…".into(), tokens::text2()),
-            None => (
-                "Not connected: the pad plugs in while a Play session runs.".into(),
-                tokens::text3(),
-            ),
+            None if self.playing(cx) => (t!("misc5-controller-connecting").into(), tokens::text2()),
+            None => (t!("misc5-controller-not-connected").into(), tokens::text3()),
         }
     }
 
@@ -357,16 +360,12 @@ impl ControllerEmulator {
                 enabled,
                 cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_enabled(cx)),
             ))
-            .child(
-                div()
-                    .flex_1()
-                    .child("Prepare every Play for gamepads, window open or not"),
-            )
+            .child(div().flex_1().child(t!("misc5-controller-prepare")))
             .when(self.device().unavailable().is_none(), |this| {
                 this.child(
                     ui::button(
                         "controller-edit-mappings",
-                        "Edit mappings",
+                        t!("misc5-controller-edit-mappings"),
                         ui::Weight::Secondary,
                         true,
                     )
@@ -380,7 +379,10 @@ impl ControllerEmulator {
 }
 
 impl Render for ControllerEmulator {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("misc5-controller-title"));
+        }
         let (status, status_color) = self.status(cx);
         let device = self.device();
         let output = self.output();
@@ -418,7 +420,7 @@ impl Render for ControllerEmulator {
                 cx.listener(|this, _: &MouseUpEvent, _, cx| drawing::drag_end(this, cx)),
             )
             .child(super::chrome::window_topbar(
-                "Controller Emulator".into(),
+                t!("misc5-controller-title").into(),
                 false,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

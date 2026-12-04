@@ -5,7 +5,7 @@
 //! ribbon; only the name and the effect live here.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::Context;
+use gpui_kit::{Context, SharedString};
 use rbx_viewer::sun::Body;
 
 use crate::sun::Mode;
@@ -14,6 +14,29 @@ use crate::transform::{Action, SnapKind, Tool};
 use super::super::keys::{PART_TYPE_BALL, PART_TYPE_CYLINDER};
 use super::super::layout::Panel;
 use super::super::Shell;
+
+/// An insert's name: a catalog key, or a Roblox class name, which no catalog
+/// holds and so reads the same in every language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::shell) struct Label(&'static str);
+
+impl Label {
+    fn text(self) -> &'static str {
+        crate::i18n::text(self.0)
+    }
+}
+
+impl From<Label> for SharedString {
+    fn from(label: Label) -> Self {
+        SharedString::new_static(label.text())
+    }
+}
+
+impl std::fmt::Display for Label {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.text())
+    }
+}
 
 /// One insert-menu item.
 ///
@@ -26,7 +49,7 @@ use super::super::Shell;
 /// all, see `rbx_viewer::scene::shape::resolve`.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::shell) struct Insert {
-    pub(in crate::shell) label: &'static str,
+    pub(in crate::shell) label: Label,
     pub(in crate::shell) icon: IconName,
     pub(in crate::shell) class: &'static str,
     pub(in crate::shell) shape: Option<u32>,
@@ -39,7 +62,7 @@ const fn insert(
     shape: Option<u32>,
 ) -> Insert {
     Insert {
-        label,
+        label: Label(label),
         icon,
         class,
         shape,
@@ -48,17 +71,27 @@ const fn insert(
 
 /// Home › Part's menu.
 pub(in crate::shell) static PART_INSERTS: [Insert; 5] = [
-    insert("Block", IconName::Box, "Part", None),
-    insert("Sphere", IconName::Circle, "Part", Some(PART_TYPE_BALL)),
-    insert("Wedge", IconName::Triangle, "WedgePart", None),
+    insert(key!("ribbon2-part-block"), IconName::Box, "Part", None),
     insert(
-        "Corner Wedge",
+        key!("ribbon2-part-sphere"),
+        IconName::Circle,
+        "Part",
+        Some(PART_TYPE_BALL),
+    ),
+    insert(
+        key!("ribbon2-part-wedge"),
+        IconName::Triangle,
+        "WedgePart",
+        None,
+    ),
+    insert(
+        key!("ribbon2-part-corner-wedge"),
         IconName::TriangleRight,
         "CornerWedgePart",
         None,
     ),
     insert(
-        "Cylinder",
+        key!("ribbon2-part-cylinder"),
         IconName::Cylinder,
         "Part",
         Some(PART_TYPE_CYLINDER),
@@ -68,8 +101,18 @@ pub(in crate::shell) static PART_INSERTS: [Insert; 5] = [
 /// Home › Script's three built-in classes.
 pub(in crate::shell) static SCRIPT_INSERTS: [Insert; 3] = [
     insert("Script", IconName::FileCode, "Script", None),
-    insert("Local Script", IconName::FileCode, "LocalScript", None),
-    insert("Module Script", IconName::Package, "ModuleScript", None),
+    insert(
+        key!("ribbon2-script-local"),
+        IconName::FileCode,
+        "LocalScript",
+        None,
+    ),
+    insert(
+        key!("ribbon2-script-module"),
+        IconName::Package,
+        "ModuleScript",
+        None,
+    ),
 ];
 
 /// Home/UI › UI's inserts, in Studio's order. An `AdGui` only shows ads
@@ -183,112 +226,121 @@ pub(in crate::shell) fn palette_entries(
     let mut entries = Vec::new();
     for item in &PART_INSERTS {
         entries.push((
-            "Part",
-            item.label.to_owned(),
+            t!("ribbon2-category-part"),
+            item.label.to_string(),
             None,
             RibbonCommand::Insert(item),
         ));
     }
     for item in &EFFECT_INSERTS {
         entries.push((
-            "Effect",
-            item.label.to_owned(),
+            t!("ribbon2-category-effect"),
+            item.label.to_string(),
             None,
             RibbonCommand::Insert(item),
         ));
     }
     for item in &GUI_INSERTS {
         entries.push((
-            "UI",
-            item.label.to_owned(),
+            t!("ribbon2-category-ui"),
+            item.label.to_string(),
             None,
             RibbonCommand::Insert(item),
         ));
     }
     entries.extend([
         (
-            "Tool",
-            "Local Orientation".to_owned(),
+            t!("ribbon2-category-tool"),
+            t!("ribbon2-local-orientation").to_owned(),
             crate::shortcuts::hint(crate::shortcuts::Command::ToggleLocal),
             RibbonCommand::Local,
         ),
         (
-            "Tool",
-            "Align Selection".to_owned(),
+            t!("ribbon2-category-tool"),
+            t!("ribbon2-align-selection").to_owned(),
             None,
             RibbonCommand::Align,
         ),
         (
-            "Tool",
-            "Toggle Move/Scale Snap".to_owned(),
+            t!("ribbon2-category-tool"),
+            t!("ribbon2-toggle-move-scale-snap").to_owned(),
             None,
             RibbonCommand::Snap(SnapKind::Translate),
         ),
         (
-            "Tool",
-            "Toggle Rotate Snap".to_owned(),
+            t!("ribbon2-category-tool"),
+            t!("ribbon2-toggle-rotate-snap").to_owned(),
             None,
             RibbonCommand::Snap(SnapKind::Rotate),
         ),
         (
-            "Pivot",
-            "Edit Pivot".to_owned(),
+            t!("ribbon2-category-pivot"),
+            t!("ribbon2-edit-pivot").to_owned(),
             None,
             RibbonCommand::EditPivot,
         ),
         (
-            "Pivot",
-            "Toggle Snap".to_owned(),
+            t!("ribbon2-category-pivot"),
+            t!("ribbon2-toggle-snap").to_owned(),
             None,
             RibbonCommand::PivotSnap,
         ),
-        ("Pivot", "Reset".to_owned(), None, RibbonCommand::PivotReset),
+        (
+            t!("ribbon2-category-pivot"),
+            t!("ribbon2-pivot-reset").to_owned(),
+            None,
+            RibbonCommand::PivotReset,
+        ),
     ]);
-    for (body, label) in SUN_BODIES {
+    for (body, _) in SUN_BODIES {
+        let name = match body {
+            Body::Sun => t!("ribbon2-place-sun"),
+            Body::Moon => t!("ribbon2-place-moon"),
+        };
         entries.push((
-            "Sun",
-            format!("Place {label}"),
+            t!("ribbon2-category-sun"),
+            name.to_owned(),
             None,
             RibbonCommand::SunBody(body),
         ));
     }
     for mode in SUN_MODES.into_iter().flatten() {
         entries.push((
-            "Sun",
+            t!("ribbon2-category-sun"),
             mode.label().to_owned(),
             None,
             RibbonCommand::SunMode(mode),
         ));
     }
     entries.push((
-        "Home",
-        "Terrain".to_owned(),
+        t!("ribbon2-category-home"),
+        t!("ribbon2-terrain").to_owned(),
         None,
         RibbonCommand::TerrainEditor,
     ));
     entries.push((
-        "Home",
-        "Data Stores".to_owned(),
+        t!("ribbon2-category-home"),
+        t!("ribbon2-data-stores").to_owned(),
         None,
         RibbonCommand::DataStores,
     ));
     if crate::beta::enabled(crate::update_planning::BETA_ID) {
         entries.push((
-            "Home",
-            "Update Planning".to_owned(),
+            t!("ribbon2-category-home"),
+            t!("ribbon2-update-planning").to_owned(),
             None,
             RibbonCommand::UpdatePlanning,
         ));
     }
     entries.push((
-        "Avatar",
-        "Character (Rig Builder)".to_owned(),
+        t!("ribbon2-category-avatar"),
+        t!("ribbon2-rig-builder").to_owned(),
         None,
         RibbonCommand::RigBuilder,
     ));
     entries.push((
-        "Avatar",
-        "Clip Editor (Animation Editor)".to_owned(),
+        t!("ribbon2-category-avatar"),
+        t!("ribbon2-animation-editor").to_owned(),
         None,
         RibbonCommand::AnimationEditor,
     ));

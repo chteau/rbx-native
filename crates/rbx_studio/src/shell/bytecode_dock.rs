@@ -149,15 +149,15 @@ fn chip_frame(id: impl Into<ElementId>, on: bool, hint: Option<&'static str>) ->
 }
 
 const OPTIMIZE_HINTS: [&str; 3] = [
-    "No optimization",
-    "The default: constant folding and fast calls, still easy to debug",
-    "Inlining and loop unrolling on top, what live games run",
+    key!("misc4-bytecode-optimize-none"),
+    key!("misc4-bytecode-optimize-default"),
+    key!("misc4-bytecode-optimize-full"),
 ];
 
 const DEBUG_HINTS: [&str; 3] = [
-    "No debug info",
-    "Line info and function names, enough for a traceback",
-    "Local and upvalue names too, what a debugger needs",
+    key!("misc4-bytecode-debug-none"),
+    key!("misc4-bytecode-debug-lines"),
+    key!("misc4-bytecode-debug-full"),
 ];
 
 fn label(text: &'static str) -> impl IntoElement {
@@ -193,7 +193,7 @@ impl Shell {
                 "bytecode-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Bytecode dock options",
+                t!("misc4-bytecode-options"),
             ),
             self.move_items(Panel::Bytecode),
             cx,
@@ -249,9 +249,9 @@ impl Shell {
             _ => false,
         };
         let status = match &listing {
-            Some(Ok(lines)) if current => format!("{} lines", lines.len()),
-            Some(Err(_)) if current => "Error".to_string(),
-            _ if active.is_some() => "Compiling…".to_string(),
+            Some(Ok(lines)) if current => tn!(lines.len(), "misc4-bytecode-lines"),
+            Some(Err(_)) if current => t!("misc4-bytecode-error").to_string(),
+            _ if active.is_some() => t!("misc4-bytecode-compiling").to_string(),
             _ => String::new(),
         };
         let copy_lines = match &listing {
@@ -266,7 +266,12 @@ impl Shell {
             views = views.child(
                 chip(
                     SharedString::from(format!("bytecode-view-{i}")),
-                    v.label(),
+                    match v {
+                        View::Remarks => t!("misc4-bytecode-view-remarks"),
+                        View::Assembly => t!("misc4-bytecode-view-assembly"),
+                        View::IrAndAssembly => t!("misc4-bytecode-view-ir-assembly"),
+                        View::Bytecode | View::Ir => v.label(),
+                    },
                     v == view,
                     None,
                 )
@@ -291,13 +296,13 @@ impl Shell {
                     .child(status),
             )
             .child(
-                chip_frame("bytecode-copy", false, Some("Copy the whole listing"))
+                chip_frame("bytecode-copy", false, Some(t!("misc4-bytecode-copy-hint")))
                     .child(
                         Icon::new(IconName::Copy)
                             .xsmall()
                             .text_color(tokens::text2()),
                     )
-                    .child("Copy")
+                    .child(t!("misc4-copy"))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         if let Some(lines) = &copy_lines {
                             let joined = lines
@@ -310,14 +315,14 @@ impl Shell {
                     })),
             );
 
-        let mut optimize = h_flex().gap_1().child(label("Optimize"));
+        let mut optimize = h_flex().gap_1().child(label(t!("misc4-bytecode-optimize")));
         for n in 0..=2u8 {
             optimize = optimize.child(
                 chip(
                     SharedString::from(format!("bytecode-opt-{n}")),
                     &n.to_string(),
                     options.optimization == n,
-                    Some(OPTIMIZE_HINTS[n as usize]),
+                    Some(crate::i18n::text(OPTIMIZE_HINTS[n as usize])),
                 )
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.bytecode.options.optimization = n;
@@ -325,14 +330,14 @@ impl Shell {
                 })),
             );
         }
-        let mut debug = h_flex().gap_1().child(label("Debug"));
+        let mut debug = h_flex().gap_1().child(label(t!("misc4-bytecode-debug")));
         for n in 0..=2u8 {
             debug = debug.child(
                 chip(
                     SharedString::from(format!("bytecode-debug-{n}")),
                     &n.to_string(),
                     options.debug == n,
-                    Some(DEBUG_HINTS[n as usize]),
+                    Some(crate::i18n::text(DEBUG_HINTS[n as usize])),
                 )
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.bytecode.options.debug = n;
@@ -352,8 +357,7 @@ impl Shell {
                     "bytecode-roblox",
                     "Roblox",
                     options.roblox,
-                    "Compile like Roblox: Vector3.new folds to a constant and Roblox \
-                     datatypes are known to the native code generator",
+                    t!("misc4-bytecode-roblox-hint"),
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {
                     shell.bytecode.options.roblox = !shell.bytecode.options.roblox;
@@ -364,10 +368,9 @@ impl Shell {
                 this.child(
                     toggle(
                         "bytecode-cold",
-                        "All functions",
+                        t!("misc4-bytecode-cold"),
                         options.cold_functions,
-                        "Native code for every function, even the ones the code \
-                         generator would skip as not worth it",
+                        t!("misc4-bytecode-cold-hint"),
                     )
                     .on_click(cx.listener(|shell, _, _, cx| {
                         shell.bytecode.options.cold_functions =
@@ -388,12 +391,20 @@ impl Shell {
             .child(top)
             .child(compile);
         if view.is_native() {
-            let mut targets = h_flex().w_full().flex_wrap().gap_1().child(label("Target"));
+            let mut targets = h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap_1()
+                .child(label(t!("misc4-bytecode-target")));
             for (i, t) in Target::ALL.into_iter().enumerate() {
                 targets = targets.child(
                     chip(
                         SharedString::from(format!("bytecode-target-{i}")),
-                        t.label(),
+                        match t {
+                            Target::Host => t!("misc4-bytecode-target-host"),
+                            Target::A64NoFeatures => t!("misc4-bytecode-target-a64-plain"),
+                            Target::A64 | Target::X64Windows | Target::X64SystemV => t.label(),
+                        },
                         options.target == t,
                         None,
                     )
@@ -414,7 +425,7 @@ impl Shell {
                 .justify_center()
                 .text_size(tokens::text_xs())
                 .text_color(tokens::text_muted())
-                .child("Open a script to see what Luau compiles it to")
+                .child(t!("misc4-bytecode-empty"))
                 .into_any_element(),
             (Some(_), None) => div().flex_1().into_any_element(),
             (Some(_), Some(Err(message))) => div()

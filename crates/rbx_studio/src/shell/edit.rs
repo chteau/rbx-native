@@ -658,7 +658,7 @@ impl Shell {
     ) -> Result<(), String> {
         let reference = self
             .selected()
-            .ok_or_else(|| "nothing is selected".to_string())?;
+            .ok_or_else(|| t!("misc5-edit-nothing-selected").to_string())?;
 
         // Not a DOM write, see `shell::folder_color`; skips undo history
         // and `WeakDom::set_property` entirely.

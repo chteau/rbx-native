@@ -19,27 +19,29 @@ const WIDTH: f32 = 340.;
 /// What shaping touches, and what this OS needs for it (Windows used to be
 /// told it needed Sober or Roséline, the Linux clients). [`footnote`] adds
 /// the elevation the next shaped Play still asks for.
-const FOOTNOTE: &str = "Shapes the Roblox client\u{2019}s UDP game traffic, so the game itself \
-     lags. Downloads (TCP) and this editor\u{2019}s live view are not slowed.";
+const FOOTNOTE: &str = key!("play2-net-footnote");
 #[cfg(windows)]
-const NEEDS: &str = " Uses the bundled WinDivert.";
+const NEEDS: Option<&str> = Some(key!("play2-net-footnote-windivert"));
 #[cfg(target_os = "macos")]
-const NEEDS: &str = "";
+const NEEDS: Option<&str> = None;
 #[cfg(not(any(windows, target_os = "macos")))]
-const NEEDS: &str = " Needs Sober or Ros\u{e9}line.";
+const NEEDS: Option<&str> = Some(key!("play2-net-footnote-sober"));
 
 fn footnote(helper_running: bool) -> String {
-    match super::elevation(helper_running) {
-        Some(e) => format!("{FOOTNOTE}{NEEDS} The first shaped Play {e}."),
-        None => format!("{FOOTNOTE}{NEEDS}"),
-    }
+    let first = super::elevation(helper_running).map(|(sentence, _)| sentence);
+    let shapes = Some(crate::i18n::text(FOOTNOTE));
+    [shapes, NEEDS.map(crate::i18n::text), first]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 const ROWS: [(Field, &str, &str); 3] = [
-    (Field::Latency, "Latency", "ms"),
-    (Field::Jitter, "Jitter", "ms"),
+    (Field::Latency, key!("play2-net-latency"), "ms"),
+    (Field::Jitter, key!("play2-net-jitter"), "ms"),
     // Studio's own cap (`netsim::MAX_LOSS_PERCENT`): typing 2 silently
     // came back as 0.50, so the label says where it stops.
-    (Field::Loss, "Packet loss (max 0.5)", "%"),
+    (Field::Loss, key!("play2-net-loss"), "%"),
 ];
 
 /// The open popover's widgets; the values themselves live in `staged`.
@@ -161,17 +163,23 @@ impl Shell {
     /// The Test ribbon's Network tile, with the popover under it when open.
     pub(in crate::shell) fn network_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(reason) = super::unsupported() {
-            return unavailable_tile("ribbon-network", IconName::Wifi, "Network", reason)
-                .into_any_element();
+            return unavailable_tile(
+                "ribbon-network",
+                IconName::Wifi,
+                t!("play2-net-tile"),
+                reason,
+            )
+            .into_any_element();
         }
         let network = &self.play.network;
-        let pill = network.shown().pill();
+        let shown = network.shown();
+        let pill = shown.pill();
         tile_with_badge(
             &self.ribbon_nav,
             "ribbon-network",
             IconName::Wifi,
-            "Network",
-            ui::pill(pill, None, pill != "Off"),
+            t!("play2-net-tile"),
+            ui::pill(pill, None, shown.choice != Choice::Off),
             cx,
         )
         .tooltip({
@@ -179,8 +187,8 @@ impl Shell {
             let running = network.helper_running();
             move |window, cx| {
                 let text = match super::prerequisite(running) {
-                    Some(needs) => format!("Network simulation: {name} ({needs})"),
-                    None => format!("Network simulation: {name}"),
+                    Some(needs) => t!("play2-net-tooltip-needs", name = name, needs = needs),
+                    None => t!("play2-net-tooltip", name = name),
                 };
                 crate::shell::tooltip::text(text, window, cx)
             }
@@ -242,7 +250,7 @@ impl Shell {
                                 ui::text(12., 16.)
                                     .flex_1()
                                     .text_color(tokens::text2())
-                                    .child(label),
+                                    .child(crate::i18n::text(label)),
                             )
                             .child(
                                 h_flex()
@@ -291,43 +299,55 @@ impl Shell {
         let menu = popover.menu_open.then(|| self.network_menu(cx));
         let is_saved = matches!(shown.choice, Choice::Saved(_));
         let reset = if is_saved {
-            ui::button("network-delete", "Delete", Weight::Danger, true).on_click(cx.listener(
-                |shell, _, window, cx| {
-                    if shell.play.network.delete() {
-                        shell.save_settings();
-                        shell.network_apply(cx);
-                        shell.network_sync_inputs(window, cx);
-                    }
-                },
-            ))
+            ui::button(
+                "network-delete",
+                t!("play2-net-delete"),
+                Weight::Danger,
+                true,
+            )
+            .on_click(cx.listener(|shell, _, window, cx| {
+                if shell.play.network.delete() {
+                    shell.save_settings();
+                    shell.network_apply(cx);
+                    shell.network_sync_inputs(window, cx);
+                }
+            }))
         } else {
-            ui::button("network-reset", "Reset", Weight::Ghost, true).on_click(cx.listener(
-                |shell, _, window, cx| {
+            ui::button("network-reset", t!("play2-net-reset"), Weight::Ghost, true).on_click(
+                cx.listener(|shell, _, window, cx| {
                     shell.play.network.reset();
                     if let Some(popover) = &mut shell.play.network.popover {
                         popover.saving = None;
                         popover.save_error = None;
                     }
                     shell.network_sync_inputs(window, cx);
-                },
-            ))
+                }),
+            )
         };
         let buttons = h_flex()
             .gap(px(8.))
             .child(reset)
             .child(div().flex_1())
             .child(
-                ui::button("network-save", "Save", Weight::Secondary, true).on_click(
-                    cx.listener(|shell, _, window, cx| shell.network_start_save(window, cx)),
-                ),
+                ui::button(
+                    "network-save",
+                    t!("play2-net-save"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|shell, _, window, cx| shell.network_start_save(window, cx))),
             )
             .child(
-                ui::button("network-apply", "Apply", Weight::Primary, true).on_click(cx.listener(
-                    |shell, _, window, cx| {
-                        shell.network_apply(cx);
-                        shell.network_sync_inputs(window, cx);
-                    },
-                )),
+                ui::button(
+                    "network-apply",
+                    t!("play2-net-apply"),
+                    Weight::Primary,
+                    true,
+                )
+                .on_click(cx.listener(|shell, _, window, cx| {
+                    shell.network_apply(cx);
+                    shell.network_sync_inputs(window, cx);
+                })),
             );
         let save_row = popover.saving.as_ref().map(|input| {
             let replaces = network.check_name(&input.read(cx).value()) == Ok(true);
@@ -362,9 +382,9 @@ impl Shell {
                             ui::button(
                                 "network-save-apply",
                                 if replaces {
-                                    "Replace & Apply"
+                                    t!("play2-net-replace-apply")
                                 } else {
-                                    "Save & Apply"
+                                    t!("play2-net-save-apply")
                                 },
                                 Weight::Primary,
                                 true,
@@ -412,16 +432,22 @@ impl Shell {
                         ui::text(13., 18.)
                             .flex_1()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Network simulation"),
+                            .child(t!("play2-net-title")),
                     )
                     .child(ui::pill(shown.pill(), None, shown.choice != Choice::Off)),
             )
-            .child(section("Preset", ""))
+            .child(section(t!("play2-net-preset"), ""))
             .child(preset_button)
             .children(menu)
-            .child(section("Inbound", "server \u{2192} client"))
+            .child(section(
+                t!("play2-net-inbound"),
+                t!("play2-net-inbound-hint"),
+            ))
             .child(group(Way::Inbound))
-            .child(section("Outbound", "client \u{2192} server"))
+            .child(section(
+                t!("play2-net-outbound"),
+                t!("play2-net-outbound-hint"),
+            ))
             .child(group(Way::Outbound))
             .child(
                 ui::text(10.5, 14.)

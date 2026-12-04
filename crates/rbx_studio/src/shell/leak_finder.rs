@@ -57,8 +57,8 @@ pub(crate) struct LeakDock {
 
 fn peer_label(peer: Peer) -> String {
     match peer {
-        Peer::Server => "Server".into(),
-        Peer::Client(i) => format!("Client {}", i + 1),
+        Peer::Server => t!("leakfinder-peer-server").into(),
+        Peer::Client(i) => t!("leakfinder-peer-client", number = i + 1),
     }
 }
 
@@ -91,8 +91,14 @@ fn toggle(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) ->
 
 fn kib(bytes: usize) -> String {
     match bytes {
-        b if b >= 1024 * 1024 => format!("{:.2} MB", b as f64 / 1_048_576.0),
-        b => format!("{:.1} KB", b as f64 / 1024.0),
+        b if b >= 1024 * 1024 => t!(
+            "leakfinder-size-mb",
+            size = format!("{:.2}", b as f64 / 1_048_576.0)
+        ),
+        b => t!(
+            "leakfinder-size-kb",
+            size = format!("{:.1}", b as f64 / 1024.0)
+        ),
     }
 }
 
@@ -110,28 +116,28 @@ type Series = (&'static str, Rgba, fn(&Sample) -> f64, fn(f64) -> String);
 fn series() -> [Series; 4] {
     [
         (
-            "Signals",
+            t!("leakfinder-signals"),
             ui::accent(),
             |s| s.connections as f64,
             |v| format!("{v:.0}"),
         ),
         (
-            "Instances",
+            t!("leakfinder-instances"),
             tokens::tool_scale(),
             |s| s.held_instances() as f64,
-            |v| format!("{v:.0} held"),
+            |v| tn!(v as usize, "leakfinder-held"),
         ),
         (
-            "Luau tables",
+            t!("leakfinder-tables"),
             tokens::warning(),
             |s| s.table_entries() as f64,
-            |v| format!("{v:.0} entries"),
+            |v| tn!(v as usize, "leakfinder-entries"),
         ),
         (
             "LuaHeap",
             tokens::tool_rotate(),
             |s| s.heap as f64 / 1_048_576.0,
-            |v| format!("{v:.2} MB"),
+            |v| t!("leakfinder-size-mb", size = format!("{v:.2}")),
         ),
     ]
 }
@@ -285,7 +291,7 @@ impl Shell {
                 "leak-finder-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Leak Finder options",
+                t!("leakfinder-options"),
             ),
             self.move_items(Panel::LeakFinder),
             cx,
@@ -302,12 +308,7 @@ impl Shell {
                 .p(px(12.))
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text2())
-                .child(
-                    "Start Run (local) or Play (local) to watch it for leaks: connections left \
-                     on instances that left the place, nil-parented instances piling up, tables \
-                     that only grow and each script's Luau heap, for the server and every \
-                     client apart.",
-                );
+                .child(t!("leakfinder-empty"));
             return (
                 Some(overflow.into_any_element()),
                 Some(empty.into_any_element()),
@@ -323,13 +324,16 @@ impl Shell {
             .overflow_y_scroll()
             .child(self.leak_toolbar(&peers, peer, cx))
             .child(self.leak_timelines(&history))
-            .child(heading(format!("SUSPECTS ({})", suspects.len())))
+            .child(heading(t!(
+                "leakfinder-suspects-heading",
+                count = suspects.len()
+            )))
             .child(self.leak_suspects(peer, &suspects, cx))
             .when(self.leaks.compare, |this| {
-                this.child(heading("COMPARE WITH PREVIOUS SNAPSHOT"))
+                this.child(heading(t!("leakfinder-compare-heading")))
                     .child(self.leak_diff(peer, cx))
             })
-            .child(heading("PER SCRIPT"))
+            .child(heading(t!("leakfinder-scripts-heading")))
             .child(self.leak_scripts(peer, latest.as_ref(), cx))
             .child(self.leak_notes(latest.as_ref()));
         (
@@ -347,36 +351,34 @@ impl Shell {
             .items_center()
             .flex_wrap()
             .when(peers.len() > 1, |this| {
-                this.children(peers.iter().map(|&p| {
-                    toggle(
-                        SharedString::from(format!("leak-peer-{}", peer_label(p))),
-                        peer_label(p),
-                        p == peer,
-                    )
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.leaks.peer = Some(p);
-                        cx.notify();
-                    }))
+                this.children(peers.iter().enumerate().map(|(i, &p)| {
+                    toggle(("leak-peer", i), peer_label(p), p == peer).on_click(cx.listener(
+                        move |shell, _, _, cx| {
+                            shell.leaks.peer = Some(p);
+                            cx.notify();
+                        },
+                    ))
                 }))
             })
             .when(peers.len() == 1, |this| this.child(small(peer_label(peer))))
             .child(div().flex_1())
-            .child(small(format!(
-                "{snapshots} snapshot{}",
-                if snapshots == 1 { "" } else { "s" }
-            )))
+            .child(small(tn!(snapshots, "leakfinder-snapshots")))
             .child(
-                toggle("leak-compare", "Compare", self.leaks.compare).on_click(cx.listener(
-                    |shell, _, _, cx| {
+                toggle("leak-compare", t!("leakfinder-compare"), self.leaks.compare).on_click(
+                    cx.listener(|shell, _, _, cx| {
                         shell.leaks.compare = !shell.leaks.compare;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .child(
-                ui::button("leak-snapshot", "Take snapshot", ui::Weight::Primary, true).on_click(
-                    cx.listener(move |shell, _, _, cx| shell.leak_take_snapshot(peer, cx)),
-                ),
+                ui::button(
+                    "leak-snapshot",
+                    t!("leakfinder-take-snapshot"),
+                    ui::Weight::Primary,
+                    true,
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| shell.leak_take_snapshot(peer, cx))),
             )
     }
 
@@ -418,12 +420,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         if suspects.is_empty() {
-            return v_flex().px(px(8.)).child(small(format!(
-                "Nothing keeps growing. A figure has to rise at {} samples in a row ({} s of \
-                 game time) to show here; a connection left on a removed instance shows at \
-                 once.",
-                leaks::GROWING,
-                leaks::GROWING as f64 * leaks::SAMPLE_EVERY
+            return v_flex().px(px(8.)).child(small(t!(
+                "leakfinder-nothing-growing",
+                samples = leaks::GROWING,
+                seconds = leaks::GROWING as f64 * leaks::SAMPLE_EVERY
             )));
         }
         v_flex()
@@ -443,7 +443,11 @@ impl Shell {
                             .flex_none()
                             .text_size(tokens::text_xs())
                             .text_color(kind_color(suspect.kind))
-                            .child(suspect.kind.label()),
+                            .child(match suspect.kind {
+                                Kind::Signals => t!("leakfinder-signals"),
+                                Kind::Instances => t!("leakfinder-instances"),
+                                Kind::Tables => t!("leakfinder-tables"),
+                            }),
                     )
                     .child(
                         div()
@@ -486,24 +490,22 @@ impl Shell {
     fn leak_diff(&self, peer: Peer, cx: &mut Context<Self>) -> impl IntoElement {
         let kept = self.leaks.snapshots(peer);
         let [.., before, after] = kept else {
-            return v_flex()
-                .px(px(8.))
-                .child(small("Take two snapshots to compare them."));
+            return v_flex().px(px(8.)).child(small(t!("leakfinder-need-two")));
         };
         let rows = leaks::diff(before, after);
-        let header = small(format!(
-            "{:.0} s → {:.0} s of game time · LuaHeap {} → {}",
-            before.time,
-            after.time,
-            kib(before.heap),
-            kib(after.heap)
+        let header = small(t!(
+            "leakfinder-diff-header",
+            from = format!("{:.0}", before.time),
+            to = format!("{:.0}", after.time),
+            before = kib(before.heap),
+            after = kib(after.heap)
         ));
         v_flex()
             .px(px(8.))
             .gap(px(2.))
             .child(header)
             .when(rows.is_empty(), |this| {
-                this.child(small("Nothing changed."))
+                this.child(small(t!("leakfinder-nothing-changed")))
             })
             .children(rows.into_iter().take(ROWS).enumerate().map(|(i, row)| {
                 let delta = row.delta();
@@ -526,7 +528,12 @@ impl Shell {
                             .flex_none()
                             .text_size(tokens::text_xs())
                             .text_color(tokens::text3())
-                            .child(row.category),
+                            .child(match row.category {
+                                "Signals" => t!("leakfinder-signals"),
+                                "Instances" => t!("leakfinder-instances"),
+                                "Luau tables" => t!("leakfinder-tables"),
+                                other => other,
+                            }),
                     )
                     .child(
                         div()
@@ -561,7 +568,7 @@ impl Shell {
         let Some(latest) = latest else {
             return v_flex()
                 .px(px(8.))
-                .child(small("The first sample comes in a moment."));
+                .child(small(t!("leakfinder-first-sample")));
         };
         v_flex()
             .px(px(8.))
@@ -590,34 +597,25 @@ impl Shell {
                                     .child(script.name.clone()),
                             )
                             .child(small(format!("LuaHeap {}", kib(script.heap))))
-                            .child(small(format!("{} connections", script.connections)))
+                            .child(small(tn!(script.connections, "leakfinder-connections")))
                             .child(self.leak_site_link(peer, ("leak-script", i), Some(site), cx))
                     }),
             )
     }
 
     fn leak_notes(&self, latest: Option<&Sample>) -> impl IntoElement {
-        let mut notes = vec![format!(
-            "Sampled every {} s of game time while this dock is open.",
-            leaks::SAMPLE_EVERY
-        )];
+        let mut notes = vec![t!("leakfinder-sampled", seconds = leaks::SAMPLE_EVERY)];
         if let Some(latest) = latest {
             let unheld: usize = latest.instances.iter().map(|g| g.unheld).sum();
             if unheld > 0 {
-                notes.push(format!(
-                    "{unheld} nil-parented instances nothing holds are left out: Roblox collects \
-                     those."
-                ));
+                notes.push(tn!(unheld, "leakfinder-unheld"));
             }
-            notes.push(format!(
-                "{} of the heap is the engine's or was allocated before tracking started.",
-                kib(latest.unattributed)
+            notes.push(t!(
+                "leakfinder-unattributed",
+                size = kib(latest.unattributed)
             ));
             if latest.truncated {
-                notes.push(
-                    "The table walk stopped at its budget: some tables were not looked at."
-                        .to_owned(),
-                );
+                notes.push(t!("leakfinder-truncated").to_owned());
             }
         }
         v_flex()

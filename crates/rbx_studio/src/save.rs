@@ -125,9 +125,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp_path = parent.join(format!("{file_name}.tmp-{}", std::process::id()));
 
     std::fs::write(&tmp_path, bytes)
-        .map_err(|err| format!("failed to write {}: {err}", tmp_path.display()))?;
+        .map_err(|err| t!("misc3-write-failed", path = tmp_path.display(), err = err))?;
     std::fs::rename(&tmp_path, path)
-        .map_err(|err| format!("failed to save {}: {err}", path.display()))
+        .map_err(|err| t!("misc3-save-failed", path = path.display(), err = err))
 }
 
 #[cfg(test)]

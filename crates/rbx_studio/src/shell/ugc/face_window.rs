@@ -62,6 +62,8 @@ struct FaceWindow {
     /// `CFrame`.
     drawn: Option<Drawn>,
     scroll: ScrollHandle,
+    /// The language the window title was set in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -158,7 +160,7 @@ impl FaceWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Face Preview".into()),
+                title: Some(t!("ugc2-face-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -188,7 +190,8 @@ impl FaceWindow {
         });
         let mut view = FaceWindow {
             shell,
-            load: Load::Idle("Select a dynamic head, then press Use Selection."),
+            load: Load::Idle(key!("ugc2-face-select")),
+            lang: crate::i18n::generation(),
             generation: 0,
             sliders: HashMap::new(),
             dragging: None,
@@ -211,7 +214,7 @@ impl FaceWindow {
                 .and_then(|root| collect::head_plan(&s.dom, &s.database, root))
         };
         let Some(plan) = plan else {
-            self.load = Load::Idle("Select a dynamic head, then press Use Selection.");
+            self.load = Load::Idle(key!("ugc2-face-select"));
             self.drawn = None;
             self.clear_overlay(cx);
             cx.notify();
@@ -222,7 +225,7 @@ impl FaceWindow {
         let task = cx.background_spawn(async move {
             let (head, mesh) = collect::resolve_head(&plan, &collect::fetch_cached);
             let Some((mesh, geometry)) = mesh.zip(head.mesh.clone()) else {
-                return Err("The head\u{2019}s mesh could not be loaded.".to_string());
+                return Err(t!("ugc2-face-mesh-failed").to_string());
             };
             let landmarks = head
                 .cage

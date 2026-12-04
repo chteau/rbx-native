@@ -101,7 +101,7 @@ impl HomeWindow {
                             .justify_center()
                             .child(ui::icon("plus", 13.)),
                     )
-                    .child("New place")
+                    .child(t!("launcher3-new-place"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.new_place(crate::home::Template::Baseplate, cx)
                     })),
@@ -125,12 +125,30 @@ impl HomeWindow {
                             .text_color(tokens::text())
                     })
                     .child(ui::icon("folder-open", 16.))
-                    .child("Open file\u{2026}")
+                    .child(t!("launcher3-open-file"))
                     .on_click(cx.listener(|this, _, _, cx| this.open_file(cx))),
             )
-            .child(nav("nav-home", "house", "Home", Page::Home, cx))
-            .child(nav("nav-recent", "clock", "Recent", Page::Recent, cx))
-            .child(nav("nav-games", "gamepad-2", "My Games", Page::MyGames, cx))
+            .child(nav(
+                "nav-home",
+                "house",
+                t!("launcher3-home"),
+                Page::Home,
+                cx,
+            ))
+            .child(nav(
+                "nav-recent",
+                "clock",
+                t!("launcher3-recent"),
+                Page::Recent,
+                cx,
+            ))
+            .child(nav(
+                "nav-games",
+                "gamepad-2",
+                t!("launcher3-my-games"),
+                Page::MyGames,
+                cx,
+            ))
             .child(div().flex_1())
             .child(self.discord_card())
             .child(self.account_card(cx))
@@ -171,13 +189,13 @@ impl HomeWindow {
                         ui::text(12., 16.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(tokens::text())
-                            .child("Join the Discord"),
+                            .child(t!("launcher3-discord-title")),
                     )
                     .child(
                         ui::text(11., 15.)
                             .truncate()
                             .text_color(tokens::text2())
-                            .child("Help and feedback"),
+                            .child(t!("launcher3-discord-blurb")),
                     ),
             )
             .child(ui::icon("external-link", 13.).text_color(tokens::text3()))
@@ -202,13 +220,13 @@ impl HomeWindow {
                             ui::text(12., 16.)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::text())
-                                .child("No API key"),
+                                .child(t!("launcher3-no-api-key")),
                         ),
                 )
                 .child(
-                    ui::text(11., 15.).text_color(tokens::text2()).child(
-                        "Local files work. Opening and publishing Roblox places needs a key.",
-                    ),
+                    ui::text(11., 15.)
+                        .text_color(tokens::text2())
+                        .child(t!("launcher3-no-api-key-body")),
                 )
                 .child(
                     ui::text(11.5, 16.)
@@ -217,25 +235,27 @@ impl HomeWindow {
                         .text_color(ui::accent())
                         .cursor_pointer()
                         .hover(|this| tokens::hover_fx(this).text_color(tokens::text()))
-                        .child("Set up a key")
+                        .child(t!("launcher3-set-up-key"))
                         .on_click(cx.listener(|this, _, window, cx| this.set_up_key(window, cx))),
                 )
                 .into_any_element();
         }
         let (name, status, dot) = match &self.key {
             KeyState::Ready { owner, report } if report.ready() => {
-                (owner.clone(), "Key ready", ui::green())
+                (owner.clone(), t!("launcher3-key-ready"), ui::green())
             }
-            KeyState::Ready { owner, .. } => (owner.clone(), "Key needs attention", ui::red()),
+            KeyState::Ready { owner, .. } => {
+                (owner.clone(), t!("launcher3-key-attention"), ui::red())
+            }
             other => {
                 let status = match other {
-                    KeyState::Checking => "Checking\u{2026}",
-                    _ if rbx_net::is_offline() => "Can\u{2019}t check offline",
-                    _ => "Couldn\u{2019}t check",
+                    KeyState::Checking => t!("launcher3-key-checking"),
+                    _ if rbx_net::is_offline() => t!("launcher3-key-offline"),
+                    _ => t!("launcher3-key-failed"),
                 };
                 let name = self.known_owner.clone();
                 (
-                    name.unwrap_or_else(|| "Your key".to_string()),
+                    name.unwrap_or_else(|| t!("launcher3-your-key").to_string()),
                     status,
                     tokens::text3(),
                 )

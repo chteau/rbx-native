@@ -70,12 +70,7 @@ impl LoginFlow {
         match std::env::var("RBX_STUDIO_LAUNCHER_SIGNIN").as_deref() {
             Ok("code" | "done") => this.state = Self::fixture(false),
             Ok("linked") => this.state = Self::fixture(true),
-            Ok("failed") => {
-                this.state = State::Failed(
-                    "Roblox couldn't create a sign-in code. Check your connection and try again."
-                        .to_owned(),
-                )
-            }
+            Ok("failed") => this.state = State::Failed(t!("misc2-login-no-code").to_owned()),
             _ => this.start(cx),
         }
         this
@@ -144,7 +139,7 @@ impl LoginFlow {
                         });
                     }
                     Ok(LoginStatus::Cancelled) => {
-                        Self::fail(&this, cx, "The sign-in was cancelled.".to_owned());
+                        Self::fail(&this, cx, t!("misc2-login-cancelled").to_owned());
                         return;
                     }
                     Ok(LoginStatus::Expired) => {
@@ -214,7 +209,7 @@ impl LoginFlow {
     pub(crate) fn body(&self, _cx: &App) -> AnyElement {
         let (main, status): (AnyElement, Option<(String, bool)>) = match &self.state {
             State::Fetching => (
-                div().child("Getting a sign-in code…").into_any_element(),
+                div().child(t!("misc2-login-fetching")).into_any_element(),
                 None,
             ),
             State::Failed(text) => (div().into_any_element(), Some((text.clone(), true))),
@@ -232,9 +227,9 @@ impl LoginFlow {
                         .into_any_element(),
                 };
                 let message = if *linked {
-                    "Approve it on your other device…"
+                    t!("misc2-login-approve")
                 } else {
-                    "Waiting for approval…"
+                    t!("misc2-login-waiting")
                 };
                 let right = v_flex()
                     .flex_1()
@@ -243,7 +238,7 @@ impl LoginFlow {
                         div()
                             .text_size(px(13.))
                             .text_color(tokens::text())
-                            .child("Enter this code at"),
+                            .child(t!("misc2-login-enter-code")),
                     )
                     .child(
                         div()
@@ -265,7 +260,7 @@ impl LoginFlow {
                         div()
                             .text_size(px(13.))
                             .text_color(tokens::text2())
-                            .child("or scan it with the Roblox app"),
+                            .child(t!("misc2-login-scan")),
                     )
                     .child(
                         div()

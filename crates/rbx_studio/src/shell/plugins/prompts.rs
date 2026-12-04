@@ -176,8 +176,8 @@ impl Shell {
             .clone();
         let picked = state.clone();
         modal(
-            "Pick a Color",
-            "A plugin is asking for a colour.",
+            t!("plugins2-pick-color"),
+            t!("plugins2-pick-color-describe"),
             // The toolkit's default featured row repeats colours its palette
             // already lists, and two swatches of one colour share an element
             // id (a debug-build panic): the palette alone is the whole choice.
@@ -185,20 +185,30 @@ impl Shell {
                 .featured_colors(Vec::new())
                 .into_any_element(),
             vec![
-                ui::button("plugin-prompt-cancel", "Cancel", Weight::Secondary, false)
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.answer_prompt(Answer::Color3(None), cx);
-                    }))
-                    .into_any_element(),
-                ui::button("plugin-prompt-ok", "OK", Weight::Primary, false)
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        let value = picked.read(cx).value().map(|color| {
-                            let (r, g, b) = hsla_to_rgb(color);
-                            [r, g, b].map(|c| f32::from(c) / 255.0)
-                        });
-                        shell.answer_prompt(Answer::Color3(value), cx);
-                    }))
-                    .into_any_element(),
+                ui::button(
+                    "plugin-prompt-cancel",
+                    t!("plugins2-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.answer_prompt(Answer::Color3(None), cx);
+                }))
+                .into_any_element(),
+                ui::button(
+                    "plugin-prompt-ok",
+                    t!("plugins2-ok"),
+                    Weight::Primary,
+                    false,
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    let value = picked.read(cx).value().map(|color| {
+                        let (r, g, b) = hsla_to_rgb(color);
+                        [r, g, b].map(|c| f32::from(c) / 255.0)
+                    });
+                    shell.answer_prompt(Answer::Color3(value), cx);
+                }))
+                .into_any_element(),
             ],
         )
     }
@@ -220,21 +230,31 @@ impl Shell {
             .brick_color_palette(target, current, cx)
             .into_any_element();
         modal(
-            "Pick a BrickColor",
-            "A plugin is asking for a BrickColor.",
+            t!("plugins2-pick-brick"),
+            t!("plugins2-pick-brick-describe"),
             palette,
             vec![
-                ui::button("plugin-prompt-cancel", "Cancel", Weight::Secondary, false)
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.answer_prompt(Answer::BrickColor(None), cx);
-                    }))
-                    .into_any_element(),
-                ui::button("plugin-prompt-ok", "OK", Weight::Primary, false)
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        let picked = shell.plugins.prompts.brick;
-                        shell.answer_prompt(Answer::BrickColor(picked), cx);
-                    }))
-                    .into_any_element(),
+                ui::button(
+                    "plugin-prompt-cancel",
+                    t!("plugins2-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.answer_prompt(Answer::BrickColor(None), cx);
+                }))
+                .into_any_element(),
+                ui::button(
+                    "plugin-prompt-ok",
+                    t!("plugins2-ok"),
+                    Weight::Primary,
+                    false,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    let picked = shell.plugins.prompts.brick;
+                    shell.answer_prompt(Answer::BrickColor(picked), cx);
+                }))
+                .into_any_element(),
             ],
         )
     }
@@ -252,25 +272,17 @@ impl Shell {
             .host
             .as_ref()
             .and_then(|h| h.plugins().into_iter().find(|p| p.id == plugin))
-            .map_or_else(|| "A plugin".to_owned(), |p| p.name);
+            .map_or_else(|| t!("plugins2-a-plugin").to_owned(), |p| p.name);
         let (glyph, title, body) = match permission {
             Permission::Host(host) => (
                 "globe",
-                format!("Allow {name} to reach {host}?"),
-                format!(
-                    "{name} wants to send HTTP requests to {host}. A plugin can use them to \
-                     send information about your machine or your game\u{2019}s scripts. Your \
-                     answer is remembered in Settings \u{203a} Permissions."
-                ),
+                t!("plugins2-http-title", name = name, host = host),
+                t!("plugins2-http-body", name = name, host = host),
             ),
             Permission::Capability(_) => (
                 "code",
-                format!("Allow {name} to inject scripts?"),
-                format!(
-                    "{name} wants to insert or change scripts in your game. Scripts can do \
-                     pretty much anything once the game runs. Your answer is remembered in \
-                     Settings \u{203a} Permissions."
-                ),
+                t!("plugins2-inject-title", name = name),
+                t!("plugins2-inject-body", name = name),
             ),
         };
         div()
@@ -283,16 +295,26 @@ impl Shell {
                 body,
                 None,
                 vec![
-                    ui::button("plugin-prompt-deny", "Deny", Weight::Secondary, false)
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.answer_prompt(Answer::Allow(false), cx);
-                        }))
-                        .into_any_element(),
-                    ui::button("plugin-prompt-allow", "Allow", Weight::Primary, false)
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.answer_prompt(Answer::Allow(true), cx);
-                        }))
-                        .into_any_element(),
+                    ui::button(
+                        "plugin-prompt-deny",
+                        t!("plugins2-deny"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.answer_prompt(Answer::Allow(false), cx);
+                    }))
+                    .into_any_element(),
+                    ui::button(
+                        "plugin-prompt-allow",
+                        t!("plugins2-allow"),
+                        Weight::Primary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.answer_prompt(Answer::Allow(true), cx);
+                    }))
+                    .into_any_element(),
                 ],
             ))
             .into_any_element()

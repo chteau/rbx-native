@@ -89,7 +89,7 @@ impl Render for Loading {
             .text_size(px(13.))
             .text_color(tokens::text_muted())
             .child(super::super::chrome::window_topbar(
-                "Settings".into(),
+                t!("settingswindow4-settings-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))
@@ -99,7 +99,7 @@ impl Render for Loading {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child("Loading settings…"),
+                    .child(t!("settingswindow4-loading")),
             )
             .into_any_element()
     }

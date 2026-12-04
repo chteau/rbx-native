@@ -40,13 +40,13 @@ fn advance(kind: ItemKind, emissive: bool) -> String {
             } else {
                 plain
             };
-            format!(
-                "{} non-limited \u{b7} {} paid limited",
-                thousands(plain),
-                thousands(limited)
+            t!(
+                "ugc6-fees-advance",
+                plain = thousands(plain),
+                limited = thousands(limited)
             )
         }
-        None => format!("The fees page lists no advance for {}", kind.asset.label()),
+        None => t!("ugc6-fees-no-advance", asset = kind.asset.label()),
     }
 }
 
@@ -81,28 +81,28 @@ fn row(title: &'static str, detail: String, amount: String) -> Div {
 
 pub(super) fn fees_view(kind: ItemKind, emissive: Option<bool>) -> AnyElement {
     let is_emissive = emissive.unwrap_or(false);
-    let mask = match emissive {
-        Some(true) => "This item has an emissive mask, so the higher fee applies",
-        Some(false) => "This item has no emissive mask",
-        None => "Whether this item has an emissive mask is known once it is checked",
+    let hub_detail = match emissive {
+        Some(true) => t!("ugc6-fees-hub-emissive"),
+        Some(false) => t!("ugc6-fees-hub-plain"),
+        None => t!("ugc6-fees-hub-unknown"),
     };
     v_flex()
         .gap(px(12.))
         .child(
             v_flex()
                 .child(row(
-                    "Upload from rbx-native",
-                    "Open Cloud doesn\u{2019}t charge for a Model upload.".to_string(),
-                    "Free".to_string(),
+                    t!("ugc6-fees-native"),
+                    t!("ugc6-fees-native-detail").to_string(),
+                    t!("ugc6-fees-free").to_string(),
                 ))
                 .child(row(
-                    "Upload fee on the Creator Hub",
-                    format!("Per submission, not refunded if moderation rejects it. {mask}."),
+                    t!("ugc6-fees-hub"),
+                    hub_detail.to_string(),
                     format!("{} Robux", thousands(upload_fee(is_emissive))),
                 ))
                 .child(row(
-                    "Publishing advance",
-                    "Refundable, recouped from your sales.".to_string(),
+                    t!("ugc6-fees-publishing"),
+                    t!("ugc6-fees-publishing-detail").to_string(),
                     advance(kind, is_emissive),
                 )),
         )
@@ -112,16 +112,25 @@ pub(super) fn fees_view(kind: ItemKind, emissive: Option<bool>) -> AnyElement {
                 .p(px(12.))
                 .rounded(px(8.))
                 .bg(ui::wash())
-                .child(ui::text(12.5, 18.).text_color(tokens::text()).child(
-                    "Roblox has no public API for submitting avatar items, so this uploads your item as a Model and opens it on the Creator Hub. Nothing is paid from here.",
-                ))
-                .child(ui::text(12.5, 18.).text_color(tokens::text2()).child(
-                    "Not confirmed yet: whether the Creator Hub can turn a Model uploaded this way into an avatar item. If it can\u{2019}t, open the item in Roblox Studio and use Save to Roblox \u{203a} Avatar Item.",
-                ))
+                .child(
+                    ui::text(12.5, 18.)
+                        .text_color(tokens::text())
+                        .child(t!("ugc6-fees-no-api")),
+                )
+                .child(
+                    ui::text(12.5, 18.)
+                        .text_color(tokens::text2())
+                        .child(t!("ugc6-fees-unconfirmed")),
+                )
                 .child(
                     h_flex().child(
-                        ui::external_button("ugc-upload-fees-link", "Fees and commissions", Weight::Ghost, true)
-                            .on_click(|_, _, cx| cx.open_url(FEES_PAGE)),
+                        ui::external_button(
+                            "ugc-upload-fees-link",
+                            t!("ugc6-fees-link"),
+                            Weight::Ghost,
+                            true,
+                        )
+                        .on_click(|_, _, cx| cx.open_url(FEES_PAGE)),
                     ),
                 ),
         )

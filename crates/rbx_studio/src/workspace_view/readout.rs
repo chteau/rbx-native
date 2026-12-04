@@ -20,7 +20,10 @@ const OFFSET_Y: Pixels = px(24.0);
 /// The straight-line distance moved so far, in studs, to Studio's own
 /// numeric-field precision (two decimal places).
 pub(super) fn moved(distance: f32) -> SharedString {
-    SharedString::from(format!("{distance:.2} studs"))
+    SharedString::from(t!(
+        "misc12-readout-studs",
+        distance = format!("{distance:.2}")
+    ))
 }
 
 /// Where the readout sits: a fixed offset from the cursor, converted from

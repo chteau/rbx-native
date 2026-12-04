@@ -96,36 +96,64 @@ impl Shell {
         let popular = self
             .ribbon_nav
             .claim(
-                plugin_tile("plugins-popular", "Popular".into(), None, "store", true).tooltip(
-                    |window, cx| crate::shell::tooltip::text("Popular plugins", window, cx),
-                ),
+                plugin_tile(
+                    "plugins-popular",
+                    t!("plugins2-ribbon-popular").into(),
+                    None,
+                    "store",
+                    true,
+                )
+                .tooltip(|window, cx| {
+                    crate::shell::tooltip::text(t!("plugins2-popular-plugins"), window, cx)
+                }),
                 cx,
             )
             .on_click(cx.listener(|shell, _, window, cx| shell.open_plugin_catalog(window, cx)));
         let manage = self
             .ribbon_nav
             .claim(
-                plugin_tile("plugins-manage", "Manage".into(), None, "settings", true).tooltip(
-                    |window, cx| crate::shell::tooltip::text("Manage Plugins", window, cx),
-                ),
+                plugin_tile(
+                    "plugins-manage",
+                    t!("plugins2-ribbon-manage").into(),
+                    None,
+                    "settings",
+                    true,
+                )
+                .tooltip(|window, cx| {
+                    crate::shell::tooltip::text(t!("plugins2-manage-plugins"), window, cx)
+                }),
                 cx,
             )
             .on_click(cx.listener(|shell, _, window, cx| shell.open_plugin_manager(window, cx)));
         let folder = self
             .ribbon_nav
             .claim(
-                plugin_tile("plugins-folder", "Folder".into(), None, "folder-open", true).tooltip(
-                    |window, cx| crate::shell::tooltip::text("Open the plugins folder", window, cx),
-                ),
+                plugin_tile(
+                    "plugins-folder",
+                    t!("plugins2-ribbon-folder").into(),
+                    None,
+                    "folder-open",
+                    true,
+                )
+                .tooltip(|window, cx| {
+                    crate::shell::tooltip::text(t!("plugins2-ribbon-folder-tooltip"), window, cx)
+                }),
                 cx,
             )
             .on_click(cx.listener(|_, _, _, cx| open_plugins_folder(cx)));
         let reload = self
             .ribbon_nav
             .claim(
-                plugin_tile("plugins-reload", "Reload".into(), None, "rotate-ccw", true).tooltip(
-                    |window, cx| crate::shell::tooltip::text("Reload all plugins", window, cx),
-                ),
+                plugin_tile(
+                    "plugins-reload",
+                    t!("plugins2-reload").into(),
+                    None,
+                    "rotate-ccw",
+                    true,
+                )
+                .tooltip(|window, cx| {
+                    crate::shell::tooltip::text(t!("plugins2-ribbon-reload-tooltip"), window, cx)
+                }),
                 cx,
             )
             .on_click(cx.listener(|shell, _, _, cx| shell.plugins_reload(cx)));

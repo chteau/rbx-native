@@ -48,18 +48,15 @@ impl Shell {
                         .line_height(tokens::line_xs())
                         .text_color(tokens::text2())
                         .child(match browser.load {
-                            Load::Ready => format!(
-                                "{} CC0 packs from Poly Haven and the packs you add",
-                                browser.packs.len()
-                            ),
-                            _ => "CC0 packs from Poly Haven and the packs you add".to_owned(),
+                            Load::Ready => tn!(browser.packs.len(), "toolbox-kits-intro-count"),
+                            _ => t!("toolbox-kits-intro").to_owned(),
                         }),
                 )
                 .child(
                     ui::icon_button(
                         "kits-add-pack",
                         "folder-plus",
-                        "Add pack",
+                        t!("toolbox-kits-add"),
                         Weight::Ghost,
                         true,
                     )
@@ -93,7 +90,7 @@ impl Shell {
                     .text_size(tokens::text_xs())
                     .line_height(tokens::line_xs())
                     .text_color(tokens::warning())
-                    .child(format!("Poly Haven\u{2019}s packs are missing: {err}"))
+                    .child(t!("toolbox-kits-missing", err = err))
             });
 
         let cards: Vec<AnyElement> = match open {
@@ -116,7 +113,7 @@ impl Shell {
                     .gap(px(8.))
                     .text_color(tokens::text2())
                     .child(ui::spinner("kits-loading", 14.))
-                    .child("Loading free kits"),
+                    .child(t!("toolbox-kits-loading")),
             ),
             Load::Failed(err) => centred(
                 div()
@@ -126,7 +123,7 @@ impl Shell {
             Load::Ready if cards.is_empty() => centred(
                 div()
                     .text_color(tokens::text2())
-                    .child(format!("Nothing matches \u{201c}{filter}\u{201d}.")),
+                    .child(t!("toolbox-kits-no-match", filter = filter)),
             ),
             Load::Ready => {
                 let key = open.map_or("packs", |pack| pack.id.as_str()).to_owned();
@@ -169,10 +166,13 @@ impl Shell {
         let picked = browser.selected.len();
         let busy = !browser.busy.is_empty();
         let action = if picked > 0 {
-            Some((format!("Import {picked}"), browser.selected.clone()))
+            Some((
+                t!("toolbox-kits-import-picked", count = picked),
+                browser.selected.clone(),
+            ))
         } else if pack.models.len() <= kits::BATCH_LIMIT {
             let all = pack.models.iter().map(|m| m.id.clone()).collect();
-            Some(("Import all".to_owned(), all))
+            Some((t!("toolbox-kits-import-all").to_owned(), all))
         } else {
             None
         };
@@ -221,23 +221,23 @@ impl Shell {
                             .child(match action {
                                 // The pack's source stays named while its
                                 // cards name each model's artist.
-                                Some(_) => format!(
-                                    "{} models \u{b7} {} \u{b7} CC0",
+                                Some(_) => tn!(
                                     pack.models.len(),
-                                    pack.author
+                                    "toolbox-kits-pack-line",
+                                    author = pack.author
                                 ),
-                                None => format!(
-                                    "{} models \u{b7} {} \u{b7} CC0 \u{b7} tick up to {}",
+                                None => tn!(
                                     pack.models.len(),
-                                    pack.author,
-                                    kits::BATCH_LIMIT
+                                    "toolbox-kits-pack-line-tick",
+                                    author = pack.author,
+                                    limit = kits::BATCH_LIMIT
                                 ),
                             }),
                     ),
             )
             .when_some(action, |this, (label, ids)| {
                 this.child(if busy {
-                    ui::disabled_button("kits-import", "Importing\u{2026}")
+                    ui::disabled_button("kits-import", t!("toolbox-kits-importing"))
                         .h(px(ui::button_height(true)))
                         .into_any_element()
                 } else {
@@ -258,7 +258,11 @@ impl Shell {
             format!("kits-pack-{}", pack.id),
             self.kits_thumbnail(pack.thumb(), "package", None),
             pack.name.clone(),
-            format!("{} models \u{b7} {}", pack.models.len(), pack.author),
+            tn!(
+                pack.models.len(),
+                "toolbox-kits-card-line",
+                author = pack.author
+            ),
         )
         .on_click(cx.listener(move |shell, _, window, cx| shell.kits_open(id.clone(), window, cx)))
         .into_any_element()

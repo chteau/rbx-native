@@ -131,7 +131,7 @@ impl Shell {
 
         ribbon::cluster_icon(&self.ribbon_nav, "tool-local", IconName::Axis3d, cx)
             .when(local, |this| ribbon::selected(this, tokens::tool_local()))
-            .tooltip(|window, cx| super::tooltip::text("Local orientation", window, cx))
+            .tooltip(|window, cx| super::tooltip::text(t!("misc10-local-orientation"), window, cx))
             .on_click(cx.listener(|shell, _, _, cx| {
                 ribbon::RibbonCommand::Local.run(shell, cx);
             }))
@@ -186,7 +186,7 @@ impl Shell {
                             open,
                         ))
                 })
-                .tooltip("Snap increments"),
+                .tooltip(t!("misc10-snap-increments")),
             )
             .content(move |_, _, cx| handle.update(cx, |shell, cx| shell.snap_fields_popover(cx)))
     }

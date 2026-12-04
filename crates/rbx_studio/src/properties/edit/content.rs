@@ -94,20 +94,29 @@ pub(super) fn check_object(
 ) -> Result<(), String> {
     let instance = dom
         .get(target)
-        .ok_or_else(|| "that instance no longer exists".to_owned())?;
+        .ok_or_else(|| t!("properties4-instance-gone").to_owned())?;
     let Some(wanted) = object_class(db, class, name) else {
-        return Err(format!("{name} holds an asset URI, not an object"));
+        return Err(t!("properties4-content-uri-only", name = name));
     };
     let got = instance.class();
     if got == wanted {
         return Ok(());
     }
-    let article = if got.starts_with(['A', 'E', 'I', 'O', 'U']) {
-        "an"
+    Err(if got.starts_with(['A', 'E', 'I', 'O', 'U']) {
+        t!(
+            "properties4-content-wrong-object-an",
+            name = name,
+            wanted = wanted,
+            got = got
+        )
     } else {
-        "a"
-    };
-    Err(format!("{name} takes an {wanted}, not {article} {got}"))
+        t!(
+            "properties4-content-wrong-object-a",
+            name = name,
+            wanted = wanted,
+            got = got
+        )
+    })
 }
 
 /// Follows Roblox's own two constructors (creator-docs, `Content.yaml`):
@@ -129,7 +138,7 @@ pub(super) fn parse_content(current: &Content, text: &str) -> Result<Variant, St
         return id
             .parse::<u32>()
             .map(|id| Variant::Content(Content::Object(Ref::new(id))))
-            .map_err(|_| format!("{text:?} is not an instance"));
+            .map_err(|_| t!("properties4-not-instance", text = format!("{text:?}")));
     }
     let content = match text.parse::<u64>() {
         Ok(0) => Content::None,
@@ -139,7 +148,10 @@ pub(super) fn parse_content(current: &Content, text: &str) -> Result<Variant, St
             _ => Content::None,
         },
         Err(_) if text.parse::<f64>().is_ok() => {
-            return Err(format!("{text:?} is not an asset id"))
+            return Err(t!(
+                "properties4-content-not-asset-id",
+                text = format!("{text:?}")
+            ))
         }
         Err(_) => Content::Uri(text.to_owned()),
     };
@@ -153,7 +165,7 @@ pub(super) fn parse_content_id(stored: &str, text: &str) -> Result<Variant, Stri
     let uri = match parse_content(&Content::Uri(stored.to_owned()), text)? {
         Variant::Content(Content::Uri(uri)) => uri,
         Variant::Content(Content::Object(_)) => {
-            return Err("a ContentId holds an asset URI, not an object".to_owned())
+            return Err(t!("properties4-content-id-uri-only").to_owned())
         }
         _ => String::new(),
     };

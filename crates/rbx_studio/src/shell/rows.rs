@@ -263,7 +263,7 @@ pub(super) fn row(
                             .flex_none()
                             .child(Icon::new(IconName::RefreshCw).with_size(px(12.)))
                             .tooltip(|window, cx| {
-                                super::tooltip::text("Auto-Reimport is on", window, cx)
+                                super::tooltip::text(t!("misc8-auto-reimport-on"), window, cx)
                             }),
                     )
                 }),

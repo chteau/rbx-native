@@ -277,7 +277,7 @@ pub(super) fn rail(view: &FittingWindow, cx: &mut Context<FittingWindow>) -> Div
                         } else {
                             tokens::text2()
                         })
-                        .child(step.label()),
+                        .child(step.name()),
                 ),
         );
     }

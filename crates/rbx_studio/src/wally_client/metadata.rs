@@ -87,7 +87,7 @@ fn listing_from(scope: &str, name: &str, metadata: Metadata) -> Result<Listing, 
     entries.sort_by(|a, b| b.0.cmp(&a.0));
     let (_, newest) = entries
         .first()
-        .ok_or_else(|| format!("{scope}/{name} has no published versions"))?;
+        .ok_or_else(|| t!("misc11-wally-no-versions", scope = scope, name = name))?;
     Ok(Listing {
         scope: scope.to_owned(),
         name: name.to_owned(),

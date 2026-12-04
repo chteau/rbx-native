@@ -22,7 +22,7 @@ pub(in crate::shell) fn insert_button(shell: &Entity<Shell>, reference: Ref) -> 
     chrome::icon_button(
         ("explorer-insert", reference.value() as usize),
         IconName::Plus,
-        "Insert an object here (Ctrl+I)",
+        t!("exploreredit-insert-here"),
     )
     // The press must not reach the row underneath. Letting it through
     // selects the row, and the toolkit scrolls a freshly selected row into

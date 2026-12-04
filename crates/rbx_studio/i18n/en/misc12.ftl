@@ -1,0 +1,5 @@
+# Viewport › frame capture errors
+misc12-capture-closed = the viewport is closed
+misc12-capture-no-size = the viewport has no size yet
+# Viewport › drag distance readout
+misc12-readout-studs = { $distance } studs

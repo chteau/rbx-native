@@ -103,7 +103,7 @@ pub(super) fn commit_all(
     for &reference in selection {
         let instance = dom
             .get(reference)
-            .ok_or_else(|| "the instance no longer exists".to_string())?;
+            .ok_or_else(|| t!("properties5-instance-gone").to_string())?;
         let stored = instance.properties().get(PROPERTY);
         let mut colors = decode(stored);
         colors.set(material, [r, g, b]);

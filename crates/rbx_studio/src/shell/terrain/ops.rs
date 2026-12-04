@@ -47,8 +47,7 @@ impl Shell {
     pub(in crate::shell) fn terrain_generate(&mut self, cx: &mut Context<Self>) {
         let settings = self.terrain.settings.generate.clone();
         if settings.biomes.is_empty() {
-            self.output
-                .push_warning("Terrain Editor: Generate needs at least one biome ticked");
+            self.output.push_warning(t!("terrain-need-biome"));
             cx.notify();
             return;
         }
@@ -109,15 +108,14 @@ impl Shell {
     /// Import's button: the heightmap (and colormap) over the region.
     pub(in crate::shell) fn terrain_import(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.terrain.heightmap.clone() else {
-            self.output
-                .push_warning("Terrain Editor: choose a heightmap image first");
+            self.output.push_warning(t!("terrain-need-heightmap"));
             cx.notify();
             return;
         };
         let heightmap = match read_heightmap(&path) {
             Ok(map) => map,
             Err(why) => {
-                self.output.push_warning(&format!("Terrain Editor: {why}"));
+                self.output.push_warning(&t!("terrain-warning", why = why));
                 cx.notify();
                 return;
             }
@@ -130,7 +128,7 @@ impl Shell {
         {
             Some(Ok(map)) => Some(map),
             Some(Err(why)) => {
-                self.output.push_warning(&format!("Terrain Editor: {why}"));
+                self.output.push_warning(&t!("terrain-warning", why = why));
                 cx.notify();
                 return;
             }
@@ -156,9 +154,9 @@ impl Shell {
             directories: false,
             multiple: false,
             prompt: Some(if colormap {
-                "Colormap".into()
+                t!("terrain-colormap").into()
             } else {
-                "Heightmap".into()
+                t!("terrain-heightmap").into()
             }),
         });
         cx.spawn(async move |shell, cx| {
@@ -184,11 +182,12 @@ impl Shell {
 fn open_image(path: &Path) -> Result<image::DynamicImage, String> {
     let image = image::open(path).map_err(|err| format!("{}: {err}", path.display()))?;
     if image.width() > MAX_SIDE || image.height() > MAX_SIDE {
-        return Err(format!(
-            "{} is {}×{}; Studio takes at most {MAX_SIDE}×{MAX_SIDE}",
-            path.display(),
-            image.width(),
-            image.height()
+        return Err(t!(
+            "terrain-image-too-large",
+            path = path.display(),
+            width = image.width(),
+            height = image.height(),
+            max = MAX_SIDE
         ));
     }
     Ok(image)

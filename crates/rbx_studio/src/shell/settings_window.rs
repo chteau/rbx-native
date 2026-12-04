@@ -103,6 +103,8 @@ pub(crate) struct SettingsWindow {
     /// The capture scroll, applied once the page has been laid out (before
     /// that it would be clamped to nothing).
     pending_scroll: Option<f32>,
+    /// The language the window title and placeholders were set in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -141,7 +143,7 @@ impl SettingsWindow {
             window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Settings".into()),
+                title: Some(t!("settingswindow-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -231,14 +233,16 @@ impl SettingsWindow {
         let search = cx.new(|cx| {
             // The box clears itself: it eats Esc before the window's handler.
             let mut state = InputState::new(window, cx)
-                .placeholder("Search settings")
+                .placeholder(t!("settingswindow-search-placeholder"))
                 .clean_on_escape();
             if let Ok(query) = std::env::var(SEARCH_VARIABLE) {
                 state = state.default_value(query);
             }
             state
         });
-        let layout_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name this layout"));
+        let layout_name = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("settingswindow-layout-name-placeholder"))
+        });
         subscriptions.push(cx.subscribe_in(
             &layout_name,
             window,
@@ -325,6 +329,7 @@ impl SettingsWindow {
             pending_scroll: std::env::var(SCROLL_VARIABLE)
                 .ok()
                 .and_then(|y| y.parse::<f32>().ok()),
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         }
     }
@@ -365,6 +370,15 @@ impl SettingsWindow {
 
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("settingswindow-title"));
+            self.search.update(cx, |state, cx| {
+                state.set_placeholder(t!("settingswindow-search-placeholder"), window, cx)
+            });
+            self.layout_name.update(cx, |state, cx| {
+                state.set_placeholder(t!("settingswindow-layout-name-placeholder"), window, cx)
+            });
+        }
         let page = if self.query(cx).is_empty() {
             self.search_counts.clear();
             self.page_view(window, cx).into_any_element()
@@ -430,7 +444,7 @@ impl Render for SettingsWindow {
             .text_size(px(13.))
             .text_color(tokens::text())
             .child(super::chrome::window_topbar(
-                "Settings".into(),
+                t!("settingswindow-title").into(),
                 true,
                 move |window, cx| {
                     closing.update(cx, |this, cx| this.commit_typed(cx)).ok();

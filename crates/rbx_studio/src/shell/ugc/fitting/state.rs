@@ -27,6 +27,17 @@ impl Step {
         }
     }
 
+    /// The step as its tab reads; [`Step::label`] stays English for ids
+    /// and the launch variable.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Step::Item => t!("ugc-step-item"),
+            Step::Fit => t!("ugc-step-fit"),
+            Step::Test => t!("ugc-step-test"),
+            Step::Generate => t!("ugc-step-generate"),
+        }
+    }
+
     pub(super) fn index(self) -> usize {
         Step::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
@@ -78,8 +89,8 @@ const LAYERED: [AssetType; 9] = [
 impl Mode {
     pub(super) fn label(self) -> &'static str {
         match self {
-            Mode::Accessory => "Accessory",
-            Mode::Clothing => "Clothing",
+            Mode::Accessory => t!("ugc4-mode-accessory"),
+            Mode::Clothing => t!("ugc4-mode-clothing"),
         }
     }
 
@@ -145,9 +156,9 @@ pub(super) fn layered_part(asset: AssetType) -> &'static str {
 /// Studio's three body scale labels.
 pub(super) fn scale_label(scale: BodyScale) -> &'static str {
     match scale {
-        BodyScale::Classic => "Classic Blocky",
-        BodyScale::Normal => "Realistic Normal",
-        BodyScale::Slender => "Realistic Slender",
+        BodyScale::Classic => t!("ugc4-scale-classic"),
+        BodyScale::Normal => t!("ugc4-scale-normal"),
+        BodyScale::Slender => t!("ugc4-scale-slender"),
     }
 }
 
@@ -352,6 +363,19 @@ impl Motion {
             Motion::Jump => "Jump",
             Motion::Climb => "Climb",
             Motion::Fall => "Fall",
+        }
+    }
+
+    /// The motion as its button reads; [`Motion::label`] stays English for
+    /// ids and the launch variable.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Motion::Idle => t!("ugc-motion-idle"),
+            Motion::Walk => t!("ugc-motion-walk"),
+            Motion::Run => t!("ugc-motion-run"),
+            Motion::Jump => t!("ugc-motion-jump"),
+            Motion::Climb => t!("ugc-motion-climb"),
+            Motion::Fall => t!("ugc-motion-fall"),
         }
     }
 

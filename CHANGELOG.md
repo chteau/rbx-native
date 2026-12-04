@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04
+
+- **RbxNative speaks French now.** All of the editor's own text moved into translation files: menus, the ribbon and its tooltips, every dock, Settings, Home, the wizards, dialogs, toasts and Output messages. English and French ship first. It picks your OS language on its own, and Settings › Appearance › Language lets you pick another one, the switch happens right away without a restart. Roblox class and property names, Luau and your place stay as they are. A missing French string just shows the English one. Want your language in there? `crates/rbx_studio/i18n/README.md` walks you through it. (@chteau)
+
 ## v0.3.2
 
 - **Team Presence's loopback room doesn't randomly fail to open anymore.** The room port for an editor and Studio on the same machine sat in 40960-49151, which on Linux is right inside the range the system hands out for outgoing connections. Any local connection that had just closed could hold that port for a minute, so the room sometimes couldn't listen and fell back to the tunnel, and its test failed now and then. The room now lives in 24576-32767, under every OS's own range. The Team Presence plugin needs the same change, so Studio users need the updated plugin, an older one still works but goes through the tunnel instead. (@chteau)

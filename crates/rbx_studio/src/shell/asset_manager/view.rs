@@ -6,7 +6,7 @@ use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{matching, AssetRow, Load, Source};
+use super::{kind_label, matching, AssetRow, Load, Source};
 use crate::launcher::ui;
 use crate::shell::toolbox::view::{segment, segments};
 use crate::shell::{chrome, menu, tooltip, Panel, Shell};
@@ -40,7 +40,7 @@ impl Shell {
                 "assets-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Asset Manager options",
+                t!("assetmanager-options"),
             ),
             self.move_items(Panel::AssetManager),
             cx,
@@ -49,7 +49,7 @@ impl Shell {
         let source = manager.source;
         let tabs = segments(Source::ALL.map(|option| {
             segment(
-                format!("assets-source-{}", option.label()),
+                format!("assets-source-{option:?}"),
                 option.label(),
                 option == source,
             )
@@ -90,7 +90,7 @@ impl Shell {
             .cursor_pointer()
             .text_color(tokens::text2())
             .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
-            .tooltip(|window, cx| tooltip::text("Refresh", window, cx))
+            .tooltip(|window, cx| tooltip::text(t!("assetmanager-refresh"), window, cx))
             .on_click(cx.listener(|shell, _, _, cx| shell.refresh_assets(cx)))
             .child(Icon::new(IconName::RefreshCw).size(px(14.)));
         let query = self.asset_query_text(cx);
@@ -100,12 +100,9 @@ impl Shell {
                 let rows = matching(&manager.place, &query);
                 let status = rows.is_empty().then(|| {
                     if manager.place.is_empty() {
-                        ("This place uses no uploaded assets yet.".to_owned(), false)
+                        (t!("assetmanager-place-empty").to_owned(), false)
                     } else {
-                        (
-                            format!("No asset matches \u{201c}{}\u{201d}.", query.trim()),
-                            false,
-                        )
+                        (t!("assetmanager-no-match", query = query.trim()), false)
                     }
                 });
                 (rows, status)
@@ -113,14 +110,14 @@ impl Shell {
             Source::Inventory => match &manager.load {
                 Load::Idle | Load::Loading => (
                     Vec::new(),
-                    Some(("Loading your inventory".to_owned(), false)),
+                    Some((t!("assetmanager-inventory-loading").to_owned(), false)),
                 ),
                 Load::Failed(err) => (Vec::new(), Some((err.clone(), true))),
                 Load::Ready => {
                     let rows = matching(&manager.inventory, &query);
                     let status = rows
                         .is_empty()
-                        .then(|| ("Nothing in your inventory matches.".to_owned(), false));
+                        .then(|| (t!("assetmanager-inventory-no-match").to_owned(), false));
                     (rows, status)
                 }
             },
@@ -131,10 +128,7 @@ impl Shell {
                 let id = row.id;
                 let place = source == Source::Place;
                 let last = if place {
-                    match row.users.len() {
-                        1 => "1 instance".to_owned(),
-                        n => format!("{n} instances"),
-                    }
+                    tn!(row.users.len(), "assetmanager-instances")
                 } else {
                     row.added.clone()
                 };
@@ -149,7 +143,7 @@ impl Shell {
                         .text_color(tokens::accent_line())
                         .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
                         .on_click(cx.listener(move |shell, _, _, cx| shell.toolbox_insert(id, cx)))
-                        .child("Insert")
+                        .child(t!("assetmanager-insert"))
                 });
                 // Two lines, name over its id, kind and use, so the list
                 // reads the same in a narrow side dock as in a wide one.
@@ -163,7 +157,9 @@ impl Shell {
                     .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
                     .when(place, |this| {
                         this.cursor_pointer()
-                            .tooltip(|window, cx| tooltip::text("Select what uses it", window, cx))
+                            .tooltip(|window, cx| {
+                                tooltip::text(t!("assetmanager-select-users"), window, cx)
+                            })
                             .on_click(
                                 cx.listener(move |shell, _, _, cx| {
                                     shell.select_asset_users(id, cx)
@@ -176,8 +172,14 @@ impl Shell {
                             .min_w_0()
                             .child(cell(row.name.clone(), true).text_size(tokens::text_sm()))
                             .child(
-                                cell(format!("{id} \u{00b7} {} \u{00b7} {last}", row.kind), false)
-                                    .text_size(tokens::text_xs()),
+                                cell(
+                                    format!(
+                                        "{id} \u{00b7} {} \u{00b7} {last}",
+                                        kind_label(&row.kind)
+                                    ),
+                                    false,
+                                )
+                                .text_size(tokens::text_xs()),
                             ),
                     )
                     .children(insert)

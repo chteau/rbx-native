@@ -62,7 +62,7 @@ pub(super) fn pack(clip: &Clip, rig: Option<&Rig>) -> Result<Packed, String> {
         .iter()
         .all(|k| k.poses.is_empty() && k.faces.is_empty())
     {
-        return Err("Nothing to publish: the clip has no keys".into());
+        return Err(t!("animation4-publish-no-keys").into());
     }
     let mut dom = WeakDom::new();
     rbx_animation::sequence::write(&mut dom, None, clip, rig);
@@ -76,10 +76,7 @@ pub(super) fn pack(clip: &Clip, rig: Option<&Rig>) -> Result<Packed, String> {
 /// What a player of this clip would miss, said in a sentence.
 fn warning(clip: &Clip, rig: Option<&Rig>) -> Option<String> {
     let Some(rig) = rig else {
-        return Some(
-            "No rig was bound, so the poses were not nested under their parent joints; Roblox may not play them. Select the rig and publish again."
-                .into(),
-        );
+        return Some(t!("animation4-publish-no-rig").into());
     };
     let missing: Vec<String> = clip
         .joints()
@@ -91,10 +88,10 @@ fn warning(clip: &Clip, rig: Option<&Rig>) -> Option<String> {
         n => {
             let shown: Vec<&str> = missing.iter().take(4).map(String::as_str).collect();
             let more = if n > 4 { ", \u{2026}" } else { "" };
-            Some(format!(
-                "{n} keyed joint{} the rig doesn\u{2019}t have ({}{more}) will not play.",
-                if n == 1 { "" } else { "s" },
-                shown.join(", ")
+            Some(tn!(
+                n,
+                "animation4-publish-missing",
+                joints = format!("{}{more}", shown.join(", "))
             ))
         }
     }
@@ -107,6 +104,7 @@ pub(in crate::shell) struct PublishForm {
     groups: Vec<rbx_cloud::Group>,
     /// `None` is the signed-in account.
     group: Option<u64>,
+    lang: usize,
 }
 
 impl Shell {
@@ -131,13 +129,15 @@ impl Shell {
         }
         let seed = clip.name.clone();
         let name = cx.new(|cx| InputState::new(window, cx).default_value(seed));
-        let description = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Optional: shown on the asset page"));
+        let description = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("animation4-publish-description-hint"))
+        });
         self.anim.publish_form = Some(PublishForm {
             name,
             description,
             groups: crate::launcher::cached_groups(),
             group: None,
+            lang: crate::i18n::generation(),
         });
         cx.notify();
     }
@@ -154,6 +154,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(form) = self.anim.publish_form.as_mut() {
+            if crate::i18n::changed(&mut form.lang) {
+                form.description.update(cx, |state, cx| {
+                    state.set_placeholder(t!("animation4-publish-description-hint"), window, cx)
+                });
+            }
+        }
         match self.anim.dialog_requested.take() {
             Some(super::AnimDialog::Publish) => self.open_animation_publish(window, cx),
             Some(super::AnimDialog::ImportId) => self.open_animation_id_prompt(window, cx),
@@ -196,7 +203,7 @@ impl Shell {
     /// Refused while another publish is still running.
     pub(in crate::shell) fn publish_animation(&mut self, cx: &mut Context<Self>) {
         if self.anim.publishing {
-            self.anim.warn("A publish is already running");
+            self.anim.warn(t!("animation4-publish-busy"));
             cx.notify();
             return;
         }
@@ -207,7 +214,7 @@ impl Shell {
         let description = form.description.read(cx).value().trim().to_string();
         let group = form.group;
         if name.is_empty() {
-            self.anim.warn("Give the animation a name first");
+            self.anim.warn(t!("animation4-publish-need-name"));
             cx.notify();
             return;
         }
@@ -225,7 +232,7 @@ impl Shell {
         self.anim.publishing = true;
         self.output.push_once(
             SOURCE,
-            Feedback::Output(format!("Publishing {name}\u{2026}")),
+            Feedback::Output(t!("animation4-publishing-name", name = name)),
         );
         cx.notify();
         let warning = packed.warning.clone();
@@ -238,8 +245,8 @@ impl Shell {
                     Ok(id) => {
                         shell
                             .anim
-                            .say(format!("Published {name} as rbxassetid://{id}"));
-                        let line = format!("Published {name} as Animation rbxassetid://{id}");
+                            .say(t!("animation4-published", name = name, id = id));
+                        let line = t!("animation4-published-line", name = name, id = id);
                         (
                             PublishOutcome::AnimationPublished {
                                 id,
@@ -252,10 +259,16 @@ impl Shell {
                         )
                     }
                     Err(err) => {
-                        shell.anim.fail(format!("Publish failed: {err}"));
+                        shell
+                            .anim
+                            .fail(t!("animation4-publish-failed", error = err));
                         (
                             PublishOutcome::AnimationFailed(err.clone()),
-                            Feedback::Error(format!("{name} was not published: {err}")),
+                            Feedback::Error(t!(
+                                "animation4-publish-not-published",
+                                name = name,
+                                error = err
+                            )),
                         )
                     }
                 };
@@ -291,7 +304,10 @@ impl Shell {
                 Ok(Some(path)) => shell.write_animation_rbxm(&path, cx),
                 Ok(None) => {}
                 Err(err) => {
-                    shell.anim.fail(format!("No save dialog: {err:#}"));
+                    shell.anim.fail(t!(
+                        "animation4-export-no-dialog",
+                        error = format!("{err:#}")
+                    ));
                     cx.notify();
                 }
             });
@@ -310,7 +326,7 @@ impl Shell {
         });
         match written {
             Ok(warning) => {
-                let line = format!("Exported {}", path.display());
+                let line = t!("animation4-exported", path = path.display());
                 self.output
                     .push_once(SOURCE, Feedback::Output(line.clone()));
                 match warning {
@@ -318,7 +334,7 @@ impl Shell {
                     None => self.anim.say(line),
                 }
             }
-            Err(err) => self.anim.fail(format!("Export failed: {err}")),
+            Err(err) => self.anim.fail(t!("animation4-export-failed", error = err)),
         }
         cx.notify();
     }
@@ -369,7 +385,7 @@ impl Shell {
         };
         let mut creators = h_flex().flex_1().flex_wrap().gap(px(6.)).child(creator(
             "anim-publish-creator-user",
-            "Your account".into(),
+            t!("animation4-publish-your-account").into(),
             None,
             form.group.is_none(),
         ));
@@ -399,20 +415,20 @@ impl Shell {
             .child(
                 h_flex()
                     .gap(px(12.))
-                    .child(label("Name"))
+                    .child(label(t!("animation4-publish-name")))
                     .child(field(&form.name, "clapperboard")),
             )
             .child(
                 h_flex()
                     .gap(px(12.))
-                    .child(label("Description"))
+                    .child(label(t!("animation4-publish-description")))
                     .child(field(&form.description, "text-align-start")),
             )
             .child(
                 h_flex()
                     .gap(px(12.))
                     .items_start()
-                    .child(label("Creator"))
+                    .child(label(t!("animation4-publish-creator")))
                     .child(creators),
             )
             .when(form.groups.is_empty(), |this| {
@@ -420,7 +436,7 @@ impl Shell {
                     ui::text(11., 16.)
                         .ml(px(96.))
                         .text_color(tokens::text2())
-                        .child("Your groups appear here once Home has listed them."),
+                        .child(t!("animation4-publish-groups-later")),
                 )
             })
             .when_some(preview, |this, text| {
@@ -438,14 +454,19 @@ impl Shell {
             })
             .into_any_element();
         let cancel = if busy {
-            ui::disabled_button("anim-publish-cancel", "Cancel").into_any_element()
+            ui::disabled_button("anim-publish-cancel", t!("animation4-cancel")).into_any_element()
         } else {
-            ui::button("anim-publish-cancel", "Cancel", Weight::Secondary, false)
-                .on_click(cx.listener(|shell, _, _, cx| {
-                    shell.close_animation_publish();
-                    cx.notify();
-                }))
-                .into_any_element()
+            ui::button(
+                "anim-publish-cancel",
+                t!("animation4-cancel"),
+                Weight::Secondary,
+                false,
+            )
+            .on_click(cx.listener(|shell, _, _, cx| {
+                shell.close_animation_publish();
+                cx.notify();
+            }))
+            .into_any_element()
         };
         let go = if busy {
             h_flex()
@@ -456,14 +477,14 @@ impl Shell {
                 .child(ui::spinner("anim-publish-spinner", 13.))
                 .child(ui::disabled_button(
                     "anim-publish-busy",
-                    "Publishing\u{2026}",
+                    t!("animation4-publishing"),
                 ))
                 .into_any_element()
         } else {
             ui::icon_button(
                 "anim-publish-go",
                 "cloud-upload",
-                "Publish",
+                t!("animation4-publish"),
                 Weight::Primary,
                 false,
             )
@@ -474,8 +495,8 @@ impl Shell {
             ui::dialog(
                 520.,
                 ui::dialog_glyph("cloud-upload", ui::accent(), tokens::accent_soft()),
-                "Publish animation",
-                "Uploads the clip to Roblox as an Animation asset you can play from any place.",
+                t!("animation4-publish-title"),
+                t!("animation4-publish-body"),
                 Some(body),
                 vec![cancel, go],
             )

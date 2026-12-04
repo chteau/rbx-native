@@ -29,8 +29,16 @@ impl Shell {
         if !status.offline() {
             return false;
         }
-        self.output
-            .push_warning(&format!("{what} needs Roblox. {}.", status.reason()));
+        let reason = match status {
+            rbx_net::Status::Online => "",
+            rbx_net::Status::Detected => t!("settingswindow6-offline-detected"),
+            rbx_net::Status::Forced => t!("settingswindow6-offline-forced"),
+        };
+        self.output.push_warning(&t!(
+            "settingswindow6-needs-roblox",
+            what = what,
+            reason = reason
+        ));
         cx.notify();
         true
     }
@@ -163,6 +171,23 @@ impl Shell {
         self.save_colors(cx);
     }
 
+    /// The UI language, everywhere at once and remembered; `None` follows
+    /// the OS again.
+    pub(in crate::shell) fn set_language(
+        &mut self,
+        language: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        crate::i18n::apply(language.as_deref());
+        self.appearance.language = language;
+        if let Err(err) = self.appearance.save_language() {
+            self.output
+                .push_warning(&t!("core-language-not-saved", err = err));
+        }
+        crate::menu_bar::refresh(&self.menu_bar, self.script_templates.extras(), cx);
+        cx.refresh_windows();
+    }
+
     /// The ribbon's icon style, everywhere at once and remembered;
     /// `IconStyle::Theme` hands the choice back to the theme.
     pub(in crate::shell) fn set_ribbon_icons(
@@ -174,7 +199,7 @@ impl Shell {
         crate::ribbon_icons::set_choice(style);
         if let Err(err) = self.appearance.save_ribbon_icons() {
             self.output
-                .push_warning(&format!("could not remember the icon style: {err}"));
+                .push_warning(&t!("settingswindow6-icon-style-not-saved", err = err));
         }
         cx.refresh_windows();
     }
@@ -187,7 +212,7 @@ impl Shell {
     fn save_colors(&mut self, cx: &mut Context<Self>) {
         if let Err(err) = self.appearance.save_colors() {
             self.output
-                .push_warning(&format!("could not remember the colours: {err}"));
+                .push_warning(&t!("settingswindow6-colours-not-saved", err = err));
         }
         crate::theme::apply(&self.theme, &self.appearance.overrides(), cx);
         cx.notify();
@@ -204,8 +229,11 @@ impl Shell {
         let pack = match crate::theme::ThemePack::load(id) {
             Ok(pack) => pack,
             Err(err) => {
-                self.output
-                    .push_warning(&format!("theme {id:?} was not applied: {err}"));
+                self.output.push_warning(&t!(
+                    "settingswindow6-theme-not-applied",
+                    id = format!("{id:?}"),
+                    err = err
+                ));
                 cx.notify();
                 return;
             }
@@ -238,9 +266,8 @@ impl Shell {
         }
         self.appearance.theme = (id != crate::theme::DEFAULT_ID).then(|| id.to_owned());
         if let Err(err) = self.appearance.save_theme() {
-            self.output.push_warning(&format!(
-                "could not remember the theme (it applies now but won't survive a relaunch): {err}"
-            ));
+            self.output
+                .push_warning(&t!("settingswindow6-theme-not-saved", err = err));
         }
         self.reload_theme(cx);
     }
@@ -248,7 +275,7 @@ impl Shell {
     fn warn_colors_unsaved(&mut self) {
         if let Err(err) = self.appearance.save_colors() {
             self.output
-                .push_warning(&format!("could not remember the accent colour: {err}"));
+                .push_warning(&t!("settingswindow6-accent-not-saved", err = err));
         }
     }
 
@@ -304,9 +331,11 @@ impl Shell {
                     }
                     Err(err) if settings_open => ThemeInstall::Failed(err.into()),
                     Err(err) => {
-                        shell
-                            .output
-                            .push_warning(&format!("theme {link:?} was not installed: {err}"));
+                        shell.output.push_warning(&t!(
+                            "settingswindow6-theme-not-installed",
+                            link = format!("{link:?}"),
+                            err = err
+                        ));
                         ThemeInstall::Idle
                     }
                 };
@@ -323,11 +352,14 @@ impl Shell {
             self.pick_theme(crate::theme::DEFAULT_ID, cx);
         }
         let removed = crate::theme::themes_dir()
-            .ok_or_else(|| "there is no config directory".to_owned())
+            .ok_or_else(|| t!("settingswindow6-no-config-dir").to_owned())
             .and_then(|dir| crate::theme::uninstall(&dir, id));
         if let Err(err) = removed {
-            self.output
-                .push_warning(&format!("theme {id:?} was not uninstalled: {err}"));
+            self.output.push_warning(&t!(
+                "settingswindow6-theme-not-uninstalled",
+                id = format!("{id:?}"),
+                err = err
+            ));
         }
         cx.notify();
     }

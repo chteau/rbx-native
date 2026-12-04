@@ -67,12 +67,12 @@ impl Shell {
             })
             .collect();
         let status = match (busy, warnings) {
-            (true, _) => format!("{file} · cutting\u{2026}"),
+            (true, _) => t!("animation3-autorig-cutting", file = file),
             (false, 0) => file,
-            (false, n) => format!("{file} · {n} warning(s) in Output"),
+            (false, n) => tn!(n, "animation3-autorig-warnings", file = file),
         };
         Some(
-            section("Auto-rig")
+            section(t!("animation3-autorig"))
                 .child(label(status))
                 // Done and Publish first: the panel is often no taller than
                 // the stage, and these are what the section is for.
@@ -80,7 +80,7 @@ impl Shell {
                     h_flex()
                         .gap(px(6.))
                         .child(
-                            wide_button("autorig-done", "Done", true)
+                            wide_button("autorig-done", t!("animation3-done"), true)
                                 .on_click(cx.listener(|shell, _, _, cx| shell.finish_autorig(cx))),
                         )
                         .child(
@@ -93,40 +93,46 @@ impl Shell {
                         .flex_wrap()
                         .gap(px(6.))
                         .child(
-                            wide_button("autorig-turn", "Turn 90°", true)
+                            wide_button("autorig-turn", t!("animation3-turn-90"), true)
                                 .on_click(cx.listener(|shell, _, _, cx| shell.autorig_turn(1, cx))),
                         )
                         .child(
-                            wide_button("autorig-flip", "Flip front", true)
+                            wide_button("autorig-flip", t!("animation3-flip-front"), true)
                                 .on_click(cx.listener(|shell, _, _, cx| shell.autorig_turn(2, cx))),
                         )
                         .child(
                             keyed_button(
                                 "autorig-smooth".into(),
-                                if smooth { "Smooth bends" } else { "Rigid parts" },
+                                if smooth {
+                                    t!("animation3-smooth-bends")
+                                } else {
+                                    t!("animation3-rigid-parts")
+                                },
                                 true,
                             )
                             .tooltip(|window, cx| {
                                 crate::shell::tooltip::text(
-                                    "Smooth: each part is skinned to its neighbours' joints, as Roblox's own bodies are. Rigid: each part moves on its own.",
+                                    t!("animation3-smooth-tooltip"),
                                     window,
                                     cx,
                                 )
                             })
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                if let Some(rig) = shell.anim_autorig_mut() {
-                                    rig.smooth = !rig.smooth;
-                                }
-                                shell.recut_autorig(cx);
-                            })),
+                            .on_click(cx.listener(
+                                |shell, _, _, cx| {
+                                    if let Some(rig) = shell.anim_autorig_mut() {
+                                        rig.smooth = !rig.smooth;
+                                    }
+                                    shell.recut_autorig(cx);
+                                },
+                            )),
                         )
                         .child(
                             keyed_button(
                                 "autorig-mirror".into(),
                                 if symmetric {
-                                    "Mirrored"
+                                    t!("animation3-mirrored")
                                 } else {
-                                    "Not mirrored"
+                                    t!("animation3-not-mirrored")
                                 },
                                 true,
                             )
@@ -148,7 +154,7 @@ impl Shell {
                     joints,
                     cx,
                 )))
-                .child(xyz_row("Joint position (studs)", inputs))
+                .child(xyz_row(t!("animation3-joint-position"), inputs))
                 .into_any_element(),
         )
     }

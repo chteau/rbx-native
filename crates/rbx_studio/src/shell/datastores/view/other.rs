@@ -47,7 +47,15 @@ pub(super) fn side_column(spec: SideColumn) -> AnyElement {
         );
     }
     column = column
-        .child(ui::button("ds-side-open", "Open", Weight::Primary, true).on_click(spec.open))
+        .child(
+            ui::button(
+                "ds-side-open",
+                t!("datastores4-open"),
+                Weight::Primary,
+                true,
+            )
+            .on_click(spec.open),
+        )
         .child(
             div()
                 .text_size(px(12.))
@@ -55,7 +63,7 @@ pub(super) fn side_column(spec: SideColumn) -> AnyElement {
                 .child(spec.note),
         );
     if !spec.recent.is_empty() {
-        column = column.child(column_label("RECENT"));
+        column = column.child(column_label(t!("datastores4-recent-title")));
     }
     for (i, (name, click)) in spec.recent.into_iter().enumerate() {
         column = column.child(
@@ -104,13 +112,13 @@ impl DataStoresWindow {
             })
             .collect();
         let side = side_column(SideColumn {
-            title: "ORDERED DATA STORE",
+            title: t!("datastores4-ordered-title"),
             fields: vec![
-                ("Name", self.inputs.ordered_store.clone()),
-                ("Scope", self.inputs.ordered_scope.clone()),
+                (t!("datastores4-name"), self.inputs.ordered_store.clone()),
+                (t!("datastores4-scope"), self.inputs.ordered_scope.clone()),
             ],
             open: Box::new(cx.listener(|this, _, _, cx| this.open_ordered(cx))),
-            note: "Open Cloud can\u{2019}t list ordered data stores, so open one by name.",
+            note: t!("datastores4-ordered-note"),
             recent,
         });
         let main = if self.ordered.at.is_some() {
@@ -121,7 +129,7 @@ impl DataStoresWindow {
                 .items_center()
                 .justify_center()
                 .text_color(tokens::text3())
-                .child("Open an ordered data store to see its entries.")
+                .child(t!("datastores4-ordered-empty"))
                 .into_any_element()
         };
         let editor = self.ordered.at.is_some().then(|| self.ordered_editor(cx));
@@ -145,23 +153,45 @@ impl DataStoresWindow {
             .border_color(tokens::border())
             .child(segment(
                 ["ds-ord-high", "ds-ord-low"],
-                ["Highest first", "Lowest first"],
+                [
+                    t!("datastores4-highest-first"),
+                    t!("datastores4-lowest-first"),
+                ],
                 descending,
                 Box::new(cx.listener(|this, _, _, cx| this.set_ordered_descending(true, cx))),
                 Box::new(cx.listener(|this, _, _, cx| this.set_ordered_descending(false, cx))),
             ))
-            .child(div().text_color(tokens::text2()).child("Min"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores4-min")),
+            )
             .child(boxed(&self.inputs.ordered_min, 90.))
-            .child(div().text_color(tokens::text2()).child("Max"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores4-max")),
+            )
             .child(boxed(&self.inputs.ordered_max, 90.))
             .child(
-                ui::button("ds-ord-apply", "Apply", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.load_ordered(false, cx))),
+                ui::button(
+                    "ds-ord-apply",
+                    t!("datastores4-apply"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.load_ordered(false, cx))),
             )
             .child(div().flex_1())
             .child(
-                ui::icon_button("ds-ord-new", "plus", "New entry", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.start_ordered_create(cx))),
+                ui::icon_button(
+                    "ds-ord-new",
+                    "plus",
+                    t!("datastores4-new-entry"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.start_ordered_create(cx))),
             );
         let mut list = v_flex();
         for (i, entry) in self.ordered.list.items.iter().enumerate() {
@@ -199,7 +229,7 @@ impl DataStoresWindow {
         let state = list_state(
             &self.ordered.list.load,
             has_items,
-            "No entries in this range.",
+            t!("datastores4-no-entries"),
             cx,
         );
         let more = self.ordered.list.next.is_some().then(|| {
@@ -220,8 +250,8 @@ impl DataStoresWindow {
                     .py(px(6.))
                     .gap(px(8.))
                     .child(div().w(px(40.)).child(column_label("#")))
-                    .child(div().flex_1().child(column_label("Key")))
-                    .child(column_label("Value")),
+                    .child(div().flex_1().child(column_label(t!("datastores4-key"))))
+                    .child(column_label(t!("datastores4-value"))),
             )
             .child(
                 v_flex()
@@ -260,14 +290,26 @@ impl DataStoresWindow {
             .p(px(12.))
             .border_l_1()
             .border_color(tokens::border())
-            .child(column_label(if creating { "NEW ENTRY" } else { "ENTRY" }))
+            .child(column_label(if creating {
+                t!("datastores4-new-entry-title")
+            } else {
+                t!("datastores4-entry-title")
+            }))
             .child(key_row)
-            .child(div().text_color(tokens::text2()).child("Value"))
+            .child(
+                div()
+                    .text_color(tokens::text2())
+                    .child(t!("datastores4-value")),
+            )
             .child(boxed(&self.inputs.ordered_value, 248.))
             .child(
                 ui::button(
                     "ds-ord-save",
-                    if creating { "Create" } else { "Save" },
+                    if creating {
+                        t!("datastores4-create")
+                    } else {
+                        t!("datastores4-save")
+                    },
                     Weight::Primary,
                     true,
                 )
@@ -276,24 +318,35 @@ impl DataStoresWindow {
                 ),
             )
             .when(!creating, |d| {
-                d.child(div().text_color(tokens::text2()).child("Increment by"))
-                    .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .child(boxed(&self.inputs.increment, 120.))
-                            .child(
-                                ui::button("ds-ord-inc", "Increment", Weight::Secondary, true)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.ask_ordered_increment(cx)
-                                        }),
-                                    ),
-                            ),
+                d.child(
+                    div()
+                        .text_color(tokens::text2())
+                        .child(t!("datastores4-increment-by")),
+                )
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .child(boxed(&self.inputs.increment, 120.))
+                        .child(
+                            ui::button(
+                                "ds-ord-inc",
+                                t!("datastores4-increment"),
+                                Weight::Secondary,
+                                true,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.ask_ordered_increment(cx))),
+                        ),
+                )
+                .child(
+                    ui::icon_button(
+                        "ds-ord-del",
+                        "trash",
+                        t!("datastores4-delete"),
+                        Weight::Danger,
+                        true,
                     )
-                    .child(
-                        ui::icon_button("ds-ord-del", "trash", "Delete", Weight::Danger, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.ask_ordered_delete(cx))),
-                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_ordered_delete(cx))),
+                )
             })
             .into_any_element()
     }

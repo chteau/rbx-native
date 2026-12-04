@@ -133,6 +133,15 @@ pub(crate) fn build_steps(
     steps
 }
 
+/// A step's label as the plan lists it: the last one's is saved as
+/// "New icon" whatever the language, the timers' are the user's own.
+pub(crate) fn step_label(label: &str) -> String {
+    match label {
+        "New icon" => t!("core-step-new-icon").to_owned(),
+        other => other.to_owned(),
+    }
+}
+
 fn step(at: i64, label: &str, image: &str) -> Step {
     Step {
         at,
@@ -229,13 +238,21 @@ pub(crate) fn countdown(seconds: i64) -> String {
     let s = seconds.max(0);
     let (d, h, m, sec) = (s / 86_400, s / 3_600 % 24, s / 60 % 60, s % 60);
     if d > 0 {
-        format!("{d}d {h}h")
+        t!("updateplanning2-countdown-days", d = d, h = h)
     } else if h > 0 {
-        format!("{h}h {m:02}m")
+        t!(
+            "updateplanning2-countdown-hours",
+            h = h,
+            m = format!("{m:02}")
+        )
     } else if m > 0 {
-        format!("{m}m {sec:02}s")
+        t!(
+            "updateplanning2-countdown-minutes",
+            m = m,
+            s = format!("{sec:02}")
+        )
     } else {
-        format!("{sec}s")
+        t!("updateplanning2-countdown-seconds", s = sec)
     }
 }
 

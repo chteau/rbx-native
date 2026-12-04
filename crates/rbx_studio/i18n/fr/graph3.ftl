@@ -1,0 +1,34 @@
+# Script graph › generic Luau syntax node titles
+graph3-make-variable = Créer une variable
+graph3-set = Définir
+graph3-change = Modifier
+graph3-run-function = Exécuter une fonction
+graph3-run-method = Exécuter une méthode
+graph3-if = Si
+graph3-repeat-while = Répéter tant que
+graph3-repeat-until = Répéter jusqu’à
+graph3-count = Compter
+graph3-for-each = Pour chaque
+graph3-block = Bloc
+graph3-define-function = Définir une fonction
+graph3-return = Renvoyer
+graph3-stop-loop = Arrêter la boucle
+graph3-skip-turn = Passer au tour suivant
+graph3-type = Type
+graph3-note = Note
+# Values
+graph3-variable = Variable
+graph3-get-field = Lire un champ
+graph3-get-item = Lire un élément
+graph3-function-result = Résultat de fonction
+graph3-method-result = Résultat de méthode
+graph3-value = Valeur
+graph3-operator = Opérateur
+graph3-operator-unary = Opérateur (un côté)
+graph3-brackets = Parenthèses
+graph3-function = Fonction
+graph3-table = Table
+graph3-keyed-item = Élément à clé
+graph3-choose = Choisir
+graph3-text-with-values = Texte avec valeurs
+graph3-as-type = Comme type

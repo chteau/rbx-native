@@ -92,7 +92,7 @@ impl Render for UpdateToast {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("Updated to v{}", notice.version)),
+                            .child(t!("updater-toast-title", version = notice.version)),
                     )
                     .child(
                         div()
@@ -102,7 +102,7 @@ impl Render for UpdateToast {
                             .cursor_pointer()
                             .text_color(tokens::check_on())
                             .hover(|this| this.bg(tokens::hover()))
-                            .child("What\u{2019}s new")
+                            .child(t!("updater-toast-notes"))
                             .on_click(move |_, _, cx| cx.open_url(&notes)),
                     )
                     .child(
@@ -115,7 +115,7 @@ impl Render for UpdateToast {
                             .hover(|this| this.bg(tokens::hover()).text_color(tokens::text()))
                             .child(glyph("x", 13.))
                             .tooltip(|window, cx| {
-                                crate::shell::tooltip::text("Dismiss", window, cx)
+                                crate::shell::tooltip::text(t!("updater-toast-dismiss"), window, cx)
                             })
                             .on_click(cx.listener(|toast, _, _, cx| toast.dismiss(cx))),
                     ),

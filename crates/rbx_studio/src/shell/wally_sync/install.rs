@@ -46,7 +46,12 @@ impl Shell {
                 Err(message) => {
                     shell.output.push(
                         LOG_SOURCE,
-                        Feedback::Error(format!("Couldn't install {scope}/{name}: {message}")),
+                        Feedback::Error(t!(
+                            "misc10-wally-install-failed",
+                            scope = scope,
+                            name = name,
+                            error = message
+                        )),
                     );
                     cx.notify();
                 }
@@ -120,16 +125,18 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         let installed = match graph.packages.len() {
-            1 => format!(
-                "Installed {}/{} {}",
-                root_package.scope, root_package.name, root_package.version
+            1 => t!(
+                "misc10-wally-installed",
+                scope = root_package.scope,
+                name = root_package.name,
+                version = root_package.version
             ),
-            n => format!(
-                "Installed {}/{} {} and {} more",
-                root_package.scope,
-                root_package.name,
-                root_package.version,
-                n - 1
+            n => tn!(
+                n - 1,
+                "misc10-wally-installed-more",
+                scope = root_package.scope,
+                name = root_package.name,
+                version = root_package.version
             ),
         };
         self.output.push(LOG_SOURCE, Feedback::Output(installed));

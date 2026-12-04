@@ -44,11 +44,11 @@ impl OutputFilter {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            OutputFilter::All => "All",
-            OutputFilter::Output => "Output",
-            OutputFilter::Info => "Info",
-            OutputFilter::Warnings => "Warnings",
-            OutputFilter::Errors => "Errors",
+            OutputFilter::All => t!("output-filter-all"),
+            OutputFilter::Output => t!("output-filter-output"),
+            OutputFilter::Info => t!("output-filter-info"),
+            OutputFilter::Warnings => t!("output-filter-warnings"),
+            OutputFilter::Errors => t!("output-filter-errors"),
         }
     }
 }
@@ -96,11 +96,11 @@ impl ContextFilter {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            ContextFilter::All => "All Contexts",
-            ContextFilter::Edit => "Edit",
-            ContextFilter::Server => "Server",
-            ContextFilter::Client => "Client",
-            ContextFilter::UserPlugin => "User Plugin",
+            ContextFilter::All => t!("output-context-all"),
+            ContextFilter::Edit => t!("output-context-edit"),
+            ContextFilter::Server => t!("output-context-server"),
+            ContextFilter::Client => t!("output-context-client"),
+            ContextFilter::UserPlugin => t!("output-context-user-plugin"),
         }
     }
 }

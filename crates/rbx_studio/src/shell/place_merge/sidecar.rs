@@ -27,26 +27,50 @@ pub(super) fn path_for(place: &Path) -> PathBuf {
 pub(super) fn read(path: &Path) -> Result<Sidecar, String> {
     use base64::Engine as _;
 
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        t!(
+            "placemerge-sidecar-unreadable",
+            path = path.display(),
+            error = e
+        )
+    })?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        t!(
+            "placemerge-sidecar-not-json",
+            path = path.display(),
+            error = e
+        )
+    })?;
     let version = json.get("version").and_then(serde_json::Value::as_u64);
     if version != Some(1) {
-        return Err(format!(
-            "{}: unsupported merge sidecar version {}",
-            path.display(),
-            version.map_or("(missing)".to_string(), |v| v.to_string())
+        return Err(t!(
+            "placemerge-sidecar-version",
+            path = path.display(),
+            version = version.map_or(t!("placemerge-sidecar-version-missing").to_string(), |v| v
+                .to_string())
         ));
     }
     let decode = |field: &str| -> Result<WeakDom, String> {
         let encoded = json
             .get(field)
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| format!("{}: missing \"{field}\"", path.display()))?;
+            .ok_or_else(|| {
+                t!(
+                    "placemerge-sidecar-field-missing",
+                    path = path.display(),
+                    field = field
+                )
+            })?;
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(encoded)
-            .map_err(|e| format!("{}: \"{field}\" is not base64: {e}", path.display()))?;
+            .map_err(|e| {
+                t!(
+                    "placemerge-sidecar-not-base64",
+                    path = path.display(),
+                    field = field,
+                    error = e
+                )
+            })?;
         rbx_viewer::parse_place(&bytes, path)
             .map_err(|e| format!("{}: \"{field}\": {e}", path.display()))
     };

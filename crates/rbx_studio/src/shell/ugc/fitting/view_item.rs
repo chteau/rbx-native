@@ -46,8 +46,8 @@ impl FittingWindow {
         }
         card(
             "scan-search",
-            "Item",
-            "A MeshPart, a Model holding one, or a mesh file",
+            t!("ugc5-item-title"),
+            t!("ugc5-item-hint"),
             body,
         )
     }
@@ -121,18 +121,13 @@ impl FittingWindow {
         });
         let body = v_flex()
             .gap(px(GAP))
-            .child(group("Kind", choices(modes)))
-            .child(group("Asset type", choices(types)))
+            .child(group(t!("ugc5-kind"), choices(modes)))
+            .child(group(t!("ugc5-asset-type"), choices(types)))
             .when(points.len() > 1, |el| {
-                el.child(group("Attachment point", choices(picks)))
+                el.child(group(t!("ugc5-attachment-point"), choices(picks)))
             })
-            .child(group("Body scale", choices(scales)));
-        card(
-            "shapes",
-            "What it is",
-            "Studio\u{2019}s Accessory and Clothing lists",
-            body,
-        )
+            .child(group(t!("ugc5-body-scale"), choices(scales)));
+        card("shapes", t!("ugc5-kind-title"), t!("ugc5-kind-hint"), body)
     }
 
     pub(super) fn item_cards(&mut self, cx: &mut Context<Self>) -> Vec<Div> {

@@ -81,7 +81,7 @@ impl HomeWindow {
                                     .text_size(px(12.))
                                     .icon(ui::icon("chevron-down", 12.))
                                     .menu_width(px(260.))
-                                    .accessibility_label("Whose games"),
+                                    .accessibility_label(t!("launcher2-owners-label")),
                             ),
                         ),
                 )
@@ -110,7 +110,7 @@ impl HomeWindow {
             )
             .when(new_experience, |this| {
                 this.child(if crate::offline::blocked() {
-                    ui::disabled_button("games-new-experience", "New experience")
+                    ui::disabled_button("games-new-experience", t!("launcher2-new-experience"))
                         .h(px(32.))
                         .ml_auto()
                         .tooltip(|window, cx| {
@@ -121,23 +121,23 @@ impl HomeWindow {
                     ui::icon_button(
                         "games-new-experience",
                         "plus",
-                        "New experience",
+                        t!("launcher2-new-experience"),
                         Weight::Primary,
                         false,
                     )
                     .h(px(32.))
                     .ml_auto()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_new_experience(window, cx)
-                    }))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_new_experience(window, cx)),
+                    )
                     .into_any_element()
                 } else {
-                    ui::disabled_button("games-new-experience", "New experience")
+                    ui::disabled_button("games-new-experience", t!("launcher2-new-experience"))
                         .h(px(32.))
                         .ml_auto()
                         .tooltip(|window, cx| {
                             crate::shell::tooltip::text(
-                                "Creating an experience needs a Roblox sign-in: Settings \u{203a} Account \u{203a} Roblox sign-in",
+                                t!("launcher2-new-experience-signin"),
                                 window,
                                 cx,
                             )
@@ -151,7 +151,7 @@ impl HomeWindow {
                 // way New experience is: a dimmed button (`opacity`) read as
                 // enabled on Windows.
                 this.child(if crate::offline::blocked() {
-                    ui::disabled_button("games-add-link", "Add by link")
+                    ui::disabled_button("games-add-link", t!("launcher2-add-by-link"))
                         .h(px(32.))
                         .absolute()
                         .left(left)
@@ -165,7 +165,7 @@ impl HomeWindow {
                     ui::icon_button(
                         "games-add-link",
                         "link",
-                        "Add by link",
+                        t!("launcher2-add-by-link"),
                         Weight::Secondary,
                         false,
                     )

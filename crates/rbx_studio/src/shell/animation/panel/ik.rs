@@ -32,9 +32,9 @@ impl Shell {
             })
             .unwrap_or_default();
         let pinned = if names.is_empty() {
-            "Nothing pinned".to_owned()
+            t!("animation3-nothing-pinned").to_owned()
         } else {
-            format!("Pinned: {}", names.join(", "))
+            t!("animation3-pinned", names = names.join(", "))
         };
         section("IK")
             .child(
@@ -43,7 +43,11 @@ impl Shell {
                     .child(
                         keyed_button(
                             "anim-ik-toggle".into(),
-                            if enabled { "IK on" } else { "IK off" },
+                            if enabled {
+                                t!("animation3-ik-on")
+                            } else {
+                                t!("animation3-ik-off")
+                            },
                             true,
                         )
                         .on_click(cx.listener(|shell, _, _, cx| {
@@ -55,8 +59,8 @@ impl Shell {
                         keyed_button(
                             "anim-ik-mode".into(),
                             match mode {
-                                Mode::BodyPart => "Body Part",
-                                Mode::FullBody => "Full Body",
+                                Mode::BodyPart => t!("animation3-ik-body-part"),
+                                Mode::FullBody => t!("animation3-ik-full-body"),
                             },
                             enabled,
                         )
@@ -76,9 +80,9 @@ impl Shell {
                         keyed_button(
                             "anim-ik-pin".into(),
                             if pinned_selected {
-                                "Unpin selected"
+                                t!("animation3-unpin-selected")
                             } else {
-                                "Pin selected"
+                                t!("animation3-pin-selected")
                             },
                             selected.is_some(),
                         )
@@ -92,19 +96,22 @@ impl Shell {
                         })),
                     )
                     .child(
-                        wide_button("anim-ik-unpin-all", "Unpin all", !names.is_empty()).on_click(
-                            cx.listener(|shell, _, _, cx| {
-                                shell.anim.ik.pinned.clear();
-                                cx.notify();
-                            }),
-                        ),
+                        wide_button(
+                            "anim-ik-unpin-all",
+                            t!("animation3-unpin-all"),
+                            !names.is_empty(),
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| {
+                            shell.anim.ik.pinned.clear();
+                            cx.notify();
+                        })),
                     ),
             )
             .child(label(pinned))
             .child(label(if enabled {
-                "Drag a part with the Move tool to pose its chain".into()
+                t!("animation3-ik-on-hint").into()
             } else {
-                "Turn a part with the Rotate tool to pose its joint".into()
+                t!("animation3-ik-off-hint").into()
             }))
     }
 }

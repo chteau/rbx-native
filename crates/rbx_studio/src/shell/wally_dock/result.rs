@@ -96,7 +96,7 @@ impl Shell {
                     shell.wally_install(scope.clone(), name.clone(), version.clone(), realm, cx);
                 }))
                 .child(Icon::new(IconName::Plus).size(px(12.)))
-                .child("Add")
+                .child(t!("wallydock-add"))
         };
 
         let frame = |direction: Div| {
@@ -212,11 +212,13 @@ impl Shell {
     ) -> Div {
         let label = picked
             .map(|version| format!("v{version}"))
-            .unwrap_or_else(|| "Latest".to_owned());
-        let mut items = vec![menu::item("Latest").checked(picked.is_none()).on_click({
-            let id = id.clone();
-            move |shell, cx| shell.wally_pick_version(id.clone(), None, cx)
-        })];
+            .unwrap_or_else(|| t!("wallydock-latest").to_owned());
+        let mut items = vec![menu::item(t!("wallydock-latest"))
+            .checked(picked.is_none())
+            .on_click({
+                let id = id.clone();
+                move |shell, cx| shell.wally_pick_version(id.clone(), None, cx)
+            })];
         for version in versions {
             let id = id.clone();
             let version = version.clone();

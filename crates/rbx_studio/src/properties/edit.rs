@@ -236,10 +236,10 @@ pub(crate) fn commit(
 
     let instance = dom
         .get(reference)
-        .ok_or_else(|| "the instance no longer exists".to_string())?;
+        .ok_or_else(|| t!("properties3-instance-gone").to_string())?;
     let class = instance.class().to_owned();
     let (key, current) = stored_or_default(db, instance, prop_name)
-        .ok_or_else(|| format!("{prop_name} has no current value to type-check against"))?;
+        .ok_or_else(|| t!("properties3-no-current-value", name = prop_name))?;
     let canonical = db.canonical_name(&class, prop_name);
 
     let value = parse(&current, db, &class, canonical, text)?;
@@ -397,7 +397,7 @@ pub(crate) fn parse(
             parse_color_sequence(current, text).map(Variant::ColorSequence)
         }
         Variant::PhysicalProperties(current) => parse_physical(current, text),
-        other => Err(format!("{} is read-only", type_name(other))),
+        other => Err(t!("properties3-read-only", kind = type_name(other))),
     }
 }
 
@@ -426,14 +426,14 @@ pub(crate) fn sequence_value(color: bool, text: &str) -> Option<Variant> {
 }
 
 fn not_a_number(text: &str) -> String {
-    format!("{text:?} is not a number")
+    t!("properties3-not-a-number", text = format!("{text:?}"))
 }
 
 fn parse_bool(text: &str) -> Result<bool, String> {
     match text.to_ascii_lowercase().as_str() {
         "true" => Ok(true),
         "false" => Ok(false),
-        _ => Err(format!("{text:?} is not true or false")),
+        _ => Err(t!("properties3-not-a-bool", text = format!("{text:?}"))),
     }
 }
 
@@ -448,9 +448,10 @@ fn parse_numbers(text: &str, count: usize) -> Result<Vec<f32>, String> {
         .collect();
     let parts: Vec<&str> = cleaned.split(',').map(str::trim).collect();
     if parts.len() != count {
-        return Err(format!(
-            "expected {count} comma-separated numbers, got {}",
-            parts.len()
+        return Err(tn!(
+            count,
+            "properties3-expected-numbers",
+            got = parts.len()
         ));
     }
     parts
@@ -533,7 +534,7 @@ fn parse_flags(text: &str, count: usize) -> Result<Vec<bool>, String> {
         .collect();
     let flags = flags?;
     if flags.len() != count {
-        return Err(format!("expected {count} flags, got {}", flags.len()));
+        return Err(tn!(count, "properties3-expected-flags", got = flags.len()));
     }
     Ok(flags)
 }
@@ -600,9 +601,13 @@ fn parse_enum(
     prop_name: &str,
     text: &str,
 ) -> Result<Variant, String> {
-    let property = db
-        .resolve_property(class, prop_name)
-        .ok_or_else(|| format!("no reflection data for {class}.{prop_name}"))?;
+    let property = db.resolve_property(class, prop_name).ok_or_else(|| {
+        t!(
+            "properties3-no-reflection",
+            class = class,
+            property = prop_name
+        )
+    })?;
     parse_enum_item(db, &property.value_type, text)
 }
 
@@ -615,7 +620,7 @@ pub(crate) fn parse_enum_item(
 ) -> Result<Variant, String> {
     let items = db
         .enum_items(enum_name)
-        .ok_or_else(|| format!("{enum_name} is not a known enum"))?;
+        .ok_or_else(|| t!("properties3-unknown-enum", name = enum_name))?;
 
     if let Ok(number) = text.parse::<u32>() {
         return Ok(Variant::Enum(number));
@@ -624,7 +629,13 @@ pub(crate) fn parse_enum_item(
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(text))
         .map(|(_, value)| Variant::Enum(*value))
-        .ok_or_else(|| format!("{text:?} is not a member of {enum_name}"))
+        .ok_or_else(|| {
+            t!(
+                "properties3-not-enum-member",
+                text = format!("{text:?}"),
+                name = enum_name
+            )
+        })
 }
 
 fn channel(value: f32) -> u8 {
@@ -649,7 +660,7 @@ fn type_name(value: &Variant) -> &'static str {
         Variant::SecurityCapabilities(_) => "SecurityCapabilities",
         Variant::Content(_) => "Content",
         Variant::Unknown { .. } => "Unknown",
-        _ => "this type",
+        _ => t!("properties3-this-type"),
     }
 }
 

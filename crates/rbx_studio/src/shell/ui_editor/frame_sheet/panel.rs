@@ -34,7 +34,7 @@ impl Shell {
                     .line_height(px(18.))
                     .font_weight(tokens::WEIGHT_SEMIBOLD)
                     .text_color(tokens::text())
-                    .child("Nothing in this viewport yet"),
+                    .child(t!("uieditor2-empty-title")),
             )
             .child(
                 div()
@@ -43,16 +43,13 @@ impl Shell {
                     .text_size(tokens::text_md())
                     .line_height(px(18.))
                     .text_color(tokens::text2())
-                    .child(
-                        "Add models or parts from the Workspace. They are copied into \
-                         the ViewportFrame; the Workspace is not touched.",
-                    ),
+                    .child(t!("uieditor2-empty-describe")),
             )
             .child(
                 text_button(
                     "frame-sheet-insert-empty",
                     IconName::PackagePlus,
-                    "Insert from Workspace…",
+                    t!("uieditor2-insert-from-workspace"),
                     Look::Primary,
                 )
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -103,7 +100,7 @@ impl Shell {
                         icon_tool(
                             ("frame-sheet-remove", index),
                             IconName::Minus,
-                            "Remove from the viewport",
+                            t!("uieditor2-remove-from-viewport"),
                             false,
                         )
                         .on_click(
@@ -116,7 +113,7 @@ impl Shell {
         let insert = icon_tool(
             "frame-sheet-add",
             IconName::Plus,
-            "Insert from Workspace…",
+            t!("uieditor2-insert-from-workspace"),
             false,
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.toggle_frame_popover(Popover::Picker, cx)))
@@ -126,7 +123,7 @@ impl Shell {
         let reset = icon_tool(
             "frame-sheet-camera-reset",
             IconName::RotateCcw,
-            "Reset the camera",
+            t!("uieditor2-reset-the-camera"),
             false,
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.reset_frame_camera(cx)))
@@ -172,9 +169,9 @@ impl Shell {
             .border_l_1()
             .border_color(tokens::border())
             .bg(tokens::dock())
-            .child(section("Contents", vec![insert], rows))
+            .child(section(t!("uieditor2-contents"), vec![insert], rows))
             .child(lighting)
-            .child(section("Camera", vec![reset], camera_rows))
+            .child(section(t!("uieditor2-camera"), vec![reset], camera_rows))
             .child(image)
     }
 }

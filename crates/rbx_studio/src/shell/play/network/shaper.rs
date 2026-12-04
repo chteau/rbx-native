@@ -18,7 +18,7 @@ impl Shell {
     pub(super) fn network_push(&mut self, conditions: &NetConditions) -> Option<String> {
         let shaper = self.play.network.shaper.as_mut()?;
         let error = shaper.apply(conditions).err()?;
-        let text = format!("Network simulation could not change: {error}.");
+        let text = t!("play2-shaper-change-failed", error = error);
         self.output
             .push(PLAY_SOURCE, Feedback::Warning(text.clone()));
         Some(text)
@@ -44,9 +44,7 @@ impl Shell {
             }
             Err(reason) => self.output.push(
                 PLAY_SOURCE,
-                Feedback::Warning(format!(
-                    "Network simulation is off for this test: {reason}."
-                )),
+                Feedback::Warning(t!("play2-shaper-off", reason = reason)),
             ),
         }
     }
@@ -56,19 +54,17 @@ impl Shell {
         use rbx_play::launch::Launcher;
         use rbx_play::netsim::Shaper;
         if rbx_play::sandbox::is_flatpak() {
-            return Err("the Flatpak build can't start Sober inside a shaped network namespace (that needs the host's flatpak, unshare and slirp4netns); the GitHub build of rbx-native has it".to_owned());
+            return Err(t!("play2-shaper-flatpak").to_owned());
         }
         if !matches!(Launcher::detect(), Launcher::Sober | Launcher::Roseline) {
-            return Err(
-                "it needs the Sober or Roséline client (flatpak), and neither was found".to_owned(),
-            );
+            return Err(t!("play2-shaper-no-client").to_owned());
         }
         let network = &mut self.play.network;
         if !network.shaper.as_mut().is_some_and(Shaper::alive) {
             // Dropped first, so its namespace is gone before the next starts.
             network.shaper = None;
             let program = crate::shell::play::slirp4netns::program()
-                .map_err(|err| format!("slirp4netns could not be unpacked ({err})"))?;
+                .map_err(|err| t!("play2-shaper-unpack-failed", err = err))?;
             // On the UI thread on purpose: its helpers end with the thread
             // that started them (`PR_SET_PDEATHSIG`).
             network.shaper = Some(Shaper::start(&program, false).map_err(|err| err.to_string())?);
@@ -93,7 +89,7 @@ impl Shell {
             if let Some(notice) = shaper.notice() {
                 self.output.push(
                     PLAY_SOURCE,
-                    Feedback::Warning(format!("Network simulation: {notice}.")),
+                    Feedback::Warning(t!("play2-shaper-notice", notice = notice)),
                 );
             }
             self.play.network.shaper = Some(shaper);
@@ -108,7 +104,9 @@ impl Shell {
 
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     fn network_wrapper(&mut self) -> Result<Vec<String>, String> {
-        Err(unsupported().unwrap_or("not supported here").to_owned())
+        Err(unsupported()
+            .unwrap_or(t!("play2-shaper-not-supported"))
+            .to_owned())
     }
 }
 
@@ -117,21 +115,27 @@ pub(in crate::shell) fn unsupported() -> Option<&'static str> {
     if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         None
     } else {
-        Some("not on this platform: there is no packet shaper for it")
+        Some(t!("play2-shaper-unsupported"))
     }
 }
 
-/// What the next shaped Play still asks for, finishing "the first shaped
-/// Play ...", or `None` once it won't ask. Windows starts its elevated
-/// helper once per editor window and keeps it until the window goes;
+/// What the next shaped Play still asks for, as the footnote's sentence and
+/// the tooltip's clause, or `None` once it won't ask. Windows starts its
+/// elevated helper once per editor window and keeps it until the window goes;
 /// macOS installs its helper once (and again after it changes).
-pub(in crate::shell) fn elevation(helper_running: bool) -> Option<&'static str> {
+pub(in crate::shell) fn elevation(helper_running: bool) -> Option<(&'static str, &'static str)> {
     if helper_running {
         None
     } else if cfg!(windows) {
-        Some("in this window asks for administrator approval")
+        Some((
+            t!("play2-net-footnote-first-windows"),
+            t!("play2-net-needs-first-windows"),
+        ))
     } else if cfg!(target_os = "macos") && !helper_current() {
-        Some("installs a small root helper (pf and dummynet need root) and asks for your password once")
+        Some((
+            t!("play2-net-footnote-first-macos"),
+            t!("play2-net-needs-first-macos"),
+        ))
     } else {
         None
     }
@@ -149,14 +153,14 @@ fn helper_current() -> bool {
 
 /// What shaping needs on this platform, for the tile's tooltip.
 pub(in crate::shell) fn prerequisite(helper_running: bool) -> Option<String> {
-    let elevation = elevation(helper_running).map(|e| format!("the first shaped Play {e}"));
+    let elevation = elevation(helper_running).map(|(_, clause)| clause);
     if cfg!(windows) {
-        let shipped = "uses the WinDivert.dll and WinDivert64.sys shipped next to the editor";
+        let shipped = t!("play2-net-needs-shipped");
         Some(match elevation {
-            Some(e) => format!("{shipped}; {e}"),
+            Some(e) => t!("play2-net-needs-both", shipped = shipped, first = e),
             None => shipped.to_owned(),
         })
     } else {
-        elevation
+        elevation.map(str::to_owned)
     }
 }

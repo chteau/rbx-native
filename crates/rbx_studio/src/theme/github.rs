@@ -37,7 +37,7 @@ impl Source {
     /// `https://github.com/owner/repo`, with or without the scheme, `www.`,
     /// a trailing `.git` or `/`, and optionally `/tree/<branch or tag>`.
     pub(crate) fn parse(link: &str) -> Result<Self, String> {
-        let invalid = || format!("{link:?} is not a GitHub repository link");
+        let invalid = || t!("theme-link-invalid", link = format!("{link:?}"));
         let rest = link.trim();
         let rest = rest.split(['?', '#']).next().unwrap_or(rest);
         let rest = rest
@@ -109,18 +109,21 @@ pub(crate) struct Progress {
 pub(crate) fn label(received: u64, total: u64) -> String {
     if total > 0 {
         let percent = (u128::from(received) * 100 / u128::from(total)).min(100);
-        return format!("Installing\u{2026} {percent}%");
+        return t!("theme-installing-percent", percent = percent);
     }
     if received < 100_000 {
-        return "Installing\u{2026}".to_owned();
+        return t!("theme-installing").to_owned();
     }
-    format!("Installing\u{2026} {:.1} MB", received as f64 / 1e6)
+    t!(
+        "theme-installing-size",
+        size = format!("{:.1}", received as f64 / 1e6)
+    )
 }
 
 /// Downloads and installs the theme `link` points at, replacing an earlier
 /// install of the same repository. Blocking: run it off the UI thread.
 pub(crate) fn install(link: &str, progress: &Progress) -> Result<(String, Manifest), String> {
-    let themes = pack::themes_dir().ok_or("there is no config directory")?;
+    let themes = pack::themes_dir().ok_or(t!("theme-no-config-dir"))?;
     install_into(&themes, link, progress)
 }
 
@@ -145,7 +148,7 @@ fn download(url: &str, progress: &Progress) -> Result<Vec<u8>, String> {
         .get(url)
         .header("User-Agent", rbx_net::USER_AGENT)
         .call()
-        .map_err(|err| format!("could not download {url}: {err}"))?;
+        .map_err(|err| t!("theme-download-failed", url = url, error = err))?;
     let announced = response
         .headers()
         .get("Content-Length")
@@ -153,7 +156,7 @@ fn download(url: &str, progress: &Progress) -> Result<Vec<u8>, String> {
         .and_then(|value| value.trim().parse::<u64>().ok())
         .unwrap_or(0);
     progress.total.store(announced, Ordering::Relaxed);
-    let failed = |err: &dyn std::fmt::Display| format!("could not download {url}: {err}");
+    let failed = |err: &dyn std::fmt::Display| t!("theme-download-failed", url = url, error = err);
     let mut reader = response
         .body_mut()
         .with_config()
@@ -185,7 +188,7 @@ fn install_archive(themes: &Path, id: &str, archive: &[u8]) -> Result<Manifest, 
         .filter(|path| path.file_name().is_some_and(|name| name == "manifest.json"))
         .filter_map(|path| path.parent().map(Path::to_path_buf))
         .min_by_key(|dir| dir.components().count())
-        .ok_or("the repository has no manifest.json, so it is not a theme")?;
+        .ok_or(t!("theme-no-manifest"))?;
 
     fs::create_dir_all(themes).map_err(|err| format!("{}: {err}", themes.display()))?;
     let staging = themes.join(format!(".{id}.installing-{}", std::process::id()));
@@ -237,9 +240,9 @@ fn replace(themes: &Path, id: &str, staging: &Path) -> Result<(), String> {
 /// already refused to let out of the archive's own root.
 fn unzip(archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive))
-        .map_err(|err| format!("the download is not a zip archive: {err}"))?;
+        .map_err(|err| t!("theme-not-zip", error = err))?;
     if zip.len() > MAX_FILES {
-        return Err(format!("the archive has more than {MAX_FILES} files"));
+        return Err(t!("theme-too-many-files", max = MAX_FILES));
     }
     let mut files = Vec::new();
     let mut unpacked = 0u64;
@@ -259,9 +262,9 @@ fn unzip(archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
             .map_err(|err| err.to_string())?;
         unpacked += bytes.len() as u64;
         if unpacked > MAX_UNPACKED_BYTES {
-            return Err(format!(
-                "the archive unpacks to more than {} MiB",
-                MAX_UNPACKED_BYTES / (1024 * 1024)
+            return Err(t!(
+                "theme-unpacks-too-big",
+                max = MAX_UNPACKED_BYTES / (1024 * 1024)
             ));
         }
         files.push((path, bytes));

@@ -370,7 +370,7 @@ impl Shell {
         let form = self.spec(key).form;
         let text = match self.reading(key) {
             Some(Some(value)) => show(form, &value),
-            Some(None) => "Mixed".to_owned(),
+            Some(None) => t!("uieditor2-mixed").to_owned(),
             None => String::new(),
         };
         resync_field(&input, &text, window, cx);

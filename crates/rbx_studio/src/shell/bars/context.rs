@@ -55,7 +55,7 @@ impl Shell {
                 if let Some(index) = *button {
                     let owner = name.clone();
                     items.push(
-                        menu::item("Remove from Toolbar")
+                        menu::item(t!("bars-remove-from-toolbar"))
                             .icon(IconName::Minus)
                             .on_click(move |shell, cx| {
                                 shell.layout.bars_mut().remove(&owner, index);
@@ -84,12 +84,12 @@ impl Shell {
         match &bar {
             BarId::Ribbon => {
                 items.push(
-                    menu::item("New Toolbar")
+                    menu::item(t!("bars-new-toolbar"))
                         .icon(IconName::Plus)
                         .on_click(|shell, cx| shell.new_toolbar(None, cx)),
                 );
                 items.push(
-                    menu::item("Customize Toolbars\u{2026}")
+                    menu::item(t!("bars-customize-toolbars"))
                         .icon(IconName::Settings2)
                         .on_click(|shell, cx| shell.open_toolbar_editor(None, cx)),
                 );
@@ -97,7 +97,7 @@ impl Shell {
             BarId::Toolbar(name) => {
                 let edit = name.clone();
                 items.push(
-                    menu::item(format!("Customize {name}\u{2026}"))
+                    menu::item(t!("bars-customize-named", name = name))
                         .icon(IconName::Settings2)
                         .on_click(move |shell, cx| {
                             shell.open_toolbar_editor(Some(edit.clone()), cx)
@@ -105,7 +105,7 @@ impl Shell {
                 );
                 let gone = name.clone();
                 items.push(
-                    menu::item(format!("Delete {name}"))
+                    menu::item(t!("bars-delete-named", name = name))
                         .icon(IconName::Trash)
                         .on_click(move |shell, cx| {
                             shell.layout.bars_mut().delete(&gone);
@@ -122,14 +122,16 @@ impl Shell {
     /// the ribbon tile labelled `tile`; one greyed row saying why when the
     /// tile is a menu or a readout rather than one command.
     fn add_to_toolbar_items(&self, tile: &str) -> Vec<menu::Item> {
-        let registry = self.command_registry();
-        let Some(command) = commands::for_tile(&registry, tile) else {
-            return vec![menu::item("Add to Toolbar")
+        // Matched in English: the tile and its menu item may be worded
+        // differently in another language.
+        let source = crate::i18n::in_source(|| self.command_registry());
+        let Some(command) =
+            crate::i18n::english(tile).find_map(|tile| commands::for_tile(&source, tile))
+        else {
+            return vec![menu::item(t!("bars-add-to-toolbar"))
                 .icon(IconName::Plus)
                 .disabled()
-                .hint(format!(
-                    "{tile} opens a menu or shows a value, not one command"
-                ))];
+                .hint(t!("bars-tile-not-command", name = tile))];
         };
         let label = command.label.to_string();
         let mut items: Vec<menu::Item> = self
@@ -140,11 +142,12 @@ impl Shell {
             .map(|toolbar| {
                 let held = toolbar.commands.contains(&label);
                 let (name, label) = (toolbar.name.clone(), label.clone());
-                let item = menu::item(format!("Add to {}", toolbar.name)).icon(IconName::Plus);
+                let item =
+                    menu::item(t!("bars-add-to-named", name = toolbar.name)).icon(IconName::Plus);
                 match held {
                     true => item
                         .disabled()
-                        .hint(format!("{} already has it", toolbar.name)),
+                        .hint(t!("bars-already-has", name = toolbar.name)),
                     false => item.on_click(move |shell, cx| {
                         shell.layout.bars_mut().add(&name, &label);
                         shell.save_settings();
@@ -154,7 +157,7 @@ impl Shell {
             })
             .collect();
         items.push(
-            menu::item("Add to New Toolbar")
+            menu::item(t!("bars-add-to-new-toolbar"))
                 .icon(IconName::SquarePlus)
                 .on_click(move |shell, cx| shell.new_toolbar(Some(label.clone()), cx)),
         );
@@ -165,10 +168,10 @@ impl Shell {
 /// A placement row's words.
 fn place_label(place: BarPlace) -> &'static str {
     match place {
-        BarPlace::Top => "Dock at Top",
-        BarPlace::Bottom => "Dock at Bottom",
-        BarPlace::Left => "Dock on Left",
-        BarPlace::Right => "Dock on Right",
-        BarPlace::Floating => "Float",
+        BarPlace::Top => t!("bars-dock-top"),
+        BarPlace::Bottom => t!("bars-dock-bottom"),
+        BarPlace::Left => t!("bars-dock-left"),
+        BarPlace::Right => t!("bars-dock-right"),
+        BarPlace::Floating => t!("bars-float"),
     }
 }

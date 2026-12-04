@@ -35,6 +35,15 @@ const MAX_STRING_LEN: usize = 64;
 /// category itself, so it can never collide with a real one.
 const UNCATEGORIZED: &str = "Other";
 
+/// A category as its section header reads: the dump's own name (Roblox's,
+/// like the properties in it), or ours for [`UNCATEGORIZED`].
+pub(crate) fn category_label(category: &str) -> &str {
+    match category {
+        UNCATEGORIZED => t!("core-category-other"),
+        other => other,
+    }
+}
+
 /// What one field of a composite value holds.
 ///
 /// Not decoration: it decides whether a field can be dragged and how far a
@@ -229,6 +238,9 @@ impl PropertyRow {
 
     /// What the name column shows: a child row's own part of its name.
     pub(crate) fn label(&self) -> &str {
+        if self.name == edit::FOLDER_COLOR_PROPERTY {
+            return t!("core-explorer-colour");
+        }
         self.name
             .split_once(Self::CHILD)
             .map_or(&self.name, |(_, label)| label)
@@ -346,10 +358,10 @@ impl Properties {
         let anchor = instances.next()?;
         let others: Vec<&str> = instances.map(|instance| instance.class()).collect();
         if others.is_empty() {
-            return Some(format!(
-                "Properties - {} {:?}",
-                anchor.class(),
-                anchor.name()
+            return Some(t!(
+                "properties-title-single",
+                class = anchor.class(),
+                name = format!("{:?}", anchor.name())
             ));
         }
         let shared = std::iter::successors(Some(anchor.class()), |class| {
@@ -361,9 +373,10 @@ impl Properties {
                 .all(|other| other == class || self.db.is_subclass_of(other, class))
         })
         .unwrap_or("Instance");
-        Some(format!(
-            "Properties - {shared} - {} items",
-            others.len() + 1
+        Some(tn!(
+            others.len() + 1,
+            "properties-title-many",
+            class = shared
         ))
     }
 
@@ -425,7 +438,15 @@ impl Properties {
         }
         PropertyRow {
             name: name.to_owned(),
-            value: self.format(dom, class, name, value),
+            // `format` also feeds MCP and sync, which stay in English; only
+            // the size placeholder is worded for the panel.
+            value: match value {
+                Variant::String(text) if text.len() > MAX_STRING_LEN => {
+                    tn!(text.len(), "properties-bytes")
+                }
+                Variant::Unknown { raw, .. } => tn!(raw.len(), "properties-bytes"),
+                other => self.format(dom, class, name, other),
+            },
             category: category.to_owned(),
             edit: if read_only {
                 None
@@ -639,7 +660,7 @@ pub(crate) fn value_edit_kind(value: &Variant, text: String) -> EditKind {
         // one a value".
         Variant::OptionalCFrame(frame) => EditKind::Optional {
             present: frame.is_some(),
-            label: "Has value",
+            label: t!("properties-has-value"),
             inner: Box::new(groups(CFRAME, &text)),
         },
         // The same shape for a different reason. `PhysicalProperties` is
@@ -652,7 +673,7 @@ pub(crate) fn value_edit_kind(value: &Variant, text: String) -> EditKind {
         // with the numbers underneath.
         Variant::PhysicalProperties(physical) => EditKind::Optional {
             present: matches!(physical, PhysicalProperties::Custom { .. }),
-            label: "Custom",
+            label: t!("properties-custom"),
             inner: Box::new(fields(PHYSICAL_PROPERTIES, &text)),
         },
         Variant::Ray { .. } => groups(RAY, &text),

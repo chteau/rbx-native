@@ -36,7 +36,7 @@ pub(in crate::launcher) fn field(
             ui::text(11.5, 16.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens::text2())
-                .child("API key"),
+                .child(t!("launcher4-field-label")),
         )
         .child(
             h_flex()
@@ -83,7 +83,7 @@ pub(in crate::launcher) fn field(
                                 .when(empty, |this| {
                                     this.text_color(tokens::text3())
                                         .font_family(tokens::font_ui())
-                                        .child("Paste the key you copied from the Dashboard")
+                                        .child(t!("launcher4-field-placeholder"))
                                 })
                                 .when(!empty, |this| this.child(shown)),
                         )
@@ -93,7 +93,7 @@ pub(in crate::launcher) fn field(
                                     .gap(px(6.))
                                     .text_color(tokens::text2())
                                     .child(ui::spinner("key-field-spinner", 12.))
-                                    .child(ui::text(11.5, 16.).child("Checking\u{2026}")),
+                                    .child(ui::text(11.5, 16.).child(t!("launcher4-checking"))),
                             )
                         })
                         .when(!empty && !running, |this| {
@@ -129,7 +129,7 @@ pub(in crate::launcher) fn field(
                     ui::icon_button(
                         "key-paste",
                         "clipboard-paste",
-                        "Paste",
+                        t!("launcher4-paste"),
                         Weight::Secondary,
                         false,
                     )
@@ -154,15 +154,20 @@ pub(in crate::launcher) fn result(
         }
     };
     let dashboard = |id: &'static str, small: bool| {
-        ui::external_button(id, "Open Creator Dashboard", Weight::Secondary, small)
-            .on_click(|_, _, cx| cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL))
+        ui::external_button(
+            id,
+            t!("launcher4-open-creator-dashboard"),
+            Weight::Secondary,
+            small,
+        )
+        .on_click(|_, _, cx| cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL))
     };
     Some(match &state.status {
         // Pasting checks straight away; typing waits to be told it's done.
         Status::Idle if state.has_secret() => div()
             .text_size(px(12.))
             .text_color(tokens::text2())
-            .child("Press Enter to check this key.")
+            .child(t!("launcher4-press-enter"))
             .into_any_element(),
         Status::Idle => return None,
         Status::Running => v_flex()
@@ -177,15 +182,15 @@ pub(in crate::launcher) fn result(
                     .text_color(tokens::text2())
                     .child(ui::spinner("key-check-spinner", 16.))
                     .into_any_element(),
-                "Checking your key with Roblox\u{2026}",
-                "This takes a moment.".into(),
+                t!("launcher4-running-title"),
+                t!("launcher4-running-detail").into(),
                 None,
             ))
             .child(super::table::skeleton(table_height))
             .into_any_element(),
         Status::Invalid(status) => card(
             ui::status_dot("x", ui::red(), Some(ui::red_soft()), 22.),
-            "Roblox didn\u{2019}t accept this key",
+            t!("launcher4-invalid-title"),
             match status {
                 400 => "400 Bad Request".to_owned(),
                 401 => "401 Unauthorized".to_owned(),
@@ -194,82 +199,103 @@ pub(in crate::launcher) fn result(
             },
             v_flex()
                 .gap(px(10.))
-                .child(ui::text(12., 18.).text_color(tokens::text2()).child("The usual causes:"))
                 .child(
-                    v_flex()
-                        .gap(px(4.))
-                        .pl(px(4.))
-                        .children(
-                            [
-                                "Part of the key is missing. It\u{2019}s one long line; copy it again with Copy Key To Clipboard.",
-                                "The key was deleted or regenerated on the Creator Dashboard.",
-                                "The key is locked to other IP addresses. Add yours on the Creator Dashboard.",
-                            ]
-                            .map(|line| {
-                                h_flex()
-                                    .items_start()
-                                    .gap(px(8.))
-                                    .text_color(tokens::text2())
-                                    .child(ui::text(12., 18.).child("\u{2022}"))
-                                    .child(ui::text(12., 18.).flex_1().child(line))
-                            }),
-                        ),
+                    ui::text(12., 18.)
+                        .text_color(tokens::text2())
+                        .child(t!("launcher4-causes")),
+                )
+                .child(
+                    v_flex().gap(px(4.)).pl(px(4.)).children(
+                        [
+                            t!("launcher4-cause-partial"),
+                            t!("launcher4-cause-deleted"),
+                            t!("launcher4-cause-ip"),
+                        ]
+                        .map(|line| {
+                            h_flex()
+                                .items_start()
+                                .gap(px(8.))
+                                .text_color(tokens::text2())
+                                .child(ui::text(12., 18.).child("\u{2022}"))
+                                .child(ui::text(12., 18.).flex_1().child(line))
+                        }),
+                    ),
                 )
                 .into_any_element(),
             vec![
-                ui::button("key-retry", "Try again", Weight::Secondary, false)
-                    .on_click(rerun.clone())
-                    .into_any_element(),
+                ui::button(
+                    "key-retry",
+                    t!("launcher4-try-again"),
+                    Weight::Secondary,
+                    false,
+                )
+                .on_click(rerun.clone())
+                .into_any_element(),
                 dashboard("key-dashboard", false).into_any_element(),
             ],
         ),
         Status::Network if rbx_net::is_offline() => card(
             ui::status_dot("wifi-off", tokens::text2(), Some(tokens::border()), 22.),
-            "You\u{2019}re offline",
-            "offline mode".into(),
+            t!("launcher4-offline-title"),
+            t!("launcher4-offline-status").into(),
             ui::text(12., 18.)
                 .text_color(tokens::text2())
-                .child("Offline mode is on, so the key wasn\u{2019}t checked with Roblox. Nothing changed; turn offline mode off to check it.")
+                .child(t!("launcher4-offline-body"))
                 .into_any_element(),
             vec![dashboard("key-dashboard", false).into_any_element()],
         ),
         Status::Network => card(
             ui::status_dot("wifi-off", tokens::text2(), Some(tokens::border()), 22.),
-            "Couldn\u{2019}t reach Roblox",
-
-            "network error".into(),
+            t!("launcher4-network-title"),
+            t!("launcher4-network-status").into(),
             ui::text(12., 18.)
                 .text_color(tokens::text2())
-                .child("Check your internet connection and try again. Your key is fine as far as we know; nothing was saved.")
+                .child(t!("launcher4-network-body"))
                 .into_any_element(),
-            vec![ui::button("key-retry", "Try again", Weight::Secondary, false)
-                .on_click(rerun.clone())
-                .into_any_element()],
+            vec![ui::button(
+                "key-retry",
+                t!("launcher4-try-again"),
+                Weight::Secondary,
+                false,
+            )
+            .on_click(rerun.clone())
+            .into_any_element()],
         ),
         Status::Done(checked) if !checked.report.usable => {
             let (title, meta, body) = if checked.info.expired {
                 (
-                    "This key has expired",
-                    format!("expired {}", short_date(&checked.info.expiration_time_utc)),
-                    "Roblox keeps it, but it no longer works. Set a new expiration on the Creator Dashboard, or paste another key.",
+                    t!("launcher4-expired-title"),
+                    t!(
+                        "launcher4-expired-status",
+                        date = short_date(&checked.info.expiration_time_utc)
+                    ),
+                    t!("launcher4-expired-body"),
                 )
             } else {
                 (
-                    "This key is disabled",
-                    "disabled".to_string(),
-                    "Enable it on the Creator Dashboard, then try again.",
+                    t!("launcher4-disabled-title"),
+                    t!("launcher4-disabled-status").to_string(),
+                    t!("launcher4-disabled-body"),
                 )
             };
             card(
                 ui::status_dot("x", ui::red(), Some(ui::red_soft()), 22.),
                 title,
                 meta,
-                ui::text(12., 18.).text_color(tokens::text2()).child(body).into_any_element(),
+                ui::text(12., 18.)
+                    .text_color(tokens::text2())
+                    .child(body)
+                    .into_any_element(),
                 vec![
                     dashboard("key-dashboard", false).into_any_element(),
-                    ui::button("key-retry", "Try again", Weight::Secondary, false)
-                        .on_click(rerun.clone())
-                        .into_any_element(),
+                    ui::button(
+                        "key-retry",
+                        t!("launcher4-try-again"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(rerun.clone())
+                    .into_any_element(),
                 ],
             )
         }
@@ -284,36 +310,54 @@ pub(in crate::launcher) fn result(
                 header(
                     ui::status_dot("check", ui::green(), Some(ui::green_soft()), 22.)
                         .into_any_element(),
-                    "This key works. You can open and publish your places.",
+                    t!("launcher4-works"),
                     meta(checked),
-                    Some(vec![ui::icon_button("key-again", "refresh-cw", "Check again", Weight::Secondary, true)
-                        .on_click(rerun.clone())
-                        .into_any_element()]),
+                    Some(vec![ui::icon_button(
+                        "key-again",
+                        "refresh-cw",
+                        t!("launcher4-check-again"),
+                        Weight::Secondary,
+                        true,
+                    )
+                    .on_click(rerun.clone())
+                    .into_any_element()]),
                 )
             } else {
                 let how = missing
                     .iter()
                     .map(|c| {
-                        let (system, op) = c.permission.scope.rsplit_once(':').unwrap_or((c.permission.scope, ""));
+                        let (system, op) = c
+                            .permission
+                            .scope
+                            .rsplit_once(':')
+                            .unwrap_or((c.permission.scope, ""));
                         format!("{system} \u{2192} {}", capitalize(op))
                     })
-                    .collect::<Vec<_>>()
-                    .join(" and ");
+                    .reduce(|first, second| t!("launcher4-and", first = first, second = second))
+                    .unwrap_or_default();
                 header(
-                    ui::status_dot("circle-alert", ui::red(), Some(ui::red_soft()), 22.).into_any_element(),
-                    if missing.len() == 1 {
-                        "1 required permission is missing".to_string()
-                    } else {
-                        format!("{} required permissions are missing", missing.len())
-                    },
-                    format!("Edit the key on the Dashboard and add {how}."),
+                    ui::status_dot("circle-alert", ui::red(), Some(ui::red_soft()), 22.)
+                        .into_any_element(),
+                    tn!(missing.len(), "launcher4-missing"),
+                    t!("launcher4-missing-detail", how = how),
                     Some(vec![
-                        ui::external_button("key-open-dashboard", "Open Dashboard", Weight::Secondary, true)
-                            .on_click(|_, _, cx| cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL))
-                            .into_any_element(),
-                        ui::icon_button("key-again", "refresh-cw", "Check again", Weight::Secondary, true)
-                            .on_click(rerun.clone())
-                            .into_any_element(),
+                        ui::external_button(
+                            "key-open-dashboard",
+                            t!("launcher4-open-dashboard"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(|_, _, cx| cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL))
+                        .into_any_element(),
+                        ui::icon_button(
+                            "key-again",
+                            "refresh-cw",
+                            t!("launcher4-check-again"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(rerun.clone())
+                        .into_any_element(),
                     ]),
                 )
             };

@@ -12,20 +12,15 @@ impl Shell {
         let device = self.simulated_device(cx);
         let orientation = self.device_sim.orientation;
         let has_keyboard = device.is_some_and(|d| d.keyboard_height(orientation) > 0);
-        let keyboard = menu::item("On-screen keyboard")
+        let keyboard = menu::item(t!("devicesim-keyboard"))
             .checked(has_keyboard && self.device_sim.keyboard)
-            .hint(
-                "Previews the system keyboard over the bottom of the screen. In Play it \
-                 rises on its own while a TextBox or the chat bar has focus, and game \
-                 scripts read it as OnScreenKeyboardSize. Roblox\u{2019}s own UI does not see it.",
-            );
+            .hint(t!("devicesim-keyboard-hint"));
         let back_hint = if cfg!(target_os = "linux") {
-            "Android devices, during Play: sends Escape to the client, which opens \
-             Roblox\u{2019}s menu as Back does."
+            t!("devicesim-back-hint")
         } else {
-            "Linux only: the client takes the key through Sober\u{2019}s window."
+            t!("devicesim-back-hint-linux-only")
         };
-        let back = menu::item("Android back button").hint(back_hint);
+        let back = menu::item(t!("devicesim-back")).hint(back_hint);
         let layouts = KeyboardLayout::ALL.into_iter().map(|layout| {
             let item = menu::item(layout.label()).checked(self.device_sim.layout == layout);
             match has_keyboard {
@@ -46,11 +41,11 @@ impl Shell {
                 false => back.disabled(),
             },
             menu::separator(),
-            menu::item("Keyboard layout").disabled(),
+            menu::item(t!("devicesim-layout")).disabled(),
         ];
         items.extend(layouts);
         items.push(menu::separator());
-        items.push(menu::item("Display scaling").disabled());
+        items.push(menu::item(t!("devicesim-scaling")).disabled());
         for scaling in DisplayScaling::ALL {
             items.push(
                 menu::item(scaling.label())
@@ -69,13 +64,8 @@ impl Shell {
 
 fn scaling_hint(scaling: DisplayScaling) -> &'static str {
     match scaling {
-        DisplayScaling::Fit => "As large as the 3D view allows.",
-        DisplayScaling::Actual => {
-            "One device point to one editor pixel, the size Play shows the client at."
-        }
-        DisplayScaling::Physical => {
-            "The device\u{2019}s real size, assuming 96 dpi \u{d7} the window\u{2019}s scale. \
-             Monitors, TVs and headsets have no size: fit instead. Play is always 1:1."
-        }
+        DisplayScaling::Fit => t!("devicesim-scaling-fit-hint"),
+        DisplayScaling::Actual => t!("devicesim-scaling-actual-hint"),
+        DisplayScaling::Physical => t!("devicesim-scaling-physical-hint"),
     }
 }

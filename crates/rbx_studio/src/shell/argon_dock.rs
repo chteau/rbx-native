@@ -192,7 +192,7 @@ impl Shell {
                 "argon-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Argon dock options",
+                t!("argondock-options"),
             ),
             self.move_items(Panel::Argon),
             cx,

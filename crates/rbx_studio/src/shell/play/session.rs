@@ -76,10 +76,7 @@ pub(crate) fn instrument_scripts(
                     });
                 }
             }
-            Err(err) => warnings.push(format!(
-                "{name} runs without breakpoints in this test: it could not be prepared for \
-                 debugging ({err})."
-            )),
+            Err(err) => warnings.push(t!("play2-warn-breakpoints", name = name, err = err)),
         }
     }
     (scripts, warnings)
@@ -107,10 +104,7 @@ pub(crate) fn mock_purchases(copy: &mut WeakDom) -> Vec<String> {
                 crate::script_editor::source::write(copy, script, &new);
             }
             Ok(None) => {}
-            Err(err) => warnings.push(format!(
-                "{name} calls MarketplaceService but could not be prepared for test purchases \
-                 ({err}); its purchases are not mocked in this test."
-            )),
+            Err(err) => warnings.push(t!("play2-warn-purchases", name = name, err = err)),
         }
     }
     warnings
@@ -156,10 +150,7 @@ pub(crate) fn structured_prints(copy: &mut WeakDom) -> Vec<String> {
                 crate::script_editor::source::write(copy, script, &new);
             }
             Ok(None) => {}
-            Err(err) => warnings.push(format!(
-                "{name} could not be prepared to print tables as trees ({err}); its printed \
-                 tables show as plain text in this test."
-            )),
+            Err(err) => warnings.push(t!("play2-warn-prints", name = name, err = err)),
         }
     }
     warnings
@@ -186,10 +177,7 @@ pub(crate) fn playtest_marks(copy: &mut WeakDom) -> Vec<String> {
                 crate::script_editor::source::write(copy, script, &new);
             }
             Ok(None) => {}
-            Err(err) => warnings.push(format!(
-                "{name} could not be prepared for playtest marks ({err}); its \
-                 rbxnative.mark calls are skipped in this test."
-            )),
+            Err(err) => warnings.push(t!("play2-warn-marks", name = name, err = err)),
         }
     }
     warnings
@@ -227,10 +215,7 @@ pub(crate) fn simulated_touches(copy: &mut WeakDom, console: bool) -> Vec<String
                 crate::script_editor::source::write(copy, script, &new);
             }
             Ok(None) => {}
-            Err(err) => warnings.push(format!(
-                "{name} uses UserInputService but could not be prepared for simulated touches \
-                 ({err}); on a simulated touch device it sees the mouse in this test."
-            )),
+            Err(err) => warnings.push(t!("play2-warn-touches", name = name, err = err)),
         }
     }
     warnings
@@ -269,9 +254,7 @@ pub(crate) fn prepare(
     let (debug, instrument_warnings) = instrument_scripts(&mut copy, debug);
     warnings.extend(instrument_warnings);
     rbx_play::inject::inject(&mut copy, probe).map_err(|err| match err {
-        rbx_play::inject::InjectError::NoDataModel => {
-            "The place has no instances, so there is nothing to play.".to_owned()
-        }
+        rbx_play::inject::InjectError::NoDataModel => t!("play2-no-instances").to_owned(),
     })?;
     rbx_play::record::set_rate(&mut copy, record_hz);
     let bytes = crate::save::Format::Binary.encode(&copy)?;
@@ -295,15 +278,14 @@ pub(crate) fn preflight_text(finding: &Preflight) -> String {
     // Roblox's MB: its docs write 100 MB for 104,857,600 bytes.
     const MB: usize = 1024 * 1024;
     match finding {
-        Preflight::TooLarge { bytes } => format!(
-            "The place is {:.1} MB; Roblox accepts at most {} MB through Open Cloud.",
-            *bytes as f64 / MB as f64,
-            rbx_play::inject::MAX_PUBLISH_BYTES / MB
+        Preflight::TooLarge { bytes } => t!(
+            "play2-preflight-too-large",
+            size = format!("{:.1}", *bytes as f64 / MB as f64),
+            max = rbx_play::inject::MAX_PUBLISH_BYTES / MB
         ),
-        Preflight::Incomplete { class, count } => format!(
-            "{count} {class} instance{} may publish incomplete through Open Cloud.",
-            if *count == 1 { "" } else { "s" }
-        ),
+        Preflight::Incomplete { class, count } => {
+            tn!(*count, "play2-preflight-incomplete", class = class)
+        }
     }
 }
 
@@ -347,21 +329,14 @@ pub(crate) fn feedback_for(event: &Uplink) -> Option<(&'static str, Feedback)> {
                 (true, true) => {
                     return Some((
                         PLAY_SOURCE,
-                        Feedback::Output(format!(
-                            "Connected to the server (place version {place_version})."
-                        )),
+                        Feedback::Output(t!("play2-connected", version = place_version)),
                     ));
                 }
-                (false, true) => "HTTP requests are",
-                (true, false) => "loadstring is",
-                (false, false) => "HTTP requests and loadstring are",
+                (false, true) => t!("play2-disabled-http"),
+                (true, false) => t!("play2-disabled-loadstring"),
+                (false, false) => t!("play2-disabled-both"),
             };
-            Some((
-                PLAY_SOURCE,
-                Feedback::Error(format!(
-                    "{missing} disabled in the game, and the probe cannot work without it."
-                )),
-            ))
+            Some((PLAY_SOURCE, Feedback::Error(missing.to_owned())))
         }
         Uplink::Ack {
             ok: false, result, ..
@@ -369,10 +344,6 @@ pub(crate) fn feedback_for(event: &Uplink) -> Option<(&'static str, Feedback)> {
         _ => None,
     }
 }
-
-/// Play falls back on Roséline when Sober can't join games.
-const ROSELINE_HINT: &str =
-    "Install Roséline (net.buwryy.Roseline) and Play uses it while Sober is down.";
 
 /// Why a session ended; shown in Output as `PLAY_SOURCE` Output, or as an
 /// Error when [`StopReason::is_failure`].
@@ -405,21 +376,17 @@ impl StopReason {
     /// "Play failed: <text>".
     pub(crate) fn message(&self) -> String {
         match self {
-            StopReason::Stopped => "Play stopped.".to_owned(),
-            StopReason::ClientExited => "Play ended: Roblox was closed.".to_owned(),
-            StopReason::WindowClosed => "Play ended: the Roblox window was closed.".to_owned(),
-            StopReason::PlayerLeft => "Play ended: you left the game.".to_owned(),
-            StopReason::ServerClosed => "Play ended: the server shut down.".to_owned(),
+            StopReason::Stopped => t!("play2-stopped").to_owned(),
+            StopReason::ClientExited => t!("play2-ended-client").to_owned(),
+            StopReason::WindowClosed => t!("play2-ended-window").to_owned(),
+            StopReason::PlayerLeft => t!("play2-ended-left").to_owned(),
+            StopReason::ServerClosed => t!("play2-ended-server").to_owned(),
             StopReason::Unavailable(why) if why.contains("update_pending") => {
-                format!("Play failed: Sober can't join games right now. It's waiting on an update for the latest Roblox build. {ROSELINE_HINT}")
+                t!("play2-failed-update-pending").to_owned()
             }
-            StopReason::Unavailable(why) => {
-                format!("Play failed: Sober can't join games right now ({why}). {ROSELINE_HINT}")
-            }
-            StopReason::ClosedEarly => {
-                "Play failed: Roblox closed before the game opened.".to_owned()
-            }
-            StopReason::Failed(text) => format!("Play failed: {text}"),
+            StopReason::Unavailable(why) => t!("play2-failed-unavailable", why = why),
+            StopReason::ClosedEarly => t!("play2-failed-closed-early").to_owned(),
+            StopReason::Failed(text) => t!("play2-failed", text = text),
         }
     }
 
@@ -520,21 +487,19 @@ pub(crate) mod rbx_play_rect {
 pub(crate) fn stats_line(side: Side, metrics: &rbx_play::protocol::Metrics) -> String {
     let mut parts = Vec::new();
     if let Some(fps) = metrics.fps {
-        let unit = match side {
-            Side::Client => "fps",
-            Side::Server => "Hz",
-        };
-        parts.push(format!("{} {unit}", fps.round()));
+        parts.push(match side {
+            Side::Client => t!("play2-stats-fps", value = fps.round()),
+            Side::Server => format!("{} Hz", fps.round()),
+        });
     }
     if let Some(ping) = metrics.ping_ms {
-        parts.push(format!("{} ms ping", ping.round()));
+        parts.push(t!("play2-stats-ping-short", value = ping.round()));
     }
     if let Some(players) = metrics.players {
-        let plural = if players == 1 { "" } else { "s" };
-        parts.push(format!("{players} player{plural}"));
+        parts.push(tn!(players, "play2-stats-player-count"));
     }
     if let Some(memory) = metrics.memory_mb {
-        parts.push(format!("{} MB", memory.round()));
+        parts.push(t!("play2-stats-memory-short", value = memory.round()));
     }
     if parts.is_empty() {
         "\u{2014}".to_owned()
@@ -548,21 +513,24 @@ pub(crate) fn stats_details(metrics: &rbx_play::protocol::Metrics) -> String {
     let mut lines = Vec::new();
     let mut push = |label: &str, value: Option<f64>, unit: &str| {
         if let Some(value) = value {
-            lines.push(format!("{label}: {value:.1}{unit}"));
+            let value = format!("{value:.1}{unit}");
+            lines.push(t!("play2-stats-entry", label = label, value = value));
         }
     };
-    push("Frame rate", metrics.fps, "/s");
-    push("Physics rate", metrics.physics_fps, "/s");
-    push("Frame time", metrics.frame_ms, " ms");
-    push("Ping", metrics.ping_ms, " ms");
-    push("Memory", metrics.memory_mb, " MB");
-    push("Sent", metrics.send_kbps, " KB/s");
-    push("Received", metrics.receive_kbps, " KB/s");
+    let megabytes = format!(" {}", t!("play2-unit-megabytes"));
+    let rate = format!(" {}", t!("play2-unit-kilobytes-per-second"));
+    push(t!("play2-stats-frame-rate"), metrics.fps, "/s");
+    push(t!("play2-stats-physics-rate"), metrics.physics_fps, "/s");
+    push(t!("play2-stats-frame-time"), metrics.frame_ms, " ms");
+    push(t!("play2-stats-ping"), metrics.ping_ms, " ms");
+    push(t!("play2-stats-memory"), metrics.memory_mb, &megabytes);
+    push(t!("play2-stats-sent"), metrics.send_kbps, &rate);
+    push(t!("play2-stats-received"), metrics.receive_kbps, &rate);
     if let Some(instances) = metrics.instances {
-        lines.push(format!("Instances: {instances}"));
+        lines.push(t!("play2-stats-instances", count = instances));
     }
     if let Some(players) = metrics.players {
-        lines.push(format!("Players: {players}"));
+        lines.push(t!("play2-stats-players", count = players));
     }
     lines.join("\n")
 }

@@ -60,7 +60,7 @@ impl Shell {
         v_flex()
             .w_full()
             .child(self.properties_nav.claim(
-                section_header(SharedString::from(ATTRIBUTES_CATEGORY), open, {
+                section_header(SharedString::from(t!("misc4-attributes")), open, {
                     let handle = handle.clone();
                     move |_, _, cx| {
                         handle.update(cx, |shell, cx| {
@@ -84,7 +84,7 @@ impl Shell {
                                     .text_size(tokens::text_sm())
                                     .line_height(tokens::line_sm())
                                     .text_color(tokens::text_muted())
-                                    .child(SharedString::from(replication::LIMITS_HELP)),
+                                    .child(crate::i18n::text(replication::LIMITS_HELP)),
                             )
                         })
                         .children(rows)
@@ -158,7 +158,7 @@ impl Shell {
                     chrome::icon_button(
                         SharedString::from(format!("attr-rename-{name}")),
                         IconName::Pencil,
-                        "Rename attribute",
+                        t!("misc4-attribute-rename"),
                     )
                     .on_click({
                         let handle = handle.clone();
@@ -177,7 +177,7 @@ impl Shell {
                     chrome::icon_button(
                         SharedString::from(format!("attr-remove-{name}")),
                         IconName::Trash,
-                        "Remove attribute",
+                        t!("misc4-attribute-remove"),
                     )
                     .on_click(move |_, _, cx| {
                         let name = remove_name.clone();
@@ -228,9 +228,18 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name_input = match &self.attribute_edits.new_name {
-            Some(input) => input.clone(),
+            Some(input) => {
+                if crate::i18n::changed(&mut self.attribute_edits.name_lang) {
+                    input.update(cx, |state, cx| {
+                        state.set_placeholder(t!("misc4-attribute-new"), window, cx)
+                    });
+                }
+                input.clone()
+            }
             None => {
-                let input = cx.new(|cx| InputState::new(window, cx).placeholder("New attribute"));
+                self.attribute_edits.name_lang = crate::i18n::generation();
+                let input =
+                    cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-attribute-new")));
                 let subscription = cx.subscribe(&input, move |shell, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         shell.commit_add_attribute(cx);
@@ -294,7 +303,7 @@ impl Shell {
                     chrome::icon_button(
                         SharedString::from(format!("attr-add-{}", reference.value())),
                         IconName::Plus,
-                        "Add attribute",
+                        t!("misc4-attribute-add"),
                     )
                     .rounded(tokens::radius_badge())
                     .bg(tokens::accent_soft())

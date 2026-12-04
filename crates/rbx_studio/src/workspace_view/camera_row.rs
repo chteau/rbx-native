@@ -87,7 +87,7 @@ impl WorkspaceView {
         };
         let speed = match self.multiplier {
             Some(multiplier) => format!("{multiplier:.2}x"),
-            None => format!("{} studs/s", self.speed.round() as i64),
+            None => t!("misc11-speed", speed = self.speed.round() as i64),
         };
         let chip = || {
             div()
@@ -110,9 +110,9 @@ impl WorkspaceView {
                         .id("camera-mode")
                         .cursor_pointer()
                         .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(
-                                "Camera mode: Adaptive orbits after Focus and flies after a movement key, FPS always flies, Orbit always orbits",
-                            )
+                            gpui_kit::component::tooltip::Tooltip::new(t!(
+                                "misc11-camera-mode-tooltip"
+                            ))
                             .build(window, cx)
                         })
                         .on_mouse_down(
@@ -124,7 +124,11 @@ impl WorkspaceView {
                         )
                         .child(mode_label(mode)),
                 )
-                .child(chip().when(self.multiplier.is_some(), |chip| chip.min_w(px(44.0 * k))).child(speed)),
+                .child(
+                    chip()
+                        .when(self.multiplier.is_some(), |chip| chip.min_w(px(44.0 * k)))
+                        .child(speed),
+                ),
         )
     }
 }
@@ -140,9 +144,9 @@ fn next_mode(mode: CameraMode) -> CameraMode {
 
 fn mode_label(mode: CameraMode) -> &'static str {
     match mode {
-        CameraMode::Adaptive => "Adaptive",
+        CameraMode::Adaptive => t!("misc11-camera-mode-adaptive"),
         CameraMode::Fps => "FPS",
-        CameraMode::Orbit => "Orbit",
+        CameraMode::Orbit => t!("misc11-camera-mode-orbit"),
     }
 }
 

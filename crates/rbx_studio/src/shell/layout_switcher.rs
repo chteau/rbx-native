@@ -21,8 +21,8 @@ use crate::tokens;
 pub(super) fn switcher_label(active: Option<&str>, default: bool) -> SharedString {
     match active {
         Some(name) => SharedString::from(name.to_owned()),
-        None if default => "Default".into(),
-        None => "Custom".into(),
+        None if default => t!("misc6-layout-default").into(),
+        None => t!("misc6-layout-custom").into(),
     }
 }
 
@@ -70,7 +70,7 @@ impl Shell {
                     cx.notify();
                 });
             })
-            .trigger(Trigger::new(trigger).tooltip("Dock layouts"))
+            .trigger(Trigger::new(trigger).tooltip(t!("misc6-layout-tooltip")))
             .content(move |_, _, cx| body.update(cx, |shell, cx| shell.layout_switcher_body(cx)))
     }
 
@@ -91,7 +91,7 @@ impl Shell {
         let default = row(
             "layout-default".into(),
             IconName::RotateCcw,
-            "Default".into(),
+            t!("misc6-layout-default").into(),
             active.is_none() && self.layout_is_default(),
         )
         .on_click(cx.listener(|shell, _, _, cx| {
@@ -102,7 +102,7 @@ impl Shell {
             row(
                 "layout-custom".into(),
                 IconName::PanelsTopLeft,
-                "Custom (unsaved)".into(),
+                t!("misc6-layout-unsaved").into(),
                 false,
             )
             .on_click(cx.listener(|shell, _, _, cx| {
@@ -177,10 +177,10 @@ impl Shell {
             )
             .child(
                 Button::new("layout-save")
-                    .label("Save")
+                    .label(t!("misc6-layout-save"))
                     .primary()
                     .xsmall()
-                    .tooltip("Save the docks as they are under this name")
+                    .tooltip(t!("misc6-layout-save-tooltip"))
                     .on_click(cx.listener(|shell, _, window, cx| {
                         shell.save_layout_from_switcher(window, cx)
                     })),
@@ -188,7 +188,7 @@ impl Shell {
         let manage = row(
             "layout-manage".into(),
             IconName::Settings,
-            "Manage in Settings\u{2026}".into(),
+            t!("misc6-layout-manage").into(),
             false,
         )
         .on_click(cx.listener(|shell, _, _, cx| {
@@ -197,12 +197,12 @@ impl Shell {
         }));
         menu::surface()
             .min_w(px(240.))
-            .child(heading("Layouts"))
+            .child(heading(t!("misc6-layout-heading")))
             .child(default)
             .children(custom)
             .children(saved)
             .child(rule())
-            .child(heading("Save current as"))
+            .child(heading(t!("misc6-layout-save-as")))
             .child(save)
             .child(rule())
             .child(manage)
@@ -290,7 +290,7 @@ fn rule() -> impl IntoElement {
 
 /// A saved layout's rename: a pencil, as Settings › Layout has.
 fn rename_layout_button(id: SharedString, name: &str) -> Stateful<Div> {
-    let tip = format!("Rename \u{201c}{name}\u{201d}");
+    let tip = t!("misc6-layout-rename", name = name);
     h_flex()
         .id(id)
         .flex_none()
@@ -313,9 +313,9 @@ pub(super) fn delete_layout_button(
     glyph: Pixels,
 ) -> Stateful<Div> {
     let tip = if armed {
-        format!("Click again to delete \u{201c}{name}\u{201d}")
+        t!("misc6-layout-delete-confirm", name = name)
     } else {
-        format!("Delete \u{201c}{name}\u{201d}")
+        t!("misc6-layout-delete", name = name)
     };
     let button = h_flex()
         .id(id)
@@ -333,7 +333,7 @@ pub(super) fn delete_layout_button(
             .bg(tokens::danger_hover())
             .text_color(tokens::text_full())
             .text_size(tokens::text_xs())
-            .child("Delete?")
+            .child(t!("misc6-layout-delete-pill"))
     } else {
         button
             .text_color(tokens::text3())

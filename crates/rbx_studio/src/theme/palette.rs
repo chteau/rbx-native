@@ -127,16 +127,21 @@ pub(super) fn build(
         for (name, value) in &theme.colors {
             match raw_colors.get_mut(name) {
                 Some(slot) => *slot = value.clone(),
-                None => warnings.push(format!("unknown colour token {name:?}")),
+                None => warnings.push(t!("theme-unknown-colour", name = format!("{name:?}"))),
             }
         }
         for (name, value) in &theme.sizes {
             if !(0.0..=MAX_SIZE).contains(value) {
-                return Err(format!("size {name:?} is {value}, outside 0–{MAX_SIZE}"));
+                return Err(t!(
+                    "theme-size-outside",
+                    name = format!("{name:?}"),
+                    value = value,
+                    max = MAX_SIZE
+                ));
             }
             match sizes.get_mut(name) {
                 Some(slot) => *slot = *value,
-                None => warnings.push(format!("unknown size token {name:?}")),
+                None => warnings.push(t!("theme-unknown-size", name = format!("{name:?}"))),
             }
         }
     }
@@ -148,8 +153,13 @@ pub(super) fn build(
     let colors = names
         .into_iter()
         .map(|name| {
-            let value = resolve(&raw_colors[name], &raw_colors, 0)
-                .map_err(|err| format!("colour {name:?}: {err}"))?;
+            let value = resolve(&raw_colors[name], &raw_colors, 0).map_err(|err| {
+                t!(
+                    "theme-colour-error",
+                    name = format!("{name:?}"),
+                    error = err
+                )
+            })?;
             Ok((name.clone(), value))
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
@@ -164,12 +174,12 @@ pub(super) fn build(
     {
         None | Some("outline") => false,
         Some("colour" | "color") => true,
-        Some(other) => return Err(format!("icons {other:?} is not \"outline\" or \"colour\"")),
+        Some(other) => return Err(t!("theme-icons-invalid", value = format!("{other:?}"))),
     };
     let mode = match theme.and_then(|theme| theme.mode.as_deref()).map(str::trim) {
         None | Some("dark") => ThemeMode::Dark,
         Some("light") => ThemeMode::Light,
-        Some(other) => return Err(format!("mode {other:?} is not \"dark\" or \"light\"")),
+        Some(other) => return Err(t!("theme-mode-invalid", value = format!("{other:?}"))),
     };
     Ok((
         Palette {
@@ -185,10 +195,10 @@ pub(super) fn build(
 fn resolve(value: &str, raw: &HashMap<String, String>, depth: usize) -> Result<Rgba, String> {
     let value = value.trim();
     let Some(reference) = value.strip_prefix('@') else {
-        return hex(value).ok_or_else(|| format!("{value:?} is not #RRGGBB or #RRGGBBAA"));
+        return hex(value).ok_or_else(|| t!("theme-not-hex", value = format!("{value:?}")));
     };
     if depth >= MAX_REFERENCE_DEPTH {
-        return Err(format!("{value:?} is part of a reference loop"));
+        return Err(t!("theme-reference-loop", value = format!("{value:?}")));
     }
     let (name, alpha) = match reference.split_once('/') {
         Some((name, alpha)) => (name, Some(alpha)),
@@ -196,7 +206,7 @@ fn resolve(value: &str, raw: &HashMap<String, String>, depth: usize) -> Result<R
     };
     let target = raw
         .get(name)
-        .ok_or_else(|| format!("@{name} is not a colour token"))?;
+        .ok_or_else(|| t!("theme-not-colour-token", name = name))?;
     let color = resolve(target, raw, depth + 1).map_err(|err| format!("@{name}: {err}"))?;
     match alpha {
         // Parsed as `f32` straight from the text, as a Rust `0.12` literal
@@ -204,7 +214,7 @@ fn resolve(value: &str, raw: &HashMap<String, String>, depth: usize) -> Result<R
         // `Rgba { a: 0.12, .. }` it replaced.
         Some(alpha) => match alpha.trim().parse::<f32>() {
             Ok(a) if (0.0..=1.0).contains(&a) => Ok(Rgba { a, ..color }),
-            _ => Err(format!("{alpha:?} is not an alpha between 0 and 1")),
+            _ => Err(t!("theme-alpha-invalid", alpha = format!("{alpha:?}"))),
         },
         None => Ok(color),
     }
@@ -234,11 +244,7 @@ fn effects(
         None | Some("opaque") => WindowBackgroundAppearance::Opaque,
         Some("transparent") => WindowBackgroundAppearance::Transparent,
         Some("blurred") => WindowBackgroundAppearance::Blurred,
-        Some(other) => {
-            return Err(format!(
-                "window {other:?} is not \"opaque\", \"transparent\" or \"blurred\""
-            ))
-        }
+        Some(other) => return Err(t!("theme-window-invalid", value = format!("{other:?}"))),
     };
 
     let background = match &theme.background {
@@ -251,9 +257,10 @@ fn effects(
             glow: Some(glow),
             glow_radius,
         }) => {
-            let color = resolve(glow, raw, 0).map_err(|err| format!("hover glow: {err}"))?;
+            let color =
+                resolve(glow, raw, 0).map_err(|err| t!("theme-hover-glow-error", error = err))?;
             if !(0.0..=64.0).contains(glow_radius) {
-                return Err(format!("hover glow_radius {glow_radius} is outside 0–64"));
+                return Err(t!("theme-glow-radius-outside", radius = glow_radius));
             }
             Some(BoxShadow {
                 color: color.into(),
@@ -279,8 +286,10 @@ fn family(field: &str, value: &Option<String>) -> Result<Option<String>, String>
     let Some(value) = value else { return Ok(None) };
     let name = value.trim();
     if name.is_empty() || name.chars().count() > MAX_FAMILY_CHARS {
-        return Err(format!(
-            "fonts {field} must be 1–{MAX_FAMILY_CHARS} characters"
+        return Err(t!(
+            "theme-font-family-length",
+            field = field,
+            max = MAX_FAMILY_CHARS
         ));
     }
     Ok(Some(name.to_string()))
@@ -293,31 +302,36 @@ fn fonts(file: Option<&FontsFile>, dir: Option<&Path>) -> Result<Fonts, String> 
     let ui = family("ui", &file.ui)?;
     let mono = family("mono", &file.mono)?;
     if file.files.len() > MAX_FONT_FILES {
-        return Err(format!(
-            "fonts files lists {}, more than {MAX_FONT_FILES}",
-            file.files.len()
+        return Err(t!(
+            "theme-fonts-too-many",
+            count = file.files.len(),
+            max = MAX_FONT_FILES
         ));
     }
     let mut files = Vec::new();
     for name in &file.files {
-        let dir = dir.ok_or("fonts files need a theme folder to live in")?;
+        let dir = dir.ok_or(t!("theme-fonts-need-folder"))?;
         let path = inside(dir, name)
-            .ok_or_else(|| format!("fonts file {name:?} is not inside the theme"))?;
+            .ok_or_else(|| t!("theme-font-outside", name = format!("{name:?}")))?;
         let extension = path
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_lowercase)
             .unwrap_or_default();
         if !FONT_EXTENSIONS.contains(&extension.as_str()) {
-            return Err(format!(
-                "fonts file {name:?} is not one of {FONT_EXTENSIONS:?}"
+            return Err(t!(
+                "theme-font-extension",
+                name = format!("{name:?}"),
+                extensions = format!("{FONT_EXTENSIONS:?}")
             ));
         }
-        let meta = std::fs::metadata(&path).map_err(|err| format!("fonts file {name:?}: {err}"))?;
+        let meta = std::fs::metadata(&path)
+            .map_err(|err| t!("theme-font-error", name = format!("{name:?}"), error = err))?;
         if !meta.is_file() || meta.len() > MAX_FONT_BYTES {
-            return Err(format!(
-                "fonts file {name:?} is not a file under {} MiB",
-                MAX_FONT_BYTES / (1024 * 1024)
+            return Err(t!(
+                "theme-font-too-big",
+                name = format!("{name:?}"),
+                max = MAX_FONT_BYTES / (1024 * 1024)
             ));
         }
         files.push(path);
@@ -326,61 +340,57 @@ fn fonts(file: Option<&FontsFile>, dir: Option<&Path>) -> Result<Fonts, String> 
 }
 
 fn background(file: &BackgroundFile, dir: Option<&Path>) -> Result<Background, String> {
-    let dir = dir.ok_or("a background image needs a theme folder to live in")?;
+    let dir = dir.ok_or(t!("theme-background-need-folder"))?;
+    let image_name = || format!("{:?}", file.image);
     let path = inside(dir, &file.image)
-        .ok_or_else(|| format!("background image {:?} is not inside the theme", file.image))?;
+        .ok_or_else(|| t!("theme-background-outside", image = image_name()))?;
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_lowercase)
         .unwrap_or_default();
     if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
-        return Err(format!(
-            "background image {:?} is not one of {IMAGE_EXTENSIONS:?}",
-            file.image
+        return Err(t!(
+            "theme-background-extension",
+            image = image_name(),
+            extensions = format!("{IMAGE_EXTENSIONS:?}")
         ));
     }
     let meta = std::fs::metadata(&path)
-        .map_err(|err| format!("background image {:?}: {err}", file.image))?;
+        .map_err(|err| t!("theme-background-error", image = image_name(), error = err))?;
     if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
-        return Err(format!(
-            "background image {:?} is not a file under {} MiB",
-            file.image,
-            MAX_IMAGE_BYTES / (1024 * 1024)
+        return Err(t!(
+            "theme-background-too-big",
+            image = image_name(),
+            max = MAX_IMAGE_BYTES / (1024 * 1024)
         ));
     }
     // Only the header is read: enough to turn a file that isn't an image
     // into the same clear refusal as a missing one, instead of a theme that
     // applies with nothing painted where its image should be.
-    image::image_dimensions(&path)
-        .map_err(|err| format!("background image {:?} can't be read: {err}", file.image))?;
+    image::image_dimensions(&path).map_err(|err| {
+        t!(
+            "theme-background-unreadable",
+            image = image_name(),
+            error = err
+        )
+    })?;
     if !(0.0..=1.0).contains(&file.opacity) {
-        return Err(format!(
-            "background opacity {} is outside 0–1",
-            file.opacity
-        ));
+        return Err(t!("theme-background-opacity", opacity = file.opacity));
     }
     let fit = match file.fit.as_deref() {
         None | Some("cover") => Fit::Cover,
         Some("contain") => Fit::Contain,
         Some("fill") => Fit::Fill,
-        Some(other) => {
-            return Err(format!(
-                "background fit {other:?} is not \"cover\", \"contain\" or \"fill\""
-            ))
-        }
+        Some(other) => return Err(t!("theme-background-fit", value = format!("{other:?}"))),
     };
     let over = match file.layer.as_deref() {
         None | Some("behind") => false,
         Some("over") => true,
-        Some(other) => {
-            return Err(format!(
-                "background layer {other:?} is not \"behind\" or \"over\""
-            ))
-        }
+        Some(other) => return Err(t!("theme-background-layer", value = format!("{other:?}"))),
     };
     if !(0.0..=64.0).contains(&file.blur) {
-        return Err(format!("background blur {} is outside 0–64", file.blur));
+        return Err(t!("theme-background-blur", blur = file.blur));
     }
     // A blur that cannot be made (undecodable image, unwritable cache)
     // costs only the frosting: the sharp image still paints.

@@ -122,10 +122,10 @@ impl HomeWindow {
         let picker = self.pick.is_some();
         let grid = Grid::new(window, if picker { 0. } else { SIDEBAR });
         let crumb = match self.page {
-            _ if picker => "Link to a Roblox place",
-            Page::Home => "Home",
-            Page::Recent => "Recent",
-            Page::MyGames => "My Games",
+            _ if picker => t!("launcher-link-title"),
+            Page::Home => t!("launcher-page-home"),
+            Page::Recent => t!("launcher-page-recent"),
+            Page::MyGames => t!("launcher-page-games"),
         };
         let page = match self.page {
             Page::Home => self.home_page(&grid, cx),
@@ -374,9 +374,9 @@ fn flat_terrain_thumb(size: f32) -> impl IntoElement {
 
 pub(super) fn visibility_label(visibility: &Visibility) -> (&'static str, &'static str) {
     match visibility {
-        Visibility::Public => ("Public", "globe"),
-        Visibility::Private => ("Private", "lock"),
-        Visibility::Other(_) => ("Friends", "users"),
+        Visibility::Public => (t!("launcher-visibility-public"), "globe"),
+        Visibility::Private => (t!("launcher-visibility-private"), "lock"),
+        Visibility::Other(_) => (t!("launcher-visibility-friends"), "users"),
     }
 }
 
@@ -389,9 +389,11 @@ fn disclaimer() -> impl IntoElement {
         .items_center()
         .border_t_1()
         .border_color(tokens::border())
-        .child(ui::text(10.5, 14.).text_color(tokens::text3()).child(
-            "RbxNative is an unofficial community project. It isn\u{2019}t affiliated with or endorsed by Roblox Corporation.",
-        ))
+        .child(
+            ui::text(10.5, 14.)
+                .text_color(tokens::text3())
+                .child(t!("launcher-disclaimer")),
+        )
 }
 
 /// `~/…` for anything under the home directory.
@@ -416,14 +418,39 @@ pub(super) fn opened_label(secs: i64) -> String {
     };
     let today = Local::now().date_naive();
     let day = when.date_naive();
-    let time = when.format("%-I:%M %p");
+    let time = when.format(t!("launcher-time-format"));
+    let month = match day.month() {
+        1 => t!("launcher-month-1"),
+        2 => t!("launcher-month-2"),
+        3 => t!("launcher-month-3"),
+        4 => t!("launcher-month-4"),
+        5 => t!("launcher-month-5"),
+        6 => t!("launcher-month-6"),
+        7 => t!("launcher-month-7"),
+        8 => t!("launcher-month-8"),
+        9 => t!("launcher-month-9"),
+        10 => t!("launcher-month-10"),
+        11 => t!("launcher-month-11"),
+        _ => t!("launcher-month-12"),
+    };
     if day == today {
-        format!("Today, {time}")
+        t!("launcher-opened-today", time = time)
     } else if Some(day) == today.pred_opt() {
-        format!("Yesterday, {time}")
+        t!("launcher-opened-yesterday", time = time)
     } else if day.year() == today.year() {
-        format!("{}, {time}", when.format("%b %-d"))
+        t!(
+            "launcher-opened-date",
+            month = month,
+            day = day.day(),
+            time = time
+        )
     } else {
-        format!("{}, {time}", when.format("%b %-d, %Y"))
+        t!(
+            "launcher-opened-date-year",
+            month = month,
+            day = day.day(),
+            year = day.year(),
+            time = time
+        )
     }
 }

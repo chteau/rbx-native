@@ -22,13 +22,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> (Div, AnyElement) {
         if pending.is_empty() {
-            let detail = match installed.len() {
-                1 => "Your 1 installed package is on its newest version.".to_owned(),
-                n => format!("Your {n} installed packages are on their newest versions."),
-            };
+            let detail = tn!(installed.len(), "wallydock-current-detail");
             return (
-                header("Updates", None),
-                empty_state(IconName::CircleCheck, "Everything is up to date", detail)
+                header(t!("wallydock-updates"), None),
+                empty_state(IconName::CircleCheck, t!("wallydock-current"), detail)
                     .into_any_element(),
             );
         }
@@ -38,7 +35,10 @@ impl Shell {
             .map(|(index, update)| self.update_row(index, update, layout, cx))
             .collect();
         (
-            header("Updates", Some(format!("{} available", pending.len()))),
+            header(
+                t!("wallydock-updates"),
+                Some(tn!(pending.len(), "wallydock-available")),
+            ),
             v_flex().gap(px(GRID_GAP)).children(rows).into_any_element(),
         )
     }
@@ -113,7 +113,7 @@ impl Shell {
             .on_click(cx.listener(move |shell, _, _, cx| {
                 shell.wally_install(scope.clone(), pkg.clone(), Some(latest.clone()), realm, cx);
             }))
-            .child("Update");
+            .child(t!("wallydock-update"));
         h_flex()
             .id(("wally-update-row", index))
             .w_full()

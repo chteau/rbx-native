@@ -28,8 +28,8 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StoreError::Name(err) => err.fmt(f),
-            StoreError::TooLarge => f.write_str("Templates can't be larger than 256 KiB."),
-            StoreError::NoDir => f.write_str("There is no config folder to keep templates in."),
+            StoreError::TooLarge => f.write_str(t!("misc4-template-too-large")),
+            StoreError::NoDir => f.write_str(t!("misc4-template-no-folder")),
             StoreError::Io(err) => err.fmt(f),
         }
     }

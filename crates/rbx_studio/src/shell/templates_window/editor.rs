@@ -226,7 +226,7 @@ impl TemplatesWindow {
             if let Err(err) = &result {
                 shell
                     .output
-                    .push_warning(&format!("Script Templates: {err}"));
+                    .push_warning(&t!("templateswindow-output-error", error = err));
             }
             shell.reload_script_templates(cx);
         });

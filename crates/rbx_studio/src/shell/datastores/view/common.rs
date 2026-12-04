@@ -20,23 +20,22 @@ use super::super::{fetch, DataStoresWindow};
 pub(super) fn problem_panel(problem: &Problem, cx: &mut Context<DataStoresWindow>) -> AnyElement {
     let (title, detail, scope) = match problem {
         Problem::MissingScope { scope } => (
-            "The API key can\u{2019}t do this yet".to_string(),
-            "Add the permission on the Creator Dashboard, or grant this experience to the key."
-                .to_string(),
+            t!("datastores2-problem-scope-title").to_string(),
+            t!("datastores2-problem-scope-detail").to_string(),
             Some(scope.clone()),
         ),
         Problem::NoKey => (
-            "No Open Cloud key".to_string(),
-            "Add an API key to browse and edit data stores.".to_string(),
+            t!("datastores2-problem-no-key-title").to_string(),
+            t!("datastores2-problem-no-key-detail").to_string(),
             None,
         ),
         Problem::RateLimited => (
-            "Roblox is rate limiting this experience".to_string(),
-            "Wait a moment, then try again.".to_string(),
+            t!("datastores2-problem-rate-title").to_string(),
+            t!("datastores2-problem-rate-detail").to_string(),
             None,
         ),
         other => (
-            "Couldn\u{2019}t load this".to_string(),
+            t!("datastores2-problem-other-title").to_string(),
             fetch::describe(other),
             None,
         ),
@@ -65,13 +64,18 @@ pub(super) fn problem_panel(problem: &Problem, cx: &mut Context<DataStoresWindow
                 h_flex()
                     .gap(px(8.))
                     .child(
-                        ui::button("ds-problem-manage", "Manage key", Weight::Secondary, true)
-                            .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
+                        ui::button(
+                            "ds-problem-manage",
+                            t!("datastores2-manage-key"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
                     )
                     .child(
                         ui::button(
                             "ds-problem-dashboard",
-                            "Open Creator Dashboard",
+                            t!("datastores2-open-dashboard"),
                             Weight::Ghost,
                             true,
                         )
@@ -100,7 +104,7 @@ pub(super) fn list_state(
                 .items_center()
                 .text_color(tokens::text3())
                 .child(ui::spinner("ds-list-spin", 14.))
-                .child("Loading\u{2026}")
+                .child(t!("datastores2-loading"))
                 .into_any_element(),
         ),
         Load::Failed(problem) => Some(problem_panel(problem, cx)),
@@ -130,7 +134,7 @@ pub(super) fn load_more(
     h_flex()
         .p(px(8.))
         .justify_center()
-        .child(ui::button(id, "Load more", Weight::Ghost, true).on_click(on_click))
+        .child(ui::button(id, t!("datastores2-load-more"), Weight::Ghost, true).on_click(on_click))
         .into_any_element()
 }
 

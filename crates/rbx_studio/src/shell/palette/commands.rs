@@ -115,7 +115,7 @@ pub(in crate::shell) fn registry(
 ) -> Vec<Command> {
     let command = |category: &str, name: &str, hint, run| {
         Command::new(
-            format!("{category}: {name}").into(),
+            t!("misc6-palette-entry", category = category, name = name).into(),
             name.to_owned().into(),
             None,
             hint,
@@ -172,7 +172,12 @@ pub(in crate::shell) fn registry(
     }
     commands.extend(Tool::TRANSFORM.into_iter().map(|tool| {
         let hint = tool_command(tool).and_then(crate::shortcuts::hint);
-        command("Tool", tool.label(), hint, Run::Tool(tool))
+        command(
+            t!("misc6-palette-tool"),
+            tool.label(),
+            hint,
+            Run::Tool(tool),
+        )
     }));
     commands.extend(
         ribbon::palette_entries()
@@ -181,16 +186,16 @@ pub(in crate::shell) fn registry(
     );
     commands.extend(panels.into_iter().map(|panel| {
         command(
-            "View",
-            &format!("Focus {}", panel.title()),
+            t!("misc6-palette-view"),
+            &t!("misc6-palette-focus", name = panel.title()),
             None,
             Run::Focus(panel),
         )
     }));
     commands.extend(Document::ALL.map(|document| {
         command(
-            "View",
-            &format!("Focus {}", document.name()),
+            t!("misc6-palette-view"),
+            &t!("misc6-palette-focus", name = document.name()),
             None,
             Run::Document(document),
         )

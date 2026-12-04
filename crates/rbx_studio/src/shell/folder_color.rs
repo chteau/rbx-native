@@ -54,7 +54,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let path = folder_colors::path_of(&self.dom, reference)
-            .ok_or_else(|| "the instance no longer exists".to_string())?;
+            .ok_or_else(|| t!("misc5-folder-color-gone").to_string())?;
         let color = parse_rgb(text)?;
         self.folder_colors.set(&self.path, &path, color);
         // A lost write here is not fatal, the tag simply reverts to
@@ -74,15 +74,12 @@ impl Shell {
 fn parse_rgb(text: &str) -> Result<Rgb, String> {
     let parts: Vec<&str> = text.split(',').map(str::trim).collect();
     if parts.len() != 3 {
-        return Err(format!(
-            "expected 3 comma-separated numbers, got {}",
-            parts.len()
-        ));
+        return Err(t!("misc5-folder-color-count", count = parts.len()));
     }
     let channel = |value: &str| {
         value
             .parse::<u8>()
-            .map_err(|_| format!("{value:?} is not a number from 0 to 255"))
+            .map_err(|_| t!("misc5-folder-color-channel", value = format!("{value:?}")))
     };
     Ok((channel(parts[0])?, channel(parts[1])?, channel(parts[2])?))
 }

@@ -25,10 +25,10 @@ impl Row {
     /// is an error rather than a warning.
     pub(super) fn flag(&self, now: f64) -> Option<(String, bool)> {
         match self.call.fate {
-            Fate::OverLimit => return Some(("over 1000 B: dropped".into(), true)),
-            Fate::RateLimited => return Some(("over 500/s: dropped".into(), true)),
-            Fate::Lost => return Some(("lost".into(), true)),
-            Fate::Resent(n) => return Some((format!("resent ×{n}"), false)),
+            Fate::OverLimit => return Some((t!("remoteinspector-flag-over-size").into(), true)),
+            Fate::RateLimited => return Some((t!("remoteinspector-flag-over-rate").into(), true)),
+            Fate::Lost => return Some((t!("remoteinspector-flag-lost").into(), true)),
+            Fate::Resent(n) => return Some((t!("remoteinspector-flag-resent", count = n), false)),
             Fate::Delivered => {}
         }
         if self.call.kind != Kind::Invoke {
@@ -37,14 +37,22 @@ impl Row {
         match &self.reply {
             Some(Reply {
                 error: Some(error), ..
-            }) => Some((format!("error: {error}"), true)),
-            Some(reply) if reply.seconds > LONG_INVOKE => {
-                Some((format!("yielded {:.2} s", reply.seconds), false))
-            }
+            }) => Some((t!("remoteinspector-flag-error", error = error), true)),
+            Some(reply) if reply.seconds > LONG_INVOKE => Some((
+                t!(
+                    "remoteinspector-flag-yielded",
+                    seconds = format!("{:.2}", reply.seconds)
+                ),
+                false,
+            )),
             Some(_) => None,
-            None if now - self.call.time > LONG_INVOKE => {
-                Some((format!("waiting {:.1} s", now - self.call.time), false))
-            }
+            None if now - self.call.time > LONG_INVOKE => Some((
+                t!(
+                    "remoteinspector-flag-waiting",
+                    seconds = format!("{:.1}", now - self.call.time)
+                ),
+                false,
+            )),
             None => None,
         }
     }

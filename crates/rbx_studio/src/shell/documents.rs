@@ -117,8 +117,9 @@ impl Shell {
     /// The "+" menu: another place, then a row per closed editor.
     pub(super) fn document_add_items(&self) -> Vec<menu::Item> {
         let mut items = vec![
-            menu::item("New Place").on_click(|shell, cx| shell.request_new(cx)),
-            menu::item("Open…").on_click(|shell, cx| shell.open_place_dialog(cx)),
+            menu::item(t!("misc5-documents-new-place")).on_click(|shell, cx| shell.request_new(cx)),
+            menu::item(t!("misc5-documents-open"))
+                .on_click(|shell, cx| shell.open_place_dialog(cx)),
         ];
         let closed = self.documents.closed();
         if !closed.is_empty() {

@@ -105,14 +105,14 @@ impl Shell {
                 marks.entry(r).or_default().push(PresenceMark {
                     color: who.color,
                     initial: initial(&who.name),
-                    text: format!("{} has this selected", who.name).into(),
+                    text: t!("teampresence-mark-selected", name = who.name).into(),
                 });
             }
             if let Some((_, Some(r))) = &who.script {
                 marks.entry(*r).or_default().push(PresenceMark {
                     color: who.color,
                     initial: initial(&who.name),
-                    text: format!("{} has this script open", who.name).into(),
+                    text: t!("teampresence-mark-script", name = who.name).into(),
                 });
             }
         }

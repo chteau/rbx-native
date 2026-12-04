@@ -38,6 +38,8 @@ pub(super) struct RecoveryControls {
     /// The owner and key name last written to the accounts index, so a
     /// check is recorded once.
     labelled: Option<(SharedString, SharedString, SharedString)>,
+    lang: usize,
+    window: AnyWindowHandle,
 }
 
 impl RecoveryControls {
@@ -46,7 +48,9 @@ impl RecoveryControls {
         window: &mut Window,
         cx: &mut Context<SettingsWindow>,
     ) -> (Self, Subscription) {
-        let sandbox = cx.new(|cx| InputState::new(window, cx).placeholder("Place link or id"));
+        let sandbox = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("settingswindow3-sandbox-placeholder"))
+        });
         let (low, high) = INTERVAL_MINUTES;
         let minutes = shell.read(cx).recovery.minutes();
         let interval = cx.new(|_| {
@@ -89,6 +93,8 @@ impl RecoveryControls {
                 accounts_error: None,
                 key_removal: Default::default(),
                 labelled: None,
+                lang: crate::i18n::generation(),
+                window: window.window_handle(),
             },
             Subscription::join(subscription, commit),
         )
@@ -169,7 +175,7 @@ impl SettingsWindow {
         let text = self.recovery.sandbox.read(cx).value().trim().to_string();
         let place_id = rbx_cloud::place_id_from_link(&text).or_else(|| text.parse::<u64>().ok());
         let Some(place_id) = place_id else {
-            self.recovery.sandbox_error = Some("Not a place link or id.".into());
+            self.recovery.sandbox_error = Some(t!("settingswindow3-sandbox-bad-link").into());
             cx.notify();
             return;
         };
@@ -186,7 +192,7 @@ impl SettingsWindow {
                 match resolved {
                     Ok(None) => {
                         this.recovery.sandbox_error =
-                            Some("Roblox has no universe for that place.".into())
+                            Some(t!("settingswindow3-sandbox-no-universe").into())
                     }
                     Ok(Some(universe_id)) => {
                         this.shell.update(cx, |shell, cx| {
@@ -217,35 +223,59 @@ impl SettingsWindow {
         }
         let busy = self.recovery.sandbox_busy;
         let input = self.recovery.sandbox.clone();
+        if crate::i18n::changed(&mut self.recovery.lang) {
+            let input = input.clone();
+            let window = self.recovery.window;
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    input.update(cx, |state, cx| {
+                        state.set_placeholder(t!("settingswindow3-sandbox-placeholder"), window, cx)
+                    });
+                });
+            });
+        }
         let mut row = Row::new(
-            "Sandbox place",
+            t!("settingswindow3-sandbox-place"),
             h_flex()
                 .gap(px(8.))
                 .items_center()
                 .child(div().w(px(180.)).child(Input::new(&input)))
                 .child(
-                    ui::button("sandbox-use", "Use", ui::Weight::Secondary, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.use_sandbox(cx))),
+                    ui::button(
+                        "sandbox-use",
+                        t!("settingswindow3-sandbox-use"),
+                        ui::Weight::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.use_sandbox(cx))),
                 )
                 .children(current.is_none().then(|| {
                     ui::button(
                         "sandbox-create",
-                        if busy { "Creating\u{2026}" } else { "Create one for me" },
+                        if busy {
+                            t!("settingswindow3-sandbox-creating")
+                        } else {
+                            t!("settingswindow3-sandbox-create")
+                        },
                         ui::Weight::Primary,
                         !busy,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.create_sandbox(cx)))
                 }))
                 .children(current.as_ref().map(|_| {
-                    ui::button("sandbox-clear", "Clear", ui::Weight::Secondary, true).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.shell
-                                .update(cx, |shell, cx| shell.set_play_sandbox(None, cx));
-                        }),
+                    ui::button(
+                        "sandbox-clear",
+                        t!("settingswindow3-sandbox-clear"),
+                        ui::Weight::Secondary,
+                        true,
                     )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.shell
+                            .update(cx, |shell, cx| shell.set_play_sandbox(None, cx));
+                    }))
                 })),
         )
-        .describe("A private experience you own. Play publishes your place over it; keep it private and use it for nothing else.");
+        .describe(t!("settingswindow3-sandbox-describe"));
         let mut below = v_flex().gap(px(4.));
         let mut any = false;
         if let Some(sandbox) = &current {
@@ -257,14 +287,18 @@ impl SettingsWindow {
             let universe_id = sandbox.universe_id;
             below = below
                 .child(mono(11.5, 16.).child(format!(
-                    "{name}Place {} \u{b7} Universe {}",
-                    sandbox.place_id, sandbox.universe_id
+                    "{name}{}",
+                    t!(
+                        "settingswindow3-sandbox-ids",
+                        place = sandbox.place_id,
+                        universe = sandbox.universe_id
+                    )
                 )))
                 .child(
                     h_flex().child(
                         ui::button(
                             "sandbox-dashboard",
-                            "Open on Creator Dashboard",
+                            t!("settingswindow3-sandbox-dashboard"),
                             ui::Weight::Secondary,
                             true,
                         )
@@ -289,7 +323,7 @@ impl SettingsWindow {
         let mut rows = vec![row];
         #[cfg(target_os = "macos")]
         rows.extend(self.network_helper_row(cx));
-        Section::new("Play", rows)
+        Section::new(t!("settingswindow3-play-section"), rows)
     }
 
     /// macOS: the root helper the network simulator installs once, with a
@@ -301,29 +335,34 @@ impl SettingsWindow {
         if !dummynet::helper_installed() {
             return None;
         }
-        let button = secondary_button("netsim-helper-remove", "trash", "Remove").on_click(
-            cx.listener(|_, _, _, cx| {
-                cx.spawn(async move |this, cx| {
-                    let removed = cx
-                        .background_spawn(async { dummynet::remove_helper() })
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        if let Err(error) = removed {
-                            this.shell.update(cx, |shell, _| {
-                                shell.output.push_warning(&format!(
-                                    "could not remove the network helper: {error}"
-                                ));
-                            });
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }),
-        );
-        Some(Row::new("Network helper", button).describe(
-            "Installed the first time Play simulated network conditions, so you\u{2019}re not asked for your password every Play. Remove it and Play asks again next time.",
-        ))
+        let button = secondary_button(
+            "netsim-helper-remove",
+            "trash",
+            t!("settingswindow3-network-helper-remove"),
+        )
+        .on_click(cx.listener(|_, _, _, cx| {
+            cx.spawn(async move |this, cx| {
+                let removed = cx
+                    .background_spawn(async { dummynet::remove_helper() })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Err(error) = removed {
+                        this.shell.update(cx, |shell, _| {
+                            shell.output.push_warning(&t!(
+                                "settingswindow3-network-helper-failed",
+                                error = error
+                            ));
+                        });
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }));
+        Some(
+            Row::new(t!("settingswindow3-network-helper"), button)
+                .describe(t!("settingswindow3-network-helper-describe")),
+        )
     }
 
     fn updates_section(&mut self, cx: &mut Context<Self>) -> Section {
@@ -336,43 +375,44 @@ impl SettingsWindow {
                 let shell = self.shell.clone();
                 let weak = cx.entity().downgrade();
                 Row::new(
-                    "Automatic updates",
+                    t!("core-setting-automatic-updates"),
                     toggle("auto-update", on, move |_, _, cx| {
                         if let Err(error) = updater::set_automatic(!on) {
                             shell.update(cx, |shell, _| {
-                                shell
-                                    .output
-                                    .push_warning(&format!("could not save updates.json: {error}"));
+                                shell.output.push_warning(&t!(
+                                    "settingswindow3-updates-save-failed",
+                                    error = error
+                                ));
                             });
                         }
                         let _ = weak.update(cx, |_, cx| cx.notify());
                     }),
                 )
-                .describe("Checks GitHub for a new release when RbxNative starts, and installs it for the next launch. Never interrupts what you\u{2019}re doing.")
+                .describe(t!("settingswindow3-updates-automatic-describe"))
                 .changed(!on, |_, _| {
                     let _ = updater::set_automatic(true);
                 })
             }
-            Some(blocked) => {
-                Row::new("Automatic updates", readout("Off")).describe(blocked.reason())
-            }
+            Some(blocked) => Row::new(
+                t!("core-setting-automatic-updates"),
+                readout(t!("settingswindow3-off")),
+            )
+            .describe(blocked.reason()),
         };
         let version = super::about::version();
         let status = updater::status();
         let description: SharedString = match &status {
-            Status::Idle => format!("You have {version}.").into(),
-            Status::Checking => "Checking GitHub for a newer release\u{2026}".into(),
-            Status::UpToDate(v) => format!("v{v} is the latest release.").into(),
-            Status::Installed(v) => {
-                format!("v{v} is installed and runs from the next launch.").into()
-            }
-            Status::Failed(e) => format!("Couldn\u{2019}t check: {e}").into(),
+            Status::Idle => t!("settingswindow3-updates-idle", version = version).into(),
+            Status::Checking => t!("settingswindow3-updates-checking-describe").into(),
+            Status::UpToDate(v) => t!("settingswindow3-updates-latest", version = v).into(),
+            Status::Installed(v) => t!("settingswindow3-updates-installed", version = v).into(),
+            Status::Failed(e) => t!("settingswindow3-updates-failed", error = e).into(),
         };
         let control = if blocked.is_none() {
             let label = if status == Status::Checking {
-                "Checking\u{2026}"
+                t!("settingswindow3-updates-checking")
             } else {
-                "Check now"
+                t!("settingswindow3-updates-check-now")
             };
             secondary_button("update-check", "refresh-cw", label)
                 .on_click(cx.listener(|_, _, _, cx| {
@@ -397,23 +437,28 @@ impl SettingsWindow {
             div().into_any_element()
         };
         let api_on = updater::api_dump();
-        let api_description: SharedString = match rbx_reflection::ReflectionDatabase::active_dump() {
-            _ if !api_on => "Off: scripts, Properties and Insert Object only know the API this build shipped with. Applies from the next launch.".into(),
-            rbx_reflection::ActiveDump::Bundled => "Downloads Roblox\u{2019}s newest API dump once a day, so new classes and members work without a new build. You\u{2019}re on the bundled one until the next launch.".into(),
-            rbx_reflection::ActiveDump::Fetched { version, added } => {
-                format!("On {version}, downloaded from Roblox and merged over the bundled one, adding {added}.").into()
-            }
+        let api_description: SharedString = match rbx_reflection::ReflectionDatabase::active_dump()
+        {
+            _ if !api_on => t!("settingswindow3-api-off").into(),
+            rbx_reflection::ActiveDump::Bundled => t!("settingswindow3-api-bundled").into(),
+            rbx_reflection::ActiveDump::Fetched { version, added } => t!(
+                "settingswindow3-api-fetched",
+                version = version,
+                added = added
+            )
+            .into(),
         };
         let shell = self.shell.clone();
         let weak = cx.entity().downgrade();
         let api = Row::new(
-            "Newer Roblox API",
+            t!("settingswindow3-api-newer"),
             toggle("api-dump", api_on, move |_, _, cx| {
                 if let Err(error) = updater::set_api_dump(!api_on) {
                     shell.update(cx, |shell, _| {
-                        shell
-                            .output
-                            .push_warning(&format!("could not save updates.json: {error}"));
+                        shell.output.push_warning(&t!(
+                            "settingswindow3-updates-save-failed",
+                            error = error
+                        ));
                     });
                 }
                 let _ = weak.update(cx, |_, cx| cx.notify());
@@ -424,10 +469,10 @@ impl SettingsWindow {
             let _ = updater::set_api_dump(true);
         });
         Section::new(
-            "Updates",
+            t!("settingswindow3-updates-section"),
             vec![
                 automatic,
-                Row::new("Check for updates", control).describe(description),
+                Row::new(t!("settingswindow3-updates-check-row"), control).describe(description),
                 api,
             ],
         )
@@ -465,59 +510,66 @@ impl SettingsWindow {
         let updates = self.updates_section(cx);
         vec![
             Section::new(
-                "Publishing",
+                t!("settingswindow3-publishing-section"),
                 vec![Row::new(
-                    "Strip editor-only data on publish",
+                    t!("core-setting-strip-on-publish"),
                     toggle(
                         "strip-on-publish",
                         strip,
                         self.set(move |shell, cx| shell.set_strip_on_publish(!strip, cx)),
                     ),
                 )
-                .describe("Save and Publish to Roblox upload a copy without layers and 3D notes. The local file keeps them.")
+                .describe(t!("settingswindow3-publishing-strip-describe"))
                 .changed(!strip, |shell, cx| shell.set_strip_on_publish(true, cx))],
             ),
             Section::new(
-                "Auto-Recovery",
+                t!("settingswindow3-recovery-title"),
                 vec![
                     Row::new(
-                        "Auto-Recovery",
+                        t!("settingswindow3-recovery-title"),
                         toggle(
                             "auto-recovery",
                             enabled,
                             self.set(move |shell, cx| shell.set_auto_recovery(!enabled, cx)),
                         ),
                     )
-                    .describe("Save a recovery copy of the open place in the background while it has unsaved changes. Turning it off keeps a copy already written.")
+                    .describe(t!("settingswindow3-recovery-describe"))
                     .changed(!enabled, |shell, cx| shell.set_auto_recovery(true, cx)),
                     Row::new(
-                        "Interval",
+                        t!("settingswindow3-recovery-interval"),
                         h_flex()
                             .gap(px(10.))
                             .items_center()
                             .child(ticked_slider(&interval, 180., &ticks, cx))
-                            .child(readout(format!("{minutes} min"))),
+                            .child(readout(t!(
+                                "settingswindow3-recovery-minutes",
+                                minutes = minutes
+                            ))),
                     )
-                    .describe("How often a recovery copy is written. Ctrl+S deletes it.")
+                    .describe(t!("settingswindow3-recovery-interval-describe"))
                     .indent()
                     .changed(minutes != INTERVAL_DEFAULT, |shell, cx| {
                         shell.set_recovery_minutes(INTERVAL_DEFAULT, cx)
                     }),
                     Row::new(
-                        "Recovery folder",
-                        secondary_button("open-auto-saves", "folder", "Open auto-saves")
-                            .on_click(|_, _, cx| recovery::open_folder(cx)),
+                        t!("settingswindow3-recovery-folder"),
+                        secondary_button(
+                            "open-auto-saves",
+                            "folder",
+                            t!("settingswindow3-recovery-open"),
+                        )
+                        .on_click(|_, _, cx| recovery::open_folder(cx)),
                     )
                     .describe_mono(shown),
                 ],
             ),
             Section::new(
-                "Play",
+                t!("settingswindow3-play-section"),
                 vec![Row::new(
-                    "Name for test copies",
+                    t!("settingswindow3-copy-name"),
                     div().w(px(200.)).child(Input::new(&copy_input)),
                 )
-                .describe("What Play names a sandbox you picked yourself while it runs a test. The RbxNative Sandbox Play made for you always keeps its name. {place} is the place\u{2019}s name; leave it empty to keep the sandbox\u{2019}s own name.")
+                .describe(t!("settingswindow3-copy-name-describe", token = "{place}"))
                 .changed(template != copy_name::DEFAULT, |shell, cx| {
                     shell.set_play_copy_name(copy_name::DEFAULT.to_owned(), cx)
                 })],
@@ -532,7 +584,7 @@ impl SettingsWindow {
         // A search reads this page's rows too, and shouldn't start one.
         let summary = if self.key.is_none() && !self.query(cx).is_empty() {
             launcher::KeySummary {
-                name: "Your key".into(),
+                name: t!("settingswindow3-key-yours").into(),
                 tag: None,
                 meta: SharedString::default(),
                 owner: None,
@@ -544,8 +596,8 @@ impl SettingsWindow {
                 check
             });
             let check = check.read(cx);
-            const TAIL: &str = "stored in your system keychain";
-            let summary = launcher::key_summary(check, TAIL);
+            let tail = t!("settingswindow3-key-tail");
+            let summary = launcher::key_summary(check, tail);
             // The last check's card stands in while this one runs, which
             // only replaces it if Roblox now says something else. Names are
             // only stored once a check found the key ready, so an account
@@ -561,7 +613,7 @@ impl SettingsWindow {
                     name: account.key_name.clone().into(),
                     tag: Some(KeyTag::Ready),
                     meta: if account.ready_meta.is_empty() {
-                        format!("{} \u{b7} {TAIL}", account.owner).into()
+                        format!("{} \u{b7} {tail}", account.owner).into()
                     } else {
                         account.ready_meta.clone().into()
                     },
@@ -579,14 +631,16 @@ impl SettingsWindow {
             }
         };
         let name: SharedString = match &summary.owner {
-            Some(_) => format!("Open Cloud key \u{201c}{}\u{201d}", summary.name).into(),
+            Some(_) => t!("settingswindow3-key-open-cloud", name = summary.name).into(),
             None => summary.name.clone(),
         };
         let tag = summary.tag.map(|tag| {
             let (label, color) = match tag {
-                KeyTag::Ready => ("READY", tokens::diff_add()),
-                KeyTag::NeedsAttention => ("NEEDS ATTENTION", tokens::text_error()),
-                KeyTag::Refused => ("REFUSED", tokens::text_error()),
+                KeyTag::Ready => (t!("settingswindow3-key-ready"), tokens::diff_add()),
+                KeyTag::NeedsAttention => {
+                    (t!("settingswindow3-key-attention"), tokens::text_error())
+                }
+                KeyTag::Refused => (t!("settingswindow3-key-refused"), tokens::text_error()),
             };
             h_flex()
                 .h(px(18.))
@@ -660,14 +714,17 @@ impl SettingsWindow {
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .hover(|this| this.bg(tokens::secondary_hover()))
-                    .child("Open Roblox publishing")
+                    .child(t!("settingswindow3-key-open-publishing"))
                     .child(icon("external-link", 12.))
                     .on_click({
                         let window = window.clone();
                         move |_, _, cx| open_publishing(window.clone(), cx)
                     }),
             );
-        let owner = summary.owner.clone().unwrap_or_else(|| "You".into());
+        let owner = summary
+            .owner
+            .clone()
+            .unwrap_or_else(|| t!("settingswindow3-account-you").into());
         let initial: SharedString = owner
             .chars()
             .next()
@@ -725,20 +782,20 @@ impl SettingsWindow {
                         .truncate()
                         .text_size(px(11.5))
                         .text_color(tokens::text2())
-                        .child(format!("Key \u{201c}{}\u{201d}", summary.name)),
+                        .child(t!("settingswindow3-account-key", name = summary.name)),
                 )
                 .child(
                     text(10.5, 14.)
                         .px(px(6.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens::check_on())
-                        .child("Active"),
+                        .child(t!("settingswindow3-account-active")),
                 ),
         );
         for account in others {
             let id = account.id;
             let owner: SharedString = if account.owner.is_empty() {
-                "Unnamed key".into()
+                t!("settingswindow3-account-unnamed").into()
             } else {
                 account.owner.clone().into()
             };
@@ -786,28 +843,32 @@ impl SettingsWindow {
                             .child(if account.key_name.is_empty() {
                                 String::new()
                             } else {
-                                format!("Key \u{201c}{}\u{201d}", account.key_name)
+                                t!("settingswindow3-account-key", name = account.key_name)
                             }),
                     )
                     .child(
-                        secondary_button(("account-switch", id as usize), "repeat", "Switch")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.recovery.accounts_error = None;
-                                cx.spawn(async move |this, cx| {
-                                    let result = key_store::switch(id, cx).await;
-                                    let _ = this.update(cx, |this, cx| {
-                                        match result {
-                                            Ok(()) => this.key = None,
-                                            Err(error) => {
-                                                this.recovery.accounts_error =
-                                                    Some(error.to_string().into())
-                                            }
+                        secondary_button(
+                            ("account-switch", id as usize),
+                            "repeat",
+                            t!("settingswindow3-account-switch"),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.recovery.accounts_error = None;
+                            cx.spawn(async move |this, cx| {
+                                let result = key_store::switch(id, cx).await;
+                                let _ = this.update(cx, |this, cx| {
+                                    match result {
+                                        Ok(()) => this.key = None,
+                                        Err(error) => {
+                                            this.recovery.accounts_error =
+                                                Some(error.to_string().into())
                                         }
-                                        cx.notify();
-                                    });
-                                })
-                                .detach();
-                            })),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        })),
                     )
                     .child(
                         div()
@@ -851,7 +912,7 @@ impl SettingsWindow {
                 .cursor_pointer()
                 .hover(|this| this.bg(tokens::secondary_hover()))
                 .child(icon("plus", 13.))
-                .child("Add another account\u{2019}s key")
+                .child(t!("settingswindow3-account-add"))
                 .on_click({
                     let window = window.clone();
                     move |_, _, cx| open_publishing(window.clone(), cx)
@@ -870,10 +931,16 @@ impl SettingsWindow {
         let status = match (signed_in, &studio_presence.user_names) {
             (false, _) => String::new(),
             (true, Some((name, display))) if name.is_empty() || name == display => {
-                format!("Signed in as {display}")
+                t!("settingswindow3-signin-as", display = display)
             }
-            (true, Some((name, display))) => format!("Signed in as {display} (@{name})"),
-            (true, None) => "Signed in".to_string(),
+            (true, Some((name, display))) => {
+                t!(
+                    "settingswindow3-signin-as-user",
+                    display = display,
+                    name = name
+                )
+            }
+            (true, None) => t!("settingswindow3-signin-done").to_string(),
         };
         let sign_in_control = if signed_in {
             h_flex()
@@ -881,16 +948,21 @@ impl SettingsWindow {
                 .items_center()
                 .child(text(12., 16.).text_color(tokens::text2()).child(status))
                 .child(
-                    ui::button("roblox-sign-out", "Sign out", ui::Weight::Secondary, true)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.shell.update(cx, |shell, cx| shell.roblox_sign_out(cx));
-                        })),
+                    ui::button(
+                        "roblox-sign-out",
+                        t!("settingswindow3-signin-out"),
+                        ui::Weight::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.shell.update(cx, |shell, cx| shell.roblox_sign_out(cx));
+                    })),
                 )
         } else {
             h_flex().child(
                 ui::button(
                     "roblox-sign-in",
-                    "Sign in\u{2026}",
+                    t!("settingswindow3-signin-in"),
                     ui::Weight::Primary,
                     true,
                 )
@@ -912,31 +984,26 @@ impl SettingsWindow {
                 ..Section::new(
                     "Roblox",
                     vec![
-                        Row::new("Accounts", div())
-                            .describe(
-                                "One key per Roblox account; switch without pasting keys again.",
-                            )
+                        Row::new(t!("settingswindow3-accounts"), div())
+                            .describe(t!("settingswindow3-accounts-describe"))
                             .below(accounts),
-                        Row::new("Roblox sign-in", sign_in_control).describe(
-                            "Used for \u{201c}In Studio\u{201d} on your profile and for archiving from Home. Stored in your system keychain.",
-                        ),
+                        Row::new(t!("settingswindow3-signin-row"), sign_in_control)
+                            .describe(t!("settingswindow3-signin-describe")),
                         Row::new(
-                            "Show \u{201c}In Studio\u{201d} on Roblox",
+                            t!("settingswindow3-studio-presence"),
                             toggle(
                                 "studio-presence",
                                 presence,
                                 self.set(move |shell, cx| shell.set_studio_presence(!presence, cx)),
                             ),
                         )
-                        .describe(
-                            "Your friends see you in Studio, with the place when it\u{2019}s linked.",
-                        )
+                        .describe(t!("settingswindow3-studio-presence-describe"))
                         .changed(presence, |shell, cx| shell.set_studio_presence(false, cx)),
                         {
                             let offline = rbx_net::forced();
                             let detected = rbx_net::status() == rbx_net::Status::Detected;
                             let control = if rbx_net::env_forced() {
-                                readout("On (RBX_NATIVE_OFFLINE)").into_any_element()
+                                readout(t!("settingswindow3-offline-env")).into_any_element()
                             } else {
                                 toggle(
                                     "offline-mode",
@@ -945,13 +1012,13 @@ impl SettingsWindow {
                                 )
                                 .into_any_element()
                             };
-                            Row::new("Offline mode", control)
-                            .describe(if detected {
-                                "Roblox can\u{2019}t be reached right now, so RbxNative is offline already. Publishing, cloud places, DataStores and Play (real client) wait for the network; Play (local) and cached assets keep working."
-                            } else {
-                                "Work without the network: nothing reaches Roblox or the web. Publishing, cloud places, DataStores and Play (real client) are off; Play (local) and cached assets keep working."
-                            })
-                            .changed(offline, |shell, cx| shell.set_offline(false, cx))
+                            Row::new(t!("settingswindow3-offline"), control)
+                                .describe(if detected {
+                                    t!("settingswindow3-offline-detected")
+                                } else {
+                                    t!("settingswindow3-offline-describe")
+                                })
+                                .changed(offline, |shell, cx| shell.set_offline(false, cx))
                         },
                     ],
                 )
@@ -971,19 +1038,17 @@ impl SettingsWindow {
                                 self.set(move |shell, cx| shell.set_discord_presence(!enabled, cx)),
                             ),
                         )
-                        .describe(
-                            "Show \u{201c}Editing in RbxNative\u{201d} on your Discord profile.",
-                        )
+                        .describe(t!("settingswindow3-discord-describe"))
                         .changed(enabled, |shell, cx| shell.set_discord_presence(false, cx)),
                         Row::new(
-                            "Hide place and script names",
+                            t!("settingswindow3-discord-hide"),
                             toggle(
                                 "discord-hide-names",
                                 hide,
                                 self.set(move |shell, cx| shell.set_discord_hide_names(!hide, cx)),
                             ),
                         )
-                        .describe("Show only that you\u{2019}re in RbxNative.")
+                        .describe(t!("settingswindow3-discord-hide-describe"))
                         .indent()
                         .changed(!hide, |shell, cx| shell.set_discord_hide_names(true, cx)),
                     ],

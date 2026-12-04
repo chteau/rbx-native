@@ -93,17 +93,17 @@ impl CloudDraft {
             CloudField::VoiceChat => CloudValue::Bool(exp.voice_chat_enabled),
             CloudField::PrivateServers => CloudValue::Price(exp.private_server_price_robux),
             CloudField::Visibility => CloudValue::Fixed(match &exp.visibility {
-                Visibility::Public => "Public".to_string(),
-                Visibility::Private => "Private".to_string(),
+                Visibility::Public => t!("gamesettings3-public").to_string(),
+                Visibility::Private => t!("gamesettings3-private").to_string(),
                 Visibility::Other(word) => word.clone(),
             }),
             CloudField::AgeRating => CloudValue::Fixed(
                 match exp.age_rating.as_deref() {
-                    Some("ALL") => "All ages",
+                    Some("ALL") => t!("gamesettings3-age-all"),
                     Some("9_PLUS") => "9+",
                     Some("13_PLUS") => "13+",
                     Some("17_PLUS") => "17+",
-                    _ => "Not rated",
+                    _ => t!("gamesettings3-age-not-rated"),
                 }
                 .to_string(),
             ),
@@ -352,10 +352,10 @@ pub(super) fn parse_local(
         LocalKind::Bool => match text.to_ascii_lowercase().as_str() {
             "true" => Ok(Variant::Bool(true)),
             "false" => Ok(Variant::Bool(false)),
-            _ => Err("Enter true or false.".to_string()),
+            _ => Err(t!("gamesettings3-enter-bool").to_string()),
         },
         LocalKind::Float { min, max } => {
-            let range = format!("Enter a number from {min} to {max}.");
+            let range = t!("gamesettings3-enter-number", min = min, max = max);
             match text.parse::<f32>() {
                 Ok(v) if v.is_finite() && (min..=max).contains(&v) => Ok(Variant::Float32(v)),
                 _ => Err(range),
@@ -369,7 +369,7 @@ pub(super) fn parse_local(
                 .map(|(_, value)| Variant::Enum(*value))
                 .ok_or_else(|| {
                     let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
-                    format!("Enter one of: {}.", names.join(", "))
+                    t!("gamesettings3-enter-one-of", names = names.join(", "))
                 })
         }
     }

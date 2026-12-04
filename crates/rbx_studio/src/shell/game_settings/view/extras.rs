@@ -17,17 +17,13 @@ use super::super::{tokens, GameSettingsWindow, Loading};
 use super::id;
 use super::rows::row;
 
-const SIGNED_OUT: &str =
-    "Changing this needs a Roblox sign-in: Settings \u{203a} Account \u{203a} Roblox sign-in";
+const SIGNED_OUT: &str = key!("gamesettings3-signed-out");
 // Studio's own label and text (Security page).
-const API_LABEL: &str = "Enable Studio Access to API Services";
-const API_DESCRIPTION: &str = "Enables Studio access to experience services such as Data Stores";
-const ICON_DESCRIPTION: &str =
-    "A square PNG or JPEG, 512\u{d7}512 works best. Roblox reviews it before anyone sees it.";
-const THUMBNAILS_DESCRIPTION: &str =
-    "Up to 10, 1920\u{d7}1080 works best. Reorder them on the Creator Hub.";
-const GENRE_DESCRIPTION: &str =
-    "Set on the Creator Hub, which allows a change once every three months.";
+const API_LABEL: &str = key!("gamesettings3-api-access");
+const API_DESCRIPTION: &str = key!("gamesettings3-api-access-describe");
+const ICON_DESCRIPTION: &str = key!("gamesettings3-icon-describe");
+const THUMBNAILS_DESCRIPTION: &str = key!("gamesettings3-thumbnails-describe");
+const GENRE_DESCRIPTION: &str = key!("gamesettings3-genre-describe");
 
 const THUMB_W: f32 = 144.;
 const THUMB_H: f32 = 81.;
@@ -58,8 +54,8 @@ impl GameSettingsWindow {
             .into_any_element()
         });
         vec![row(
-            API_LABEL,
-            API_DESCRIPTION,
+            crate::i18n::text(API_LABEL),
+            crate::i18n::text(API_DESCRIPTION),
             None,
             self.extras.api_access.pending().is_some(),
             control,
@@ -76,17 +72,24 @@ impl GameSettingsWindow {
     ) -> Option<AnyElement> {
         if self.team_create.web.is_none() {
             return Some(
-                ui::disabled_button(id(prefix, "off"), "Sign in to change")
-                    .tooltip(|window, cx| crate::shell::tooltip::text(SIGNED_OUT, window, cx))
+                ui::disabled_button(id(prefix, "off"), t!("gamesettings3-sign-in-to-change"))
+                    .tooltip(|window, cx| {
+                        crate::shell::tooltip::text(crate::i18n::text(SIGNED_OUT), window, cx)
+                    })
                     .into_any_element(),
             );
         }
         match &self.extras.loading {
             Loading::Busy => Some(ui::spinner(prefix, 16.)),
             Loading::Failed(_) => Some(
-                ui::button(id(prefix, "retry"), "Try again", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.load_extras(cx)))
-                    .into_any_element(),
+                ui::button(
+                    id(prefix, "retry"),
+                    t!("gamesettings3-try-again"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.load_extras(cx)))
+                .into_any_element(),
             ),
             Loading::Idle if self.extras.media.remote().is_none() => Some(ui::spinner(prefix, 16.)),
             Loading::Idle => None,
@@ -131,7 +134,11 @@ impl GameSettingsWindow {
                             .right_0()
                             .bottom(px(4.))
                             .justify_center()
-                            .child(ui::tag("In review", ui::accent(), ui::wash())),
+                            .child(ui::tag(
+                                t!("gamesettings3-in-review"),
+                                ui::accent(),
+                                ui::wash(),
+                            )),
                     )
                 });
             h_flex()
@@ -139,14 +146,14 @@ impl GameSettingsWindow {
                 .items_center()
                 .child(icon)
                 .child(
-                    kit::secondary_button("gs-icon-pick", "image-up", "Change\u{2026}")
+                    kit::secondary_button("gs-icon-pick", "image-up", t!("gamesettings3-change"))
                         .on_click(cx.listener(|this, _, _, cx| this.pick_image(true, cx))),
                 )
                 .into_any_element()
         });
         row(
-            "Icon",
-            ICON_DESCRIPTION,
+            t!("gamesettings3-icon"),
+            crate::i18n::text(ICON_DESCRIPTION),
             None,
             media.icon.is_some(),
             control,
@@ -159,17 +166,17 @@ impl GameSettingsWindow {
         let waiting = self.waiting("gs-thumbs", cx);
         let edited = media.thumbnails_dirty();
         let head = row(
-            "Thumbnails",
-            THUMBNAILS_DESCRIPTION,
+            t!("gamesettings3-thumbnails"),
+            crate::i18n::text(THUMBNAILS_DESCRIPTION),
             None,
             edited,
             waiting.unwrap_or_else(|| {
                 kit::text(11.5, 16.)
                     .text_color(tokens::text3())
-                    .child(format!(
-                        "{} of {}",
-                        media.slots.len(),
-                        rbx_cloud::MAX_THUMBNAILS
+                    .child(t!(
+                        "gamesettings3-count-of",
+                        count = media.slots.len(),
+                        max = rbx_cloud::MAX_THUMBNAILS
                     ))
                     .into_any_element()
             }),
@@ -198,7 +205,7 @@ impl GameSettingsWindow {
                 ))
                 .when(reviewing, |d| {
                     d.child(div().absolute().left(px(4.)).bottom(px(4.)).child(ui::tag(
-                        "In review",
+                        t!("gamesettings3-in-review"),
                         ui::accent(),
                         ui::wash(),
                     )))
@@ -221,7 +228,7 @@ impl GameSettingsWindow {
                 .text_color(tokens::text2())
                 .hover(|d| d.bg(tokens::hover()))
                 .child(kit::icon("plus", 14.))
-                .child(kit::text(11.5, 16.).child("Add"))
+                .child(kit::text(11.5, 16.).child(t!("gamesettings3-add")))
                 .on_click(cx.listener(|this, _, _, cx| this.pick_image(false, cx)))
         });
         v_flex()
@@ -245,7 +252,7 @@ impl GameSettingsWindow {
         let control = self.waiting("gs-genre", cx).unwrap_or_else(|| {
             let genre = self.extras.genre.as_ref();
             let text = match genre.and_then(|g| g.genre.as_deref()) {
-                None => "Not set".to_string(),
+                None => t!("gamesettings3-not-set").to_string(),
                 Some(id) => match genre.and_then(|g| g.subgenre.as_deref()) {
                     Some(sub) => format!("{} \u{203a} {}", genre_name(id), genre_name(sub)),
                     None => genre_name(id),
@@ -256,12 +263,22 @@ impl GameSettingsWindow {
                 .child(text)
                 .into_any_element()
         });
-        let description = v_flex().child(GENRE_DESCRIPTION).child(creator_hub_link(
-            "gs-genre-manage",
-            "Manage on Creator Hub",
-            universe_id,
-        ));
-        row("Genre", description, None, false, control, None)
+        let description =
+            v_flex()
+                .child(crate::i18n::text(GENRE_DESCRIPTION))
+                .child(creator_hub_link(
+                    "gs-genre-manage",
+                    t!("gamesettings3-manage-on-hub"),
+                    universe_id,
+                ));
+        row(
+            t!("gamesettings3-genre"),
+            description,
+            None,
+            false,
+            control,
+            None,
+        )
     }
 }
 

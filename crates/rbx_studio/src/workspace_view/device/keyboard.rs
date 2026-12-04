@@ -452,7 +452,7 @@ pub(super) fn cover(
         .justify_center()
         .text_size(m.px(11.0))
         .text_color(hex(m.palette.faint))
-        .child("Keyboard cover \u{2014} not reported to the game");
+        .child(t!("misc11-keyboard-cover-note"));
     div()
         .absolute()
         .left(place.left)

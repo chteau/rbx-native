@@ -23,6 +23,7 @@ use crate::transform;
 /// A constraint the Constraint tool makes, as its menu lists it.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::shell) struct ConstraintKind {
+    /// A catalog key.
     pub(in crate::shell) label: &'static str,
     pub(in crate::shell) class: &'static str,
     /// Acts on one attachment: one click makes it.
@@ -40,25 +41,65 @@ const fn kind(label: &'static str, class: &'static str, single: bool) -> Constra
 /// Model › Constraint's menu, in Studio 0.748's order (its three columns
 /// read top to bottom, left to right).
 pub(in crate::shell) static CONSTRAINTS: [ConstraintKind; 19] = [
-    kind("Align Position", "AlignPosition", false),
-    kind("Align Orientation", "AlignOrientation", false),
-    kind("Angular Velocity", "AngularVelocity", true),
-    kind("Animation Constraint", "AnimationConstraint", false),
-    kind("Ball in Socket", "BallSocketConstraint", false),
-    kind("Cylindrical", "CylindricalConstraint", false),
-    kind("Hinge", "HingeConstraint", false),
-    kind("Linear Velocity", "LinearVelocity", true),
-    kind("Line Force", "LineForce", false),
-    kind("Plane", "PlaneConstraint", false),
-    kind("Prismatic", "PrismaticConstraint", false),
-    kind("Rigid Constraint", "RigidConstraint", false),
-    kind("Rod", "RodConstraint", false),
-    kind("Rope", "RopeConstraint", false),
-    kind("Spring", "SpringConstraint", false),
-    kind("Torque", "Torque", true),
-    kind("Torsion Spring", "TorsionSpringConstraint", false),
-    kind("Universal", "UniversalConstraint", false),
-    kind("Vector Force", "VectorForce", true),
+    kind(
+        key!("constrainttool-align-position"),
+        "AlignPosition",
+        false,
+    ),
+    kind(
+        key!("constrainttool-align-orientation"),
+        "AlignOrientation",
+        false,
+    ),
+    kind(
+        key!("constrainttool-angular-velocity"),
+        "AngularVelocity",
+        true,
+    ),
+    kind(
+        key!("constrainttool-animation-constraint"),
+        "AnimationConstraint",
+        false,
+    ),
+    kind(
+        key!("constrainttool-ball-socket"),
+        "BallSocketConstraint",
+        false,
+    ),
+    kind(
+        key!("constrainttool-cylindrical"),
+        "CylindricalConstraint",
+        false,
+    ),
+    kind(key!("constrainttool-hinge"), "HingeConstraint", false),
+    kind(
+        key!("constrainttool-linear-velocity"),
+        "LinearVelocity",
+        true,
+    ),
+    kind(key!("constrainttool-line-force"), "LineForce", false),
+    kind(key!("constrainttool-plane"), "PlaneConstraint", false),
+    kind(
+        key!("constrainttool-prismatic"),
+        "PrismaticConstraint",
+        false,
+    ),
+    kind(key!("constrainttool-rigid"), "RigidConstraint", false),
+    kind(key!("constrainttool-rod"), "RodConstraint", false),
+    kind(key!("constrainttool-rope"), "RopeConstraint", false),
+    kind(key!("constrainttool-spring"), "SpringConstraint", false),
+    kind(key!("constrainttool-torque"), "Torque", true),
+    kind(
+        key!("constrainttool-torsion-spring"),
+        "TorsionSpringConstraint",
+        false,
+    ),
+    kind(
+        key!("constrainttool-universal"),
+        "UniversalConstraint",
+        false,
+    ),
+    kind(key!("constrainttool-vector-force"), "VectorForce", true),
 ];
 
 /// The constraints drawn as a visible line or coil, which the tool makes

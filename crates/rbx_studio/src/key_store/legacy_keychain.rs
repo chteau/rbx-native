@@ -91,14 +91,20 @@ pub(super) fn delete(server: &str) -> anyhow::Result<bool> {
         if status == NOT_FOUND {
             return Ok(deleted);
         }
-        anyhow::ensure!(status == 0, "finding the keychain entry failed: {status}");
+        anyhow::ensure!(
+            status == 0,
+            t!("misc2-keychain-find-failed", status = status)
+        );
         // SAFETY: `item` is the +1 reference the search returned.
         let status = unsafe {
             let status = SecKeychainItemDelete(item);
             CFRelease(item);
             status
         };
-        anyhow::ensure!(status == 0, "delete password failed: {status}");
+        anyhow::ensure!(
+            status == 0,
+            t!("misc2-keychain-delete-failed", status = status)
+        );
         deleted = true;
     }
     Ok(deleted)

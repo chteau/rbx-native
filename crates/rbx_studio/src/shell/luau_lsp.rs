@@ -86,8 +86,7 @@ impl Shell {
         }
         let place = super::play::live::edit_dom_of(&self.dom, &self.play.live);
         if let Err(error) = self.lsp.mirror.sync(place, &self.database) {
-            self.lsp.status =
-                Status::Failed(format!("could not write the place for luau-lsp: {error}"));
+            self.lsp.status = Status::Failed(t!("misc2-lsp-write-failed", error = error));
             return;
         }
         self.lsp.synced = Some(self.history.revision());

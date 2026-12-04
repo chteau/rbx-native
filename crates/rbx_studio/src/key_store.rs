@@ -281,9 +281,7 @@ pub(crate) async fn switch(id: u32, cx: &mut AsyncApp) -> anyhow::Result<()> {
         .and_then(|(_, secret)| String::from_utf8(secret).ok())
         .map(|secret| secret.trim().to_string())
         .filter(|secret| !secret.is_empty())
-        .ok_or_else(|| {
-            anyhow::anyhow!("That account's key is no longer in the system keychain.")
-        })?;
+        .ok_or_else(|| anyhow::anyhow!(t!("misc2-key-account-missing")))?;
     save(ApiKey::new(secret), cx).await?;
     let mut index = accounts();
     if index.set_active(id) {

@@ -530,6 +530,8 @@ pub(crate) struct Shell {
     /// like `output_filter` beside it, a log you are still reading is not a
     /// setting.
     output_search: Entity<InputState>,
+    /// The UI language the placeholders set in [`Shell::new`] are in.
+    lang: usize,
     /// The Argon dock's own state: its fields, the level it edits, the
     /// bounds its last frame had, see `shell::argon_dock`.
     argon_ui: argon_dock::ArgonDock,
@@ -910,14 +912,16 @@ impl Shell {
             },
         );
 
-        let wally_query = cx.new(|cx| InputState::new(window, cx).placeholder("Search Wally"));
+        let wally_query =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-search-wally")));
         let wally_query_changed = cx.subscribe(&wally_query, |shell, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 shell.wally_query_changed(cx);
             }
         });
 
-        let layout_name = cx.new(|cx| InputState::new(window, cx).placeholder("New layout name"));
+        let layout_name = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t!("misc4-layout-name-placeholder")));
         let layout_named = cx.subscribe_in(
             &layout_name,
             window,
@@ -935,7 +939,8 @@ impl Shell {
             }
         });
 
-        let rig_user = cx.new(|cx| InputState::new(window, cx).placeholder("UserId, e.g. 156"));
+        let rig_user =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-rig-user-placeholder")));
         let rig_user_entered = cx.subscribe(&rig_user, |shell, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 shell.confirm_rig_dialog(cx);
@@ -1000,10 +1005,10 @@ impl Shell {
                 shell.output.push_warning(warning);
             }
             if !offline.is_empty() {
-                shell.output.push_warning(&format!(
-                    "{} asset(s) aren\u{2019}t cached and can\u{2019}t be fetched offline. {}.",
-                    offline.len(),
-                    rbx_net::status().reason()
+                shell.output.push_warning(&t!(
+                    "misc4-assets-offline",
+                    count = offline.len(),
+                    reason = rbx_net::status().reason()
                 ));
             }
             cx.notify();
@@ -1180,7 +1185,8 @@ impl Shell {
             output_scroll: ScrollHandle::new(),
             viewport_scroll: ScrollHandle::new(),
             viewport_rows: Rc::default(),
-            output_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
+            output_search: cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-search"))),
+            lang: crate::i18n::generation(),
             roblox: roblox_publish::RobloxPublish::new(cx),
             close_prompt: false,
             after_close: Default::default(),
@@ -2328,8 +2334,10 @@ impl Shell {
             Some(name) => match crate::packs::IconOverlay::load(name) {
                 Some(overlay) => Some(overlay),
                 None => {
-                    self.output
-                        .push_warning(&format!("icon pack {name:?} could not be loaded"));
+                    self.output.push_warning(&t!(
+                        "misc4-icon-pack-load-failed",
+                        name = format!("{name:?}")
+                    ));
                     cx.notify();
                     return;
                 }
@@ -2340,7 +2348,7 @@ impl Shell {
         self.appearance.icon_pack = name;
         if let Err(err) = self.appearance.save_icon_pack() {
             self.output
-                .push_warning(&format!("could not remember the icon pack: {err}"));
+                .push_warning(&t!("misc4-icon-pack-save-failed", error = err));
         }
         self.explorer = Rc::new(self.explorer.set_icon_pack(
             self.icon_pack,
@@ -2433,7 +2441,7 @@ impl Shell {
         };
         if let Err(err) = settings.save() {
             self.output
-                .push_warning(&format!("could not save settings: {err}"));
+                .push_warning(&t!("misc4-settings-save-failed", error = err));
         }
 
         // Save the current dock layout state
@@ -2511,6 +2519,23 @@ impl Render for Shell {
         self.tab_order.restart();
         if std::mem::take(&mut self.retitle) {
             window.set_window_title(&self.title);
+        }
+        if crate::i18n::changed(&mut self.lang) {
+            for (input, hint) in [
+                (&self.output_search, t!("misc4-search")),
+                (&self.wally_query, t!("misc4-search-wally")),
+                (&self.layout_name, t!("misc4-layout-name-placeholder")),
+                (&self.rig_user, t!("misc4-rig-user-placeholder")),
+            ] {
+                input.update(cx, |state, cx| state.set_placeholder(hint, window, cx));
+            }
+            // In query mode the field shows an example query, not words.
+            let example = query_select::placeholder(true);
+            if *self.search.read(cx).presentation().placeholder() != example {
+                self.search.update(cx, |state, cx| {
+                    state.set_placeholder(query_select::placeholder(false), window, cx)
+                });
+            }
         }
         // Before the tree is built, so the box this focuses is in the very
         // frame that hands it the caret, see `Shell::focus_explorer_edit`.

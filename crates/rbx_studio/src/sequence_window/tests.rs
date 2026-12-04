@@ -29,7 +29,7 @@ fn a_colour_stop_has_a_time_and_nothing_else_to_type() {
     assert_eq!(
         sequence_fields(Kind::Color)
             .iter()
-            .map(|(_, label)| *label)
+            .map(|(_, label)| crate::i18n::text(label))
             .collect::<Vec<_>>(),
         vec!["Time"]
     );

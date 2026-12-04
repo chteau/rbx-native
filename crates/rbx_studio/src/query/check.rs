@@ -37,15 +37,24 @@ pub(super) fn enum_items(
             if items.iter().any(|name| name.eq_ignore_ascii_case(item)) {
                 return Ok(());
             }
-            let kind = enums.iter().copied().collect::<Vec<_>>().join(" or ");
-            let mut message = format!("\"{item}\" is not a {kind} item");
+            let kind = enums
+                .iter()
+                .map(|name| name.to_string())
+                .reduce(|first, second| t!("query-either-kind", first = first, second = second))
+                .unwrap_or_default();
             let lower = item.to_lowercase();
-            if let Some(near) = items
+            let message = match items
                 .iter()
                 .min_by_key(|name| distance(&name.to_lowercase(), &lower))
             {
-                message.push_str(&format!("; did you mean \"{near}\"?"));
-            }
+                Some(near) => t!(
+                    "query-not-item-suggest",
+                    item = item,
+                    kind = kind,
+                    near = near
+                ),
+                None => t!("query-not-item", item = item, kind = kind),
+            };
             Err(QueryError {
                 message,
                 span: span.clone(),

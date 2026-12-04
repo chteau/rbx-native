@@ -48,6 +48,7 @@ pub(in crate::shell) struct ExportDraft {
     embed: bool,
     /// The file's size with the place in, and without.
     sizes: (u64, u64),
+    lang: usize,
 }
 
 impl ExportDraft {
@@ -110,21 +111,28 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(draft) = self.playtests.export.as_mut() {
+            if crate::i18n::changed(&mut draft.lang) {
+                draft.note.update(cx, |state, cx| {
+                    state.set_placeholder(t!("playtests2-note-placeholder"), window, cx)
+                });
+            }
+        }
         let Some(path) = self.playtests.export_request.take() else {
             return;
         };
         let recording = match self.playtests_recording(&path) {
             Ok(recording) => (*recording).clone(),
-            Err(err) => return self.warn(format!("Export repro: {err}"), cx),
+            Err(err) => return self.warn(t!("playtests2-export-failed", error = err), cx),
         };
         self.flush_script_edits(cx);
         let place = match crate::save::Format::Binary.encode(&self.dom) {
             Ok(bytes) => bytes,
-            Err(err) => return self.warn(format!("Export repro: {err}"), cx),
+            Err(err) => return self.warn(t!("playtests2-export-failed", error = err), cx),
         };
         let link = crate::home::link_of(&self.path);
         let note =
-            cx.new(|cx| InputState::new(window, cx).placeholder("What went wrong? (optional)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("playtests2-note-placeholder")));
         note.update(cx, |state, cx| state.focus(window, cx));
         let mut draft = ExportDraft {
             recording,
@@ -135,6 +143,7 @@ impl Shell {
             note,
             embed: true,
             sizes: (0, 0),
+            lang: crate::i18n::generation(),
         };
         let size = |embed| draft.pack(embed, "").map_or(0, |bytes| bytes.len() as u64);
         draft.sizes = (size(true), size(false));
@@ -149,7 +158,7 @@ impl Shell {
         let note = draft.note.read(cx).value().to_string();
         let bytes = match draft.pack(draft.embed, &note) {
             Ok(bytes) => bytes,
-            Err(err) => return self.warn(format!("Export repro: {err}"), cx),
+            Err(err) => return self.warn(t!("playtests2-export-failed", error = err), cx),
         };
         cx.notify();
         let file_name = format!(
@@ -178,7 +187,10 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| match picked {
                 Ok(Some(path)) => shell.playtests_write_repro(&with_extension(&path), &bytes, cx),
                 Ok(None) => {}
-                Err(err) => shell.warn(format!("Export repro: no save dialog: {err:#}"), cx),
+                Err(err) => shell.warn(
+                    t!("playtests2-export-no-dialog", error = format!("{err:#}")),
+                    cx,
+                ),
             });
         })
         .detach();
@@ -186,12 +198,12 @@ impl Shell {
 
     fn playtests_write_repro(&mut self, path: &Path, bytes: &[u8], cx: &mut Context<Self>) {
         let feedback = match crate::save::write_atomic(path, bytes) {
-            Ok(()) => Feedback::Output(format!(
-                "Exported the repro to {} ({}).",
-                path.display(),
-                repro::size_label(bytes.len() as u64)
+            Ok(()) => Feedback::Output(t!(
+                "playtests2-exported",
+                path = path.display(),
+                size = repro::size_label(bytes.len() as u64)
             )),
-            Err(err) => Feedback::Warning(format!("Could not export the repro: {err}")),
+            Err(err) => Feedback::Warning(t!("playtests2-export-write-failed", error = err)),
         };
         self.output.push(REPRO_SOURCE, feedback);
         cx.notify();
@@ -201,7 +213,7 @@ impl Shell {
     pub(super) fn playtests_copy_report(&mut self, path: &Path, cx: &mut Context<Self>) {
         let recording = match self.playtests_recording(path) {
             Ok(recording) => recording,
-            Err(err) => return self.warn(format!("Copy bug report: {err}"), cx),
+            Err(err) => return self.warn(t!("playtests2-report-failed", error = err), cx),
         };
         let note = match &self.playtests.repro {
             Some(repro) if repro.file == path => repro.note.as_str(),
@@ -212,10 +224,7 @@ impl Shell {
         )));
         self.output.push(
             REPRO_SOURCE,
-            Feedback::Output(format!(
-                "Copied a bug report for {} to the clipboard.",
-                recording.name
-            )),
+            Feedback::Output(t!("playtests2-report-copied", name = recording.name)),
         );
         cx.notify();
     }
@@ -244,14 +253,17 @@ impl Shell {
                 .players
                 .iter()
                 .find(|player| player.user == user)
-                .map_or_else(|| format!("player {user}"), |player| player.name.clone())
+                .map_or_else(
+                    || t!("playtests2-player-fallback", user = user),
+                    |player| player.name.clone(),
+                )
         };
         self.output.push(
             REPRO_SOURCE,
-            Feedback::Info(format!(
-                "Replaying {} from {}, read-only.",
-                recording.name,
-                opened.file.display()
+            Feedback::Info(t!(
+                "playtests2-replaying",
+                name = recording.name,
+                file = opened.file.display()
             )),
         );
         for note in &opened.notes {
@@ -266,9 +278,12 @@ impl Shell {
                 EventKind::Chat => {
                     Feedback::Output(format!("[{at}] {}: {}", name_of(event.user), event.label))
                 }
-                EventKind::Mark => {
-                    Feedback::Info(format!("[{at}] mark {} {}", event.label, event.data))
-                }
+                EventKind::Mark => Feedback::Info(t!(
+                    "playtests2-mark-line",
+                    at = at,
+                    label = event.label,
+                    data = event.data
+                )),
                 _ => continue,
             };
             self.output.push(REPRO_SOURCE, line);
@@ -326,13 +341,13 @@ impl Shell {
                                 .text_size(tokens::text_xs())
                                 .text_color(tokens::text())
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Repro {file} · read-only")),
+                                .child(t!("playtests2-card-title", file = file)),
                         )
                         .child(
                             ui::icon_button(
                                 "playtests-copy-report",
                                 "clipboard-copy",
-                                "Copy bug report",
+                                t!("playtests2-copy-report"),
                                 Weight::Secondary,
                                 true,
                             )
@@ -345,9 +360,10 @@ impl Shell {
                     div()
                         .text_size(tokens::text_xs())
                         .text_color(tokens::text2())
-                        .child(format!(
-                            "Made with RbxNative {} on {made}",
-                            repro.editor_version
+                        .child(t!(
+                            "playtests2-made-with",
+                            version = repro.editor_version,
+                            date = made
                         )),
                 )
                 .when(!repro.note.is_empty(), |card| {
@@ -381,12 +397,11 @@ impl Shell {
         let size = if embed { draft.sizes.0 } else { draft.sizes.1 };
         let small = |text: String, color: Rgba| ui::text(12., 18.).text_color(color).child(text);
         let warning = if embed {
-            "Including the place shares all of it: every script, model and asset id in it. Only send this file to people you'd give the place to."
-                .to_owned()
+            t!("playtests2-warning-embed").to_owned()
         } else {
-            format!(
-                "Only the place's id and a hash go in. Whoever opens it needs their own copy of place {} to see it under the replay.",
-                draft.place_id.unwrap_or_default()
+            t!(
+                "playtests2-warning-hash",
+                id = draft.place_id.unwrap_or_default()
             )
         };
         let toggle = rows::checkbox("playtests-export-embed", embed, {
@@ -409,7 +424,7 @@ impl Shell {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(small("Note".into(), tokens::text2()))
+                    .child(small(t!("playtests2-note-label").into(), tokens::text2()))
                     .child(Input::new(&draft.note)),
             )
             .child(
@@ -422,14 +437,12 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .gap(px(2.))
-                            .child(small("Include the place".into(), tokens::text()))
+                            .child(small(t!("playtests2-include-place").into(), tokens::text()))
                             .child(small(
                                 if published {
-                                    "Lets anyone replay it over the exact place it was recorded in."
-                                        .into()
+                                    t!("playtests2-include-published").into()
                                 } else {
-                                    "This place isn't published, so the repro has to carry it."
-                                        .into()
+                                    t!("playtests2-include-unpublished").into()
                                 },
                                 tokens::text2(),
                             )),
@@ -459,11 +472,11 @@ impl Shell {
                     ),
             )
             .child(small(
-                format!(
-                    "{} · {} · repro file {}",
-                    draft.recording.name,
-                    clock(draft.recording.duration),
-                    repro::size_label(size)
+                t!(
+                    "playtests2-size-line",
+                    name = draft.recording.name,
+                    duration = clock(draft.recording.duration),
+                    size = repro::size_label(size)
                 ),
                 tokens::text2(),
             ));
@@ -471,19 +484,29 @@ impl Shell {
             ui::dialog(
                 480.,
                 ui::dialog_glyph("package", ui::accent(), ui::wash()),
-                "Export repro",
-                "One file with this recording and what it needs to replay it, to attach to a bug report.",
+                t!("playtests2-dialog-title"),
+                t!("playtests2-dialog-describe"),
                 Some(body.into_any_element()),
                 vec![
-                    ui::button("playtests-export-cancel", "Cancel", Weight::Secondary, false)
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.playtests.export = None;
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    ui::button("playtests-export-save", "Export…", Weight::Primary, false)
-                        .on_click(cx.listener(|shell, _, _, cx| shell.playtests_export_confirm(cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "playtests-export-cancel",
+                        t!("playtests2-cancel"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.playtests.export = None;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                    ui::button(
+                        "playtests-export-save",
+                        t!("playtests2-export"),
+                        Weight::Primary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| shell.playtests_export_confirm(cx)))
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),

@@ -48,6 +48,7 @@ pub(crate) struct SyncWindow {
     pub(super) targets: Vec<Target>,
     pub(super) notice: Option<String>,
     pub(super) scroll: ScrollHandle,
+    lang: usize,
 }
 
 impl GameWorkspace {
@@ -68,7 +69,7 @@ impl GameWorkspace {
         };
         let game = cx.weak_entity();
         let main = window.window_handle();
-        let title = format!("Sync Shared \u{2014} {}", self.manifest.name);
+        let title = t!("game-sync-window-title", name = &self.manifest.name);
         cx.defer(move |cx| {
             let opened = super::secondary_window(title, (780., 600.), cx, {
                 let game = game.clone();
@@ -82,6 +83,7 @@ impl GameWorkspace {
                         targets: Vec::new(),
                         notice: None,
                         scroll: ScrollHandle::new(),
+                        lang: crate::i18n::generation(),
                     };
                     sync.refresh(cx);
                     sync
@@ -136,8 +138,8 @@ impl SyncWindow {
             target.apply = target.changed();
             self.targets.push(target);
         }
-        self.notice =
-            (!failures.is_empty()).then(|| format!("Couldn\u{2019}t read {}", failures.join("; ")));
+        self.notice = (!failures.is_empty())
+            .then(|| t!("game-sync-read-failed", failures = failures.join("; ")));
         cx.notify();
     }
 
@@ -191,9 +193,11 @@ impl SyncWindow {
                         Ok(shell) => {
                             let count = shell
                                 .update(cx, |shell, cx| shell.apply_shared(&source, window, cx));
-                            report.push(format!("{label}: {count} updated"));
+                            report.push(tn!(count, "game-sync-updated", label = label));
                         }
-                        Err(err) => report.push(format!("{label}: couldn\u{2019}t open ({err})")),
+                        Err(err) => {
+                            report.push(t!("game-sync-open-failed", label = label, err = err))
+                        }
                     }
                 }
                 cx.notify();
@@ -202,12 +206,9 @@ impl SyncWindow {
         });
         self.refresh(cx);
         self.notice = Some(match outcome {
-            Ok(Ok(Some(report))) if report.is_empty() => "Nothing to apply.".to_owned(),
-            Ok(Ok(Some(report))) => format!(
-                "Applied. {}. Ctrl+Z in a place undoes its part.",
-                report.join(", ")
-            ),
-            _ => "The game window is gone.".to_owned(),
+            Ok(Ok(Some(report))) if report.is_empty() => t!("game-sync-nothing").to_owned(),
+            Ok(Ok(Some(report))) => t!("game-sync-applied", report = report.join(", ")),
+            _ => t!("game-window-gone").to_owned(),
         });
     }
 }
@@ -238,11 +239,7 @@ impl Shell {
             })
             .collect();
         if marked.is_empty() {
-            self.warn(
-                "Mark as Shared: select a Model, Folder or ModuleScript that is not shared yet."
-                    .into(),
-                cx,
-            );
+            self.warn(t!("game-mark-nothing").into(), cx);
             return;
         }
         self.push_history();
@@ -252,10 +249,10 @@ impl Shell {
         self.finish_shared_edit(cx);
         self.output.push(
             "Game",
-            crate::command_bar::Feedback::Info(format!(
-                "Marked {} as shared ({} attribute). Sync Shared copies it to every place holding the same id.",
-                plural(marked.len()),
-                shared::SHARED_ATTRIBUTE
+            crate::command_bar::Feedback::Info(t!(
+                "game-mark-done",
+                instances = tn!(marked.len(), "game-instances"),
+                attribute = shared::SHARED_ATTRIBUTE
             )),
         );
     }
@@ -318,15 +315,17 @@ impl Shell {
     }
 }
 
-fn plural(count: usize) -> String {
-    match count {
-        1 => "1 instance".to_owned(),
-        n => format!("{n} instances"),
-    }
-}
-
 impl Render for SyncWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            if let Some(game) = self.game.upgrade() {
+                let title = t!(
+                    "game-sync-window-title",
+                    name = &game.read(cx).manifest.name
+                );
+                window.set_window_title(&title);
+            }
+        }
         gpui_kit::component::v_flex()
             .id("sync-shared")
             .size_full()
@@ -334,7 +333,7 @@ impl Render for SyncWindow {
             .font_family(tokens::font_ui())
             .text_color(tokens::text())
             .child(super::super::chrome::window_topbar(
-                "Sync Shared".into(),
+                t!("game-sync").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

@@ -55,9 +55,9 @@ const WINDOW_CHROME: f32 = 40.0;
 /// The panel's own fields, in the order [`sequence_fields`] hands them out.
 /// A colour stop only has the first.
 const FIELDS: [(Field, &str); 3] = [
-    (Field::Time, "Time"),
-    (Field::Value, "Value"),
-    (Field::Envelope, "Envelope"),
+    (Field::Time, key!("misc4-sequence-time")),
+    (Field::Value, key!("misc4-sequence-value")),
+    (Field::Envelope, key!("misc4-sequence-envelope")),
 ];
 
 /// One sequence drawn small and inert, for the row that opens this window,

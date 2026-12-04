@@ -1,0 +1,40 @@
+# Ribbon › dock tiles
+ribbon4-dock-explorer = Explorateur
+ribbon4-dock-properties = Propriétés
+ribbon4-dock-toolbox = Boîte à outils
+ribbon4-dock-output = Sortie
+ribbon4-dock-viewport = Vue 3D
+ribbon4-dock-layers = Calques
+ribbon4-dock-security-audit = Audit de sécurité
+ribbon4-dock-pre-publish = Prépublication
+ribbon4-dock-playtests = Tests de jeu
+ribbon4-dock-remote-inspector = Inspecteur Remote
+ribbon4-dock-leak-finder = Détecteur de fuites
+ribbon4-dock-load-test = Test de charge
+ribbon4-dock-assets = Ressources
+ribbon4-dock-analysis = Analyse
+ribbon4-dock-call-stack = Pile d’appels
+ribbon4-dock-watch = Espions
+ribbon4-dock-tests = Tests
+ribbon4-dock-bytecode = Bytecode
+ribbon4-dock-panel = Panneau
+ribbon4-toolbox-tooltip = Boîte à outils — insérer des éléments du Creator Store
+ribbon4-analysis-tooltip = Analyse — le panneau Script Analysis
+ribbon4-bytecode-tooltip = Bytecode — le résultat de la compilation de ce script par Luau
+ribbon4-pre-publish-tooltip = Prépublication — les points à vérifier avant de publier
+ribbon4-dock-toggle-tooltip = { $label } — afficher ou masquer le panneau { $label }
+# Ribbon › Script tab
+ribbon4-format = Formater
+ribbon4-format-no-script = aucun script n’est ouvert dans l’Éditeur de script
+ribbon4-format-tooltip = Mettre en forme le document — formater ce script avec StyLua
+ribbon4-format-tooltip-with-key = Mettre en forme le document — formater ce script avec StyLua ({ $key })
+ribbon4-find = Rechercher
+ribbon4-find-in-place = Rechercher dans l’emplacement
+ribbon4-replace-in-place = Remplacer dans l’emplacement
+# Ribbon › view toggles
+ribbon4-command = Commande
+ribbon4-command-tooltip = Commande — la Barre de commande
+ribbon4-show-ui = Afficher l’IU
+ribbon4-fullbright = Pleine clarté
+ribbon4-pseudo-loc = Pseudo-loc
+ribbon4-pseudo-loc-tooltip = Pseudo-localiser — afficher chaque texte d’interface allongé et accentué, et signaler ce qui ne tient plus

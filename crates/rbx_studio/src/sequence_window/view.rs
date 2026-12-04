@@ -170,7 +170,7 @@ impl SequenceWindow {
                                     .text_size(tokens::text_sm())
                                     .line_height(tokens::line_sm())
                                     .text_color(tokens::text_label())
-                                    .child(*label),
+                                    .child(crate::i18n::text(label)),
                             )
                             .child(
                                 div()
@@ -200,7 +200,7 @@ impl SequenceWindow {
                             .text_size(tokens::text_sm())
                             .line_height(tokens::line_sm())
                             .text_color(tokens::text_label())
-                            .child("Colour"),
+                            .child(t!("misc4-sequence-color")),
                     )
                     .child(
                         ColorPicker::new(&state)
@@ -220,13 +220,13 @@ impl SequenceWindow {
                     .gap(tokens::label_gap())
                     .child(footer_button(
                         "sequence-delete",
-                        "Delete stop",
+                        t!("misc4-sequence-delete-stop"),
                         removable,
                         cx.listener(|view, _, _, cx| view.delete_stop(cx)),
                     ))
                     .child(footer_button(
                         "sequence-reset",
-                        "Reset",
+                        t!("misc4-reset"),
                         true,
                         cx.listener(|view, _, _, cx| view.reset(cx)),
                     )),

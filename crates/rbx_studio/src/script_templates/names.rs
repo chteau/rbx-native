@@ -27,15 +27,14 @@ pub(crate) enum NameError {
 impl fmt::Display for NameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NameError::Empty => f.write_str("Names can't be empty."),
-            NameError::Forbidden => f.write_str("Names can't contain / \\ : * ? \" < > |"),
-            NameError::Dot => f.write_str("Names can't start or end with a dot."),
-            NameError::TooLong => write!(f, "Names can't be longer than {MAX_CHARS} characters."),
-            NameError::Reserved => f.write_str("\u{201c}Default\u{201d} is reserved for the starter."),
-            NameError::Taken { class, name } => write!(
-                f,
-                "A {class} template called {name} already exists. Names can't repeat inside a class."
-            ),
+            NameError::Empty => f.write_str(t!("misc4-name-empty")),
+            NameError::Forbidden => f.write_str(t!("misc4-name-forbidden")),
+            NameError::Dot => f.write_str(t!("misc4-name-dot")),
+            NameError::TooLong => f.write_str(&t!("misc4-name-too-long", max = MAX_CHARS)),
+            NameError::Reserved => f.write_str(t!("misc4-name-reserved")),
+            NameError::Taken { class, name } => {
+                f.write_str(&t!("misc4-name-taken", class = class, name = name))
+            }
         }
     }
 }

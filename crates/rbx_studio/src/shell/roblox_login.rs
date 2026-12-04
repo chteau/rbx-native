@@ -18,6 +18,7 @@ const HEIGHT: f32 = 330.;
 struct RobloxLoginWindow {
     shell: Entity<Shell>,
     flow: Entity<LoginFlow>,
+    lang: usize,
     _subscriptions: [Subscription; 2],
 }
 
@@ -54,7 +55,7 @@ impl RobloxLoginWindow {
             is_resizable: false,
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
-                title: Some("Sign in to Roblox".into()),
+                title: Some(t!("misc8-login-title").into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -76,6 +77,7 @@ impl RobloxLoginWindow {
                 RobloxLoginWindow {
                     shell,
                     flow,
+                    lang: crate::i18n::generation(),
                     _subscriptions: [observed, signed_in],
                 }
             });
@@ -86,24 +88,38 @@ impl RobloxLoginWindow {
 }
 
 impl Render for RobloxLoginWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("misc8-login-title"));
+        }
         let mut footer = h_flex().gap(px(8.)).justify_end();
         if self.flow.read(cx).failed() {
             footer = footer.child(
-                ui::button("login-retry", "Try again", ui::Weight::Primary, false).on_click(
+                ui::button(
+                    "login-retry",
+                    t!("misc8-login-retry"),
+                    ui::Weight::Primary,
+                    false,
+                )
+                .on_click(
                     cx.listener(|this, _, _, cx| this.flow.update(cx, |f, cx| f.restart(cx))),
                 ),
             );
         }
         footer = footer.child(
-            ui::button("login-cancel", "Cancel", ui::Weight::Secondary, false)
-                .on_click(|_, window, _| window.remove_window()),
+            ui::button(
+                "login-cancel",
+                t!("misc8-cancel"),
+                ui::Weight::Secondary,
+                false,
+            )
+            .on_click(|_, window, _| window.remove_window()),
         );
 
         v_flex()
             .size_full()
             .child(crate::shell::chrome::window_topbar(
-                "Sign in to Roblox".into(),
+                t!("misc8-login-title").into(),
                 false,
                 |window, _| window.remove_window(),
             ))

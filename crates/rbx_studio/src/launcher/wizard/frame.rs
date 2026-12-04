@@ -31,18 +31,20 @@ impl Wizard {
                             .text_color(tokens::text())
                             .child(self.title()),
                     )
-                    .child(ui::text(11.5, 16.).text_color(tokens::text2()).child(if self.plan.key {
-                        "About three minutes"
-                    } else {
-                        "About a minute"
-                    })),
+                    .child(ui::text(11.5, 16.).text_color(tokens::text2()).child(
+                        if self.plan.key {
+                            t!("launcher5-rail-three-minutes")
+                        } else {
+                            t!("launcher5-rail-one-minute")
+                        },
+                    )),
             )
             .children(self.visible().into_iter().enumerate().map(|(index, step)| {
                 let (title, sub) = step.labels();
                 let current = step == self.step;
                 // A skipped sign-in is passed, not done: no check for it.
-                let done = index < current_index
-                    && (step != Step::SignIn || self.signed_in.is_some());
+                let done =
+                    index < current_index && (step != Step::SignIn || self.signed_in.is_some());
                 let marker = if done {
                     ui::status_dot("check", ui::green(), Some(ui::green_soft()), 22.)
                 } else {
@@ -57,9 +59,13 @@ impl Wizard {
                         .line_height(px(14.))
                         .map(|this| {
                             if current {
-                                this.bg(ui::accent()).text_color(ui::bg()).font_weight(FontWeight::MEDIUM)
+                                this.bg(ui::accent())
+                                    .text_color(ui::bg())
+                                    .font_weight(FontWeight::MEDIUM)
                             } else {
-                                this.border_1().border_color(tokens::border2()).text_color(tokens::text3())
+                                this.border_1()
+                                    .border_color(tokens::border2())
+                                    .text_color(tokens::text3())
                             }
                         })
                         .child((index + 1).to_string())
@@ -101,50 +107,74 @@ impl Wizard {
                     .border_color(tokens::border())
                     .text_color(tokens::text2())
                     .child(ui::icon("info", 14.).flex_none())
-                    .child(ui::text(11., 16.).flex_1().min_w_0().child(
-                        "Signing in turns on Team Create, Play and In Studio presence. Opening, saving and publishing go through an API key you create and can revoke at any time.",
-                    )),
+                    .child(
+                        ui::text(11., 16.)
+                            .flex_1()
+                            .min_w_0()
+                            .child(t!("launcher5-rail-note")),
+                    ),
             )
     }
 
     pub(super) fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = self.check.read(cx).key().is_some();
         let primary: AnyElement = match self.step {
-            Step::Welcome => ui::button("wizard-next", "Get started", Weight::Primary, false)
-                .min_w(px(112.))
-                .on_click(cx.listener(|this, _, window, cx| this.advance(window, cx)))
-                .into_any_element(),
-            Step::SignIn if self.signed_in.is_some() => {
-                ui::button("wizard-next", "Continue", Weight::Primary, false)
-                    .min_w(px(112.))
-                    .on_click(cx.listener(|this, _, window, cx| this.advance(window, cx)))
-                    .into_any_element()
-            }
-            Step::SignIn => ui::disabled_button("wizard-next", "Continue")
-                .min_w(px(112.))
-                .into_any_element(),
-            Step::Create => ui::button("wizard-next", "I have my key", Weight::Primary, false)
-                .min_w(px(112.))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.step = Step::Paste;
-                    let focus = this.check.read(cx).focus.clone();
-                    focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .into_any_element(),
-            Step::Paste if ready && !self.saving => {
-                ui::button("wizard-next", "Continue", Weight::Primary, false)
-                    .min_w(px(112.))
-                    .on_click(cx.listener(|this, _, _, cx| this.save_and_continue(cx)))
-                    .into_any_element()
-            }
-            Step::Paste => ui::disabled_button("wizard-next", "Continue")
+            Step::Welcome => ui::button(
+                "wizard-next",
+                t!("launcher5-get-started"),
+                Weight::Primary,
+                false,
+            )
+            .min_w(px(112.))
+            .on_click(cx.listener(|this, _, window, cx| this.advance(window, cx)))
+            .into_any_element(),
+            Step::SignIn if self.signed_in.is_some() => ui::button(
+                "wizard-next",
+                t!("launcher5-continue"),
+                Weight::Primary,
+                false,
+            )
+            .min_w(px(112.))
+            .on_click(cx.listener(|this, _, window, cx| this.advance(window, cx)))
+            .into_any_element(),
+            Step::SignIn => ui::disabled_button("wizard-next", t!("launcher5-continue"))
                 .min_w(px(112.))
                 .into_any_element(),
-            Step::Done => ui::button("wizard-next", "Go to Home", Weight::Primary, false)
+            Step::Create => ui::button(
+                "wizard-next",
+                t!("launcher5-have-key"),
+                Weight::Primary,
+                false,
+            )
+            .min_w(px(112.))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.step = Step::Paste;
+                let focus = this.check.read(cx).focus.clone();
+                focus.focus(window, cx);
+                cx.notify();
+            }))
+            .into_any_element(),
+            Step::Paste if ready && !self.saving => ui::button(
+                "wizard-next",
+                t!("launcher5-continue"),
+                Weight::Primary,
+                false,
+            )
+            .min_w(px(112.))
+            .on_click(cx.listener(|this, _, _, cx| this.save_and_continue(cx)))
+            .into_any_element(),
+            Step::Paste => ui::disabled_button("wizard-next", t!("launcher5-continue"))
                 .min_w(px(112.))
-                .on_click(cx.listener(|this, _, window, cx| this.finish(window, cx)))
                 .into_any_element(),
+            Step::Done => ui::button(
+                "wizard-next",
+                t!("launcher5-go-home"),
+                Weight::Primary,
+                false,
+            )
+            .min_w(px(112.))
+            .on_click(cx.listener(|this, _, window, cx| this.finish(window, cx)))
+            .into_any_element(),
         };
         h_flex()
             .h(px(64.))
@@ -156,7 +186,7 @@ impl Wizard {
             .border_color(tokens::border())
             .when(self.step != Step::Done, |this| {
                 this.child(
-                    ui::button("wizard-skip", "Skip for now", Weight::Ghost, false).on_click(
+                    ui::button("wizard-skip", t!("launcher5-skip"), Weight::Ghost, false).on_click(
                         cx.listener(|this, _, window, cx| {
                             if this.step == Step::SignIn {
                                 this.advance(window, cx);
@@ -170,20 +200,30 @@ impl Wizard {
             .child(div().flex_1())
             .when(self.login_failed(cx), |this| {
                 this.child(
-                    ui::button("wizard-retry", "Try again", Weight::Secondary, false)
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_login(cx))),
+                    ui::button(
+                        "wizard-retry",
+                        t!("launcher5-try-again"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.retry_login(cx))),
                 )
             })
             .when(self.previous_step().is_some(), |this| {
                 this.child(
-                    ui::button("wizard-back", "Back", Weight::Secondary, false)
-                        .w(px(96.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(step) = this.previous_step() {
-                                this.step = step;
-                                cx.notify();
-                            }
-                        })),
+                    ui::button(
+                        "wizard-back",
+                        t!("launcher5-back"),
+                        Weight::Secondary,
+                        false,
+                    )
+                    .w(px(96.))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(step) = this.previous_step() {
+                            this.step = step;
+                            cx.notify();
+                        }
+                    })),
                 )
             })
             .child(primary)

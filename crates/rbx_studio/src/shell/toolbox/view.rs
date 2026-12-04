@@ -18,6 +18,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> (Option<AnyElement>, Option<AnyElement>) {
         self.ensure_toolbox_query(window, cx);
+        if crate::i18n::changed(&mut self.toolbox.lang) {
+            if let Some(query) = &self.toolbox.query {
+                let placeholder = self.toolbox.source.placeholder();
+                query.update(cx, |state, cx| {
+                    state.set_placeholder(placeholder, window, cx)
+                });
+            }
+        }
         let overflow = menu::dropdown(
             self,
             menu::MenuId::ToolboxOverflow,
@@ -25,26 +33,37 @@ impl Shell {
                 "toolbox-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Toolbox options",
+                t!("toolbox-options"),
             ),
             self.move_items(Panel::Toolbox),
             cx,
         );
 
         let toolbox = &self.toolbox;
-        let label = toolbox.category.label().to_lowercase();
         let (caption, warn) = match &toolbox.load {
-            Load::Loading => ("Searching the Creator Store".to_owned(), false),
-            Load::Ready if toolbox.text.is_empty() => (format!("Most popular free {label}"), false),
-            Load::Ready => (
-                format!(
-                    "{} free {label} for \u{201c}{}\u{201d}",
-                    toolbox.ids.len(),
-                    toolbox.text
-                ),
-                false,
-            ),
-            Load::Failed(_) => ("Search failed".to_owned(), true),
+            Load::Loading => (t!("toolbox-searching-store").to_owned(), false),
+            Load::Ready if toolbox.text.is_empty() => {
+                let popular = match toolbox.category {
+                    Category::Models => t!("toolbox-popular-models"),
+                    Category::Meshes => t!("toolbox-popular-meshes"),
+                    Category::Images => t!("toolbox-popular-images"),
+                    Category::Audio => t!("toolbox-popular-audio"),
+                    Category::Videos => t!("toolbox-popular-videos"),
+                };
+                (popular.to_owned(), false)
+            }
+            Load::Ready => {
+                let (count, text) = (toolbox.ids.len(), &toolbox.text);
+                let found = match toolbox.category {
+                    Category::Models => tn!(count, "toolbox-found-models", text = text),
+                    Category::Meshes => tn!(count, "toolbox-found-meshes", text = text),
+                    Category::Images => tn!(count, "toolbox-found-images", text = text),
+                    Category::Audio => tn!(count, "toolbox-found-audio", text = text),
+                    Category::Videos => tn!(count, "toolbox-found-videos", text = text),
+                };
+                (found, false)
+            }
+            Load::Failed(_) => (t!("toolbox-search-failed").to_owned(), true),
             Load::Idle => (String::new(), false),
         };
 
@@ -75,7 +94,7 @@ impl Shell {
         let selected = toolbox.category;
         let chips = Category::ALL.map(|category| {
             segment(
-                format!("toolbox-category-{}", category.label()),
+                format!("toolbox-category-{category:?}"),
                 category.label(),
                 category == selected,
             )
@@ -86,7 +105,7 @@ impl Shell {
         let source = toolbox.source;
         let sources = segments(Source::ALL.map(|option| {
             segment(
-                format!("toolbox-source-{}", option.label()),
+                format!("toolbox-source-{option:?}"),
                 option.label(),
                 option == source,
             )
@@ -109,7 +128,7 @@ impl Shell {
                 .text_color(tokens::text2())
                 .text_size(tokens::text_sm())
                 .child(ui::spinner("toolbox-searching", 14.))
-                .child("Searching the Creator Store")
+                .child(t!("toolbox-searching-store"))
                 .into_any_element(),
             Load::Failed(err) => h_flex()
                 .flex_1()
@@ -124,7 +143,7 @@ impl Shell {
                         .w_full()
                         .px(px(12.))
                         .text_center()
-                        .child(unreachable("the Creator Store", err)),
+                        .child(unreachable(t!("toolbox-the-store"), err)),
                 )
                 .into_any_element(),
             Load::Ready if toolbox.ids.is_empty() => h_flex()
@@ -135,10 +154,7 @@ impl Shell {
                 .text_size(tokens::text_sm())
                 .line_height(tokens::line_sm())
                 .text_color(tokens::text2())
-                .child(format!(
-                    "Nothing free matches \u{201c}{}\u{201d}.",
-                    toolbox.text
-                ))
+                .child(t!("toolbox-no-match", text = toolbox.text))
                 .into_any_element(),
             _ => {
                 let cards: Vec<AnyElement> = toolbox
@@ -258,7 +274,7 @@ impl Shell {
                         .text_size(tokens::text_xs())
                         .line_height(tokens::line_xs())
                         .text_color(tokens::text3())
-                        .child(format!("by {}", item.creator_name)),
+                        .child(t!("toolbox-card-creator", name = item.creator_name)),
                 )
                 .into_any_element(),
         )
@@ -269,11 +285,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let notice = self.toolbox.notice.as_ref()?;
-        let title = if notice.scripts == 1 {
-            format!("{} includes 1 script.", notice.name)
-        } else {
-            format!("{} includes {} scripts.", notice.name, notice.scripts)
-        };
+        let title = tn!(notice.scripts, "toolbox-notice-title", name = notice.name);
         Some(
             div()
                 .absolute()
@@ -282,15 +294,25 @@ impl Shell {
                     440.,
                     ui::dialog_glyph("triangle-alert", ui::accent(), ui::wash()),
                     title,
-                    "Review them before you play, so they don't change your experience in ways you didn't expect. Cancel takes the asset back out.".to_string(),
+                    t!("toolbox-notice-body").to_string(),
                     None,
                     vec![
-                        ui::button("toolbox-notice-cancel", "Cancel", Weight::Secondary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| shell.toolbox_take_back(cx)))
-                            .into_any_element(),
-                        ui::button("toolbox-notice-ok", "OK", Weight::Primary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| shell.toolbox_keep(cx)))
-                            .into_any_element(),
+                        ui::button(
+                            "toolbox-notice-cancel",
+                            t!("toolbox-cancel"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| shell.toolbox_take_back(cx)))
+                        .into_any_element(),
+                        ui::button(
+                            "toolbox-notice-ok",
+                            t!("toolbox-ok"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| shell.toolbox_keep(cx)))
+                        .into_any_element(),
                     ],
                 ))
                 .into_any_element(),
@@ -332,8 +354,8 @@ pub(in crate::shell) fn segment(id: String, label: &'static str, on: bool) -> St
 /// request's error chain.
 pub(crate) fn unreachable(what: &str, err: &str) -> String {
     if rbx_net::is_offline_message(err) {
-        format!("You\u{2019}re offline, so {what} can\u{2019}t be reached.")
+        t!("toolbox-offline", what = what)
     } else {
-        format!("Couldn\u{2019}t reach {what}: {err}")
+        t!("toolbox-unreachable", what = what, err = err)
     }
 }

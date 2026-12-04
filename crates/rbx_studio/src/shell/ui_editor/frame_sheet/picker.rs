@@ -82,7 +82,7 @@ impl Shell {
             false => all,
         };
         let count = match filtering {
-            true => format!("{} of {total}", rows.len()),
+            true => t!("uieditor2-picker-count", shown = rows.len(), total = total),
             false => total.to_string(),
         };
         let shown = rows.len().clamp(1, VISIBLE_ROWS);
@@ -94,7 +94,7 @@ impl Shell {
                 .justify_center()
                 .text_size(tokens::text_md())
                 .text_color(tokens::text3())
-                .child("No match")
+                .child(t!("uieditor2-no-match"))
                 .into_any_element()],
             false => rows
                 .iter()
@@ -103,11 +103,11 @@ impl Shell {
                 .collect(),
         };
         let footer = match filtering {
-            true => div().child("Click to insert · filtered by name"),
+            true => div().child(t!("uieditor2-picker-hint-filtered")),
             false => div()
-                .child("Click to insert · Models and parts · ")
+                .child(format!("{} ", t!("uieditor2-picker-hint")))
                 .child(div().text_color(tokens::text2()).child("✓"))
-                .child(" already inserted")
+                .child(format!(" {}", t!("uieditor2-picker-inserted-legend")))
                 .flex(),
         };
 
@@ -274,24 +274,30 @@ impl Shell {
             .left(px(FIT_LEFT))
             .p(px(4.))
             .child(
-                item("frame-sheet-fit-contents", "Fit contents", "F").on_click(cx.listener(
-                    move |shell, _, _, cx| {
-                        close(shell);
-                        shell.fit_frame(cx);
-                    },
-                )),
+                item(
+                    "frame-sheet-fit-contents",
+                    t!("uieditor2-fit-contents"),
+                    "F",
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    close(shell);
+                    shell.fit_frame(cx);
+                })),
             )
             .child(
-                item("frame-sheet-fit-reset", "Reset camera", "Home").on_click(cx.listener(
-                    move |shell, _, _, cx| {
-                        close(shell);
-                        shell.reset_frame_camera(cx);
-                    },
-                )),
+                item(
+                    "frame-sheet-fit-reset",
+                    t!("uieditor2-reset-camera"),
+                    "Home",
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    close(shell);
+                    shell.reset_frame_camera(cx);
+                })),
             )
             .child(div().h(px(1.)).my(px(4.)).bg(tokens::border()))
             .child(
-                item("frame-sheet-fit-top", "Top view", "T").on_click(cx.listener(
+                item("frame-sheet-fit-top", t!("uieditor2-top-view"), "T").on_click(cx.listener(
                     move |shell, _, _, cx| {
                         close(shell);
                         shell.top_frame_view(cx);

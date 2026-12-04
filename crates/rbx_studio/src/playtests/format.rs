@@ -98,7 +98,7 @@ impl<'a> Cursor<'a> {
             .at
             .checked_add(n)
             .filter(|end| *end <= self.bytes.len())
-            .ok_or_else(|| "truncated file".to_string())?;
+            .ok_or_else(|| t!("playtests-file-truncated").to_string())?;
         let slice = &self.bytes[self.at..end];
         self.at = end;
         Ok(slice)
@@ -136,7 +136,8 @@ impl<'a> Cursor<'a> {
 
     fn string(&mut self) -> Result<String, String> {
         let len = self.u32()? as usize;
-        String::from_utf8(self.take(len)?.to_vec()).map_err(|_| "invalid UTF-8 text".to_string())
+        String::from_utf8(self.take(len)?.to_vec())
+            .map_err(|_| t!("playtests-file-bad-utf8").to_string())
     }
 }
 
@@ -145,13 +146,11 @@ impl<'a> Cursor<'a> {
 pub(crate) fn decode(bytes: &[u8]) -> Result<Recording, String> {
     let mut cur = Cursor { bytes, at: 0 };
     if cur.take(MAGIC.len())? != MAGIC {
-        return Err("not a recording (bad magic)".into());
+        return Err(t!("playtests-file-bad-magic").into());
     }
     let version = cur.u16()?;
     if version > VERSION {
-        return Err(format!(
-            "recording version {version} is newer than supported"
-        ));
+        return Err(t!("playtests-file-newer-version", version = version));
     }
     let name = cur.string()?;
     let started = cur.u64()?;
@@ -193,7 +192,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Recording, String> {
         let t = cur.f32()?;
         let user = cur.u64()?;
         let tag = cur.u8()?;
-        let kind = EventKind::from_tag(tag).ok_or_else(|| format!("unknown event tag {tag}"))?;
+        let kind =
+            EventKind::from_tag(tag).ok_or_else(|| t!("playtests-file-unknown-tag", tag = tag))?;
         let pos = match cur.u8()? {
             0 => None,
             _ => Some(cur.vec3()?),

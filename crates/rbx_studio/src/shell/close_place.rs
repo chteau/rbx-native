@@ -194,7 +194,7 @@ impl Shell {
             }
             AfterClose::New => match super::open_place::create_baseplate() {
                 Ok(path) => return self.open_other(path, cx),
-                Err(err) => return self.warn(format!("New: {err}"), cx),
+                Err(err) => return self.warn(t!("misc4-new-failed", error = err), cx),
             },
             AfterClose::Open(path) => return self.open_other(path, cx),
             AfterClose::Home => {}
@@ -223,7 +223,9 @@ impl Shell {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             }
             Err(err) => {
-                let _ = this.update(cx, |shell, cx| shell.warn(format!("Open: {err}"), cx));
+                let _ = this.update(cx, |shell, cx| {
+                    shell.warn(t!("misc4-open-failed", error = err), cx)
+                });
             }
         });
     }
@@ -244,24 +246,24 @@ impl Shell {
                     ui::dialog_glyph("triangle-alert", ui::accent(), ui::wash()),
                     match self.after_close {
                         AfterClose::Restart => {
-                            format!("Save changes to {} before restarting?", self.title)
+                            t!("misc4-close-title-restart", title = self.title)
                         }
                         AfterClose::New | AfterClose::Open(_) => {
-                            format!("Save changes to {} before opening another place?", self.title)
+                            t!("misc4-close-title-open", title = self.title)
                         }
-                        _ => format!("Save changes to {}?", self.title),
+                        _ => t!("misc4-close-title", title = self.title),
                     },
                     match self.after_close {
-                        AfterClose::Restart => "RbxNative restarts to apply beta features. Unsaved changes are lost if you don\u{2019}t save them.",
-                        AfterClose::New | AfterClose::Open(_) => "Your changes will be lost if you open another place without saving them.",
-                        _ => "Your changes will be lost if you close the place without saving them.",
+                        AfterClose::Restart => t!("misc4-close-body-restart"),
+                        AfterClose::New | AfterClose::Open(_) => t!("misc4-close-body-open"),
+                        _ => t!("misc4-close-body"),
                     }
                     .to_string(),
                     None,
                     vec![
                         ui::button(
                             "close-place-discard",
-                            "Don\u{2019}t Save",
+                            t!("misc4-close-discard"),
                             Weight::Ghost,
                             false,
                         )
@@ -273,13 +275,18 @@ impl Shell {
                             shell.leave_place(cx);
                         }))
                         .into_any_element(),
-                        ui::button("close-place-cancel", "Cancel", Weight::Secondary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.cancel_close_place(cx);
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                        ui::button("close-place-save", "Save", Weight::Primary, false)
+                        ui::button(
+                            "close-place-cancel",
+                            t!("misc4-cancel"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| {
+                            shell.cancel_close_place(cx);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                        ui::button("close-place-save", t!("misc4-save"), Weight::Primary, false)
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.save(cx);
                                 // A failed save is in the Output dock; the prompt

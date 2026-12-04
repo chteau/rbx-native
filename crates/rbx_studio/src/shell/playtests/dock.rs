@@ -18,16 +18,19 @@ use crate::playtests::heat::HeatKind;
 use crate::playtests::replay;
 use crate::tokens;
 
-const EMPTY: &str = "Nothing recorded for this place yet. Every Play session records each \
-player's position, camera, deaths, chat and errors here, to replay over the 3D view. Game \
-scripts can mark moments too, guarded so a published game skips it: \
-local rbxnative = shared.rbxnative; if rbxnative then rbxnative.mark(\"boss_down\", { boss = \"Golem\" }) end";
+const MARK_SNIPPET: &str = "local rbxnative = shared.rbxnative; \
+if rbxnative then rbxnative.mark(\"boss_down\", { boss = \"Golem\" }) end";
 
-const HEATS: [(&str, Option<HeatKind>); 4] = [
-    ("Off", None),
-    ("Presence", Some(HeatKind::Presence)),
-    ("Deaths", Some(HeatKind::Deaths)),
-    ("Stuck", Some(HeatKind::Stuck)),
+/// Element id suffix, shown label's key, heat map.
+const HEATS: [(&str, &str, Option<HeatKind>); 4] = [
+    ("Off", key!("playtests-off"), None),
+    (
+        "Presence",
+        key!("playtests-heat-presence"),
+        Some(HeatKind::Presence),
+    ),
+    ("Deaths", key!("playtests-deaths"), Some(HeatKind::Deaths)),
+    ("Stuck", key!("playtests-heat-stuck"), Some(HeatKind::Stuck)),
 ];
 
 fn linear_to_color(color: [f32; 3]) -> Hsla {
@@ -60,14 +63,6 @@ fn toggle(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) ->
     )
 }
 
-/// "1 player", "2 players".
-fn counted(n: usize, noun: &str) -> String {
-    match n {
-        1 => format!("1 {noun}"),
-        _ => format!("{n} {noun}s"),
-    }
-}
-
 fn small_text(text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
@@ -98,7 +93,7 @@ impl Shell {
                 "playtests-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Playtests dock options",
+                t!("playtests-options"),
             ),
             self.move_items(Panel::Playtests),
             cx,
@@ -203,7 +198,11 @@ impl Shell {
             } else {
                 IconName::Play
             },
-            if state.playing { "Pause" } else { "Play" },
+            if state.playing {
+                t!("playtests-pause")
+            } else {
+                t!("playtests-play")
+            },
         )
         .on_click(cx.listener(|shell, _, _, cx| shell.playtests_toggle_play(cx)));
 
@@ -218,17 +217,17 @@ impl Shell {
                 cx.notify();
             }))
         });
-        let heats = HEATS.iter().map(|&(label, heat)| {
+        let heats = HEATS.iter().map(|&(id, label, heat)| {
             toggle(
-                SharedString::from(format!("playtests-heat-{label}")),
-                label,
+                SharedString::from(format!("playtests-heat-{id}")),
+                crate::i18n::text(label),
                 state.heat == heat,
             )
             .on_click(cx.listener(move |shell, _, _, cx| shell.playtests_set_heat(heat, cx)))
         });
         let rates = RATES.iter().map(|&rate| {
             let label = if rate == 0.0 {
-                "Off".to_owned()
+                t!("playtests-off").to_owned()
             } else {
                 format!("{rate} Hz")
             };
@@ -263,9 +262,9 @@ impl Shell {
                     .flex_wrap()
                     .gap_1()
                     .items_center()
-                    .child(small_text("Speed"))
+                    .child(small_text(t!("playtests-speed")))
                     .children(speeds)
-                    .child(small_text("Heat"))
+                    .child(small_text(t!("playtests-heat")))
                     .children(heats),
             )
             .child(
@@ -274,7 +273,7 @@ impl Shell {
                     .flex_wrap()
                     .gap_1()
                     .items_center()
-                    .child(small_text("Record"))
+                    .child(small_text(t!("playtests-record")))
                     .children(rates),
             )
     }
@@ -285,15 +284,19 @@ impl Shell {
                 .m_2()
                 .text_size(tokens::text_xs())
                 .text_color(tokens::text2())
-                .child(EMPTY)
+                .child(t!("playtests-empty", code = MARK_SNIPPET))
                 .into_any_element();
         }
         let rows = self.playtests.entries.iter().enumerate().map(|(i, entry)| {
             let delete_path = entry.path.clone();
-            let delete = chrome::icon_button(("playtests-delete", i), IconName::Trash, "Delete")
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.playtests_delete(delete_path.clone(), cx)
-                }));
+            let delete = chrome::icon_button(
+                ("playtests-delete", i),
+                IconName::Trash,
+                t!("playtests-delete"),
+            )
+            .on_click(
+                cx.listener(move |shell, _, _, cx| shell.playtests_delete(delete_path.clone(), cx)),
+            );
             let summary = match &entry.summary {
                 Ok(summary) => summary,
                 Err(err) => {
@@ -315,7 +318,7 @@ impl Shell {
                                 .truncate()
                                 .text_size(tokens::text_xs())
                                 .text_color(tokens::text_error())
-                                .child(format!("Can't read {file}: {err}")),
+                                .child(t!("playtests-unreadable", file = file, error = err)),
                         )
                         .child(delete);
                 }
@@ -390,19 +393,25 @@ impl Shell {
                 .child(name)
                 .child(small_text(date))
                 .child(small_text(clock(summary.duration)))
-                .child(small_text(counted(summary.players, "player")))
-                .child(small_text(counted(summary.deaths, "death")))
+                .child(small_text(tn!(summary.players, "playtests-players")))
+                .child(small_text(tn!(summary.deaths, "playtests-deaths")))
                 .when(!in_repro, |row| {
                     row.child(
-                        chrome::icon_button(("playtests-rename", i), IconName::Pencil, "Rename")
-                            .on_click(cx.listener(move |shell, _, window, cx| {
+                        chrome::icon_button(
+                            ("playtests-rename", i),
+                            IconName::Pencil,
+                            t!("playtests-rename"),
+                        )
+                        .on_click(cx.listener(
+                            move |shell, _, window, cx| {
                                 shell.playtests_start_rename(
                                     rename_path.clone(),
                                     rename_name.clone(),
                                     window,
                                     cx,
                                 )
-                            })),
+                            },
+                        )),
                     )
                     .child(delete)
                 })
@@ -426,15 +435,13 @@ impl Shell {
         let copy_path = path.to_path_buf();
         let delete_path = path.to_path_buf();
         let mut items = vec![
-            menu::item("Export repro…")
+            menu::item(t!("playtests-export"))
                 .icon(IconName::Package)
-                .hint(format!(
-                    "Save {name} as one .rbxrepro file to attach to a bug report"
-                ))
+                .hint(t!("playtests-export-hint", name = name))
                 .on_click(move |shell, cx| shell.playtests_request_export(export_path.clone(), cx)),
-            menu::item("Copy bug report")
+            menu::item(t!("playtests-copy-report"))
                 .icon(IconName::Copy)
-                .hint("Copy a Markdown summary: time, players, deaths, errors, markers")
+                .hint(t!("playtests-copy-report-hint"))
                 .on_click(move |shell, cx| shell.playtests_copy_report(&copy_path, cx)),
         ];
         if in_repro {
@@ -442,7 +449,7 @@ impl Shell {
         } else {
             items.push(menu::separator());
             items.push(
-                menu::item("Delete")
+                menu::item(t!("playtests-delete"))
                     .icon(IconName::Trash)
                     .on_click(move |shell, cx| shell.playtests_delete(delete_path.clone(), cx)),
             );
@@ -453,7 +460,7 @@ impl Shell {
             chrome::Trigger::new(chrome::icon_button(
                 ("playtests-more", i),
                 IconName::Ellipsis,
-                "More",
+                t!("playtests-more"),
             )),
             items,
             Anchor::TopRight,

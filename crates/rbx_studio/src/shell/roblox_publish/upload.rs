@@ -42,9 +42,9 @@ pub(super) fn not_updated(dom: &WeakDom) -> Option<String> {
         stack.extend_from_slice(instance.children());
     }
     (!found.is_empty()).then(|| {
-        format!(
-            "Note: Roblox doesn\u{2019}t update {} instances through this upload \u{2014} changes to them only go live when published from Roblox Studio.",
-            found.into_iter().collect::<Vec<_>>().join(", ")
+        t!(
+            "robloxpublish2-not-updated",
+            classes = found.into_iter().collect::<Vec<_>>().join(", ")
         )
     })
 }
@@ -114,21 +114,17 @@ pub(super) fn describe(err: &CloudError) -> String {
         _ => None,
     };
     let reason = match (status, err) {
-        (Some(400), _) => "Roblox rejected the place file.",
-        (Some(401), _) => {
-            "The API key isn\u{2019}t valid for this place: it needs universe-places:write on this experience, or it may have expired or been revoked \u{2014} Home \u{203a} Manage key."
-        }
-        (Some(403), _) => "Publishing isn\u{2019}t allowed on this place.",
-        (Some(404), _) => "The place or its experience doesn\u{2019}t exist.",
+        (Some(400), _) => t!("robloxpublish2-rejected-file"),
+        (Some(401), _) => t!("robloxpublish2-key-invalid"),
+        (Some(403), _) => t!("robloxpublish2-not-allowed"),
+        (Some(404), _) => t!("robloxpublish2-not-found"),
         // Roblox also answers 409 while a Team Create session holds the
         // place ("Conflict: Save failed. Server is busy ..."), seen live.
         (Some(409), CloudError::Refused { message, .. }) if message.contains("busy") => {
-            "Roblox is busy with this place, usually an open Team Create session. Try again in a couple of minutes."
+            t!("robloxpublish2-busy")
         }
-        (Some(409), _) => "The place isn\u{2019}t part of that experience.",
-        (_, CloudError::NoApiKey) => {
-            return "No Open Cloud API key is set up. Add one from Home \u{203a} Manage key.".to_string()
-        }
+        (Some(409), _) => t!("robloxpublish2-wrong-experience"),
+        (_, CloudError::NoApiKey) => return t!("robloxpublish2-no-key").to_string(),
         _ => return err.to_string(),
     };
     format!("{reason} ({err})")
@@ -137,8 +133,11 @@ pub(super) fn describe(err: &CloudError) -> String {
 /// The ing-form and past tense each mode's messages use.
 pub(super) fn verb(mode: PublishMode) -> (&'static str, &'static str) {
     match mode {
-        PublishMode::Saved => ("Saving to Roblox", "Saved to Roblox"),
-        PublishMode::Published => ("Publishing to Roblox", "Published to Roblox"),
+        PublishMode::Saved => (t!("robloxpublish2-saving"), t!("robloxpublish2-saved")),
+        PublishMode::Published => (
+            t!("robloxpublish2-publishing"),
+            t!("robloxpublish2-published"),
+        ),
     }
 }
 
@@ -148,16 +147,17 @@ pub(super) fn outcome(
     result: &Result<u64, Failure>,
 ) -> Feedback {
     match result {
-        Ok(version) => Feedback::Output(format!(
-            "{} as version {version} of place {}",
-            verb(mode).1,
-            target.place_id
+        Ok(version) => Feedback::Output(t!(
+            "robloxpublish2-outcome-ok",
+            done = verb(mode).1,
+            version = version,
+            place = target.place_id
         )),
-        Err(failure) => Feedback::Error(format!(
-            "{} failed for place {}: {}",
-            verb(mode).0,
-            target.place_id,
-            failure.message
+        Err(failure) => Feedback::Error(t!(
+            "robloxpublish2-outcome-failed",
+            action = verb(mode).0,
+            place = target.place_id,
+            error = failure.message
         )),
     }
 }

@@ -38,7 +38,7 @@ impl HomeWindow {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(label("Name"))
+                    .child(label(t!("launcher2-field-name")))
                     .child(
                         ui::field_frame(None, ui::panel2(), tokens::border(), "pencil")
                             .w_full()
@@ -58,7 +58,7 @@ impl HomeWindow {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(label("Description"))
+                    .child(label(t!("launcher2-field-description")))
                     .child(
                         // The text starts where the one-line fields' text
                         // does, past their glyph; the editor pads itself by
@@ -90,7 +90,7 @@ impl HomeWindow {
                         h_flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(label("Creator"))
+                            .child(label(t!("launcher2-field-creator")))
                             .when(form.loading_groups, |this| {
                                 this.child(
                                     div()
@@ -112,7 +112,7 @@ impl HomeWindow {
                                         .px_0()
                                         .text_size(px(12.))
                                         .icon(ui::icon("chevron-down", 12.))
-                                        .accessibility_label("Creator"),
+                                        .accessibility_label(t!("launcher2-field-creator")),
                                 ),
                             ),
                     )
@@ -137,24 +137,35 @@ impl HomeWindow {
             }))
             .into_any_element();
         let create = if busy {
-            ui::disabled_button("new-experience-create", "Creating\u{2026}").into_any_element()
-        } else {
-            ui::button("new-experience-create", "Create", Weight::Primary, false)
-                .on_click(cx.listener(|this, _, _, cx| this.confirm_new_experience(cx)))
+            ui::disabled_button("new-experience-create", t!("launcher2-creating"))
                 .into_any_element()
+        } else {
+            ui::button(
+                "new-experience-create",
+                t!("launcher2-create"),
+                Weight::Primary,
+                false,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.confirm_new_experience(cx)))
+            .into_any_element()
         };
         ui::dialog(
             480.,
             ui::dialog_glyph("plus", ui::accent(), tokens::accent_soft()),
-            "Create new experience",
-            "Roblox makes a private experience with one start place, then this file is published to it.",
+            t!("launcher2-create-title"),
+            t!("launcher2-create-body"),
             Some(body),
             vec![
-                ui::button("new-experience-cancel", "Cancel", Weight::Secondary, false)
-                    .when(!busy, |this| {
-                        this.on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
-                    })
-                    .into_any_element(),
+                ui::button(
+                    "new-experience-cancel",
+                    t!("launcher2-cancel"),
+                    Weight::Secondary,
+                    false,
+                )
+                .when(!busy, |this| {
+                    this.on_click(cx.listener(|this, _, _, cx| this.cancel_dialog(cx)))
+                })
+                .into_any_element(),
                 create,
             ],
         )

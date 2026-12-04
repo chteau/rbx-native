@@ -155,10 +155,10 @@ impl Shell {
         let light_icons = self.icon_pack() == IconPack::Light;
         let mut items = self.move_items(Panel::Explorer);
         items.extend([
-            menu::item("Show all services")
+            menu::item(t!("misc10-explorer-show-all-services"))
                 .checked(show_all)
                 .on_click(move |shell, cx| shell.set_show_all_services(!show_all, cx)),
-            menu::item("Light Icons")
+            menu::item(t!("misc10-explorer-light-icons"))
                 .checked(light_icons)
                 .on_click(move |shell, cx| {
                     let next = if light_icons {
@@ -174,13 +174,13 @@ impl Shell {
         let (packs, current) = self.installed_icon_packs();
         if !packs.is_empty() {
             items.push(
-                menu::item("Built-in icons")
+                menu::item(t!("misc10-explorer-builtin-icons"))
                     .checked(current.is_none())
                     .on_click(|shell, cx| shell.set_user_icon_pack(None, cx)),
             );
             items.extend(packs.iter().map(|name| {
                 let chosen = name.clone();
-                menu::item(format!("Icon pack: {name}"))
+                menu::item(t!("misc10-explorer-icon-pack", name = name))
                     .checked(current == Some(name.as_str()))
                     .on_click(move |shell, cx| shell.set_user_icon_pack(Some(chosen.clone()), cx))
             }));
@@ -188,7 +188,11 @@ impl Shell {
         let overflow = menu::dropdown(
             self,
             MenuId::ExplorerOverflow,
-            chrome::icon_trigger("explorer-overflow", IconName::Ellipsis, "Explorer settings"),
+            chrome::icon_trigger(
+                "explorer-overflow",
+                IconName::Ellipsis,
+                t!("misc10-explorer-settings"),
+            ),
             items,
             cx,
         );
@@ -246,7 +250,7 @@ impl Shell {
             chrome::icon_trigger(
                 "properties-overflow",
                 IconName::Ellipsis,
-                "Properties settings",
+                t!("misc10-properties-settings"),
             ),
             items,
             cx,
@@ -272,15 +276,16 @@ impl Shell {
             .into_iter()
             .map(|edge| {
                 let landing = Landing::NewGroup { edge, group: 0 };
-                menu::item(format!("Move to {}", edge.label()))
+                menu::item(t!("misc10-panel-move-to", edge = edge.label()))
                     .checked(matches!(here, Home::Docked { edge: at, .. } if at == edge))
                     .on_click(move |shell, cx| shell.land_panel(panel, landing, cx))
             })
             .chain([
-                menu::item("Float")
+                menu::item(t!("misc10-panel-float"))
                     .checked(here == Home::Floating)
                     .on_click(move |shell, cx| shell.float_panel(panel, cx)),
-                menu::item("Close").on_click(move |shell, cx| shell.close_panel(panel, cx)),
+                menu::item(t!("misc10-panel-close"))
+                    .on_click(move |shell, cx| shell.close_panel(panel, cx)),
             ])
             .collect()
     }
@@ -296,7 +301,7 @@ impl Shell {
         let timestamps = self.output_show_timestamps;
         let mut items = self.move_items(Panel::Output);
         items.push(
-            menu::item("Show Timestamp")
+            menu::item(t!("misc10-output-show-timestamp"))
                 .checked(timestamps)
                 .on_click(move |shell, cx| {
                     shell.set_output_timestamps(!timestamps, cx);
@@ -307,19 +312,25 @@ impl Shell {
         let display = self.output_display;
         type Field = fn(&mut crate::settings::OutputDisplay) -> &mut bool;
         let toggles: [(&str, bool, Field); 5] = [
-            ("Show Context", display.context, |d| &mut d.context),
-            ("Show Source", display.source, |d| &mut d.source),
+            (t!("misc10-output-show-context"), display.context, |d| {
+                &mut d.context
+            }),
+            (t!("misc10-output-show-source"), display.source, |d| {
+                &mut d.source
+            }),
             (
-                "Show Tables Expanded by Default",
+                t!("misc10-output-tables-expanded"),
                 display.tables_expanded,
                 |d| &mut d.tables_expanded,
             ),
             (
-                "Show Memory Address for Expandable Tables",
+                t!("misc10-output-table-addresses"),
                 display.table_addresses,
                 |d| &mut d.table_addresses,
             ),
-            ("Log Mode", display.log_mode, |d| &mut d.log_mode),
+            (t!("misc10-output-log-mode"), display.log_mode, |d| {
+                &mut d.log_mode
+            }),
         ];
         for (label, on, field) in toggles {
             items.push(menu::item(label).checked(on).on_click(move |shell, cx| {
@@ -331,7 +342,11 @@ impl Shell {
         let overflow = menu::dropdown(
             self,
             MenuId::OutputOverflow,
-            chrome::icon_trigger("output-overflow", IconName::Ellipsis, "Output settings"),
+            chrome::icon_trigger(
+                "output-overflow",
+                IconName::Ellipsis,
+                t!("misc10-output-settings"),
+            ),
             items,
             cx,
         );
@@ -351,9 +366,9 @@ impl Shell {
                         IconName::ChevronDown
                     },
                     if collapsed {
-                        "Expand Output"
+                        t!("misc10-output-expand")
                     } else {
-                        "Collapse Output"
+                        t!("misc10-output-collapse")
                     },
                 )
                 .on_click(cx.listener(|shell, _, _, cx| {

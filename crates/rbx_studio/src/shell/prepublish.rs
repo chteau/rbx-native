@@ -52,39 +52,47 @@ pub(super) fn rules() -> [(Check, String); 9] {
     [
         (
             Check::BrokenAsset,
-            "Content ids that aren't `rbxassetid://` references, that Roblox says don't exist or refuses, and empty ids a MeshPart, FileMesh, Animation, Sound or Decal needs.".into(),
+            t!("misc7-prepublish-rule-broken-asset").into(),
         ),
         (
             Check::AssetsNotChecked,
-            "Ids the asset service couldn't be asked about (offline). Read-only requests, once per id per session.".into(),
+            t!("misc7-prepublish-rule-not-checked").into(),
         ),
         (
             Check::DeprecatedApi,
-            "`wait`, `spawn`, `delay`, `Instance.new(class, parent)`, `:connect`, `game.Workspace`, and methods the API dump tags Deprecated.".into(),
+            t!("misc7-prepublish-rule-deprecated").into(),
         ),
         (
             Check::UnanchoredParts,
-            "Unanchored parts in the Workspace with no weld or constraint to an anchored part, outside characters and tools, counted per model.".into(),
+            t!("misc7-prepublish-rule-unanchored").into(),
         ),
         (
             Check::DataStoreWithoutPcall,
-            "DataStore and MemoryStore calls not inside `pcall`, `xpcall` or a Promise.".into(),
+            t!("misc7-prepublish-rule-pcall").into(),
         ),
         (
             Check::HeavyGeometry,
-            format!("MeshParts over Roblox's {MESH_TRIANGLE_LIMIT}-triangle limit (error), unions over {UNION_TRIANGLES} triangles."),
+            t!(
+                "misc7-prepublish-rule-geometry",
+                mesh = MESH_TRIANGLE_LIMIT,
+                union = UNION_TRIANGLES
+            ),
         ),
         (
             Check::PlaceBudget,
-            format!("More than {PART_BUDGET} parts or {INSTANCE_BUDGET} instances in the place."),
+            t!(
+                "misc7-prepublish-rule-budget",
+                parts = PART_BUDGET,
+                instances = INSTANCE_BUDGET
+            ),
         ),
         (
             Check::StreamingIndex,
-            "With StreamingEnabled, client code reaching a part with `.` instead of `WaitForChild`.".into(),
+            t!("misc7-prepublish-rule-streaming").into(),
         ),
         (
             Check::UnvalidatedArgument,
-            "Everything the Security Audit finds is listed too, under its own rules.".into(),
+            t!("misc7-prepublish-rule-audit").into(),
         ),
     ]
 }
@@ -161,7 +169,7 @@ impl Shell {
                 "prepublish-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Pre-publish dock options",
+                t!("misc7-prepublish-options"),
             ),
             self.move_items(Panel::PrePublish),
             cx,
@@ -169,7 +177,7 @@ impl Shell {
 
         let state = &self.prepublish;
         let status = match state.at {
-            None => "Checking\u{2026}".to_string(),
+            None => t!("misc7-prepublish-checking").to_string(),
             Some(_) => summary(&state.findings),
         };
         let ask = self
@@ -207,11 +215,15 @@ impl Shell {
                             shell.set_prepublish_asks(place, !on, cx)
                         }))
                         .child(checkbox(on))
-                        .child("Ask before publishing")
+                        .child(t!("misc7-prepublish-ask"))
                 }))
                 .child(header_button(
                     "prepublish-rules",
-                    if rules_open { "Hide rules" } else { "Rules" },
+                    if rules_open {
+                        t!("misc7-prepublish-hide-rules")
+                    } else {
+                        t!("misc7-prepublish-rules")
+                    },
                     cx.listener(|shell, _, _, cx| {
                         shell.prepublish.rules_open = !shell.prepublish.rules_open;
                         cx.notify();
@@ -219,7 +231,7 @@ impl Shell {
                 ))
                 .child(header_button(
                     "prepublish-rerun",
-                    "Check now",
+                    t!("misc7-prepublish-check-now"),
                     cx.listener(|shell, _, _, cx| shell.recheck_prepublish(cx)),
                 ));
 
@@ -373,14 +385,11 @@ fn presence(answer: rbx_cloud::AssetPresence) -> Presence {
 /// What a severity reads as here: a High finding is an error to fix before
 /// publishing, the rest warnings and notes.
 pub(super) fn severity_word(severity: Severity, count: usize) -> String {
-    let word = match (severity, count) {
-        (Severity::High, 1) => "error",
-        (Severity::High, _) => "errors",
-        (Severity::Medium, 1) => "warning",
-        (Severity::Medium, _) => "warnings",
-        (Severity::Low, _) => "info",
-    };
-    format!("{count} {word}")
+    match severity {
+        Severity::High => tn!(count, "misc7-prepublish-errors"),
+        Severity::Medium => tn!(count, "misc7-prepublish-warnings"),
+        Severity::Low => tn!(count, "misc7-prepublish-infos"),
+    }
 }
 
 /// The counts that are not zero, or that all is well.
@@ -397,7 +406,7 @@ pub(super) fn summary(findings: &[Finding]) -> String {
         .map(|(severity, n)| severity_word(severity, n))
         .collect();
     if parts.is_empty() {
-        return "No problems found".into();
+        return t!("misc7-prepublish-clean").into();
     }
     parts.join(" \u{b7} ")
 }
@@ -461,7 +470,7 @@ fn rules_list() -> impl IntoElement {
         .text_size(tokens::text_xs())
         .children(rules().into_iter().map(|(check, text)| {
             let title = if check == Check::UnvalidatedArgument {
-                "Security Audit"
+                t!("misc7-prepublish-security-audit")
             } else {
                 check.title()
             };

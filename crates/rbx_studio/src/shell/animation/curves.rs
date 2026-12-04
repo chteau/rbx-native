@@ -205,7 +205,7 @@ impl Shell {
         let header = match (&joint, self.anim.curve.channel) {
             (Some(j), Some(c)) => format!("{j} · {}", c.label()),
             (Some(j), None) => j.clone(),
-            (None, _) => "Pick a joint".into(),
+            (None, _) => t!("animation-curve-pick-joint").into(),
         };
         let names_w = self.names_w();
         let hscroll = self.anim_hscroll(cx);
@@ -299,17 +299,15 @@ impl Shell {
                 div()
                     .text_size(tokens::text_sm())
                     .text_color(tokens::text_label())
-                    .child(
-                        "This animation is keyframes. Convert it to edit each channel as a curve.",
-                    ),
+                    .child(t!("animation-curve-keyframes-hint")),
             )
             .child(div().w(px(180.)).flex().child(
-                primary_button("anim-to-curves", "Convert to Curves").on_click(cx.listener(
-                    |shell, _, _, cx| {
+                primary_button("anim-to-curves", t!("animation-curve-convert")).on_click(
+                    cx.listener(|shell, _, _, cx| {
                         shell.anim.editor.convert_to_curves();
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             ))
             .into_any_element()
     }

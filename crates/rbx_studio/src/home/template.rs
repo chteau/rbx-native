@@ -28,6 +28,15 @@ impl Template {
 
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Template::Baseplate => t!("home-template-baseplate"),
+            Template::ClassicBaseplate => t!("home-template-classic"),
+            Template::FlatTerrain => t!("home-template-terrain"),
+        }
+    }
+
+    /// The untitled file's name, the same in every language.
+    pub(crate) fn file_stem(self) -> &'static str {
+        match self {
             Template::Baseplate => "Baseplate",
             Template::ClassicBaseplate => "Classic Baseplate",
             Template::FlatTerrain => "Flat Terrain",
@@ -37,16 +46,16 @@ impl Template {
     /// Home's one-line description under the name.
     pub(crate) fn blurb(self) -> &'static str {
         match self {
-            Template::Baseplate => "Empty place with a spawn",
-            Template::ClassicBaseplate => "The studded grey floor of old",
-            Template::FlatTerrain => "A plain of grass terrain",
+            Template::Baseplate => t!("home-template-baseplate-blurb"),
+            Template::ClassicBaseplate => t!("home-template-classic-blurb"),
+            Template::FlatTerrain => t!("home-template-terrain-blurb"),
         }
     }
 
     /// Writes a new binary place at `path`. Refuses to overwrite a file.
     pub(crate) fn create(self, path: &Path) -> Result<(), String> {
         if path.exists() {
-            return Err(format!("{} already exists", path.display()));
+            return Err(t!("home-file-exists", path = path.display()));
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)

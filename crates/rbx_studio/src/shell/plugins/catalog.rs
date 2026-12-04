@@ -75,8 +75,10 @@ pub(crate) struct Catalog {
     busy: HashSet<u64>,
     failures: HashMap<u64, String>,
     installs: Installs,
-    query: Option<Entity<InputState>>,
+    pub(super) query: Option<Entity<InputState>>,
     _query_entered: Option<Subscription>,
+    /// The language the query field's placeholder was written in.
+    pub(super) lang: usize,
     search: Search,
 }
 
@@ -101,8 +103,9 @@ impl Shell {
             }
             if self.plugins.catalog.query.is_none() {
                 let query = cx.new(|cx| {
-                    InputState::new(window, cx).placeholder("Search the Creator Store for plugins")
+                    InputState::new(window, cx).placeholder(t!("plugins-search-placeholder"))
                 });
+                self.plugins.catalog.lang = crate::i18n::generation();
                 let entered = cx.subscribe(&query, |shell, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         shell.catalog_search(cx);
@@ -278,9 +281,7 @@ impl Shell {
             return;
         }
         if catalog.items.get(&id).is_some_and(|item| !item.free) {
-            catalog
-                .failures
-                .insert(id, "Only free plugins can be installed.".into());
+            catalog.failures.insert(id, t!("plugins-free-only").into());
             cx.notify();
             return;
         }
@@ -321,7 +322,7 @@ impl Shell {
                         shell.plugins_swap_file(&path, true, cx);
                     }
                     Err(message) if rbx_net::is_offline_message(&message) => {
-                        let offline = "You\u{2019}re offline, so it can\u{2019}t download.";
+                        let offline = t!("plugins-download-offline");
                         shell.plugins.catalog.failures.insert(id, offline.into());
                     }
                     Err(message) => {
@@ -361,7 +362,7 @@ impl Shell {
         if let Some(path) = records_path() {
             if let Err(message) = self.plugins.catalog.installs.save_to(&path) {
                 self.output
-                    .push_plugin("Plugins", Feedback::Warning(message));
+                    .push_plugin(t!("plugins-output-source"), Feedback::Warning(message));
             }
         }
     }

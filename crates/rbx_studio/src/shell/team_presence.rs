@@ -152,6 +152,10 @@ pub(super) struct TeamPresence {
     pub(super) key_check: key::KeyCheck,
     /// Saves the owner setup when the relay URL field is committed.
     _relay_saved: Subscription,
+    /// The language the relay field's placeholder is in.
+    lang: usize,
+    /// Refreshes that placeholder after a language switch.
+    _relay_language: Subscription,
 }
 
 impl TeamPresence {
@@ -162,8 +166,15 @@ impl TeamPresence {
     ) -> Self {
         let relay_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Relay URL (blank = Auto, no account needed)")
+                .placeholder(t!("teampresence-relay-placeholder"))
                 .default_value(settings.relay_url.clone())
+        });
+        let _relay_language = cx.observe_window_activation(window, |shell, window, cx| {
+            if crate::i18n::changed(&mut shell.team_presence.lang) {
+                shell.team_presence.relay_input.update(cx, |input, cx| {
+                    input.set_placeholder(t!("teampresence-relay-placeholder"), window, cx)
+                });
+            }
         });
         // Enter saves; leaving the field saves only what was changed.
         let _relay_saved = cx.subscribe(&relay_input, |shell, input, event: &InputEvent, cx| {
@@ -212,6 +223,8 @@ impl TeamPresence {
             key_conflict: None,
             key_check: key::KeyCheck::default(),
             _relay_saved,
+            lang: crate::i18n::generation(),
+            _relay_language,
         }
     }
 }
@@ -291,7 +304,7 @@ fn quick_tunnel() -> rbx_presence::client::Hosting {
 
     rbx_presence::client::Hosting(std::sync::Arc::new(|port: u16| {
         let failed = |e: &dyn std::fmt::Display| {
-            TunnelRefused::from(format!("couldn't open the tunnel ({e})"))
+            TunnelRefused::from(t!("teampresence-tunnel-failed", why = e))
         };
         let binary = cloudflared::program().map_err(|e| failed(&e))?;
         let tunnel = rbx_play::tunnel::TunnelProvider::Cloudflared { binary }
@@ -302,7 +315,7 @@ fn quick_tunnel() -> rbx_presence::client::Hosting {
             )
             .map_err(|e| match e {
                 TunnelError::RateLimited { retry_in } => TunnelRefused {
-                    why: "Cloudflare is rate limiting this network".into(),
+                    why: t!("teampresence-tunnel-rate-limited").into(),
                     retry_in: Some(retry_in),
                 },
                 e => failed(&e),
@@ -416,7 +429,7 @@ impl Shell {
                     return;
                 }
                 Err(why) => self.output.push(
-                    "Presence",
+                    t!("teampresence-output-source"),
                     Feedback::Error(format!("{MOCK_VARIABLE}: {why}")),
                 ),
             }
@@ -731,8 +744,8 @@ impl Shell {
         drop_defaults(&mut nodes, self.properties.db());
         if nodes.is_empty() {
             self.output.push(
-                "Presence",
-                Feedback::Info("No changes to the place since you were last here.".into()),
+                t!("teampresence-output-source"),
+                Feedback::Info(t!("teampresence-no-changes").into()),
             );
             return;
         }

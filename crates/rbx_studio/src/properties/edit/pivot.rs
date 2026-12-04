@@ -28,7 +28,9 @@ pub(super) fn pivot_all(
 ) -> Result<(), String> {
     let currents: Vec<CFrameData> = selection
         .iter()
-        .map(|&reference| pivot(dom, db, reference).ok_or_else(|| "has no pivot".to_string()))
+        .map(|&reference| {
+            pivot(dom, db, reference).ok_or_else(|| t!("properties4-no-pivot").to_string())
+        })
         .collect::<Result<_, _>>()?;
     let mixed = currents.windows(2).any(|pair| pair[0] != pair[1]);
 
@@ -43,7 +45,7 @@ pub(super) fn pivot_all(
             text.to_owned()
         };
         let Variant::CFrame(target) = parse(&value, db, "", ORIGIN, &text)? else {
-            return Err(format!("{ORIGIN} takes a CFrame"));
+            return Err(t!("properties4-takes-cframe", name = ORIGIN));
         };
         if target != *current {
             moves.push((reference, *current, target));

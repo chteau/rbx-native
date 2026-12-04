@@ -47,7 +47,7 @@ impl Store {
     }
 
     pub(crate) fn save(&self) -> Result<(), String> {
-        let path = Self::path().ok_or("no config directory to keep reimport settings in")?;
+        let path = Self::path().ok_or(t!("reimport-no-config-dir"))?;
         self.write(&path)
     }
 

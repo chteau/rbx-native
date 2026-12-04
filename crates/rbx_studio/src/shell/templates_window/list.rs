@@ -40,7 +40,7 @@ impl TemplatesWindow {
                 .filter(|t| t.class == class)
                 .collect();
             let mut rows: Vec<AnyElement> = Vec::new();
-            if matches("Default starter") {
+            if matches(t!("templateswindow-default-starter")) {
                 let yours = templates.default_for(class).is_some();
                 let row = Selected::Starter(class);
                 let current = self.selected.as_ref() == Some(&row);
@@ -48,7 +48,7 @@ impl TemplatesWindow {
                     self.row(
                         ElementId::Name(format!("starter-{class}").into()),
                         class_glyph(class),
-                        "Default starter",
+                        t!("templateswindow-default-starter"),
                         row,
                         &view,
                     )
@@ -98,7 +98,12 @@ impl TemplatesWindow {
         if !skipped.is_empty() {
             let count = templates.skipped().len();
             groups.push(group(
-                header("triangle-alert", "Skipped", count, tokens::warning()),
+                header(
+                    "triangle-alert",
+                    t!("templateswindow-skipped"),
+                    count,
+                    tokens::warning(),
+                ),
                 skipped,
             ));
         }
@@ -124,9 +129,15 @@ impl TemplatesWindow {
                     .items_center()
                     .child(self.filter_field(window, cx))
                     .child(
-                        ui::icon_button("new", "plus", "New", Weight::Primary, true)
-                            .px(px(12.))
-                            .on_click(cx.listener(|this, _, window, cx| this.open_new(window, cx))),
+                        ui::icon_button(
+                            "new",
+                            "plus",
+                            t!("templateswindow-new"),
+                            Weight::Primary,
+                            true,
+                        )
+                        .px(px(12.))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new(window, cx))),
                     ),
             )
             .child(
@@ -157,7 +168,7 @@ impl TemplatesWindow {
                                 ui::icon_button(
                                     "open-folder",
                                     "folder",
-                                    "Open templates folder",
+                                    t!("templateswindow-open-folder"),
                                     Weight::Ghost,
                                     true,
                                 )
@@ -181,7 +192,7 @@ impl TemplatesWindow {
                                     .child(icon("upload", 13.))
                                     .tooltip(|window, cx| {
                                         super::super::tooltip::text(
-                                            "Import .luau files",
+                                            t!("templateswindow-import-files"),
                                             window,
                                             cx,
                                         )

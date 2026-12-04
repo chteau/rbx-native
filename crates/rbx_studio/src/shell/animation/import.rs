@@ -20,7 +20,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import Animation (FBX, glTF or .rbxm)".into()),
+            prompt: Some(t!("animation2-import-prompt").into()),
         });
         cx.spawn(async move |shell, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
@@ -51,17 +51,19 @@ impl Shell {
         if matches!(extension.as_deref(), Some("rbxm" | "rbxmx")) {
             // A saved KeyframeSequence (ours, or Studio's "Save to File"):
             // already in the rig's joint names, so nothing to retarget.
-            let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {shown}: {e}"))?;
+            let bytes = std::fs::read(path)
+                .map_err(|e| t!("animation2-read-failed", path = shown, error = e))?;
             return rbx_animation::import::asset::clip_from_model(&bytes, &name)
                 .map_err(|e| format!("{shown}: {e}"));
         }
-        let format = Format::of(&shown).ok_or("Pick an .fbx, .glb, .gltf or .rbxm file")?;
-        let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {shown}: {e}"))?;
+        let format = Format::of(&shown).ok_or(t!("animation2-pick-file"))?;
+        let bytes = std::fs::read(path)
+            .map_err(|e| t!("animation2-read-failed", path = shown, error = e))?;
         let bound = self
             .anim
             .bound
             .as_ref()
-            .ok_or("Select a rig first: the animation is fitted onto its joints")?;
+            .ok_or(t!("animation2-select-rig"))?;
         let folder: PathBuf = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let external = move |uri: &str| std::fs::read(folder.join(uri)).ok();
         import::retargeted(format, &bytes, &external, &bound.rig, bound.root, &name)
@@ -73,12 +75,11 @@ impl Shell {
     /// the `KeyframeSequence` it holds.
     pub(super) fn import_animation_id(&mut self, text: &str, cx: &mut Context<Self>) {
         let Some(id) = rbx_animation::import::asset::parse_id(text) else {
-            self.anim
-                .warn("Paste an AnimationId: rbxassetid://… or its number");
+            self.anim.warn(t!("animation2-paste-id"));
             cx.notify();
             return;
         };
-        self.anim.say(format!("Downloading animation {id}…"));
+        self.anim.say(t!("animation2-downloading", id = id));
         cx.notify();
         cx.spawn(async move |shell, cx| {
             let result = cx
@@ -92,7 +93,7 @@ impl Shell {
 
     pub(super) fn paste_blender_animation(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
-            self.anim.warn("The clipboard holds no text");
+            self.anim.warn(t!("animation2-clipboard-empty"));
             cx.notify();
             return;
         };
@@ -103,7 +104,7 @@ impl Shell {
     pub(super) fn copy_blender_animation(&mut self, cx: &mut Context<Self>) {
         let text = rbxanims::encode(&self.anim.editor.clip);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.anim.say("Copied in the Rbx Animations format");
+        self.anim.say(t!("animation2-copied"));
         cx.notify();
     }
 
@@ -112,9 +113,11 @@ impl Shell {
             Ok(clip) => {
                 let joints = clip.joints().len();
                 let keys: usize = clip.keyframes.iter().map(|k| k.poses.len()).sum();
-                self.anim.say(format!(
-                    "Imported {}: {keys} keys on {joints} joints (unsaved)",
-                    clip.name
+                self.anim.say(t!(
+                    "animation2-imported",
+                    name = clip.name,
+                    keys = tn!(keys, "animation2-keys"),
+                    joints = tn!(joints, "animation2-joints")
                 ));
                 // Undoably, so an import over unsaved work can be taken back.
                 self.anim.editor.edit(|c| *c = clip);
@@ -140,7 +143,7 @@ impl Shell {
     ) {
         if self.anim.id_prompt.is_none() {
             let state = cx
-                .new(|cx| InputState::new(window, cx).placeholder("rbxassetid://… or the number"));
+                .new(|cx| InputState::new(window, cx).placeholder(t!("animation2-id-placeholder")));
             state.update(cx, |state, cx| state.focus(window, cx));
             self.anim.id_prompt = Some(state);
         }
@@ -189,20 +192,30 @@ impl Shell {
             ui::dialog(
                 480.,
                 ui::dialog_glyph("download", ui::accent(), tokens::accent_soft()),
-                "Import from asset ID",
-                "Downloads a published animation and opens it here, unsaved. Your own private animations download through the stored Open Cloud key.",
+                t!("animation2-id-title"),
+                t!("animation2-id-describe"),
                 Some(field),
                 vec![
-                    ui::button("anim-id-cancel", "Cancel", Weight::Ghost, false)
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.close_animation_id_prompt();
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    ui::button("anim-id-fetch", "Import", Weight::Primary, false)
-                        .debug_selector(|| "anim-id-fetch".into())
-                        .on_click(cx.listener(|shell, _, _, cx| shell.fetch_prompted_id(cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "anim-id-cancel",
+                        t!("animation2-cancel"),
+                        Weight::Ghost,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.close_animation_id_prompt();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                    ui::button(
+                        "anim-id-fetch",
+                        t!("animation2-import"),
+                        Weight::Primary,
+                        false,
+                    )
+                    .debug_selector(|| "anim-id-fetch".into())
+                    .on_click(cx.listener(|shell, _, _, cx| shell.fetch_prompted_id(cx)))
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),

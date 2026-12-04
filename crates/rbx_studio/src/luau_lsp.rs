@@ -71,7 +71,7 @@ pub(crate) fn start(root: &Path) -> Result<Client, String> {
     let binary = match std::env::var_os(BINARY_VARIABLE) {
         Some(path) => PathBuf::from(path),
         None => bundle::binary(&cache)
-            .map_err(|error| format!("could not unpack the bundled luau-lsp: {error}"))?
+            .map_err(|error| t!("misc2-lsp-unpack-failed", error = error))?
             .unwrap_or_else(|| "luau-lsp".into()),
     };
     let api = api::files(&cache)?;
@@ -104,9 +104,13 @@ pub(crate) fn start(root: &Path) -> Result<Client, String> {
     std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
     let client = Client::spawn(command).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => {
-            format!("luau-lsp was not found on PATH (set {BINARY_VARIABLE} to its path)")
+            t!("misc2-lsp-not-found", variable = BINARY_VARIABLE)
         }
-        _ => format!("could not start {}: {error}", Path::new(&binary).display()),
+        _ => t!(
+            "misc2-lsp-start-failed",
+            program = Path::new(&binary).display(),
+            error = error
+        ),
     })?;
 
     let root_uri = uri(root);
@@ -133,7 +137,7 @@ pub(crate) fn start(root: &Path) -> Result<Client, String> {
     );
     let initialized = wait_for(reply, START_TIMEOUT)?;
     if initialized["capabilities"]["positionEncoding"] != "utf-8" {
-        return Err("this luau-lsp is too old to speak UTF-8 positions".into());
+        return Err(t!("misc2-lsp-too-old").into());
     }
     client.notify("initialized", json!({}));
 
@@ -174,7 +178,7 @@ pub(crate) fn wait(reply: Receiver<Result<Value, String>>) -> Result<Value, Stri
 fn wait_for(reply: Receiver<Result<Value, String>>, timeout: Duration) -> Result<Value, String> {
     reply
         .recv_timeout(timeout)
-        .map_err(|_| "luau-lsp did not answer".to_owned())?
+        .map_err(|_| t!("misc2-lsp-no-answer").to_owned())?
 }
 
 pub(crate) fn uri(path: &Path) -> String {

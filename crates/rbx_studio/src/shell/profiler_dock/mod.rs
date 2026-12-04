@@ -88,18 +88,38 @@ type Parts = [(&'static str, f64, Rgba); 5];
 /// The five parts of a frame, in the order they stack, with their colour.
 fn parts(frame: &FrameProfile) -> Parts {
     [
-        ("Script", ms(frame.script), ui::accent()),
-        ("Physics", ms(frame.physics), tokens::tool_scale()),
-        ("Replication", ms(frame.replication), tokens::warning()),
-        ("Other", ms(frame.other), tokens::text3()),
-        ("Render", ms(frame.render), tokens::tool_rotate()),
+        (
+            t!("profilerdock-part-script"),
+            ms(frame.script),
+            ui::accent(),
+        ),
+        (
+            t!("profilerdock-part-physics"),
+            ms(frame.physics),
+            tokens::tool_scale(),
+        ),
+        (
+            t!("profilerdock-part-replication"),
+            ms(frame.replication),
+            tokens::warning(),
+        ),
+        (
+            t!("profilerdock-part-other"),
+            ms(frame.other),
+            tokens::text3(),
+        ),
+        (
+            t!("profilerdock-part-render"),
+            ms(frame.render),
+            tokens::tool_rotate(),
+        ),
     ]
 }
 
 fn peer_label(peer: Peer) -> String {
     match peer {
-        Peer::Server => "Server".into(),
-        Peer::Client(i) => format!("Client {}", i + 1),
+        Peer::Server => t!("profilerdock-server").into(),
+        Peer::Client(i) => t!("profilerdock-client", number = i + 1),
     }
 }
 
@@ -204,7 +224,7 @@ impl Shell {
                 "micro-profiler-overflow",
                 IconName::Ellipsis,
                 16.,
-                "MicroProfiler options",
+                t!("profilerdock-options"),
             ),
             self.move_items(Panel::MicroProfiler),
             cx,
@@ -215,11 +235,7 @@ impl Shell {
                 .p(px(12.))
                 .text_size(tokens::text_sm())
                 .text_color(tokens::text2())
-                .child(
-                    "Start Run (local) or Play (local) to profile it: every frame's script, \
-                     physics, replication and render time, the debug.profilebegin scopes \
-                     scripts open, the ScriptProfiler and each peer's Lua memory.",
-                );
+                .child(t!("profilerdock-empty"));
             return (
                 Some(overflow.into_any_element()),
                 Some(empty.into_any_element()),
@@ -243,11 +259,12 @@ impl Shell {
             .child(self.profiler_legend(&frames))
             .child(self.profiler_chart(&frames, picked.as_ref().map(|f| f.frame), cx))
             .when_some(picked, |this, frame| {
-                this.child(heading("FRAME")).child(profiler_frame(&frame))
+                this.child(heading(t!("profilerdock-heading-frame")))
+                    .child(profiler_frame(&frame))
             })
-            .child(heading("SCRIPT PROFILER"))
+            .child(heading(t!("profilerdock-heading-scripts")))
             .child(self.profiler_scripts(cx))
-            .child(heading("MEMORY"))
+            .child(heading(t!("profilerdock-heading-memory")))
             .child(self.profiler_memory());
         (
             Some(overflow.into_any_element()),
@@ -273,21 +290,28 @@ impl Shell {
             .items_center()
             .flex_wrap()
             .child(
-                toggle("profiler-hold", if held { "Resume" } else { "Hold" }, held).on_click(
-                    cx.listener(|shell, _, _, cx| {
-                        shell.profiler.held = match shell.profiler.held {
-                            Some(_) => None,
-                            None => Some(shell.profiler_frames()),
-                        };
-                        cx.notify();
-                    }),
-                ),
+                toggle(
+                    "profiler-hold",
+                    if held {
+                        t!("profilerdock-resume")
+                    } else {
+                        t!("profilerdock-hold")
+                    },
+                    held,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.profiler.held = match shell.profiler.held {
+                        Some(_) => None,
+                        None => Some(shell.profiler_frames()),
+                    };
+                    cx.notify();
+                })),
             )
             .child(div().w(px(1.)).h(px(16.)).bg(tokens::border()))
             .children(peers.into_iter().map(|peer| {
                 let on = self.profiler.peer == peer;
                 toggle(
-                    SharedString::from(format!("profiler-peer-{}", peer_label(peer))),
+                    SharedString::from(format!("profiler-peer-{peer:?}")),
                     peer_label(peer),
                     on,
                 )
@@ -315,7 +339,11 @@ impl Shell {
             .child(
                 ui::button(
                     "profiler-start",
-                    if running { "Stop" } else { "Start" },
+                    if running {
+                        t!("profilerdock-stop")
+                    } else {
+                        t!("profilerdock-start")
+                    },
                     if running {
                         ui::Weight::Danger
                     } else {
@@ -338,24 +366,25 @@ impl Shell {
         let rows = peers.filter_map(|peer| {
             let sim = session.sim(peer)?;
             let heap = sim.heap_bytes() as f64 / (1024.0 * 1024.0);
-            let category = sim
-                .profiler()
-                .borrow()
-                .memory_category()
-                .map(|c| format!("  ·  category {c}"))
-                .unwrap_or_default();
-            Some(small(format!(
-                "{}  LuaHeap {heap:.2} MB{category}",
-                peer_label(peer)
-            )))
+            let heap = format!("{heap:.2}");
+            let line = match sim.profiler().borrow().memory_category() {
+                Some(category) => t!(
+                    "profilerdock-heap-category",
+                    peer = peer_label(peer),
+                    heap = heap,
+                    category = category
+                ),
+                None => t!("profilerdock-heap", peer = peer_label(peer), heap = heap),
+            };
+            Some(small(line))
         });
         v_flex()
             .px(px(8.))
             .gap(px(2.))
             .children(rows)
-            .child(small(format!(
-                "Editor process {:.0} MB",
-                rbx_lua::profiler::resident_mb()
+            .child(small(t!(
+                "profilerdock-process-memory",
+                size = format!("{:.0}", rbx_lua::profiler::resident_mb())
             )))
     }
 }

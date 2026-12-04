@@ -57,12 +57,12 @@ impl GameSettingsWindow {
                     .child(
                         kit::text(12.5, 18.)
                             .flex_1()
-                            .child("This file isn\u{2019}t linked with a Roblox place."),
+                            .child(t!("gamesettings3-not-linked")),
                     )
                     .child(
                         ui::button(
                             "gs-link",
-                            "Link to Roblox Place\u{2026}",
+                            t!("gamesettings3-link-place"),
                             Weight::Primary,
                             true,
                         )
@@ -78,7 +78,7 @@ impl GameSettingsWindow {
                         .gap(px(10.))
                         .items_center()
                         .child(ui::spinner("gs-loading", 16.))
-                        .child(kit::text(12.5, 18.).child("Loading settings\u{2026}"))
+                        .child(kit::text(12.5, 18.).child(t!("gamesettings3-loading")))
                         .into_any_element(),
                 )
             }
@@ -95,8 +95,13 @@ impl GameSettingsWindow {
                                 .child(message.clone()),
                         )
                         .child(
-                            ui::button("gs-retry", "Try again", Weight::Secondary, true)
-                                .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                            ui::button(
+                                "gs-retry",
+                                t!("gamesettings3-try-again"),
+                                Weight::Secondary,
+                                true,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
                         )
                         .into_any_element(),
                 )
@@ -185,7 +190,7 @@ impl GameSettingsWindow {
             let control = match self.local.value(i).cloned() {
                 None => kit::text(12., 16.)
                     .text_color(tokens::text3())
-                    .child(format!("No {} in this place", field.class))
+                    .child(t!("gamesettings3-no-class", class = field.class))
                     .into_any_element(),
                 Some(value) => match field.kind {
                     LocalKind::Bool => {
@@ -205,8 +210,8 @@ impl GameSettingsWindow {
             };
             let error = self.invalid.get(&InputKey::Local(i)).cloned();
             rows.push(row(
-                field.label,
-                field.description,
+                crate::i18n::text(field.label),
+                crate::i18n::text(field.description),
                 None,
                 self.local.is_edited(i),
                 control,
@@ -249,7 +254,7 @@ impl GameSettingsWindow {
             return kit::segmented("gs-segmented", 26., picks).into_any_element();
         }
         let position = items.iter().position(|(_, v)| *v == current);
-        let shown = position.map_or("Choose", |p| intern(&items[p].0));
+        let shown = position.map_or(t!("gamesettings3-choose"), |p| intern(&items[p].0));
         let next = items
             .get(position.map_or(0, |p| (p + 1) % items.len()))
             .map(|(_, v)| *v);

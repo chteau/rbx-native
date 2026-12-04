@@ -14,18 +14,16 @@ use super::rows::{plain_row, row};
 use rbx_cloud::Access;
 
 const LABEL: &str = "Team Create";
-const DESCRIPTION: &str = "Enables collaboration and autosave to cloud.";
-const SIGNED_OUT: &str =
-    "Turning Team Create on or off needs a Roblox sign-in: Settings \u{203a} Account \u{203a} Roblox sign-in";
+const DESCRIPTION: &str = key!("gamesettings4-team-create-describe");
+const SIGNED_OUT: &str = key!("gamesettings4-team-create-signed-out");
 
-// Studio's own strings (Studio.GameSettings.Security.EnableMeshTextureApis*).
-const MESH_LABEL: &str = "Allow Mesh / Image APIs";
-const MESH_DESCRIPTION: &str = "This experience can access EditableMesh and EditableImage APIs. Using these APIs must comply with the";
-const MESH_NOT_OWNER: &str = "Only the group owner can edit this setting.";
+// English text is Studio's own (Studio.GameSettings.Security.EnableMeshTextureApis*).
+const MESH_LABEL: &str = key!("gamesettings4-mesh-label");
+const MESH_DESCRIPTION: &str = key!("gamesettings4-mesh-describe");
+const MESH_NOT_OWNER: &str = key!("gamesettings4-mesh-not-owner");
 const MESH_POLICY: &str =
     "https://help.roblox.com/hc/articles/115004647846-Roblox-Terms-of-Use#creators-restrictions-on-use";
-const MESH_SIGNED_OUT: &str =
-    "Turning the Mesh / Image APIs on or off needs a Roblox sign-in: Settings \u{203a} Account \u{203a} Roblox sign-in";
+const MESH_SIGNED_OUT: &str = key!("gamesettings4-mesh-signed-out");
 
 impl GameSettingsWindow {
     /// Empty when the file isn't linked: the cloud section already says so.
@@ -38,10 +36,12 @@ impl GameSettingsWindow {
             let off = kit::toggle("gs-team-create-off", false, |_, _, _| {})
                 .opacity(0.4)
                 .cursor_not_allowed()
-                .tooltip(|window, cx| crate::shell::tooltip::text(SIGNED_OUT, window, cx));
+                .tooltip(|window, cx| {
+                    crate::shell::tooltip::text(crate::i18n::text(SIGNED_OUT), window, cx)
+                });
             return vec![row(
                 LABEL,
-                DESCRIPTION,
+                crate::i18n::text(DESCRIPTION),
                 None,
                 false,
                 off.into_any_element(),
@@ -52,11 +52,14 @@ impl GameSettingsWindow {
             (Loading::Busy, _) | (Loading::Idle, None) => {
                 ui::spinner("gs-team-create-loading", 16.)
             }
-            (Loading::Failed(_), _) => {
-                ui::button("gs-team-create-retry", "Try again", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.load_team_create(cx)))
-                    .into_any_element()
-            }
+            (Loading::Failed(_), _) => ui::button(
+                "gs-team-create-retry",
+                t!("gamesettings4-retry"),
+                Weight::Secondary,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.load_team_create(cx)))
+            .into_any_element(),
             (Loading::Idle, Some(on)) => kit::toggle(
                 "gs-team-create",
                 on,
@@ -71,7 +74,7 @@ impl GameSettingsWindow {
         vec![
             row(
                 LABEL,
-                DESCRIPTION,
+                crate::i18n::text(DESCRIPTION),
                 None,
                 tc.draft.pending().is_some(),
                 control,
@@ -92,11 +95,11 @@ impl GameSettingsWindow {
             if !owner {
                 return kit::text(11.5, 16.)
                     .text_color(tokens::text2())
-                    .child(MESH_NOT_OWNER)
+                    .child(crate::i18n::text(MESH_NOT_OWNER))
                     .into_any_element();
             }
             v_flex()
-                .child(MESH_DESCRIPTION)
+                .child(crate::i18n::text(MESH_DESCRIPTION))
                 .child(
                     h_flex()
                         .child(
@@ -104,7 +107,7 @@ impl GameSettingsWindow {
                                 .id("gs-mesh-apis-terms")
                                 .text_color(tokens::accent_line())
                                 .cursor_pointer()
-                                .child("Terms of Use")
+                                .child(t!("gamesettings4-mesh-terms"))
                                 .on_click(|_, _, cx| cx.open_url(MESH_POLICY)),
                         )
                         .child("."),
@@ -115,20 +118,32 @@ impl GameSettingsWindow {
             kit::toggle(id, on, |_, _, _| {})
                 .opacity(0.4)
                 .cursor_not_allowed()
-                .tooltip(move |window, cx| crate::shell::tooltip::text(why, window, cx))
+                .tooltip(move |window, cx| {
+                    crate::shell::tooltip::text(crate::i18n::text(why), window, cx)
+                })
                 .into_any_element()
         };
         if tc.web.is_none() {
             let off = disabled("gs-mesh-apis-off", false, MESH_SIGNED_OUT);
-            return vec![row(MESH_LABEL, description(true), None, false, off, None)];
+            return vec![row(
+                crate::i18n::text(MESH_LABEL),
+                description(true),
+                None,
+                false,
+                off,
+                None,
+            )];
         }
         let control = match (&tc.mesh_apis_loading, tc.mesh_apis.value()) {
             (Loading::Busy, _) | (Loading::Idle, None) => ui::spinner("gs-mesh-apis-loading", 16.),
-            (Loading::Failed(_), _) => {
-                ui::button("gs-mesh-apis-retry", "Try again", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.load_team_create(cx)))
-                    .into_any_element()
-            }
+            (Loading::Failed(_), _) => ui::button(
+                "gs-mesh-apis-retry",
+                t!("gamesettings4-retry"),
+                Weight::Secondary,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.load_team_create(cx)))
+            .into_any_element(),
             (Loading::Idle, Some(on)) if !tc.mesh_apis_editable => {
                 disabled("gs-mesh-apis", on, MESH_NOT_OWNER)
             }
@@ -144,7 +159,7 @@ impl GameSettingsWindow {
             _ => None,
         };
         vec![row(
-            MESH_LABEL,
+            crate::i18n::text(MESH_LABEL),
             description(tc.mesh_apis_editable),
             None,
             tc.mesh_apis.pending().is_some(),
@@ -161,13 +176,13 @@ impl GameSettingsWindow {
                 .into_any_element()
         };
         let body: Vec<AnyElement> = match &self.team_create.members {
-            None => vec![quiet("Checking\u{2026}")],
+            None => vec![quiet(t!("gamesettings4-checking"))],
             Some(Err(message)) => vec![kit::text(11.5, 16.)
                 .text_color(ui::red())
                 .child(message.clone())
                 .into_any_element()],
             Some(Ok(members)) if members.is_empty() => {
-                vec![quiet("Nobody is editing this place right now.")]
+                vec![quiet(t!("gamesettings4-members-empty"))]
             }
             Some(Ok(members)) => members
                 .iter()
@@ -189,7 +204,7 @@ impl GameSettingsWindow {
             .child(
                 v_flex()
                     .gap(px(4.))
-                    .child(kit::text(12.5, 18.).child("In this session"))
+                    .child(kit::text(12.5, 18.).child(t!("gamesettings4-members-title")))
                     .children(body),
             )
             .into_any_element()
@@ -201,21 +216,21 @@ impl GameSettingsWindow {
         let tc = &self.team_create;
         let small = |text: String| kit::text(11.5, 16.).text_color(tokens::text3()).child(text);
         let mut list: Vec<AnyElement> = match &tc.collaborators {
-            None => vec![small("Checking\u{2026}".into()).into_any_element()],
+            None => vec![small(t!("gamesettings4-checking").into()).into_any_element()],
             Some(Err(message)) => vec![kit::text(11.5, 16.)
                 .text_color(ui::red())
                 .child(message.clone())
                 .into_any_element()],
             Some(Ok(people)) if people.is_empty() => {
-                vec![small("Only you so far.".into()).into_any_element()]
+                vec![small(t!("gamesettings4-collab-empty").into()).into_any_element()]
             }
             Some(Ok(people)) => people
                 .iter()
                 .map(|c| {
                     let id = c.user_id;
                     let (other, label) = match c.access {
-                        Access::Edit => (Access::Play, "Can edit"),
-                        Access::Play => (Access::Edit, "Can play"),
+                        Access::Edit => (Access::Play, t!("gamesettings4-collab-can-edit")),
+                        Access::Play => (Access::Edit, t!("gamesettings4-collab-can-play")),
                     };
                     h_flex()
                         .gap(px(8.))
@@ -228,10 +243,15 @@ impl GameSettingsWindow {
                                 })),
                         )
                         .child(
-                            ui::button(("gs-collab-remove", id), "Remove", Weight::Secondary, true)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.set_collaborator(id, None, cx)
-                                })),
+                            ui::button(
+                                ("gs-collab-remove", id),
+                                t!("gamesettings4-collab-remove"),
+                                Weight::Secondary,
+                                true,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.set_collaborator(id, None, cx),
+                            )),
                         )
                         .into_any_element()
                 })
@@ -244,16 +264,26 @@ impl GameSettingsWindow {
                 .items_center()
                 .child(self.field_box(InputKey::Share, 200.))
                 .child(
-                    ui::button("gs-share-edit", "Add as editor", Weight::Secondary, ready)
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.share_with_typed(Access::Edit, cx)),
-                        ),
+                    ui::button(
+                        "gs-share-edit",
+                        t!("gamesettings4-share-editor"),
+                        Weight::Secondary,
+                        ready,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.share_with_typed(Access::Edit, cx)),
+                    ),
                 )
                 .child(
-                    ui::button("gs-share-play", "Add as player", Weight::Secondary, ready)
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.share_with_typed(Access::Play, cx)),
-                        ),
+                    ui::button(
+                        "gs-share-play",
+                        t!("gamesettings4-share-player"),
+                        Weight::Secondary,
+                        ready,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.share_with_typed(Access::Play, cx)),
+                    ),
                 )
                 .into_any_element(),
         );
@@ -269,7 +299,7 @@ impl GameSettingsWindow {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(kit::text(12.5, 18.).child("Shared with"))
+                    .child(kit::text(12.5, 18.).child(t!("gamesettings4-collab-title")))
                     .children(list),
             )
             .into_any_element()

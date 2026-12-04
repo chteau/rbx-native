@@ -69,6 +69,8 @@ pub(crate) struct Appearance {
     pub(crate) tools: BTreeMap<String, String>,
     /// The ribbon's icon style; [`IconStyle::Theme`] follows the theme.
     pub(crate) ribbon_icons: IconStyle,
+    /// The UI language's catalog code (`"fr"`); `None` follows the OS.
+    pub(crate) language: Option<String>,
 }
 
 impl Appearance {
@@ -117,13 +119,27 @@ impl Appearance {
                 .and_then(serde_json::Value::as_str)
                 .and_then(IconStyle::from_key)
                 .unwrap_or_default(),
+            language: name("language"),
         }
+    }
+
+    /// Remembers the UI language, and nothing else.
+    pub(crate) fn save_language(&self) -> Result<(), String> {
+        let Some(dir) = root() else {
+            return Err(t!("misc3-no-config-dir").to_owned());
+        };
+        self.save_language_to(&dir.join("appearance.json"))
+    }
+
+    pub(crate) fn save_language_to(&self, path: &Path) -> Result<(), String> {
+        let language = self.language.clone().map(serde_json::Value::from);
+        save_key(path, "language", language)
     }
 
     /// Remembers the ribbon's icon style, and nothing else.
     pub(crate) fn save_ribbon_icons(&self) -> Result<(), String> {
         let Some(dir) = root() else {
-            return Err("no config directory".to_owned());
+            return Err(t!("misc3-no-config-dir").to_owned());
         };
         self.save_ribbon_icons_to(&dir.join("appearance.json"))
     }
@@ -136,7 +152,7 @@ impl Appearance {
     /// Remembers the chosen icon pack, and nothing else.
     pub(crate) fn save_icon_pack(&self) -> Result<(), String> {
         let Some(dir) = root() else {
-            return Err("no config directory".to_owned());
+            return Err(t!("misc3-no-config-dir").to_owned());
         };
         self.save_icon_pack_to(&dir.join("appearance.json"))
     }
@@ -151,7 +167,7 @@ impl Appearance {
     /// Remembers the chosen theme, and nothing else.
     pub(crate) fn save_theme(&self) -> Result<(), String> {
         let Some(dir) = root() else {
-            return Err("no config directory".to_owned());
+            return Err(t!("misc3-no-config-dir").to_owned());
         };
         let theme = self.theme.clone().map(serde_json::Value::from);
         save_key(&dir.join("appearance.json"), "theme", theme)
@@ -160,7 +176,7 @@ impl Appearance {
     /// Remembers the accent and the tool colours, and nothing else.
     pub(crate) fn save_colors(&self) -> Result<(), String> {
         let Some(dir) = root() else {
-            return Err("no config directory".to_owned());
+            return Err(t!("misc3-no-config-dir").to_owned());
         };
         self.save_colors_to(&dir.join("appearance.json"))
     }
@@ -546,6 +562,27 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(saved.get("ribbon_icons").is_none());
         assert_eq!(saved["theme"], "Dusk");
+    }
+
+    #[test]
+    fn the_language_round_trips_and_none_follows_the_os() {
+        let dir = scratch();
+        write(&dir, "appearance.json", br#"{"theme":"Dusk"}"#);
+        let path = dir.join("appearance.json");
+        assert_eq!(Appearance::load_from(&path).language, None);
+
+        let french = Appearance {
+            language: Some("fr".into()),
+            ..Appearance::default()
+        };
+        french.save_language_to(&path).unwrap();
+        let read = Appearance::load_from(&path);
+        assert_eq!(read.language.as_deref(), Some("fr"));
+        assert_eq!(read.theme.as_deref(), Some("Dusk"));
+
+        Appearance::default().save_language_to(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("language").is_none());
     }
 
     #[test]

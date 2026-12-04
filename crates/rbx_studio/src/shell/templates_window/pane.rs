@@ -68,7 +68,7 @@ impl TemplatesWindow {
         };
         let len = editor.len(cx);
         let (title, class, starter): (SharedString, &'static str, bool) = match &editor.row {
-            Selected::Starter(class) => ("Default starter".into(), class, true),
+            Selected::Starter(class) => (t!("templateswindow-default-starter").into(), class, true),
             Selected::Template { class, name } => (name.clone().into(), class, false),
             Selected::Skipped { class, .. } => ("".into(), class, false),
         };
@@ -97,11 +97,12 @@ impl TemplatesWindow {
                             this.child(kit::tag(mine))
                         } else {
                             let name = title.to_string();
-                            this.child(ghost_glyph("rename", "pencil", "Rename").on_click(
-                                cx.listener(move |this, _, window, cx| {
-                                    this.start_rename(class, name.clone(), window, cx)
-                                }),
-                            ))
+                            this.child(
+                                ghost_glyph("rename", "pencil", t!("templateswindow-rename"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.start_rename(class, name.clone(), window, cx)
+                                    })),
+                            )
                         }
                     }),
             )
@@ -111,7 +112,7 @@ impl TemplatesWindow {
                         ui::icon_button(
                             "duplicate-new",
                             "copy",
-                            "Duplicate as new",
+                            t!("templateswindow-duplicate-as-new"),
                             Weight::Secondary,
                             true,
                         )
@@ -122,7 +123,7 @@ impl TemplatesWindow {
                             ui::icon_button(
                                 "reset-starter",
                                 "rotate-ccw",
-                                "Reset to built-in",
+                                t!("templateswindow-reset"),
                                 Weight::Secondary,
                                 true,
                             )
@@ -134,18 +135,28 @@ impl TemplatesWindow {
                 } else {
                     let row = editor.row.clone();
                     this.child(
-                        ui::icon_button("duplicate", "copy", "Duplicate", Weight::Secondary, true)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.duplicate(window, cx)),
-                            ),
+                        ui::icon_button(
+                            "duplicate",
+                            "copy",
+                            t!("templateswindow-duplicate"),
+                            Weight::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.duplicate(window, cx))),
                     )
                     .child(
-                        ui::icon_button("delete", "trash", "Delete", Weight::Ghost, true)
-                            .text_color(ui::red())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.dialog = Some(Dialog::Delete(row.clone()));
-                                cx.notify();
-                            })),
+                        ui::icon_button(
+                            "delete",
+                            "trash",
+                            t!("templateswindow-delete"),
+                            Weight::Ghost,
+                            true,
+                        )
+                        .text_color(ui::red())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.dialog = Some(Dialog::Delete(row.clone()));
+                            cx.notify();
+                        })),
                     )
                 }
             }));
@@ -155,13 +166,17 @@ impl TemplatesWindow {
         } else if mine {
             format!("{class}/Default.luau")
         } else {
-            format!("Built in \u{b7} saves as {class}/Default.luau")
+            t!("templateswindow-built-in-path", class = class)
         };
         let class_row = h_flex()
             .flex_none()
             .gap(px(10.))
             .items_center()
-            .child(text(11.5, 16.).text_color(tokens::text2()).child("Class"))
+            .child(
+                text(11.5, 16.)
+                    .text_color(tokens::text2())
+                    .child(t!("templateswindow-class")),
+            )
             .map(|this| {
                 if starter {
                     this.child(kit::class_tag(class))
@@ -183,7 +198,7 @@ impl TemplatesWindow {
                 "circle-alert",
                 Tone::Danger,
                 vec![
-                    Part::Lead(format!("Can\u{2019}t move to {to}.").leak()),
+                    Part::Lead(t!("templateswindow-move-failed", class = to).leak()),
                     Part::Plain(format!(" {reason}")),
                 ],
                 window,
@@ -212,48 +227,42 @@ impl TemplatesWindow {
                     })),
             ),
         });
+        // The file name is styled apart, so the translated sentence is cut
+        // where its `{ $file }` lands.
+        let around_file = |sentence: String| {
+            let (before, after) = sentence.split_once('\0').unwrap_or((&sentence, ""));
+            [
+                Part::Plain(format!(" {before}")),
+                Part::File("Default.luau"),
+                Part::Plain(after.to_owned()),
+            ]
+        };
         let note = if editor.save == SaveState::TooLarge {
             Some(status::banner(
                 "circle-alert",
                 Tone::Danger,
                 vec![
-                    Part::Lead("Over the 256 KiB limit."),
-                    Part::Plain(
-                        " Your last saved version is still in use. Trim this one to save it, \
-                         or keep the data in a ModuleScript instead."
-                            .into(),
-                    ),
+                    Part::Lead(t!("templateswindow-too-large-lead")),
+                    Part::Plain(format!(" {}", t!("templateswindow-too-large-body"))),
                 ],
                 window,
             ))
         } else if starter && mine {
-            Some(status::banner(
-                "info",
-                Tone::Neutral,
-                vec![
-                    Part::Lead("Your version of the starter."),
-                    Part::Plain(format!(
-                        " Every new {class} starts like this. \u{201c}Reset to built-in\u{201d} deletes "
-                    )),
-                    Part::File("Default.luau"),
-                    Part::Plain(" and brings the built-in one back.".into()),
-                ],
-                window,
-            ))
+            let mut parts = vec![Part::Lead(t!("templateswindow-yours-lead"))];
+            parts.extend(around_file(t!(
+                "templateswindow-yours-body",
+                class = class,
+                file = "\0"
+            )));
+            Some(status::banner("info", Tone::Neutral, parts, window))
         } else if starter {
-            Some(status::banner(
-                "info",
-                Tone::Neutral,
-                vec![
-                    Part::Lead("Built-in starter."),
-                    Part::Plain(format!(
-                        " Every new {class} starts like this. Edit it and RbxNative saves your version as "
-                    )),
-                    Part::File("Default.luau"),
-                    Part::Plain(", which replaces the built-in one.".into()),
-                ],
-                window,
-            ))
+            let mut parts = vec![Part::Lead(t!("templateswindow-starter-lead"))];
+            parts.extend(around_file(t!(
+                "templateswindow-starter-body",
+                class = class,
+                file = "\0"
+            )));
+            Some(status::banner("info", Tone::Neutral, parts, window))
         } else {
             None
         };

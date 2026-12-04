@@ -29,6 +29,7 @@ thread_local! {
 pub(crate) struct Filter {
     pub(super) query: Option<Entity<InputState>>,
     _changed: Option<Subscription>,
+    lang: usize,
 }
 
 /// What the user chose in the dialog, kept in `<config dir>/plugins.json`.
@@ -112,8 +113,8 @@ pub(crate) fn save_prefs(prefs: &Prefs) {
 pub(super) fn kind_label(kind: &Kind) -> &'static str {
     match kind {
         Kind::Roblox => "Roblox",
-        Kind::NativeLuau => "Native Luau",
-        Kind::NativeWasm => "Native WASM",
+        Kind::NativeLuau => t!("plugins2-kind-native-luau"),
+        Kind::NativeWasm => t!("plugins2-kind-native-wasm"),
     }
 }
 
@@ -127,8 +128,10 @@ impl Shell {
         match &filter.query {
             Some(query) => query.update(cx, |state, cx| state.set_value("", window, cx)),
             None => {
-                let query = cx
-                    .new(|cx| InputState::new(window, cx).placeholder("Search installed plugins"));
+                let query = cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(t!("plugins2-search-installed"))
+                });
+                filter.lang = crate::i18n::generation();
                 filter._changed = Some(cx.subscribe(&query, |_, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
                         cx.notify();
@@ -144,7 +147,7 @@ impl Shell {
     /// Running / error / off, for one found plugin.
     fn plugin_status(&self, found: &Found, disabled: bool) -> (String, bool) {
         if disabled {
-            return ("Off".into(), false);
+            return (t!("plugins2-status-off").into(), false);
         }
         if self.plugins.built_in.contains(&found.path) {
             return (super::built_in::NOTE.into(), false);
@@ -158,9 +161,9 @@ impl Shell {
             {
                 Some(entry) => match &entry.error {
                     Some(error) => (error.clone(), true),
-                    None => ("Running".into(), false),
+                    None => (t!("plugins2-status-running").into(), false),
                 },
-                None => ("Not loaded".into(), false),
+                None => (t!("plugins2-status-not-loaded").into(), false),
             };
         }
         let info = self.plugins.host.as_ref().and_then(|host| {
@@ -175,10 +178,10 @@ impl Shell {
         match info {
             Some(info) => match info.error {
                 Some(error) => (error, true),
-                None if info.started => ("Running".into(), false),
-                None => ("Starting".into(), false),
+                None if info.started => (t!("plugins2-status-running").into(), false),
+                None => (t!("plugins2-status-starting").into(), false),
             },
-            None => ("Not loaded".into(), false),
+            None => (t!("plugins2-status-not-loaded").into(), false),
         }
     }
 
@@ -191,6 +194,13 @@ impl Shell {
             return None;
         }
         let focus = FOCUS.with(|slot| slot.borrow().clone())?;
+        if crate::i18n::changed(&mut self.plugins.filter.lang) {
+            if let Some(query) = &self.plugins.filter.query {
+                query.update(cx, |state, cx| {
+                    state.set_placeholder(t!("plugins2-search-installed"), window, cx)
+                });
+            }
+        }
         if !focus.contains_focused(window, cx) {
             // Typing goes straight to the Installed tab's search field.
             match &self.plugins.filter.query {
@@ -202,15 +212,9 @@ impl Shell {
         }
         let tabs = self.catalog_tabs(self.plugins.found.len(), cx);
         let (body, subtitle) = if self.plugins.catalog.tab == Tab::Popular {
-            (
-                self.catalog_body(cx),
-                "Free Creator Store plugins. Each one downloads from Roblox when you install it.",
-            )
+            (self.catalog_body(cx), t!("plugins2-popular-subtitle"))
         } else {
-            (
-                self.installed_body(cx),
-                "Switches apply the next time plugins load.",
-            )
+            (self.installed_body(cx), t!("plugins2-installed-subtitle"))
         };
         let body = v_flex()
             .px(px(20.))
@@ -234,27 +238,42 @@ impl Shell {
                 .child(ui::dialog(
                     680.,
                     ui::dialog_glyph("plug-2", ui::accent(), ui::wash()),
-                    "Manage Plugins",
+                    t!("plugins2-manage-plugins"),
                     subtitle.to_string(),
                     Some(body),
                     vec![
-                        ui::button("plugins-open-folder", "Open Folder", Weight::Ghost, false)
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                if let Some(dir) = discover::own_dir() {
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    cx.reveal_path(&dir);
-                                }
-                            }))
-                            .into_any_element(),
-                        ui::button("plugins-reload", "Reload", Weight::Secondary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| shell.plugins_reload(cx)))
-                            .into_any_element(),
-                        ui::button("plugins-close", "Close", Weight::Primary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.plugins.manager_open = false;
-                                cx.notify();
-                            }))
-                            .into_any_element(),
+                        ui::button(
+                            "plugins-open-folder",
+                            t!("plugins2-open-folder"),
+                            Weight::Ghost,
+                            false,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            if let Some(dir) = discover::own_dir() {
+                                let _ = std::fs::create_dir_all(&dir);
+                                cx.reveal_path(&dir);
+                            }
+                        }))
+                        .into_any_element(),
+                        ui::button(
+                            "plugins-reload",
+                            t!("plugins2-reload"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| shell.plugins_reload(cx)))
+                        .into_any_element(),
+                        ui::button(
+                            "plugins-close",
+                            t!("plugins2-close"),
+                            Weight::Primary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| {
+                            shell.plugins.manager_open = false;
+                            cx.notify();
+                        }))
+                        .into_any_element(),
                     ],
                 ))
                 .into_any_element(),

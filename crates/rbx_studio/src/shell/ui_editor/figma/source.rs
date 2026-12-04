@@ -111,7 +111,9 @@ impl Source {
         let fixture_wanted = wanted.clone();
         self.run(
             move |session| {
-                let dir = figma_dir().ok_or("No cache directory")?.join("thumbs");
+                let dir = figma_dir()
+                    .ok_or(t!("uieditor-figma-no-cache"))?
+                    .join("thumbs");
                 Ok(wanted
                     .into_iter()
                     .filter_map(|(key, url)| {
@@ -153,7 +155,7 @@ impl Source {
                 let node = file
                     .get("document")
                     .and_then(|d| find_json(d, &fixture_id))
-                    .ok_or_else(|| format!("No node {fixture_id} in the fixture"))?;
+                    .ok_or_else(|| t!("uieditor-figma-fixture-no-node", id = fixture_id))?;
                 Ok(browse::item_of(node, 1).children.unwrap_or_default())
             },
         )
@@ -163,10 +165,12 @@ impl Source {
     pub fn preview(self, key: String, id: String) -> Reply<PathBuf> {
         self.run(
             move |session| {
-                let dir = figma_dir().ok_or("No cache directory")?.join("previews");
+                let dir = figma_dir()
+                    .ok_or(t!("uieditor-figma-no-cache"))?
+                    .join("previews");
                 browse::cached_image(&dir, &format!("{key}/{id}"), PREVIEW_AGE, || {
                     let urls = browse::preview_urls(session, &key, std::slice::from_ref(&id))?;
-                    let url = urls.get(&id).ok_or("Figma has no picture of that node")?;
+                    let url = urls.get(&id).ok_or(t!("uieditor-figma-no-picture"))?;
                     session.download(url)
                 })
             },
@@ -189,14 +193,14 @@ impl Source {
                     .get("images")
                     .and_then(|images| images.get(&link.node_id))
                     .and_then(Value::as_str)
-                    .ok_or("Figma has no picture of that node")?;
+                    .ok_or(t!("uieditor-figma-no-picture"))?;
                 let png = session.download(url)?;
                 let path = dir.join(format!("{}.figma.png", link.node_id.replace(':', "-")));
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 std::fs::write(&path, png).map_err(|e| e.to_string())?;
                 Ok(path)
             },
-            |_| Err("No reference render offline".into()),
+            |_| Err(t!("uieditor-figma-no-reference").into()),
         )
     }
 
@@ -223,17 +227,10 @@ impl Source {
             return (Ok(tree), None);
         };
         let describe = crate::shell::freeze::describe;
-        let key =
-            match ApiKey::from_env_or_config() {
-                Some(key) => key,
-                None => return (
-                    Err(
-                        "No Open Cloud API key is set up. Add one from Home \u{203a} Manage key."
-                            .into(),
-                    ),
-                    None,
-                ),
-            };
+        let key = match ApiKey::from_env_or_config() {
+            Some(key) => key,
+            None => return (Err(t!("uieditor-figma-no-key").into()), None),
+        };
         let client = Client::new(Some(key));
         let user = match client.introspect() {
             Ok(answer) => answer.authorized_user_id,

@@ -32,8 +32,8 @@ fn available(level: Level, keys: &LevelKeys) -> bool {
 
 fn shown(value: &Value) -> SharedString {
     match value {
-        Value::Bool(true) => "On".into(),
-        Value::Bool(false) => "Off".into(),
+        Value::Bool(true) => t!("settingswindow2-argon-on").into(),
+        Value::Bool(false) => t!("settingswindow2-argon-off").into(),
         Value::Choice(choice) => SharedString::from(*choice),
         Value::Number(n) => n.to_string().into(),
     }
@@ -68,9 +68,9 @@ impl SettingsWindow {
             .iter()
             .any(|setting| shell.argon_settings.exact(*setting, scope, &keys).is_some());
         let label = if scope == Level::Global {
-            "Restore defaults"
+            t!("settingswindow2-argon-restore")
         } else {
-            "Clear overrides"
+            t!("settingswindow2-argon-clear")
         };
         let shell = self.shell.clone();
         kit::header_button(
@@ -91,15 +91,11 @@ impl SettingsWindow {
         };
         let hint = match scope {
             Level::Global if keys.place.is_none() => {
-                "Every place. Connect to an Argon project to override one game or place.".to_owned()
+                t!("settingswindow2-argon-hint-unconnected").to_owned()
             }
-            Level::Global => "Every place, unless a game or place overrides it.".to_owned(),
-            Level::Game => format!(
-                "Every place in {project}\u{2019}s game. Overrides show a dot; reset one to fall back."
-            ),
-            Level::Place => {
-                format!("Only {project}. Overrides show a dot; reset one to fall back.")
-            }
+            Level::Global => t!("settingswindow2-argon-hint-global").to_owned(),
+            Level::Game => t!("settingswindow2-argon-hint-game", project = project),
+            Level::Place => t!("settingswindow2-argon-hint-place", project = project),
         };
         let window = cx.entity().downgrade();
         let items = [Level::Global, Level::Game, Level::Place]
@@ -129,7 +125,7 @@ impl SettingsWindow {
                 div()
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Scope"),
+                    .child(t!("settingswindow2-argon-scope")),
             )
             .child(segmented("argon-scope", 26., items))
             .child(
@@ -165,8 +161,8 @@ impl SettingsWindow {
         };
         self.sync_argon_controls(&at, window, cx);
         let chip = match scope {
-            Level::Place => Some("This place"),
-            Level::Game => Some("This game"),
+            Level::Place => Some(t!("settingswindow2-argon-this-place")),
+            Level::Game => Some(t!("settingswindow2-argon-this-game")),
             Level::Global => None,
         };
         let focused: Vec<(Setting, bool)> = self
@@ -237,6 +233,13 @@ impl SettingsWindow {
                 if *title == "CONNECTION" {
                     rows.push(self.argon_address_row(&address, scope));
                 }
+                let title = match *title {
+                    "CONNECTION" => t!("settingswindow2-argon-section-connection"),
+                    "SYNC" => t!("settingswindow2-argon-section-sync"),
+                    "TWO-WAY SYNC" => t!("settingswindow2-argon-section-two-way"),
+                    "WORKFLOW" => t!("settingswindow2-argon-section-workflow"),
+                    other => other,
+                };
                 Section::new(title, rows)
             })
             .collect()
@@ -252,7 +255,7 @@ impl SettingsWindow {
             address.to_owned()
         };
         Row::new(
-            "Server address",
+            t!("core-setting-server-address"),
             h_flex()
                 .gap(px(8.))
                 .items_center()
@@ -261,7 +264,10 @@ impl SettingsWindow {
                         div()
                             .text_size(px(11.))
                             .text_color(tokens::text3())
-                            .child(format!("Global \u{b7} {address}")),
+                            .child(t!(
+                                "settingswindow2-argon-global-address",
+                                address = &address
+                            )),
                     )
                 })
                 .child(
@@ -277,6 +283,6 @@ impl SettingsWindow {
                         .child(kit::mono(11.5, 16.).child(address)),
                 ),
         )
-        .describe("The last address that connected.")
+        .describe(t!("settingswindow2-argon-address-describe"))
     }
 }

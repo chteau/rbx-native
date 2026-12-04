@@ -46,9 +46,9 @@ impl Kind {
     fn label(self) -> &'static str {
         match self {
             Kind::Plain => "require",
-            Kind::Unknown => "unknown",
-            Kind::Crossing => "client \u{2192} server",
-            Kind::Cycle => "cycle",
+            Kind::Unknown => t!("misc7-require-legend-unknown"),
+            Kind::Crossing => t!("misc7-require-legend-crossing"),
+            Kind::Cycle => t!("misc7-require-legend-cycle"),
         }
     }
 }
@@ -97,10 +97,10 @@ fn paint(strokes: &[Stroke], origin: Point<Pixels>, window: &mut Window) {
 impl RequireGraphWindow {
     pub(super) fn canvas(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(graph) = self.graph.clone() else {
-            return centred("Graphing\u{2026}");
+            return centred(t!("misc7-require-graphing"));
         };
         if graph.nodes.is_empty() {
-            return centred("No ModuleScripts, and no script requires anything.");
+            return centred(t!("misc7-require-empty"));
         }
         let layout = &self.layout;
         let mut strokes: Vec<Stroke> = graph
@@ -173,9 +173,9 @@ impl RequireGraphWindow {
             .map_or("", |(parent, _)| parent)
             .to_string();
         let tag = if node.unused {
-            Some("unused")
+            Some(t!("misc7-require-tag-unused"))
         } else if node.client {
-            Some("client")
+            Some(t!("misc7-require-tag-client"))
         } else {
             None
         };
@@ -261,12 +261,11 @@ impl RequireGraphWindow {
                     .text_color(tokens::text2())
                     .child(edge.text.clone()),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(tokens::text3())
-                    .child(format!("{reason} \u{b7} Ln {line}")),
-            )
+            .child(div().flex_none().text_color(tokens::text3()).child(t!(
+                "misc7-require-name-line",
+                name = reason,
+                line = line
+            )))
             .into_any_element()
     }
 
@@ -305,7 +304,7 @@ impl RequireGraphWindow {
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.reveal(from, Some(line), cx)
                         }))
-                        .child(format!("Ln {line}"))
+                        .child(t!("misc7-require-line", line = line))
                         .into_any_element(),
                 )
             })

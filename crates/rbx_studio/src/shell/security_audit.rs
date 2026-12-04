@@ -66,7 +66,7 @@ impl Shell {
                 "security-audit-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Security Audit dock options",
+                t!("misc8-audit-dock-options"),
             ),
             self.move_items(Panel::SecurityAudit),
             cx,
@@ -93,7 +93,7 @@ impl Shell {
                     .text_size(tokens::text_xs())
                     .text_color(tokens::text2())
                     .child(match self.audit.at {
-                        None => "Auditing\u{2026}".to_string(),
+                        None => t!("misc8-auditing").to_string(),
                         Some(_) => summary(
                             count(Severity::High),
                             count(Severity::Medium),
@@ -114,7 +114,7 @@ impl Shell {
                         shell.audit.pending = None;
                         cx.notify();
                     }))
-                    .child("Re-run"),
+                    .child(t!("misc8-audit-rerun")),
             );
 
         let mut list = v_flex().w_full();
@@ -235,7 +235,7 @@ fn finding_row(index: usize, finding: &Finding, cx: &mut Context<Shell>) -> impl
             div()
                 .flex_none()
                 .text_color(tokens::text3())
-                .child(format!("Ln {line}"))
+                .child(t!("misc8-line", line = line))
         }))
         .child(
             div()
@@ -295,13 +295,16 @@ fn code_spans(text: &str) -> (String, Vec<(Range<usize>, bool)>) {
 
 /// What the header says: the counts that are not zero, or that all is well.
 fn summary(high: usize, medium: usize, low: usize) -> String {
-    let parts: Vec<String> = [(high, "high"), (medium, "medium"), (low, "low")]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, label)| format!("{n} {label}"))
-        .collect();
+    let parts: Vec<String> = [
+        (high > 0).then(|| tn!(high, "misc8-audit-high")),
+        (medium > 0).then(|| tn!(medium, "misc8-audit-medium")),
+        (low > 0).then(|| tn!(low, "misc8-audit-low")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     if parts.is_empty() {
-        return "No problems found".into();
+        return t!("misc8-no-problems").into();
     }
     parts.join(", ")
 }

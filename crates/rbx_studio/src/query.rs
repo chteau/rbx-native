@@ -28,7 +28,11 @@ pub(crate) struct QueryError {
 
 impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} (column {})", self.message, self.span.start + 1)
+        f.write_str(&t!(
+            "query-error-column",
+            message = self.message,
+            column = self.span.start + 1
+        ))
     }
 }
 

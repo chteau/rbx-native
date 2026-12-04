@@ -165,12 +165,12 @@ impl SettingsWindow {
                 24.,
                 vec![
                     (
-                        "Automatic",
+                        t!("settingswindow6-automatic"),
                         mode == QualityLevel::Automatic,
                         self.shell_fn(|shell, cx| shell.set_quality(QualityLevel::Automatic, cx)),
                     ),
                     (
-                        "Manual",
+                        t!("settingswindow6-manual"),
                         mode != QualityLevel::Automatic,
                         self.shell_fn(move |shell, cx| {
                             shell.set_quality(QualityLevel::Level(manual_level), cx)
@@ -206,15 +206,15 @@ impl SettingsWindow {
                 .collect(),
         );
         let rendering = Section::new(
-            "Rendering",
+            t!("settingswindow6-rendering"),
             vec![
-                Row::new("Graphics quality", quality)
-                    .describe("Automatic follows the frame rate. Manual pins a level from 1 to 21.")
+                Row::new(t!("settingswindow6-graphics-quality"), quality)
+                    .describe(t!("settingswindow6-graphics-quality-describe"))
                     .changed(mode != QualityLevel::Automatic, |shell, cx| {
                         shell.set_quality(QualityLevel::Automatic, cx)
                     }),
-                Row::new("Frame rate when unfocused", fps_control)
-                    .describe("Caps the viewport while another window has focus.")
+                Row::new(t!("settingswindow6-unfocused-fps"), fps_control)
+                    .describe(t!("settingswindow6-unfocused-fps-describe"))
                     .changed(fps != UnfocusedFps::DEFAULT, |shell, cx| {
                         shell.set_unfocused_fps(UnfocusedFps::DEFAULT, cx)
                     }),
@@ -222,41 +222,41 @@ impl SettingsWindow {
         );
 
         let overlays = Section::new(
-            "Overlays",
+            t!("settingswindow6-overlays"),
             vec![
                 Row::new(
-                    "Orientation indicator",
+                    t!("settingswindow6-orientation"),
                     toggle(
                         "axis",
                         axis,
                         self.set(move |shell, cx| shell.set_axis_indicator(!axis, cx)),
                     ),
                 )
-                .describe("The axis gizmo in the viewport\u{2019}s corner.")
+                .describe(t!("settingswindow6-orientation-describe"))
                 .changed(!axis, |shell, cx| shell.set_axis_indicator(true, cx)),
                 // On draws through: the row is named for the outline showing
                 // behind geometry, the setting for it being hidden there.
                 Row::new(
-                    "Selection box behind geometry",
+                    t!("settingswindow6-selection-behind"),
                     toggle(
                         "through",
                         !occluded,
                         self.set(move |shell, cx| shell.set_selection_occluded(!occluded, cx)),
                     ),
                 )
-                .describe("Draw the selection outline through parts in front of it.")
+                .describe(t!("settingswindow6-selection-behind-describe"))
                 .changed(occluded, |shell, cx| {
                     shell.set_selection_occluded(false, cx)
                 }),
                 Row::new(
-                    "Light guides",
+                    t!("settingswindow6-light-guides"),
                     toggle(
                         "guides",
                         guides,
                         self.set(|shell, cx| shell.toggle_light_guides(cx)),
                     ),
                 )
-                .describe("Range and cone of the selected light.")
+                .describe(t!("settingswindow6-light-guides-describe"))
                 .changed(!guides, |shell, cx| shell.toggle_light_guides(cx)),
             ],
         );
@@ -283,35 +283,35 @@ impl SettingsWindow {
                 })
             };
         let camera = Section::new(
-            "Camera",
+            t!("settingswindow6-camera"),
             vec![
                 Row::new(
-                    "Orthographic camera",
+                    t!("settingswindow6-orthographic"),
                     toggle(
                         "ortho",
                         ortho,
                         self.set(move |shell, cx| shell.set_orthographic(!ortho, cx)),
                     ),
                 )
-                .describe("No perspective. Handy for lining parts up.")
+                .describe(t!("settingswindow6-orthographic-describe"))
                 .changed(ortho, |shell, cx| shell.set_orthographic(false, cx)),
                 feel_row(
-                    "Mouse sensitivity",
-                    "Free camera look speed.",
+                    t!("settingswindow6-sensitivity"),
+                    t!("settingswindow6-sensitivity-describe"),
                     &self.sliders.sensitivity,
                     format!("{:.1}\u{d7}", feel.sensitivity),
                     |feel| &mut feel.sensitivity,
                 ),
                 feel_row(
-                    "Camera speed",
-                    "WASD movement speed.",
+                    t!("settingswindow6-camera-speed"),
+                    t!("settingswindow6-camera-speed-describe"),
                     &self.sliders.speed,
                     format!("{:.1}\u{d7}", feel.speed),
                     |feel| &mut feel.speed,
                 ),
                 feel_row(
-                    "Smoothing",
-                    "Ease camera moves in and out.",
+                    t!("settingswindow6-smoothing"),
+                    t!("settingswindow6-smoothing-describe"),
                     &self.sliders.smoothing,
                     format!("{:.2}", feel.smoothing),
                     |feel| &mut feel.smoothing,
@@ -353,12 +353,14 @@ impl SettingsWindow {
                 text(12.5, 17.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tokens::text2())
-                    .child("Renderer calibration"),
+                    .child(t!("settingswindow6-calibration")),
             )
             .child(div().flex_1())
-            .child(text(11.5, 16.).text_color(tokens::text3()).child(
-                "For matching Roblox\u{2019}s look. Leave these alone unless you know why.",
-            ));
+            .child(
+                text(11.5, 16.)
+                    .text_color(tokens::text3())
+                    .child(t!("settingswindow6-calibration-describe")),
+            );
         let tuned = rbx_viewer::Calibration::default();
         let rows = if open {
             let focused = |input: &Entity<InputState>, cx: &App| {
@@ -375,7 +377,7 @@ impl SettingsWindow {
                     ),
                 )
                 .mono()
-                .describe("The sun lamp\u{2019}s strength at Brightness 1.")
+                .describe(t!("settingswindow6-sun-base-describe"))
                 .changed(
                     calibration.sun_base != tuned.sun_base,
                     move |shell, cx| {
@@ -393,7 +395,7 @@ impl SettingsWindow {
                     ),
                 )
                 .mono()
-                .describe("Haze per stud at Atmosphere Density 1.")
+                .describe(t!("settingswindow6-atmosphere-describe"))
                 .changed(
                     calibration.atmosphere_density_scale != tuned.atmosphere_density_scale,
                     move |shell, cx| {
@@ -411,7 +413,7 @@ impl SettingsWindow {
                     ),
                 )
                 .mono()
-                .describe("Plastic\u{2019}s highlight; every textured material scales from it.")
+                .describe(t!("settingswindow6-plastic-describe"))
                 .changed(
                     calibration.plastic_spec_strength != tuned.plastic_spec_strength,
                     move |shell, cx| {
@@ -421,14 +423,15 @@ impl SettingsWindow {
                     },
                 ),
                 Row::new(
-                    "Quality bands",
-                    h_flex().gap(px(4.)).children(fields.bands.iter().map(|band| {
-                        band_number(&band.input, focused(&band.input, cx))
-                    })),
+                    t!("settingswindow6-quality-bands"),
+                    h_flex().gap(px(4.)).children(
+                        fields
+                            .bands
+                            .iter()
+                            .map(|band| band_number(&band.input, focused(&band.input, cx))),
+                    ),
                 )
-                .describe(
-                    "The highest level each of the first seven bands covers; the eighth runs to 21.",
-                )
+                .describe(t!("settingswindow6-quality-bands-describe"))
                 .changed(
                     calibration.quality_bands != tuned.quality_bands,
                     move |shell, cx| {
@@ -443,7 +446,7 @@ impl SettingsWindow {
         };
         Section {
             head: Some(disclosure.into_any_element()),
-            ..Section::new("Advanced", rows)
+            ..Section::new(t!("settingswindow6-advanced"), rows)
         }
     }
 }

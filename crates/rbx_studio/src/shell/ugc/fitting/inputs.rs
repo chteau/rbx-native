@@ -109,7 +109,7 @@ impl Inputs {
                 (field, state)
             })
             .collect();
-        let user = cx.new(|cx| InputState::new(window, cx).placeholder("User ID"));
+        let user = cx.new(|cx| InputState::new(window, cx).placeholder(t!("ugc3-user-id")));
         subs.push(
             cx.subscribe_in(&user, window, |view, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::PressEnter { .. }) {

@@ -57,6 +57,7 @@ pub(crate) struct FindWindow {
     pub(super) notice: Option<String>,
     files: HashMap<PathBuf, (Option<SystemTime>, Rc<WeakDom>)>,
     pub(super) scroll: ScrollHandle,
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -79,7 +80,7 @@ impl GameWorkspace {
         };
         let game = cx.weak_entity();
         let main = window.window_handle();
-        let title = format!("Find in Game \u{2014} {}", self.manifest.name);
+        let title = t!("game-find-window-title", name = &self.manifest.name);
         // Deferred: the new window's first render reads this game.
         cx.defer(move |cx| {
             let opened = super::secondary_window(title, (820., 640.), cx, {
@@ -118,8 +119,10 @@ impl FindWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find in every script"));
-        let replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace with"));
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("game-find-placeholder")));
+        let replacement =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("game-replace-placeholder")));
         let changed =
             |this: &mut Self, _: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>| {
                 if matches!(event, InputEvent::Change) {
@@ -150,6 +153,7 @@ impl FindWindow {
             notice: None,
             files: HashMap::new(),
             scroll: ScrollHandle::new(),
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -215,7 +219,10 @@ impl FindWindow {
             }
         }
         if !failures.is_empty() {
-            self.notice = Some(format!("Couldn\u{2019}t search {}", failures.join("; ")));
+            self.notice = Some(t!(
+                "game-find-search-failed",
+                failures = failures.join("; ")
+            ));
         }
         cx.notify();
     }
@@ -294,17 +301,22 @@ impl FindWindow {
         });
         self.notice = Some(match outcome {
             Ok(Ok((scripts, places, failures))) => {
-                let mut line = format!(
-                    "Replaced in {scripts} script{} across {places} place{}. Ctrl+Z in a place undoes its part.",
-                    if scripts == 1 { "" } else { "s" },
-                    if places == 1 { "" } else { "s" },
+                let done = t!(
+                    "game-find-replaced",
+                    scripts = tn!(scripts, "game-scripts"),
+                    places = tn!(places, "game-places")
                 );
-                if !failures.is_empty() {
-                    line.push_str(&format!(" Couldn\u{2019}t open {}", failures.join("; ")));
+                if failures.is_empty() {
+                    done
+                } else {
+                    t!(
+                        "game-find-replaced-failed",
+                        done = done,
+                        failures = failures.join("; ")
+                    )
                 }
-                line
             }
-            _ => "The game window is gone.".to_owned(),
+            _ => t!("game-window-gone").to_owned(),
         });
         self.refresh(cx);
     }
@@ -360,7 +372,22 @@ impl Shell {
 }
 
 impl Render for FindWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            if let Some(game) = self.game.upgrade() {
+                let title = t!(
+                    "game-find-window-title",
+                    name = &game.read(cx).manifest.name
+                );
+                window.set_window_title(&title);
+            }
+            self.query.update(cx, |state, cx| {
+                state.set_placeholder(t!("game-find-placeholder"), window, cx)
+            });
+            self.replacement.update(cx, |state, cx| {
+                state.set_placeholder(t!("game-replace-placeholder"), window, cx)
+            });
+        }
         gpui_kit::component::v_flex()
             .id("find-in-game")
             .size_full()
@@ -368,7 +395,7 @@ impl Render for FindWindow {
             .font_family(tokens::font_ui())
             .text_color(tokens::text())
             .child(super::super::chrome::window_topbar(
-                "Find in Game".into(),
+                t!("game-find").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

@@ -18,12 +18,24 @@ pub(in crate::shell::datastores) struct ConfirmText {
     pub(in crate::shell::datastores) details: Vec<(&'static str, String)>,
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+fn in_store(at: &StoreRef) -> String {
+    t!("datastores3-in-store", store = at.store, scope = at.scope)
 }
 
-fn in_store(at: &StoreRef) -> String {
-    format!("{} (scope {})", at.store, at.scope)
+fn save_title(creating: bool, key: &str) -> String {
+    if creating {
+        t!("datastores3-create-title", key = key)
+    } else {
+        t!("datastores3-save-title", key = key)
+    }
+}
+
+fn save_action(creating: bool) -> String {
+    if creating {
+        t!("datastores3-create").to_string()
+    } else {
+        t!("datastores3-save").to_string()
+    }
 }
 
 pub(in crate::shell::datastores) fn confirm_text(
@@ -32,18 +44,19 @@ pub(in crate::shell::datastores) fn confirm_text(
 ) -> ConfirmText {
     let experience = match &universe.name {
         Some(name) => format!("{name} ({})", universe.id),
-        None => format!("Universe {}", universe.id),
+        None => t!("datastores3-universe-unnamed", id = universe.id),
     };
     let of = match &universe.name {
-        Some(name) => format!("{name} (universe {})", universe.id),
-        None => format!("universe {}", universe.id),
+        Some(name) => t!("datastores3-of-named", name = name, id = universe.id),
+        None => t!("datastores3-of-unnamed", id = universe.id),
     };
-    let mut details: Vec<(&'static str, String)> = vec![("Experience", experience)];
+    let mut details: Vec<(&'static str, String)> =
+        vec![(t!("datastores3-label-experience"), experience)];
     let store_rows = |label: &'static str, at: &StoreRef, key: &str| {
         vec![
             (label, at.store.clone()),
-            ("Scope", at.scope.clone()),
-            ("Key", key.to_string()),
+            (t!("datastores3-label-scope"), at.scope.clone()),
+            (t!("datastores3-label-key"), key.to_string()),
         ]
     };
     let (title, body, action, danger) = match pending {
@@ -53,43 +66,65 @@ pub(in crate::shell::datastores) fn confirm_text(
             write,
             creating,
         } => {
-            details.extend(store_rows("Data store", at, key));
+            details.extend(store_rows(t!("datastores3-label-store"), at, key));
             details.push((
-                "Value",
-                format!(
-                    "{}, {}, {}",
-                    json_tree::size_label(rbx_cloud::value_bytes(&write.value)),
-                    plural(write.users.len(), "UserId", "UserIds"),
-                    plural(write.attributes.len(), "attribute", "attributes"),
+                t!("datastores3-label-value"),
+                t!(
+                    "datastores3-entry-value",
+                    size = json_tree::size_label(rbx_cloud::value_bytes(&write.value)),
+                    users = tn!(write.users.len(), "datastores3-user-ids"),
+                    attributes = tn!(write.attributes.len(), "datastores3-attributes"),
                 ),
             ));
-            let verb = if *creating { "Create" } else { "Save" };
             let body = if *creating {
-                format!("Adds “{key}” to {} of {of}.", in_store(at))
+                t!(
+                    "datastores3-create-entry-body",
+                    key = key,
+                    store = in_store(at),
+                    of = of
+                )
             } else {
-                format!("Overwrites “{key}” in {} of {of}.", in_store(at))
+                t!(
+                    "datastores3-save-entry-body",
+                    key = key,
+                    store = in_store(at),
+                    of = of
+                )
             };
-            (format!("{verb} “{key}”?"), body, verb.to_string(), false)
+            (
+                save_title(*creating, key),
+                body,
+                save_action(*creating),
+                false,
+            )
         }
         Pending::DeleteEntry { at, key } => {
-            details.extend(store_rows("Data store", at, key));
+            details.extend(store_rows(t!("datastores3-label-store"), at, key));
             (
-                format!("Delete “{key}”?"),
-                format!(
-                    "Removes “{key}” from {} of {of}. Roblox keeps its versions for 30 days.",
-                    in_store(at)
+                t!("datastores3-delete-title", key = key),
+                t!(
+                    "datastores3-delete-entry-body",
+                    key = key,
+                    store = in_store(at),
+                    of = of
                 ),
-                "Delete".to_string(),
+                t!("datastores3-delete").to_string(),
                 true,
             )
         }
         Pending::IncrementEntry { at, key, amount } => {
-            details.extend(store_rows("Data store", at, key));
-            details.push(("Value", format!("{amount:+}")));
+            details.extend(store_rows(t!("datastores3-label-store"), at, key));
+            details.push((t!("datastores3-label-value"), format!("{amount:+}")));
             (
-                format!("Increment “{key}” by {amount}?"),
-                format!("Adds {amount} to “{key}” in {} of {of}.", in_store(at)),
-                "Increment".to_string(),
+                t!("datastores3-increment-title", key = key, amount = amount),
+                t!(
+                    "datastores3-increment-body",
+                    amount = amount,
+                    key = key,
+                    store = in_store(at),
+                    of = of
+                ),
+                t!("datastores3-increment").to_string(),
                 false,
             )
         }
@@ -97,15 +132,20 @@ pub(in crate::shell::datastores) fn confirm_text(
             at, key, revision, ..
         } => {
             let when = time_label(revision.revision_create_time.as_deref());
-            details.extend(store_rows("Data store", at, key));
-            details.push(("Value", format!("Version from {when}")));
+            details.extend(store_rows(t!("datastores3-label-store"), at, key));
+            details.push((
+                t!("datastores3-label-value"),
+                t!("datastores3-version-from", when = when),
+            ));
             (
-                format!("Roll back “{key}”?"),
-                format!(
-                    "In {} of {of}. Its value, UserIds and attributes from {when} are written as a new version; nothing is lost.",
-                    in_store(at)
+                t!("datastores3-rollback-title", key = key),
+                t!(
+                    "datastores3-rollback-body",
+                    store = in_store(at),
+                    of = of,
+                    when = when
                 ),
-                "Roll back".to_string(),
+                t!("datastores3-rollback").to_string(),
                 false,
             )
         }
@@ -115,32 +155,48 @@ pub(in crate::shell::datastores) fn confirm_text(
             value,
             creating,
         } => {
-            details.extend(store_rows("Ordered data store", at, key));
-            details.push(("Value", value.to_string()));
-            let verb = if *creating { "Create" } else { "Save" };
+            details.extend(store_rows(t!("datastores3-label-ordered-store"), at, key));
+            details.push((t!("datastores3-label-value"), value.to_string()));
             (
-                format!("{verb} “{key}”?"),
-                format!("Sets “{key}” to {value} in {} of {of}.", in_store(at)),
-                verb.to_string(),
+                save_title(*creating, key),
+                t!(
+                    "datastores3-save-ordered-body",
+                    key = key,
+                    value = value,
+                    store = in_store(at),
+                    of = of
+                ),
+                save_action(*creating),
                 false,
             )
         }
         Pending::IncrementOrdered { at, key, amount } => {
-            details.extend(store_rows("Ordered data store", at, key));
-            details.push(("Value", format!("{amount:+}")));
+            details.extend(store_rows(t!("datastores3-label-ordered-store"), at, key));
+            details.push((t!("datastores3-label-value"), format!("{amount:+}")));
             (
-                format!("Increment “{key}” by {amount}?"),
-                format!("Adds {amount} to “{key}” in {} of {of}.", in_store(at)),
-                "Increment".to_string(),
+                t!("datastores3-increment-title", key = key, amount = amount),
+                t!(
+                    "datastores3-increment-body",
+                    amount = amount,
+                    key = key,
+                    store = in_store(at),
+                    of = of
+                ),
+                t!("datastores3-increment").to_string(),
                 false,
             )
         }
         Pending::DeleteOrdered { at, key } => {
-            details.extend(store_rows("Ordered data store", at, key));
+            details.extend(store_rows(t!("datastores3-label-ordered-store"), at, key));
             (
-                format!("Delete “{key}”?"),
-                format!("Removes “{key}” from {} of {of}.", in_store(at)),
-                "Delete".to_string(),
+                t!("datastores3-delete-title", key = key),
+                t!(
+                    "datastores3-delete-ordered-body",
+                    key = key,
+                    store = in_store(at),
+                    of = of
+                ),
+                t!("datastores3-delete").to_string(),
                 true,
             )
         }
@@ -150,28 +206,30 @@ pub(in crate::shell::datastores) fn confirm_text(
             write,
             creating,
         } => {
-            details.push(("Sorted map", map.clone()));
-            details.push(("Key", key.clone()));
+            details.push((t!("datastores3-label-map"), map.clone()));
+            details.push((t!("datastores3-label-key"), key.clone()));
             details.push((
-                "Value",
+                t!("datastores3-label-value"),
                 json_tree::size_label(rbx_cloud::value_bytes(&write.value)),
             ));
-            details.push(("Expires after", format!("{} s", write.ttl_seconds)));
-            let verb = if *creating { "Create" } else { "Save" };
+            details.push((
+                t!("datastores3-label-expires"),
+                t!("datastores3-seconds-short", seconds = write.ttl_seconds),
+            ));
             (
-                format!("{verb} “{key}”?"),
-                format!("Writes “{key}” in the sorted map “{map}” of {of}."),
-                verb.to_string(),
+                save_title(*creating, key),
+                t!("datastores3-save-map-body", key = key, map = map, of = of),
+                save_action(*creating),
                 false,
             )
         }
         Pending::DeleteMapItem { map, key } => {
-            details.push(("Sorted map", map.clone()));
-            details.push(("Key", key.clone()));
+            details.push((t!("datastores3-label-map"), map.clone()));
+            details.push((t!("datastores3-label-key"), key.clone()));
             (
-                format!("Delete “{key}”?"),
-                format!("Removes “{key}” from the sorted map “{map}” of {of}."),
-                "Delete".to_string(),
+                t!("datastores3-delete-title", key = key),
+                t!("datastores3-delete-map-body", key = key, map = map, of = of),
+                t!("datastores3-delete").to_string(),
                 true,
             )
         }
@@ -181,18 +239,20 @@ pub(in crate::shell::datastores) fn confirm_text(
             priority,
             ttl_seconds,
         } => {
-            details.push(("Queue", queue.clone()));
+            details.push((t!("datastores3-label-queue"), queue.clone()));
             details.push((
-                "Value",
-                format!(
-                    "{}, priority {priority}, expires after {ttl_seconds} s",
-                    json_tree::size_label(rbx_cloud::value_bytes(data))
+                t!("datastores3-label-value"),
+                t!(
+                    "datastores3-add-value",
+                    size = json_tree::size_label(rbx_cloud::value_bytes(data)),
+                    priority = priority,
+                    seconds = ttl_seconds
                 ),
             ));
             (
-                format!("Add an item to “{queue}”?"),
-                format!("Appends an item to the queue “{queue}” of {of}."),
-                "Add".to_string(),
+                t!("datastores3-add-title", queue = queue),
+                t!("datastores3-add-body", queue = queue, of = of),
+                t!("datastores3-add").to_string(),
                 false,
             )
         }
@@ -201,35 +261,32 @@ pub(in crate::shell::datastores) fn confirm_text(
             count,
             invisibility_seconds,
         } => {
-            details.push(("Queue", queue.clone()));
+            details.push((t!("datastores3-label-queue"), queue.clone()));
             details.push((
-                "Value",
-                format!(
-                    "{}, hidden for {invisibility_seconds} s",
-                    plural(*count as usize, "item", "items")
+                t!("datastores3-label-value"),
+                tn!(
+                    *count as usize,
+                    "datastores3-read-value",
+                    seconds = invisibility_seconds
                 ),
             ));
             (
-                format!(
-                    "Read {} from “{queue}”?",
-                    plural(*count as usize, "item", "items")
+                tn!(*count as usize, "datastores3-read-title", queue = queue),
+                t!(
+                    "datastores3-read-body",
+                    seconds = invisibility_seconds,
+                    of = of
                 ),
-                format!(
-                    "Reading hides the items from game servers for {invisibility_seconds} seconds in {of}. Unless you discard them, they come back when that ends."
-                ),
-                "Read".to_string(),
+                t!("datastores3-read").to_string(),
                 false,
             )
         }
         Pending::DiscardQueue { queue, count, .. } => {
-            details.push(("Queue", queue.clone()));
-            let items = plural(*count, "queue item", "queue items");
+            details.push((t!("datastores3-label-queue"), queue.clone()));
             (
-                format!("Discard {items}?"),
-                format!(
-                    "Permanently removes the items you just read from the queue “{queue}” of {of}."
-                ),
-                "Discard".to_string(),
+                tn!(*count, "datastores3-discard-title"),
+                t!("datastores3-discard-body", queue = queue, of = of),
+                t!("datastores3-discard").to_string(),
                 true,
             )
         }

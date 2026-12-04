@@ -44,18 +44,17 @@ pub(crate) fn asset_url(id: u64) -> String {
 
 /// How to get the model into a place.
 pub(crate) fn insert_hint(id: u64) -> String {
-    format!("Insert it in Studio from Toolbox \u{203a} Inventory, or with InsertService:LoadAsset({id})")
+    t!("rig4-insert-hint", id = id)
 }
 
 /// How to play a published animation.
 pub(crate) fn animation_hint(id: u64) -> String {
-    format!("Set an Animation instance's AnimationId to rbxassetid://{id}, then load it with Animator:LoadAnimation")
+    t!("rig4-animation-hint", id = id)
 }
 
 /// The warning for a model whose upload lacked some of the parts.
 pub(crate) fn partial_warning(swapped: usize) -> Option<String> {
-    (swapped < PARTS)
-        .then(|| format!("Only {swapped} of {PARTS} parts were found in the upload; the rest still use local meshes."))
+    (swapped < PARTS).then(|| t!("rig4-partial-warning", swapped = swapped, total = PARTS))
 }
 
 impl Shell {
@@ -69,26 +68,33 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let result = self.anim.publish_result.as_ref()?;
-        let close = ui::button("publish-result-close", "Close", Weight::Secondary, false)
-            .on_click(cx.listener(|shell, _, _, cx| {
-                shell.close_publish_result();
-                cx.notify();
-            }))
-            .into_any_element();
+        let close = ui::button(
+            "publish-result-close",
+            t!("rig4-close"),
+            Weight::Secondary,
+            false,
+        )
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.close_publish_result();
+            cx.notify();
+        }))
+        .into_any_element();
         let inset = |body: Div| body.mt(px(14.)).mx(px(20.)).ml(px(78.));
         Some(match &result.outcome {
             PublishOutcome::Published { .. } | PublishOutcome::AnimationPublished { .. } => {
-                let (id, kind, value, hint, warning) = match &result.outcome {
+                let (id, kind, id_label, value, hint, warning) = match &result.outcome {
                     PublishOutcome::Published { id, swapped } => (
                         *id,
-                        "Model",
+                        t!("rig4-kind-model"),
+                        t!("rig4-asset-id"),
                         id.to_string(),
                         insert_hint(*id),
                         partial_warning(*swapped),
                     ),
                     PublishOutcome::AnimationPublished { id, warning } => (
                         *id,
-                        "Animation",
+                        t!("rig4-kind-animation"),
+                        t!("rig4-animation-id"),
                         format!("rbxassetid://{id}"),
                         animation_hint(*id),
                         warning.clone(),
@@ -121,14 +127,7 @@ impl Shell {
                     .border_color(tokens::border())
                     .bg(ui::panel2())
                     .child(row(kind, result.name.clone()))
-                    .child(row(
-                        if kind == "Animation" {
-                            "Animation ID"
-                        } else {
-                            "Asset ID"
-                        },
-                        value.clone(),
-                    ));
+                    .child(row(id_label, value.clone()));
                 let warning = warning.map(|text| {
                     inset(h_flex())
                         .mt(px(10.))
@@ -142,14 +141,14 @@ impl Shell {
                 ui::dialog(
                     520.,
                     ui::dialog_glyph("circle-check", ui::green(), ui::green_soft()),
-                    "Published to Roblox",
+                    t!("rig4-published-title"),
                     hint,
                     Some(body),
                     vec![
                         ui::icon_button(
                             "publish-result-copy",
                             "copy",
-                            "Copy ID",
+                            t!("rig4-copy-id"),
                             Weight::Ghost,
                             false,
                         )
@@ -159,7 +158,7 @@ impl Shell {
                         .into_any_element(),
                         ui::external_button(
                             "publish-result-open",
-                            "Open on Roblox",
+                            t!("rig4-open-on-roblox"),
                             Weight::Ghost,
                             false,
                         )
@@ -184,27 +183,26 @@ impl Shell {
                 ui::dialog(
                     520.,
                     ui::dialog_glyph("circle-alert", ui::red(), ui::red_soft()),
-                    "Publish failed",
+                    t!("rig4-failed-title"),
                     if animation {
-                        format!(
-                            "{} was not published. The clip is unchanged; fix the cause and publish again.",
-                            result.name
-                        )
+                        t!("rig4-failed-animation", name = result.name)
                     } else {
-                        format!(
-                            "{} was not published. The rig in the place is unchanged.",
-                            result.name
-                        )
+                        t!("rig4-failed-model", name = result.name)
                     },
                     Some(body),
                     if animation {
                         vec![
-                            ui::button("publish-result-retry", "Back to Publish", Weight::Ghost, false)
-                                .on_click(cx.listener(|shell, _, window, cx| {
-                                    shell.close_publish_result();
-                                    shell.open_animation_publish(window, cx);
-                                }))
-                                .into_any_element(),
+                            ui::button(
+                                "publish-result-retry",
+                                t!("rig4-back-to-publish"),
+                                Weight::Ghost,
+                                false,
+                            )
+                            .on_click(cx.listener(|shell, _, window, cx| {
+                                shell.close_publish_result();
+                                shell.open_animation_publish(window, cx);
+                            }))
+                            .into_any_element(),
                             close,
                         ]
                     } else {

@@ -45,7 +45,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(30);
 /// why: a plain read takes milliseconds, so this is the system asking.
 const PROMPT_HINT_AFTER: Duration = Duration::from_secs(2);
 
-const STILL_LOOKING: &str = "Still reading the plugin folders. If your system asks whether RbxNative may access your Documents folder (where Roblox Studio keeps its plugins), answer it to load Studio's plugins; the editor works meanwhile.";
+const STILL_LOOKING: &str = key!("plugins-still-looking");
 
 /// Everything the editor keeps about plugins.
 #[derive(Default)]
@@ -123,8 +123,8 @@ impl Shell {
                 () = slow => {
                     let _ = this.update(cx, |shell, cx| {
                         shell.output.push_plugin(
-                            "Plugins",
-                            Feedback::Info(STILL_LOOKING.to_owned()),
+                            t!("plugins-output-source"),
+                            Feedback::Info(crate::i18n::text(STILL_LOOKING).to_owned()),
                         );
                         cx.notify();
                     });
@@ -331,6 +331,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        if crate::i18n::changed(&mut self.plugins.catalog.lang) {
+            if let Some(query) = &self.plugins.catalog.query {
+                query.update(cx, |state, cx| {
+                    state.set_placeholder(t!("plugins-search-placeholder"), window, cx)
+                });
+            }
+        }
         let mut dialogs = Vec::new();
         dialogs.extend(self.plugin_prompt_overlay(window, cx));
         dialogs.extend(self.plugin_manager_overlay(window, cx));

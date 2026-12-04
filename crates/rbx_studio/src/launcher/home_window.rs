@@ -168,6 +168,8 @@ pub(crate) struct HomeWindow {
     /// Help, in the title bar (macOS has it in the system menu bar).
     #[cfg(not(target_os = "macos"))]
     pub(super) help: Entity<crate::menu_bar::MenuBar>,
+    /// The language the cached input and dropdown texts were made in.
+    lang: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -182,12 +184,13 @@ pub(crate) type Pick = Rc<dyn Fn(Experience, Option<String>, &mut App)>;
 /// `RBX_STUDIO_LAUNCHER_LINK=<text>|<text>@resolving|@notlink|@noplace|@noaccess`):
 impl HomeWindow {
     pub(super) fn new(boot: Boot, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let link = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Place ID or roblox.com/games link"));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("launcher-search-placeholder")));
+        let link =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("launcher-link-placeholder")));
         let owner_select = cx.new(|cx| {
             SelectState::new(
-                SearchableVec::new(vec![SharedString::from("You")]),
+                SearchableVec::new(vec![SharedString::from(t!("launcher-owner-you"))]),
                 Some(IndexPath::new(0)),
                 window,
                 cx,
@@ -272,13 +275,14 @@ impl HomeWindow {
             owner: None,
             group_loading: None,
             owner_select,
-            owner_options: vec![(None, "You".into())],
+            owner_options: vec![(None, t!("launcher-owner-you").into())],
             owner_options_dirty: true,
             pick: None,
             offer_new: false,
             new_experience,
             #[cfg(not(target_os = "macos"))]
             help: crate::menu_bar::home_bar(cx),
+            lang: crate::i18n::generation(),
             _subscriptions: subscriptions,
         };
         this.reload(cx);
@@ -363,7 +367,8 @@ impl HomeWindow {
     /// The groups the owner dropdown lists after "You", by name.
     pub(super) fn set_groups(&mut self, mut groups: Vec<rbx_cloud::Group>) {
         groups.sort_by_key(|g| g.name.to_lowercase());
-        let options: Vec<(Option<u64>, SharedString)> = std::iter::once((None, "You".into()))
+        let you: (Option<u64>, SharedString) = (None, t!("launcher-owner-you").into());
+        let options: Vec<(Option<u64>, SharedString)> = std::iter::once(you)
             .chain(groups.into_iter().map(|g| (Some(g.id), g.name.into())))
             .collect();
         if options != self.owner_options {
@@ -450,6 +455,22 @@ pub(super) fn file_name(path: &Path) -> String {
 
 impl Render for HomeWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            self.search.update(cx, |input, cx| {
+                input.set_placeholder(t!("launcher-search-placeholder"), window, cx)
+            });
+            self.link.update(cx, |input, cx| {
+                input.set_placeholder(t!("launcher-link-placeholder"), window, cx)
+            });
+            if let Some((None, label)) = self.owner_options.first_mut() {
+                *label = t!("launcher-owner-you").into();
+                self.owner_options_dirty = true;
+            }
+            self.new_experience.relabel(window, cx);
+            if self.pick.is_some() {
+                window.set_window_title(t!("launcher-link-title"));
+            }
+        }
         self.render_view(window, cx)
     }
 }

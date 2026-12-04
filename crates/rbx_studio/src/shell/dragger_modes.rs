@@ -92,12 +92,12 @@ impl Shell {
     pub(super) fn dragger_tile(&self, cx: &mut Context<Self>) -> AnyElement {
         let settings = self.dragger();
         let (icon, label) = match settings.physical {
-            true => (IconName::Orbit, "Physical"),
-            false => (IconName::Shapes, "Geometric"),
+            true => (IconName::Orbit, t!("draggermodes-physical")),
+            false => (IconName::Shapes, t!("draggermodes-geometric")),
         };
         let tip = match settings.physical {
-            true => "Physical: drags carry what is welded together and stop against other parts",
-            false => "Geometric: drags place parts exactly, nothing else moves",
+            true => t!("draggermodes-physical-tooltip"),
+            false => t!("draggermodes-geometric-tooltip"),
         };
         let trigger = ribbon::tile(&self.ribbon_nav, "ribbon-dragger", icon, label, cx)
             .tooltip(move |window, cx| tooltip::text(tip, window, cx));
@@ -129,32 +129,31 @@ impl Shell {
                 })
         };
         let rows = vec![
-            mode("Geometric", false).hint("Moves exactly what is selected, where you put it"),
-            mode("Physical", true)
-                .hint("Moves what is welded to the selection too, and stops against other parts"),
+            mode(t!("draggermodes-geometric"), false).hint(t!("draggermodes-geometric-hint")),
+            mode(t!("draggermodes-physical"), true).hint(t!("draggermodes-physical-hint")),
             menu::separator(),
             switch(
-                "Collisions",
-                "A moved part stops against other parts instead of passing through",
+                t!("draggermodes-collisions"),
+                t!("draggermodes-collisions-hint"),
                 |s| &mut s.collisions,
                 !settings.physical,
             ),
             switch(
-                "Join Surfaces",
-                "Welds a moved part to what it rests against when the drag ends",
+                t!("draggermodes-join-surfaces"),
+                t!("draggermodes-join-surfaces-hint"),
                 |s| &mut s.join_surfaces,
                 !settings.physical,
             ),
             menu::separator(),
             switch(
-                "Use Bounding Boxes",
-                "Lands on the box round a part instead of its exact shape",
+                t!("draggermodes-bounding-boxes"),
+                t!("draggermodes-bounding-boxes-hint"),
                 |s| &mut s.use_bounding_boxes,
                 true,
             ),
             switch(
-                "Snap to Parts",
-                "Pulls a dragged part flush with the edges near it",
+                t!("draggermodes-snap-to-parts"),
+                t!("draggermodes-snap-to-parts-hint"),
                 |s| &mut s.snap_to_parts,
                 true,
             ),

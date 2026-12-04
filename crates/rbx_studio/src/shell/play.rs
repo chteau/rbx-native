@@ -295,10 +295,10 @@ async fn keep_client_current(
         shell.output.push(
             PLAY_SOURCE,
             match updated {
-                Ok(()) => Feedback::Output(format!("{name} was updated to its latest build.")),
-                Err(why) => Feedback::Warning(format!(
-                    "{name} couldn't be updated ({why}), so this test uses the installed build."
-                )),
+                Ok(()) => Feedback::Output(t!("play-client-updated", name = name)),
+                Err(why) => {
+                    Feedback::Warning(t!("play-client-update-failed", name = name, why = why))
+                }
             },
         );
         cx.notify();
@@ -360,7 +360,7 @@ fn session_id() -> String {
 impl Shell {
     /// The ribbon's Play tile.
     pub(in crate::shell) fn play_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.play.phase != Phase::Idle || self.offline_refuses("Play (real client)", cx) {
+        if self.play.phase != Phase::Idle || self.offline_refuses(t!("play-real-client"), cx) {
             return;
         }
         self.play.main_window = crate::pointer_lock::window_id(window);
@@ -378,7 +378,7 @@ impl Shell {
     fn play_make_sandbox(&mut self, cx: &mut Context<Self>) {
         self.play.attempt += 1;
         let attempt = self.play.attempt;
-        self.play.phase = Phase::Starting("Setting up the sandbox\u{2026}");
+        self.play.phase = Phase::Starting(t!("play-step-sandbox"));
         cx.notify();
         let session = self.roblox_session();
         cx.spawn(async move |this, cx| {
@@ -403,10 +403,10 @@ impl Shell {
                             shell.play.origin_said = true;
                             shell.output.push(
                                 PLAY_SOURCE,
-                                Feedback::Output(format!(
-                                    "Made a private sandbox for Play: an experience called \u{201c}{}\u{201d} on your account. You can change it in {}.",
-                                    play_sandbox::NAME,
-                                    play_sandbox::SETTING
+                                Feedback::Output(t!(
+                                    "play-sandbox-made",
+                                    name = play_sandbox::NAME,
+                                    setting = play_sandbox::SETTING
                                 )),
                             );
                         }
@@ -432,7 +432,7 @@ impl Shell {
         }
         self.play.attempt += 1;
         let attempt = self.play.attempt;
-        self.play.phase = Phase::Starting("Checking for Roblox\u{2026}");
+        self.play.phase = Phase::Starting(t!("play-step-checking"));
         cx.notify();
         let sober_down = self.play.sober_down;
         cx.spawn(async move |this, cx| {
@@ -499,7 +499,7 @@ impl Shell {
         let attempt = self.play.attempt;
         let Some(sandbox) = self.play.sandbox else {
             return self.play_stop(
-                StopReason::Failed("no sandbox place is chosen.".to_owned()),
+                StopReason::Failed(t!("play-fail-no-sandbox").to_owned()),
                 cx,
             );
         };
@@ -514,10 +514,8 @@ impl Shell {
             None => match ChannelServer::start(token.clone(), DEFAULT_HOLD) {
                 Ok(channel) => (Some(Rc::new(channel)), String::new()),
                 Err(err) => {
-                    return self.play_stop(
-                        StopReason::Failed(format!("the local channel could not start: {err}.")),
-                        cx,
-                    );
+                    return self
+                        .play_stop(StopReason::Failed(t!("play-fail-channel", err = err)), cx);
                 }
             },
         };
@@ -536,33 +534,27 @@ impl Shell {
         self.playtests_session_start();
         cx.spawn(async move |this, cx| {
             if close_first {
-                if !step(&this, cx, attempt, "Closing Roblox\u{2026}") {
+                if !step(&this, cx, attempt, t!("play-step-closing")) {
                     return;
                 }
                 let closed = cx
                     .background_spawn(async move { launcher.close_running_client() })
                     .await;
                 if let Err(err) = closed {
-                    return fail(
-                        &this,
-                        cx,
-                        attempt,
-                        format!("Roblox could not be closed: {err}."),
-                    );
+                    return fail(&this, cx, attempt, t!("play-fail-close", err = err));
                 }
             }
 
             let base_url = match fresh {
                 Some(channel) => {
-                    if !step(&this, cx, attempt, "Opening the tunnel\u{2026}") {
+                    if !step(&this, cx, attempt, t!("play-step-tunnel-open")) {
                         return;
                     }
                     let port = channel.port();
                     let started = cx
                         .background_spawn(async move {
-                            let binary = cloudflared::program().map_err(|err| {
-                                format!("the bundled cloudflared could not be unpacked: {err}")
-                            })?;
+                            let binary = cloudflared::program()
+                                .map_err(|err| t!("play-fail-cloudflared", err = err))?;
                             TunnelProvider::Cloudflared { binary }
                                 .start_gated(port, TUNNEL_TIMEOUT, &cloudflared::cooldown())
                                 .map_err(|err| err.to_string())
@@ -573,7 +565,7 @@ impl Shell {
                         Err(err) => return fail(&this, cx, attempt, format!("{err}.")),
                     };
                     let url = tunnel.public_url.trim_end_matches('/').to_owned();
-                    if !step(&this, cx, attempt, "Waiting for the tunnel\u{2026}") {
+                    if !step(&this, cx, attempt, t!("play-step-tunnel-wait")) {
                         return;
                     }
                     cx.background_executor().timer(DNS_SETTLE).await;
@@ -587,7 +579,7 @@ impl Shell {
                             &this,
                             cx,
                             attempt,
-                            "the tunnel did not answer within 60 seconds.".to_owned(),
+                            t!("play-fail-tunnel-timeout").to_owned(),
                         );
                     }
                     let link = Link {
@@ -608,7 +600,7 @@ impl Shell {
                 None => known_url,
             };
 
-            if !step(&this, cx, attempt, "Preparing the place\u{2026}") {
+            if !step(&this, cx, attempt, t!("play-step-preparing")) {
                 return;
             }
             let session = session_id();
@@ -620,7 +612,9 @@ impl Shell {
                 panel_theme: panel::ENABLED.then(panel::theme),
             };
             let prepared = match cx
-                .background_spawn(async move { session::prepare(&dom, &probe, &debug_requests, record_hz) })
+                .background_spawn(async move {
+                    session::prepare(&dom, &probe, &debug_requests, record_hz)
+                })
                 .await
             {
                 Ok(prepared) => prepared,
@@ -636,7 +630,7 @@ impl Shell {
                 cx.notify();
             });
 
-            if !step(&this, cx, attempt, "Publishing to the sandbox\u{2026}") {
+            if !step(&this, cx, attempt, t!("play-step-publishing")) {
                 return;
             }
             let (universe_id, place_id) = (sandbox.universe_id, sandbox.place_id);
@@ -644,7 +638,7 @@ impl Shell {
             let published = cx
                 .background_spawn(async move {
                     let Some(key) = ApiKey::from_env_or_config() else {
-                        return Err("no Open Cloud API key is set up.".to_owned());
+                        return Err(t!("play-fail-no-key").to_owned());
                     };
                     let client = Client::new(Some(key));
                     client
@@ -654,16 +648,14 @@ impl Shell {
                             &prepared.bytes,
                             PublishMode::Published,
                         )
-                        .map_err(|err| format!("publishing to the sandbox failed: {err}"))?;
+                        .map_err(|err| t!("play-fail-publish", err = err))?;
                     // A server from an earlier Play still runs the old probe,
                     // whose token no longer opens the channel; joining it
                     // would be a session that never reports.
-                    let restart = client.restart_servers(universe_id, true).err().map(|err| {
-                        format!(
-                            "Old test servers could not be restarted ({err}); give your API key the \
-                             universe:write scope so Play never lands in a stale server."
-                        )
-                    });
+                    let restart = client
+                        .restart_servers(universe_id, true)
+                        .err()
+                        .map(|err| t!("play-restart-failed", err = err));
                     // The sandbox Play made for the user keeps its own name
                     // (and gets it back if an older build renamed it).
                     let wanted = wanted.and_then(|name| match client.universe(universe_id) {
@@ -683,14 +675,8 @@ impl Shell {
                             Err(err) => {
                                 let why = client
                                     .refusal_reason(&err, universe_id, "universe.place:write")
-                                    .unwrap_or_else(|| {
-                                        "Its API key needs the universe.place:write scope."
-                                            .to_owned()
-                                    });
-                                Err(format!(
-                                    "The sandbox could not be renamed to \u{201c}{name}\u{201d} \
-                                     ({err}). {why}"
-                                ))
+                                    .unwrap_or_else(|| t!("play-rename-scope").to_owned());
+                                Err(t!("play-rename-failed", name = name, err = err, why = why))
                             }
                         }
                     });
@@ -716,8 +702,7 @@ impl Shell {
                 cx.notify();
             });
 
-            let Ok(options) =
-                this.update(cx, |shell, cx| shell.play_client_options(launcher, cx))
+            let Ok(options) = this.update(cx, |shell, cx| shell.play_client_options(launcher, cx))
             else {
                 return;
             };
@@ -727,7 +712,7 @@ impl Shell {
             let mut launcher = launcher;
             #[cfg_attr(not(target_os = "linux"), allow(clippy::never_loop))]
             loop {
-                if !step(&this, cx, attempt, "Starting Roblox\u{2026}") {
+                if !step(&this, cx, attempt, t!("play-step-starting")) {
                     return;
                 }
                 let uri = join_uri(place_id, &session);
@@ -735,21 +720,18 @@ impl Shell {
                 let launched = cx
                     .background_spawn(async move {
                         #[cfg(any(target_os = "linux", windows))]
-                        let ignore = rbx_play::embed::Embedded::existing_clients().unwrap_or_default();
+                        let ignore =
+                            rbx_play::embed::Embedded::existing_clients().unwrap_or_default();
                         #[cfg(not(any(target_os = "linux", windows)))]
                         let ignore: Vec<crate::pointer_lock::WindowId> = Vec::new();
-                        ClientProcess::spawn_with(launcher, &uri, &client_options).map(|client| (client, ignore))
+                        ClientProcess::spawn_with(launcher, &uri, &client_options)
+                            .map(|client| (client, ignore))
                     })
                     .await;
                 let (client, ignore) = match launched {
                     Ok(launched) => launched,
                     Err(err) => {
-                        return fail(
-                            &this,
-                            cx,
-                            attempt,
-                            format!("Roblox could not be started: {err}."),
-                        );
+                        return fail(&this, cx, attempt, t!("play-fail-start", err = err));
                     }
                 };
                 #[cfg(any(target_os = "linux", windows))]
@@ -788,7 +770,7 @@ impl Shell {
 
                 #[cfg(any(target_os = "linux", windows))]
                 if let Some(target) = target {
-                    if !step(&this, cx, attempt, "Embedding the Roblox window\u{2026}") {
+                    if !step(&this, cx, attempt, t!("play-step-embedding")) {
                         return;
                     }
                     let attached = cx
@@ -803,7 +785,9 @@ impl Shell {
                         })
                         .await;
                     let reason = match &attached {
-                        Err(EmbedError::Unavailable(why)) => Some(StopReason::Unavailable(why.clone())),
+                        Err(EmbedError::Unavailable(why)) => {
+                            Some(StopReason::Unavailable(why.clone()))
+                        }
                         Err(EmbedError::ClientExited) => Some(StopReason::ClosedEarly),
                         _ => None,
                     };
@@ -817,7 +801,9 @@ impl Shell {
                             if let Some(next) = next {
                                 let switched = this
                                     .update(cx, |shell, cx| {
-                                        shell.play_switch_client(attempt, launcher, next, &why, &options, cx)
+                                        shell.play_switch_client(
+                                            attempt, launcher, next, &why, &options, cx,
+                                        )
                                     })
                                     .unwrap_or(false);
                                 if !switched {
@@ -846,9 +832,7 @@ impl Shell {
                                 if let Err(err) = &focus {
                                     shell.output.push(
                                         PLAY_SOURCE,
-                                        Feedback::Warning(format!(
-                                            "{err} Click the game and it may not get the keyboard."
-                                        )),
+                                        Feedback::Warning(t!("play-embed-no-keyboard", err = err)),
                                     );
                                 }
                                 if let Some(running) = shell.play.session.as_mut() {
@@ -860,7 +844,7 @@ impl Shell {
                             }
                             Err(err) => shell.output.push(
                                 PLAY_SOURCE,
-                                Feedback::Warning(format!("{err} Roblox stays in its own window.")),
+                                Feedback::Warning(t!("play-embed-own-window", err = err)),
                             ),
                         }
                         cx.notify();
@@ -972,15 +956,16 @@ impl Shell {
         self.play.session = None;
         self.play.sober_down = true;
         let why = match why.contains("update_pending") {
-            true => "it's waiting on an update for the latest Roblox build".to_owned(),
+            true => t!("play-sober-update-pending").to_owned(),
             false => why.to_owned(),
         };
         self.output.push(
             PLAY_SOURCE,
-            Feedback::Warning(format!(
-                "{} can't join games right now ({why}). This test opens in {} instead.",
-                from.name(),
-                next.name()
+            Feedback::Warning(t!(
+                "play-client-switch",
+                from = from.name(),
+                why = why,
+                next = next.name()
             )),
         );
         self.quiet_client_notice(next);
@@ -1105,7 +1090,7 @@ impl Shell {
                 }
                 Some(session::Follow::Leaving) => self.output.push(
                     PLAY_SOURCE,
-                    Feedback::Output("Teleporting: following you to the next server.".to_owned()),
+                    Feedback::Output(t!("play-teleporting").to_owned()),
                 ),
                 Some(session::Follow::Arrived) => self.play_arrived(),
                 None => {}
@@ -1184,7 +1169,7 @@ impl Shell {
     fn play_arrived(&mut self) {
         self.output.push(
             PLAY_SOURCE,
-            Feedback::Output("Followed you into the new server.".to_owned()),
+            Feedback::Output(t!("play-followed").to_owned()),
         );
         self.play.live.forget_watch();
         for side in [Side::Server, Side::Client] {
@@ -1390,12 +1375,12 @@ impl Shell {
                 cx.write_to_clipboard(ClipboardItem::new_string(uri.clone()));
                 self.output.push(
                     PLAY_SOURCE,
-                    Feedback::Output(format!("Copied the join link for this server: {uri}")),
+                    Feedback::Output(t!("play-join-copied", uri = uri)),
                 );
             }
             _ => self.output.push(
                 PLAY_SOURCE,
-                Feedback::Warning("There is no running Play server to invite to yet.".to_owned()),
+                Feedback::Warning(t!("play-join-none").to_owned()),
             ),
         }
         cx.notify();
@@ -1430,21 +1415,23 @@ impl Shell {
                 ui::dialog(
                     440.,
                     ui::dialog_glyph("info", ui::accent(), ui::wash()),
-                    "Made a private sandbox for Play",
-                    format!(
-                        "It is an experience called \u{201c}{}\u{201d} on your account. You can change it in Settings.",
-                        play_sandbox::NAME
-                    ),
+                    t!("play-sandbox-dialog-title"),
+                    t!("play-sandbox-dialog-body", name = play_sandbox::NAME),
                     None,
                     vec![
-                        ui::button("sandbox-settings", "Open the setting", Weight::Secondary, false)
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.play.sandbox_notice = false;
-                                shell.open_settings_on("account", cx);
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                        ui::button("sandbox-ok", "OK", Weight::Primary, false)
+                        ui::button(
+                            "sandbox-settings",
+                            t!("play-sandbox-dialog-open"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(cx.listener(|shell, _, _, cx| {
+                            shell.play.sandbox_notice = false;
+                            shell.open_settings_on("account", cx);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                        ui::button("sandbox-ok", t!("play-ok"), Weight::Primary, false)
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.play.sandbox_notice = false;
                                 cx.notify();
@@ -1462,16 +1449,21 @@ impl Shell {
             ui::dialog(
                 440.,
                 ui::dialog_glyph("triangle-alert", ui::accent(), ui::wash()),
-                "Roblox is already running",
-                "Play closes it and starts your test.".to_owned(),
+                t!("play-running-title"),
+                t!("play-running-body").to_owned(),
                 None,
                 vec![
-                    ui::button("play-cancel", "Cancel", Weight::Secondary, false)
+                    ui::button("play-cancel", t!("play-cancel"), Weight::Secondary, false)
                         .on_click(cx.listener(|shell, _, _, cx| shell.play_cancel_close(cx)))
                         .into_any_element(),
-                    ui::button("play-close", "Close and Play", Weight::Primary, false)
-                        .on_click(cx.listener(|shell, _, _, cx| shell.play_close_and_continue(cx)))
-                        .into_any_element(),
+                    ui::button(
+                        "play-close",
+                        t!("play-close-and-play"),
+                        Weight::Primary,
+                        false,
+                    )
+                    .on_click(cx.listener(|shell, _, _, cx| shell.play_close_and_continue(cx)))
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),

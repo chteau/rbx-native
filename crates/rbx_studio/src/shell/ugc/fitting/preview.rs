@@ -113,11 +113,11 @@ pub(super) fn frames(
     settings: &Settings,
 ) -> Result<(Cf, Cf, Ref), String> {
     let (att_part, body_att) = attachment(dom, rig, settings.attachment)
-        .ok_or_else(|| format!("The test body has no {}", settings.attachment))?;
+        .ok_or_else(|| t!("ugc4-body-missing", name = settings.attachment))?;
     if settings.layered() {
         let name = layered_part(settings.asset);
         let (part, at) =
-            part(dom, rig, name).ok_or_else(|| format!("The test body has no {name}"))?;
+            part(dom, rig, name).ok_or_else(|| t!("ugc4-body-missing", name = name))?;
         return Ok((at, body_att, part));
     }
     Ok((
@@ -188,11 +188,8 @@ pub(super) fn wear(
 ) -> Result<Ref, String> {
     let (out, part) = output(dom, rig, settings, cages)?;
     let copy = clipboard::detached(dom, &[source]);
-    let root = *copy
-        .root_refs()
-        .first()
-        .ok_or("The item is no longer in the place")?;
-    let working = clipboard::graft(dom, &copy, root, folder).ok_or("Could not copy the item")?;
+    let root = *copy.root_refs().first().ok_or(t!("ugc4-item-gone"))?;
+    let working = clipboard::graft(dom, &copy, root, folder).ok_or(t!("ugc4-copy-failed"))?;
     let accessory = generate::generate(dom, working, folder, &out);
     weld(dom, accessory, part);
     Ok(accessory)

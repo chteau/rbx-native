@@ -25,7 +25,7 @@ impl Shell {
         if !self.wally.query.is_empty() {
             return self.search_page(layout, cx);
         }
-        let discover = header("Discover", None);
+        let discover = header(t!("wallydock-discover"), None);
         let content = match &self.wally.featured {
             Remote::Ready(listings) => {
                 let listings = listings.clone();
@@ -36,7 +36,7 @@ impl Shell {
                     if !listings.is_empty() {
                         let recent = self.listing_cards("wally-recent", &listings, cx);
                         content = content
-                            .child(header("Recently published", None))
+                            .child(header(t!("wallydock-recent"), None))
                             .child(grid(layout.columns, recent));
                     }
                 }
@@ -89,10 +89,7 @@ impl Shell {
         installed: &[Installed],
         _cx: &mut Context<Self>,
     ) -> (Div, AnyElement) {
-        let count = match installed.len() {
-            1 => "1 package".to_owned(),
-            n => format!("{n} packages"),
-        };
+        let count = tn!(installed.len(), "wallydock-packages");
         let cards: Vec<AnyElement> = installed
             .iter()
             .map(|package| {
@@ -136,7 +133,7 @@ impl Shell {
             })
             .collect();
         (
-            header("Installed", Some(count)),
+            header(t!("wallydock-installed"), Some(count)),
             grid(layout.columns, cards).into_any_element(),
         )
     }
@@ -147,10 +144,7 @@ impl Shell {
         let query = self.wally.query.clone();
         let (count, content): (String, AnyElement) = match &self.wally.results {
             Remote::Ready(results) => {
-                let count = match results.len() {
-                    1 => "1 result".to_owned(),
-                    n => format!("{n} results"),
-                };
+                let count = tn!(results.len(), "wallydock-results");
                 let results = results.clone();
                 let cards: Vec<AnyElement> = results
                     .iter()
@@ -166,10 +160,13 @@ impl Shell {
                 )
             }
             Remote::Failed => (
-                "0 results".to_owned(),
+                tn!(0, "wallydock-results"),
                 self.error_state(cx).into_any_element(),
             ),
-            Remote::Idle | Remote::Loading => ("Searching".to_owned(), div().into_any_element()),
+            Remote::Idle | Remote::Loading => (
+                t!("wallydock-searching").to_owned(),
+                div().into_any_element(),
+            ),
         };
         let header = h_flex()
             .h(px(22.))
@@ -185,7 +182,7 @@ impl Shell {
                     .text_color(tokens::text())
                     .child(count),
             )
-            .child("for")
+            .child(t!("wallydock-search-for"))
             .child(
                 div()
                     .font_family(tokens::font_mono())
@@ -303,7 +300,9 @@ fn description_line(description: Option<String>) -> Div {
             .truncate()
             .text_color(tokens::text2())
             .child(text),
-        None => div().text_color(tokens::text3()).child("No description"),
+        None => div()
+            .text_color(tokens::text3())
+            .child(t!("wallydock-no-description")),
     }
 }
 
@@ -327,7 +326,9 @@ fn listing_card(id: &'static str, index: usize, listing: &Listing) -> Stateful<D
                         .text_color(tokens::text2())
                         .line_clamp(2)
                         .child(text.clone()),
-                    None => this.text_color(tokens::text3()).child("No description"),
+                    None => this
+                        .text_color(tokens::text3())
+                        .child(t!("wallydock-no-description")),
                 }),
         )
 }

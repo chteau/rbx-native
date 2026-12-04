@@ -162,7 +162,7 @@ impl Shell {
                         Some(rbx_animation::graph::Prop::Value(
                             rbx_animation::graph::Value::Text(t),
                         )) if !t.is_empty() => t.clone(),
-                        _ => "no AnimationId".to_owned(),
+                        _ => t!("animation-graph-no-id").to_owned(),
                     };
                     this.child(
                         div()
@@ -240,26 +240,51 @@ impl Shell {
                         .left(px(12.))
                         .text_size(tokens::text_sm())
                         .text_color(tokens::text_muted())
-                        .child("Add a Clip or a State Machine from the panel, then drag its output (right) into the Output's Pose."),
+                        .child(t!("animation-graph-empty-hint")),
                 )
             })
-            .on_mouse_down(MouseButton::Left, cx.listener(|shell, e: &MouseDownEvent, window, cx| {
-                window.focus(&shell.anim.focus, cx);
-                shell.anim_graph_press(e.position, cx);
-            }))
-            .on_mouse_down(MouseButton::Middle, cx.listener(|shell, e: &MouseDownEvent, _, _| {
-                shell.anim.graph.gesture = Some(GraphGesture::Pan {
-                    last: [f32::from(e.position.x), f32::from(e.position.y)],
-                });
-            }))
-            .on_mouse_move(cx.listener(|shell, e: &MouseMoveEvent, _, cx| shell.anim_graph_drag(e.position, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|shell, e: &MouseUpEvent, _, cx| shell.anim_graph_release(e.position, cx)))
-            .on_mouse_up(MouseButton::Middle, cx.listener(|shell, e: &MouseUpEvent, _, cx| shell.anim_graph_release(e.position, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|shell, e: &MouseDownEvent, window, cx| {
+                    window.focus(&shell.anim.focus, cx);
+                    shell.anim_graph_press(e.position, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|shell, e: &MouseDownEvent, _, _| {
+                    shell.anim.graph.gesture = Some(GraphGesture::Pan {
+                        last: [f32::from(e.position.x), f32::from(e.position.y)],
+                    });
+                }),
+            )
+            .on_mouse_move(
+                cx.listener(|shell, e: &MouseMoveEvent, _, cx| {
+                    shell.anim_graph_drag(e.position, cx)
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|shell, e: &MouseUpEvent, _, cx| {
+                    shell.anim_graph_release(e.position, cx)
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|shell, e: &MouseUpEvent, _, cx| {
+                    shell.anim_graph_release(e.position, cx)
+                }),
+            )
             .on_scroll_wheel(cx.listener(|shell, e: &ScrollWheelEvent, window, cx| {
-                let Some(b) = shell.anim.graph.bounds.get() else { return };
+                let Some(b) = shell.anim.graph.bounds.get() else {
+                    return;
+                };
                 let dy = f32::from(e.delta.pixel_delta(window.line_height()).y);
                 let v = &mut shell.anim.graph.view;
-                let at = [f32::from(e.position.x - b.origin.x), f32::from(e.position.y - b.origin.y)];
+                let at = [
+                    f32::from(e.position.x - b.origin.x),
+                    f32::from(e.position.y - b.origin.y),
+                ];
                 let zoom = (v.zoom * (dy * 0.002).exp()).clamp(ZOOM.0, ZOOM.1);
                 let old = v.zoom;
                 for (pan, at) in v.pan.iter_mut().zip(at) {

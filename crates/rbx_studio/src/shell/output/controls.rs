@@ -30,7 +30,7 @@ impl Shell {
                     .text_size(tokens::text_xs())
                     .line_height(tokens::line_xs())
                     .text_color(tokens::text_placeholder())
-                    .child(format!("{} runs", self.output.len())),
+                    .child(tn!(self.output.len(), "output-runs")),
             )
             // No subscription behind it: the value is read straight off the
             // `InputState` at render, the same way the Properties panel's
@@ -105,7 +105,7 @@ impl Shell {
                         shell.output.clear();
                         cx.notify();
                     }))
-                    .child("Clear"),
+                    .child(t!("output-clear")),
             )
     }
 

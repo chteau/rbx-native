@@ -24,7 +24,7 @@ use crate::tokens;
 use super::rows::{expander, property_expandable, property_row_control, rail_slider};
 use super::Shell;
 
-const SOURCE: &str = "Sound Preview";
+const SOURCE: &str = key!("misc9-sound-source");
 
 /// How often a playing preview's rail is moved along.
 const POLL: Duration = Duration::from_millis(100);
@@ -146,9 +146,15 @@ impl Shell {
             window.request_animation_frame();
         }
         let (icon, label, color) = match () {
-            _ if ours && state.loading => (IconName::LoaderCircle, "Loading", tokens::text_muted()),
-            _ if ours && state.playing() => (IconName::Pause, "Pause", tokens::warning()),
-            _ => (IconName::Play, "Play", tokens::diff_add()),
+            _ if ours && state.loading => (
+                IconName::LoaderCircle,
+                t!("misc9-sound-loading"),
+                tokens::text_muted(),
+            ),
+            _ if ours && state.playing() => {
+                (IconName::Pause, t!("misc9-sound-pause"), tokens::warning())
+            }
+            _ => (IconName::Play, t!("misc9-sound-play"), tokens::diff_add()),
         };
         let handle = cx.entity();
         let play_uri = uri.clone();
@@ -176,7 +182,12 @@ impl Shell {
             .child(button)
             .child(rail_slider(&rail, cx));
         let child = PropertyRow {
-            name: format!("{}{}Preview", row.name, PropertyRow::CHILD),
+            name: format!(
+                "{}{}{}",
+                row.name,
+                PropertyRow::CHILD,
+                t!("misc9-sound-preview")
+            ),
             value: String::new(),
             category: row.category.clone(),
             edit: None,
@@ -258,8 +269,8 @@ impl Shell {
                     Err(err) => {
                         shell.sound_preview.target = None;
                         shell.output.push(
-                            SOURCE,
-                            Feedback::Warning(format!("Couldn\u{2019}t play {err}")),
+                            crate::i18n::text(SOURCE),
+                            Feedback::Warning(t!("misc9-sound-failed", error = err)),
                         );
                     }
                 }
@@ -308,8 +319,8 @@ impl Shell {
                         .map(|(_, uri)| uri.clone())
                         .unwrap_or_default();
                     shell.output.push(
-                        SOURCE,
-                        Feedback::Warning(format!("Couldn\u{2019}t play {uri}: {err}")),
+                        crate::i18n::text(SOURCE),
+                        Feedback::Warning(t!("misc9-sound-failed-uri", uri = uri, error = err)),
                     );
                 }
                 let state = &mut shell.sound_preview;

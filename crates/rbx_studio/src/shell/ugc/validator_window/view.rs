@@ -17,10 +17,10 @@ impl ValidatorWindow {
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let running = matches!(self.check.run, Run::Running);
         let text = match &self.check.run {
-            Run::Idle => "Pick something to check".to_string(),
-            Run::Running => "Checking\u{2026}".to_string(),
+            Run::Idle => t!("ugc6-check-pick").to_string(),
+            Run::Running => t!("ugc6-checking").to_string(),
             Run::Done(done) => report::summary(&done.findings),
-            Run::Failed(_) => "The check could not run".to_string(),
+            Run::Failed(_) => t!("ugc6-check-could-not-run").to_string(),
         };
         let file = match &self.check.source {
             Some(ItemSource::File(path)) => Some(path.clone()),
@@ -47,8 +47,13 @@ impl ValidatorWindow {
             )
             .when(self.check.source.is_some(), |el| {
                 el.child(
-                    ui::button("ugc-check-again", "Check Again", Weight::Secondary, true)
-                        .on_click(cx.listener(|view, _, _, cx| view.restart(cx))),
+                    ui::button(
+                        "ugc-check-again",
+                        t!("ugc6-check-again"),
+                        Weight::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| view.restart(cx))),
                 )
             })
             .when_some(file, |el, path| {
@@ -56,7 +61,7 @@ impl ValidatorWindow {
                 el.child(
                     ui::button(
                         "ugc-check-import",
-                        "Import into Place",
+                        t!("ugc6-check-import"),
                         Weight::Secondary,
                         true,
                     )
@@ -77,7 +82,7 @@ impl ValidatorWindow {
                     .check
                     .source
                     .as_ref()
-                    .map_or_else(|| "The item".to_string(), ItemSource::label);
+                    .map_or_else(|| t!("ugc6-check-the-item").to_string(), ItemSource::label);
                 let pick = self.picking().then(|| {
                     let view = cx.entity().downgrade();
                     report::Pick {
@@ -105,7 +110,7 @@ impl ValidatorWindow {
                             ui::text(13., 18.)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::text_error())
-                                .child("Could not check this item"),
+                                .child(t!("ugc6-check-failed")),
                         )
                         .child(
                             ui::text(12.5, 18.)
@@ -121,20 +126,23 @@ impl ValidatorWindow {
                 .child(
                     ui::text(12.5, 18.)
                         .text_color(tokens::text2())
-                        .child("Reading the item\u{2026}"),
+                        .child(t!("ugc6-check-reading")),
                 )
                 .into_any_element(),
             Run::Idle => ui::text(12.5, 18.)
                 .p(px(12.))
                 .text_color(tokens::text2())
-                .child("Use the selection or choose a file to see how it measures up.")
+                .child(t!("ugc6-check-idle"))
                 .into_any_element(),
         }
     }
 }
 
 impl Render for ValidatorWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::i18n::changed(&mut self.lang) {
+            window.set_window_title(t!("ugc6-check-window-title"));
+        }
         let this = cx.entity();
         let sel = this.clone();
         let file = this.clone();
@@ -173,7 +181,7 @@ impl Render for ValidatorWindow {
             .bg(tokens::dock())
             .font_family(tokens::font_ui())
             .child(crate::shell::chrome::window_topbar(
-                "Check Avatar Item".into(),
+                t!("ugc6-check-window-title").into(),
                 true,
                 |window, cx| window.defer(cx, |window, _| window.remove_window()),
             ))

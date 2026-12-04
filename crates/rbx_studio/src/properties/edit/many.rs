@@ -51,7 +51,7 @@ fn through_color<'a>(
         .ok()
         .and_then(BrickColor::from_number)
         .or_else(|| BrickColor::from_name(text))
-        .ok_or_else(|| format!("{text:?} is not a BrickColor"))?;
+        .ok_or_else(|| t!("properties4-not-brick-color", text = format!("{text:?}")))?;
     let [r, g, b] = color.rgb;
     Ok((COLOR, format!("{r}, {g}, {b}")))
 }
@@ -121,12 +121,12 @@ fn current(
 ) -> Result<(String, Variant), String> {
     let instance = dom
         .get(reference)
-        .ok_or_else(|| "the instance no longer exists".to_string())?;
+        .ok_or_else(|| t!("properties4-the-instance-gone").to_string())?;
     let value = if name == NAME_PROPERTY {
         Variant::String(instance.name().to_owned())
     } else {
         stored_or_default(db, instance, name)
-            .ok_or_else(|| format!("{name} has no current value to type-check against"))?
+            .ok_or_else(|| t!("properties4-no-current-value", name = name))?
             .1
     };
     Ok((instance.class().to_owned(), value))

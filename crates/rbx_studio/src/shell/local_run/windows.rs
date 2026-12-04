@@ -423,7 +423,8 @@ impl Shell {
                 (None, shell)
             }
             None => {
-                let options = crate::window_options(&SharedString::from("Server & Clients"), cx);
+                let title = SharedString::new_static(t!("localrun3-server-clients"));
+                let options = crate::window_options(&title, cx);
                 let mut made = None;
                 let opened = cx.open_window(options, |window, cx| {
                     let shell = build(window, cx);
@@ -500,7 +501,14 @@ impl Shell {
             Err(why) => {
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("The {name} window couldn\u{2019}t open: {why}")),
+                    Feedback::Error(t!(
+                        "localrun3-window-failed",
+                        name = match link.home {
+                            Home::Server => t!("localrun3-server"),
+                            Home::Player(_) => name,
+                        },
+                        why = why
+                    )),
                 );
                 return None;
             }
@@ -536,7 +544,10 @@ impl Shell {
             ..Default::default()
         };
         let user = boot.user;
-        let title = SharedString::from(name.to_owned());
+        let title = match link.home {
+            Home::Server => SharedString::new_static(t!("localrun3-server")),
+            Home::Player(_) => SharedString::from(name.to_owned()),
+        };
         Some(move |window: &mut Window, cx: &mut App| {
             cx.new(|cx| {
                 let mut shell = Shell::new(title, place, settings, launch, user, window, cx);
@@ -622,7 +633,7 @@ impl Shell {
         for (name, message) in &kicked {
             push_row(
                 &mut self.output,
-                Feedback::Info(format!("{name} was kicked: {message}")),
+                Feedback::Info(t!("localrun3-kicked", name = name, message = message)),
             );
         }
         let generation = rbx_dom::editable::generation();
@@ -808,7 +819,7 @@ impl Shell {
             let window = run.windows.remove(k);
             if let Home::Player(player) = window.home {
                 if let Some(to) = run.remote.drop_player(player) {
-                    outgoing.push((to, Down::Ended("You left the game.".into())));
+                    outgoing.push((to, Down::Ended(t!("localrun3-you-left").into())));
                 }
                 if let Some(i) = index_of(&run.session, player) {
                     run.session.leave(i);
@@ -977,7 +988,7 @@ impl Shell {
             if let Err(why) = joined {
                 push_row(
                     &mut self.output,
-                    Feedback::Error(format!("Add Clients failed: {why}")),
+                    Feedback::Error(t!("localrun3-add-clients-failed", why = why)),
                 );
             }
             return;
@@ -1010,7 +1021,7 @@ impl Shell {
             return;
         };
         if let Some(to) = run.remote.drop_player(player) {
-            let bye = Down::Ended("The host took you out of the game.".into());
+            let bye = Down::Ended(t!("localrun3-host-removed-you").into());
             self.play.live.local.remote.send_down(to, &bye);
         }
         let Some(run) = self.play.live.local.running.as_mut() else {
@@ -1021,7 +1032,7 @@ impl Shell {
             run.session.leave(i);
             push_row(
                 &mut self.output,
-                Feedback::Info(format!("{name} left the game")),
+                Feedback::Info(t!("localrun3-left-game", name = name)),
             );
         }
         if let Some(k) = run

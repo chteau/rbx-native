@@ -36,9 +36,9 @@ impl IconStyle {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            IconStyle::Theme => "Theme default",
-            IconStyle::Outline => "Outline",
-            IconStyle::Colour => "Full colour",
+            IconStyle::Theme => t!("misc3-icon-style-theme"),
+            IconStyle::Outline => t!("misc3-icon-style-outline"),
+            IconStyle::Colour => t!("misc3-icon-style-colour"),
         }
     }
 

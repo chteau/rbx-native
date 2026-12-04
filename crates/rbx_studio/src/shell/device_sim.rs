@@ -258,11 +258,7 @@ impl Shell {
         if cfg!(target_os = "linux") && device_sim::needs_restart(launched, now) {
             self.output.push(
                 PLAY_SOURCE,
-                Feedback::Warning(
-                    "Stop and Play again to switch the client to this device\u{2019}s input \
-                     (touch, console or desktop): Sober reads it at launch only."
-                        .to_owned(),
-                ),
+                Feedback::Warning(t!("devicesim-restart-note").to_owned()),
             );
         }
     }
@@ -310,7 +306,7 @@ impl Shell {
             &self.ribbon_nav,
             "ribbon-device",
             IconName::Smartphone,
-            "Device",
+            t!("devicesim-tile"),
             cx,
         )
         .when(active, |this| {
@@ -329,8 +325,8 @@ impl Shell {
 
     fn device_items(&self, cx: &App) -> Vec<menu::Item> {
         let current = self.simulated_device(cx).and(self.device_sim.choice);
-        let mut items = vec![menu::item("Current device")
-            .hint("No simulation: the 3D view and the Play client at their own size and input.")
+        let mut items = vec![menu::item(t!("devicesim-current"))
+            .hint(t!("devicesim-current-hint"))
             .checked(current.is_none())
             .on_click(|shell, cx| shell.pick_device(None, cx))];
         // Near the top, where it is reached for most, not below a long list.
@@ -339,10 +335,10 @@ impl Shell {
                 .device_sim
                 .device()
                 .is_some_and(|device| device.platform.rotates());
-        let rotate = menu::item(format!(
-            "Rotate to {}",
-            self.device_sim.orientation.rotated().label()
-        ))
+        let rotate = menu::item(match self.device_sim.orientation.rotated() {
+            Orientation::Portrait => t!("devicesim-rotate-portrait"),
+            Orientation::Landscape => t!("devicesim-rotate-landscape"),
+        })
         .icon(IconName::RotateCw);
         items.push(match rotates {
             true => rotate.on_click(|shell, cx| shell.rotate_device(cx)),
@@ -358,12 +354,11 @@ impl Shell {
                 items.push(menu::item(group_label(device.platform, device.tier)).disabled());
             }
             let (w, h) = device.screen(device.default_orientation());
-            let mut item = menu::item(format!("{}  {w}\u{d7}{h}", device.name))
+            let mut item = menu::item(format!("{}  {w}\u{d7}{h}", device.display_name()))
                 .checked(current == Some(Choice::Builtin(index)))
                 .on_click(move |shell, cx| shell.pick_device(Some(Choice::Builtin(index)), cx));
             if !device.platform.plays() {
-                item =
-                    item.hint("Edit preview only. Play: not available \u{2014} Sober has no VR.");
+                item = item.hint(t!("devicesim-no-play-hint"));
             }
             items.push(item);
         }
@@ -378,7 +373,7 @@ impl Shell {
         let custom = self.device_sim.custom;
         let mut items = vec![
             menu::separator(),
-            menu::item("Custom").disabled(),
+            menu::item(t!("devicesim-custom")).disabled(),
             menu::item(format!(
                 "{}\u{d7}{} {}",
                 custom.width,
@@ -389,8 +384,7 @@ impl Shell {
             .on_click(|shell, cx| shell.pick_device(Some(Choice::Custom), cx)),
         ];
         let screen = self.viewport.read(cx).emulated_screen();
-        let take = menu::item("Use the Screen size as Custom")
-            .hint("Type a width and height in the Viewport dock's Screen row first.");
+        let take = menu::item(t!("devicesim-take-screen")).hint(t!("devicesim-take-screen-hint"));
         items.push(match screen {
             Some((width, height)) => take.on_click(move |shell, cx| {
                 let custom = shell.device_sim.custom;
@@ -403,10 +397,10 @@ impl Shell {
         let at = Platform::ALL.iter().position(|&p| p == custom.platform);
         let next = Platform::ALL[at.map_or(0, |at| (at + 1) % Platform::ALL.len())];
         items.push(
-            menu::item(format!(
-                "Custom platform: {} \u{2192} {}",
-                custom.platform.label(),
-                next.label()
+            menu::item(t!(
+                "devicesim-custom-platform",
+                from = custom.platform.label(),
+                to = next.label()
             ))
             .on_click(move |shell, cx| {
                 let custom = shell.device_sim.custom;

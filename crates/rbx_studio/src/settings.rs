@@ -358,27 +358,17 @@ pub(crate) enum SettingsError {
 impl std::fmt::Display for SettingsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SettingsError::NoConfigDir => {
-                write!(
-                    f,
-                    "could not determine a config directory (no XDG_CONFIG_HOME, \
-                     APPDATA, or HOME)"
-                )
-            }
-            SettingsError::CreateDir { path, source } => {
-                write!(
-                    f,
-                    "failed to create config directory {}: {source}",
-                    path.display()
-                )
-            }
-            SettingsError::Write { path, source } => {
-                write!(
-                    f,
-                    "failed to write settings file {}: {source}",
-                    path.display()
-                )
-            }
+            SettingsError::NoConfigDir => f.write_str(t!("settings-error-no-config-dir")),
+            SettingsError::CreateDir { path, source } => f.write_str(&t!(
+                "settings-error-create-dir",
+                path = path.display(),
+                source = source
+            )),
+            SettingsError::Write { path, source } => f.write_str(&t!(
+                "settings-error-write",
+                path = path.display(),
+                source = source
+            )),
         }
     }
 }

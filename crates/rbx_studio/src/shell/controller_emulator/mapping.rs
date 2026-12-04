@@ -110,10 +110,19 @@ impl Control {
 
     /// What the mapping editor calls it on `device`.
     pub(super) fn label(self, device: Device) -> String {
-        let side = |side| if side == Side::Left { "Left" } else { "Right" };
         match self {
             Control::Button(button) => device.button_label(button).into(),
-            Control::Stick(s, direction) => format!("{} stick {direction:?}", side(s)),
+            Control::Stick(side, direction) => match (side, direction) {
+                (Side::Left, Direction::Up) => t!("misc5-controller-left-stick-up"),
+                (Side::Left, Direction::Down) => t!("misc5-controller-left-stick-down"),
+                (Side::Left, Direction::Left) => t!("misc5-controller-left-stick-left"),
+                (Side::Left, Direction::Right) => t!("misc5-controller-left-stick-right"),
+                (Side::Right, Direction::Up) => t!("misc5-controller-right-stick-up"),
+                (Side::Right, Direction::Down) => t!("misc5-controller-right-stick-down"),
+                (Side::Right, Direction::Left) => t!("misc5-controller-right-stick-left"),
+                (Side::Right, Direction::Right) => t!("misc5-controller-right-stick-right"),
+            }
+            .into(),
             Control::Trigger(s) => device.trigger_label(s).into(),
         }
     }

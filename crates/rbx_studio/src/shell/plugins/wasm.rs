@@ -38,7 +38,7 @@ pub(crate) fn load(folder: &Path) -> Result<Entry, String> {
     let entry = table
         .get("entry")
         .and_then(|v| v.as_str())
-        .ok_or("plugin.toml: missing `entry`")?;
+        .ok_or(t!("plugins2-wasm-missing-entry"))?;
     let mut profile = PluginProfile {
         name: name.clone(),
         kind: PluginKind::Wasm,
@@ -51,7 +51,7 @@ pub(crate) fn load(folder: &Path) -> Result<Entry, String> {
                 profile.requested.push(capability)
             }
             Some(rbx_permissions::Request::Host(host)) => profile.hosts.push(host),
-            None => return Err(format!("plugin.toml: unknown permission `{text}`")),
+            None => return Err(t!("plugins2-wasm-unknown-permission", permission = text)),
         }
     }
     let entry_path = folder.join(entry);

@@ -65,7 +65,7 @@ impl History {
         self.names
             .get(&user)
             .cloned()
-            .unwrap_or_else(|| format!("User {user}"))
+            .unwrap_or_else(|| t!("robloxpublish-user", id = user))
     }
 
     /// Who saved `version`: Roblox's `createdBy`, else the first person in
@@ -121,18 +121,18 @@ pub(super) fn date_label(rfc3339: &str) -> String {
 }
 
 const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
+    key!("robloxpublish-month-january"),
+    key!("robloxpublish-month-february"),
+    key!("robloxpublish-month-march"),
+    key!("robloxpublish-month-april"),
+    key!("robloxpublish-month-may"),
+    key!("robloxpublish-month-june"),
+    key!("robloxpublish-month-july"),
+    key!("robloxpublish-month-august"),
+    key!("robloxpublish-month-september"),
+    key!("robloxpublish-month-october"),
+    key!("robloxpublish-month-november"),
+    key!("robloxpublish-month-december"),
 ];
 
 impl History {
@@ -149,16 +149,16 @@ impl History {
         let fields = [
             Some(format!("v{}", version.version)),
             Some(date_label(&version.created_time)),
-            month.map(|m| m.to_string()),
+            month.map(|m| crate::i18n::text(m).to_string()),
             self.author(version),
             label.map(str::to_string),
             version.title.clone(),
             version.description.clone(),
             Some(
                 if version.is_published {
-                    "published"
+                    t!("robloxpublish-search-published")
                 } else {
-                    "saved"
+                    t!("robloxpublish-search-saved")
                 }
                 .to_string(),
             ),
@@ -197,10 +197,10 @@ impl Since {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Since::AllTime => "All time",
-            Since::Today => "Today",
-            Since::ThisWeek => "This week",
-            Since::ThisMonth => "This month",
+            Since::AllTime => t!("robloxpublish-since-all"),
+            Since::Today => t!("robloxpublish-since-today"),
+            Since::ThisWeek => t!("robloxpublish-since-week"),
+            Since::ThisMonth => t!("robloxpublish-since-month"),
         }
     }
 

@@ -22,7 +22,7 @@ impl TemplatesWindow {
             .copy_of
             .as_ref()
             .map(|(_, name)| name.clone())
-            .unwrap_or_else(|| "No templates yet".into());
+            .unwrap_or_else(|| t!("templateswindow-no-templates").into());
         let entries: Vec<_> = self
             .shell
             .read(cx)

@@ -25,7 +25,7 @@ pub(crate) fn run_due(api: &dyn IconApi, root: &Path, now: i64) -> Vec<Applied> 
         };
         let step = &plan.steps[index];
         let result = std::fs::read(store::plan_image(root, plan.universe_id, &step.image))
-            .map_err(|e| format!("the step's image is missing: {e}"))
+            .map_err(|e| t!("updateplanning2-image-missing", error = e))
             .and_then(|png| api.set_icon(plan.universe_id, &plan.language, &png));
         let Some(mut fresh) = store::load_plan(root, plan.universe_id) else {
             continue;
@@ -54,24 +54,31 @@ pub(crate) fn run_due(api: &dyn IconApi, root: &Path, now: i64) -> Vec<Applied> 
 /// "Pebble Kart: the 6 Hours icon is live" / "...: the new icon is live".
 pub(crate) fn message(applied: &Applied) -> String {
     if applied.label == "New icon" {
-        format!("{}: the new icon is live", applied.experience)
+        t!(
+            "updateplanning2-new-icon-live",
+            experience = applied.experience
+        )
     } else {
-        format!("{}: the {} icon is live", applied.experience, applied.label)
+        t!(
+            "updateplanning2-timer-icon-live",
+            experience = applied.experience,
+            label = applied.label
+        )
     }
 }
 
 /// A desktop notification, best effort.
 pub(crate) fn notify(body: &str) {
-    const TITLE: &str = "Update planning";
+    let title = t!("updateplanning2-notification-title");
     #[cfg(target_os = "linux")]
     let command = std::process::Command::new("notify-send")
-        .args(["--app-name=rbx-native", TITLE, body])
+        .args(["--app-name=rbx-native", title, body])
         .status();
     #[cfg(target_os = "macos")]
     let command = std::process::Command::new("osascript")
         .arg("-e")
         .arg(format!(
-            "display notification {:?} with title {TITLE:?}",
+            "display notification {:?} with title {title:?}",
             body
         ))
         .status();
@@ -81,7 +88,7 @@ pub(crate) fn notify(body: &str) {
     let command: std::io::Result<std::process::ExitStatus> =
         Err(std::io::Error::other("no notifier"));
     if !command.is_ok_and(|status| status.success()) {
-        eprintln!("rbxstudio: {TITLE}: {body}");
+        eprintln!("rbxstudio: {title}: {body}");
     }
 }
 

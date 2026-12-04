@@ -50,13 +50,9 @@ pub(crate) fn add_pack(zip: &Path) -> Result<Pack, String> {
             entry.read_to_string(&mut text).ok()?;
             Some(text)
         })
-        .ok_or_else(|| {
-            format!("{stem} has no licence file, and only packs released as CC0 can be added")
-        })?;
+        .ok_or_else(|| t!("kits-pack-no-licence", pack = stem))?;
     if !is_cc0(&licence) {
-        return Err(format!(
-            "{stem}\u{2019}s licence isn\u{2019}t CC0, and only CC0 packs can be added"
-        ));
+        return Err(t!("kits-pack-not-cc0", pack = stem));
     }
     let (author, source) = origin(&stem, &licence);
     let slug: String = stem
@@ -89,7 +85,7 @@ pub(crate) fn add_pack(zip: &Path) -> Result<Pack, String> {
     let scale = scale_for(&author, &name);
     let manifest = json!({ "name": name, "author": author, "source": source, "scale": scale });
     write(&dir.join(MANIFEST), manifest.to_string().as_bytes())?;
-    read(&dir).ok_or_else(|| format!("{stem} holds no .glb, .gltf, .obj or .fbx model"))
+    read(&dir).ok_or_else(|| t!("kits-pack-no-model", pack = stem))
 }
 
 pub(super) fn packs() -> Vec<Pack> {
@@ -109,13 +105,13 @@ pub(super) fn packs() -> Vec<Pack> {
 pub(super) fn resolve(id: &str) -> Result<Resolved, String> {
     let (slug, stem) = id
         .split_once('/')
-        .ok_or_else(|| format!("{id} is not <pack>/<model>"))?;
+        .ok_or_else(|| t!("kits-id-malformed", id = id))?;
     let dir = root()?.join("local").join(slug);
-    let manifest = manifest(&dir).ok_or_else(|| format!("no added pack called {slug}"))?;
+    let manifest = manifest(&dir).ok_or_else(|| t!("kits-pack-unknown", pack = slug))?;
     let (_, file) = models(&dir.join(FILES))
         .into_iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(stem))
-        .ok_or_else(|| format!("{slug} has no model called {stem}"))?;
+        .ok_or_else(|| t!("kits-pack-model-unknown", pack = slug, model = stem))?;
     Ok(Resolved {
         file,
         name: title(stem),

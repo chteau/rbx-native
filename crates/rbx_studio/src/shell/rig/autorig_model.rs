@@ -41,8 +41,8 @@ pub(super) struct Look {
 /// Reads the model file and gathers its geometry. Blocks on the network for
 /// the meshes: call it off the UI thread.
 pub(super) fn read(path: &Path) -> Result<(Mesh, Look), String> {
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("couldn\u{2019}t read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(path)
+        .map_err(|e| t!("rig-model-read-failed", path = path.display(), error = e))?;
     let dom = rbx_viewer::parse_place(&bytes, path)?;
     gather(&dom, ReflectionDatabase::shared(), Meshes::fetched)
 }
@@ -57,24 +57,16 @@ pub(super) fn gather(
     let roots = dom.root_refs();
     let (parts, joints, unions) = survey(dom, database, roots);
     if joints > 0 {
-        return Err(format!(
-            "The model is already rigged ({joints} Bone or Motor6D instances): the auto-rigger takes an unrigged model"
-        ));
+        return Err(tn!(joints, "rig-model-already-rigged"));
     }
     if unions > 0 {
-        return Err(format!(
-            "The model holds {unions} union operations, which the auto-rigger can\u{2019}t read: convert them to MeshParts first"
-        ));
+        return Err(tn!(unions, "rig-model-unions"));
     }
     if parts.is_empty() {
-        return Err("The model is empty: it holds no parts to rig".into());
+        return Err(t!("rig-model-empty").into());
     }
-    let meshes = fetch(dom, database, roots).map_err(|failures| {
-        format!(
-            "Couldn\u{2019}t fetch the model\u{2019}s meshes (are you offline?): {}",
-            failures.join("; ")
-        )
-    })?;
+    let meshes = fetch(dom, database, roots)
+        .map_err(|failures| t!("rig-model-fetch-failed", errors = failures.join("; ")))?;
     let solids = export::meshes_of(dom, database, &meshes, roots);
     let mut mesh = Mesh {
         up_hint: Some(Axis::PosY),
@@ -108,7 +100,7 @@ pub(super) fn gather(
         );
     }
     if mesh.triangles.is_empty() {
-        return Err("The model has no visible geometry to rig".into());
+        return Err(t!("rig-model-no-geometry").into());
     }
     let mut look = look_of(dom, &parts, &mut mesh.notes);
     if !uvs {
@@ -151,7 +143,7 @@ fn asset_number(value: Option<&Variant>) -> Option<u64> {
 
 /// What every value agrees on, or none, noting it when some part has one.
 fn shared<T: Copy + PartialEq>(
-    what: &str,
+    note: &'static str,
     values: &[Option<T>],
     notes: &mut Vec<String>,
 ) -> Option<T> {
@@ -159,9 +151,7 @@ fn shared<T: Copy + PartialEq>(
     if values.iter().all(|v| *v == first) {
         return first;
     }
-    notes.push(format!(
-        "The model\u{2019}s parts don\u{2019}t all share one {what}, so the rig comes out without it"
-    ));
+    notes.push(crate::i18n::text(note).to_string());
     None
 }
 
@@ -204,9 +194,9 @@ fn look_of(dom: &WeakDom, parts: &[Ref], notes: &mut Vec<String>) -> Look {
         });
     }
     Look {
-        texture: shared("texture", &textures, notes),
-        surface: shared("SurfaceAppearance", &surfaces, notes),
-        color: shared("colour", &colors, notes),
+        texture: shared(key!("rig-model-mixed-texture"), &textures, notes),
+        surface: shared(key!("rig-model-mixed-surface"), &surfaces, notes),
+        color: shared(key!("rig-model-mixed-colour"), &colors, notes),
     }
 }
 

@@ -52,10 +52,10 @@ pub(crate) enum Mode {
 impl Mode {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Mode::Sky => "Sky",
-            Mode::Face => "Face",
-            Mode::Shadow => "Shadow",
-            Mode::Glint => "Glint",
+            Mode::Sky => t!("misc9-sun-mode-sky"),
+            Mode::Face => t!("misc9-sun-mode-face"),
+            Mode::Shadow => t!("misc9-sun-mode-shadow"),
+            Mode::Glint => t!("misc9-sun-mode-glint"),
         }
     }
 
@@ -63,10 +63,10 @@ impl Mode {
     /// ribbon row itself says what to do with the mouse.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Mode::Sky => "drag in the view, and the light follows the cursor",
-            Mode::Face => "press on a surface, and the light shines straight onto it",
-            Mode::Shadow => "press on an object, then drag to where its shadow should fall",
-            Mode::Glint => "press on a surface, and the light glints off it into the camera",
+            Mode::Sky => t!("misc9-sun-hint-sky"),
+            Mode::Face => t!("misc9-sun-hint-face"),
+            Mode::Shadow => t!("misc9-sun-hint-shadow"),
+            Mode::Glint => t!("misc9-sun-hint-glint"),
         }
     }
 }
@@ -302,16 +302,26 @@ fn time_of_day(clock: f32) -> String {
 pub(crate) fn readout(body: Body, placement: &Placement) -> String {
     let minutes = ((placement.clock_time * 60.0).round() as i64).rem_euclid(SECONDS_PER_DAY / 60);
     let name = match body {
-        Body::Sun => "Sun",
-        Body::Moon => "Moon",
+        Body::Sun => t!("misc9-sun-body-sun"),
+        Body::Moon => t!("misc9-sun-body-moon"),
     };
-    let limit = if placement.clamped { " (limit)" } else { "" };
-    format!(
-        "{name} {:02}:{:02} · lat {:.1}°{limit}",
-        minutes / 60,
-        minutes % 60,
-        placement.geographic_latitude
-    )
+    let time = format!("{:02}:{:02}", minutes / 60, minutes % 60);
+    let latitude = format!("{:.1}", placement.geographic_latitude);
+    if placement.clamped {
+        t!(
+            "misc9-sun-readout-limit",
+            body = name,
+            time = time,
+            latitude = latitude
+        )
+    } else {
+        t!(
+            "misc9-sun-readout",
+            body = name,
+            time = time,
+            latitude = latitude
+        )
+    }
 }
 
 #[cfg(test)]

@@ -98,28 +98,18 @@ impl TerrainTool {
     /// one-line summaries.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            TerrainTool::Import => "Apply a heightmap and optional colormap to a region",
-            TerrainTool::Generate => "Procedurally generate terrain within a region",
-            TerrainTool::Clear => "Clear all terrain in the place",
-            TerrainTool::Select => "Select a rectangular region of terrain",
-            TerrainTool::Transform => "Move, resize or turn the selected region",
-            TerrainTool::Fill => {
-                "Fill a region with a material, or replace one material with another"
-            }
-            TerrainTool::SeaLevel => {
-                "Create a consistent water level, or remove all water, in a region"
-            }
-            TerrainTool::Draw => {
-                "Add or subtract terrain with the brush (Ctrl subtracts, Shift smooths)"
-            }
-            TerrainTool::Sculpt => {
-                "Add or subtract terrain gently, with a strength (Ctrl subtracts, Shift smooths)"
-            }
-            TerrainTool::Smooth => "Smooth out abrupt edges with the brush",
-            TerrainTool::Paint => {
-                "Paint a material over terrain, or replace one material with another"
-            }
-            TerrainTool::Flatten => "Flatten terrain to a plane",
+            TerrainTool::Import => t!("terrain2-import-hint"),
+            TerrainTool::Generate => t!("terrain2-generate-hint"),
+            TerrainTool::Clear => t!("terrain2-clear-hint"),
+            TerrainTool::Select => t!("terrain2-select-hint"),
+            TerrainTool::Transform => t!("terrain2-transform-hint"),
+            TerrainTool::Fill => t!("terrain2-fill-hint"),
+            TerrainTool::SeaLevel => t!("terrain2-sea-level-hint"),
+            TerrainTool::Draw => t!("terrain2-draw-hint"),
+            TerrainTool::Sculpt => t!("terrain2-sculpt-hint"),
+            TerrainTool::Smooth => t!("terrain2-smooth-hint"),
+            TerrainTool::Paint => t!("terrain2-paint-hint"),
+            TerrainTool::Flatten => t!("terrain2-flatten-hint"),
         }
     }
 

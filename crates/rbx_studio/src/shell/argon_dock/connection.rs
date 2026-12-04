@@ -36,13 +36,13 @@ pub(super) fn split_address(address: &str) -> (String, String) {
 fn format_elapsed(at: Instant) -> String {
     let secs = at.elapsed().as_secs();
     if secs < 60 {
-        format!("{secs}s ago")
+        t!("argondock-elapsed-seconds", n = secs)
     } else if secs < 3600 {
-        format!("{}m ago", secs / 60)
+        t!("argondock-elapsed-minutes", n = secs / 60)
     } else if secs < 86400 {
-        format!("{}h ago", secs / 3600)
+        t!("argondock-elapsed-hours", n = secs / 3600)
     } else {
-        format!("{}d ago", secs / 86400)
+        t!("argondock-elapsed-days", n = secs / 86400)
     }
 }
 
@@ -121,8 +121,8 @@ impl Shell {
             } => View::Connected {
                 project: project.clone(),
                 synced: match last_sync {
-                    Some(at) => format!("Synced {}", format_elapsed(*at)),
-                    None => "Synced".to_owned(),
+                    Some(at) => t!("argondock-synced-at", elapsed = format_elapsed(*at)),
+                    None => t!("argondock-synced").to_owned(),
                 },
                 direction: *direction,
             },
@@ -228,7 +228,7 @@ fn status(view: &View, cli: Option<std::path::PathBuf>) -> AnyElement {
                     super::super::tooltip::text(path.display().to_string(), window, cx)
                 })
                 .child(Icon::new(IconName::CircleCheck).size(px(13.)))
-                .child("Installed")
+                .child(t!("argondock-installed"))
                 .into_any_element(),
             None => h_flex()
                 .items_center()
@@ -241,7 +241,7 @@ fn status(view: &View, cli: Option<std::path::PathBuf>) -> AnyElement {
                         .gap(px(6.))
                         .text_color(tokens::text3())
                         .child(Icon::new(IconName::CircleDashed).size(px(13.)))
-                        .child("Not installed"),
+                        .child(t!("argondock-not-installed")),
                 )
                 .child(
                     h_flex()
@@ -253,26 +253,26 @@ fn status(view: &View, cli: Option<std::path::PathBuf>) -> AnyElement {
                         .text_color(tokens::check_on())
                         .hover(|this| tokens::hover_fx(this).text_color(tokens::text()))
                         .on_click(|_, _, cx| cx.open_url(INSTALL_URL))
-                        .child("Install")
+                        .child(t!("argondock-install"))
                         .child(Icon::new(IconName::ExternalLink).size(px(12.))),
                 )
                 .into_any_element(),
         },
         View::Connecting { .. } => badge(tokens::hover(), tokens::text2())
             .child(Icon::new(IconName::LoaderCircle).size(px(12.)))
-            .child("Connecting")
+            .child(t!("argondock-connecting"))
             .into_any_element(),
         View::Connected { .. } => badge(tokens::accent_soft(), tokens::check_on())
             .child(dot())
-            .child("Connected")
+            .child(t!("argondock-connected"))
             .into_any_element(),
         View::Error { .. } => badge(tokens::error_soft(), tokens::text_error())
             .child(Icon::new(IconName::CircleAlert).size(px(12.)))
-            .child("Error")
+            .child(t!("argondock-error"))
             .into_any_element(),
         View::Review { .. } => badge(tokens::accent_soft(), tokens::check_on())
             .child(dot())
-            .child("Review changes")
+            .child(t!("argondock-review"))
             .into_any_element(),
     }
 }
@@ -298,10 +298,10 @@ fn status_line(view: &View, layout: Layout) -> Div {
             .text_color(tokens::text())
             .child(s)
     };
-    let count = |n: usize, singular: &str, plural: &str| {
+    let count = |n: usize, noun: String| {
         h_flex()
             .child(strong(n.to_string()))
-            .child(format!(" {}", if n == 1 { singular } else { plural }))
+            .child(format!(" {noun}"))
     };
     match view {
         // The one line that may wrap, in the stacked layout: a block, not a
@@ -316,15 +316,15 @@ fn status_line(view: &View, layout: Layout) -> Div {
                     .w_full()
                     .when(one_line, |this| this.whitespace_nowrap())
                     .child(if flatpak {
-                        "Two-way sync with an Argon project. The Flatpak build can't see the host's argon: run argon serve in a terminal, then Connect."
+                        t!("argondock-description-flatpak")
                     } else {
-                        "Two-way sync with an Argon project, at the address its CLI serves."
+                        t!("argondock-description")
                     }),
             )
         }
         View::Connecting { address } => line
             .h(px(18.))
-            .child("Reaching the Argon server at\u{a0}")
+            .child(format!("{}\u{a0}", t!("argondock-reaching")))
             .child(
                 div()
                     .font_family(tokens::font_mono())
@@ -371,11 +371,11 @@ fn status_line(view: &View, layout: Layout) -> Div {
             .child(separator())
             .child(
                 h_flex()
-                    .child(count(*additions, "addition", "additions"))
+                    .child(count(*additions, tn!(*additions, "argondock-additions")))
                     .child(", ")
-                    .child(count(*updates, "update", "updates"))
+                    .child(count(*updates, tn!(*updates, "argondock-updates")))
                     .child(", ")
-                    .child(count(*removals, "removal", "removals")),
+                    .child(count(*removals, tn!(*removals, "argondock-removals"))),
             ),
     }
 }

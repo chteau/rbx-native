@@ -18,9 +18,6 @@ use crate::transform::{self, Tool};
 use super::ribbon;
 use super::Shell;
 
-/// Why Reset is greyed.
-const NOTHING: &str = "select a part or a model";
-
 impl Shell {
     /// One step of an Edit Pivot drag: the pivot of the one part or model
     /// selected put on `to`, nothing else moving. One undo step for the
@@ -57,7 +54,8 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         if let Some(Err(err)) = written {
-            self.output.push_warning(&format!("pivot: {err}"));
+            self.output
+                .push_warning(&t!("misc6-pivot-failed", error = err));
         }
         cx.notify();
     }
@@ -82,51 +80,65 @@ impl Shell {
         let nav = &self.ribbon_nav;
         let active = self.transform.effective() == Tool::Pivot;
         let edit = match self.transform.refusal(Tool::Pivot) {
-            Some(reason) => {
-                ribbon::unavailable_tile("ribbon-pivot", IconName::LocateFixed, "Pivot", reason)
-            }
-            None => ribbon::tile(nav, "ribbon-pivot", IconName::LocateFixed, "Pivot", cx)
-                .when(active, |this| ribbon::selected(this, tokens::tool_pivot()))
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Edit Pivot — move or turn the pivot, not the part",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(|shell, _, _, cx| {
-                    ribbon::RibbonCommand::EditPivot.run(shell, cx);
-                })),
+            Some(reason) => ribbon::unavailable_tile(
+                "ribbon-pivot",
+                IconName::LocateFixed,
+                t!("misc6-pivot"),
+                reason,
+            ),
+            None => ribbon::tile(
+                nav,
+                "ribbon-pivot",
+                IconName::LocateFixed,
+                t!("misc6-pivot"),
+                cx,
+            )
+            .when(active, |this| ribbon::selected(this, tokens::tool_pivot()))
+            .tooltip(|window, cx| super::tooltip::text(t!("misc6-pivot-edit-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| {
+                ribbon::RibbonCommand::EditPivot.run(shell, cx);
+            })),
         };
 
         let snap_on = self.transform.pivot_snap;
-        let snap = ribbon::live_stack_row(nav, "ribbon-pivot-snap", IconName::Magnet, "Snap", cx)
-            .when(snap_on, |this| ribbon::selected(this, tokens::tool_pivot()))
-            .tooltip(move |window, cx| {
-                let state = if snap_on { "on" } else { "off" };
-                super::tooltip::text(
-                    format!("Snap ({state}) — the pivot jumps to corners, edges and centres"),
-                    window,
-                    cx,
-                )
-            })
-            .on_click(cx.listener(|shell, _, _, cx| {
-                ribbon::RibbonCommand::PivotSnap.run(shell, cx);
-            }));
+        let snap = ribbon::live_stack_row(
+            nav,
+            "ribbon-pivot-snap",
+            IconName::Magnet,
+            t!("misc6-pivot-snap"),
+            cx,
+        )
+        .when(snap_on, |this| ribbon::selected(this, tokens::tool_pivot()))
+        .tooltip(move |window, cx| {
+            let tip = if snap_on {
+                t!("misc6-pivot-snap-on-tooltip")
+            } else {
+                t!("misc6-pivot-snap-off-tooltip")
+            };
+            super::tooltip::text(tip, window, cx)
+        })
+        .on_click(cx.listener(|shell, _, _, cx| {
+            ribbon::RibbonCommand::PivotSnap.run(shell, cx);
+        }));
         let reset = if self.pivot_owners().is_empty() {
-            ribbon::unavailable_row("ribbon-pivot-reset", IconName::RotateCcw, "Reset", NOTHING)
+            ribbon::unavailable_row(
+                "ribbon-pivot-reset",
+                IconName::RotateCcw,
+                t!("misc6-pivot-reset"),
+                t!("misc6-pivot-nothing"),
+            )
         } else {
-            ribbon::live_stack_row(nav, "ribbon-pivot-reset", IconName::RotateCcw, "Reset", cx)
-                .tooltip(|window, cx| {
-                    super::tooltip::text(
-                        "Reset — the pivot back to the centre of the bounding box",
-                        window,
-                        cx,
-                    )
-                })
-                .on_click(cx.listener(|shell, _, _, cx| {
-                    ribbon::RibbonCommand::PivotReset.run(shell, cx);
-                }))
+            ribbon::live_stack_row(
+                nav,
+                "ribbon-pivot-reset",
+                IconName::RotateCcw,
+                t!("misc6-pivot-reset"),
+                cx,
+            )
+            .tooltip(|window, cx| super::tooltip::text(t!("misc6-pivot-reset-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| {
+                ribbon::RibbonCommand::PivotReset.run(shell, cx);
+            }))
         };
 
         vec![

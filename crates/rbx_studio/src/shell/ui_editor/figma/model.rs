@@ -53,7 +53,7 @@ pub(super) fn tree_rows(pages: &[Item], expanded: &HashSet<String>, filter: &str
 /// Figma's `COMPONENT_SET` as "Component set"; a `CANVAS` is a page.
 pub(super) fn kind_label(kind: &str) -> String {
     if kind == "CANVAS" {
-        return "Page".into();
+        return t!("uieditor-figma-kind-page").into();
     }
     let lower = kind.replace('_', " ").to_lowercase();
     let mut chars = lower.chars();

@@ -42,11 +42,11 @@ pub(super) fn template(
         let t = templates
             .iter()
             .find(|t| t.part == part)
-            .ok_or_else(|| format!("The Mannequin has no {} cage", part.name()))?;
+            .ok_or_else(|| t!("ugc2-cage-no-template", part = part.name()))?;
         let p = placed
             .iter()
             .find(|p| p.part == part)
-            .ok_or_else(|| format!("The test body has no {}", part.name()))?;
+            .ok_or_else(|| t!("ugc2-cage-no-part", part = part.name()))?;
         let stretch = Vec3::select(t.size.cmpgt(Vec3::ZERO), p.size / t.size, Vec3::ONE);
         let local = back.mul(&p.frame);
         let base = out.positions.len() as u32;
@@ -130,9 +130,13 @@ pub(super) fn write(name: &str, cages: &ItemCages) -> Result<CageUris, String> {
     let cache = rbx_assets::AssetCache::new(None).map_err(|e| e.to_string())?;
     let put = |suffix: &str, bytes: &[u8]| -> Result<String, String> {
         let relative = format!("{CACHE_FOLDER}/{hash:016x}/{name}_{suffix}.mesh");
-        cache
-            .put_native(&relative, bytes)
-            .map_err(|e| format!("caching {name}_{suffix}: {e}"))?;
+        cache.put_native(&relative, bytes).map_err(|e| {
+            t!(
+                "ugc2-cage-cache-failed",
+                file = format!("{name}_{suffix}"),
+                error = e
+            )
+        })?;
         Ok(format!("rbxasset://{relative}"))
     };
     Ok(CageUris {
@@ -164,12 +168,12 @@ impl Region {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Region::Head => "Head",
-            Region::Torso => "Torso",
-            Region::LeftArm => "Left Arm",
-            Region::RightArm => "Right Arm",
-            Region::LeftLeg => "Left Leg",
-            Region::RightLeg => "Right Leg",
+            Region::Head => t!("ugc2-region-head"),
+            Region::Torso => t!("ugc2-region-torso"),
+            Region::LeftArm => t!("ugc2-region-left-arm"),
+            Region::RightArm => t!("ugc2-region-right-arm"),
+            Region::LeftLeg => t!("ugc2-region-left-leg"),
+            Region::RightLeg => t!("ugc2-region-right-leg"),
         }
     }
 

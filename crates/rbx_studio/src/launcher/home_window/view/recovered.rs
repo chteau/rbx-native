@@ -51,13 +51,13 @@ impl HomeWindow {
                         .child(
                             ui::text(11.5, 16.)
                                 .text_color(tokens::text3())
-                                .child(format!("Auto-saved {}", written_label(left))),
+                                .child(t!("launcher3-auto-saved", when = written_label(left))),
                         ),
                 )
                 .child(
                     ui::button(
                         SharedString::from(format!("recovered-open-{index}")),
-                        "Open",
+                        t!("launcher3-open"),
                         Weight::Secondary,
                         true,
                     )
@@ -68,7 +68,7 @@ impl HomeWindow {
                 .child(
                     ui::button(
                         SharedString::from(format!("recovered-discard-{index}")),
-                        "Discard",
+                        t!("launcher3-discard"),
                         Weight::Ghost,
                         true,
                     )
@@ -82,7 +82,7 @@ impl HomeWindow {
         Some(
             v_flex()
                 .gap(px(12.))
-                .child(Self::section_head("Recovered places", None))
+                .child(Self::section_head(t!("launcher3-recovered-places"), None))
                 .child(
                     v_flex()
                         .rounded(px(8.))

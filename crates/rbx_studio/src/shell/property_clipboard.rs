@@ -116,23 +116,19 @@ pub(super) fn applies_to_any(
         .any(|&target| !applicable(dom, db, copied, target).is_empty())
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 impl Shell {
     pub(super) fn copy_properties_of(&mut self, target: Ref, cx: &mut Context<Self>) {
         let Some(copied) = copy_of(&self.dom, target) else {
             return;
         };
-        let message = format!(
-            "Copied {} of {} \"{}\"",
-            count(copied.values.len(), "property", "properties"),
-            copied.class,
-            copied.name
+        let message = tn!(
+            copied.values.len(),
+            "misc7-clipboard-copied",
+            class = copied.class,
+            name = copied.name
         );
         cx.set_global(copied);
-        self.report_property_clipboard("Copy Properties", Feedback::Output(message), cx);
+        self.report_property_clipboard(t!("misc7-clipboard-copy"), Feedback::Output(message), cx);
     }
 
     pub(super) fn paste_properties(&mut self, cx: &mut Context<Self>) {
@@ -159,18 +155,15 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.commit_history_step(before, changes);
         let feedback = if written == 0 {
-            Feedback::Error(format!(
-                "None of the copied {} properties apply here, or they already match",
-                copied.class
-            ))
+            Feedback::Error(t!("misc7-clipboard-nothing", class = copied.class))
         } else {
-            Feedback::Output(format!(
-                "Pasted {} onto {}",
-                count(written, "property", "properties"),
-                count(instances, "instance", "instances")
+            Feedback::Output(t!(
+                "misc7-clipboard-pasted",
+                properties = tn!(written, "misc7-clipboard-properties"),
+                instances = tn!(instances, "misc7-clipboard-instances")
             ))
         };
-        self.report_property_clipboard("Paste Properties", feedback, cx);
+        self.report_property_clipboard(t!("misc7-clipboard-paste"), feedback, cx);
     }
 
     fn report_property_clipboard(

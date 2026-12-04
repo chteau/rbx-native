@@ -22,7 +22,12 @@ impl HomeWindow {
             .border_1()
             .border_color(tokens::border())
             .bg(ui::panel2())
-            .child(div().pt(px(1.)).text_color(tokens::warning()).child(ui::icon("triangle-alert", 16.)))
+            .child(
+                div()
+                    .pt(px(1.))
+                    .text_color(tokens::warning())
+                    .child(ui::icon("triangle-alert", 16.)),
+            )
             .child(
                 v_flex()
                     .flex_1()
@@ -41,15 +46,22 @@ impl HomeWindow {
                                         ui::text(12.5, 17.)
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(tokens::text())
-                                            .child("Private experiences are hidden"),
+                                            .child(t!("launcher2-private-hidden-title")),
                                     )
-                                    .child(ui::text(12., 17.).text_color(tokens::text2()).child(
-                                        "Your key can\u{2019}t read your inventory, so Roblox only lists your public experiences. Add Inventory \u{2192} Read to the key on the Creator Dashboard, then check it again. Or add one game by its place ID or link.",
-                                    )),
+                                    .child(
+                                        ui::text(12., 17.)
+                                            .text_color(tokens::text2())
+                                            .child(t!("launcher2-private-hidden-body")),
+                                    ),
                             )
                             .child(
-                                ui::button("note-manage", "Manage key", Weight::Secondary, true)
-                                    .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
+                                ui::button(
+                                    "note-manage",
+                                    t!("launcher2-manage-key"),
+                                    Weight::Secondary,
+                                    true,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
                             ),
                     )
                     .child(self.link_row(cx)),
@@ -69,13 +81,10 @@ impl HomeWindow {
             _ => ui::red_line(),
         };
         let error: Option<(String, bool)> = match state {
-            LinkState::NotALink => Some(("That isn\u{2019}t a place ID or a Roblox game link.".into(), false)),
-            LinkState::NoPlace(id) => Some((format!("No place with ID {id}."), false)),
-            LinkState::NoAccess => Some((
-                "Your key can\u{2019}t open this place. It isn\u{2019}t yours, or the key is restricted to other experiences.".into(),
-                true,
-            )),
-            LinkState::Unreachable => Some(("Couldn\u{2019}t reach Roblox. Check your connection and try again.".into(), false)),
+            LinkState::NotALink => Some((t!("launcher2-link-invalid").into(), false)),
+            LinkState::NoPlace(id) => Some((t!("launcher2-link-no-place", id = id), false)),
+            LinkState::NoAccess => Some((t!("launcher2-link-no-access").into(), true)),
+            LinkState::Unreachable => Some((t!("launcher2-link-unreachable").into(), false)),
             _ => None,
         };
         v_flex()
@@ -138,12 +147,12 @@ impl HomeWindow {
                                         .line_height(px(16.))
                                         .text_color(tokens::text2())
                                         .child(ui::spinner("link-resolving", 12.))
-                                        .child("Resolving\u{2026}"),
+                                        .child(t!("launcher2-resolving")),
                                 )
                             }),
                     )
                     .child(if empty || resolving || crate::offline::blocked() {
-                        ui::disabled_button("link-add", "Add")
+                        ui::disabled_button("link-add", t!("launcher2-add"))
                             .w(px(64.))
                             .h(px(32.))
                             .px(px(0.))
@@ -151,7 +160,7 @@ impl HomeWindow {
                             .line_height(px(16.))
                             .into_any_element()
                     } else {
-                        ui::button("link-add", "Add", Weight::Primary, false)
+                        ui::button("link-add", t!("launcher2-add"), Weight::Primary, false)
                             .w(px(64.))
                             .h(px(32.))
                             .px(px(0.))
@@ -179,7 +188,7 @@ impl HomeWindow {
                                 .text_color(ui::accent())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .cursor_pointer()
-                                .child("Manage key")
+                                .child(t!("launcher2-manage-key"))
                                 .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
                         )
                     })
@@ -211,7 +220,7 @@ impl HomeWindow {
                         ui::text(12.5, 17.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(tokens::text())
-                            .child("Group experiences are off"),
+                            .child(t!("launcher2-groups-off-title")),
                     )
                     .child(
                         h_flex()
@@ -220,18 +229,23 @@ impl HomeWindow {
                             .text_size(px(12.))
                             .line_height(px(17.))
                             .text_color(tokens::text2())
-                            .child("Add")
+                            .child(t!("launcher2-groups-off-before-scope"))
                             .child(
                                 ui::mono(11., 17.)
                                     .text_color(tokens::text())
                                     .child("legacy-group:manage"),
                             )
-                            .child("to your key to list the games of groups you manage."),
+                            .child(t!("launcher2-groups-off-after-scope")),
                     ),
             )
             .child(
-                ui::button("groups-manage", "Manage key", Weight::Secondary, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
+                ui::button(
+                    "groups-manage",
+                    t!("launcher2-manage-key"),
+                    Weight::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
             )
     }
 
@@ -287,7 +301,7 @@ impl HomeWindow {
                                 ui::icon_button(
                                     "empty-manage",
                                     "key-round",
-                                    "Manage key",
+                                    t!("launcher2-manage-key"),
                                     Weight::Secondary,
                                     false,
                                 )
@@ -296,7 +310,7 @@ impl HomeWindow {
                             .child(
                                 ui::external_button(
                                     "empty-dashboard",
-                                    "Open Creator Dashboard",
+                                    t!("launcher2-open-dashboard"),
                                     Weight::Secondary,
                                     false,
                                 )

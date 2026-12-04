@@ -7,7 +7,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Instances.
     node(
         "get_parent",
-        "Get Parent",
+        key!("graph-node-get-parent"),
         Instances,
         pins![wired("Instance", Instance)],
         pins![wired("Parent", Instance)],
@@ -15,7 +15,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "get_children",
-        "Get Children",
+        key!("graph-node-get-children"),
         Instances,
         pins![wired("Instance", Instance)],
         pins![wired("Children", List)],
@@ -23,7 +23,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "get_descendants",
-        "Get Descendants",
+        key!("graph-node-get-descendants"),
         Instances,
         pins![wired("Instance", Instance)],
         pins![wired("Descendants", List)],
@@ -33,7 +33,7 @@ pub(super) const KINDS: &[Kind] = &[
         names_local: Some("Name"),
         ..node(
             "find_first_child",
-            "Find First Child",
+            key!("graph-node-find-first-child"),
             Instances,
             pins![wired("Parent", Instance), literal("Name", String, "")],
             pins![wired("Result", Instance)],
@@ -44,7 +44,7 @@ pub(super) const KINDS: &[Kind] = &[
         names_local: Some("Class"),
         ..node(
             "find_child_of_class",
-            "Find Child Of Class",
+            key!("graph-node-find-child-of-class"),
             Instances,
             pins![
                 wired("Parent", Instance),
@@ -58,7 +58,7 @@ pub(super) const KINDS: &[Kind] = &[
         names_local: Some("Class"),
         ..node(
             "find_ancestor_of_class",
-            "Find Ancestor Of Class",
+            key!("graph-node-find-ancestor-of-class"),
             Instances,
             pins![
                 wired("Instance", Instance),
@@ -72,7 +72,7 @@ pub(super) const KINDS: &[Kind] = &[
         names_local: Some("Name"),
         ..node(
             "wait_for_child",
-            "Wait For Child",
+            key!("graph-node-wait-for-child"),
             Instances,
             pins![wired("Parent", Instance), literal("Name", String, "")],
             pins![wired("Result", Instance)],
@@ -81,7 +81,7 @@ pub(super) const KINDS: &[Kind] = &[
     },
     node(
         "is_a",
-        "Is A",
+        key!("graph-node-is-a"),
         Instances,
         pins![
             wired("Instance", Instance),
@@ -94,7 +94,7 @@ pub(super) const KINDS: &[Kind] = &[
         names_local: Some("Service"),
         ..node(
             "get_service",
-            "Get Service",
+            key!("graph-node-get-service"),
             Instances,
             pins![literal("Service", String, "Players")],
             pins![wired("Service", Instance)],
@@ -103,7 +103,7 @@ pub(super) const KINDS: &[Kind] = &[
     },
     node(
         "player_from_character",
-        "Get Player From Character",
+        key!("graph-node-player-from-character"),
         Instances,
         pins![wired("Character", Instance)],
         pins![wired("Player", Instance)],
@@ -111,7 +111,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "clone",
-        "Clone",
+        key!("graph-node-clone"),
         Instances,
         pins![wired("Instance", Instance)],
         pins![wired("Clone", Instance)],
@@ -119,7 +119,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "new_instance",
-        "New Instance",
+        key!("graph-node-new-instance"),
         Instances,
         pins![literal("Class", String, "Part")],
         pins![wired("Instance", Instance)],
@@ -127,7 +127,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "set_parent",
-        "Set Parent",
+        key!("graph-node-set-parent"),
         Instances,
         pins![
             IN,
@@ -139,7 +139,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "destroy",
-        "Destroy",
+        key!("graph-node-destroy"),
         Instances,
         pins![IN, wired("Instance", Instance)],
         pins![THEN],
@@ -148,7 +148,7 @@ pub(super) const KINDS: &[Kind] = &[
     // Properties.
     node(
         "get_property",
-        "Get Property",
+        key!("graph-node-get-property"),
         Properties,
         pins![
             wired("Target", Instance),
@@ -159,7 +159,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "set_property",
-        "Set Property",
+        key!("graph-node-set-property"),
         Properties,
         pins![
             IN,
@@ -172,7 +172,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "get_attribute",
-        "Get Attribute",
+        key!("graph-node-get-attribute"),
         Properties,
         pins![wired("Instance", Instance), literal("Name", String, "")],
         pins![wired("Value", Any)],
@@ -180,7 +180,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "set_attribute",
-        "Set Attribute",
+        key!("graph-node-set-attribute"),
         Properties,
         pins![
             IN,
@@ -193,7 +193,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "get_tag",
-        "Get Tag",
+        key!("graph-node-get-tag"),
         Properties,
         pins![wired("Instance", Instance), literal("Tag", String, "")],
         pins![wired("Result", Bool)],
@@ -201,7 +201,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "add_tag",
-        "Add Tag",
+        key!("graph-node-add-tag"),
         Properties,
         pins![IN, wired("Instance", Instance), literal("Tag", String, "")],
         pins![THEN],
@@ -209,7 +209,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "remove_tag",
-        "Remove Tag",
+        key!("graph-node-remove-tag"),
         Properties,
         pins![IN, wired("Instance", Instance), literal("Tag", String, "")],
         pins![THEN],
@@ -217,7 +217,7 @@ pub(super) const KINDS: &[Kind] = &[
     ),
     node(
         "get_name",
-        "Get Name",
+        key!("graph-node-get-name"),
         Properties,
         pins![wired("Instance", Instance)],
         pins![wired("Name", String)],

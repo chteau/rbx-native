@@ -51,7 +51,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(t!("misc6-open-prompt").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(picked) = picked.await else {
@@ -66,7 +66,7 @@ impl Shell {
                 Ok(None) => {}
                 // No file chooser portal to ask: say so rather than a menu
                 // row that silently does nothing.
-                Err(err) => shell.warn(format!("Open: no file dialog: {err:#}"), cx),
+                Err(err) => shell.warn(t!("misc6-open-no-dialog", error = format!("{err:#}")), cx),
             });
         })
         .detach();
@@ -78,13 +78,7 @@ impl Shell {
         } else if is_place_file(&path) || super::game::manifest::is_manifest(&path) {
             self.request_open(path, cx);
         } else {
-            self.warn(
-                format!(
-                    "Open: {} is not a .rbxl, .rbxlx, .rbxm, .rbxmx or .rbxrepro file",
-                    path.display()
-                ),
-                cx,
-            );
+            self.warn(t!("misc6-open-not-place", path = path.display()), cx);
         }
     }
 

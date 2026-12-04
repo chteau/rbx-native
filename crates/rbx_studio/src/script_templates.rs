@@ -80,13 +80,13 @@ impl Skipped {
     /// The one-line reason the templates list shows under the file name.
     pub(crate) fn summary(&self) -> String {
         match self.reason {
-            SkipReason::NotUtf8 => "Not UTF-8 text".to_owned(),
-            SkipReason::TooLarge => format!(
-                "{} KiB, over the {} KiB limit",
-                self.len.div_ceil(1024),
-                MAX_BYTES / 1024
+            SkipReason::NotUtf8 => t!("misc3-skipped-not-utf8").to_owned(),
+            SkipReason::TooLarge => t!(
+                "misc3-skipped-too-large",
+                size = self.len.div_ceil(1024),
+                limit = MAX_BYTES / 1024
             ),
-            SkipReason::Unreadable => "Couldn\u{2019}t be read".to_owned(),
+            SkipReason::Unreadable => t!("misc3-skipped-unreadable").to_owned(),
         }
     }
 }

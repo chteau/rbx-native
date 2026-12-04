@@ -105,7 +105,8 @@ impl Shell {
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         if let Err(err) = written {
-            self.output.push_warning(&format!("make responsive: {err}"));
+            self.output
+                .push_warning(&t!("uieditor5-responsive-failed", error = err));
         }
         cx.notify();
     }

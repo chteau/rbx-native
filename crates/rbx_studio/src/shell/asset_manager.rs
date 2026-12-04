@@ -32,8 +32,8 @@ impl Source {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Source::Place => "This place",
-            Source::Inventory => "Inventory",
+            Source::Place => t!("assetmanager-source-place"),
+            Source::Inventory => t!("assetmanager-source-inventory"),
         }
     }
 }
@@ -68,6 +68,7 @@ pub(crate) struct AssetManager {
     pub(super) inventory: Vec<AssetRow>,
     pub(super) load: Load,
     generation: u64,
+    lang: usize,
 }
 
 /// The asset number in `rbxassetid://N` and `…/asset/?id=N` alike, `None`
@@ -150,6 +151,23 @@ fn inventory_kind(asset_type: &str) -> String {
     .to_owned()
 }
 
+/// A row's kind in the interface language; unknown Open Cloud types pass through.
+pub(super) fn kind_label(kind: &str) -> &str {
+    match kind {
+        "Mesh" => t!("assetmanager-kind-mesh"),
+        "Audio" => t!("assetmanager-kind-audio"),
+        "Animation" => t!("assetmanager-kind-animation"),
+        "Video" => t!("assetmanager-kind-video"),
+        "Font" => t!("assetmanager-kind-font"),
+        "Image" => t!("assetmanager-kind-image"),
+        "Model" => t!("assetmanager-kind-model"),
+        "Package" => t!("assetmanager-kind-package"),
+        "Decal" => t!("assetmanager-kind-decal"),
+        "Plugin" => t!("assetmanager-kind-plugin"),
+        other => other,
+    }
+}
+
 /// The rows `query` keeps: a name or an id containing it, case aside.
 pub(super) fn matching<'a>(rows: &'a [AssetRow], query: &str) -> Vec<&'a AssetRow> {
     let query = query.trim().to_ascii_lowercase();
@@ -159,14 +177,14 @@ pub(super) fn matching<'a>(rows: &'a [AssetRow], query: &str) -> Vec<&'a AssetRo
                 || row.name.to_ascii_lowercase().contains(&query)
                 || row.id.to_string().contains(&query)
                 || row.kind.to_ascii_lowercase().contains(&query)
+                || kind_label(&row.kind).to_ascii_lowercase().contains(&query)
         })
         .collect()
 }
 
 /// The key owner's inventory, named: blocking, for a background thread.
 fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
-    let key = rbx_cloud::ApiKey::from_env_or_config()
-        .ok_or("No Open Cloud API key is set up: add one from Home \u{203a} Manage key.")?;
+    let key = rbx_cloud::ApiKey::from_env_or_config().ok_or(t!("assetmanager-no-key"))?;
     let client = rbx_cloud::Client::new(Some(key));
     let owner = client
         .introspect()
@@ -183,7 +201,7 @@ fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
     ];
     let page = client
         .inventory_assets(owner, &types, 100, None)
-        .map_err(|err| format!("{err} (the key needs user.inventory-item:read)"))?;
+        .map_err(|err| t!("assetmanager-key-scope", error = err))?;
     let ids: Vec<u64> = page.assets.iter().map(|a| a.asset_id).collect();
     let names = client.asset_metadatas(&ids);
     Ok(page
@@ -196,7 +214,7 @@ fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
                 .map(|m| m.display_name)
                 .ok()
                 .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| format!("Asset {}", asset.asset_id)),
+                .unwrap_or_else(|| t!("assetmanager-unnamed", id = asset.asset_id)),
             kind: inventory_kind(&asset.asset_type),
             users: Vec::new(),
             added: asset.added.get(..10).unwrap_or(&asset.added).to_owned(),
@@ -207,10 +225,16 @@ fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
 impl Shell {
     /// Home › Assets: opens the dock, reading the place's assets afresh.
     pub(super) fn ensure_asset_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asset_manager.query.is_some() {
+        if let Some(query) = self.asset_manager.query.clone() {
+            if crate::i18n::changed(&mut self.asset_manager.lang) {
+                query.update(cx, |state, cx| {
+                    state.set_placeholder(t!("assetmanager-search"), window, cx)
+                });
+            }
             return;
         }
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search assets"));
+        self.asset_manager.lang = crate::i18n::generation();
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("assetmanager-search")));
         let changed = cx.subscribe_in(&query, window, |_, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -245,7 +269,7 @@ impl Shell {
             return;
         }
         if crate::offline::blocked() {
-            self.asset_manager.load = Load::Failed(crate::offline::TIP.to_owned());
+            self.asset_manager.load = Load::Failed(t!("assetmanager-offline").to_owned());
             cx.notify();
             return;
         }

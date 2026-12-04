@@ -573,15 +573,16 @@ impl<'g> Compiler<'g> {
             }
             self.problem(
                 from.node,
-                format!(
-                    "{} from {} is only available inside its run",
-                    from.pin, kind.title
+                t!(
+                    "graph-problem-only-inside-run",
+                    pin = super::layout::pin_name(&from.pin),
+                    node = kind.name()
                 ),
             );
             return None;
         }
         if self.resolving.contains(&from.node) {
-            self.problem(from.node, "This value depends on itself".into());
+            self.problem(from.node, t!("graph-problem-depends-on-itself").into());
             return None;
         }
         self.resolving.push(from.node);
@@ -617,13 +618,27 @@ impl<'g> Compiler<'g> {
             .input_pin(node, pin)
             .map_or(PinType::Any, |pin| pin.ty);
         let Some(text) = self.graph.value(&end) else {
-            self.problem(node, format!("{} needs its {pin} wired", kind.title));
+            self.problem(
+                node,
+                t!(
+                    "graph-problem-needs-wire",
+                    node = kind.name(),
+                    pin = super::layout::pin_name(pin)
+                ),
+            );
             return None;
         };
         match literal(&text, ty) {
             Ok(value) => Some(value),
             Err(message) => {
-                self.problem(node, format!("{}: {message}", kind.title));
+                self.problem(
+                    node,
+                    t!(
+                        "graph-problem-literal",
+                        node = kind.name(),
+                        message = message
+                    ),
+                );
                 None
             }
         }

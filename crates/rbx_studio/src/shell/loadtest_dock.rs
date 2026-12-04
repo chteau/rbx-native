@@ -355,13 +355,8 @@ impl Shell {
             return;
         };
         let row = match export(report) {
-            Ok(path) => Feedback::Info(format!(
-                "Load test report saved to {} (and .json)",
-                path.display()
-            )),
-            Err(why) => {
-                Feedback::Error(format!("Couldn\u{2019}t save the load test report: {why}"))
-            }
+            Ok(path) => Feedback::Info(t!("loadtestdock-export-saved", path = path.display())),
+            Err(why) => Feedback::Error(t!("loadtestdock-export-failed", error = why)),
         };
         super::local_run::push_row(&mut self.output, row);
         cx.notify();
@@ -378,7 +373,7 @@ impl Shell {
                 "load-test-overflow",
                 IconName::Ellipsis,
                 16.,
-                "Load test options",
+                t!("loadtestdock-options"),
             ),
             self.move_items(Panel::LoadTest),
             cx,
@@ -391,38 +386,36 @@ impl Shell {
         let last = s.last();
         let players = last.map_or(0, |x| x.bots);
         let status = match (running, last) {
-            (true, Some(x)) => format!(
-                "Running · {} of {} bots · {:.0} s · {}",
-                x.bots,
+            (true, Some(x)) => tn!(
                 dock.bots,
-                x.t,
-                dock.behaviours
+                "loadtestdock-status-running",
+                live = x.bots,
+                time = format!("{:.0}", x.t),
+                behaviours = dock
+                    .behaviours
                     .iter()
                     .map(|(k, n)| format!("{n} {k}"))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            (true, None) => "Starting…".to_owned(),
-            (false, Some(x)) => format!("Stopped after {:.0} s", x.t),
-            (false, None) => "Bots join a headless Local Run server of this place, \
-                              in memory only: no real data is read or written."
-                .to_owned(),
+            (true, None) => t!("loadtestdock-status-starting").to_owned(),
+            (false, Some(x)) => t!("loadtestdock-status-stopped", time = format!("{:.0}", x.t)),
+            (false, None) => t!("loadtestdock-status-idle").to_owned(),
         };
         let verdict = match dock.breaking {
-            Some(n) => format!("Broke 60 Hz at {n} bots"),
-            None if last.is_some() => format!(
-                "Kept 60 Hz{} (up to {} bots)",
-                if running { " so far" } else { "" },
-                s.iter().map(|x| x.bots).max().unwrap_or(0)
-            ),
+            Some(n) => tn!(n, "loadtestdock-verdict-broke"),
+            None if last.is_some() => {
+                let most = s.iter().map(|x| x.bots).max().unwrap_or(0);
+                if running {
+                    tn!(most, "loadtestdock-verdict-kept-so-far")
+                } else {
+                    tn!(most, "loadtestdock-verdict-kept")
+                }
+            }
             None => String::new(),
         };
-        let warning = (dock.bots > loadtest::DEFAULT_CAP).then(|| {
-            format!(
-                "More than {} bots: each is a whole client on this machine, which may get sluggish.",
-                loadtest::DEFAULT_CAP
-            )
-        });
+        let warning = (dock.bots > loadtest::DEFAULT_CAP)
+            .then(|| tn!(loadtest::DEFAULT_CAP, "loadtestdock-warning-cap"));
         let toolbar = h_flex()
             .px(px(8.))
             .pt(px(6.))
@@ -432,7 +425,11 @@ impl Shell {
             .child(
                 ui::button(
                     "load-test-start",
-                    if running { "Stop" } else { "Start" },
+                    if running {
+                        t!("loadtestdock-stop")
+                    } else {
+                        t!("loadtestdock-start")
+                    },
                     if running {
                         ui::Weight::Danger
                     } else {
@@ -449,7 +446,7 @@ impl Shell {
                     cx.notify();
                 })),
             )
-            .child(small(format!("Bots {}", dock.bots)))
+            .child(small(t!("loadtestdock-bots", count = dock.bots)))
             .child(
                 div()
                     .w(px(160.))
@@ -457,8 +454,12 @@ impl Shell {
             )
             .children(RAMPS.into_iter().enumerate().map(|(i, ramp)| {
                 let label = match ramp {
-                    None => "All at once".to_owned(),
-                    Some((step, every)) => format!("+{step} / {every:.0} s"),
+                    None => t!("loadtestdock-ramp-all").to_owned(),
+                    Some((step, every)) => t!(
+                        "loadtestdock-ramp-step",
+                        step = step,
+                        seconds = format!("{every:.0}")
+                    ),
                 };
                 toggle(
                     SharedString::from(format!("load-test-ramp-{i}")),
@@ -471,19 +472,22 @@ impl Shell {
                 }))
             }))
             .child(
-                toggle("load-test-remotes", "Fire remotes", dock.remotes).on_click(cx.listener(
-                    |shell, _, _, cx| {
-                        shell.load_test.remotes = !shell.load_test.remotes;
-                        cx.notify();
-                    },
-                )),
+                toggle(
+                    "load-test-remotes",
+                    t!("loadtestdock-remotes"),
+                    dock.remotes,
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.load_test.remotes = !shell.load_test.remotes;
+                    cx.notify();
+                })),
             )
             .child(div().flex_1())
-            .child(small(format!("Seed {}", dock.seed)))
+            .child(small(t!("loadtestdock-seed", seed = dock.seed)))
             .child(
                 ui::button(
                     "load-test-export",
-                    "Export report",
+                    t!("loadtestdock-export"),
                     ui::Weight::Secondary,
                     true,
                 )
@@ -494,74 +498,86 @@ impl Shell {
         let charts = h_flex()
             .flex_wrap()
             .child(chart(
-                format!(
-                    "Server step  {:.2} ms / frame, worst {:.1} (budget 16.67)",
-                    last.map_or(0.0, |x| x.server_ms),
-                    last.map_or(0.0, |x| x.server_ms_max)
+                t!(
+                    "loadtestdock-chart-server",
+                    ms = format!("{:.2}", last.map_or(0.0, |x| x.server_ms)),
+                    worst = format!("{:.1}", last.map_or(0.0, |x| x.server_ms_max))
                 ),
                 vec![(series(|x| x.server_ms), ui::accent())],
                 Some(budget),
                 budget,
             ))
             .child(chart(
-                format!("Heartbeat  {:.1} Hz", last.map_or(0.0, |x| x.heartbeat_hz)),
+                t!(
+                    "loadtestdock-chart-heartbeat",
+                    hz = format!("{:.1}", last.map_or(0.0, |x| x.heartbeat_hz))
+                ),
                 vec![(series(|x| x.heartbeat_hz), tokens::tool_scale())],
                 Some(loadtest::DEFAULT_MIN_HZ),
                 60.0,
             ))
             .child(chart(
-                format!("Bots  {players}"),
+                t!("loadtestdock-chart-bots", count = players),
                 vec![(series(|x| x.bots as f64), tokens::tool_rotate())],
                 None,
                 5.0,
             ))
             .child(chart(
-                format!("Luau heap  {:.1} MB", last.map_or(0.0, |x| x.heap_mb)),
+                t!(
+                    "loadtestdock-chart-heap",
+                    mb = format!("{:.1}", last.map_or(0.0, |x| x.heap_mb))
+                ),
                 vec![(series(|x| x.heap_mb), ui::accent())],
                 None,
                 1.0,
             ))
             .child(chart(
-                format!("Instances  {}", last.map_or(0, |x| x.instances)),
+                t!(
+                    "loadtestdock-chart-instances",
+                    count = last.map_or(0, |x| x.instances)
+                ),
                 vec![(series(|x| x.instances as f64), tokens::text3())],
                 None,
                 10.0,
             ))
             .child(chart(
-                format!(
-                    "Physics parts  {} ({} assemblies)",
-                    last.map_or(0, |x| x.parts),
-                    last.map_or(0, |x| x.assemblies)
+                tn!(
+                    last.map_or(0, |x| x.assemblies),
+                    "loadtestdock-chart-physics",
+                    parts = last.map_or(0, |x| x.parts)
                 ),
                 vec![(series(|x| x.parts as f64), tokens::tool_scale())],
                 None,
                 10.0,
             ))
             .child(chart(
-                format!(
-                    "DataStore  {:.0} / min (GetAsync budget {:.0})",
-                    last.map_or(0.0, |x| x.datastore_per_min),
-                    loadtest::datastore_budget("GetAsync", players).unwrap_or(0.0)
+                t!(
+                    "loadtestdock-chart-datastore",
+                    rate = format!("{:.0}", last.map_or(0.0, |x| x.datastore_per_min)),
+                    budget = format!(
+                        "{:.0}",
+                        loadtest::datastore_budget("GetAsync", players).unwrap_or(0.0)
+                    )
                 ),
                 vec![(series(|x| x.datastore_per_min), tokens::warning())],
                 loadtest::datastore_budget("GetAsync", players),
                 10.0,
             ))
             .child(chart(
-                format!(
-                    "MemoryStore  {:.0} / min (budget {:.0})",
-                    last.map_or(0.0, |x| x.memorystore_per_min),
-                    loadtest::memorystore_budget(players)
+                t!(
+                    "loadtestdock-chart-memorystore",
+                    rate = format!("{:.0}", last.map_or(0.0, |x| x.memorystore_per_min)),
+                    budget = format!("{:.0}", loadtest::memorystore_budget(players))
                 ),
                 vec![(series(|x| x.memorystore_per_min), tokens::warning())],
                 Some(loadtest::memorystore_budget(players)),
                 10.0,
             ))
             .child(chart(
-                format!(
-                    "Remotes  {:.0} in / {:.0} out per s",
-                    last.map_or(0.0, |x| x.remotes_in),
-                    last.map_or(0.0, |x| x.remotes_out)
+                t!(
+                    "loadtestdock-chart-remotes",
+                    incoming = format!("{:.0}", last.map_or(0.0, |x| x.remotes_in)),
+                    outgoing = format!("{:.0}", last.map_or(0.0, |x| x.remotes_out))
                 ),
                 vec![
                     (series(|x| x.remotes_in), ui::accent()),
@@ -571,10 +587,10 @@ impl Shell {
                 5.0,
             ))
             .child(chart(
-                format!(
-                    "Remote data  {:.1} KB in / {:.1} KB out per s",
-                    last.map_or(0.0, |x| x.kb_in),
-                    last.map_or(0.0, |x| x.kb_out)
+                t!(
+                    "loadtestdock-chart-remote-data",
+                    incoming = format!("{:.1}", last.map_or(0.0, |x| x.kb_in)),
+                    outgoing = format!("{:.1}", last.map_or(0.0, |x| x.kb_out))
                 ),
                 vec![
                     (series(|x| x.kb_in), ui::accent()),
@@ -584,9 +600,11 @@ impl Shell {
                 1.0,
             ));
         let per_bot = dock.report.as_ref().map(|r| {
-            format!(
-                "Per bot on this machine: {:.2} ms client step, {:.2} MB Luau heap, {:.1} MB memory",
-                r.per_bot.client_ms, r.per_bot.client_heap_mb, r.per_bot.memory_mb
+            t!(
+                "loadtestdock-per-bot",
+                step = format!("{:.2}", r.per_bot.client_ms),
+                heap = format!("{:.2}", r.per_bot.client_heap_mb),
+                memory = format!("{:.1}", r.per_bot.memory_mb)
             )
         });
         let body = v_flex()
@@ -629,7 +647,7 @@ impl Shell {
                         .px(px(8.))
                         .text_size(tokens::text_xs())
                         .text_color(tokens::text_error())
-                        .child(format!("The load test stopped: {e}")),
+                        .child(t!("loadtestdock-stopped-error", error = e)),
                 )
             })
             .when_some(per_bot, |this, line| {
@@ -646,7 +664,7 @@ impl Shell {
 fn export(report: &Report) -> Result<std::path::PathBuf, String> {
     let dir = rbx_sim::replay::default_dir()
         .and_then(|d| Some(d.parent()?.join("loadtests")))
-        .ok_or("no data directory")?;
+        .ok_or(t!("loadtestdock-export-no-data-dir"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

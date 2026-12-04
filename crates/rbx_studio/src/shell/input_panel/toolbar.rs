@@ -27,8 +27,8 @@ impl Shell {
             + model.loose.len();
         let checking = self.input_edits.checking;
         let label = match checking {
-            true => format!("Check ({issue_count})"),
-            false => "Check".to_owned(),
+            true => t!("inputpanel-check-count", count = issue_count),
+            false => t!("inputpanel-check").to_owned(),
         };
         h_flex()
             .w_full()
@@ -48,8 +48,8 @@ impl Shell {
                     .text_color(tokens::text_muted())
                     .child(SharedString::from(format!(
                         "{} · {}",
-                        counted(model.contexts.len(), "context"),
-                        counted(actions, "action")
+                        tn!(model.contexts.len(), "inputpanel-contexts"),
+                        tn!(actions, "inputpanel-actions")
                     ))),
             )
             .child(
@@ -86,7 +86,7 @@ impl Shell {
     }
 
     fn new_context_button(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        chrome::button("input-new-context", "New InputContext", false)
+        chrome::button("input-new-context", t!("inputpanel-new-context"), false)
             .track_focus(&self.tab_order.claim(cx))
             .on_click(cx.listener(|shell, _, _, cx| shell.add_input_context(cx)))
     }
@@ -108,7 +108,7 @@ impl Shell {
                     .text_size(tokens::text_md())
                     .font_weight(tokens::WEIGHT_BOLD)
                     .text_color(tokens::text_strong())
-                    .child("No input contexts yet"),
+                    .child(t!("inputpanel-empty-title")),
             )
             .child(
                 div()
@@ -116,7 +116,7 @@ impl Shell {
                     .text_size(tokens::text_sm())
                     .line_height(tokens::line_sm())
                     .text_color(tokens::text_muted())
-                    .child("An InputContext groups actions and the bindings that trigger them."),
+                    .child(t!("inputpanel-empty-describe")),
             )
             .child(
                 div()
@@ -124,12 +124,5 @@ impl Shell {
                     .child(self.new_context_button(cx)),
             )
             .into_any_element()
-    }
-}
-
-fn counted(count: usize, noun: &str) -> String {
-    match count {
-        1 => format!("1 {noun}"),
-        n => format!("{n} {noun}s"),
     }
 }

@@ -13,9 +13,9 @@ use super::super::Shell;
 use super::widgets::{label, note, section, segmented};
 
 const BULLETS: [&str; 3] = [
-    "Retain players' intended look",
-    "Physically accurate collisions",
-    "Consistent size & physics",
+    key!("avatardock-bullet-look"),
+    key!("avatardock-bullet-collisions"),
+    key!("avatardock-bullet-consistent"),
 ];
 
 /// A preset's two lines and which of [`BULLETS`] it keeps.
@@ -23,15 +23,15 @@ fn summary(preset: Preset) -> ([&'static str; 2], [bool; 3]) {
     match preset {
         Preset::PlayerChoice => (
             [
-                "Avatars are exactly as intended by players, without modification",
-                "Ideal for Casual and Social genres",
+                t!("avatardock-preset-player-summary"),
+                t!("avatardock-preset-player-genres"),
             ],
             [true, true, false],
         ),
         Preset::ConsistentGameplay => (
             [
-                "Avatars have equal height and physics",
-                "Ideal for Obby, Action and Adventure genres",
+                t!("avatardock-preset-consistent-summary"),
+                t!("avatardock-preset-consistent-genres"),
             ],
             [true, false, true],
         ),
@@ -54,11 +54,9 @@ impl Shell {
         )];
         rows.push(match current {
             Some(preset) => card(preset).into_any_element(),
-            None => {
-                note("These settings are custom: they match neither preset.").into_any_element()
-            }
+            None => note(t!("avatardock-preset-custom")).into_any_element(),
         });
-        vec![section(self, "Preset", rows, cx)]
+        vec![section(self, t!("avatardock-section-preset"), rows, cx)]
     }
 }
 
@@ -92,6 +90,6 @@ fn card(preset: Preset) -> Div {
                             tokens::text3()
                         }),
                 )
-                .child(label(text))
+                .child(label(crate::i18n::text(text)))
         }))
 }

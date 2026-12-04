@@ -52,8 +52,7 @@ pub(crate) fn reimport(
         .get(target)
         .map(|i| i.name().to_string())
         .unwrap_or_default();
-    let fresh = place_model(&mut scratch, imported, &name, holder)
-        .ok_or("Roblox\u{2019}s import holds nothing to reimport")?;
+    let fresh = place_model(&mut scratch, imported, &name, holder).ok_or(t!("reimport-empty"))?;
     if let Some(pivot) = rbx_lua::pivot::pivot(dom, database, target) {
         if let Some(moved) = rbx_lua::pivot::pivot_to(&mut scratch, database, fresh, &pivot) {
             moved?;
