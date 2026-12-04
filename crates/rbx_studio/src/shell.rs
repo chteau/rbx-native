@@ -65,6 +65,7 @@ mod output;
 mod palette;
 mod panel_window;
 mod panels;
+mod part_view;
 mod perf_view;
 mod permissions;
 mod pivot;
@@ -311,6 +312,8 @@ pub(crate) struct Shell {
     /// The window's Tab order, handed out afresh every render, see
     /// `shell::roving::TabOrder`.
     tab_order: roving::TabOrder,
+    /// Each region's cached view, see `shell::part_view`.
+    part_views: HashMap<part_view::Part, Entity<part_view::PartView>>,
     /// The Explorer tree's keyboard door: the wrapper that holds the
     /// Explorer's place in the Tab order and hands focus on to the tree
     /// itself, whose own handle the toolkit keeps private.
@@ -1092,6 +1095,7 @@ impl Shell {
             viewport_nav: roving::Roving::vertical(),
             script_view_nav: roving::Roving::horizontal(),
             tab_order: roving::TabOrder::default(),
+            part_views: HashMap::new(),
             reduce_motion,
             scrub: None,
             sequence: None,
@@ -1668,10 +1672,13 @@ impl Shell {
                 .get(reference)
                 .is_some_and(|instance| instance.class() == "Camera")
         });
+        // Nor is the shell notified otherwise: the viewport repaints itself,
+        // and a notified shell would rebuild every dock with each frame of
+        // an orbit (see `shell::part_view`) when nothing in one has moved.
         if camera_shown {
             self.properties.dom_changed(&[]);
+            cx.notify();
         }
-        cx.notify();
     }
 
     /// Reads the tree's selected row back into DOM terms. Called whenever the
@@ -2579,8 +2586,6 @@ impl Render for Shell {
         .collect();
         let plugin_dialogs = self.plugin_dialogs(window, cx);
         let registry = self.toolbar_registry();
-        let top_bars = self.bars_across(BarPlace::Top, &registry, cx);
-        let bottom_bars = self.bars_across(BarPlace::Bottom, &registry, cx);
         let left_bars = self.bars_down(BarPlace::Left, &registry, cx);
         let right_bars = self.bars_down(BarPlace::Right, &registry, cx);
         let floating_bars: Vec<AnyElement> = self
@@ -2690,13 +2695,7 @@ impl Render for Shell {
                 }),
             )
             .children(self.theme_background(false))
-            .child(self.topbar(cx))
-            .children(self.credential_notice(cx))
-            .child(crate::menu_bar::bar(&self.menu_bar))
-            .children(self.places_bar(cx))
-            .child(self.document_tabs(cx))
-            .children(top_bars)
-            .children(self.replay_bar(window, cx))
+            .child(self.part(part_view::Part::Top, window, cx))
             .child(
                 h_flex()
                     .w_full()
@@ -2712,6 +2711,53 @@ impl Render for Shell {
                     )
                     .children(right_bars),
             )
+            .child(self.part(part_view::Part::Bottom, window, cx))
+            // Painted at the window's root rather than inside the Explorer:
+            // a popup nested in the tree's own scrolled, virtualised list
+            // is clipped by it.
+            .children(floating_bars)
+            .children(self.explorer_popups(cx))
+            .children(dialogs)
+            .children(toolbar_editor)
+            .children(self.bar_drop_zones(window, cx))
+            .children(self.bar_menu(window, cx))
+            .children(self.command_palette(cx))
+            .children(self.floating_widget_overlays(window, cx))
+            .children(plugin_dialogs)
+            // App-wide notices stay in the editor, not in a test window.
+            .when(self.play.live.local.peer.is_none(), |this| {
+                this.children(crate::updater::toast(cx))
+                    .children(crate::crash_log::notice(cx))
+            })
+            .children(self.theme_background(true))
+    }
+}
+
+impl Shell {
+    /// The title bar, the menu strip, the places and document tabs, the
+    /// toolbars docked above the document and the replay bar: one cached
+    /// region, see `shell::part_view`.
+    fn top_region(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let registry = self.toolbar_registry();
+        let top_bars = self.bars_across(BarPlace::Top, &registry, cx);
+        v_flex()
+            .w_full()
+            .child(self.topbar(cx))
+            .children(self.credential_notice(cx))
+            .child(crate::menu_bar::bar(&self.menu_bar))
+            .children(self.places_bar(cx))
+            .child(self.document_tabs(cx))
+            .children(top_bars)
+            .children(self.replay_bar(window, cx))
+            .into_any_element()
+    }
+
+    /// The toolbars docked below the document and the Command Bar.
+    fn bottom_region(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let registry = self.toolbar_registry();
+        let bottom_bars = self.bars_across(BarPlace::Bottom, &registry, cx);
+        v_flex()
+            .w_full()
             .children(bottom_bars)
             .children((!self.layout.command_bar_hidden()).then(|| {
                 div()
@@ -2741,24 +2787,7 @@ impl Render for Shell {
                         cx,
                     ))
             }))
-            // Painted at the window's root rather than inside the Explorer:
-            // a popup nested in the tree's own scrolled, virtualised list
-            // is clipped by it.
-            .children(floating_bars)
-            .children(self.explorer_popups(cx))
-            .children(dialogs)
-            .children(toolbar_editor)
-            .children(self.bar_drop_zones(window, cx))
-            .children(self.bar_menu(window, cx))
-            .children(self.command_palette(cx))
-            .children(self.floating_widget_overlays(window, cx))
-            .children(plugin_dialogs)
-            // App-wide notices stay in the editor, not in a test window.
-            .when(self.play.live.local.peer.is_none(), |this| {
-                this.children(crate::updater::toast(cx))
-                    .children(crate::crash_log::notice(cx))
-            })
-            .children(self.theme_background(true))
+            .into_any_element()
     }
 }
 

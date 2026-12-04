@@ -22,12 +22,14 @@ mod pipelines;
 mod vertex;
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use glam::Vec3;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 use wgpu::util::DeviceExt;
 
+use super::cull::{visible_runs, Extents, MainCull, Sphere};
 use super::instance::InstanceRaw;
 use super::mesh::Vertex as BoxVertex;
 use super::pipeline::{Bindings, Target};
@@ -53,17 +55,18 @@ struct Geometry {
     skin: Skin,
 }
 
-/// One draw call: a batch's geometry and however many of its instances are
-/// live.
+/// One batch's draw calls: its geometry, and the runs of its instances
+/// worth drawing this frame.
 struct Draw<'a> {
     geometry: &'a Geometry,
     instances: &'a wgpu::Buffer,
-    count: u32,
+    runs: Vec<Range<u32>>,
 }
 
 /// The opaque batches, one per (mesh, skin), with the referent index a
-/// single-instance edit moves an instance between them by.
-type Opaque = Keyed<GroupKey, Geometry, InstanceRaw, ()>;
+/// single-instance edit moves an instance between them by, and each
+/// instance's bounding sphere beside it for the cull.
+type Opaque = Keyed<GroupKey, Geometry, InstanceRaw, Sphere>;
 
 /// GPU state for every real mesh in a scene: two pipeline sets (opaque and
 /// blended, each with its three skins) and the batches drawn through them.
@@ -85,6 +88,7 @@ pub(super) struct FileMeshes {
     order: Vec<usize>,
     /// Whether the blended set reads the opaque scene's depth (group 3).
     scene_depth: bool,
+    extents: Extents,
 }
 
 impl FileMeshes {
@@ -152,6 +156,7 @@ impl FileMeshes {
             blended_index: HashMap::new(),
             order: Vec::new(),
             scene_depth,
+            extents: Extents::default(),
         };
         meshes.rebuild(device, queue, resolved);
         meshes
@@ -220,7 +225,11 @@ impl FileMeshes {
                 .into_iter()
                 .partition(|instance| blends || instance.alpha < 1.0);
             if !still.is_empty() {
-                let roster = Roster::from_iter(still.iter().map(|i| (i.referent, raw(i), ())));
+                let roster = Roster::from_iter(
+                    still
+                        .iter()
+                        .map(|i| (i.referent, raw(i), self.extents.sphere(resolved, i))),
+                );
                 let geometry = geometry();
                 self.opaque.add_group(device, key.clone(), geometry, roster);
             }
@@ -231,7 +240,14 @@ impl FileMeshes {
                 }
                 let items: Vec<_> = see_through
                     .iter()
-                    .map(|i| (i.referent, center(i), raw(i)))
+                    .map(|i| {
+                        (
+                            i.referent,
+                            center(i),
+                            raw(i),
+                            self.extents.sphere(resolved, i),
+                        )
+                    })
                     .collect();
                 let geometry = geometry();
                 self.blended
@@ -283,12 +299,15 @@ impl FileMeshes {
 
     /// Re-sorts what has to blend for this frame's camera, furthest first: the
     /// instances inside each batch, then the batches against each other.
+    /// Only what `cull` lets through is uploaded to be drawn (`None` draws
+    /// it all); the order is still worked out from every instance, so what
+    /// is drawn blends exactly as it did with nothing culled.
     ///
     /// Ordering whole batches by their furthest instance is coarse, two
     /// interleaved translucent meshes can still blend in the wrong order, but
     /// each batch is one mesh with one vertex buffer, and splitting those apart
     /// would cost a draw call per instance.
-    pub(super) fn prepare(&mut self, queue: &wgpu::Queue, eye: Vec3) {
+    pub(super) fn prepare(&mut self, queue: &wgpu::Queue, eye: Vec3, cull: Option<&MainCull<'_>>) {
         for blended in &mut self.blended {
             blended
                 .items
@@ -296,10 +315,17 @@ impl FileMeshes {
             blended.depth = blended
                 .items
                 .first()
-                .map_or(0.0, |(_, center, _)| distance(*center, eye));
+                .map_or(0.0, |(_, center, ..)| distance(*center, eye));
 
-            let instances: Vec<InstanceRaw> =
-                blended.items.iter().map(|(_, _, raw)| *raw).collect();
+            let instances: Vec<InstanceRaw> = blended
+                .items
+                .iter()
+                .filter(|(.., (center, radius))| {
+                    cull.is_none_or(|cull| cull.visible(*center, *radius))
+                })
+                .map(|(_, _, raw, _)| *raw)
+                .collect();
+            blended.drawn = instances.len() as u32;
             queue.write_buffer(&blended.instances, 0, bytemuck::cast_slice(&instances));
         }
 
@@ -321,14 +347,27 @@ impl FileMeshes {
         set.get(Skin::Plain)
     }
 
-    /// Draws the opaque meshes. The caller must have the frame bind group ready
-    /// at group 0; this switches pipelines itself (unlike `Shaped`, which
-    /// piggybacks on the shape pass's already-bound one).
-    pub(super) fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>, bindings: Bindings<'_>) {
+    /// Draws the opaque meshes `cull` lets through (all of them for
+    /// `None`), in the runs [`visible_runs`] splits each batch into. The
+    /// caller must have the frame bind group ready at group 0; this switches
+    /// pipelines itself (unlike `Shaped`, which piggybacks on the shape
+    /// pass's already-bound one).
+    pub(super) fn draw_opaque(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        bindings: Bindings<'_>,
+        cull: Option<&MainCull<'_>>,
+    ) {
         let batches = self.opaque.groups().iter().map(|group| Draw {
             geometry: &group.extra,
             instances: group.slots.buffer(),
-            count: group.slots.count(),
+            runs: match cull {
+                Some(cull) => visible_runs(group.slots.count(), |index| {
+                    let (center, radius) = group.slots.side(index);
+                    cull.visible(center, radius)
+                }),
+                None => std::iter::once(0..group.slots.count()).collect(),
+            },
         });
         self.run(pass, bindings, &self.opaque_pipelines, batches);
     }
@@ -341,7 +380,7 @@ impl FileMeshes {
             Draw {
                 geometry: &blended.geometry,
                 instances: &blended.instances,
-                count: blended.items.len() as u32,
+                runs: std::iter::once(0..blended.drawn).collect(),
             }
         });
         self.run(pass, bindings, &self.blended_pipelines, batches);
@@ -356,8 +395,9 @@ impl FileMeshes {
     ) {
         let mut bound: Option<&wgpu::RenderPipeline> = None;
         // A batch an edit emptied (see `FileMeshes::sync`) keeps its buffers
-        // but has nothing to draw, and no reason to bind them.
-        for batch in batches.filter(|batch| batch.count > 0) {
+        // but has nothing to draw, and no reason to bind them; nor has one
+        // the cull left nothing of.
+        for batch in batches.filter(|batch| batch.runs.iter().any(|run| !run.is_empty())) {
             let geometry = batch.geometry;
             let pipeline = pipelines.get(geometry.skin);
             if !bound.is_some_and(|previous| std::ptr::eq(previous, pipeline)) {
@@ -385,7 +425,10 @@ impl FileMeshes {
             // shapes are, so indices stay 32-bit rather than risking silent
             // truncation.
             pass.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..geometry.index_count, 0, 0..batch.count);
+            for run in batch.runs {
+                super::submitted::count(geometry.index_count, run.clone());
+                pass.draw_indexed(0..geometry.index_count, 0, run);
+            }
         }
     }
 }

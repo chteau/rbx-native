@@ -1,9 +1,9 @@
 //! How a ray finds the triangle of a mesh it meets: every triangle in turn
 //! ([`nearest_of_all`]), or, through [`Pickable`], without testing every one:
 //! the box round the whole mesh first, then, on a mesh big enough to be worth
-//! it, a bounding volume hierarchy built the first time a ray gets that far.
+//! it, a bounding volume hierarchy grown off the UI thread (see [`plant`]).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use glam::Vec3;
 use rbx_mesh::Mesh;
@@ -83,7 +83,7 @@ impl Extent {
 }
 
 /// What a hit test keeps beside one mesh's triangles: their box, and the
-/// tree over them once a ray has needed it.
+/// tree over them once it has grown.
 #[derive(Debug)]
 pub(in crate::pick) struct Pickable {
     extent: Extent,
@@ -98,6 +98,11 @@ impl Pickable {
         }
     }
 
+    /// The box round the mesh's vertices, in its own units.
+    pub(in crate::pick) fn extent(&self) -> (Vec3, Vec3) {
+        (self.extent.min, self.extent.max)
+    }
+
     /// The nearest triangle `local` crosses, exactly what testing every
     /// triangle in order answers (see [`nearest_of_all`]): how far along it,
     /// its unnormalized plane normal, and its index in [`Mesh::lod0`]. Two
@@ -105,13 +110,67 @@ impl Pickable {
     /// that walk resolves them.
     pub(super) fn nearest(&self, mesh: &Mesh, local: &Local) -> Option<(f32, Vec3, usize)> {
         self.extent.entry(local)?;
-        if mesh.lod0().len() / 3 < TREE_FROM {
+        if !wants_tree(mesh) {
             return nearest_of_all(mesh, local);
         }
-        self.tree
-            .get_or_init(|| Tree::build(mesh))
-            .nearest(mesh, local)
+        // A ray that comes before the tree has grown walks every triangle:
+        // the same answer, and never a wait on the thread growing it. The
+        // browser has no thread to spare, so there the first ray grows it.
+        #[cfg(target_arch = "wasm32")]
+        let tree = Some(self.grow(mesh));
+        #[cfg(not(target_arch = "wasm32"))]
+        let tree = self.tree.get();
+        match tree {
+            Some(tree) => tree.nearest(mesh, local),
+            None => nearest_of_all(mesh, local),
+        }
     }
+
+    /// The tree over `mesh` (which must be this one's), built here if no
+    /// one has yet.
+    fn grow(&self, mesh: &Mesh) -> &Tree {
+        self.tree.get_or_init(|| Tree::build(mesh))
+    }
+}
+
+fn wants_tree(mesh: &Mesh) -> bool {
+    mesh.lod0().len() / 3 >= TREE_FROM
+}
+
+/// Grows the tree of every mesh in `picks` that wants one and has none yet,
+/// biggest first, on a thread of its own, so the first hover after a new
+/// pick set never pays for it. Holds them weakly: a set replaced before its
+/// trees are all grown stops costing anything. `None` where no thread was
+/// needed (or none could be had, which only makes rays walk every triangle).
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::pick) fn plant<'a>(
+    picks: impl IntoIterator<Item = (&'a Arc<rbx_mesh::SkinnedMesh>, &'a Arc<Pickable>)>,
+) -> Option<std::thread::JoinHandle<()>> {
+    let mut wanted: Vec<_> = picks
+        .into_iter()
+        .filter(|(mesh, pickable)| wants_tree(mesh) && pickable.tree.get().is_none())
+        .map(|(mesh, pickable)| {
+            (
+                mesh.lod0().len(),
+                Arc::downgrade(mesh),
+                Arc::downgrade(pickable),
+            )
+        })
+        .collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    wanted.sort_by_key(|wanted| std::cmp::Reverse(wanted.0));
+    std::thread::Builder::new()
+        .name("rbxview pick trees".into())
+        .spawn(move || {
+            for (_, mesh, pickable) in wanted {
+                if let (Some(mesh), Some(pickable)) = (mesh.upgrade(), pickable.upgrade()) {
+                    pickable.grow(&mesh);
+                }
+            }
+        })
+        .ok()
 }
 
 /// A bounding volume hierarchy over one mesh's triangles, split at the

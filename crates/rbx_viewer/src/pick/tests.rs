@@ -221,7 +221,7 @@ fn an_empty_dom_is_clickable_without_panicking() {
 
 /// A `Workspace` holding whatever `add` puts under it: a scene small enough
 /// to reason about by hand.
-fn workspace_with(add: impl FnOnce(&mut WeakDom, Ref)) -> WeakDom {
+pub(super) fn workspace_with(add: impl FnOnce(&mut WeakDom, Ref)) -> WeakDom {
     let mut dom = WeakDom::new();
     let workspace = Ref::new(9000);
     dom.insert(Instance::new(workspace, "Workspace", "Workspace"));
@@ -231,7 +231,7 @@ fn workspace_with(add: impl FnOnce(&mut WeakDom, Ref)) -> WeakDom {
 }
 
 /// An axis-aligned `class` instance named `name`, centred at `position`.
-fn add_part(
+pub(super) fn add_part(
     dom: &mut WeakDom,
     parent: Ref,
     id: u32,
@@ -261,10 +261,10 @@ fn add_part(
 }
 
 /// `Enum.PartType`: Ball=0, Cylinder=2.
-const BALL: u32 = 0;
+pub(super) const BALL: u32 = 0;
 const CYLINDER: u32 = 2;
 
-fn names(dom: &WeakDom, hits: &[Ref]) -> Vec<String> {
+pub(super) fn names(dom: &WeakDom, hits: &[Ref]) -> Vec<String> {
     hits.iter()
         .map(|&referent| {
             dom.get(referent)
@@ -304,7 +304,7 @@ pub(super) fn corner_tetrahedron() -> rbx_mesh::SkinnedMesh {
     })
 }
 
-fn tetrahedron_meshes(asset: AssetRef) -> Meshes {
+pub(super) fn tetrahedron_meshes(asset: AssetRef) -> Meshes {
     Meshes::new(
         HashMap::from([(asset, Arc::new(corner_tetrahedron()))]),
         HashMap::new(),

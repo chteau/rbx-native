@@ -72,6 +72,7 @@ pub(crate) fn fixture(path: &Path, args: &Args) -> Result<Measured, String> {
         loaded(path, args)?,
         reload(path, &dom, args)?,
         pick::hover(path, &dom, args)?,
+        pick::first_hover(path, &dom, args)?,
     ];
     let mut notes = Vec::new();
     // `&mut` from here on: the patch and edit phases move parts around in

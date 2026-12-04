@@ -33,6 +33,7 @@ impl Mesh {
     ) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        super::submitted::count(self.index_count, instances.clone());
         pass.draw_indexed(0..self.index_count, 0, instances);
     }
 }

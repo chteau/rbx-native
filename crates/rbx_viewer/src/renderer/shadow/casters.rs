@@ -5,10 +5,12 @@
 //! casters in it do not.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::Mat4;
 use rbx_assets::AssetRef;
 use wgpu::util::DeviceExt;
 
+use super::super::cull::Extents;
+pub(super) use super::super::cull::Sphere;
 use super::super::rebuild::take_spare;
 use super::super::slots::keyed::Keyed;
 use super::super::slots::Roster;
@@ -30,11 +32,6 @@ pub(super) struct CasterRaw {
     model: [[f32; 4]; 4],
 }
 
-/// One world-space bounding sphere per caster, beside its record, what the
-/// sun pass's own, deliberately wider visibility test (`Fit::visible`) checks
-/// each one against; see `Shadows::draw_casters`.
-pub(super) type Sphere = (Vec3, f32);
-
 /// The casters of every unit shape, drawn against [`super::Meshes`]' own
 /// buffers. Indexed separately from `Shaped`'s own batches: a caster batch
 /// is filtered by `casts_shadow()` alone, not by drawn/translucent too, so
@@ -50,7 +47,8 @@ pub(in crate::renderer) struct MeshGeometry {
     pub(in crate::renderer) index_count: u32,
 }
 
-pub(super) type MeshBatches = Keyed<AssetRef, MeshGeometry, CasterRaw, ()>;
+/// Each caster's sphere rides beside it, as a shape caster's does.
+pub(super) type MeshBatches = Keyed<AssetRef, MeshGeometry, CasterRaw, Sphere>;
 
 /// The casters among the scene's parts, grouped by unit shape. Translucent
 /// parts are in: Roblox casts a full shadow from anything below `Transparency`
@@ -91,6 +89,7 @@ pub(super) fn mesh_batches(
     device: &wgpu::Device,
     resolved: &Resolved,
     spare: &mut Vec<(AssetRef, MeshGeometry)>,
+    extents: &mut Extents,
 ) -> MeshBatches {
     let mut batches = Keyed::new("rbxview shadow casters");
     let mut order: Vec<AssetRef> = Vec::new();
@@ -110,7 +109,7 @@ pub(super) fn mesh_batches(
                 .instances
                 .iter()
                 .filter(|i| casts(i) && i.mesh == reference)
-                .map(|i| (i.referent, raw(i.model), ())),
+                .map(|i| (i.referent, raw(i.model), extents.sphere(resolved, i))),
         );
         batches.add_group(device, reference, geometry, roster);
     }
@@ -133,8 +132,15 @@ pub(super) fn sync_mesh(
     batches: &mut MeshBatches,
     resolved: &Resolved,
     instance: &ResolvedInstance,
+    extents: &mut Extents,
 ) -> bool {
-    let wanted = casts(instance).then(|| (instance.mesh.clone(), raw(instance.model), ()));
+    let wanted = casts(instance).then(|| {
+        (
+            instance.mesh.clone(),
+            raw(instance.model),
+            extents.sphere(resolved, instance),
+        )
+    });
     batches.sync(device, instance.referent, wanted, |mesh| {
         geometry(device, resolved, mesh)
     })

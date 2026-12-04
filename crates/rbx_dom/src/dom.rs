@@ -1,6 +1,7 @@
 //! Weak reference-based instance tree.
 
 mod mirror;
+mod version;
 
 // Refs are small integers handed out in order: Fx hashes them in a couple
 // of instructions where SipHash was a fifth of a big place's load.
@@ -43,6 +44,8 @@ pub struct WeakDom {
     // anything change since I last looked" compares one number instead of
     // racing the other consumers of `changes` for the log itself.
     mutations: u64,
+    // See [`WeakDom::version`].
+    version: u64,
 }
 
 impl WeakDom {
@@ -218,6 +221,7 @@ impl WeakDom {
                 }
             }
             into.root_refs.push(root);
+            into.touch();
         }
         left
     }
@@ -236,7 +240,22 @@ impl WeakDom {
 
     fn log(&mut self, change: Change) {
         self.mutations += 1;
+        self.touch();
         self.changes.push(change);
+    }
+
+    /// A stamp for what this DOM holds right now: it changes on every edit,
+    /// logged or not (a [`WeakDom::get_mut`] borrow counts as one, since
+    /// nothing tells what was done through it), and no two DOMs ever share
+    /// one unless one is an unedited clone of the other. A reader caching
+    /// something derived from the tree checks this one number to know the
+    /// cache still holds.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn touch(&mut self) {
+        self.version = version::next();
     }
 
     /// How many changes this DOM has logged in its life (a clone carries the
@@ -267,6 +286,7 @@ impl WeakDom {
     // `properties_mut`/`set_name`) bypass the change log, since `Instance` has no
     // link back to it. Prefer `set_property`/`set_name` for tracked live edits.
     pub fn get_mut(&mut self, referent: Ref) -> Option<&mut Instance> {
+        self.touch();
         self.instances.get_mut(&referent).map(Arc::make_mut)
     }
 
@@ -401,6 +421,7 @@ impl WeakDom {
         {
             return;
         }
+        self.touch();
         let siblings = match parent {
             Some(parent) => match self.instances.get_mut(&parent).map(Arc::make_mut) {
                 Some(instance) => instance.children_mut(),
@@ -417,6 +438,7 @@ impl WeakDom {
     }
 
     fn detach(&mut self, child: Ref) {
+        self.touch();
         match self.parents.remove(&child) {
             Some(old_parent) => {
                 if let Some(parent_instance) =
@@ -610,5 +632,50 @@ mod tests {
         let mut copy = copy;
         copy.set_name(model, "Elsewhere").unwrap();
         assert_eq!(dom.get(model).unwrap().name(), "Model");
+    }
+
+    #[test]
+    fn every_edit_moves_the_version_and_a_clone_keeps_it_until_edited() {
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Model", None);
+        let part = dom.new_instance("Part", "Part", Some(model));
+        let other = dom.new_instance("Part", "Other", Some(model));
+        let copy = dom.clone();
+        assert_eq!(copy.version(), dom.version());
+
+        let mut seen = vec![dom.version()];
+        let mut stamp = |dom: &WeakDom| {
+            assert!(!seen.contains(&dom.version()), "a stamp came back");
+            seen.push(dom.version());
+        };
+        dom.set_property(part, "Anchored", Variant::Bool(true))
+            .unwrap();
+        stamp(&dom);
+        dom.get_mut(part).unwrap();
+        stamp(&dom);
+        dom.place_after(part, other);
+        stamp(&dom);
+        dom.set_parent(part, None);
+        stamp(&dom);
+        let mut into = WeakDom::new();
+        dom.move_subtrees(&[model], &mut into);
+        stamp(&dom);
+        stamp(&into);
+
+        let mut copy = copy;
+        copy.set_name(model, "Elsewhere").unwrap();
+        stamp(&copy);
+    }
+
+    #[test]
+    fn writing_back_the_same_value_keeps_the_version() {
+        let mut dom = WeakDom::new();
+        let part = dom.new_instance("Part", "Part", None);
+        dom.set_property(part, "Anchored", Variant::Bool(true))
+            .unwrap();
+        let before = dom.version();
+        dom.set_property(part, "Anchored", Variant::Bool(true))
+            .unwrap();
+        assert_eq!(dom.version(), before);
     }
 }

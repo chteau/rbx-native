@@ -30,6 +30,14 @@ still works with only the in-repo `assets/tests/TestPlace.rbxl`.
 Release is enforced: the harness refuses to run under `debug_assertions` rather
 than print a number nobody should record.
 
+How much a frame draws, rather than how long it takes, comes from `cargo
+run --release --example views -p rbx_viewer -- <place>`: draw calls and
+triangles, colour passes per frame and shadow maps per redraw, from five views
+standing where the place opens (ahead, a quarter turn right, behind, left,
+straight down). `--out DIR` writes each view's frame, and `--compare DIR`
+counts the pixels that differ from an earlier run's, which is how a culling
+change shows it draws the same picture.
+
 ## Machine
 
 | | |
@@ -63,6 +71,7 @@ The operations, in the order the harness reports them:
 | `load complete` | The same load through to the frame after the last asset has landed and been swapped in, the finished picture. |
 | `full reload` | The whole scene re-derived from a DOM already in memory, against a place whose assets are all resident. |
 | `hover pick` | `pick::parts_along` through a 10x6 grid of points across the view the place opens at, against its settled meshes: what the editor runs on its UI thread for every cursor move over the viewport, every drag step and every click. Nothing is drawn, so `call` and `readable` are the same number. |
+| `first hover` | The same hit test once through the middle of the view, right after the place has loaded and its meshes have settled, once per load: what the first hover after opening (or after a mesh streams in) costs. |
 | `patch instance` | One `BasePart`'s `CFrame` moved, patched in place. |
 | `canvas drag step` | One `GuiObject`'s `Position` in the place's largest `ScreenGui` nudged, patched in place, and, for `readable`, the UI editor's canvas drawn and read back with `Headless::render_gui` at 1920x1080: one step of a canvas drag. Skipped in a place with no `ScreenGui`. |
 | `edit: new mesh` / `new texture` | One `MeshPart` edited to name a `MeshId`/`TextureID` this session has never decoded: what the person typing waits for. Staged with `Headless::forget_asset` and a reload, so the fetch behind it is a disk-cache read rather than a download, see `examples/bench/streaming.rs`. |

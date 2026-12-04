@@ -95,7 +95,7 @@ pub(crate) struct Catalog {
 impl Slot {
     /// The plain plastic every part falls back to: layer 0, which the renderer
     /// always fills with neutral maps.
-    fn plastic() -> Self {
+    pub(crate) fn plastic() -> Self {
         Slot {
             layer: 0,
             kind: Kind::Plastic,

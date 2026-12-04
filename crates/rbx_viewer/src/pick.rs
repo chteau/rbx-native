@@ -14,6 +14,7 @@
 //! a downloaded mesh), so what a click reaches is exactly the silhouette on
 //! screen, not a box around it.
 
+mod index;
 mod mesh;
 mod shape;
 mod surface;
@@ -25,8 +26,7 @@ use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::scene::{
-    cframe_matrix, descendants_of, file_mesh_fit, is_drawable, resolve_shape,
-    workspace_descendants, ShapeKind,
+    cframe_matrix, descendants_of, is_drawable, resolve_shape, workspace_descendants, ShapeKind,
 };
 
 pub(crate) use mesh::Pack;
@@ -144,39 +144,10 @@ pub fn parts_along(
     meshes: &Meshes,
     ray: Ray,
 ) -> Vec<Ref> {
-    let mut hits: Vec<(f32, Ref)> = drawable_parts(dom, database)
-        // A part an isolated view hides is empty space to the cursor: a click
-        // beside the rig must select nothing, not the wall behind it.
-        .filter(|&referent| meshes.shows(dom, referent))
-        .filter_map(|referent| Some((distance_to(dom, database, meshes, referent, ray)?, referent)))
-        .collect();
+    let index = index::Index::of(dom, database, meshes);
+    let mut hits: Vec<(f32, Ref)> = index.along(ray).collect();
     hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
     hits.into_iter().map(|(_, referent)| referent).collect()
-}
-
-/// How `parts_along` orders one part along `ray`: how far its drawn surface
-/// lies, except that a *box* the ray starts inside is ordered by where the ray
-/// leaves it rather than by 0 (see `shape::hit_key`), so a part the camera
-/// sits inside sorts behind whatever it encloses. `None` when the ray misses
-/// it (or the part has nothing to draw). Only ever used to sort, never as a
-/// hit point.
-fn distance_to(
-    dom: &WeakDom,
-    database: &ReflectionDatabase,
-    meshes: &Meshes,
-    referent: Ref,
-    ray: Ray,
-) -> Option<f32> {
-    if let Some((asset, fit)) = file_mesh_fit(dom, database, referent) {
-        if let Some((mesh, pickable)) = meshes.drawn_pickable(referent, &asset) {
-            return mesh::hit(mesh, pickable, fit.transform(mesh), ray);
-        }
-        // The mesh never downloaded: the part is drawn as its fallback box,
-        // which is exactly what the shape resolution below answers for it.
-    }
-
-    let (kind, model) = solid_of(dom, database, referent)?;
-    shape::hit_key(kind, model, ray)
 }
 
 /// The procedural solid `referent` is drawn as, and the matrix it is drawn

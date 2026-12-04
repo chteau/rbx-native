@@ -107,8 +107,8 @@ repainting the window forever (about 10% idle CPU). Tested from
 Unmodified crates.io 0.3.4 source (its `examples/`, `tests/` and `docs/`
 dropped, and their `[[example]]`/`[[test]]` entries with them), patched in
 through the root `Cargo.toml`'s `[patch.crates-io]`, plus hover styles that
-ease instead of snapping and two window fixes, each piece marked "rbx-native
-addition":
+ease instead of snapping, two window fixes and finer cached views, each
+piece marked "rbx-native addition":
 
 - `src/hover_transition.rs` (new): the `HoverTransition` global (a
   duration), `HoverFade` (one element's blend: which way it is heading and
@@ -141,6 +141,20 @@ addition":
   When the pointer jumped (a click with no move before it, as a tablet or
   remote desktop sends) the stale test could still say "title bar", and
   Windows turned the press into a window drag, so the click did nothing.
+- `src/window.rs`, `src/view.rs`: a cached view is reused only if nothing
+  it read while it rendered has been notified since
+  (`Window::notified_entities`, the notified entities before `dirty_views`
+  widens them to their ancestors). Upstream only checks the view itself and
+  the views drawn inside it, so a cached view rendering another entity's
+  state had to observe it or go stale. This is what lets the editor's docks
+  and bars render from the shell and still be cached (`shell::part_view`).
+- `src/view.rs`: `Entity::cached_to_content`, a cached view as tall as what
+  it holds. Whenever it renders it is laid out from its contents, like an
+  uncached view; reused, it keeps the height it was last laid out at.
+- `src/app.rs`, marked "rbx-native fix": `detect_accessed_entities` returns
+  every entity the callback read, not only those nothing read earlier in
+  the frame, so a cached view rendering from the root view's state counts
+  the root as read. Both tested in `rbx_studio`'s `shell/part_view/tests.rs`.
 
 GPUI has no property transitions of its own, so this is what lets every
 `hover`/`group_hover` style in the editor — and in `gpui-base`'s widgets —
