@@ -3331,6 +3331,18 @@ both the plain fetch failure and the silent fall back to a default
   reopens them as. The runtime half (`GeometryService` returning a
   `MeshPart`, `FragmentAsync`) is Local Run's.
 
+- [x] **Language support (UI translation)** (`src/i18n.rs`,
+  `i18n/<language>/*.ftl`): every bit of the editor's own text (menus,
+  ribbon, docks, Settings, Home, wizards, dialogs, toasts, Output messages)
+  comes from a Fluent-style catalog compiled in by `build/i18n.rs`, English
+  and French for now. The language follows the OS (`LANG`/`LC_MESSAGES`,
+  or the platform's locale list) and Settings › Appearance › Language
+  overrides it, switching live like themes. A missing translation falls
+  back to English; tests check every key the code names exists in English
+  and no translation has keys English lacks. Roblox names, Luau and the
+  user's place are never translated. `i18n/README.md` says how to add a
+  language.
+
 ### Play / Test (`rbx_play`, `shell::play`)
 - [x] **Play without Roblox Studio** (`crates/rbx_play`, `shell/play`):
   Play publishes a probed copy of the place over a private sandbox
@@ -4003,9 +4015,6 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   modeling for now. Later, a live link to Blender (send a selection over,
   get the mesh back as a MeshPart, keep the two in sync) for anything
   Parts and CSG can't do.
-- [ ] 📋 **Language support (UI translation)**, after 0.3.1: a string
-  catalog for the editor's own text, a language picker in Studio Settings,
-  English and French first.
 
 ### Platform
 - [ ] 📋 **Android port of the whole app**: most of the people asking
