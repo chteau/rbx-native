@@ -8,7 +8,24 @@ use rbx_dom::{
 };
 
 use super::color3::LuaColor3;
-use super::{from_userdata, number_arg};
+use super::{from_userdata, g6, number_arg};
+
+// Roblox's `tostring` of a sequence is its keypoints' own texts run
+// together, each number followed by a space: `0 0 0 1 1 0 ` for
+// `NumberSequence.new(0, 1)`. A colour keypoint spells its colour as three
+// channels between time and envelope.
+fn number_keypoint_text(keypoint: &NumberSequenceKeypoint) -> String {
+    [keypoint.time, keypoint.value, keypoint.envelope]
+        .map(|n| g6(n) + " ")
+        .concat()
+}
+
+fn color_keypoint_text(keypoint: &ColorSequenceKeypoint) -> String {
+    let Color3Data { r, g, b } = keypoint.color;
+    [keypoint.time, r, g, b, keypoint.envelope]
+        .map(|n| g6(n) + " ")
+        .concat()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaNumberSequenceKeypoint(pub(crate) NumberSequenceKeypoint);
@@ -26,6 +43,9 @@ impl UserData for LuaNumberSequenceKeypoint {
             MetaMethod::Eq,
             |_, this, other: LuaNumberSequenceKeypoint| Ok(*this == other),
         );
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(number_keypoint_text(&this.0))
+        });
     }
 }
 
@@ -55,6 +75,14 @@ impl UserData for LuaNumberSequence {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaNumberSequence| {
             Ok(*this == other)
+        });
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(this
+                .0
+                .keypoints
+                .iter()
+                .map(number_keypoint_text)
+                .collect::<String>())
         });
     }
 }
@@ -89,6 +117,9 @@ impl UserData for LuaColorSequenceKeypoint {
             MetaMethod::Eq,
             |_, this, other: LuaColorSequenceKeypoint| Ok(*this == other),
         );
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(color_keypoint_text(&this.0))
+        });
     }
 }
 
@@ -116,6 +147,14 @@ impl UserData for LuaColorSequence {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaColorSequence| {
             Ok(*this == other)
+        });
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(this
+                .0
+                .keypoints
+                .iter()
+                .map(color_keypoint_text)
+                .collect::<String>())
         });
     }
 }

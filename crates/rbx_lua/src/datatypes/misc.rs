@@ -4,7 +4,7 @@ use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMet
 use rbx_dom::{BrickColor, Color3Data, NumberRange, Vector2Data, DEFAULT_BRICK_COLOR};
 
 use super::color3::LuaColor3;
-use super::{from_userdata, number_arg};
+use super::{from_userdata, g6, number_arg};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaVector2(pub(crate) Vector2Data);
@@ -178,7 +178,7 @@ impl UserData for LuaNumberRange {
             Ok(*this == other)
         });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("{} {} ", this.0.min, this.0.max))
+            Ok(format!("{} {} ", g6(this.0.min), g6(this.0.max)))
         });
     }
 }

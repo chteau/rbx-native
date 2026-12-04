@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04
+
+- **`tostring` on sequences prints what Studio prints.** In Local Run, `tostring(NumberSequence.new(0, 1))` gave a table address instead of `0 0 0 1 1 0 `. NumberSequence, ColorSequence and their keypoints now print their numbers like Studio does, each one followed by a space, and NumberRange got the same number style (`0.333333 2 ` and not `0.33333334 2 `). Checked every case against real Studio 0.749's Command Bar, small, huge and negative numbers too. (@chteau)
 ## v0.3.2
 
 - **Team Presence's loopback room doesn't randomly fail to open anymore.** The room port for an editor and Studio on the same machine sat in 40960-49151, which on Linux is right inside the range the system hands out for outgoing connections. Any local connection that had just closed could hold that port for a minute, so the room sometimes couldn't listen and fell back to the tunnel, and its test failed now and then. The room now lives in 24576-32767, under every OS's own range. The Team Presence plugin needs the same change, so Studio users need the updated plugin, an older one still works but goes through the tunnel instead. (@chteau)
