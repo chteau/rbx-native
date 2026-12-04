@@ -8,7 +8,7 @@
 //! in lock-step with the actual projection, and it is already covered by
 //! `super::tests::every_corner_stays_inside_the_frustum`.
 
-use glam::Vec3;
+use glam::{Mat4, Vec3, Vec4};
 
 use super::{Camera, Viewpoint};
 
@@ -78,6 +78,43 @@ impl Frustum {
         }
     }
 
+    /// The volume `view_projection` draws, whatever drew it: a light's own
+    /// shadow map, say, whose casters must be culled against that light's
+    /// view rather than the camera's. Its four sides, and, for a perspective
+    /// projection, the plane through its eye (which the four sides already
+    /// imply, kept so a point behind the eye fails on its own): the planes
+    /// read straight off the matrix's rows (Gribb and Hartmann). No depth
+    /// planes, so a map's near and far never cull anything.
+    pub(crate) fn of_matrix(view_projection: Mat4) -> Self {
+        let row = |index: usize| view_projection.row(index);
+        let plane = |coefficients: Vec4| {
+            let normal = coefficients.truncate();
+            let length = normal.length();
+            if length <= f32::EPSILON {
+                // An orthographic map's `w` is a constant: no eye plane, and
+                // a plane that holds everything stands in for it.
+                return Plane {
+                    normal: Vec3::ZERO,
+                    d: 1.0,
+                };
+            }
+            Plane {
+                normal: normal / length,
+                d: coefficients.w / length,
+            }
+        };
+        let w = row(3);
+        Frustum {
+            planes: [
+                plane(w),
+                plane(w + row(0)),
+                plane(w - row(0)),
+                plane(w + row(1)),
+                plane(w - row(1)),
+            ],
+        }
+    }
+
     /// Whether a bounding sphere could still show on screen. The boundary
     /// counts as visible, a sphere merely touching a plane is kept, not
     /// culled, with a small epsilon so float rounding in the plane
@@ -137,6 +174,37 @@ mod tests {
     #[test]
     fn a_huge_sphere_still_touching_the_frustum_is_visible() {
         assert!(frustum().visible(Vec3::new(400.0, 400.0, 0.0), 1000.0));
+    }
+
+    #[test]
+    fn a_light_s_own_matrix_culls_what_its_map_cannot_see() {
+        use glam::camera::rh::proj::directx::{orthographic, perspective};
+        use glam::camera::rh::view::look_at_mat4;
+
+        let eye = Vec3::new(0.0, 10.0, 0.0);
+        let view = look_at_mat4(eye, Vec3::ZERO, Vec3::Z);
+        let spot = Frustum::of_matrix(perspective(60f32.to_radians(), 1.0, 0.1, 100.0) * view);
+        assert!(spot.visible(Vec3::ZERO, 1.0));
+        assert!(
+            !spot.visible(Vec3::new(0.0, 20.0, 0.0), 1.0),
+            "behind the light"
+        );
+        assert!(
+            !spot.visible(Vec3::new(30.0, 0.0, 0.0), 1.0),
+            "outside the cone"
+        );
+        assert!(
+            spot.visible(Vec3::new(30.0, 0.0, 0.0), 30.0),
+            "reaching into it"
+        );
+        assert!(
+            spot.visible(Vec3::new(0.0, -500.0, 0.0), 1.0),
+            "no far plane"
+        );
+
+        let ortho = Frustum::of_matrix(orthographic(-5.0, 5.0, -5.0, 5.0, 0.1, 50.0) * view);
+        assert!(ortho.visible(Vec3::new(4.0, 0.0, 0.0), 0.5));
+        assert!(!ortho.visible(Vec3::new(7.0, 0.0, 0.0), 0.5));
     }
 
     // A sphere exactly tangent to a plane must not be culled by float

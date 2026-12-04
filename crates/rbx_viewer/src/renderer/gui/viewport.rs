@@ -262,7 +262,7 @@ impl Viewports {
 
         self.filemesh
             .rebuild(device, queue, &viewport.meshes.resolved());
-        self.filemesh.prepare(queue, eye);
+        self.filemesh.prepare(queue, eye, None);
         let (instances, runs) = batch(parts, eye);
         for run in &runs {
             self.meshes.ensure(device, run.kind);
@@ -334,7 +334,7 @@ impl Viewports {
             // keeps a translucent part from hiding what sits behind it.
             for blended in [false, true] {
                 if blended {
-                    self.filemesh.draw_opaque(&mut pass, bindings);
+                    self.filemesh.draw_opaque(&mut pass, bindings, None);
                 }
                 let mut runs = runs.iter().filter(|run| run.blended == blended).peekable();
                 if runs.peek().is_none() {

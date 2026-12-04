@@ -103,6 +103,7 @@ impl WeakDom {
     /// sibling's subtree with it, and that sibling would come back with
     /// children the mirror no longer has.
     pub fn mirror(&mut self, snapshots: Vec<Snapshot>) {
+        self.touch();
         let (present, absent): (Vec<_>, Vec<_>) =
             snapshots.into_iter().partition(|s| s.instance.is_some());
         for snapshot in present {

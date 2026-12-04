@@ -82,6 +82,20 @@ pub(crate) fn of_transform(transform: Mat4) -> Bounds {
         .expect("a unit cube always has eight corners")
 }
 
+/// The axis-aligned extent of the box `min..max`, in a mesh's own units,
+/// carried through `model`: a file mesh instance's own extent, what a cull
+/// test checks it against.
+pub(crate) fn of_box(model: Mat4, min: Vec3, max: Vec3) -> Bounds {
+    of_transform(
+        model
+            * Mat4::from_scale_rotation_translation(
+                max - min,
+                glam::Quat::IDENTITY,
+                (min + max) * 0.5,
+            ),
+    )
+}
+
 /// The eight corners of the unit cube `[-0.5, 0.5]^3`, transformed into world
 /// space, every part's unit mesh fits inside this cube regardless of
 /// `ShapeKind`, so it bounds any of them conservatively.

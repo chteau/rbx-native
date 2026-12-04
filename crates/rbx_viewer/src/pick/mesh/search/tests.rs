@@ -77,6 +77,7 @@ fn rays(mesh: &Mesh) -> Vec<Ray> {
 fn the_tree_answers_exactly_what_testing_every_triangle_answers() {
     let sheet = bumpy_sheet(40);
     let pickable = Pickable::of(&sheet);
+    pickable.grow(&sheet);
     let model = Mat4::from_scale_rotation_translation(
         Vec3::new(0.5, 2.0, 1.5),
         Quat::from_euler(glam::EulerRot::XYZ, 0.4, -0.9, 0.2),
@@ -94,10 +95,6 @@ fn the_tree_answers_exactly_what_testing_every_triangle_answers() {
         hits += usize::from(every.is_some());
     }
     assert!(
-        pickable.tree.get().is_some(),
-        "a mesh this big searches a tree"
-    );
-    assert!(
         hits > 150,
         "the rays have to hit often to prove anything: {hits}"
     );
@@ -111,9 +108,53 @@ fn a_tie_goes_to_the_lower_triangle_as_the_full_walk_has_it() {
         Ray::new(Vec3::new(0.7, 5.0, 0.2), Vec3::NEG_Y),
     )
     .unwrap();
-    let (.., index) = Pickable::of(&sheet).nearest(&sheet, &local).unwrap();
+    let pickable = Pickable::of(&sheet);
+    pickable.grow(&sheet);
+    let (.., index) = pickable.nearest(&sheet, &local).unwrap();
     // The first quad's lower triangle, not its repeat at the very end.
     assert_eq!(index, 0);
+}
+
+#[test]
+fn a_ray_before_the_tree_has_grown_walks_every_triangle_and_waits_for_nothing() {
+    let sheet = bumpy_sheet(40);
+    let pickable = Pickable::of(&sheet);
+    for world in rays(&sheet) {
+        let local = Local::of(Mat4::IDENTITY, world).unwrap();
+        assert_eq!(
+            pickable.nearest(&sheet, &local),
+            nearest_of_all(&sheet, &local)
+        );
+    }
+    assert!(pickable.tree.get().is_none(), "a ray never grows the tree");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn planting_grows_every_big_tree_on_another_thread_and_skips_what_was_dropped() {
+    let big = Arc::new(rbx_mesh::SkinnedMesh::from(bumpy_sheet(40)));
+    let small = Arc::new(rbx_mesh::SkinnedMesh::from(
+        crate::pick::tests::corner_tetrahedron().mesh,
+    ));
+    let gone = Arc::new(rbx_mesh::SkinnedMesh::from(bumpy_sheet(30)));
+    let (big_pick, small_pick, gone_pick) = (
+        Arc::new(Pickable::of(&big)),
+        Arc::new(Pickable::of(&small)),
+        Arc::new(Pickable::of(&gone)),
+    );
+    let planted = plant([
+        (&big, &big_pick),
+        (&small, &small_pick),
+        (&gone, &gone_pick),
+    ]);
+    drop(gone_pick);
+    planted.expect("a big mesh wants a tree").join().unwrap();
+    assert!(big_pick.tree.get().is_some());
+    assert!(small_pick.tree.get().is_none(), "too small to want one");
+    assert!(
+        plant([(&big, &big_pick), (&small, &small_pick)]).is_none(),
+        "nothing left to grow, no thread"
+    );
 }
 
 #[test]

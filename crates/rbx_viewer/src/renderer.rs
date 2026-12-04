@@ -37,6 +37,7 @@ mod skinning;
 mod skybox;
 mod slots;
 mod stars;
+pub(crate) mod submitted;
 mod sun;
 mod switch;
 mod terrain;
@@ -915,7 +916,7 @@ impl Renderer {
         // Both re-sort and re-upload their instances; neither may run inside the
         // render pass that reads those buffers.
         self.translucent.prepare(queue, eye, &cull);
-        self.filemesh.prepare(queue, eye);
+        self.filemesh.prepare(queue, eye, Some(&cull));
         if drawn.terrain {
             self.terrain
                 .grass
@@ -980,7 +981,7 @@ impl Renderer {
         // a colour attachment of both. A no-op in a place with no glass,
         // which has no copy to take.
         targets.capture_refraction(&mut encoder);
-        self.translucent_pass(&mut encoder, targets, eye);
+        self.translucent_pass(&mut encoder, targets, &cull);
         self.overlay_pass(&mut encoder, targets);
         // Everything from here to the highlights is the place's ribbons,
         // particles and in-world canvases, none of which an isolated view

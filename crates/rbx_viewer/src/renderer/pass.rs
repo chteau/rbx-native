@@ -89,7 +89,7 @@ impl Renderer {
         self.shaped.draw(&mut pass, &self.meshes, cull);
         // Real mesh geometry, opaque like everything above: its own
         // pipelines (untextured, textured), rebinding the frame itself.
-        self.filemesh.draw_opaque(&mut pass, bindings);
+        self.filemesh.draw_opaque(&mut pass, bindings, Some(cull));
         if self.surroundings().terrain && !self.terrain.is_empty() {
             self.terrain
                 .draw_opaque(&mut pass, bindings, |center, radius| {
@@ -117,7 +117,7 @@ impl Renderer {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
-        eye: glam::Vec3,
+        cull: &MainCull<'_>,
     ) {
         let (view, resolve) = targets.color();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -161,7 +161,10 @@ impl Renderer {
             pass.set_bind_group(0, bindings.frame, &[]);
             pass.set_bind_group(1, bindings.materials, &[]);
             pass.set_bind_group(3, targets.scene_depth(), &[]);
-            self.terrain.draw_water(&mut pass, eye);
+            self.terrain
+                .draw_water(&mut pass, cull.eye(), |center, radius| {
+                    cull.visible(center, radius)
+                });
         }
     }
 

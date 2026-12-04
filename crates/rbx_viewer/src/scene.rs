@@ -41,7 +41,7 @@ pub(crate) use effects::EffectKind;
 // everything else reaches one through `Beam::curve`.
 #[cfg(test)]
 pub(crate) use beam::Curve;
-pub(crate) use bounds::{of_part, Bounds};
+pub(crate) use bounds::{of_box, of_part, Bounds};
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
 pub(crate) use filemesh::{
     fit_of as file_mesh_fit, AlphaMode, Appearance, Resolved, ResolvedInstance,

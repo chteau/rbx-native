@@ -230,11 +230,22 @@ impl TerrainGpu {
         }
     }
 
-    /// The water surfaces, furthest chunk first so overlapping water blends
-    /// in order. Expects the blended untextured pipeline bound.
-    pub(super) fn draw_water(&self, pass: &mut wgpu::RenderPass<'_>, eye: Vec3) {
+    /// The water surfaces `visible` lets through, furthest chunk first so
+    /// overlapping water blends in order. Expects the blended untextured
+    /// pipeline bound.
+    pub(super) fn draw_water(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        eye: Vec3,
+        visible: impl Fn(Vec3, f32) -> bool,
+    ) {
         pass.set_vertex_buffer(1, self.water_instance.slice(..));
-        let mut wet: Vec<&ChunkGpu> = self.chunks.values().filter(|c| c.water.is_some()).collect();
+        let radius = chunk_radius();
+        let mut wet: Vec<&ChunkGpu> = self
+            .chunks
+            .values()
+            .filter(|c| c.water.is_some() && visible(c.center, radius))
+            .collect();
         wet.sort_by(|a, b| {
             (b.center - eye)
                 .length_squared()
@@ -247,13 +258,24 @@ impl TerrainGpu {
         }
     }
 
-    /// The solid surfaces for a depth-only shadow pass, whose mesh pipeline
-    /// is already bound.
-    pub(super) fn draw_casters(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// The solid surfaces `visible` lets through, for a depth-only shadow
+    /// pass whose mesh pipeline is already bound.
+    pub(super) fn draw_casters(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        visible: impl Fn(Vec3, f32) -> bool,
+    ) {
         pass.set_vertex_buffer(1, self.caster_instance.slice(..));
-        for caster in self.chunks.values().filter_map(|c| c.caster.as_ref()) {
+        let radius = chunk_radius();
+        for caster in self
+            .chunks
+            .values()
+            .filter(|c| visible(c.center, radius))
+            .filter_map(|c| c.caster.as_ref())
+        {
             pass.set_vertex_buffer(0, caster.vertices.slice(..));
             pass.set_index_buffer(caster.indices.slice(..), wgpu::IndexFormat::Uint32);
+            super::submitted::count(caster.index_count, 0..1);
             pass.draw_indexed(0..caster.index_count, 0, 0..1);
         }
     }
@@ -262,6 +284,7 @@ impl TerrainGpu {
 fn draw(pass: &mut wgpu::RenderPass<'_>, geometry: &Geometry) {
     pass.set_vertex_buffer(0, geometry.vertices.slice(..));
     pass.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
+    super::submitted::count(geometry.index_count, 0..1);
     pass.draw_indexed(0..geometry.index_count, 0, 0..1);
 }
 

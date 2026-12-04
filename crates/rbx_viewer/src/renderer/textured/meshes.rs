@@ -20,6 +20,7 @@ impl DecalMesh {
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        super::super::submitted::count(self.index_count, 0..instances);
         pass.draw_indexed(0..self.index_count, 0, 0..instances);
     }
 }

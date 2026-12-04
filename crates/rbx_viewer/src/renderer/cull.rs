@@ -7,11 +7,61 @@
 //! (see their own `patch`), so culling has to omit whole runs of the
 //! *existing* order rather than reorder it.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use glam::Vec3;
+use rbx_assets::AssetRef;
 
 use crate::camera::Frustum;
+use crate::scene::{of_box, Resolved, ResolvedInstance};
+
+/// One world-space bounding sphere (center, radius), what every cull test
+/// here checks a drawable against.
+pub(super) type Sphere = (Vec3, f32);
+
+/// A sphere no test ever culls: for what may be anywhere at all.
+const EVERYWHERE: Sphere = (Vec3::ZERO, f32::INFINITY);
+
+/// Each mesh asset's own box, in its own units, worked out once per mesh
+/// rather than once per instance drawing it.
+#[derive(Default)]
+pub(super) struct Extents(HashMap<AssetRef, Option<(Vec3, Vec3)>>);
+
+impl Extents {
+    /// Where `instance` can draw, in world space.
+    ///
+    /// A rig's part is posed every frame, by bones that can carry its
+    /// vertices anywhere, and its mesh keeps its rest pose's box (see
+    /// `pick::Meshes::drawn`): never culled. Nor is an instance whose
+    /// matrix is not finite, which no box could be trusted to hold.
+    pub(super) fn sphere(&mut self, resolved: &Resolved, instance: &ResolvedInstance) -> Sphere {
+        if resolved.rigs.contains_key(&instance.referent) {
+            return EVERYWHERE;
+        }
+        let extent = *self.0.entry(instance.mesh.clone()).or_insert_with(|| {
+            let mesh = resolved.meshes.get(&instance.mesh)?;
+            let mut points = mesh
+                .vertices
+                .iter()
+                .map(|vertex| Vec3::from(vertex.position));
+            let first = points.next()?;
+            Some(points.fold((first, first), |(min, max), point| {
+                (min.min(point), max.max(point))
+            }))
+        });
+        let Some((min, max)) = extent else {
+            return EVERYWHERE;
+        };
+        let bounds = of_box(instance.model, min, max);
+        let (center, radius) = (bounds.center(), bounds.radius());
+        if center.is_finite() && radius.is_finite() {
+            (center, radius)
+        } else {
+            EVERYWHERE
+        }
+    }
+}
 
 /// The main pass's own visibility test: the camera's tight view frustum plus
 /// its quality level's own render distance.
@@ -33,6 +83,10 @@ impl<'a> MainCull<'a> {
             eye,
             max_distance,
         }
+    }
+
+    pub(super) fn eye(&self) -> Vec3 {
+        self.eye
     }
 
     /// Whether a bounding sphere is worth drawing this frame: within the
@@ -92,6 +146,68 @@ mod tests {
     #[test]
     fn a_visible_stretch_in_the_middle_is_one_run() {
         assert_eq!(visible_runs(5, |i| (1..4).contains(&i)), vec![1..4]);
+    }
+
+    fn resolved(mesh: Vec<[f32; 3]>, model: glam::Mat4) -> (Resolved, ResolvedInstance) {
+        let asset = AssetRef::Id(1);
+        let vertex = |position| rbx_mesh::Vertex {
+            position,
+            normal: [0.0; 3],
+            uv: [0.0; 2],
+            color: [255; 4],
+        };
+        let mesh = rbx_mesh::Mesh {
+            version: (2, 0),
+            vertices: mesh.into_iter().map(vertex).collect(),
+            indices: Vec::new(),
+            lods: Vec::new(),
+            bounds: rbx_mesh::Aabb {
+                min: [0.0; 3],
+                max: [0.0; 3],
+            },
+        };
+        let instance = ResolvedInstance {
+            referent: rbx_dom::Ref::new(1),
+            mesh: asset.clone(),
+            material: crate::scene::Slot::plastic(),
+            texture: None,
+            appearance: None,
+            model,
+            color: [1.0; 3],
+            alpha: 1.0,
+            reflectance: 0.0,
+            casts_shadow: true,
+            isolated_out: false,
+        };
+        let mut resolved = Resolved::default();
+        resolved.meshes = HashMap::from([(asset, std::sync::Arc::new(mesh.into()))]);
+        (resolved, instance)
+    }
+
+    #[test]
+    fn a_mesh_instance_s_sphere_holds_every_vertex_where_it_is_drawn() {
+        let model = glam::Mat4::from_scale_rotation_translation(
+            Vec3::new(2.0, 0.5, 3.0),
+            glam::Quat::from_rotation_y(0.7),
+            Vec3::new(40.0, -3.0, 9.0),
+        );
+        let vertices = vec![[1.0, 2.0, 3.0], [-4.0, 0.5, 1.0], [0.0, -1.0, -2.0]];
+        let (resolved, instance) = resolved(vertices.clone(), model);
+        let (center, radius) = Extents::default().sphere(&resolved, &instance);
+        for vertex in vertices {
+            let world = model.transform_point3(Vec3::from(vertex));
+            assert!(world.distance(center) <= radius + 1e-4, "{world} outside");
+        }
+        assert!(radius < 20.0, "and stays tight enough to cull: {radius}");
+    }
+
+    #[test]
+    fn a_mesh_without_vertices_or_a_broken_matrix_is_never_culled() {
+        let (empty, instance) = resolved(Vec::new(), glam::Mat4::IDENTITY);
+        assert_eq!(Extents::default().sphere(&empty, &instance), EVERYWHERE);
+        let (resolved, instance) =
+            resolved(vec![[0.0; 3]], glam::Mat4::from_cols_array(&[f32::NAN; 16]));
+        assert_eq!(Extents::default().sphere(&resolved, &instance), EVERYWHERE);
     }
 
     #[test]

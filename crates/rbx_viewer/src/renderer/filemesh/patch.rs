@@ -36,6 +36,7 @@ impl FileMeshes {
             self.remove_blended(instance.referent);
             // Built ahead of `sync` rather than in its closure: the closure
             // would need `self.images` while `self.opaque` is borrowed.
+            let sphere = self.extents.sphere(resolved, instance);
             let geometry = if self.opaque.groups().iter().any(|group| group.key == key) {
                 None
             } else {
@@ -47,7 +48,7 @@ impl FileMeshes {
             self.opaque.sync(
                 device,
                 instance.referent,
-                Some((key, raw(instance), ())),
+                Some((key, raw(instance), sphere)),
                 |_| geometry,
             )
         }
@@ -140,7 +141,12 @@ impl FileMeshes {
         key: GroupKey,
         instance: &ResolvedInstance,
     ) -> bool {
-        let item = (instance.referent, center(instance), raw(instance));
+        let item = (
+            instance.referent,
+            center(instance),
+            raw(instance),
+            self.extents.sphere(resolved, instance),
+        );
         if let Some(&batch) = self.blended_index.get(&instance.referent) {
             let blended = &mut self.blended[batch];
             if blended.key == key {

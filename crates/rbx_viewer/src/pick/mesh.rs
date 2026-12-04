@@ -47,6 +47,9 @@ pub struct Meshes {
     /// file-mesh part in the place, and only the few whose box it crosses
     /// are worth a triangle.
     picks: Arc<HashMap<AssetRef, Arc<Pickable>>>,
+    /// What [`super::parts_along`] resolved against this set last, see
+    /// [`super::index`].
+    index: super::index::Slot,
     textures: Arc<HashMap<Ref, Arc<Image>>>,
     surfaces: Arc<HashMap<Ref, Surface>>,
     materials: Arc<HashMap<Ref, Arc<Pack>>>,
@@ -101,13 +104,40 @@ impl Meshes {
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
         textures: HashMap<Ref, Arc<Image>>,
     ) -> Self {
-        let picks = meshes
+        Self::reusing(meshes, textures, &Meshes::default())
+    }
+
+    /// [`Meshes::new`], taking over what `previous` already worked out for
+    /// any mesh it holds the very same copy of: an asset landing rebuilds the
+    /// set, and every tree grown for the meshes that were already there
+    /// would otherwise be grown again.
+    pub(crate) fn reusing(
+        meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+        textures: HashMap<Ref, Arc<Image>>,
+        previous: &Meshes,
+    ) -> Self {
+        let picks: HashMap<AssetRef, Arc<Pickable>> = meshes
             .iter()
-            .map(|(asset, mesh)| (asset.clone(), Arc::new(Pickable::of(mesh))))
+            .map(|(asset, mesh)| {
+                let kept = previous
+                    .meshes
+                    .get(asset)
+                    .filter(|old| Arc::ptr_eq(old, mesh))
+                    .and_then(|_| previous.picks.get(asset));
+                let pickable = kept.map_or_else(|| Arc::new(Pickable::of(mesh)), Arc::clone);
+                (asset.clone(), pickable)
+            })
             .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        search::plant(
+            meshes
+                .iter()
+                .filter_map(|(asset, mesh)| Some((mesh, picks.get(asset)?))),
+        );
         Meshes {
             meshes: Arc::new(meshes),
             picks: Arc::new(picks),
+            index: Default::default(),
             textures: Arc::new(textures),
             surfaces: Arc::default(),
             materials: Arc::default(),
@@ -125,6 +155,9 @@ impl Meshes {
     ) -> Self {
         self.isolation = roots.map(Arc::new);
         self.hidden = Arc::new(hidden);
+        // What a ray can reach depends on both, so a clone told otherwise
+        // starts its own cache.
+        self.index = Default::default();
         self
     }
 
@@ -166,7 +199,14 @@ impl Meshes {
     /// `TextureID`/`TextureId` that downloaded, and none under a
     /// `SurfaceAppearance`, whose own maps come instead; and every part's
     /// material pack where it shades as a textured one right now.
+    #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn of(scene: &Scene) -> Self {
+        Self::after(scene, &Meshes::default())
+    }
+
+    /// [`Meshes::of`], taking over what `previous` worked out for the meshes
+    /// it shares with `scene` (see [`Meshes::reusing`]).
+    pub(crate) fn after(scene: &Scene, previous: &Meshes) -> Self {
         let resolved = scene.resolved_file_meshes();
         let mut textures = HashMap::new();
         let mut surfaces = HashMap::new();
@@ -248,7 +288,7 @@ impl Meshes {
                 meshes.insert(rig.key.clone(), rig.posed());
             }
         }
-        Meshes::new(meshes, textures)
+        Meshes::reusing(meshes, textures, previous)
             .with_surfaces(surfaces)
             .with_materials(materials)
             .with_kinds(kinds)
@@ -338,6 +378,10 @@ impl Meshes {
         self.meshes
             .get(&crate::scene::skinned_mesh_key(referent, asset))
             .or_else(|| self.meshes.get(asset))
+    }
+
+    pub(super) fn index(&self) -> &super::index::Slot {
+        &self.index
     }
 
     /// [`Meshes::drawn`] together with what a hit test keeps beside it.

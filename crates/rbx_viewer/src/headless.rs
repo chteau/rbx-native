@@ -82,6 +82,8 @@ pub struct Headless {
     /// Wall clock the orbit is driven by, so it turns at the same rate however
     /// many frames the host managed to draw.
     start: Instant,
+    /// Where [`Headless::hold_clock`] stopped the animation clock, if it did.
+    held: Option<Duration>,
     from: Viewpoint,
     /// A `Camera.OrthographicSize` waiting for the next frame's aspect, see
     /// [`Headless::set_ortho_span`].
@@ -124,6 +126,9 @@ pub struct Headless {
     /// Whether a swap-in has changed the resolved meshes since the host last
     /// took them, see [`Headless::pick_meshes_changed`].
     meshes_changed: bool,
+    /// The last [`Headless::pick_meshes`] handed out, whose hit-test trees
+    /// the next one takes over for every mesh the two share.
+    picked: std::sync::Mutex<crate::pick::Meshes>,
     /// How many material layers the renderer's texture arrays actually hold.
     ///
     /// Not `scene.materials().layers()`: a single-part edit naming a material
@@ -356,6 +361,7 @@ impl Headless {
             feel: CameraFeel::default(),
             input: Input::default(),
             start: Instant::now(),
+            held: None,
             from: Viewpoint::Orbit(0.0),
             ortho_span: None,
             cursor: None,
@@ -368,6 +374,7 @@ impl Headless {
             landed: Vec::new(),
             swapped: Instant::now(),
             meshes_changed: false,
+            picked: Default::default(),
             uploaded_material_layers,
             warnings,
             skinning_wanted: true,
@@ -1156,7 +1163,9 @@ impl Headless {
     /// is swapped in, see [`Headless::pick_meshes_changed`], which is how a
     /// host notices the second of those without a command having been applied.
     pub fn pick_meshes(&self) -> crate::pick::Meshes {
-        crate::pick::Meshes::of(self.loaded.scene())
+        let mut picked = self.picked.lock().unwrap_or_else(|e| e.into_inner());
+        *picked = crate::pick::Meshes::after(self.loaded.scene(), &picked);
+        picked.clone()
     }
 
     /// Whether a landed asset has changed the geometry a click is tested
@@ -1164,6 +1173,25 @@ impl Headless {
     /// handle onto [`Headless::pick_meshes`] has to take the new one, or a
     /// click on a mesh that has just streamed in would be tested against a set
     /// that did not have it.
+    /// Stops the clock every animated surface (water, ForceField, clouds,
+    /// particles) is drawn at, at `at` seconds in, or lets it run again on
+    /// `None`: two runs that must draw the very same pixels hold it at the
+    /// same instant.
+    pub fn hold_clock(&mut self, at: Option<Duration>) {
+        self.held = at;
+    }
+
+    fn clock(&self) -> Duration {
+        self.held.unwrap_or_else(|| self.start.elapsed())
+    }
+
+    /// The scene geometry the frames drawn on this thread since the last
+    /// call submitted (draw calls and triangles), and starts counting again:
+    /// what a culling change is measured by.
+    pub fn take_submitted(&self) -> crate::Submitted {
+        crate::renderer::submitted::take()
+    }
+
     pub fn pick_meshes_changed(&mut self) -> bool {
         std::mem::take(&mut self.meshes_changed)
     }
@@ -1199,7 +1227,7 @@ impl Headless {
         }
         self.apply_ortho_span(width, height);
         self.size = (width, height);
-        self.offscreen.set_elapsed(self.start.elapsed());
+        self.offscreen.set_elapsed(self.clock());
         self.offscreen.queue_frame((width, height), self.from)
     }
 
@@ -1246,7 +1274,7 @@ impl Headless {
             }
             None => self.from,
         };
-        self.offscreen.set_elapsed(self.start.elapsed());
+        self.offscreen.set_elapsed(self.clock());
         self.offscreen.queue_frame((width, height), from)?;
         self.offscreen
             .take_frame()?

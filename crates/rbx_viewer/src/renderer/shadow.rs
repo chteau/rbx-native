@@ -24,10 +24,13 @@ use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Mutex, Weak};
 
+use glam::Vec3;
+
+use crate::camera::Frustum;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use super::cull;
+use super::cull::{self, Extents};
 use super::geometry::Meshes;
 use super::mesh::Vertex;
 use super::skinning;
@@ -95,6 +98,8 @@ pub(super) struct Shadows {
     /// between batches.
     shape_batches: ShapeBatches,
     mesh_batches: MeshBatches,
+    /// Each caster mesh's own box, see [`cull::Extents`].
+    extents: Extents,
     /// Kept only so [`Shadows::set_quality`] can rebuild [`Shadows::local_bind_groups`]
     /// around a fresh set of per-light buffers: the layout itself never changes.
     light_layout: wgpu::BindGroupLayout,
@@ -159,8 +164,13 @@ impl Shadows {
         let local_buffers = local_buffers(device, quality.local_shadow_lights_max);
         let local_bind_groups = local_bind_groups(device, &layout, &local_buffers);
         let shape_batches = casters::shape_batches(device, scene);
-        let mesh_batches =
-            casters::mesh_batches(device, scene.resolved_file_meshes(), &mut Vec::new());
+        let mut extents = Extents::default();
+        let mesh_batches = casters::mesh_batches(
+            device,
+            scene.resolved_file_meshes(),
+            &mut Vec::new(),
+            &mut extents,
+        );
 
         Shadows {
             view: sun_map(device, sun_side(quality)),
@@ -188,6 +198,7 @@ impl Shadows {
             meshes: pipeline(device, &layout, std::mem::size_of::<[f32; 3]>() as _),
             shape_batches,
             mesh_batches,
+            extents,
             light,
             local_view,
             local_layers,
@@ -241,7 +252,12 @@ impl Shadows {
                 .into_iter()
                 .map(|group| (group.key, group.extra))
                 .collect();
-        self.mesh_batches = casters::mesh_batches(device, scene.resolved_file_meshes(), &mut spare);
+        self.mesh_batches = casters::mesh_batches(
+            device,
+            scene.resolved_file_meshes(),
+            &mut spare,
+            &mut self.extents,
+        );
     }
 
     /// The shadow-map half of a single-instance edit (see
@@ -263,7 +279,13 @@ impl Shadows {
         instance: &crate::scene::ResolvedInstance,
     ) -> bool {
         self.point_state = None;
-        casters::sync_mesh(device, &mut self.mesh_batches, resolved, instance)
+        casters::sync_mesh(
+            device,
+            &mut self.mesh_batches,
+            resolved,
+            instance,
+            &mut self.extents,
+        )
     }
 
     /// Drops a file-mesh caster whose instance the scene no longer draws at
@@ -386,11 +408,12 @@ impl Shadows {
                     bytemuck::cast_slice(&matrix.to_cols_array()),
                 );
                 let mut pass = self.begin(encoder, &self.point_layers[layer]);
+                let face = Frustum::of_matrix(*matrix);
                 self.draw_casters(
                     &mut pass,
                     (meshes, terrain),
                     &self.point_bind_groups[layer],
-                    None,
+                    |center, radius| face.visible(center, radius),
                 );
             }
         }
@@ -414,7 +437,12 @@ impl Shadows {
             bytemuck::cast_slice(&fit.view_projection.to_cols_array()),
         );
         let mut pass = self.begin(encoder, &self.view);
-        self.draw_casters(&mut pass, (meshes, terrain), &self.bind_group, Some(fit));
+        self.draw_casters(
+            &mut pass,
+            (meshes, terrain),
+            &self.bind_group,
+            |center, radius| fit.visible(center, radius),
+        );
     }
 
     /// Redraws every selected local light's own map into its assigned array
@@ -440,11 +468,12 @@ impl Shadows {
                 bytemuck::cast_slice(&light.view_projection.to_cols_array()),
             );
             let mut pass = self.begin(encoder, &self.local_layers[layer]);
+            let view = Frustum::of_matrix(light.view_projection);
             self.draw_casters(
                 &mut pass,
                 (meshes, terrain),
                 &self.local_bind_groups[layer],
-                None,
+                |center, radius| view.visible(center, radius),
             );
         }
     }
@@ -472,23 +501,24 @@ impl Shadows {
         })
     }
 
-    /// Every caster in the scene, from whichever light `bind_group`'s own
-    /// buffer currently holds the view-projection of, the sun's or one local
-    /// light's, the pass and the geometry being identical either way.
+    /// Every caster in the scene that `visible` says can land in the map,
+    /// from whichever light `bind_group`'s own buffer currently holds the
+    /// view-projection of, the sun's or one local light's, the pass and the
+    /// geometry being identical either way.
     ///
-    /// `cull` is `Some` only for the sun pass, whose own map can cover a huge
-    /// area: it skips shape casters [`Fit::visible`] says cannot land in it,
-    /// same as `shaped::Shaped::draw` does for the main pass but against a
-    /// deliberately wider test. A local light's own map is small and close by
-    /// construction, so its casters are drawn unfiltered (`None`), see
-    /// `Renderer::draw`'s call to [`Shadows::render_local`].
+    /// The sun's test is its fit's own, deliberately wider than the camera's
+    /// (see [`Fit::visible`]); a local light's, or one face of a point
+    /// light's cube, is the volume its own matrix draws (see
+    /// `Frustum::of_matrix`). Never the camera's: a caster out of view can
+    /// still throw a shadow into it.
     fn draw_casters<'p>(
         &'p self,
         pass: &mut wgpu::RenderPass<'p>,
         (meshes, terrain): (&Meshes, Option<&TerrainGpu>),
         bind_group: &'p wgpu::BindGroup,
-        cull: Option<&Fit>,
+        visible: impl Fn(Vec3, f32) -> bool,
     ) {
+        let _counted = super::submitted::InShadow::enter();
         pass.set_pipeline(&self.shapes);
         pass.set_bind_group(0, bind_group, &[]);
         // A batch an edit emptied keeps its buffer but has nothing to draw.
@@ -501,24 +531,16 @@ impl Shadows {
             let Some(mesh) = meshes.get(batch.key) else {
                 continue;
             };
-            match cull {
-                Some(fit) => {
-                    let runs = cull::visible_runs(batch.slots.count(), |index| {
-                        let (center, radius) = batch.slots.side(index);
-                        fit.visible(center, radius)
-                    });
-                    if runs.is_empty() {
-                        continue;
-                    }
-                    pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
-                    for run in runs {
-                        mesh.draw_range(pass, run);
-                    }
-                }
-                None => {
-                    pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
-                    mesh.draw(pass, batch.slots.count());
-                }
+            let runs = cull::visible_runs(batch.slots.count(), |index| {
+                let (center, radius) = batch.slots.side(index);
+                visible(center, radius)
+            });
+            if runs.is_empty() {
+                continue;
+            }
+            pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
+            for run in runs {
+                mesh.draw_range(pass, run);
             }
         }
 
@@ -530,17 +552,27 @@ impl Shadows {
             .iter()
             .filter(|batch| batch.slots.count() > 0)
         {
+            let runs = cull::visible_runs(batch.slots.count(), |index| {
+                let (center, radius) = batch.slots.side(index);
+                visible(center, radius)
+            });
+            if runs.is_empty() {
+                continue;
+            }
             let geometry = &batch.extra;
             pass.set_vertex_buffer(0, geometry.vertices.slice(..));
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
             pass.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..geometry.index_count, 0, 0..batch.slots.count());
+            for run in runs {
+                super::submitted::count(geometry.index_count, run.clone());
+                pass.draw_indexed(0..geometry.index_count, 0, run);
+            }
         }
         // Same pipeline: terrain is triangles in world space with an identity
         // placement, which is all a file mesh caster is too. `None` from an
         // isolated view, which draws no terrain to cast.
         if let Some(terrain) = terrain {
-            terrain.draw_casters(pass);
+            terrain.draw_casters(pass, visible);
         }
     }
 }
