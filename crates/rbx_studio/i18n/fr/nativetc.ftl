@@ -15,3 +15,13 @@ nativetc-terrain-unreadable = Team Create : impossible de lire le terrain enreg
 nativetc-message = Team Create : { $message }
 nativetc-connected = Team Create : connecté. Cet emplacement est désormais la version en direct.
 nativetc-saved-place = l’emplacement enregistré
+
+# Ended by the same account joining elsewhere
+nativetc-took-over = Team Create : ce compte était déjà dans la session ailleurs (Roblox Studio ou un autre RbxNative), Roblox a donc fermé celle-là. Studio l’affiche comme « Plusieurs sessions détectées ». La rejoindre à nouveau depuis là-bas reprend la session et déconnecte cet éditeur.
+nativetc-kicked-title = Plusieurs sessions détectées
+nativetc-kicked-body = Nous avons détecté plusieurs sessions pour cet emplacement. Cette session a été fermée pour que tout se passe sans accroc.
+nativetc-kicked-place = ID de l’emplacement : { $place }
+nativetc-kicked-code = Code d’erreur : RCC-276
+nativetc-kicked-why = Votre compte a rejoint le Team Create de cet emplacement dans une autre session (Roblox Studio ou un autre RbxNative), et Roblox n’accorde qu’une session par compte et par emplacement.
+nativetc-kicked-close = Fermer
+nativetc-kicked-rejoin = Rejoindre

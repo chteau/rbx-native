@@ -19,6 +19,8 @@ use rbx_tc::{
 
 use super::Shell;
 
+mod kicked;
+
 const TICK: Duration = Duration::from_millis(60);
 /// How often the saved place is read again for newer terrain: autosave keeps
 /// catching up with the session, and the session's own edits stay on top.
@@ -45,10 +47,12 @@ pub(super) struct NativeTc {
 pub(super) enum TcStatus {
     Joining,
     Connected,
-    /// It ended: why, and whether joining again can help.
+    /// It ended: why, whether joining again can help, and the place while
+    /// the "Multiple Sessions Detected" box is up for it.
     Ended {
         text: String,
         rejoin: bool,
+        kicked: Option<u64>,
     },
 }
 
@@ -76,9 +80,11 @@ fn already_in(own: Option<u64>, members: &[rbx_cloud::SessionMember]) -> bool {
     own.is_some_and(|own| members.iter().any(|m| m.id == own))
 }
 
-/// Said once connected after [`already_in`]: Roblox gives an account one
-/// session per place, and Studio only says "Multiple Sessions Detected".
-const TOOK_OVER: &str = "Team Create: this account was already in the session somewhere else (Roblox Studio or another RbxNative), so Roblox closed that one. Studio shows it as \"Multiple Sessions Detected\". Joining from there again takes the session back and disconnects this editor.";
+/// Whether `close` is the same account joining the place elsewhere, which
+/// Studio answers with its "Multiple Sessions Detected" box.
+fn kicked_out(close: &Close) -> bool {
+    close.code == Some(session::CLOSE_OTHER_STUDIO)
+}
 
 /// Live Studio's release number, from the same reply the newer-API check
 /// reads. `None` offline or when it can't be read.
@@ -496,7 +502,7 @@ impl Shell {
                 self.native_tc_status = Some(TcStatus::Connected);
                 self.output.push_warning(t!("nativetc-connected"));
                 if tc.took_over {
-                    self.output.push_warning(TOOK_OVER);
+                    self.output.push_warning(t!("nativetc-took-over"));
                 }
                 self.seed_native_terrain(tc.place, cx);
                 self.focus_native_terrain(&mut tc);
@@ -516,7 +522,11 @@ impl Shell {
             let (text, rejoin) = explain_close(&close, tc.live.as_deref());
             self.output
                 .push_warning(&t!("nativetc-message", message = text));
-            self.native_tc_status = Some(TcStatus::Ended { text, rejoin });
+            self.native_tc_status = Some(TcStatus::Ended {
+                text,
+                rejoin,
+                kicked: kicked_out(&close).then_some(tc.place),
+            });
             self.native_tc_watch = None;
             self.set_panel_open(super::Panel::Collaborators, true, cx);
             self.refresh_collaborators(cx);
@@ -553,7 +563,7 @@ fn saved_terrain(
 
 #[cfg(test)]
 mod tests {
-    use super::{already_in, explain_close};
+    use super::{already_in, explain_close, kicked_out};
     use rbx_cloud::SessionMember;
     use rbx_tc::session::{Close, CLOSE_EARLIER_SESSION, CLOSE_HANDSHAKE, CLOSE_OTHER_STUDIO};
 
@@ -605,6 +615,14 @@ mod tests {
             let (text, rejoin) = explain_close(&close(Some(code), true), Some("0.750.0.1"));
             assert!(text.contains("one session per place"), "{text}");
             assert!(rejoin);
+        }
+    }
+
+    #[test]
+    fn only_a_newer_session_elsewhere_raises_the_multiple_sessions_box() {
+        assert!(kicked_out(&close(Some(CLOSE_OTHER_STUDIO), false)));
+        for code in [Some(CLOSE_EARLIER_SESSION), Some(CLOSE_HANDSHAKE), None] {
+            assert!(!kicked_out(&close(code, false)), "{code:?}");
         }
     }
 
