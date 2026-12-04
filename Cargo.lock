@@ -7216,7 +7216,7 @@ dependencies = [
 
 [[package]]
 name = "rbx_net"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "ureq",
 ]
@@ -7352,7 +7352,7 @@ dependencies = [
 
 [[package]]
 name = "rbx_studio"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

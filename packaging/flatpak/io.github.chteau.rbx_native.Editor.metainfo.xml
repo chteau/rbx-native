@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.3.3" date="2026-12-04">
+      <description>
+        <p>RbxNative speaks your language: French, German, Spanish, Brazilian Portuguese, Breton (beta) and Pirate English, picked from your system or in Settings. Big detailed maps are much faster: quick hover and drag hit tests, meshes culled out of view, and the docks no longer redraw with every viewport frame. Team Create shows Studio's Multiple Sessions Detected box when your account opens the place elsewhere, the Studio themes' ribbon is Studio's height, and .rbxlx files save Content properties like Studio does.</p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-04">
       <description>
         <p>Make the editor your own: put the ribbon on any side of the window or float it, and build your own toolbars from any command. New Roblox Studio Light theme, Studio's sizes and a full colour icon set for both Studio themes. Team Create explains why a session ended and what to do, and new Roblox API properties get their real defaults.</p>
