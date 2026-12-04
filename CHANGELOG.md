@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-03
+## v0.3.2
 
 - **Team Presence's loopback room doesn't randomly fail to open anymore.** The room port for an editor and Studio on the same machine sat in 40960-49151, which on Linux is right inside the range the system hands out for outgoing connections. Any local connection that had just closed could hold that port for a minute, so the room sometimes couldn't listen and fell back to the tunnel, and its test failed now and then. The room now lives in 24576-32767, under every OS's own range. The Team Presence plugin needs the same change, so Studio users need the updated plugin, an older one still works but goes through the tunnel instead. (@chteau)
 - **A fresh HumanoidDescription reads like it does in Studio.** Checked every property of `Instance.new("HumanoidDescription")` in the Command Bar against real Studio 0.749. The avatar defaults were already right (yes, the body colours really are black). What was off was the generic stuff: properties scripts can't touch at all, like `AccessoryBlob`, `IsInSandbox` and `PredictionMode`, gave back an empty value instead of Studio's "is not a valid member" error, and the old `className` spelling read empty instead of the class name. Both fixed for every class, not just this one. (@chteau)
