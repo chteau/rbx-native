@@ -84,9 +84,18 @@ fn fade(color: vec3<f32>, to_eye: vec3<f32>, distance: f32) -> vec3<f32> {
         let visible = transmittance(max(distance - clear, 0.0));
         faded = mix(haze_color(-to_eye), color, visible);
     } else {
-        let span = max(lighting.fog_range.y - lighting.fog_range.x, 1.0);
+        let water = lighting.fog_range.w > 0.5;
+        // Murky water closes in at once: no stud of slack there.
+        let span = max(lighting.fog_range.y - lighting.fog_range.x, select(1.0, 1.0e-3, water));
         let visible = saturate((lighting.fog_range.y - distance) / span);
-        faded = mix(lighting.fog_color.rgb, color, visible);
+        if water {
+            // Under water the real client blends in gamma-encoded colour
+            // (see `renderer::underwater`).
+            let encoded = mix(sqrt(lighting.fog_color.rgb), sqrt(max(color, vec3<f32>(0.0))), visible);
+            faded = encoded * encoded;
+        } else {
+            faded = mix(lighting.fog_color.rgb, color, visible);
+        }
     }
 
     return faded;

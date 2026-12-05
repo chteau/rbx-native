@@ -1246,7 +1246,22 @@ impl Headless {
         self.apply_ortho_span(width, height);
         self.size = (width, height);
         self.offscreen.set_elapsed(self.clock());
+        self.sync_underwater(self.from);
         self.offscreen.queue_frame((width, height), self.from)
+    }
+
+    /// Tells the renderer whether `from` puts the eye under the terrain's
+    /// water, the surface being where its water fraction crosses a half, as
+    /// a swimmer's is.
+    fn sync_underwater(&mut self, from: Viewpoint) {
+        let terrain = self.loaded.scene().terrain();
+        self.offscreen.with_renderer(|renderer, _, _| {
+            let eye = renderer.eye_position(from).as_dvec3().to_array();
+            let water = terrain
+                .filter(|t| t.grid.water_at(eye) >= 0.5)
+                .map(|t| t.water);
+            renderer.set_underwater(water);
+        });
     }
 
     fn apply_ortho_span(&mut self, width: u32, height: u32) {
@@ -1293,6 +1308,7 @@ impl Headless {
             None => self.from,
         };
         self.offscreen.set_elapsed(self.clock());
+        self.sync_underwater(from);
         self.offscreen.queue_frame((width, height), from)?;
         self.offscreen
             .take_frame()?

@@ -5,6 +5,7 @@ use rbx_dom::Variant;
 
 mod gui;
 mod look;
+mod underwater;
 
 use super::{
     at, content, float, rgb, tilted_x, udim2, Builder, Scene, BALL, BLOCK, CYLINDER, PLASTIC, WEDGE,
@@ -990,6 +991,7 @@ pub fn scenes() -> Vec<Scene> {
     .into_iter()
     .chain(look::scenes())
     .chain(gui::scenes())
+    .chain(underwater::scenes())
     .chain(tone_scenes())
     .chain(falloff_scenes(false))
     .chain(falloff_scenes(true))
