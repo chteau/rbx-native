@@ -72,6 +72,9 @@ pub(super) struct AppearanceControls {
     /// Every theme the dropdown lists, with its manifest: what the theme
     /// cards draw, in the same order.
     pub(super) listed: Listed,
+    /// What the theme cards draw for themes without a preview image, and
+    /// the theme folders left out of the list.
+    pub(super) faces: theme_cards::Faces,
     ui_scale: Entity<SliderState>,
     /// The Script font size field, in px at 1x.
     pub(super) script_font: NumberField,
@@ -339,26 +342,6 @@ impl AppearanceControls {
                 }
             }),
             cx.observe_in(shell, window, |this, shell, window, cx| {
-                // A theme switch between dark and light swaps the kit's icon
-                // variant under the dropdown; keep the dropdown on it.
-                let pack = {
-                    let shell = shell.read(cx);
-                    let (_, chosen) = shell.installed_icon_packs();
-                    (chosen.map(str::to_owned), shell.icon_pack())
-                };
-                let row = icon_pack_row(&this.appearance.icon_packs, &pack);
-                if this
-                    .appearance
-                    .icon_pack
-                    .read(cx)
-                    .selected_index(cx)
-                    .map(|ix| ix.row)
-                    != row
-                {
-                    this.appearance.icon_pack.update(cx, |state, cx| {
-                        state.set_selected_index(row.map(IndexPath::new), window, cx);
-                    });
-                }
                 let install = &shell.read(cx).theme_install;
                 let running = matches!(install, Install::Running(_));
                 let done = this.appearance.installing && !running;
@@ -391,6 +374,7 @@ impl AppearanceControls {
                 icon_style,
                 language,
                 languages,
+                faces: theme_cards::Faces::read(&listed),
                 listed,
                 ui_scale,
                 script_font,
@@ -468,6 +452,7 @@ impl SettingsWindow {
         let (themes, labels, row, listed) =
             theme_choices(current.as_deref().unwrap_or(theme::DEFAULT_ID));
         self.appearance.themes = themes;
+        self.appearance.faces = theme_cards::Faces::read(&listed);
         self.appearance.listed = listed;
         self.appearance.theme.update(cx, |state, cx| {
             state.set_items(SearchableVec::new(labels), window, cx);
@@ -475,13 +460,49 @@ impl SettingsWindow {
         });
     }
 
+    /// Puts every dropdown on what the shell holds: a reset arrow, a card
+    /// click, a dark/light switch (which swaps the kit's icon variant) or an
+    /// edited appearance.json all change it without the dropdown.
+    fn follow_shell(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let shell = self.shell.read(cx);
+        let theme = shell
+            .appearance
+            .theme
+            .as_deref()
+            .unwrap_or(theme::DEFAULT_ID);
+        let theme = self.appearance.themes.iter().position(|id| id == theme);
+        let language = shell.appearance.language.as_deref();
+        let language = self
+            .appearance
+            .languages
+            .iter()
+            .position(|code| *code == language);
+        let style = shell.appearance.ribbon_icons;
+        let style = IconStyle::ALL.iter().position(|s| *s == style);
+        let pack = {
+            let (_, chosen) = shell.installed_icon_packs();
+            (chosen.map(str::to_owned), shell.icon_pack())
+        };
+        let pack = icon_pack_row(&self.appearance.icon_packs, &pack);
+        let a = &self.appearance;
+        for (state, row) in [
+            (&a.theme, theme),
+            (&a.language, language),
+            (&a.icon_style, style),
+            (&a.icon_pack, pack),
+        ] {
+            kit::follow(state, row, window, cx);
+        }
+    }
+
     /// Whether the themes folder lists other themes, or other manifests,
-    /// than the dropdown shows.
+    /// than the dropdown shows, or leaves out other folders.
     fn themes_changed_on_disk(&self) -> bool {
-        let on_disk = theme::themes_dir()
-            .map(|dir| theme::installed(&dir))
-            .unwrap_or_default();
-        on_disk != self.appearance.listed
+        let Some(dir) = theme::themes_dir() else {
+            return false;
+        };
+        theme::installed(&dir) != self.appearance.listed
+            || theme::unlisted(&dir) != self.appearance.faces.unlisted
     }
 
     /// Hands the link to the shell's Install from GitHub.
@@ -526,21 +547,7 @@ impl SettingsWindow {
         let viewport_font_focused = (self.appearance.viewport_font.input.read(cx))
             .focus_handle(cx)
             .is_focused(window);
-        // A card click or an edited appearance.json changes the theme
-        // without going through the dropdown.
-        let current = self.shell.read(cx).appearance.theme.clone();
-        let current = current.as_deref().unwrap_or(theme::DEFAULT_ID);
-        let row = self
-            .appearance
-            .themes
-            .iter()
-            .position(|id| id == current)
-            .map(IndexPath::new);
-        if self.appearance.theme.read(cx).selected_index(cx) != row {
-            self.appearance
-                .theme
-                .update(cx, |state, cx| state.set_selected_index(row, window, cx));
-        }
+        self.follow_shell(window, cx);
         let (low, high) = tokens::FONT_SCALE_RANGE;
 
         let mut accent = Section::new(t!("settingswindow2-accent-section"), Vec::new());

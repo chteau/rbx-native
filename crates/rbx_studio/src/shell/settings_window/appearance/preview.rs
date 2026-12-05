@@ -31,10 +31,11 @@ fn glow(color: Rgba, spread: f32) -> BoxShadow {
 pub(super) fn preview(accent: Rgba) -> Div {
     let soft = at(accent, 0.12);
     let line = at(accent, 0.55);
+    // Each cell is at least as wide as what it draws: a narrow window or
+    // a long translation wraps the row instead of overlapping the cells.
     let cell = |stage: AnyElement, caption: &'static str| {
         v_flex()
             .flex_1()
-            .min_w_0()
             .gap(px(8.))
             .child(h_flex().h(px(44.)).items_center().child(stage))
             .child(text(10.5, 14.).text_color(tokens::text3()).child(caption))
@@ -65,7 +66,9 @@ pub(super) fn preview(accent: Rgba) -> Div {
             .child(label)
     };
     h_flex()
-        .gap(px(18.))
+        .flex_wrap()
+        .gap_x(px(18.))
+        .gap_y(px(12.))
         .py(px(12.))
         .px(px(16.))
         .bg(tokens::dock())
