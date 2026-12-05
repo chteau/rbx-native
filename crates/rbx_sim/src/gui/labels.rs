@@ -31,6 +31,9 @@ pub struct NameLabel {
     pub at: [f32; 3],
     /// Health over MaxHealth when the bar shows.
     pub health: Option<f32>,
+    /// Over a player's character, not just any Humanoid (People's Names
+    /// hides these).
+    pub player: bool,
 }
 
 fn enum_of(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, name: &str) -> u32 {
@@ -201,6 +204,7 @@ pub fn name_labels(
             text: if show_name { display } else { String::new() },
             at,
             health: show_health.then(|| (health / max.max(1e-9)).clamp(0.0, 1.0) as f32),
+            player: owner.is_some(),
         });
     }
     labels
@@ -298,7 +302,8 @@ mod tests {
             vec![NameLabel {
                 text: "Rig".into(),
                 at: [0.0, 6.0, -20.0],
-                health: None
+                health: None,
+                player: false,
             }]
         );
     }

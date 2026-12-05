@@ -132,6 +132,41 @@ pub(crate) fn play(clip: Arc<Clip>, from: usize, volume: f32) -> Playback {
     }
 }
 
+/// The output the Escape menu's Output Device picked, `None` for the
+/// system's default; read as each output starts.
+static OUTPUT_DEVICE: Mutex<Option<String>> = Mutex::new(None);
+
+pub(crate) fn set_output_device(device: Option<String>) {
+    if let Ok(mut current) = OUTPUT_DEVICE.lock() {
+        *current = device;
+    }
+}
+
+fn output_device() -> Option<String> {
+    OUTPUT_DEVICE.lock().ok()?.clone()
+}
+
+/// A device the system has: its name (what picks it) and what to show.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DeviceInfo {
+    pub(crate) name: String,
+    pub(crate) description: String,
+}
+
+/// The machine's outputs and inputs, each with the default's name.
+pub(crate) type Devices = (
+    Vec<DeviceInfo>,
+    Option<String>,
+    Vec<DeviceInfo>,
+    Option<String>,
+);
+
+/// The machine's outputs and inputs (monitors of outputs left out), and
+/// which of each is the default; empty where there's no sound server.
+pub(crate) fn devices() -> Devices {
+    output::devices().unwrap_or_default()
+}
+
 /// Plays `source` on the default output until it ends or `stopped`
 /// fires; an error when there is no output to play through.
 pub(crate) fn output_run(
@@ -148,7 +183,47 @@ mod output {
     use futures::future::{select, Either};
     use pulseaudio::{protocol, AsPlaybackSource, Client};
 
-    use super::Source;
+    use super::{DeviceInfo, Devices, Source};
+
+    fn text(s: &std::ffi::CStr) -> String {
+        s.to_string_lossy().into_owned()
+    }
+
+    pub(super) fn devices() -> Option<Devices> {
+        let client = Client::from_env(c"rbxstudio").ok()?;
+        futures::executor::block_on(async move {
+            let info = client.server_info().await.ok()?;
+            let sinks = client.list_sinks().await.ok()?;
+            let sources = client.list_sources().await.ok()?;
+            let outputs = sinks
+                .iter()
+                .map(|sink| DeviceInfo {
+                    name: text(&sink.name),
+                    description: sink
+                        .description
+                        .as_deref()
+                        .map_or_else(|| text(&sink.name), text),
+                })
+                .collect();
+            let inputs = sources
+                .iter()
+                .filter(|source| source.monitor_of_sink_index.is_none())
+                .map(|source| DeviceInfo {
+                    name: text(&source.name),
+                    description: source
+                        .description
+                        .as_deref()
+                        .map_or_else(|| text(&source.name), text),
+                })
+                .collect();
+            Some((
+                outputs,
+                info.default_sink_name.as_deref().map(text),
+                inputs,
+                info.default_source_name.as_deref().map(text),
+            ))
+        })
+    }
 
     pub(super) fn run(
         mut source: impl Source,
@@ -170,12 +245,13 @@ mod output {
                 protocol::ChannelMap::stereo()
             },
             cvolume: Some(protocol::ChannelVolume::norm(channels as u8)),
-            // `PULSE_SINK` picks the sink as it does for libpulse clients
-            // (a null sink to record from, say).
+            // `PULSE_SINK` pins the sink (a null sink to record from,
+            // say), over the Escape menu's Output Device.
             sink_name: Some(
                 std::env::var("PULSE_SINK")
                     .ok()
                     .filter(|s| !s.is_empty())
+                    .or_else(super::output_device)
                     .and_then(|s| std::ffi::CString::new(s).ok())
                     .unwrap_or_else(|| protocol::DEFAULT_SINK.to_owned()),
             ),
@@ -226,15 +302,41 @@ mod output {
     use cpal::{FromSample, SizedSample};
     use futures::channel::oneshot::Receiver;
 
-    use super::Source;
+    use super::{DeviceInfo, Devices, Source};
+
+    fn list(devices: impl Iterator<Item = cpal::Device>) -> Vec<DeviceInfo> {
+        devices
+            .filter_map(|d| d.name().ok())
+            .map(|name| DeviceInfo {
+                description: name.clone(),
+                name,
+            })
+            .collect()
+    }
+
+    pub(super) fn devices() -> Option<Devices> {
+        let host = cpal::default_host();
+        Some((
+            list(host.output_devices().ok()?),
+            host.default_output_device().and_then(|d| d.name().ok()),
+            list(host.input_devices().ok()?),
+            host.default_input_device().and_then(|d| d.name().ok()),
+        ))
+    }
 
     pub(super) fn run(
         source: impl Source,
         stopped: Receiver<()>,
         name: &'static str,
     ) -> Result<(), String> {
-        let device = cpal::default_host()
-            .default_output_device()
+        let host = cpal::default_host();
+        let picked = super::output_device().and_then(|want| {
+            host.output_devices()
+                .ok()?
+                .find(|d| d.name().ok().as_deref() == Some(want.as_str()))
+        });
+        let device = picked
+            .or_else(|| host.default_output_device())
             .ok_or(t!("misc1-audio-no-device"))?;
         let config = device
             .default_output_config()

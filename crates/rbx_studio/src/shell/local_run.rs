@@ -225,6 +225,67 @@ fn pad_inputs(
     out
 }
 
+/// Performance Stats' reading of `peer` in `session`: the process's
+/// memory, the last quarter second's simulation and render time a frame,
+/// the client's replication rates (`Stats`) and its ping.
+pub(super) fn perf_sample(
+    session: &rbx_sim::Session,
+    peer: rbx_sim::Peer,
+) -> crate::workspace_view::core_gui::PerfSample {
+    let ms = |d: Duration| d.as_secs_f32() * 1000.;
+    let recent: Vec<_> = session.frames().iter().rev().take(15).collect();
+    let n = recent.len().max(1) as f32;
+    let cpu = recent
+        .iter()
+        .map(|f| ms(f.script + f.physics + f.replication + f.other))
+        .sum::<f32>()
+        / n;
+    let gpu = recent.iter().map(|f| ms(f.render)).sum::<f32>() / n;
+    let (sent, recv, ping) = session.sim(peer).map_or((0., 0., 0.), |sim| {
+        let dom = sim.dom();
+        let stats = dom
+            .root_refs()
+            .iter()
+            .filter_map(|r| dom.get(*r))
+            .find(|i| i.class() == "Stats");
+        let rate = |name: &str| match stats.and_then(|s| s.properties().get(name)) {
+            Some(rbx_dom::Variant::Float32(v)) => *v,
+            _ => 0.,
+        };
+        (
+            rate("DataSendKbps"),
+            rate("DataReceiveKbps"),
+            sim.network_ping() as f32 * 1000.,
+        )
+    });
+    crate::workspace_view::core_gui::PerfSample {
+        mem: rbx_sim::loadtest::resident_mb() as f32,
+        cpu,
+        gpu,
+        sent,
+        recv,
+        ping,
+    }
+}
+
+/// The pad's inputs as the game gets them past the core GUI: Start and,
+/// while the Escape menu is up, every button work the menu (see
+/// `CoreGuiView::gamepad`), and the game hears none of what it took.
+pub(super) fn pad_through_menu(
+    inputs: Vec<rbx_sim::Input>,
+    core: &mut crate::workspace_view::core_gui::CoreGuiView,
+) -> Vec<rbx_sim::Input> {
+    inputs
+        .into_iter()
+        .filter(|input| match input {
+            rbx_sim::Input::GamepadButton {
+                code, down: true, ..
+            } => !core.gamepad(code),
+            _ => !core.menu_open(),
+        })
+        .collect()
+}
+
 /// The most local players a test runs (Studio's Server & Clients count
 /// goes to 8).
 pub(crate) const MAX_PLAYERS: usize = 8;
@@ -854,6 +915,11 @@ impl Shell {
         session.set_services(services);
         session.set_join_after(rbx_sim::JOIN_AFTER);
         session.start();
+        // The player's own settings, for every client that joins.
+        session.act(
+            rbx_sim::Peer::Client(0),
+            Action::UserSettings(crate::game_settings::get().user_settings()),
+        );
         let playing = player.is_some();
         let kept = player.as_ref().map(|(p, _)| p.clone());
         let mut note = None;
@@ -927,7 +993,7 @@ impl Shell {
             task: Some(task),
             playing,
             joining: playing,
-            sound: sound::Mixer::new(self.viewport.read(cx).core_gui.volume),
+            sound: sound::Mixer::new(),
             prompts: std::collections::VecDeque::new(),
             editables: rbx_dom::editable::generation(),
             player: kept,
@@ -1190,6 +1256,41 @@ impl Shell {
         cx.notify();
     }
 
+    /// Play (local) is playing a client in this window's viewport.
+    pub(super) fn local_run_plays_here(&self) -> bool {
+        self.play.live.local.running.as_ref().is_some_and(|run| {
+            run.playing && !run.windowed && matches!(run.view, rbx_sim::Peer::Client(_))
+        })
+    }
+
+    /// The Settings tab changed something: saved, and handed to the run.
+    /// The game hears it through every client's `UserSettings()` (so the
+    /// camera and control scripts pick it up); the run's sound takes the
+    /// volume and device; the MicroProfiler row opens or shuts its dock.
+    /// The view's own (quality, frame cap, fullscreen) apply as it draws.
+    pub(super) fn local_run_settings(
+        &mut self,
+        settings: crate::game_settings::GameSettings,
+        cx: &mut Context<Self>,
+    ) {
+        self.save_settings();
+        let profiler = crate::shell::layout::Panel::MicroProfiler;
+        if settings.micro_profiler != self.is_panel_showing(profiler) {
+            self.set_panel_open(profiler, settings.micro_profiler, cx);
+        }
+        if let Some(run) = self.play.live.local.running.as_mut() {
+            run.sound.apply(&settings);
+            if run.replay.is_none() {
+                let user = settings.user_settings();
+                for i in 0..run.session.clients.len() {
+                    run.session
+                        .act(rbx_sim::Peer::Client(i), Action::UserSettings(user.clone()));
+                }
+            }
+        }
+        cx.notify();
+    }
+
     pub(crate) fn local_run_stop(&mut self, cx: &mut Context<Self>) {
         if self.local_run_forward(cx, |host, cx| host.local_run_stop(cx)) {
             return;
@@ -1346,6 +1447,14 @@ impl Shell {
     fn local_run_tick(&mut self, cx: &mut Context<Self>) {
         let showing = self.is_panel_showing(crate::shell::layout::Panel::RemoteInspector);
         self.leak_finder_keep_alive();
+        // The MicroProfiler row says whether its dock shows, shut by hand
+        // or not.
+        let profiler = self.is_panel_showing(crate::shell::layout::Panel::MicroProfiler);
+        let mut settings = crate::game_settings::get();
+        if settings.micro_profiler != profiler {
+            settings.micro_profiler = profiler;
+            crate::game_settings::set(settings);
+        }
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
@@ -1413,7 +1522,13 @@ impl Shell {
                 // The Controller Emulator is the client's gamepad while
                 // its window is open.
                 let pad = self.controller_pad.get();
-                for input in pad_inputs(run.pad, pad) {
+                let inputs = pad_inputs(run.pad, pad);
+                let inputs = self.viewport.update(cx, |viewport, cx| {
+                    let kept = pad_through_menu(inputs, &mut viewport.core_gui);
+                    cx.notify();
+                    kept
+                });
+                for input in inputs {
                     run.session.input(i, input);
                 }
                 run.pad = pad;
@@ -1590,6 +1705,16 @@ impl Shell {
             }
             (actions, viewport.core_gui.menu_open())
         });
+        // The Settings tab's changes hold in a replay too: they're the
+        // viewer's own (what the recorded player had set is in the tape).
+        let mut actions = actions;
+        actions.retain(|action| match action {
+            CoreAction::Settings(settings) => {
+                self.local_run_settings(settings.clone(), cx);
+                false
+            }
+            _ => true,
+        });
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
@@ -1604,7 +1729,7 @@ impl Shell {
             match action {
                 CoreAction::Say(text) => run.session.act(run.view, Action::Chat(text)),
                 CoreAction::Reset => run.session.act(run.view, Action::Reset),
-                CoreAction::Volume(volume) => run.sound.set_volume(volume),
+                CoreAction::Settings(_) => {}
                 CoreAction::Purchase(bought) => {
                     if let Some(prompt) = run.prompts.pop_front() {
                         run.session.purchase_finished(&prompt, bought);
@@ -1652,6 +1777,10 @@ impl Shell {
                     .copied()
                     .find(|c| dom.get(*c).is_some_and(|i| i.class() == "PlayerGui"))
             });
+            let perf = crate::game_settings::get()
+                .performance_stats
+                .then(|| perf_sample(&run.session, run.view));
+            let viewed_dom = run.session.sim(run.view).map(|v| v.dom_rc());
             let core = run
                 .session
                 .sim_mut(run.view)
@@ -1661,6 +1790,12 @@ impl Shell {
                 if let Some(mut core) = core {
                     core.notifications.extend(notices);
                     viewport.core_gui.update(core);
+                }
+                if let Some(perf) = perf {
+                    viewport.core_gui.push_perf(perf);
+                }
+                if let Some(dom) = &viewed_dom {
+                    viewport.translate_gui(&dom.borrow());
                 }
                 if let Some(play) = viewport.play.as_mut() {
                     play.mouse = mouse;

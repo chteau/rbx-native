@@ -20,6 +20,8 @@ local lastType = Enum.UserInputType.None
 -- name; the gamepads set to navigate GUIs.
 local gamepads = {}
 local navigation = {}
+-- `\` enters UI navigation (the Escape menu's UI navigation toggle).
+local uiNavigation = true
 -- The motion sensors' last readings, by the signal they fire.
 local motion = {}
 -- What VirtualInput objects sent, for the engine to take each frame.
@@ -144,8 +146,88 @@ local function handle(binding, input)
 end
 
 -- Frame start: the mouse delta counts this frame's motion only.
+-- The player's Camera Sensitivity over a fresh install's 0.2.
+local mouseScale = 1
+
+function M.setMouseScale(scale)
+	mouseScale = scale
+end
+
+function M.setUiNavigation(enabled)
+	uiNavigation = enabled
+end
+
 function M.frame()
 	delta = Vector2.zero
+end
+
+-- UI navigation, the `\` key's (the Escape menu's UI navigation toggle):
+-- `\` selects the PlayerGui's first selectable object or lets go of the
+-- selection, the arrow keys move it to the nearest selectable object that
+-- way. Enter clicks it (the GUI's own, see `Gui::input`). Whether it took
+-- the key.
+local STEPS = {
+	Up = Vector2.new(0, -1),
+	Down = Vector2.new(0, 1),
+	Left = Vector2.new(-1, 0),
+	Right = Vector2.new(1, 0),
+}
+
+local function selectable(object)
+	return object:IsA("GuiObject")
+		and object.Selectable
+		and object.Visible
+		and object.AbsoluteSize.X > 0
+		and object.AbsoluteSize.Y > 0
+end
+
+local function centre(object)
+	return object.AbsolutePosition + object.AbsoluteSize / 2
+end
+
+local function navigate(code, began)
+	local guiService = game:GetService("GuiService")
+	local selected = guiService.SelectedObject
+	if code == Enum.KeyCode.BackSlash then
+		if not uiNavigation then
+			return false
+		end
+		if began then
+			local player = game:GetService("Players").LocalPlayer
+			local gui = player and player:FindFirstChildOfClass("PlayerGui")
+			if selected then
+				guiService.SelectedObject = nil
+			elseif gui then
+				guiService:Select(gui)
+			end
+		end
+		return true
+	end
+	local step = STEPS[code.Name]
+	if not (selected and step) then
+		return false
+	end
+	if began then
+		local from = centre(selected)
+		local best, score = nil, math.huge
+		for _, object in selected:FindFirstAncestorOfClass("PlayerGui"):GetDescendants() do
+			if object ~= selected and selectable(object) then
+				local offset = centre(object) - from
+				local along = offset:Dot(step)
+				if along > 0 then
+					local across = (offset - step * along).Magnitude
+					local s = along + 2 * across
+					if s < score then
+						best, score = object, s
+					end
+				end
+			end
+		end
+		if best then
+			guiService.SelectedObject = best
+		end
+	end
+	return true
 end
 
 -- One input, after the engine wrote its InputObject: true when a bound
@@ -171,6 +253,9 @@ function M.dispatch(input, sunk)
 	local changed = kind ~= lastType
 	lastType = kind
 	if sunk then
+		return true, changed
+	end
+	if kind == Enum.UserInputType.Keyboard and navigate(input.KeyCode, began) then
 		return true, changed
 	end
 	for _, binding in ordered() do
@@ -531,8 +616,9 @@ local UIS = {
 	GetMouseButtonsPressed = function()
 		return values(buttons)
 	end,
+	-- Scaled by the player's Camera Sensitivity too, as Roblox scales it.
 	GetMouseDelta = function(service)
-		return delta * service.MouseDeltaSensitivity
+		return delta * service.MouseDeltaSensitivity * mouseScale
 	end,
 	GetMouseLocation = function()
 		return location

@@ -146,15 +146,28 @@ impl Source for Output {
 pub(crate) struct Mixer {
     mix: Arc<Mutex<Mix>>,
     _stop: futures::channel::oneshot::Sender<()>,
+    /// The output it plays through (the Escape menu's Output Device).
+    device: Option<String>,
 }
 
 impl Mixer {
-    pub(crate) fn new(volume: f32) -> Mixer {
+    /// At the player's Volume, on their Output Device.
+    pub(crate) fn new() -> Mixer {
+        let settings = crate::game_settings::get();
         let mix = Arc::new(Mutex::new(Mix {
-            volume,
+            volume: settings.master_volume,
             muted: true,
             ..Default::default()
         }));
+        audio::set_output_device(settings.output_device.clone());
+        Mixer {
+            _stop: Self::output(&mix),
+            mix,
+            device: settings.output_device,
+        }
+    }
+
+    fn output(mix: &Arc<Mutex<Mix>>) -> futures::channel::oneshot::Sender<()> {
         let (stop, stopped) = futures::channel::oneshot::channel();
         let output = Output(mix.clone());
         let _ = std::thread::Builder::new()
@@ -163,7 +176,18 @@ impl Mixer {
                 // No sound server or device: the run stays silent.
                 let _ = audio::output_run(output, stopped, "local run sound");
             });
-        Mixer { mix, _stop: stop }
+        stop
+    }
+
+    /// The Settings tab's Volume and Output Device: another device starts
+    /// a new output there (dropping the old one's stop ends it).
+    pub(crate) fn apply(&mut self, settings: &crate::game_settings::GameSettings) {
+        self.set_volume(settings.master_volume);
+        if settings.output_device != self.device {
+            self.device.clone_from(&settings.output_device);
+            audio::set_output_device(self.device.clone());
+            self._stop = Self::output(&self.mix);
+        }
     }
 
     /// What the viewed peer hears this frame (its sounds, and what its

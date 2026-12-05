@@ -262,6 +262,9 @@ pub struct Session {
     join_after: f64,
     /// The Remote inspector's capture, see [`Session::capture_remotes`].
     remote_log: Option<RemoteLog>,
+    /// The player's settings a client last had set, for the clients that
+    /// join after.
+    user: Option<rbx_lua::server::UserSettings>,
     /// Joins [`Session::join_later`] queued, made once `join_after` passed.
     pending: Vec<(String, i64, Option<WeakDom>)>,
     /// Why a queued join failed, not yet taken.
@@ -410,6 +413,7 @@ impl Session {
             frames: 0,
             remote_log: None,
             join_after: 0.0,
+            user: None,
             pending: Vec::new(),
             join_failures: Vec::new(),
             traffic: Traffic::default(),
@@ -559,6 +563,9 @@ impl Session {
                 });
             }
             action => {
+                if let Action::UserSettings(settings) = &action {
+                    self.user = Some(settings.clone());
+                }
                 let Some(sim) = self.sim_mut(peer) else {
                     return;
                 };
@@ -570,6 +577,7 @@ impl Session {
                     Action::Chat(text) => sim.chat_say(&text),
                     Action::Reset => sim.reset_character(),
                     Action::Command(source) => sim.run_command(&source),
+                    Action::UserSettings(settings) => sim.set_user_settings(settings),
                     _ => {}
                 }
             }
@@ -682,6 +690,9 @@ impl Session {
         if let Some(trace) = &mut self.trace {
             let (tape, gate) = trace.next_tape();
             sim.set_tape(tape, gate);
+        }
+        if let Some(user) = self.user.clone() {
+            sim.set_user_settings(user);
         }
         sim.start();
         let stream = settings.map(|settings| Stream {

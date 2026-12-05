@@ -229,3 +229,59 @@ fn localize_group(group: &mut Group, locale: PseudoLocale) {
         localize_group(inner, locale);
     }
 }
+
+/// Source text to its translation, as the place's `LocalizationTable`s
+/// give them for the player's language.
+pub type Translations = std::collections::HashMap<String, String>;
+
+impl Screen {
+    /// A copy of this tree with every text `AutoLocalize` leaves on and the
+    /// tables translate drawn translated, the way the client's automatic
+    /// translation swaps it (a text matched whole, styled as its first run).
+    pub(crate) fn translated(&self, translations: &Translations) -> Screen {
+        let mut screen = self.clone();
+        if screen.auto_localize {
+            for node in &mut screen.roots {
+                translate_node(node, translations);
+            }
+            for group in &mut screen.groups {
+                translate_group(group, translations);
+            }
+        }
+        screen
+    }
+}
+
+fn translate_spans(spans: &mut Vec<TextSpan>, translations: &Translations) {
+    let whole: String = spans.iter().map(|span| span.text.as_str()).collect();
+    if let Some(text) = translations.get(&whole) {
+        spans.truncate(1);
+        if let Some(first) = spans.first_mut() {
+            first.text = text.clone();
+        }
+    }
+}
+
+fn translate_node(node: &mut Node, translations: &Translations) {
+    if !node.auto_localize {
+        return;
+    }
+    if let Some(text) = &mut node.text {
+        translate_spans(&mut text.spans, translations);
+    }
+    for child in &mut node.children {
+        translate_node(child, translations);
+    }
+    for group in &mut node.groups {
+        translate_group(group, translations);
+    }
+}
+
+fn translate_group(group: &mut Group, translations: &Translations) {
+    for child in &mut group.children {
+        translate_node(child, translations);
+    }
+    for inner in &mut group.groups {
+        translate_group(inner, translations);
+    }
+}

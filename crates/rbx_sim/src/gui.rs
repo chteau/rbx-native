@@ -18,6 +18,7 @@
 
 mod labels;
 mod layout;
+mod translations;
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,6 +29,7 @@ use rbx_reflection::ReflectionDatabase;
 pub(crate) use labels::name_labels;
 pub use labels::NameLabel;
 pub(crate) use layout::{Laid, TOPBAR_INSET};
+pub use translations::{locales, translations};
 
 use crate::input::Input;
 
@@ -152,6 +154,14 @@ pub struct CoreGui {
     /// A TextBox has the keyboard: every key is the game's, `/` and
     /// Escape included, as in Roblox.
     pub typing: bool,
+    /// The local player's `DevComputerCameraMode` and
+    /// `DevComputerMovementMode` (0 is UserChoice: the menu picks), and
+    /// whether `DevEnableMouseLock` is off (no Shift Lock).
+    pub dev_camera_mode: u32,
+    pub dev_movement_mode: u32,
+    pub mouse_lock_off: bool,
+    /// The locales the place's `LocalizationTable`s translate to, sorted.
+    pub locales: Vec<String>,
 }
 
 /// One tool in the hotbar.
@@ -241,6 +251,19 @@ pub(crate) struct Handled {
     pub before: Vec<Step>,
     pub processed: bool,
     pub after: Vec<Step>,
+}
+
+/// `GuiService.SelectedObject`.
+fn selected(dom: &WeakDom) -> Option<Ref> {
+    let service = dom
+        .root_refs()
+        .iter()
+        .filter_map(|r| dom.get(*r))
+        .find(|i| i.class() == "GuiService")?;
+    match service.properties().get("SelectedObject") {
+        Some(Variant::Ref(r)) if dom.get(*r).is_some() => Some(*r),
+        _ => None,
+    }
 }
 
 fn is(db: &ReflectionDatabase, dom: &WeakDom, r: Ref, class: &str) -> bool {
@@ -544,6 +567,16 @@ impl Gui {
                     _ => {}
                 }
                 let Some(box_) = self.focus else {
+                    // Enter clicks what UI navigation selected (see
+                    // `input.luau`'s `navigate`).
+                    if *down && matches!(code.as_str(), "Return" | "KeypadEnter") {
+                        if let Some(t) = selected(dom).filter(|t| is(db, dom, *t, "GuiButton")) {
+                            out.before.push(signal(t, "MouseButton1Click", Vec::new()));
+                            out.before
+                                .push(signal(t, "Activated", vec![me, Arg::Number(0.0)]));
+                            out.processed = true;
+                        }
+                    }
                     return out;
                 };
                 out.processed = true;

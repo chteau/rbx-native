@@ -6,7 +6,9 @@
 use rbx_dom::Ref;
 
 use super::text::Typesetter;
-use crate::scene::{gui_text_overflows, GuiElement, GuiJoin, GuiScreen, GuiStroke, PseudoLocale};
+use crate::scene::{
+    gui_text_overflows, GuiElement, GuiJoin, GuiScreen, GuiStroke, PseudoLocale, Translations,
+};
 
 /// The mark's colour, linear like every colour a plan holds: a warm red
 /// (sRGB 255, 72, 56) that reads on a light or a dark GUI.
@@ -14,15 +16,24 @@ const MARK: [f32; 3] = [1.0, 0.065, 0.04];
 /// Drawn inside the box, so a `ClipsDescendants` parent never hides it.
 const MARK_BAND: [f32; 2] = [-2.0, 0.0];
 
-/// `planned` as drawn: as it is, or pseudo-localized.
-pub(super) fn localized(planned: &[GuiScreen], locale: Option<PseudoLocale>) -> Vec<GuiScreen> {
-    match locale {
-        Some(locale) => planned
-            .iter()
-            .map(|screen| screen.pseudo_localized(locale))
-            .collect(),
-        None => planned.to_vec(),
-    }
+/// `planned` as drawn: as it is, translated into the player's language,
+/// and pseudo-localized on top.
+pub(super) fn localized(
+    planned: &[GuiScreen],
+    translations: Option<&Translations>,
+    locale: Option<PseudoLocale>,
+) -> Vec<GuiScreen> {
+    planned
+        .iter()
+        .map(|screen| {
+            let translated = translations.map(|t| screen.translated(t));
+            let screen = translated.as_ref().unwrap_or(screen);
+            match locale {
+                Some(locale) => screen.pseudo_localized(locale),
+                None => screen.clone(),
+            }
+        })
+        .collect()
 }
 
 /// Marks every element whose text overflows its box and returns them, in

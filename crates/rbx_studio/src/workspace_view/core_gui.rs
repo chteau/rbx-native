@@ -9,6 +9,8 @@
 //! while the game leaves its `CoreGuiType` (and `TopbarEnabled`) on.
 
 mod icons;
+mod perf_stats;
+pub(crate) mod settings_page;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -66,7 +68,9 @@ pub(crate) enum CoreAction {
     Say(String),
     Reset,
     Leave,
-    Volume(f32),
+    /// The Settings tab changed something (already kept, see
+    /// `game_settings::set`): the shell applies and saves it.
+    Settings(crate::game_settings::GameSettings),
     /// The test purchase dialog closed: bought or cancelled.
     Purchase(bool),
 }
@@ -112,6 +116,49 @@ impl Tab {
     }
 }
 
+/// What the keyboard (or the gamepad's D-pad) has lit in the menu: a
+/// Settings row, or one of the buttons (Leave, Respawn, Resume).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Focus {
+    Row(settings_page::Row),
+    Footer(usize),
+}
+
+pub(crate) use perf_stats::PerfSample;
+
+/// The Text size setting's scale for core GUI text: Medium is the size
+/// as measured, each step up a quarter more (Large draws 16 px text at 20).
+static TEXT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+/// `GuiService.PreferredTransparency`: 1 draws core GUI backgrounds as
+/// they are, 0 opaque.
+static PREFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+fn set_preferences(settings: &crate::game_settings::GameSettings) {
+    use std::sync::atomic::Ordering;
+    let scale = 1. + settings.text_boost() / 16.;
+    TEXT_SCALE.store(scale.to_bits(), Ordering::Relaxed);
+    PREFERRED.store(
+        settings.preferred_transparency().to_bits(),
+        Ordering::Relaxed,
+    );
+}
+
+/// `size` px of core GUI text at the player's Text size.
+fn tpx(size: f32) -> Pixels {
+    let scale = f32::from_bits(TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed));
+    px(size * scale)
+}
+
+/// A core GUI background (`0xRRGGBBAA`) at the player's Background
+/// transparency: its transparency times `PreferredTransparency`, as Roblox
+/// asks of every translucent background.
+fn solid(color: u32) -> Rgba {
+    let preferred = f32::from_bits(PREFERRED.load(std::sync::atomic::Ordering::Relaxed));
+    let mut out = rgba(color);
+    out.a = 1. - (1. - out.a) * preferred.clamp(0., 1.);
+    out
+}
+
 /// A question the menu asks before Respawn or Leave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Confirm {
@@ -146,9 +193,24 @@ pub(crate) struct CoreGuiView {
     chat: Vec<ChatLine>,
     /// Each speaker's latest bubble, by user id.
     bubbles: HashMap<i64, (String, Instant)>,
-    /// The run's volume, 0 to 1.
-    pub(crate) volume: f32,
     actions: Vec<CoreAction>,
+    /// What the menu's keyboard focus lights.
+    focus: Option<Focus>,
+    /// The Settings dropdown open (Game Language, Maximum Frame Rate).
+    dropdown: Option<settings_page::Dropdown>,
+    /// What's typed into Camera Sensitivity's box while it has the keys.
+    typing: Option<String>,
+    settings_scroll: ScrollHandle,
+    /// The developer's locks, the place's languages and the machine's
+    /// audio devices, for the Settings rows.
+    pub(crate) page: settings_page::PageContext,
+    /// Performance Stats' history.
+    pub(crate) perf: perf_stats::PerfStats,
+    /// When Performance Stats last took a reading (four a second).
+    perf_at: Option<Instant>,
+    /// The machine's audio devices, listed off the UI thread as the
+    /// Settings tab opens.
+    devices: Arc<Mutex<Option<crate::audio::Devices>>>,
     /// Tool icons by `TextureId`, `None` while loading or when the image
     /// can't be had.
     icons: HashMap<String, Icon>,
@@ -177,8 +239,15 @@ impl Default for CoreGuiView {
             draft: None,
             chat: Vec::new(),
             bubbles: HashMap::new(),
-            volume: 0.8,
             actions: Vec::new(),
+            focus: None,
+            dropdown: None,
+            typing: None,
+            settings_scroll: ScrollHandle::new(),
+            page: settings_page::PageContext::default(),
+            perf: perf_stats::PerfStats::default(),
+            perf_at: None,
+            devices: Arc::default(),
             icons: HashMap::new(),
             arrived: Arc::default(),
             badges: Default::default(),
@@ -284,6 +353,96 @@ impl CoreGuiView {
         self.tab = Tab::People;
         self.confirm = None;
         self.draft = None;
+        self.focus = None;
+        self.dropdown = None;
+        self.typing = None;
+    }
+
+    fn set_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.focus = None;
+        if tab == Tab::Settings {
+            self.settings_opened();
+        }
+    }
+
+    /// Tab or Shift+Tab in the menu, L1/R1 on a gamepad: the next tab.
+    fn next_tab(&mut self, back: bool) {
+        let at = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
+        let len = Tab::ALL.len();
+        self.set_tab(
+            Tab::ALL[if back {
+                (at + len - 1) % len
+            } else {
+                (at + 1) % len
+            }],
+        );
+    }
+
+    /// A gamepad button pressed (`KeyCode` name) while the game view has
+    /// the pad: Start opens and closes the menu; in it, the D-pad walks,
+    /// A picks, B backs out and the bumpers switch tabs. Whether the menu
+    /// took it (the game never sees what it took).
+    pub(crate) fn gamepad(&mut self, code: &str) -> bool {
+        if self.state.is_none() {
+            return false;
+        }
+        if code == "ButtonStart" {
+            if self.menu {
+                self.menu = false;
+            } else {
+                self.open_menu();
+            }
+            return true;
+        }
+        if !self.menu {
+            return false;
+        }
+        let key = match code {
+            "DPadUp" => "up",
+            "DPadDown" => "down",
+            "DPadLeft" => "left",
+            "DPadRight" => "right",
+            "ButtonA" => "enter",
+            "ButtonB" => "escape",
+            "ButtonL1" => {
+                self.next_tab(true);
+                return true;
+            }
+            "ButtonR1" => {
+                self.next_tab(false);
+                return true;
+            }
+            _ => return true,
+        };
+        self.menu_key(key, false);
+        true
+    }
+
+    /// A key while the menu is up.
+    fn menu_key(&mut self, key: &str, shift: bool) {
+        if self.confirm.is_none()
+            && self.tab == Tab::Settings
+            && (self.dropdown.is_some() || self.typing.is_some() || key != "escape")
+            && self.settings_key(key, shift)
+        {
+            return;
+        }
+        match (self.confirm, key) {
+            (Some(_), "escape") => self.confirm = None,
+            (Some(confirm), "enter") => self.confirmed(confirm),
+            (None, "escape") => self.menu = false,
+            (None, "tab") => self.next_tab(shift),
+            (None, "r") => self.ask(Confirm::Respawn),
+            (None, "l") => self.ask(Confirm::Leave),
+            (None, "enter") => match self.focus {
+                Some(Focus::Footer(0)) => self.ask(Confirm::Leave),
+                Some(Focus::Footer(1)) => self.ask(Confirm::Respawn),
+                Some(Focus::Footer(_)) => self.menu = false,
+                _ => {}
+            },
+            _ => {}
+        }
     }
 
     /// A key while the game view has the keyboard: the menu and the chat
@@ -322,14 +481,7 @@ impl CoreGuiView {
         }
         if self.menu {
             if pressed {
-                match (self.confirm, key) {
-                    (Some(_), "escape") => self.confirm = None,
-                    (Some(confirm), "enter") => self.confirmed(confirm),
-                    (None, "escape") => self.menu = false,
-                    (None, "r") => self.ask(Confirm::Respawn),
-                    (None, "l") => self.ask(Confirm::Leave),
-                    _ => {}
-                }
+                self.menu_key(key, keystroke.modifiers.shift);
             }
             return true;
         }
@@ -363,6 +515,9 @@ impl CoreGuiView {
     /// Text typed or pasted (Ctrl+V, Cmd+V) into the chat bar, on one
     /// line. Whether the bar took it.
     pub(crate) fn paste(&mut self, text: &str) -> bool {
+        if self.menu && self.type_sensitivity(text) {
+            return true;
+        }
         let Some(draft) = self.draft.as_mut() else {
             return false;
         };
@@ -407,6 +562,59 @@ impl CoreGuiView {
         self.menu || self.draft.is_some()
     }
 
+    /// A Performance Stats reading; kept four times a second.
+    pub(crate) fn push_perf(&mut self, sample: PerfSample) {
+        if self
+            .perf_at
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(250))
+        {
+            self.perf_at = Some(Instant::now());
+            self.perf.push(sample);
+        }
+    }
+
+    /// Lists the audio devices again, for Input and Output Device.
+    fn list_devices(&self) {
+        let slot = self.devices.clone();
+        std::thread::spawn(move || {
+            let devices = crate::audio::devices();
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(devices);
+            }
+        });
+    }
+
+    /// Takes in a device list that came: the system's default first, as
+    /// "Default (its name)".
+    fn take_devices(&mut self) {
+        let Some((outputs, out_default, inputs, in_default)) =
+            self.devices.lock().ok().and_then(|mut d| d.take())
+        else {
+            return;
+        };
+        let list = |devices: Vec<crate::audio::DeviceInfo>, default: Option<String>| {
+            let named = devices
+                .iter()
+                .find(|d| Some(&d.name) == default.as_ref())
+                .map(|d| d.description.clone());
+            let first = settings_page::Device {
+                name: None,
+                label: match named {
+                    Some(name) => t!("coreset-default-device", name = name),
+                    None => t!("coreset-default").to_owned(),
+                },
+            };
+            std::iter::once(first)
+                .chain(devices.into_iter().map(|d| settings_page::Device {
+                    name: Some(d.name),
+                    label: d.description,
+                }))
+                .collect()
+        };
+        self.page.outputs = list(outputs, out_default);
+        self.page.inputs = list(inputs, in_default);
+    }
+
     /// The sim's latest state; its notifications join the ones still up.
     pub(crate) fn update(&mut self, mut state: CoreGui) {
         let now = Instant::now();
@@ -422,6 +630,11 @@ impl CoreGuiView {
             self.draft = None;
         }
         self.load_icons(state.hotbar.as_deref().unwrap_or_default());
+        self.page.dev_camera = state.dev_camera_mode;
+        self.page.dev_movement = state.dev_movement_mode;
+        self.page.mouse_lock_off = state.mouse_lock_off;
+        self.page.locales.clone_from(&state.locales);
+        self.take_devices();
         self.state = Some(state);
     }
 
@@ -455,7 +668,7 @@ impl CoreGuiView {
 
     pub(crate) fn clear(&mut self) {
         *self = CoreGuiView {
-            volume: self.volume,
+            page: std::mem::take(&mut self.page),
             icons: std::mem::take(&mut self.icons),
             arrived: self.arrived.clone(),
             // Set as Play (local) starts, before the run clears the rest.
@@ -491,7 +704,7 @@ fn bar_button(id: &'static str) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgba(BAR << 8 | 0xf2))
+        .bg(solid(BAR << 8 | 0xf2))
         .rounded_full()
         .cursor_pointer()
 }
@@ -595,7 +808,7 @@ fn player_list(
     let header = row()
         .h(px(18.))
         .pl(px(15.))
-        .text_size(px(13.))
+        .text_size(tpx(13.))
         .text_color(rgb(0xb8babf))
         .child(div().flex_1().child(t!("coregui-people")))
         .children(stats.iter().map(|name| {
@@ -608,15 +821,22 @@ fn player_list(
                 .truncate()
                 .child(name.clone())
         }));
+    // Under Performance Stats' strip while it shows, as the real client
+    // moves it.
+    let top = if crate::game_settings::get().performance_stats {
+        62. + perf_stats::HEIGHT
+    } else {
+        62.
+    };
     div()
         .absolute()
-        .top(px(62.))
+        .top(px(top))
         .right(px(5.))
         .w(px(165. + 77. * stats.len() as f32))
         .pt(px(6.))
         .pb(px(3.))
         .rounded(px(8.))
-        .bg(rgba(0x161619b8))
+        .bg(solid(0x161619b8))
         .text_color(rgb(WHITE))
         .child(
             div()
@@ -642,7 +862,7 @@ fn player_list(
                 .h(px(40.))
                 .when(!stats.is_empty(), |row| row.mt(px(4.)))
                 .pl(px(13.))
-                .text_size(px(16.))
+                .text_size(tpx(16.))
                 .child(
                     div()
                         .w(px(27.))
@@ -689,7 +909,7 @@ fn chat_line(line: &ChatLine, faded: bool) -> Div {
     let row = div()
         .flex()
         .flex_wrap()
-        .text_size(px(15.))
+        .text_size(tpx(15.))
         .line_height(px(18.))
         .text_color(rgb(WHITE))
         .when(faded, |this| this.opacity(0.9));
@@ -714,7 +934,7 @@ fn key_cap(label: &'static str) -> Div {
         .rounded(px(3.))
         .border_1()
         .border_color(rgb(WHITE))
-        .text_size(px(if label.len() > 1 { 9. } else { 12. }))
+        .text_size(tpx(if label.len() > 1 { 9. } else { 12. }))
         .font_weight(FontWeight::BOLD)
         .child(label)
 }
@@ -730,12 +950,10 @@ fn menu_button(id: &'static str, primary: bool) -> Stateful<Div> {
         .gap_3()
         .rounded(px(8.))
         .cursor_pointer()
-        .text_size(px(17.))
+        .text_size(tpx(17.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(WHITE))
-        .when(primary, |this| {
-            this.bg(rgb(BLUE)).border_2().border_color(rgb(0xffffff))
-        })
+        .when(primary, |this| this.bg(rgb(BLUE)))
         .when(!primary, |this| {
             this.bg(rgba(0x2a2c33e6))
                 .hover(|this| this.bg(rgba(0x3a3d46e6)))
@@ -763,7 +981,7 @@ fn name_label(text: &str, health: Option<f32>, at: Point<Pixels>) -> Div {
         .top(at.y - px(ASCENT))
         .w(px(300.))
         .h(px(18.))
-        .text_size(px(16.))
+        .text_size(tpx(16.))
         .line_height(px(18.));
     if !text.is_empty() {
         for (dx, dy) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)] {
@@ -813,7 +1031,7 @@ fn bubble(text: &str, at: Point<Pixels>) -> Div {
                 .rounded(px(14.))
                 .bg(rgba(0xd4d5d6f5))
                 .text_color(rgb(0x4a4c50))
-                .text_size(px(17.))
+                .text_size(tpx(17.))
                 .text_center()
                 .child(text.to_owned()),
         )
@@ -832,9 +1050,9 @@ fn toast(title: &str, text: &str) -> Div {
         .px_3()
         .py_2()
         .rounded(px(8.))
-        .bg(rgba(0x191b1de6))
+        .bg(solid(0x191b1de6))
         .text_color(rgb(WHITE))
-        .text_size(px(14.))
+        .text_size(tpx(14.))
         .child(div().font_weight(FontWeight::BOLD).child(title.to_owned()))
         .when(!text.is_empty(), |this| {
             this.child(div().text_color(rgb(0xc4c6ca)).child(text.to_owned()))
@@ -851,7 +1069,7 @@ fn joining() -> Div {
         .justify_center()
         .bg(rgb(0x191b1d))
         .text_color(rgb(0xc4c6ca))
-        .text_size(px(18.))
+        .text_size(tpx(18.))
         .child(t!("coregui-joining"))
 }
 
@@ -873,10 +1091,10 @@ fn kicked(message: &str) -> Div {
                 .rounded(px(8.))
                 .bg(rgba(0x191b1df2))
                 .text_color(rgb(WHITE))
-                .text_size(px(15.))
+                .text_size(tpx(15.))
                 .child(
                     div()
-                        .text_size(px(20.))
+                        .text_size(tpx(20.))
                         .font_weight(FontWeight::BOLD)
                         .child(t!("coregui-disconnected")),
                 )
@@ -892,7 +1110,7 @@ fn kicked(message: &str) -> Div {
                 .child(
                     div()
                         .text_color(rgb(0x8e9196))
-                        .text_size(px(13.))
+                        .text_size(tpx(13.))
                         .child(t!("coregui-kicked-hint")),
                 ),
         )
@@ -1024,7 +1242,7 @@ impl WorkspaceView {
             .flex()
             .rounded_t(px(8.))
             .bg(rgb(0x191b1d))
-            .text_size(px(17.))
+            .text_size(tpx(17.))
             .font_weight(FontWeight::SEMIBOLD)
             .children(
                 [
@@ -1077,14 +1295,14 @@ impl WorkspaceView {
                     .flex()
                     .items_center()
                     .rounded_full()
-                    .bg(rgba(0x0e1012b3))
+                    .bg(solid(0x0e1012b3))
                     .border_1()
                     .border_color(if focused {
                         rgba(0xffffff80)
                     } else {
                         rgba(0xffffff14)
                     })
-                    .text_size(px(15.))
+                    .text_size(tpx(15.))
                     .cursor_text()
                     .child(match core.draft.as_deref() {
                         Some(text) => div()
@@ -1154,7 +1372,7 @@ impl WorkspaceView {
             .w(px(840.))
             .max_w(relative(0.94))
             .rounded(px(10.))
-            .bg(rgba(MENU_PANEL))
+            .bg(solid(MENU_PANEL))
             .text_color(rgb(WHITE))
             .flex()
             .flex_col();
@@ -1193,7 +1411,7 @@ impl WorkspaceView {
                     .pt(px(158.))
                     .child(
                         div()
-                            .text_size(px(24.))
+                            .text_size(tpx(24.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(question),
                     )
@@ -1239,11 +1457,12 @@ impl WorkspaceView {
             );
         }
         let tabs = div()
-            .mx(px(24.))
+            .mx(px(20.))
             .h(px(if short { 48. } else { 60. }))
+            .flex_none()
             .flex()
             .border_b_1()
-            .border_color(rgba(0xffffff26))
+            .border_color(rgb(0x42494d))
             .children(Tab::ALL.into_iter().map(|tab| {
                 let on = tab == core.tab;
                 div()
@@ -1252,48 +1471,60 @@ impl WorkspaceView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap_2()
-                    .text_size(px(18.))
+                    .gap(px(12.))
+                    .text_size(tpx(16.))
+                    .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
-                    .text_color(if on { rgb(0xffffff) } else { rgb(0xa9abaf) })
-                    .when(on, |this| {
-                        this.font_weight(FontWeight::SEMIBOLD)
-                            .border_b(px(2.))
-                            .border_color(rgb(0xffffff))
-                    })
-                    .child(icon(tab.glyph(), 22.).when(!on, |this| this.opacity(0.7)))
+                    .text_color(if on { rgb(0xffffff) } else { rgb(0x898d90) })
+                    .when(on, |this| this.border_b(px(2.)).border_color(rgb(0xffffff)))
+                    .child(icon(tab.glyph(), 20.).when(!on, |this| this.opacity(0.7)))
                     .child(tab.label())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
-                            view.core_gui.tab = tab;
+                            view.core_gui.set_tab(tab);
                             cx.notify();
                         }),
                     )
             }));
-        let page = match core.tab {
-            Tab::People => self.menu_people(short),
-            Tab::Settings => self.menu_settings(cx),
-            tab => div()
-                .px(px(32.))
-                .pt(px(24.))
-                .text_size(px(16.))
-                .text_color(rgb(0xc4c6ca))
-                .child(match tab {
-                    Tab::Gallery => t!("coregui-gallery-empty"),
-                    Tab::Report => t!("coregui-report-empty"),
-                    _ => t!("coregui-help-controls"),
-                }),
+        let scroller = |page: Div| {
+            div()
+                .id("core-menu-page")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(page.pb(px(14.)))
         };
+        let page = match core.tab {
+            Tab::People => scroller(self.menu_people(short)),
+            Tab::Settings => self.menu_settings(cx),
+            tab => scroller(
+                div()
+                    .px(px(32.))
+                    .pt(px(24.))
+                    .text_size(tpx(16.))
+                    .text_color(rgb(0xc4c6ca))
+                    .child(match tab {
+                        Tab::Gallery => t!("coregui-gallery-empty"),
+                        Tab::Report => t!("coregui-report-empty"),
+                        _ => t!("coregui-help-controls"),
+                    }),
+            ),
+        };
+        let focused = |n: usize| core.focus == Some(Focus::Footer(n));
         let buttons = div()
             .px(px(20.))
             .pb(px(if short { 12. } else { 20. }))
+            .flex_none()
             .flex()
-            .gap(px(9.))
+            .gap(px(8.))
             .child(
                 menu_button("core-leave", false)
                     .flex_1()
+                    .when(focused(0), |this| {
+                        this.border_2().border_color(rgb(0xffffff))
+                    })
                     .child(key_cap("L"))
                     .child(t!("coregui-leave"))
                     .on_mouse_down(
@@ -1308,6 +1539,9 @@ impl WorkspaceView {
             .child(
                 menu_button("core-reset", false)
                     .flex_1()
+                    .when(focused(1), |this| {
+                        this.border_2().border_color(rgb(0xffffff))
+                    })
                     .when(!can_reset, |this| this.opacity(0.4).cursor_default())
                     .child(key_cap("R"))
                     .child(t!("coregui-respawn"))
@@ -1323,6 +1557,9 @@ impl WorkspaceView {
             .child(
                 menu_button("core-resume", true)
                     .flex_1()
+                    .when(focused(2), |this| {
+                        this.border_2().border_color(rgb(0xffffff))
+                    })
                     .child(key_cap("ESC"))
                     .child(t!("coregui-resume"))
                     .on_mouse_down(
@@ -1334,21 +1571,19 @@ impl WorkspaceView {
                         }),
                     ),
             );
-        backdrop.child(
-            panel
-                .child(tabs)
-                // A short viewport scrolls the page rather than clipping
-                // the People rows off under the buttons.
-                .child(
-                    div()
-                        .id("core-menu-page")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(page.pb(px(14.))),
-                )
-                .child(buttons),
-        )
+        let settings = core.tab == Tab::Settings;
+        backdrop
+            .child(
+                panel
+                    .relative()
+                    .child(tabs)
+                    // A short viewport scrolls the page rather than
+                    // clipping the People rows off under the buttons.
+                    .child(page)
+                    .child(buttons)
+                    .children(settings.then(|| self.settings_scrollbar()).flatten()),
+            )
+            .children(self.settings_dropdown(cx))
     }
 
     /// The menu's People page: Invite Friends, then everyone in the server.
@@ -1384,7 +1619,7 @@ impl WorkspaceView {
                     .gap(px(10.))
                     .rounded(px(6.))
                     .bg(rgba(0xffffff14))
-                    .text_size(px(17.))
+                    .text_size(tpx(17.))
                     .child(icon(Glyph::Invite, 22.))
                     .child(t!("coregui-invite-friends")),
             )
@@ -1395,7 +1630,7 @@ impl WorkspaceView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(22.))
+                            .text_size(tpx(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t!("coregui-in-server")),
                     )
@@ -1427,7 +1662,7 @@ impl WorkspaceView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(20.))
+                            .text_size(tpx(20.))
                             .font_weight(FontWeight::BOLD)
                             .child(initial.to_uppercase().to_string()),
                     )
@@ -1436,10 +1671,10 @@ impl WorkspaceView {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .child(div().text_size(px(18.)).child(player.display_name.clone()))
+                            .child(div().text_size(tpx(18.)).child(player.display_name.clone()))
                             .child(
                                 div()
-                                    .text_size(px(14.))
+                                    .text_size(tpx(14.))
                                     .text_color(rgb(0xc4c6ca))
                                     .child(format!("@{}", player.name)),
                             ),
@@ -1455,58 +1690,6 @@ impl WorkspaceView {
                             .child(icon(Glyph::Zoom, 24.)),
                     )
             }))
-    }
-
-    /// The menu's Settings page: the run's volume.
-    fn menu_settings(&self, cx: &mut Context<Self>) -> Div {
-        let volume = self.core_gui.volume;
-        let segments = (1..=10usize).map(|i| {
-            let level = i as f32 / 10.;
-            div()
-                .id(("core-volume", i))
-                .flex_1()
-                .h(px(16.))
-                .rounded(px(3.))
-                .cursor_pointer()
-                .bg(if level <= volume + 0.001 {
-                    rgb(0xffffff)
-                } else {
-                    rgba(0xffffff26)
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |view, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        let core = &mut view.core_gui;
-                        core.volume = if (core.volume - level).abs() < 0.001 && i == 1 {
-                            0.
-                        } else {
-                            level
-                        };
-                        core.actions.push(CoreAction::Volume(core.volume));
-                        cx.notify();
-                    }),
-                )
-        });
-        div().px(px(32.)).pt(px(24.)).child(
-            div()
-                .h(px(56.))
-                .px(px(20.))
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .rounded(px(6.))
-                .bg(rgba(0xffffff0d))
-                .text_size(px(17.))
-                .child(div().w(px(140.)).child(t!("coregui-volume")))
-                .child(div().flex_1().flex().gap_1().children(segments))
-                .child(
-                    div()
-                        .w(px(44.))
-                        .text_right()
-                        .child(format!("{:.0}", volume * 10.)),
-                ),
-        )
     }
 
     /// The test purchase dialog: Buy or Cancel, never real Robux; the other
@@ -1552,10 +1735,10 @@ impl WorkspaceView {
                     .rounded(px(10.))
                     .bg(rgba(0x191b1df2))
                     .text_color(rgb(WHITE))
-                    .text_size(px(15.))
+                    .text_size(tpx(15.))
                     .child(
                         div()
-                            .text_size(px(20.))
+                            .text_size(tpx(20.))
                             .font_weight(FontWeight::BOLD)
                             .child(title.to_owned()),
                     )
@@ -1586,9 +1769,9 @@ impl WorkspaceView {
                 .justify_center()
                 .px(px(1.))
                 .rounded(px(2.))
-                .bg(rgba(0x191b1f80))
+                .bg(solid(0x191b1f80))
                 .text_color(rgb(0xffffff))
-                .text_size(px(15.))
+                .text_size(tpx(15.))
                 .line_height(px(17.))
                 .cursor_pointer()
                 .child(match icon {
@@ -1598,7 +1781,7 @@ impl WorkspaceView {
                         .text_center()
                         .overflow_hidden()
                         .font_family(HOTBAR_FONT)
-                        .text_size(px(12.))
+                        .text_size(tpx(12.))
                         .line_height(px(14.))
                         .child(slot.name.clone()),
                 })
@@ -1607,7 +1790,7 @@ impl WorkspaceView {
                         .absolute()
                         .top(px(1.))
                         .left(px(3.))
-                        .text_size(px(15.))
+                        .text_size(tpx(15.))
                         .child(format!("{}", (i + 1) % 10)),
                 )
                 .when(slot.held, |this| {
@@ -1652,6 +1835,8 @@ impl WorkspaceView {
         {
             return None;
         }
+        let settings = crate::game_settings::get();
+        set_preferences(&settings);
         let mut root = div().absolute().inset_0();
         if client_font(cx) {
             root = root.font_family(FONT);
@@ -1665,7 +1850,8 @@ impl WorkspaceView {
                 root = root.child(vignette());
             }
             let scale = window.scale_factor();
-            for label in &state.labels {
+            let names = crate::game_settings::get().player_names;
+            for label in state.labels.iter().filter(|l| names || !l.player) {
                 if let Some(at) = self.project_world(glam::Vec3::from(label.at), scale) {
                     root = root.child(name_label(&label.text, label.health, at));
                 }
@@ -1698,6 +1884,9 @@ impl WorkspaceView {
             }
             if let Some((now, max)) = state.health.filter(|(now, max)| now < max) {
                 root = root.child(health(share(now, max)));
+            }
+            if settings.performance_stats {
+                root = root.child(self.perf_strip(cx)).children(self.perf_detail());
             }
         }
         if !core.toasts.is_empty() {

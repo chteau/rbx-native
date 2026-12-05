@@ -347,3 +347,79 @@ fn tool_icons_rig_labels_and_script_enabled() {
         "no label over yourself"
     );
 }
+
+#[test]
+fn the_menus_settings_reach_user_game_settings_and_gui_service() {
+    let probe = r#"
+local s = UserSettings():GetService("UserGameSettings")
+local g = game:GetService("GuiService")
+task.wait(0.2)
+print("SET", s.ComputerMovementMode.Value, s.MouseSensitivity,
+    g.PreferredTextSize.Value,
+    g.ReducedMotionEnabled, s:GetCameraYInvertValue())
+"#;
+    let mut session = Session::new(place("", probe)).expect("the place runs");
+    session.start();
+    session.act(
+        Peer::Client(0),
+        rbx_sim::replay::Action::UserSettings(rbx_lua::server::UserSettings {
+            movement_mode: 2,
+            mouse_sensitivity: 0.5,
+            camera_inverted: true,
+            player_names: false,
+            ui_navigation: false,
+            text_size: 3,
+            reduced_motion: true,
+            ..Default::default()
+        }),
+    );
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(1.0);
+    let lines = session.sim_mut(Peer::Client(0)).unwrap().take_output();
+    let line = lines
+        .lines()
+        .iter()
+        .find(|l| l.starts_with("SET"))
+        .cloned()
+        .unwrap_or_else(|| panic!("{:?}", lines.lines()));
+    assert_eq!(line, "SET 2 0.5 3 true -1");
+}
+
+const NAVIGABLE: &str = r#"
+local gui = Instance.new("ScreenGui")
+local function button(name, y)
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Size = UDim2.fromOffset(100, 40)
+	b.Position = UDim2.fromOffset(20, y)
+	b.Parent = gui
+	b.Activated:Connect(function() print("CLICKED", name) end)
+	return b
+end
+button("Top", 20)
+button("Bottom", 120)
+gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+"#;
+
+#[test]
+fn backslash_navigates_the_gui_and_enter_clicks() {
+    let mut session = playing("", NAVIGABLE);
+    for code in ["BackSlash", "Down", "Return"] {
+        for down in [true, false] {
+            session.input(
+                0,
+                rbx_sim::Input::Key {
+                    code: code.into(),
+                    down,
+                },
+            );
+            session.run_for(0.1);
+        }
+    }
+    let lines = session.sim_mut(Peer::Client(0)).unwrap().take_output();
+    assert!(
+        lines.lines().iter().any(|l| l == "CLICKED Bottom"),
+        "{:?}",
+        lines.lines()
+    );
+}

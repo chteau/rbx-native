@@ -924,6 +924,14 @@ impl Headless {
             .with_renderer(|renderer, _, _| renderer.set_pseudo_locale(locale));
     }
 
+    /// Draws every `AutoLocalize` GUI text the place's `LocalizationTable`s
+    /// translate in the player's language (the Escape menu's Game
+    /// Language), `None` as written. Display-only.
+    pub fn set_translations(&mut self, translations: Option<std::sync::Arc<crate::Translations>>) {
+        self.offscreen
+            .with_renderer(|renderer, _, _| renderer.set_translations(translations));
+    }
+
     /// Draws a `TextBox` as it is typed in, selection, scroll and all, from
     /// the next [`Headless::render_gui`] on; `None` draws every box plainly.
     pub fn set_gui_text_edit(&mut self, edit: Option<crate::GuiTextEdit>) {

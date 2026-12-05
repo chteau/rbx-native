@@ -477,7 +477,8 @@ local userSettings
 function M.UserSettings()
 	if not userSettings then
 		userSettings = host.new("UserSettings", "UserSettings")
-		local gameSettings = host.new("UserGameSettings", "UserGameSettings")
+		local gameSettings, id = host.new("UserGameSettings", "UserGameSettings")
+		host.user_settings(id)
 		gameSettings.Parent = userSettings
 	end
 	return userSettings
@@ -497,11 +498,10 @@ function USER.IsUserFeatureEnabled(_, _name)
 	return false
 end
 
--- UserGameSettings' methods: what the menu would show and the player's own
--- choices, none of which Local Run has a menu for.
+-- UserGameSettings' methods, over what the Escape menu's Settings set.
 local GAME_SETTINGS = {
 	GetCameraYInvertValue = function()
-		return 1
+		return if host.camera_inverted() then -1 else 1
 	end,
 	GetOnboardingCompleted = function()
 		return false
@@ -510,7 +510,7 @@ local GAME_SETTINGS = {
 		return false
 	end,
 	InFullScreen = function()
-		return false
+		return host.fullscreen()
 	end,
 	InStudioMode = function()
 		return false
