@@ -95,6 +95,10 @@ return function(ch, step, origin, truss, water)
 		)
 	end
 	out.inventory = table.concat(inventory, " | ")
+	-- How far the listener (the camera) is from the sounds at rest: the
+	-- roll-off turns that into the level heard.
+	local camera = workspace.CurrentCamera
+	out.listener_distance = r((camera.CFrame.Position - root.Position).Magnitude, 1)
 	local script = Players.LocalPlayer:WaitForChild("PlayerScripts"):FindFirstChild("RbxCharacterSounds")
 	out.sounds_script = script and script.ClassName or "none"
 

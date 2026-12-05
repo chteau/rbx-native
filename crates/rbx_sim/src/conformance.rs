@@ -468,6 +468,7 @@ pub const TESTS: &[Test] = &[
             ("*.vol", 0.05),
             ("*.vol_off", 0.05),
             ("*.pitch", 0.01),
+            ("listener_distance", 0.5),
         ],
     },
     Test {
