@@ -44,3 +44,6 @@ coregui-emotes-select = Select an Emote
 coregui-emotes-none = No Emotes equipped
 coregui-emotes-unavailable = You can't use Emotes right now.
 coregui-emotes-r15 = Switch to your R15 avatar to play Emote.
+coregui-topbar-captures = Captures
+coregui-topbar-leaderboard = Leaderboard
+coregui-topbar-emotes = Emotes

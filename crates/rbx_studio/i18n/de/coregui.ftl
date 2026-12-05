@@ -44,3 +44,6 @@ coregui-emotes-select = Wählen Sie ein Emote
 coregui-emotes-none = Keine Emotes ausgerüstet
 coregui-emotes-unavailable = Sie können gerade keine Emotes verwenden.
 coregui-emotes-r15 = Wechseln Sie zu Ihrem R15-Avatar, um Emotes abzuspielen.
+coregui-topbar-captures = Aufnahmen
+coregui-topbar-leaderboard = Bestenliste
+coregui-topbar-emotes = Emotes

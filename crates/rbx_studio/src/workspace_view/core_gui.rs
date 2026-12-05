@@ -13,6 +13,7 @@ mod emotes;
 mod icons;
 mod perf_stats;
 pub(crate) mod settings_page;
+mod topbar_menu;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -228,6 +229,8 @@ pub(crate) struct CoreGuiView {
     /// first moments under a loading screen.
     pub(crate) joining: bool,
     wheel: emotes::Wheel,
+    /// The top bar's menu button dropdown.
+    top: topbar_menu::TopMenu,
 }
 
 impl Default for CoreGuiView {
@@ -260,6 +263,7 @@ impl Default for CoreGuiView {
             badges: Default::default(),
             joining: false,
             wheel: emotes::Wheel::default(),
+            top: topbar_menu::TopMenu::default(),
         }
     }
 }
@@ -358,6 +362,7 @@ impl CoreGuiView {
 
     fn open_menu(&mut self) {
         self.set_wheel(false);
+        self.close_top_menu();
         self.menu = true;
         self.tab = Tab::People;
         self.confirm = None;
@@ -395,6 +400,11 @@ impl CoreGuiView {
     pub(crate) fn gamepad(&mut self, code: &str) -> bool {
         if self.state.is_none() {
             return false;
+        }
+        if !self.menu {
+            if let Some(taken) = self.top_pad(code) {
+                return taken;
+            }
         }
         if code == "ButtonStart" {
             if self.menu {
@@ -491,6 +501,12 @@ impl CoreGuiView {
         if self.menu {
             if pressed {
                 self.menu_key(key, keystroke.modifiers.shift);
+            }
+            return true;
+        }
+        if self.top.open && key == "escape" {
+            if pressed {
+                self.close_top_menu();
             }
             return true;
         }
@@ -1154,8 +1170,8 @@ impl WorkspaceView {
             .then(|| Point::new(px(pixel.x / scale), px(pixel.y / scale)))
     }
 
-    /// The top bar: the menu button, then the pill with the menu and chat
-    /// toggles.
+    /// The top bar: the logo (the Escape menu), then the pill with the
+    /// dropdown's button and the chat toggle.
     fn core_topbar(&self, chat: bool, cx: &mut Context<Self>) -> Div {
         let menu = || {
             cx.listener(|view: &mut Self, _: &MouseDownEvent, _, cx| {
@@ -1190,8 +1206,35 @@ impl WorkspaceView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon(Glyph::Menu, 24.))
-                            .on_mouse_down(MouseButton::Left, menu()),
+                            .child(
+                                div()
+                                    .size(px(36.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    // Lit while its dropdown is open, as the client's is.
+                                    .when(self.core_gui.top.open, |lit| lit.bg(solid(0x353b45ff)))
+                                    .when(self.core_gui.top_pad_on_button(), |ring| {
+                                        ring.border_2().border_color(solid(WHITE << 8 | 0xff))
+                                    })
+                                    .child(icon(
+                                        if self.core_gui.top.open {
+                                            Glyph::Close
+                                        } else {
+                                            Glyph::Menu
+                                        },
+                                        24.,
+                                    )),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    view.core_gui.toggle_top_menu();
+                                    cx.notify();
+                                }),
+                            ),
                     )
                     .when(chat, |this| {
                         let open = self.core_gui.chat_open;
@@ -1930,6 +1973,7 @@ impl WorkspaceView {
             }
             if state.topbar {
                 root = root.child(self.core_topbar(state.chat, cx));
+                root = root.children(core.topbar_menu(cx));
             }
         }
         if let Some((title, line)) = &core.purchase {
