@@ -1058,18 +1058,14 @@ impl Humanoids {
             c.depth = (water - 0.5) * 4.0;
             c.surfacing = surfacing;
             c.rising = vy > SWIM_RISING;
-            c.wading =
-                floor.is_some() && water < 0.75 && c.tilt[0] < std::f64::consts::FRAC_PI_4;
+            c.wading = floor.is_some() && water < 0.75 && c.tilt[0] < std::f64::consts::FRAC_PI_4;
             c.wading
         });
         match state {
             // Up or down (SwimMove `_*_jumphold_states`: Jump held from deep
             // down goes Swimming > Jumping > Freefall > Swimming every three
             // frames until it's out).
-            State::Freefall
-                if wet
-                    && self.enabled(id, State::Swimming) =>
-            {
+            State::Freefall if wet && self.enabled(id, State::Swimming) => {
                 self.change(id, State::Swimming)
             }
             // Put or walked in with its root under, it swims straight away
@@ -1094,11 +1090,7 @@ impl Humanoids {
             // still under that touches the bottom keeps swimming (WaterEntry
             // `*_pool48_states`), and an R6 never stands up out of it (Swim
             // `r6_shelf_state`).
-            State::Swimming
-                if wading && rig == Some(Rig::R15) =>
-            {
-                self.change(id, State::GettingUp)
-            }
+            State::Swimming if wading && rig == Some(Rig::R15) => self.change(id, State::GettingUp),
             // Out of it through the side or the top: getting up, then running
             // or falling from there (CharacterSounds `swim`: up 4 frames
             // before the water's edge, then 12 frames of falling). Bobbing a

@@ -2065,7 +2065,11 @@ mod tests {
         let scripts = *place
             .root_refs()
             .iter()
-            .find(|r| place.get(**r).is_some_and(|i| i.class() == "ServerScriptService"))
+            .find(|r| {
+                place
+                    .get(**r)
+                    .is_some_and(|i| i.class() == "ServerScriptService")
+            })
             .expect("bare_place has ServerScriptService");
         let script = place.new_instance("Script", "Fill", Some(scripts));
         let fill = "workspace.Terrain:FillBlock(CFrame.new(0, -8, 0), Vector3.new(16, 8, 16), \
@@ -2079,7 +2083,11 @@ mod tests {
         place.take_changes();
         let mut session = rbx_sim::Session::new(place.clone()).expect("the place runs");
         session.start();
-        let shown = session.sim(rbx_sim::Peer::Server).expect("server").dom().clone();
+        let shown = session
+            .sim(rbx_sim::Peer::Server)
+            .expect("server")
+            .dom()
+            .clone();
         let terrain = super::all_refs(&shown)
             .into_iter()
             .find(|r| shown.get(*r).is_some_and(|i| i.class() == "Terrain"))
@@ -2091,7 +2099,10 @@ mod tests {
             _ => Vec::new(),
         };
         let grid = rbx_terrain::smooth_grid::decode(&grid).unwrap_or_default();
-        assert!(grid.get([0, -2, 0]).water_fraction() > 0.0, "filled before the first tick");
+        assert!(
+            grid.get([0, -2, 0]).water_fraction() > 0.0,
+            "filled before the first tick"
+        );
         assert!(changes_between(&place, &shown).contains(&rbx_dom::Change::Added(terrain)));
     }
 

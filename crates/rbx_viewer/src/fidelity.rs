@@ -357,7 +357,9 @@ impl Builder {
         if self.live {
             let center = [0, 1, 2].map(|i| (min[i] + max[i]) / 2.0);
             let size = [0, 1, 2].map(|i| max[i] - min[i]);
-            let marker = self.dom.new_instance("Part", WATER_MARKER, Some(self.world));
+            let marker = self
+                .dom
+                .new_instance("Part", WATER_MARKER, Some(self.world));
             self.set(marker, "Anchored", Variant::Bool(true));
             self.set(marker, "size", vec3(size));
             self.set(marker, "CFrame", Variant::CFrame(at(center)));
@@ -425,7 +427,10 @@ impl Builder {
                 .copied()
                 .find(|c| self.dom.get(*c).is_some_and(|i| i.class() == "Terrain"))
         });
-        found.unwrap_or_else(|| self.dom.new_instance("Terrain", "Terrain", Some(self.world)))
+        found.unwrap_or_else(|| {
+            self.dom
+                .new_instance("Terrain", "Terrain", Some(self.world))
+        })
     }
 
     /// The Baseplate template's floor without its stud texture: 2048 studs

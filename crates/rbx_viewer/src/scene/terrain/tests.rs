@@ -147,6 +147,8 @@ fn water_a_script_fills_far_out_and_digs_again_resyncs_its_chunks() {
     // The dug chunk and the neighbours whose meshes share its border.
     let dug = ChunkKey::containing([10_509, 0, 0]);
     assert!(changed.contains(&dug));
-    assert!(changed.iter().all(|k| k.x == dug.x && k.y >= -1 && k.z >= -1));
+    assert!(changed
+        .iter()
+        .all(|k| k.x == dug.x && k.y >= -1 && k.z >= -1));
     assert_eq!(scene.terrain().unwrap().grid, grid);
 }

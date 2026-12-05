@@ -120,7 +120,10 @@ pub fn decode(bytes: &[u8]) -> Result<VoxelGrid, SmoothGridError> {
 /// newer copy of the terrain merged over edits of one's own elsewhere. Only
 /// chunks whose bytes differ are decoded.
 pub fn apply_delta(grid: &mut VoxelGrid, old: &[u8], new: &[u8]) -> Result<(), SmoothGridError> {
-    let chunks = |bytes: &[u8]| -> Result<std::collections::HashMap<ChunkKey, std::ops::Range<usize>>, SmoothGridError> {
+    let chunks = |bytes: &[u8]| -> Result<
+        std::collections::HashMap<ChunkKey, std::ops::Range<usize>>,
+        SmoothGridError,
+    > {
         Ok(if bytes.is_empty() {
             Default::default()
         } else {

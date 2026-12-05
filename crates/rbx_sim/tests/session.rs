@@ -800,7 +800,10 @@ fn terrain_a_script_edits_mid_run_reaches_the_clients_view() {
         s.step();
         seen.extend(s.clients[0].sim.take_view_changes());
     }
-    assert!(!water_at(&s, [0, -5, 0]).1, "the clear never reached the client");
+    assert!(
+        !water_at(&s, [0, -5, 0]).1,
+        "the clear never reached the client"
+    );
     assert!(water_at(&s, [3, -5, 3]).1);
     assert!(written(&seen), "the clear never reached the view");
     assert!(
@@ -834,7 +837,10 @@ fn terrain_exists_in_a_place_saved_without_one() {
         s.step();
         printed(&mut s, &mut lines);
     }
-    assert!(has(&lines, Peer::Server, "Enum.Material.Water"), "{lines:#?}");
+    assert!(
+        has(&lines, Peer::Server, "Enum.Material.Water"),
+        "{lines:#?}"
+    );
 }
 
 #[test]
