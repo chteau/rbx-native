@@ -277,6 +277,8 @@ pub struct Character {
     surfacing: bool,
     /// Already rising fast, as under water with Jump held.
     rising: bool,
+    /// Swimming but stopped and upright over a floor it can stand on.
+    wading: bool,
     /// The floor's velocity under the root, zero with no floor.
     floor_velocity: [f64; 3],
     walk_to: Option<WalkTo>,
@@ -737,6 +739,7 @@ impl Humanoids {
                 depth: -2.0,
                 surfacing: false,
                 rising: false,
+                wading: false,
                 floor_velocity: [0.0; 3],
                 walk_to: None,
                 running: 0.0,
@@ -1011,9 +1014,10 @@ impl Humanoids {
             (c.state, c.age, c.root, c.stand, c.half, c.yaw, c.fresh);
         let floor = world.floor_under(root, stand, [half[0], half[2]], yaw, SENSOR_REACH);
         let vy = world.part_velocity(root).map_or(0.0, |v| v[1]);
-        // `FloorMaterial`: the floor's material, Air with none.
+        // `FloorMaterial`: the floor's material, Air with none, and while
+        // swimming (Swim `*_shelf`: over the shelf, and an R6 standing on it).
         const AIR: u32 = 1792;
-        let material = floor.map_or(AIR, |f| {
+        let material = floor.filter(|_| state != State::Swimming).map_or(AIR, |f| {
             f.terrain_material
                 .unwrap_or_else(|| enum_value(dom, db, f.part, "Material"))
         });
@@ -1049,11 +1053,13 @@ impl Humanoids {
                 let above = rapier3d::prelude::Vector::new(0.0, SWIM_JUMP_DEPTH, 0.0);
                 terrain.water_at(p.translation + above) < 0.5
             });
-        let upright = self.characters.get_mut(&id).is_some_and(|c| {
+        let wading = self.characters.get_mut(&id).is_some_and(|c| {
             c.depth = (water - 0.5) * 4.0;
             c.surfacing = surfacing;
             c.rising = vy > SWIM_RISING;
-            c.tilt[0] < std::f64::consts::FRAC_PI_4
+            c.wading =
+                floor.is_some() && water < 0.75 && c.tilt[0] < std::f64::consts::FRAC_PI_4;
+            c.wading
         });
         match state {
             // Up or down (SwimMove `_*_jumphold_states`: Jump held from deep
@@ -1088,7 +1094,7 @@ impl Humanoids {
             // `*_pool48_states`), and an R6 never stands up out of it (Swim
             // `r6_shelf_state`).
             State::Swimming
-                if floor.is_some() && water < 0.75 && upright && rig == Some(Rig::R15) =>
+                if wading && rig == Some(Rig::R15) =>
             {
                 self.change(id, State::GettingUp)
             }
@@ -1226,6 +1232,10 @@ impl Humanoids {
             s if s.grounded() => DriveMode::Ground,
             State::Jumping | State::Freefall => DriveMode::Air,
             State::Climbing => DriveMode::Climb,
+            // An R6 stands on a floor it finds while still Swimming (Swim
+            // `r6_shelf_y`: 0.62 over the surface stopped on the shelf, at
+            // an R15's standing height, against -0.2 swimming over it).
+            State::Swimming if c.wading && c.rig == Rig::R6 => DriveMode::Ground,
             State::Swimming => DriveMode::Swim,
             State::Seated if reference(dom, id, "SeatPart").is_none() => DriveMode::Ground,
             _ => DriveMode::Off,
