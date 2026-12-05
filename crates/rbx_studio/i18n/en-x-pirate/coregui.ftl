@@ -38,3 +38,9 @@ coregui-volume = Volume
 coregui-purchase-buy = Buy (test)
 coregui-purchase-allow = Allow (test)
 coregui-cancel = Belay
+
+# Emotes menu
+coregui-emotes-select = Pick yer jig
+coregui-emotes-none = No jigs in yer sea chest
+coregui-emotes-unavailable = Ye can't be jiggin' right now.
+coregui-emotes-r15 = Swap to yer R15 hull to dance a jig.

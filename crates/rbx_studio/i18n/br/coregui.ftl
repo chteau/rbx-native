@@ -38,3 +38,9 @@ coregui-volume = Ampled
 coregui-purchase-buy = Prenañ (amprouiñ)
 coregui-purchase-allow = Aotren (amprouiñ)
 coregui-cancel = Nullañ
+
+# Lañser an emotes
+coregui-emotes-select = Dibabit un emote
+coregui-emotes-none = Emote ebet aozet
+coregui-emotes-unavailable = Ne c'hellit ket implijout emotes bremañ.
+coregui-emotes-r15 = Tremenit d'hoc'h avatar R15 evit c'hoari un emote.

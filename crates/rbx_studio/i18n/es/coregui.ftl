@@ -38,3 +38,9 @@ coregui-volume = Volumen
 coregui-purchase-buy = Comprar (prueba)
 coregui-purchase-allow = Permitir (prueba)
 coregui-cancel = Cancelar
+
+# Menú de emotes
+coregui-emotes-select = Elige un emote
+coregui-emotes-none = No tienes emotes equipados
+coregui-emotes-unavailable = No puedes usar emotes ahora mismo.
+coregui-emotes-r15 = Cambia a tu avatar R15 para usar emotes.

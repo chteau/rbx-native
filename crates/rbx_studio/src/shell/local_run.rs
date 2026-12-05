@@ -1756,6 +1756,8 @@ impl Shell {
             match action {
                 CoreAction::Say(text) => run.session.act(run.view, Action::Chat(text)),
                 CoreAction::Reset => run.session.act(run.view, Action::Reset),
+                CoreAction::EmotesMenu(open) => run.session.act(run.view, Action::EmotesMenu(open)),
+                CoreAction::PlayEmote(slot) => run.session.act(run.view, Action::PlayEmote(slot)),
                 CoreAction::Settings(_) => {}
                 CoreAction::Purchase(bought) => {
                     if let Some(prompt) = run.prompts.pop_front() {

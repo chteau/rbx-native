@@ -3,11 +3,13 @@
 //! the top bar's menu and chat buttons, the People list with `leaderstats`,
 //! the chat window and bubbles, the backpack hotbar, health once hurt, the
 //! red edge on death, the Escape menu with its respawn and leave
-//! confirmations, notifications and the message a kicked player gets.
+//! confirmations, the emotes menu, notifications and the message a kicked
+//! player gets.
 //! Our own drawing and icons from the sim's state (`rbx_sim::gui::CoreGui`);
 //! nothing here copies Roblox's CoreScripts or images. Each part shows only
 //! while the game leaves its `CoreGuiType` (and `TopbarEnabled`) on.
 
+mod emotes;
 mod icons;
 mod perf_stats;
 pub(crate) mod settings_page;
@@ -73,6 +75,10 @@ pub(crate) enum CoreAction {
     Settings(crate::game_settings::GameSettings),
     /// The test purchase dialog closed: bought or cancelled.
     Purchase(bool),
+    /// The emotes menu opened or closed.
+    EmotesMenu(bool),
+    /// The emotes menu's pick: the emote in this slot.
+    PlayEmote(u8),
 }
 
 /// The Escape menu's tabs.
@@ -221,6 +227,7 @@ pub(crate) struct CoreGuiView {
     /// Play (local)'s players are still joining: the server runs its
     /// first moments under a loading screen.
     pub(crate) joining: bool,
+    wheel: emotes::Wheel,
 }
 
 impl Default for CoreGuiView {
@@ -252,6 +259,7 @@ impl Default for CoreGuiView {
             arrived: Arc::default(),
             badges: Default::default(),
             joining: false,
+            wheel: emotes::Wheel::default(),
         }
     }
 }
@@ -349,6 +357,7 @@ impl CoreGuiView {
     }
 
     fn open_menu(&mut self) {
+        self.set_wheel(false);
         self.menu = true;
         self.tab = Tab::People;
         self.confirm = None;
@@ -484,6 +493,9 @@ impl CoreGuiView {
                 self.menu_key(key, keystroke.modifiers.shift);
             }
             return true;
+        }
+        if let Some(taken) = self.wheel_key(keystroke, pressed) {
+            return taken;
         }
         match key {
             "escape" => {
@@ -636,6 +648,8 @@ impl CoreGuiView {
         self.page.locales.clone_from(&state.locales);
         self.take_devices();
         self.state = Some(state);
+        self.update_wheel();
+        self.load_wheel_pictures();
     }
 
     /// Starts loading the hotbar's icons not asked for yet, and takes in the
@@ -645,25 +659,30 @@ impl CoreGuiView {
             self.icons.extend(arrived.drain(..));
         }
         for slot in slots {
-            if slot.icon.is_empty() || self.icons.contains_key(&slot.icon) {
-                continue;
-            }
-            self.icons.insert(slot.icon.clone(), None);
-            let (uri, arrived) = (slot.icon.clone(), self.arrived.clone());
-            std::thread::spawn(move || {
-                let image = rbx_viewer::asset_bytes(&uri)
-                    .ok()
-                    .and_then(|bytes| image::load_from_memory(&bytes).ok())
-                    .and_then(|image| {
-                        let image = image.to_rgba8();
-                        let (w, h) = image.dimensions();
-                        crate::render_image::to_render_image(image.into_raw(), w, h)
-                    });
-                if let Ok(mut arrived) = arrived.lock() {
-                    arrived.push((uri, image));
-                }
-            });
+            self.load_image(&slot.icon);
         }
+    }
+
+    /// Starts loading the image at `uri`, once.
+    fn load_image(&mut self, uri: &str) {
+        if uri.is_empty() || self.icons.contains_key(uri) {
+            return;
+        }
+        self.icons.insert(uri.to_owned(), None);
+        let (uri, arrived) = (uri.to_owned(), self.arrived.clone());
+        std::thread::spawn(move || {
+            let image = rbx_viewer::asset_bytes(&uri)
+                .ok()
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .and_then(|image| {
+                    let image = image.to_rgba8();
+                    let (w, h) = image.dimensions();
+                    crate::render_image::to_render_image(image.into_raw(), w, h)
+                });
+            if let Ok(mut arrived) = arrived.lock() {
+                arrived.push((uri, image));
+            }
+        });
     }
 
     pub(crate) fn clear(&mut self) {
@@ -1889,6 +1908,10 @@ impl WorkspaceView {
                 root = root.child(self.perf_strip(cx)).children(self.perf_detail());
             }
         }
+        if let Some(wheel) = core.emote_wheel(cx) {
+            root = root.child(wheel);
+        }
+        root = root.children(core.emote_notice(window));
         if !core.toasts.is_empty() {
             root = root.child(
                 div()
