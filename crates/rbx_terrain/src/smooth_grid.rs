@@ -115,6 +115,41 @@ pub fn decode(bytes: &[u8]) -> Result<VoxelGrid, SmoothGridError> {
     Ok(grid)
 }
 
+/// Writes into `grid` every voxel that differs between the `SmoothGrid`
+/// blobs `old` and `new` and leaves the rest of it alone: someone else's
+/// newer copy of the terrain merged over edits of one's own elsewhere. Only
+/// chunks whose bytes differ are decoded.
+pub fn apply_delta(grid: &mut VoxelGrid, old: &[u8], new: &[u8]) -> Result<(), SmoothGridError> {
+    let chunks = |bytes: &[u8]| -> Result<std::collections::HashMap<ChunkKey, std::ops::Range<usize>>, SmoothGridError> {
+        Ok(if bytes.is_empty() {
+            Default::default()
+        } else {
+            index(bytes)?.into_iter().collect()
+        })
+    };
+    let (before, after) = (chunks(old)?, chunks(new)?);
+    let air = || vec![Cell::AIR; CHUNK_CELLS].into_boxed_slice();
+    let mut keys: Vec<ChunkKey> = before.keys().chain(after.keys()).copied().collect();
+    keys.sort_unstable_by_key(|k| (k.x, k.y, k.z));
+    keys.dedup();
+    for key in keys {
+        let (was, is) = (before.get(&key), after.get(&key));
+        if was.and_then(|r| old.get(r.clone())) == is.and_then(|r| new.get(r.clone())) {
+            continue;
+        }
+        let was = was.map_or_else(|| Ok(air()), |r| decode_chunk(old, r.clone()))?;
+        let is = is.map_or_else(|| Ok(air()), |r| decode_chunk(new, r.clone()))?;
+        let origin = key.origin();
+        for (i, (a, b)) in was.iter().zip(is.iter()).enumerate() {
+            if a != b {
+                let local = crate::grid::local_of_index(i);
+                grid.set([0, 1, 2].map(|axis| origin[axis] + local[axis]), *b);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One chunk's voxels, from a range [`index`] found.
 pub fn decode_chunk(
     bytes: &[u8],

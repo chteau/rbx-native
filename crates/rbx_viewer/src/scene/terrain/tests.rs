@@ -111,3 +111,42 @@ fn grass_follows_decoration_length_and_wind_without_a_reload() {
     assert!((grass.length - 0.2).abs() < 1e-6);
     assert_eq!(grass.wind, Vec3::new(10.0, 0.0, 5.0));
 }
+
+/// What a running game writes into `SmoothGrid` after load, 42,000 studs
+/// out as a test place's water is, then a hole it digs: each re-meshes the
+/// chunks it touched and keeps the rest.
+#[test]
+fn water_a_script_fills_far_out_and_digs_again_resyncs_its_chunks() {
+    let mut dom = place(None);
+    let database = database();
+    let mut scene = crate::scene::Scene::from_dom(&dom, &database).unwrap();
+    let mut grid = VoxelGrid::new();
+    for x in 10_500..10_510 {
+        grid.set([x, 0, 0], Cell::full(Material::Water));
+    }
+    let write = |dom: &mut WeakDom, grid: &VoxelGrid| {
+        dom.get_mut(Ref::new(2)).unwrap().properties_mut().insert(
+            "SmoothGrid".into(),
+            Variant::Unknown {
+                type_id: 1,
+                raw: rbx_terrain::smooth_grid::encode(grid),
+            },
+        );
+    };
+    write(&mut dom, &grid);
+    let layers = scene.materials().layers();
+    let changed = scene.resync_terrain(&dom, &database, layers).unwrap();
+    assert!(changed.contains(&ChunkKey::containing([10_500, 0, 0])));
+    let terrain = scene.terrain().unwrap();
+    assert!(terrain.error.is_none(), "{:?}", terrain.error);
+    assert!(terrain.has_water());
+
+    grid.set([10_509, 0, 0], Cell::AIR);
+    write(&mut dom, &grid);
+    let changed = scene.resync_terrain(&dom, &database, layers).unwrap();
+    // The dug chunk and the neighbours whose meshes share its border.
+    let dug = ChunkKey::containing([10_509, 0, 0]);
+    assert!(changed.contains(&dug));
+    assert!(changed.iter().all(|k| k.x == dug.x && k.y >= -1 && k.z >= -1));
+    assert_eq!(scene.terrain().unwrap().grid, grid);
+}

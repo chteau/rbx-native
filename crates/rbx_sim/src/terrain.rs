@@ -27,6 +27,12 @@ pub(crate) struct Terrain {
     /// The `SmoothGrid` bytes last read or written, to tell our own write
     /// from a replicated one.
     bytes: Vec<u8>,
+    /// The `SmoothGrid` bytes last loaded or replicated in, which the next
+    /// replicated copy is diffed against: a client's own edits elsewhere
+    /// survive a server edit, as Roblox replicates terrain by region.
+    remote: Vec<u8>,
+    /// This side edited its voxels since they were last loaded.
+    edited: bool,
     pub(crate) shapes: BTreeMap<ChunkKey, ChunkShapes>,
     /// Chunks edited since `shapes` were last brought up to date.
     pending: std::collections::BTreeSet<ChunkKey>,
@@ -302,31 +308,48 @@ impl Terrain {
     fn reload(&mut self, bytes: &[u8]) {
         self.grid = smooth_grid::decode(bytes).unwrap_or_default();
         self.bytes = bytes.to_vec();
+        self.remote = bytes.to_vec();
+        self.edited = false;
         self.shapes.clear();
         self.pending = mesh::meshable_chunks(&self.grid);
         self.grid.take_dirty();
         self.version += 1;
     }
 
-    /// `SmoothGrid` changed in the DOM (replicated from the server): reads
-    /// it unless it is what this side wrote.
-    pub(crate) fn changed(&mut self, dom: &WeakDom, referent: Ref) {
+    /// `SmoothGrid` changed in the DOM (replicated from the server, or an
+    /// editor's write): reads it unless it is what this side wrote. Over
+    /// edits of this side's own only the voxels the new copy changed are
+    /// taken, and `true` asks for the merged voxels to be written back.
+    pub(crate) fn changed(&mut self, dom: &WeakDom, referent: Ref) -> bool {
         if Some(referent) != self.referent {
-            return;
+            return false;
         }
         let Some(instance) = dom.get(referent) else {
-            return;
+            return false;
         };
-        let bytes = blob(instance.properties().get("SmoothGrid"));
-        if bytes != self.bytes.as_slice() {
-            let bytes = bytes.to_vec();
-            self.reload(&bytes);
-        }
         if let Some(colors) =
             MaterialColors::decode(blob(instance.properties().get("MaterialColors")))
         {
             self.colors = colors;
         }
+        let bytes = blob(instance.properties().get("SmoothGrid"));
+        if bytes == self.bytes.as_slice() {
+            return false;
+        }
+        if !self.edited {
+            let bytes = bytes.to_vec();
+            self.reload(&bytes);
+            return false;
+        }
+        if smooth_grid::apply_delta(&mut self.grid, &self.remote, bytes).is_err() {
+            let bytes = bytes.to_vec();
+            self.reload(&bytes);
+            return false;
+        }
+        self.remote = bytes.to_vec();
+        self.pending.extend(self.grid.take_dirty());
+        self.version += 1;
+        true
     }
 
     /// Rebuilds the collision shapes of the chunks edited since the last
@@ -712,6 +735,7 @@ impl Terrain {
         let dirty = self.grid.take_dirty();
         self.pending.extend(dirty);
         self.version += 1;
+        self.edited = true;
         Ok((TerrainReply::Done, true))
     }
 

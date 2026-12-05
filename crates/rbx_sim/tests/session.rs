@@ -746,6 +746,97 @@ fn terrain_a_server_script_builds_holds_the_client_character_up() {
     assert!(has(&lines, Peer::Server, "crate 2.6"), "{lines:#?}");
 }
 
+/// The water a script fills after the player joined, and the hole it
+/// clears again, both reach the client's view as `SmoothGrid` writes, and
+/// the client's own water elsewhere outlives the server's edits.
+#[test]
+fn terrain_a_script_edits_mid_run_reaches_the_clients_view() {
+    let mut s = session(
+        place(
+            "task.wait(1) \
+             workspace.Terrain:FillBlock(CFrame.new(0, -20, 0), Vector3.new(32, 8, 32), Enum.Material.Water) \
+             task.wait(1) \
+             workspace.Terrain:FillBlock(CFrame.new(0, -20, 0), Vector3.new(8, 8, 8), Enum.Material.Air)",
+            "workspace.Terrain:FillBlock(CFrame.new(200, -20, 0), Vector3.new(8, 8, 8), Enum.Material.Water)",
+        ),
+        1,
+    );
+    s.clients[0].sim.watch_view_changes();
+    let water_at = |s: &Session, at: [i32; 3]| {
+        let sim = s.sim(Peer::Client(0)).unwrap();
+        let dom = sim.dom();
+        let terrain = dom
+            .get(service(&dom, "Workspace"))
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| dom.get(*c).is_some_and(|i| i.class() == "Terrain"))
+            .unwrap();
+        let bytes = match dom.get(terrain).unwrap().properties().get("SmoothGrid") {
+            Some(Variant::Unknown { raw, .. }) => raw.clone(),
+            Some(Variant::String(text)) => text.clone().into_bytes(),
+            _ => Vec::new(),
+        };
+        let grid = rbx_terrain::smooth_grid::decode(&bytes).unwrap_or_default();
+        (terrain, grid.get(at).water_fraction() > 0.0)
+    };
+    let mut seen = Vec::new();
+    for _ in 0..90 {
+        s.step();
+        seen.extend(s.clients[0].sim.take_view_changes());
+    }
+    let (terrain, filled) = water_at(&s, [0, -5, 0]);
+    assert!(filled, "no water in the client's terrain");
+    let written = |seen: &[rbx_dom::Change]| {
+        seen.iter().any(|c| {
+            matches!(c, rbx_dom::Change::Property { referent, name }
+                if *referent == terrain && name == "SmoothGrid")
+        })
+    };
+    assert!(written(&seen), "the fill never reached the view");
+    seen.clear();
+    for _ in 0..60 {
+        s.step();
+        seen.extend(s.clients[0].sim.take_view_changes());
+    }
+    assert!(!water_at(&s, [0, -5, 0]).1, "the clear never reached the client");
+    assert!(water_at(&s, [3, -5, 3]).1);
+    assert!(written(&seen), "the clear never reached the view");
+    assert!(
+        water_at(&s, [50, -5, 0]).1,
+        "the server's edit wiped the client's own water"
+    );
+}
+
+/// A place saved without `Workspace.Terrain` still has one to fill.
+#[test]
+fn terrain_exists_in_a_place_saved_without_one() {
+    let mut dom = place(
+        "workspace.Terrain:FillBlock(CFrame.new(0, -20, 0), Vector3.new(8, 8, 8), Enum.Material.Water) \
+         print(workspace.Terrain:ReadVoxels(Region3.new(Vector3.new(0, -24, 0), Vector3.new(4, -20, 4)), 4)[1][1][1])",
+        "",
+    );
+    let workspace = service(&dom, "Workspace");
+    let terrain = dom
+        .get(workspace)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|c| dom.get(*c).is_some_and(|i| i.class() == "Terrain"));
+    if let Some(terrain) = terrain {
+        dom.remove(terrain);
+    }
+    let mut s = session(dom, 0);
+    let mut lines = Vec::new();
+    for _ in 0..10 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(has(&lines, Peer::Server, "Enum.Material.Water"), "{lines:#?}");
+}
+
 #[test]
 fn a_teleport_into_the_same_place_carries_its_data_and_gui() {
     let mut s = session(
