@@ -103,7 +103,7 @@ fn malformed_blobs_are_refused() {
 #[test]
 fn far_chunks_and_repeats_are_refused() {
     let mut far = vec![1, 5];
-    far.extend([0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0, 0, 0]);
+    far.extend([0, 0, 0, 0x01, 0, 0, 0, 0, 0, 0, 0, 0]);
     far.extend(full_air_chunk_runs());
     assert!(matches!(decode(&far), Err(SmoothGridError::ChunkRange(..))));
     // A delta landing on i32::MIN, whose `abs` overflows.
@@ -182,4 +182,26 @@ fn the_encoder_reuses_untouched_chunks_and_matches_a_fresh_encode() {
     }
     assert_eq!(encoder.encode(&grid), encode(&grid));
     assert_eq!(decode(&encoder.encode(&grid)).unwrap(), grid);
+}
+
+#[test]
+fn terrain_past_32000_studs_round_trips() {
+    // 42,200 studs out, where the conformance suite's later tests fill water.
+    let mut grid = VoxelGrid::new();
+    for x in 10540..10560 {
+        for z in 490..510 {
+            for y in 62..74 {
+                grid.set(
+                    [x, y, z],
+                    Cell::full(if y < 64 {
+                        Material::Rock
+                    } else {
+                        Material::Water
+                    }),
+                );
+            }
+        }
+    }
+    let bytes = Encoder::default().encode(&grid);
+    assert_eq!(decode(&bytes), Ok(grid));
 }

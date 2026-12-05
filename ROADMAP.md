@@ -3670,6 +3670,12 @@ and written down as goldens. Plan and status in
   `WaterEntry`): the fall keeps its speed until the root is in, R15
   swimmers stop harder than R6 ones, a swimmer bounces off a pool's bottom
   and keeps swimming, and swimming out the side gets up and falls.
+- [x] **Swimming like the real client** (conformance test `SwimMove`):
+  Move's vertical part dives and climbs, the camera steers in 3D, the root
+  leans into the stroke, swimmers turn faster, an R6 glides to a stop, Jump
+  held under water rises, and jumping out only works near the surface.
+  Still off: ledge stop distance, an R15 jumping out from deep down, and
+  no underwater fog in the view yet.
 - [x] **Orthographic Play camera**: with the Orthographic Camera beta on, a
   game camera set to Orthographic draws flat over black, and
   `WorldToViewportPoint`/`WorldToScreenPoint`/`ViewportPointToRay`/

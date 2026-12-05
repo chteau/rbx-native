@@ -1,5 +1,5 @@
 {
-  "known_gap": "R15 matches throughout (sink, float, speed, jump, back on its feet on the shelf). An R6 that jumps out lands back as Swimming > GettingUp > Running > Freefall > Swimming in Roblox; on the shelf it stays Swimming with FloorMaterial Air, where ours stands up; its jump rises 6.77 against 7.84.",
+  "known_gap": "R15 matches throughout (sink, float, speed, jump, back on its feet on the shelf), and so does an R6's jump out. An R6 that jumps out lands back as Swimming > GettingUp > Running > Freefall > Swimming in Roblox, ours goes straight back to Swimming. On the shelf an R6 keeps swimming in both, but Roblox's floats 0.6 stud higher with FloorMaterial Air where ours rests on the rock.",
   "passes": 3,
   "raw": [
     {

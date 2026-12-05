@@ -31,9 +31,10 @@ const HAS_OCCUPANCY: u8 = 0x40;
 const HAS_RUN: u8 = 0x80;
 const MATERIAL_BITS: u8 = 0x3f;
 const MAX_RUN: usize = 256;
-/// Roblox's terrain extent is ±32,000 studs; chunk coordinates past it are a
-/// corrupt delta, not terrain.
-const FARTHEST_CHUNK: i32 = 32_000 / (CHUNK * 4) + 1;
+/// Roblox's terrain extent (`Terrain.MaxExtents`) is ±32,000 voxels, not
+/// studs: a server fills water 42,000 studs out. Chunk coordinates past it
+/// are a corrupt delta, not terrain.
+const FARTHEST_CHUNK: i32 = 32_000 / CHUNK + 1;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SmoothGridError {
