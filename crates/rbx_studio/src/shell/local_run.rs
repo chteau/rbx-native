@@ -31,6 +31,7 @@ mod live_prompt;
 pub(in crate::shell) mod mcp;
 mod offline;
 pub(in crate::shell) mod owners;
+mod playtest;
 mod remote;
 mod replay;
 mod sound;
@@ -86,6 +87,9 @@ struct Running {
     pad: Option<rbx_play::gamepad::PadState>,
     /// Playing a recording back instead of taking input.
     replay: Option<replay::ReplayState>,
+    /// What the Playtests dock records of the run; `None` in a replay and
+    /// with recording off.
+    playtest: Option<playtest::Sampler>,
     /// Server & Clients: the session shows in a test window, a tab per
     /// peer (see `windows`), this window keeps the edited place.
     windowed: bool,
@@ -991,6 +995,8 @@ impl Shell {
             });
         }
         let windowed = windows.is_some();
+        // Every Play records for the Playtests dock, as the legacy one does.
+        self.playtests_session_start();
         // Play (local) shows the server under the loading screen until
         // its players joined; Server & Clients opens their windows then.
         let view = rbx_sim::Peer::Server;
@@ -1050,6 +1056,7 @@ impl Shell {
             player: kept,
             pad: None,
             replay: None,
+            playtest: playtest::Sampler::new(self.playtests.rate_hz),
             windowed,
             windows: Vec::new(),
             test_window: None,
@@ -1375,6 +1382,7 @@ impl Shell {
         }
         if replay.is_none() {
             self.play.live.local.recording = session.recording();
+            self.playtests_session_end(cx);
         }
         let seconds = session.time();
         session.shutdown();
@@ -1633,6 +1641,9 @@ impl Shell {
                 break;
             }
         }
+        if let Some(sampler) = run.playtest.as_mut() {
+            playtest::feed(&mut self.playtests.recorder, sampler.take(&run.session));
+        }
         if capture {
             let events = run.session.take_remote_events();
             run.remotes.borrow_mut().take(events, run.session.time());
@@ -1727,6 +1738,10 @@ impl Shell {
         for i in 0..run.session.clients.len() {
             if let Some(sim) = run.session.sim_mut(rbx_sim::Peer::Client(i)) {
                 let lines = sim.take_chat();
+                if let Some(sampler) = &run.playtest {
+                    let said = sampler.chat(&run.session, i, &lines);
+                    playtest::feed(&mut self.playtests.recorder, said);
+                }
                 if run.view == rbx_sim::Peer::Client(i) {
                     chat = lines;
                 }
@@ -1813,6 +1828,10 @@ impl Shell {
         );
         mirror(&viewed.dom(), &mut self.dom, &changes);
         let output = run.session.take_output();
+        if run.playtest.is_some() {
+            let logs = playtest::output_logs(run.session.time(), &output);
+            playtest::feed(&mut self.playtests.recorder, logs);
+        }
         self.dom.take_changes();
         push_rows(&mut self.output, output, run.playing);
         if follows && viewing_client {
