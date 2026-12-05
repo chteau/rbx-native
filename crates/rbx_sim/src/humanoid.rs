@@ -465,6 +465,11 @@ fn in_workspace(dom: &WeakDom, mut at: Ref) -> bool {
 }
 
 impl Humanoids {
+    /// Every `Humanoid` in the DOM as of the last [`Humanoids::sync`].
+    pub(crate) fn found(&self) -> &BTreeSet<Ref> {
+        &self.found
+    }
+
     /// Starts running every humanoid newly in Workspace with a rig, stops
     /// those that left. A new one is Running at once (HumanoidStand
     /// `*_state0`) and says so a beat later (`RunningNoPhysics>Running@0`).

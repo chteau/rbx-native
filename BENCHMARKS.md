@@ -22,7 +22,14 @@ ground mesh, with the meshes in an asset cache beside it, so it opens offline:
 `XDG_CACHE_HOME=target/stress/cache ./scripts/bench.sh --fixture
 target/stress/stress.rbxl`.
 
-Both write `target/bench/bench.json` alongside the table, with every individual
+The Local Run view has its own: `cargo run --release -p rbx_sim --example
+bench_view -- place.rbxl` joins one player and times the session step (median
+and worst), the view patch, the draw and the GPU wait from four sides of the
+character, with the draws, triangles, RSS and GPU memory; `--out DIR` keeps
+each view's last frame for a pixel diff. It prints its table and writes no
+JSON.
+
+`bench.sh` and `--fixture` write `target/bench/bench.json` alongside the table, with every individual
 sample, the adapter, the commit and the iteration counts in it. `--help` lists
 the knobs. A fixture that is not present is reported as skipped, so the run
 still works with only the in-repo `assets/tests/TestPlace.rbxl`.
