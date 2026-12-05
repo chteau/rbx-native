@@ -86,6 +86,8 @@ pub(super) struct Gui {
     planned: Vec<GuiScreen>,
     screens: Vec<GuiScreen>,
     pseudo: Option<PseudoLocale>,
+    /// The player's language's translations (see [`Gui::set_translations`]).
+    translations: Option<std::sync::Arc<crate::scene::Translations>>,
     /// The text objects whose pseudo-localized text overflows, as the
     /// overlay and as the last canvas were laid out. Empty without a
     /// pseudo locale.
@@ -181,6 +183,7 @@ impl Gui {
             planned: Vec::new(),
             screens: Vec::new(),
             pseudo: None,
+            translations: None,
             overlay_overflows: Vec::new(),
             canvas_overflows: Vec::new(),
             built: None,
@@ -262,7 +265,7 @@ impl Gui {
         text::share_faces(fonts, &faces);
 
         self.planned = screens.to_vec();
-        self.screens = pseudo::localized(&self.planned, self.pseudo);
+        self.screens = pseudo::localized(&self.planned, self.translations.as_deref(), self.pseudo);
         self.space_canvases = spaces
             .iter()
             .map(|gui| (gui.referent, gui.canvas))
@@ -397,7 +400,22 @@ impl Gui {
     pub(super) fn set_pseudo_locale(&mut self, locale: Option<PseudoLocale>) {
         if locale != self.pseudo {
             self.pseudo = locale;
-            self.screens = pseudo::localized(&self.planned, locale);
+            self.screens = pseudo::localized(&self.planned, self.translations.as_deref(), locale);
+            self.built = None;
+        }
+    }
+
+    /// Draws every `AutoLocalize` text the place's tables translate in the
+    /// player's language, `None` as written. Display-only, like the pseudo
+    /// locale.
+    pub(super) fn set_translations(
+        &mut self,
+        translations: Option<std::sync::Arc<crate::scene::Translations>>,
+    ) {
+        if translations != self.translations {
+            self.translations = translations;
+            self.screens =
+                pseudo::localized(&self.planned, self.translations.as_deref(), self.pseudo);
             self.built = None;
         }
     }
