@@ -45,6 +45,7 @@ mod texture;
 mod textured;
 mod trail;
 mod translucent;
+mod underwater;
 
 use glam::Mat3;
 
@@ -131,6 +132,8 @@ pub(crate) struct Renderer {
     /// The `ForceField` shimmer's phase, see [`pipeline::shimmer_phase`]. Left
     /// at 0 by a host with no clock, so a `--screenshot` is the same every run.
     shimmer: f32,
+    /// The terrain water the eye is in this frame, see `underwater`.
+    underwater: Option<crate::scene::terrain::Water>,
     /// Bind group 0's layout and bind group 1's, kept for the life of the
     /// renderer: a change of quality level rebuilds those groups (see
     /// [`Renderer::set_quality`]) around re-viewed textures.
@@ -350,6 +353,7 @@ impl Renderer {
             inside,
             frame,
             shimmer: 0.0,
+            underwater: None,
             lighting: *lighting,
             all_lights: lights.to_vec(),
             lights: allowed,
@@ -860,6 +864,8 @@ impl Renderer {
         let fullbright = self.fullbright && !self.isolated;
         if fullbright {
             lighting = lighting.fullbright();
+        } else if let Some(water) = &self.underwater {
+            lighting.fog = underwater::fog(water);
         }
         // An isolated view is lit by its key alone, and a fullbright one by
         // its flat light: none of the place's lights is counted, selected for

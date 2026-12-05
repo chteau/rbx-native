@@ -2373,7 +2373,14 @@ impl Simulation {
         // Terrain's voxels come back from an edit or the server, not a shape.
         if class == "Terrain" {
             if matches!(name, "SmoothGrid" | "MaterialColors") {
-                self.shared.borrow_mut().terrain.changed(&dom, referent);
+                let merged = self.shared.borrow_mut().terrain.changed(&dom, referent);
+                drop(dom);
+                if merged {
+                    self.shared
+                        .borrow_mut()
+                        .terrain
+                        .write_back(&mut self.dom.borrow_mut());
+                }
             }
             return;
         }

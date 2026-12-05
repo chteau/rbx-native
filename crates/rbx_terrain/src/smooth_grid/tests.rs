@@ -205,3 +205,22 @@ fn terrain_past_32000_studs_round_trips() {
     let bytes = Encoder::default().encode(&grid);
     assert_eq!(decode(&bytes), Ok(grid));
 }
+
+#[test]
+fn a_delta_writes_what_changed_and_keeps_local_edits() {
+    let mut theirs = VoxelGrid::new();
+    theirs.set([0, 0, 0], Cell::full(Material::Rock));
+    theirs.set([100, 0, 0], Cell::full(Material::Sand));
+    let old = encode(&theirs);
+    let mut mine = decode(&old).unwrap();
+    mine.set([40, 0, 0], Cell::full(Material::Water));
+    mine.set([5, 0, 0], Cell::full(Material::Water));
+    theirs.set([1, 0, 0], Cell::full(Material::Grass));
+    theirs.set([100, 0, 0], Cell::AIR);
+    apply_delta(&mut mine, &old, &encode(&theirs)).unwrap();
+    assert_eq!(mine.get([1, 0, 0]), Cell::full(Material::Grass));
+    assert_eq!(mine.get([100, 0, 0]), Cell::AIR);
+    assert_eq!(mine.get([0, 0, 0]), Cell::full(Material::Rock));
+    assert_eq!(mine.get([40, 0, 0]), Cell::full(Material::Water));
+    assert_eq!(mine.get([5, 0, 0]), Cell::full(Material::Water));
+}

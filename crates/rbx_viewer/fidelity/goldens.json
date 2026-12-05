@@ -300,7 +300,7 @@
     "delta_e": 2.717,
     "delta_e_p90": 5.66,
     "ssim": 0.957,
-    "tolerance_delta_e": 0.40759173035621643,
+    "tolerance_delta_e": 0.4075917303562164,
     "tolerance_ssim": 0.019999999552965164
   },
   "materials_a": {
@@ -605,6 +605,78 @@
     "delta_e_p90": 1.557,
     "ssim": 0.987,
     "tolerance_delta_e": 0.25,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_clear": {
+    "about": "12 studs under water at WaterTransparency 1",
+    "delta_e": 5.597,
+    "delta_e_p90": 12.944,
+    "ssim": 0.74,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_deep": {
+    "about": "Near the floor, 44 studs under water, Terrain's default water",
+    "delta_e": 6.91,
+    "delta_e_p90": 15.759,
+    "ssim": 0.741,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_default": {
+    "about": "12 studs under water with Terrain's default WaterColor and WaterTransparency 0.3",
+    "delta_e": 4.583,
+    "delta_e_p90": 10.666,
+    "ssim": 0.767,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_murky": {
+    "about": "12 studs under water at WaterTransparency 0",
+    "delta_e": 0.748,
+    "delta_e_p90": 0.748,
+    "ssim": 1.0,
+    "tolerance_delta_e": 0.25,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_red": {
+    "about": "12 studs under water, WaterColor 200 40 40, WaterTransparency 0.6",
+    "delta_e": 7.142,
+    "delta_e_p90": 16.233,
+    "ssim": 0.791,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_t10": {
+    "about": "12 studs under water at WaterTransparency 0.1",
+    "delta_e": 4.277,
+    "delta_e_p90": 8.518,
+    "ssim": 0.847,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_t45": {
+    "about": "12 studs under water at WaterTransparency 0.45",
+    "delta_e": 4.75,
+    "delta_e_p90": 11.257,
+    "ssim": 0.756,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "underwater_up": {
+    "about": "6 studs under, looking up through the still surface at a yellow block over it",
+    "delta_e": 8.555,
+    "delta_e_p90": 15.487,
+    "ssim": 0.671,
+    "tolerance_delta_e": 0.6000000238418579,
+    "tolerance_ssim": 0.019999999552965164
+  },
+  "water_from_above": {
+    "about": "The same pool from 10 studs over its still surface",
+    "delta_e": 7.875,
+    "delta_e_p90": 11.619,
+    "ssim": 0.691,
+    "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   }
 }

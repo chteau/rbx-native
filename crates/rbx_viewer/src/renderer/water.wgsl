@@ -240,6 +240,24 @@ fn water_reflection(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(0.0);
 }
 
+// The surface seen from under the water: how much of its usual colour
+// survives, and how much of the water's own colour (linear) is laid over
+// it. Fitted to the real client's `underwater_*` frames, WaterColor 12,84,92
+// against 200,40,40: their difference is a straight multiple of the colour.
+const UNDER_KEEP: f32 = 0.55;
+const UNDER_TINT: f32 = 0.7;
+
+/// A water surface's colour before the distance fades it. Seen from inside
+/// (the eye is in water when `renderer::underwater` swapped in its fog), the
+/// real client dims it and lays the water's colour over it.
+fn water_fade(color: vec3<f32>, albedo: vec3<f32>, to_eye: vec3<f32>, distance: f32) -> vec3<f32> {
+    var seen = color;
+    if lighting.fog_range.w > 0.5 {
+        seen = color * UNDER_KEEP + albedo * (UNDER_TINT * lighting.tuning.x);
+    }
+    return fade(seen, to_eye, distance);
+}
+
 /// What a water fragment writes. With the opaque scene's copy bound, the
 /// pixel is replaced outright: the bed seen through the water (bent by the
 /// ripples, fading per channel into the body over the depth crossed), the
@@ -291,7 +309,7 @@ fn water_output(input: MaterialInput, alpha: f32, frag: vec4<f32>) -> vec4<f32> 
 
     if alpha >= 1.0 || source.x <= 1 {
         let color = mix(body, mirror, fresnel) + glint;
-        return vec4<f32>(fade(color, to_eye, distance), mix(alpha, 1.0, fresnel));
+        return vec4<f32>(water_fade(color, input.albedo, to_eye, distance), mix(alpha, 1.0, fresnel));
     }
 
     // The ripples bend what is seen through them, as the mapped normal bends
@@ -313,5 +331,5 @@ fn water_output(input: MaterialInput, alpha: f32, frag: vec4<f32>) -> vec4<f32> 
     // fogged again here with the rest; far enough out for that to show,
     // the fog has swallowed them anyway.
     let color = (bed * through + body * (1.0 - through)) * (1.0 - fresnel) + mirror * fresnel + glint;
-    return vec4<f32>(fade(color, to_eye, distance), 1.0);
+    return vec4<f32>(water_fade(color, input.albedo, to_eye, distance), 1.0);
 }
