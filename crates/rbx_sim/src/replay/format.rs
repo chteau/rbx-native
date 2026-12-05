@@ -392,6 +392,10 @@ pub(crate) fn action(w: &mut Out, a: &Action) {
             }
             w.s(&u.locale);
         }
+        Action::SpawnHere { position, look } => {
+            w.u(14);
+            position.iter().chain(look).for_each(|x| w.f32(*x));
+        }
     }
 }
 
@@ -584,6 +588,10 @@ pub(crate) fn read_action(r: &mut In) -> R<Action> {
                 locale: r.s()?,
             })
         }
+        14 => Action::SpawnHere {
+            position: [r.f32()?, r.f32()?, r.f32()?],
+            look: [r.f32()?, r.f32()?, r.f32()?],
+        },
         n => return Err(format!("unknown action {n} in the recording")),
     })
 }

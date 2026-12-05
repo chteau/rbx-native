@@ -81,7 +81,46 @@ pub(crate) struct Session<'a> {
 
 /// A running playtest as the input tools reach it, from any thread.
 #[derive(Clone)]
-pub(crate) struct PlayInput {
+pub(crate) enum PlayInput {
+    /// The legacy Roblox client.
+    Client(ClientInput),
+    /// A Local Run in this editor.
+    LocalRun(LocalProbe),
+}
+
+/// A Local Run's player as the input tools reach it from their thread:
+/// each step goes to the editor's UI thread (`shell::local_run::mcp`),
+/// which answers it.
+#[derive(Clone)]
+pub(crate) struct LocalProbe(pub(crate) std::sync::mpsc::Sender<LocalAsk>);
+
+/// One step for a Local Run's player and where its answer goes.
+pub(crate) struct LocalAsk {
+    pub(crate) step: LocalStep,
+    pub(crate) answer: std::sync::mpsc::Sender<Result<String, String>>,
+}
+
+/// What the input tools ask of a Local Run's player: the probe's questions
+/// (run by the client's own scripts) and the player's mouse and keys, fed
+/// to the game as the 3D view feeds a person's.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum LocalStep {
+    Ask(rbx_play::protocol::CommandBody),
+    /// The game view's size in the pixels its mouse is measured in.
+    Size,
+    Move(i32, i32),
+    /// Mouse button 1 (left) or 2 (right).
+    Button(u8, bool),
+    Scroll(bool),
+    /// A key by its `Enum.KeyCode` name.
+    Key(&'static str, bool),
+    /// Typed text, for the chat bar.
+    Type(String),
+}
+
+/// The legacy client as the input tools reach it.
+#[derive(Clone)]
+pub(crate) struct ClientInput {
     /// The client's probe: where a GuiObject is, walking the character,
     /// typing into a TextBox.
     pub(crate) probe: rbx_play::channel::Requester,
@@ -186,6 +225,8 @@ pub(crate) enum PlayState {
     /// A running playtest's own tree is shown in the editor. Tools still read
     /// the edited place, but nothing may write to it until the view returns.
     ShowingLive,
+    /// Run: the server alone runs, shown in the editor, no player.
+    Run,
 }
 
 impl PlayState {
@@ -194,7 +235,14 @@ impl PlayState {
             PlayState::Edit => "Edit",
             PlayState::Starting => "Starting",
             PlayState::Playing | PlayState::ShowingLive => "Play",
+            PlayState::Run => "Run",
         }
+    }
+
+    /// The editor shows the running game's own tree, so nothing may write
+    /// to the edited place.
+    pub(crate) fn shows_live(self) -> bool {
+        matches!(self, PlayState::ShowingLive | PlayState::Run)
     }
 }
 

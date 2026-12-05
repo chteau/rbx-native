@@ -31,8 +31,12 @@ pub(super) fn unavailable(model: DataModel, studio: &Studio) -> String {
 /// edited place then).
 pub(super) fn require_live(model: DataModel, studio: &Studio) -> Result<(), String> {
     match (model, studio.play) {
-        (DataModel::Edit, PlayState::ShowingLive) => Err(unavailable(model, studio)),
-        (DataModel::Edit, _) | (_, PlayState::Playing | PlayState::ShowingLive) => Ok(()),
+        (DataModel::Edit, PlayState::ShowingLive | PlayState::Run) => {
+            Err(unavailable(model, studio))
+        }
+        (DataModel::Edit, _)
+        | (DataModel::Server, PlayState::Run)
+        | (_, PlayState::Playing | PlayState::ShowingLive) => Ok(()),
         _ => Err(unavailable(model, studio)),
     }
 }

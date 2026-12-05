@@ -1,7 +1,7 @@
 # Play: client updates and start steps
 play-client-updated = { $name } was refitted to its latest build.
 play-client-update-failed = { $name } couldn’t be updated ({ $why }), so this test uses the installed build.
-play-real-client = Play (real client)
+play-real-client = Old Play (Sober / Roséline)
 play-step-sandbox = Riggin’ up the sandbox…
 play-sandbox-made = Built a private sandbox for Play: an experience called “{ $name }” on yer account. Ye can change it in { $setting }.
 play-step-checking = Scoutin’ for Roblox…

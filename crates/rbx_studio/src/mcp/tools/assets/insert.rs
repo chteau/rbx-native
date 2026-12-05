@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 
 use super::super::{path_of, resolve, text_argument, Outcome, ROOT};
 use super::{client, describe, uuid};
-use crate::mcp::{PlayState, Session};
+use crate::mcp::Session;
 
 pub(super) const NAME: &str = "insert_asset";
 
@@ -72,7 +72,7 @@ fn failure(message: impl Into<String>) -> String {
 }
 
 pub(super) fn run(arguments: &Value, session: &mut Session) -> Outcome {
-    if session.studio.play == PlayState::ShowingLive {
+    if session.studio.play.shows_live() {
         return Err(failure(
             "The editor is showing a running playtest; switch back to the edited place first.",
         ));

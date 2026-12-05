@@ -99,10 +99,14 @@ settingswindow3-studio-presence = Diskouez “In Studio” war Roblox
 settingswindow3-studio-presence-describe = Ho mignoned a wel ac'hanoc'h e Studio, gant al lec'h pa vez liammet.
 settingswindow3-offline-env = Enaou (RBX_NATIVE_OFFLINE)
 settingswindow3-offline = Mod ezlinenn
-settingswindow3-offline-detected = Ne c'haller ket tizhout Roblox bremañ, setu ez eo ezlinenn RbxNative dija. An embann, al lec'hioù er goumoulenn, an DataStores ha Play (kliant gwir) a c'hortoz ar rouedad; Play (lec'hel) hag an danvezioù krubuilhet a gendalc'h da vont en-dro.
-settingswindow3-offline-describe = Labourat hep rouedad: netra ne dizh Roblox pe ar web. An embann, al lec'hioù er goumoulenn, an DataStores ha Play (kliant gwir) a zo lazhet; Play (lec'hel) hag an danvezioù krubuilhet a gendalc'h da vont en-dro.
+settingswindow3-offline-detected = Ne c'haller ket tizhout Roblox bremañ, setu ez eo ezlinenn RbxNative dija. An embann, al lec'hioù er goumoulenn, an DataStores hag ar C'hoari kozh Sober / Roséline a c'hortoz ar rouedad; Local Run hag an danvezioù krubuilhet a gendalc'h da vont en-dro.
+settingswindow3-offline-describe = Labourat hep rouedad: netra ne dizh Roblox pe ar web. An embann, al lec'hioù er goumoulenn, an DataStores hag ar C'hoari kozh Sober / Roséline a zo lazhet; Local Run hag an danvezioù krubuilhet a gendalc'h da vont en-dro.
 
 # Discord
 settingswindow3-discord-describe = Diskouez “Editing in RbxNative” war ho profil Discord.
 settingswindow3-discord-hide = Kuzhat anvioù al lec'hioù hag ar skriptoù
 settingswindow3-discord-hide-describe = Diskouez hepken emaoc'h e RbxNative.
+settingswindow3-play-client = Kliant c'hoari
+settingswindow3-play-client-local = Local Run (dre ziouer)
+settingswindow3-play-client-legacy = Kozh: Sober / Roséline
+settingswindow3-play-client-describe = Ar pezh a loc'h C'hoari hag ostilhoù amprouiñ MCP. Local Run a c'hoari al lec'h amañ end-eeun en aozer, ezlinenn ivez. Ar c'hliant kozh Sober / Roséline a chom betek 1.0.0; anv ar sandbox amañ dindan ne gont nemet evitañ.

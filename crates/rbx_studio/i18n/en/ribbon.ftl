@@ -28,7 +28,7 @@ ribbon-stats-waiting = Waiting for the first report.
 
 # Test › play controls
 ribbon-play = Play
-ribbon-play-offline-tooltip = You’re offline, and Play needs Roblox’s servers. Play (local) works offline.
+ribbon-play-offline-tooltip = You’re offline, and the legacy Sober / Roséline client needs Roblox’s servers. Switch Settings › Files & recovery › Play client back to Local Run to play offline.
 ribbon-leave = Leave
 ribbon-leave-tooltip = Leave this session; only its host can end it.
 ribbon-end-session = End Session
@@ -38,7 +38,6 @@ ribbon-invite = Invite
 ribbon-step = Step
 ribbon-step-tooltip = Run one frame (1/60 s) of the paused game.
 ribbon-run = Run
-ribbon-play-local = Play (local)
 ribbon-server-clients = Server & Clients
 ribbon-server-clients-tooltip = Start a local server and Test › Players test players, each in a window of their own, as Studio's Server & Clients does.
 ribbon-pause = Pause
@@ -58,7 +57,7 @@ ribbon-reason-no-server = no test server yet
 ribbon-reason-no-run-to-pause = there is no local run to pause
 ribbon-reason-replay-running = a replay is running
 ribbon-reason-run-first = run the place locally first
-ribbon-reason-next-play-local = takes effect on the next Play (local)
+ribbon-reason-next-play-local = takes effect on the next Play
 
 # Test › players, data, controller
 ribbon-players-1 = 1 Player
@@ -81,7 +80,7 @@ ribbon-exit-tooltip = Exit client window.
 ribbon-add-client = Add Client
 ribbon-add-client-tooltip = Add a client to the current session.
 ribbon-remove-player-tooltip = Click to have the last player leave the game.
-ribbon-players-menu-tooltip = Local players for Play (local) and Server & Clients
+ribbon-players-menu-tooltip = Local players for Play and Server & Clients
 ribbon-data-menu-tooltip = Which DataStores local runs use
 ribbon-controller = Controller
 
@@ -92,3 +91,7 @@ ribbon-fullbright-off-tooltip = Fullbright — light the 3D view with the place�
 ribbon-fullbright-on-tooltip = Fullbright — flat light and no shadows, to see in a dark place. Lighting is not changed
 ribbon-tooltip-with-key = { $what } ({ $key })
 ribbon-manage-templates = Manage templates…
+ribbon-play-here = Play Here
+ribbon-play-here-tooltip = Play from where the camera is: your character starts at the camera, then respawns at a SpawnLocation as usual.
+ribbon-play-tooltip = Play the place in Local Run, right here in the editor. Works offline too.
+ribbon-play-legacy-tooltip = Play the place in the legacy Sober / Roséline client (Settings › Files & recovery › Play client).

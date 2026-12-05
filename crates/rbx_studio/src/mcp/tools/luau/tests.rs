@@ -58,6 +58,23 @@ fn execute_luau_names_its_data_model() {
         Err("Edit datamodel is not available in Play mode".to_owned())
     );
     assert_eq!(
+        run(
+            PlayState::Run,
+            "execute_luau",
+            json!({ "code": "x", "datamodel_type": "Server" })
+        ),
+        Ok(Job::Luau {
+            code: "x".to_owned(),
+            datamodel: DataModel::Server
+        })
+    );
+    assert!(run(
+        PlayState::Run,
+        "execute_luau",
+        json!({ "code": "x", "datamodel_type": "Client" })
+    )
+    .is_err());
+    assert_eq!(
         run(PlayState::Edit, "execute_luau", json!({ "code": "x" })),
         Err("datamodel_type is required".to_owned())
     );

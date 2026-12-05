@@ -32,12 +32,12 @@ localrun-purchase-title = Test plunder
 localrun-purchase-text = { $who } wants to buy { $what }. This be a test: no doubloons be charged.
 
 # Output messages
-localrun-getting-avatar = Play (local): fetchin’ yer avatar…
+localrun-getting-avatar = Play: fetchin’ yer avatar…
 localrun-start-failed = Local Run couldn’t set sail: { $why }
 localrun-clients-started = Server & Clients set sail
-localrun-play-started = Play (local) set sail
+localrun-play-started = Play set sail
 localrun-run-started = Local Run set sail
-localrun-play-failed = Play (local) couldn’t set sail: { $why }
+localrun-play-failed = Play couldn’t set sail: { $why }
 localrun-player-left = { $name } abandoned the game
 localrun-session-ended = { $name } ended the session, arr.
 localrun-clients-ended = Server & Clients ended after { $seconds } s of game time, arr

@@ -133,3 +133,17 @@ fn reset_switches_listed_features_off_and_keeps_unlisted_ids() {
     stored.reset(&[ALPHA, BETA]);
     assert_eq!(stored, choices(&["gamma"]));
 }
+
+/// A `beta.json` from before Local Run became Play still has `local-run`
+/// on: it loads like any other file, and nothing lists or reads it.
+#[test]
+fn an_old_local_run_choice_loads_cleanly() {
+    let dir = unique_dir("old-local-run");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("beta.json");
+    std::fs::write(&path, r#"{"enabled":["local-run"]}"#).unwrap();
+    let loaded = Choices::load(&path);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(loaded.is_on("local-run"));
+    assert!(super::FEATURES.iter().all(|f| f.id != "local-run"));
+}

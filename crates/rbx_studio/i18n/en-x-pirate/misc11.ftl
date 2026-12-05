@@ -37,7 +37,7 @@ misc11-camera-mode-adaptive = Adaptive
 misc11-camera-mode-orbit = Orbit
 
 # Simulated device
-misc11-device-no-vr = Play: not available — Sober has no VR, matey
+misc11-device-no-vr = Play: not available, there be no VR yet, matey
 misc11-device-too-big = Won’t fit — widen the 3D view
 misc11-device-expected = expected { $size }
 misc11-keyboard-cover-note = Keyboard cover — not reported to the game, arr

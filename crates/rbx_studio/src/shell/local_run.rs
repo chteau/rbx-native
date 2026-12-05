@@ -28,6 +28,7 @@ mod avatars;
 pub(crate) mod badges;
 pub(crate) mod data;
 mod live_prompt;
+pub(in crate::shell) mod mcp;
 mod offline;
 pub(in crate::shell) mod owners;
 mod remote;
@@ -115,9 +116,9 @@ struct Arriving {
 
 pub(crate) struct LocalRun {
     running: Option<Running>,
-    /// Play (local) is fetching the avatar.
+    /// Play is fetching the avatar.
     pub(in crate::shell) starting: bool,
-    /// Test › Players: how many local players Play (local) starts with.
+    /// Test › Players: how many local players Play starts with.
     pub(in crate::shell) players: usize,
     /// A teleport's landing, taken by the run it restarts.
     arriving: Option<Arriving>,
@@ -137,6 +138,11 @@ pub(crate) struct LocalRun {
     pub(in crate::shell) remote: remote::RemotePlay,
     /// A start waiting on the live DataStores question (see `live_prompt`).
     live_prompt: Option<live_prompt::Pending>,
+    /// Play Here: the editor camera's position and look when it was
+    /// pressed, for the next start's first character.
+    here: Option<([f32; 3], [f32; 3])>,
+    /// The MCP input tools' steps on this run (see `mcp`).
+    mcp: mcp::Mcp,
 }
 
 impl Default for LocalRun {
@@ -153,6 +159,8 @@ impl Default for LocalRun {
             shown_gui: None,
             remote: remote::RemotePlay::default(),
             live_prompt: None,
+            here: None,
+            mcp: mcp::Mcp::default(),
         }
     }
 }
@@ -779,14 +787,15 @@ impl Shell {
         }
     }
 
-    /// `RBX_STUDIO_LOCAL_RUN=play` (or `run`, `offline-pack`,
-    /// `server-clients:N`, `replay:FILE`) starts Play (local) (or Run, Make
-    /// available offline, Server & Clients with N players, a replay) at
-    /// startup, a screenshot aid for the live checks, as
-    /// `RBX_STUDIO_TERRAIN` is for the Terrain Editor. The beta has to be on.
+    /// `RBX_STUDIO_LOCAL_RUN=play` (or `play-here`, `run`, `offline-pack`,
+    /// `server-clients:N`, `replay:FILE`) starts Play (or Play Here, Run,
+    /// Make available offline, Server & Clients with N players, a replay)
+    /// at startup, a screenshot aid for the live checks, as
+    /// `RBX_STUDIO_TERRAIN` is for the Terrain Editor.
     pub(super) fn apply_debug_local_run(&mut self, cx: &mut Context<Self>) {
         match std::env::var("RBX_STUDIO_LOCAL_RUN").as_deref() {
             Ok("play") => self.play_local(cx),
+            Ok("play-here") => self.play_here(cx),
             Ok("run") => self.run_local(cx),
             Ok("offline-pack") => self.offline_pack(cx),
             Ok(other) => {
@@ -806,8 +815,22 @@ impl Shell {
         }
     }
 
-    /// Play (local): works out the player off the UI thread, then starts.
+    /// Play on Local Run: works out the player off the UI thread, then
+    /// starts.
     pub(crate) fn play_local(&mut self, cx: &mut Context<Self>) {
+        if self.local_run_can_start() {
+            self.play.live.local.here = None;
+        }
+        self.play_local_in(None, cx);
+    }
+
+    /// Play Here: Play, with your character standing where the editor
+    /// camera is (see `rbx_sim::Simulation::spawn_here`).
+    pub(crate) fn play_here(&mut self, cx: &mut Context<Self>) {
+        if !self.local_run_can_start() {
+            return;
+        }
+        self.play.live.local.here = self.viewport.read(cx).edit_camera();
         self.play_local_in(None, cx);
     }
 
@@ -872,7 +895,7 @@ impl Shell {
         };
         crate::activity::info(match (&player, windows) {
             (_, Some(players)) => format!("Local Run started: Server & Clients, {players} players"),
-            (Some(_), None) => "Local Run started: Play (local)".to_owned(),
+            (Some(_), None) => "Local Run started: Play".to_owned(),
             (None, None) => "Local Run started: Run".to_owned(),
         });
         // Every run is recorded, for Replay and Save recording.
@@ -921,6 +944,10 @@ impl Shell {
             Action::UserSettings(crate::game_settings::get().user_settings()),
         );
         let playing = player.is_some();
+        let here = self.play.live.local.here.take();
+        if let Some((position, look)) = here.filter(|_| playing && windows.is_none()) {
+            session.act(rbx_sim::Peer::Server, Action::SpawnHere { position, look });
+        }
         let kept = player.as_ref().map(|(p, _)| p.clone());
         let mut note = None;
         if let Some((player, avatars)) = player {
@@ -1953,7 +1980,7 @@ mod tests {
         for tile in [
             TestTile::Play,
             TestTile::Stop,
-            TestTile::PlayLocal,
+            TestTile::PlayHere,
             TestTile::ServerClients,
             TestTile::Replay,
             TestTile::Players,
@@ -1967,7 +1994,17 @@ mod tests {
         for menu in crate::menu_bar::menus(&[]) {
             menu_names(&menu.items, &mut names);
         }
-        assert!(names.iter().any(|n| n.contains("(local)")), "{names:?}");
+        // Studio's Test session entries, all Local Run by default.
+        let test = ["Play", "Play Here", "Run", "Server & Clients", "Stop"];
+        let at = names
+            .iter()
+            .position(|n| n == "Play Here")
+            .expect("{names:?}");
+        assert_eq!(names[at - 1..at + 4], test, "{names:?}");
+        assert_eq!(
+            crate::shell::PlayClient::default(),
+            crate::shell::PlayClient::LocalRun
+        );
         assert!(crate::shortcuts::Command::MicroProfiler.available());
 
         // The Tests dock lists the integration specs, always.

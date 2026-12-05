@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::super::{text_argument, Outcome};
 use super::insert::{parent, tagged};
 use crate::kits::{self, Provider};
-use crate::mcp::{PlayState, Session};
+use crate::mcp::Session;
 
 pub(super) const NAME: &str = "import_model";
 
@@ -22,7 +22,7 @@ enum Source {
 }
 
 pub(super) fn run(arguments: &Value, session: &mut Session) -> Outcome {
-    if session.studio.play == PlayState::ShowingLive {
+    if session.studio.play.shows_live() {
         return Err(
             "The editor is showing a running playtest; switch back to the edited place first."
                 .to_owned(),

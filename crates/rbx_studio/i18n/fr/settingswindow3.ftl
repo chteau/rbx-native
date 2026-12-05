@@ -96,10 +96,14 @@ settingswindow3-studio-presence = Afficher « In Studio » sur Roblox
 settingswindow3-studio-presence-describe = Vos amis vous voient dans Studio, avec l’emplacement lorsqu’il est lié.
 settingswindow3-offline-env = Activé (RBX_NATIVE_OFFLINE)
 settingswindow3-offline = Mode hors ligne
-settingswindow3-offline-detected = Roblox est injoignable pour le moment, RbxNative est donc déjà hors ligne. La publication, les emplacements cloud, les DataStores et Jouer (client réel) attendent le réseau ; Jouer (local) et les ressources en cache continuent de fonctionner.
-settingswindow3-offline-describe = Travailler sans réseau : rien ne contacte Roblox ni le web. La publication, les emplacements cloud, les DataStores et Jouer (client réel) sont désactivés ; Jouer (local) et les ressources en cache continuent de fonctionner.
+settingswindow3-offline-detected = Roblox est injoignable pour le moment, RbxNative est donc déjà hors ligne. La publication, les emplacements cloud, les DataStores et l’ancien Jouer Sober / Roséline attendent le réseau ; Local Run et les ressources en cache continuent de fonctionner.
+settingswindow3-offline-describe = Travailler sans réseau : rien ne contacte Roblox ni le web. La publication, les emplacements cloud, les DataStores et l’ancien Jouer Sober / Roséline sont désactivés ; Local Run et les ressources en cache continuent de fonctionner.
 
 # Discord
 settingswindow3-discord-describe = Afficher « Editing in RbxNative » sur votre profil Discord.
 settingswindow3-discord-hide = Masquer les noms d’emplacement et de script
 settingswindow3-discord-hide-describe = Afficher seulement que vous êtes dans RbxNative.
+settingswindow3-play-client = Client de jeu
+settingswindow3-play-client-local = Local Run (par défaut)
+settingswindow3-play-client-legacy = Ancien : Sober / Roséline
+settingswindow3-play-client-describe = Ce que lancent Jouer et les outils de test MCP. Local Run joue l’emplacement directement dans l’éditeur, même hors ligne. L’ancien client Sober / Roséline reste jusqu’à la 1.0.0 ; le nom du bac à sable ci-dessous ne compte que pour lui.

@@ -1,6 +1,6 @@
 # Remote inspector dock
 remoteinspector-options = Remote Inspector riggin’
-remoteinspector-empty = Start Run (local), Play (local) or Server & Clients to spy on its remotes: every RemoteEvent, UnreliableRemoteEvent and RemoteFunction call each way, its arguments, bytes and script line, the rates per remote and per player, and what Roblox’s limits or the simulated network sent overboard.
+remoteinspector-empty = Start Run, Play or Server & Clients to spy on its remotes: every RemoteEvent, UnreliableRemoteEvent and RemoteFunction call each way, its arguments, bytes and script line, the rates per remote and per player, and what Roblox’s limits or the simulated network sent overboard.
 remoteinspector-name-placeholder = Remote name holds
 # Toolbar
 remoteinspector-all-players = All hands

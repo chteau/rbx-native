@@ -13,7 +13,7 @@ use rbx_dom::{Ref, WeakDom};
 use serde_json::Value;
 
 use super::{edit_datamodel, path_of, relative, required_text, resolve, text_argument, Outcome};
-use crate::mcp::{PlayState, Session};
+use crate::mcp::Session;
 use crate::script_editor::source;
 
 /// What a new script can be created as.
@@ -72,7 +72,7 @@ struct Replacement {
 
 pub(super) fn multi_edit(arguments: &Value, session: &mut Session) -> Outcome {
     edit_datamodel(arguments)?;
-    if session.studio.play == PlayState::ShowingLive {
+    if session.studio.play.shows_live() {
         return Err(
             "the editor is showing a running playtest; switch back to the edited place first"
                 .to_owned(),

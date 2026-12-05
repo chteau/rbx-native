@@ -1,6 +1,6 @@
 # Remote inspector dock
 remoteinspector-options = Options de l’inspecteur de Remotes
-remoteinspector-empty = Lancez Run (local), Play (local) ou Server & Clients pour observer les Remotes : chaque appel de RemoteEvent, UnreliableRemoteEvent et RemoteFunction dans chaque sens, ses arguments, ses octets et sa ligne de script, les débits par Remote et par joueur, et ce que les limites de Roblox ou le réseau simulé ont rejeté.
+remoteinspector-empty = Lancez Exécuter, Jouer ou Serveur et clients pour observer les Remotes : chaque appel de RemoteEvent, UnreliableRemoteEvent et RemoteFunction dans chaque sens, ses arguments, ses octets et sa ligne de script, les débits par Remote et par joueur, et ce que les limites de Roblox ou le réseau simulé ont rejeté.
 remoteinspector-name-placeholder = Le nom du Remote contient
 # Toolbar
 remoteinspector-all-players = Tous les joueurs

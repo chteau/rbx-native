@@ -97,11 +97,15 @@ settingswindow3-studio-presence = Mostrar “No Studio” no Roblox
 settingswindow3-studio-presence-describe = Seus amigos veem você no Studio, com o lugar quando ele está vinculado.
 settingswindow3-offline-env = Ligado (RBX_NATIVE_OFFLINE)
 settingswindow3-offline = Modo offline
-settingswindow3-offline-detected = Não é possível acessar o Roblox agora, então o RbxNative já está offline. Publicação, lugares na nuvem, DataStores e Jogar (cliente real) aguardam a rede; Jogar (local) e ativos em cache continuam funcionando.
-settingswindow3-offline-describe = Trabalhe sem rede: nada chega ao Roblox ou à web. Publicação, lugares na nuvem, DataStores e Jogar (cliente real) ficam desligados; Jogar (local) e ativos em cache continuam funcionando.
+settingswindow3-offline-detected = Não é possível acessar o Roblox agora, então o RbxNative já está offline. Publicação, lugares na nuvem, DataStores e o Jogar antigo com Sober / Roséline aguardam a rede; Local Run e ativos em cache continuam funcionando.
+settingswindow3-offline-describe = Trabalhe sem rede: nada chega ao Roblox ou à web. Publicação, lugares na nuvem, DataStores e o Jogar antigo com Sober / Roséline ficam desligados; Local Run e ativos em cache continuam funcionando.
 
 # Discord
 settingswindow3-discord-describe = Mostrar “Editando no RbxNative” no seu perfil do Discord.
 settingswindow3-discord-hide = Ocultar nomes de lugar e script
 settingswindow3-discord-hide-describe = Mostrar apenas que você está no RbxNative.
 
+settingswindow3-play-client = Cliente de jogo
+settingswindow3-play-client-local = Local Run (padrão)
+settingswindow3-play-client-legacy = Antigo: Sober / Roséline
+settingswindow3-play-client-describe = O que Jogar e as ferramentas de teste MCP iniciam. O Local Run joga o lugar aqui mesmo no editor, offline também. O cliente antigo Sober / Roséline fica até a 1.0.0; o nome do sandbox abaixo só vale para ele.

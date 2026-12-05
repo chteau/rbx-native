@@ -88,3 +88,4 @@ play2-veil-text = macOS can’t show the game inside this view, so it runs in th
 play2-veil-stop = Stop
 play2-veil-show = Show Roblox
 play2-veil-not-running = Roblox isn’t running anymore.
+play2-net-footnote-local = Shapes the traffic between Local Run’s server and its players, so the game itself lags. This editor’s own downloads are not slowed.

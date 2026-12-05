@@ -667,8 +667,21 @@ impl Simulation {
             use rbx_lua::server::Physics as _;
             let bridge = Bridge(self.shared.clone());
             let eye = [camera.position.x, camera.position.y, camera.position.z];
-            core.labels =
-                crate::gui::name_labels(&dom, self.db, player, eye, &|from, to, parts| {
+            let humanoids: Vec<Ref> = self
+                .shared
+                .borrow()
+                .humanoids
+                .found()
+                .iter()
+                .copied()
+                .collect();
+            core.labels = crate::gui::name_labels(
+                &dom,
+                self.db,
+                humanoids,
+                player,
+                eye,
+                &|from, to, parts| {
                     let filter = rbx_lua::server::QueryFilter {
                         parts,
                         include: false,
@@ -681,7 +694,8 @@ impl Simulation {
                     bridge
                         .raycast(from.map(f64::from), direction, &filter)
                         .is_some()
-                });
+                },
+            );
         }
         core.can_reset = !matches!(
             self.shared.borrow().gui.reset_callback(),
@@ -837,6 +851,21 @@ impl Simulation {
             owner: gui,
             name: if open { "MenuOpened" } else { "MenuClosed" }.into(),
             args: Vec::new(),
+        });
+    }
+
+    /// Play Here (see `Action::SpawnHere`): the next character spawned
+    /// stands at `position` facing `look`, as Studio's Test Here puts it at
+    /// its camera (measured: feet at the camera's position, facing its look
+    /// turned flat; later respawns use the spawns again).
+    pub fn spawn_here(&mut self, position: [f32; 3], look: [f32; 3]) {
+        let [x, y, z] = position;
+        // `players::put_on` only reads the back axis; a flat frame here.
+        let len = (look[0] * look[0] + look[2] * look[2]).sqrt().max(1e-6);
+        let (bx, bz) = (-look[0] / len, -look[2] / len);
+        self.shared.borrow_mut().players.here = Some(rbx_dom::CFrameData {
+            position: rbx_dom::Vector3Data { x, y, z },
+            rotation: [bz, 0.0, bx, 0.0, 1.0, 0.0, -bx, 0.0, bz],
         });
     }
 

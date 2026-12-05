@@ -7325,6 +7325,7 @@ dependencies = [
  "matroska-demuxer",
  "mlua",
  "opus-pure",
+ "png 0.18.1",
  "rapier3d-f64",
  "rbx_animation",
  "rbx_assets",

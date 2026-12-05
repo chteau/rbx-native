@@ -114,7 +114,7 @@ menubar-leak-finder = Buscador de fugas
 
 # Test
 menubar-play = Jugar
-menubar-run-local = Ejecutar (local)
+menubar-run-local = Ejecutar
 menubar-stop = Detener
 menubar-controller-emulator = Emulador de control
 
@@ -163,3 +163,5 @@ menubar-app-hide-others = Ocultar otros
 menubar-app-show-all = Mostrar todo
 menubar-app-quit = Salir de RbxNative
 menubar-select-all = Seleccionar todo
+menubar-play-here = Jugar aquí
+menubar-server-clients = Server & Clients
