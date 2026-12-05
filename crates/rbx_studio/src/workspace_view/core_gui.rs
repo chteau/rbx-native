@@ -53,6 +53,12 @@ const HOTBAR_FONT: &str = "Source Sans Pro";
 const WHITE: u32 = 0xf7f7f8;
 /// The top bar buttons' fill.
 const BAR: u32 = 0x191f24;
+/// The top bar's logo from the view's top left corner, and the gap between
+/// it and the pill: 16, 12 and 8 px in Studio's Play and in the client
+/// alike.
+pub(super) const BAR_LEFT: f32 = 16.;
+const BAR_TOP: f32 = 12.;
+const BAR_GAP: f32 = 8.;
 /// Below this view height (logical pixels) the Escape menu packs tighter.
 const SHORT_MENU: f32 = 600.;
 
@@ -1192,10 +1198,10 @@ impl WorkspaceView {
         };
         div()
             .absolute()
-            .top(px(12.))
-            .left(px(12.))
+            .top(px(BAR_TOP))
+            .left(px(BAR_LEFT))
             .flex()
-            .gap(px(12.))
+            .gap(px(BAR_GAP))
             .child(
                 bar_button("core-logo")
                     .w(px(44.))

@@ -208,7 +208,7 @@ impl CoreGuiView {
                         .id("core-topbar-menu")
                         .absolute()
                         .top(px(TOP))
-                        .left(px(12.))
+                        .left(px(super::BAR_LEFT))
                         .w(px(WIDTH))
                         .rounded(px(8.))
                         .overflow_hidden()
