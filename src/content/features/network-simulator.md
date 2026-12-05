@@ -11,7 +11,8 @@ The Network tile on the Test ribbon opens a popover shaped like Studio's: Studio
 
 ## How it works
 
-- On Linux the client runs in its own unprivileged network namespace, so the game's UDP traffic is really delayed and dropped. Apply changes a running test right away.
+- In Play it shapes the traffic between Local Run's server and its players, so the game itself lags.
+- In Legacy Play, on Linux the client runs in its own unprivileged network namespace, so the game's UDP traffic is really delayed and dropped. Apply changes a running test right away.
 - On Windows it shapes the client's UDP traffic through WinDivert and asks for admin approval the first time. On macOS it uses pf's dummynet and asks for your password.
 
 ## Limits

@@ -9,7 +9,7 @@ The Test ribbon's Device menu letterboxes the 3D view to a device in a bezel and
 
 ## How to use it
 
-- In Play the embedded client takes the device's size 1:1, so `ViewportSize` really is the device's, and starts in touch or console mode to match.
+- Play starts the game in touch or console mode to match the device. In Legacy Play the embedded client also takes the device's size 1:1, so `ViewportSize` really is the device's.
 - Show an on-screen keyboard (iPhone, iPad or Gboard style, QWERTY or AZERTY) that types into the game and rises on its own when a TextBox has focus.
 - Send Android's back button to the game.
 - Scale the Edit preview to fit, to actual resolution or to the device's physical size.
