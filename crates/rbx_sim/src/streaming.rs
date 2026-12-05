@@ -12,9 +12,9 @@
 
 use std::collections::HashSet;
 
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// `Workspace.StreamingIntegrityMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +82,7 @@ pub(crate) enum Kind {
     Persistent,
 }
 
+#[derive(Debug, PartialEq)]
 pub(crate) struct Unit {
     pub root: Ref,
     pub kind: Kind,
@@ -201,29 +202,126 @@ pub(crate) fn units(
             stack.extend(instance.children().iter().copied());
             continue;
         }
-        let kind = match mode(dom, r) {
-            2 => Kind::Persistent,
-            3 if persistent_for(r).contains(&player) => Kind::Persistent,
-            _ => Kind::Spatial,
-        };
-        let mut boxes = Vec::new();
-        let mut inner = vec![r];
-        while let Some(at) = inner.pop() {
-            let Some(i) = dom.get(at) else {
-                continue;
-            };
-            if is_part(i.class()) {
-                boxes.extend(bounds(dom, at));
-            }
-            inner.extend(i.children().iter().copied());
-        }
         out.push(Unit {
             root: r,
-            kind,
-            boxes,
+            kind: kind_of(dom, r, player, persistent_for),
+            boxes: model_boxes(dom, r, &mut is_part),
         });
     }
     out
+}
+
+fn kind_of(
+    dom: &WeakDom,
+    model: Ref,
+    player: Ref,
+    persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
+) -> Kind {
+    match mode(dom, model) {
+        2 => Kind::Persistent,
+        3 if persistent_for(model).contains(&player) => Kind::Persistent,
+        _ => Kind::Spatial,
+    }
+}
+
+/// The boxes of every part in a whole model.
+fn model_boxes<'d>(
+    dom: &'d WeakDom,
+    model: Ref,
+    is_part: &mut impl FnMut(&'d str) -> bool,
+) -> Vec<([f32; 3], [f32; 3])> {
+    let mut boxes = Vec::new();
+    let mut inner = vec![model];
+    while let Some(at) = inner.pop() {
+        let Some(i) = dom.get(at) else {
+            continue;
+        };
+        if is_part(i.class()) {
+            boxes.extend(bounds(dom, at));
+        }
+        inner.extend(i.children().iter().copied());
+    }
+    boxes
+}
+
+/// [`units`] kept from one look to the next. Walking all of Workspace
+/// every look cost a big map's frame a few milliseconds; now the walk is
+/// redone only when the tree changed shape, and between walks only the
+/// units holding a part that moved have their boxes read again.
+#[derive(Default)]
+pub(crate) struct Units {
+    units: Vec<Unit>,
+    index: FxHashMap<Ref, usize>,
+    /// The PersistentPerPlayer models, whose kind is asked again each look.
+    per_player: Vec<usize>,
+    characters: HashSet<Ref>,
+    walked: bool,
+    moved: FxHashSet<Ref>,
+}
+
+impl Units {
+    /// What changed on the server since the last look: its logged changes,
+    /// and the parts physics (or a client owning them) moved unlogged.
+    pub(crate) fn note(&mut self, changes: &[(u64, Change)], moved: impl Iterator<Item = Ref>) {
+        for (_, change) in changes {
+            match change {
+                Change::Property { referent, name } => match name.as_str() {
+                    "CFrame" | "Size" | "size" => {
+                        self.moved.insert(*referent);
+                    }
+                    "ModelStreamingMode" => self.walked = false,
+                    _ => {}
+                },
+                _ => self.walked = false,
+            }
+        }
+        self.moved.extend(moved);
+    }
+
+    /// Every unit under Workspace as [`units`] would find it now, and where
+    /// each root sits in that list.
+    pub(crate) fn get(
+        &mut self,
+        dom: &WeakDom,
+        db: &ReflectionDatabase,
+        player: Ref,
+        characters: &HashSet<Ref>,
+        persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
+    ) -> (&[Unit], &FxHashMap<Ref, usize>) {
+        if !self.walked || self.characters != *characters {
+            self.units = units(dom, db, player, characters, persistent_for);
+            self.index = self
+                .units
+                .iter()
+                .enumerate()
+                .map(|(i, u)| (u.root, i))
+                .collect();
+            self.per_player = (0..self.units.len())
+                .filter(|&i| mode(dom, self.units[i].root) == 3)
+                .collect();
+            self.characters = characters.clone();
+            self.walked = true;
+            self.moved.clear();
+        } else {
+            let mut is_part = |class: &str| is_part(db, class);
+            for part in self.moved.drain() {
+                let Some(root) = unit_of(dom, db, part, characters) else {
+                    continue;
+                };
+                let Some(&at) = self.index.get(&root) else {
+                    continue;
+                };
+                self.units[at].boxes = match whole(dom, root, characters) {
+                    true => model_boxes(dom, root, &mut is_part),
+                    false => bounds(dom, root).into_iter().collect(),
+                };
+            }
+            for &at in &self.per_player {
+                self.units[at].kind = kind_of(dom, self.units[at].root, player, persistent_for);
+            }
+        }
+        (&self.units, &self.index)
+    }
 }
 
 /// The world streams in cubes of this many studs, aligned on the origin;
@@ -301,6 +399,63 @@ pub(crate) fn characters(dom: &WeakDom) -> HashSet<Ref> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbx_dom::{CFrameData, Vector3Data};
+
+    fn at(x: f32) -> Variant {
+        Variant::CFrame(CFrameData {
+            position: Vector3Data { x, y: 0.0, z: 0.0 },
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        })
+    }
+
+    fn part(dom: &mut WeakDom, parent: Ref, x: f32) -> Ref {
+        let part = dom.new_instance("Part", "Part", Some(parent));
+        dom.set_property(part, "CFrame", at(x)).ok();
+        part
+    }
+
+    #[test]
+    fn kept_units_match_a_fresh_walk_after_moves_and_new_parts() {
+        let db = ReflectionDatabase::shared();
+        let mut dom = WeakDom::new();
+        let ws = dom.new_instance("Workspace", "Workspace", None);
+        let a = part(&mut dom, ws, 0.0);
+        let model = dom.new_instance("Model", "Model", Some(ws));
+        dom.set_property(model, "ModelStreamingMode", Variant::Enum(1))
+            .ok();
+        let inside = part(&mut dom, model, 100.0);
+        let none = &|_: Ref| Vec::new();
+        let player = Ref::new(u32::MAX);
+        let characters = HashSet::new();
+        let mut kept = Units::default();
+        kept.get(&dom, db, player, &characters, none);
+
+        // Physics moves `a` unlogged; a script moves the model's part.
+        for (r, x) in [(a, 500.0), (inside, 900.0)] {
+            dom.get_mut(r)
+                .unwrap()
+                .properties_mut()
+                .insert("CFrame".into(), at(x));
+        }
+        let logged = [(
+            0,
+            Change::Property {
+                referent: inside,
+                name: "CFrame".into(),
+            },
+        )];
+        kept.note(&logged, std::iter::once(a));
+        let fresh = units(&dom, db, player, &characters, none);
+        assert_eq!(kept.get(&dom, db, player, &characters, none).0, fresh);
+
+        // A new part changes the tree's shape: walked again.
+        let b = part(&mut dom, ws, -300.0);
+        kept.note(&[(1, Change::Added(b))], std::iter::empty());
+        let fresh = units(&dom, db, player, &characters, none);
+        let (got, index) = kept.get(&dom, db, player, &characters, none);
+        assert_eq!(got, fresh);
+        assert!(index.contains_key(&b));
+    }
 
     fn unit(at: [f32; 3]) -> Unit {
         Unit {
