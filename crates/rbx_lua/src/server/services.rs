@@ -1094,6 +1094,24 @@ pub(crate) fn finished(
         ))
 }
 
+/// The emotes menu's pick: `humanoid` plays the emote `name` of its
+/// description, as `PlayEmoteAsync` would, on a thread of its own.
+pub(crate) fn play_emote(
+    lua: &Lua,
+    runtime: &Rc<Runtime>,
+    humanoid: Ref,
+    name: &str,
+) -> Result<()> {
+    let ctx = engine(lua).ctx.clone();
+    if ctx.dom().get(humanoid).is_none() {
+        return Ok(());
+    }
+    let humanoid = LuaInstance::new(humanoid, ctx).into_lua(lua)?;
+    module(lua, runtime, "Avatar")?
+        .get::<Function>("playEmote")?
+        .call::<()>((humanoid, name))
+}
+
 fn entry_table(lua: &Lua, entry: Option<store::Entry>) -> Result<Value> {
     let Some(entry) = entry else {
         return Ok(Value::Nil);

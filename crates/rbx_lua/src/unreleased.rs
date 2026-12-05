@@ -46,6 +46,8 @@ fn refusal(class: &str, key: &str, caller: Caller) -> Option<String> {
         }
         ("InputBinding", "Recalibrate") => "InputBinding:Recalibrate() is not enabled".to_owned(),
         ("QueueService", "GetStandardQueue") => "QueueService is not enabled.".to_owned(),
+        // What the emotes menu plays with (read off the real client).
+        ("Humanoid", "PlayEmoteAndGetAnimTrackById") => lacking("call", key, "RobloxScript"),
         _ if plugin_only && caller == Caller::Game => lacking("call", key, "PluginOrOpenCloud"),
         // Only the getters' wording was read; the setter's is taken to match.
         _ if plugin_only => format!("{class}:{key} is not yet enabled"),

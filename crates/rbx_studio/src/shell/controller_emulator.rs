@@ -55,6 +55,8 @@ pub(crate) struct ControllerEmulator {
     pad: Option<VirtualPad>,
     /// Why the pad isn't connected, when it should be.
     problem: Option<String>,
+    /// A Play (local) runs: its client reads `local_pad`, no device needed.
+    local_run: bool,
     editing: Option<Editing>,
     /// A stick or trigger being dragged on the drawing.
     drag: Option<drawing::Drag>,
@@ -143,8 +145,17 @@ impl ControllerEmulator {
         let bindings = saved.bindings(saved.device);
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        // Play starting and stopping is what plugs the pad in and out.
-        let subscriptions = vec![cx.observe(&shell, |this, _, cx| this.sync_connection(cx))];
+        // Play starting and stopping is what plugs the pad in and out. Keys
+        // let go in another window never come back here, so nothing held
+        // outlives the focus, or a stick would stay pushed for good.
+        let subscriptions = vec![
+            cx.observe(&shell, |this, _, cx| this.sync_connection(cx)),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.release_keys(cx);
+                }
+            }),
+        ];
         let local_pad = shell.read(cx).controller_pad.clone();
         let mut this = ControllerEmulator {
             shell,
@@ -155,6 +166,7 @@ impl ControllerEmulator {
             pointer: PadState::default(),
             pad: None,
             problem: None,
+            local_run: false,
             editing: None,
             drag: None,
             geometry: drawing::Geometry::default(),
@@ -179,7 +191,8 @@ impl ControllerEmulator {
     /// swaps it when the device changed. The Flatpak build tries at once,
     /// so the window says straight away why it can't.
     fn sync_connection(&mut self, cx: &mut Context<Self>) {
-        let before = (self.pad.is_some(), self.problem.clone());
+        let before = (self.pad.is_some(), self.problem.clone(), self.local_run);
+        self.local_run = self.shell.read(cx).local_run_active();
         let want = (self.playing(cx) || rbx_play::sandbox::is_flatpak())
             && self.device().unavailable().is_none();
         if self
@@ -204,7 +217,7 @@ impl ControllerEmulator {
         }
         // The Shell notifies on every change of its own; redraw only when
         // the connection did change.
-        if before != (self.pad.is_some(), self.problem.clone()) {
+        if before != (self.pad.is_some(), self.problem.clone(), self.local_run) {
             cx.notify();
         }
     }
@@ -295,6 +308,14 @@ impl ControllerEmulator {
         true
     }
 
+    fn release_keys(&mut self, cx: &mut Context<Self>) {
+        if !self.held.is_empty() {
+            self.held.clear();
+            self.push(cx);
+            cx.notify();
+        }
+    }
+
     fn key_up(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.held.remove(key) {
             self.push(cx);
@@ -313,6 +334,7 @@ impl ControllerEmulator {
             return (problem.clone().into(), tokens::text_error());
         }
         match &self.pad {
+            None if self.local_run => (t!("misc5-controller-connected").into(), tokens::text2()),
             Some(pad) => {
                 let text: SharedString = match pad.event_node() {
                     Some(node) => t!("misc5-controller-connected-as", node = node.display()).into(),

@@ -51,7 +51,7 @@ pub use archive::{archived_experiences, set_experience_archived};
 pub use asset_metadata::AssetMetadata;
 pub use asset_owners::AssetOwners;
 pub use assets::{AssetContent, AssetPresence};
-pub use avatar::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales};
+pub use avatar::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarEmote, AvatarScales};
 pub use client::Client;
 pub use create_asset::{FileContent, ModelFile};
 pub use datastores::{

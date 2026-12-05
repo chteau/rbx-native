@@ -813,6 +813,11 @@ pub const TESTS: &[Test] = &[
         source: include_str!("../conformance/tests/SwimMove.luau"),
         tolerance: &[("*", 0.5), ("*_turn_heading", 4.0), ("*_movedir", 0.05)],
     },
+    Test {
+        name: "Emotes",
+        source: include_str!("../conformance/tests/Emotes.luau"),
+        tolerance: &[],
+    },
 ];
 
 /// The folder in `ReplicatedStorage` holding the client halves of the
@@ -907,6 +912,7 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         "JoinTimeline",
         include_str!("../conformance/client/JoinTimeline.luau"),
     ),
+    ("Emotes", include_str!("../conformance/client/Emotes.luau")),
 ];
 const PARALLEL_PROBE: &str = include_str!("../conformance/client/ParallelProbe.luau");
 const CLIENT_RUNNER: &str = include_str!("../conformance/client/Runner.luau");

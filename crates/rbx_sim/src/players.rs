@@ -803,6 +803,17 @@ impl Players {
             (None, None) => crate::character::noob(dom, &local.name, None),
         };
         let _ = dom.set_name(model, &local.name);
+        // `UserEmotesEnabled` off keeps the player's own emotes out of their
+        // description; the game's scripts can still give them some.
+        let own_emotes =
+            service(dom, "StarterPlayer").is_none_or(|s| flag(dom, db, s, "UserEmotesEnabled"));
+        let description = child_of_class(dom, model, "Humanoid")
+            .and_then(|h| child_of_class(dom, h, "HumanoidDescription"));
+        if let (false, Some(description)) = (own_emotes, description) {
+            for key in crate::emotes::RAW {
+                let _ = dom.set_property(description, key, Variant::String("[]".into()));
+            }
+        }
         let r15 = child_of_class(dom, model, "Humanoid").is_some_and(|h| {
             matches!(
                 db.stored_or_default(dom.get(h).unwrap(), "RigType"),

@@ -843,6 +843,14 @@ impl ServerVm {
         self.guarded(move |lua| chat::say(lua, &chat, &text))
     }
 
+    /// The emotes menu's pick: `humanoid` plays its description's emote
+    /// `name` (see `services/avatar.luau`).
+    pub fn play_emote(&mut self, humanoid: Ref, name: &str) -> Vec<Change> {
+        let services = self.services.clone();
+        let name = name.to_owned();
+        self.guarded(move |lua| services::play_emote(lua, &services, humanoid, &name))
+    }
+
     /// The chat messages this client showed since the last call.
     pub fn take_chat(&self) -> Vec<ChatLine> {
         std::mem::take(&mut self.chat.log.borrow_mut())

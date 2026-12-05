@@ -1268,7 +1268,7 @@ impl WorkspaceView {
         let slash = play_input::key_code(&keystroke.key, layout == Layout::Azerty).as_deref()
             == Some("Slash");
         if self.play.is_some() && self.core_gui.key(keystroke, pressed, slash) {
-            if self.core_gui.has_keys() {
+            if self.core_gui.take_release() || self.core_gui.has_keys() {
                 if let Some(play) = self.play.as_mut() {
                     play.release();
                 }

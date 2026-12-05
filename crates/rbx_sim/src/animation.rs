@@ -151,8 +151,40 @@ fn number(args: &[Arg], i: usize) -> Option<f64> {
     }
 }
 
+/// A catalog emote is a model holding an `Animation`: its clip is the one
+/// that `AnimationId` names, followed once.
 fn load_clip(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Clip, String> {
-    clip_from_model(&fetch(id, fetcher)?, &id.to_string()).map_err(|e| e.to_string())
+    let bytes = fetch(id, fetcher.clone())?;
+    match clip_from_model(&bytes, &id.to_string()) {
+        Ok(clip) => Ok(clip),
+        Err(err) => match inner_animation(&bytes).filter(|inner| *inner != id) {
+            Some(inner) => {
+                clip_from_model(&fetch(inner, fetcher)?, &id.to_string()).map_err(|e| e.to_string())
+            }
+            None => Err(err.to_string()),
+        },
+    }
+}
+
+/// The asset the first `Animation` in a model points at.
+fn inner_animation(bytes: &[u8]) -> Option<u64> {
+    let dom = match rbx_xml::is_xml(bytes) {
+        true => rbx_xml::deserialize(std::str::from_utf8(bytes).ok()?).ok()?,
+        false => rbx_binary::deserialize(bytes).ok()?,
+    };
+    let mut stack: Vec<Ref> = dom.root_refs().to_vec();
+    while let Some(r) = stack.pop() {
+        let instance = dom.get(r)?;
+        if instance.class() == "Animation" {
+            return match instance.properties().get("AnimationId")? {
+                Variant::Content(Content::Uri(uri)) => content_id(uri),
+                Variant::String(s) => content_id(s),
+                _ => None,
+            };
+        }
+        stack.extend(instance.children().iter().rev());
+    }
+    None
 }
 
 /// An asset's bytes: the asset cache's, else the fetcher's, kept.
@@ -558,6 +590,12 @@ impl Animations {
         self.origin = None;
     }
 
+    /// Whether the clip of asset `id` loaded: `None` while it loads, or
+    /// before anything asked for it.
+    pub(crate) fn loaded(&self, id: u64) -> Option<bool> {
+        self.clips.get(&id).map(Result::is_ok)
+    }
+
     /// One frame: finished loads join their tracks, every rig steps by
     /// `dt` and its pose goes to its joints' `Transform`s.
     pub fn step(&mut self, dom: &mut WeakDom, dt: f64) {
@@ -815,4 +853,25 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
         }
     }
     posed
+}
+
+#[cfg(test)]
+mod emote_tests {
+    use super::*;
+
+    #[test]
+    fn an_emote_model_names_its_animation() {
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Animation", "R15Anim", None);
+        let _ = dom.set_property(
+            model,
+            "AnimationId",
+            Variant::Content(Content::Uri(
+                "http://www.roblox.com/asset/?id=3576686446".into(),
+            )),
+        );
+        let bytes = rbx_binary::serialize(&dom).unwrap();
+        assert_eq!(inner_animation(&bytes), Some(3576686446));
+        assert_eq!(inner_animation(b"not a model"), None);
+    }
 }

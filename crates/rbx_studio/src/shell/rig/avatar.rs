@@ -1007,6 +1007,19 @@ pub(crate) fn describe_avatar(dom: &mut WeakDom, rig: Ref, avatar: &Avatar) {
             );
         }
     }
+    // The emotes menu's: only the equipped ones are public, so they're the
+    // emotes it has too.
+    if !avatar.emotes.is_empty() {
+        let equipped: Vec<(u32, &str, u64)> = avatar
+            .emotes
+            .iter()
+            .map(|e| (e.position, e.name.as_str(), e.asset_id))
+            .collect();
+        let values = rbx_sim::emotes::raw_values(&equipped);
+        for (key, value) in rbx_sim::emotes::RAW.iter().zip(values) {
+            let _ = dom.set_property(description, key, Variant::String(value));
+        }
+    }
     let c = &avatar.body_colors;
     let slots = [
         (0, id_of(DYNAMIC_HEAD).or_else(|| id_of(17)), c.head),
