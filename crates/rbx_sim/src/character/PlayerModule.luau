@@ -39,6 +39,32 @@ local WALL_MARGIN = -0.1
 
 local PlayerModule = {}
 
+-- The player's own choices (the Escape menu's Settings) unless the game
+-- set one for them (StarterPlayer's DevComputer* modes, copied onto the
+-- player).
+local gameSettings = UserSettings():GetService("UserGameSettings")
+
+-- Enum.ComputerCameraMovementMode / DevComputerCameraMovementMode: 1
+-- Classic, 2 Follow, 3 Orbital, 4 CameraToggle.
+local function cameraMode()
+	local dev = player.DevComputerCameraMode.Value
+	if dev ~= 0 then
+		return dev
+	end
+	local mine = gameSettings.ComputerCameraMovementMode.Value
+	return if mine == 0 then 1 else mine
+end
+
+-- 1 Keyboard + Mouse, 2 Click to Move, 3 Scriptable (no controls).
+local function movementMode()
+	local dev = player.DevComputerMovementMode.Value
+	if dev ~= 0 then
+		return dev
+	end
+	local mine = gameSettings.ComputerMovementMode.Value
+	return if mine == 0 then 1 else mine
+end
+
 ---------------------------------------------------------------- controls --
 
 local Controls = { enabled = false, moveVector = Vector3.zero }
@@ -99,8 +125,11 @@ function Controls:GetMoveVector()
 	return self.moveVector
 end
 
+-- Click to Move's walk: the waypoints left to the clicked spot.
+local clickPath = nil
+
 local function steer()
-	if not Controls.enabled then
+	if not Controls.enabled or movementMode() == 3 then
 		return
 	end
 	local h = humanoid()
@@ -112,7 +141,26 @@ local function steer()
 		move = move.Unit
 	end
 	Controls.moveVector = move
-	h:Move(move, true)
+	if clickPath and move.Magnitude > 0 then
+		clickPath = nil
+	end
+	if clickPath then
+		local root = h.RootPart
+		local goal = clickPath[1]
+		if not root or not goal then
+			clickPath = nil
+		elseif (Vector3.new(goal.X, 0, goal.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude < 1.5 then
+			table.remove(clickPath, 1)
+			if #clickPath == 0 then
+				clickPath = nil
+				h:Move(Vector3.zero)
+			end
+		else
+			h:MoveTo(goal)
+		end
+	else
+		h:Move(move, true)
+	end
 	if held.jump then
 		h.Jump = true
 	end
@@ -126,6 +174,12 @@ local looking = false
 -- The local character's humanoid the camera last followed.
 local followed = nil
 local shiftLock = false
+-- CameraToggle's right click: the mouse turns the camera until clicked
+-- again.
+local toggled = false
+-- How fast Follow swings round behind a character walking sideways, in
+-- radians a second at full speed.
+local FOLLOW_TURN = math.rad(90)
 local subject = nil
 local faded = {}
 
@@ -260,7 +314,6 @@ end
 -- Shift lock and first person turn the character with the camera the way
 -- Roblox's do: the camera asks for CameraRelative rotation and the
 -- humanoid itself turns to the camera's facing at its own turn rate.
-local gameSettings = UserSettings():GetService("UserGameSettings")
 
 local function setRotation(cameraRelative)
 	local want = if cameraRelative then Enum.RotationType.CameraRelative else Enum.RotationType.MovementRelative
@@ -269,7 +322,7 @@ local function setRotation(cameraRelative)
 	end
 end
 
-local function update()
+local function update(dt)
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
@@ -310,11 +363,18 @@ local function update()
 	-- With the Escape menu up the mouse is the menu's: free, and turning
 	-- nothing, or reaching for a button would swing the camera (into the
 	-- ground, and the popper into the head).
+	local mode = cameraMode()
 	if GuiService.MenuIsOpen then
 		looking = false
 	end
+	if mode ~= 4 then
+		toggled = false
+	end
+	if shiftLock and (gameSettings.ControlMode.Value ~= 1 or not player.DevEnableMouseLock) then
+		shiftLock = false
+	end
 	local first = firstPerson()
-	local locked = (first or shiftLock) and not GuiService.MenuIsOpen
+	local locked = (first or shiftLock or toggled) and not GuiService.MenuIsOpen
 	if GuiService.MenuIsOpen then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	elseif locked then
@@ -326,8 +386,23 @@ local function update()
 	end
 	if locked or looking then
 		local delta = UserInputService:GetMouseDelta()
+		local invert = gameSettings:GetCameraYInvertValue()
 		yaw -= delta.X * TURN_PER_PIXEL
-		pitch = math.clamp(pitch - delta.Y * TURN_PER_PIXEL, -PITCH_LIMIT, PITCH_LIMIT)
+		pitch = math.clamp(pitch - invert * delta.Y * TURN_PER_PIXEL, -PITCH_LIMIT, PITCH_LIMIT)
+	elseif mode == 2 and h and target == h and not first and h.MoveDirection.Magnitude > 0.1 then
+		-- Follow: the camera swings round behind the way the character walks.
+		local dir = h.MoveDirection
+		local want = math.atan2(-dir.X, -dir.Z)
+		local diff = (want - yaw + math.pi) % (2 * math.pi) - math.pi
+		-- Walking at the camera turns nothing (backing up stays backing up).
+		if math.abs(diff) < math.rad(150) then
+			local step = FOLLOW_TURN * (dt or 0) * math.abs(math.sin(diff))
+			yaw += math.clamp(diff, -step, step)
+		end
+	end
+	if mode == 3 then
+		-- Orbital: around the subject at a height the player can't change.
+		pitch = START_PITCH
 	end
 
 	local focus = focusOf(target, root)
@@ -352,11 +427,15 @@ end
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if input.UserInputType == Enum.UserInputType.MouseButton2 and not processed and not GuiService.MenuIsOpen then
-		looking = true
+		if cameraMode() == 4 then
+			toggled = not toggled
+		else
+			looking = true
+		end
 	elseif input.UserInputType == Enum.UserInputType.Keyboard and not processed then
 		local key = input.KeyCode
 		if key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.RightShift then
-			if player.DevEnableMouseLock then
+			if player.DevEnableMouseLock and gameSettings.ControlMode.Value == 1 then
 				shiftLock = not shiftLock
 			end
 		elseif key == Enum.KeyCode.I then
@@ -367,9 +446,58 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+-- Click to Move: a left click on the world walks there round what's in
+-- the way (a click that dragged the camera walks nowhere).
+local clickFrom = nil
+
+local function walkTo(screen)
+	local camera = workspace.CurrentCamera
+	local h = humanoid()
+	local root = h and h.RootPart
+	if not camera or not root then
+		return
+	end
+	local ray = camera:ScreenPointToRay(screen.X, screen.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character }
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+	if not hit then
+		return
+	end
+	local ok, path = pcall(function()
+		local path = game:GetService("PathfindingService"):CreatePath()
+		path:ComputeAsync(root.Position, hit.Position)
+		return path
+	end)
+	clickPath = {}
+	if ok and path.Status == Enum.PathStatus.Success then
+		for i, point in path:GetWaypoints() do
+			if i > 1 then
+				table.insert(clickPath, point.Position)
+			end
+		end
+	end
+	if #clickPath == 0 then
+		clickPath = { hit.Position }
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 and not processed and not GuiService.MenuIsOpen then
+		clickFrom = if movementMode() == 2 then input.Position else nil
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input, processed)
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
 		looking = false
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and clickFrom then
+		local from = clickFrom
+		clickFrom = nil
+		if not processed and (input.Position - from).Magnitude < 6 then
+			task.spawn(walkTo, input.Position)
+		end
 	end
 end)
 

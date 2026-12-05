@@ -363,6 +363,35 @@ pub(crate) fn action(w: &mut Out, a: &Action) {
             w.u(12);
             w.s(source);
         }
+        Action::UserSettings(u) => {
+            w.u(13);
+            for v in [
+                u.camera_mode,
+                u.movement_mode,
+                u.saved_quality,
+                u.quality,
+                u.text_size,
+            ] {
+                w.u(u64::from(v));
+            }
+            for v in [u.mouse_sensitivity, u.master_volume, u.transparency] {
+                w.f32(v);
+            }
+            for v in [
+                u.shift_lock_switch,
+                u.camera_inverted,
+                u.fullscreen,
+                u.performance_stats,
+                u.player_names,
+                u.badge_visible,
+                u.haptics,
+                u.reduced_motion,
+                u.ui_navigation,
+            ] {
+                w.b(v);
+            }
+            w.s(&u.locale);
+        }
     }
 }
 
@@ -525,6 +554,36 @@ pub(crate) fn read_action(r: &mut In) -> R<Action> {
             args: read_wires(r)?,
         },
         12 => Action::Command(r.s()?),
+        13 => {
+            let mut n = || r.u().map(|v| v as u32);
+            let (camera_mode, movement_mode, saved_quality, quality, text_size) =
+                (n()?, n()?, n()?, n()?, n()?);
+            let (mouse_sensitivity, master_volume, transparency) = (r.f32()?, r.f32()?, r.f32()?);
+            let mut b = [false; 9];
+            for v in &mut b {
+                *v = r.b()?;
+            }
+            Action::UserSettings(rbx_lua::server::UserSettings {
+                camera_mode,
+                movement_mode,
+                saved_quality,
+                quality,
+                text_size,
+                mouse_sensitivity,
+                master_volume,
+                transparency,
+                shift_lock_switch: b[0],
+                camera_inverted: b[1],
+                fullscreen: b[2],
+                performance_stats: b[3],
+                player_names: b[4],
+                badge_visible: b[5],
+                haptics: b[6],
+                reduced_motion: b[7],
+                ui_navigation: b[8],
+                locale: r.s()?,
+            })
+        }
         n => return Err(format!("unknown action {n} in the recording")),
     })
 }
@@ -694,4 +753,24 @@ fn read_reel(r: &mut In) -> R<Reel> {
         assets,
         loads,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{action, read_action, In, Out};
+    use crate::replay::Action;
+
+    #[test]
+    fn the_menus_settings_survive_a_recording() {
+        let settings = Action::UserSettings(rbx_lua::server::UserSettings {
+            camera_mode: 3,
+            mouse_sensitivity: 1.7,
+            ui_navigation: false,
+            locale: "fr-fr".into(),
+            ..Default::default()
+        });
+        let mut w = Out::default();
+        action(&mut w, &settings);
+        assert_eq!(read_action(&mut In(&w.0)).unwrap(), settings);
+    }
 }
