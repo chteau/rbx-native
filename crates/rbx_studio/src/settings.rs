@@ -187,6 +187,8 @@ pub(crate) struct Settings {
     pub(crate) closed_documents: Vec<String>,
     /// Whether Home lays Recent out as icons rather than the list.
     pub(crate) recent_icons: bool,
+    /// The in-game Escape menu's Settings (Local Run's `UserGameSettings`).
+    pub(crate) game: crate::game_settings::GameSettings,
 }
 
 /// A dock layout saved under a name.
@@ -295,6 +297,7 @@ impl Default for Settings {
             device_keyboard_layout: crate::device_sim::KeyboardLayout::system(),
             closed_documents: Vec::new(),
             recent_icons: false,
+            game: crate::game_settings::GameSettings::default(),
         }
     }
 }
@@ -585,6 +588,7 @@ fn load_from(path: &Path) -> Settings {
             })
             .unwrap_or_default(),
         recent_icons: value["recent_icons"].as_bool().unwrap_or(false),
+        game: crate::game_settings::GameSettings::read(&value),
     }
 }
 
@@ -868,6 +872,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
     value["prepublish_skip"] = settings.prepublish_skip.clone().into();
     value["closed_documents"] = settings.closed_documents.clone().into();
     value["recent_icons"] = settings.recent_icons.into();
+    value["local_run_settings"] = settings.game.json();
     // A fixed-shape object always serializes; nothing here can fail.
     let bytes = serde_json::to_vec_pretty(&value).expect("settings JSON always serializes");
     write_atomic(path, &bytes)
