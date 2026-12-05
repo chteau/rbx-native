@@ -3656,6 +3656,13 @@ and written down as goldens. Plan and status in
   Language over the place's localization tables, all through
   `UserGameSettings` and `GuiService`, saved per user. Voice chat,
   translations and badge visibility need Roblox's servers and say so.
+- [x] **Emotes menu, like the real client**: the wheel on `.` (measured on
+  Sober and the macOS client: size, slots, pictures, hover, text, the R15
+  and unavailable notices, no animation), the signed-in player's equipped
+  emotes from the avatar API (cached) or the game's own, picks by click or
+  1 to 8, movement closing it and ending the emote, `GuiService`
+  `EmotesMenuOpen`, `SetCoreGuiEnabled(EmotesMenu)`, `UserEmotesEnabled`,
+  `Humanoid:PlayEmote` (conformance test `Emotes`).
 - [x] **Character sounds**: our own `RbxCharacterSounds`, measured on the
   real client (conformance test `CharacterSounds`): footsteps, jump,
   landing, falling, climbing, swimming, splash, getting up and death, the
