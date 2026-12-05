@@ -131,6 +131,12 @@ function Controls:Enable(on)
 	end
 	ContextActionService:BindActionAtPriority("jumpAction", function(_, state)
 		held.jump = state == Enum.UserInputState.Begin
+		-- A tap is one jump: the request the held frames left set in the air
+		-- goes with the key, or the landing would take off again.
+		local h = humanoid()
+		if not held.jump and h then
+			h.Jump = false
+		end
 		return Enum.ContextActionResult.Pass
 	end, false, priority, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
 	ContextActionService:BindActionAtPriority(
