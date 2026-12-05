@@ -28,6 +28,7 @@ struct Track {
     speed: f64,
     gain: f32,
     pan: f32,
+    spatial: bool,
     looped: bool,
 }
 
@@ -57,10 +58,18 @@ impl Mix {
             }
             let length = clip.seconds();
             let step = track.speed / f64::from(RATE);
-            // Equal-power pan.
-            let angle = (track.pan.clamp(-1., 1.) + 1.) * std::f32::consts::FRAC_PI_4;
-            let (left, right) = (angle.cos(), angle.sin());
-            let gain = track.gain * master * std::f32::consts::SQRT_2;
+            let gain = track.gain * master;
+            // As the real client mixes (measured on it): a sound in the
+            // world is one point, a stereo file's sides added, panned at
+            // equal power; any other plays as it is, a mono file at 1/√2 a
+            // side.
+            let stereo = clip.channels > 1;
+            let half = std::f32::consts::FRAC_1_SQRT_2;
+            let [left, right] = match (track.spatial, stereo) {
+                (true, _) => rbx_sim::audio::pan_gains(track.pan),
+                (false, true) => [1., 1.],
+                (false, false) => [half, half],
+            };
             for frame in out.as_chunks_mut::<2>().0 {
                 if track.position >= length {
                     if !track.looped || length <= 0. {
@@ -69,6 +78,11 @@ impl Mix {
                     track.position %= length;
                 }
                 let [l, r] = clip.frame_at(track.position);
+                let [l, r] = match (track.spatial, stereo) {
+                    (true, true) => [l + r; 2],
+                    (true, false) => [l; 2],
+                    (false, _) => [l, r],
+                };
                 frame[0] += l * left * gain;
                 frame[1] += r * right * gain;
                 track.position += step;
@@ -104,6 +118,7 @@ impl Mix {
                     track.speed = voice.speed;
                     track.gain = voice.gain;
                     track.pan = voice.pan;
+                    track.spatial = voice.spatial;
                     track.looped = voice.looped;
                 }
                 _ => {
@@ -124,6 +139,7 @@ impl Mix {
                             speed: voice.speed,
                             gain: voice.gain,
                             pan: voice.pan,
+                            spatial: voice.spatial,
                             looped: voice.looped,
                         },
                     );
@@ -235,6 +251,7 @@ mod tests {
             speed: 1.,
             gain: 1.,
             pan,
+            spatial: true,
             looped: false,
         }
     }
@@ -257,9 +274,42 @@ mod tests {
         mix.update(vec![voice(Ref::new(1), &clip, 0., 0.)]);
         let mut out = vec![0.; 2 * 1000];
         mix.render(&mut out);
-        assert!((out[0] - 0.5).abs() < 1e-3 && (out[1] - 0.5).abs() < 1e-3);
+        // Equal power in the middle: 1/√2 a side, as the real client.
+        let half = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((out[0] - half).abs() < 1e-3 && (out[1] - half).abs() < 1e-3);
         assert_eq!(mix.tracks.len(), 0, "past its end it's gone");
         assert_eq!(out[2 * 999], 0.);
+    }
+
+    /// Measured on the real client: a sound with no place in the world
+    /// plays a stereo file as it is and a mono one at 1/√2 a side; in the
+    /// world a stereo file's sides add up before the pan.
+    #[test]
+    fn mono_and_stereo_files_mix_like_the_real_client() {
+        let stereo = Arc::new(Clip {
+            samples: [0.25, 0.25].repeat(100),
+            channels: 2,
+            rate: RATE,
+        });
+        let mono = ones(0.01);
+        let heard = |clip: &Arc<Clip>, spatial: bool, pan: f32| {
+            let mut mix = Mix {
+                volume: 1.,
+                ..Default::default()
+            };
+            let mut v = voice(Ref::new(9), clip, 0., pan);
+            v.spatial = spatial;
+            mix.update(vec![v]);
+            let mut out = vec![0.; 2 * 10];
+            mix.render(&mut out);
+            [out[0], out[1]]
+        };
+        let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(near(heard(&stereo, false, 0.), [0.25, 0.25]));
+        assert!(near(heard(&mono, false, 0.), [0.5 * half, 0.5 * half]));
+        assert!(near(heard(&stereo, true, 1.), [0., 0.5]));
+        assert!(near(heard(&mono, true, 1.), [0., 0.5]));
     }
 
     #[test]

@@ -64,7 +64,40 @@ pub struct Voice {
     pub gain: f32,
     /// -1 (left) to 1 (right); 0 for a sound with no place in the world.
     pub pan: f32,
+    /// Heard from a place in the world: one point, panned ([`pan_gains`]),
+    /// a stereo file's two sides added together. Otherwise it plays as it
+    /// is: a mono file at equal power in the middle (each side at 1/√2),
+    /// a stereo one left and right. Both measured on the real client.
+    pub spatial: bool,
     pub looped: bool,
+}
+
+/// Where the real client puts a sound between the speakers: the (left,
+/// right) gains for `side`, the share of the sound's offset along the
+/// listener's right (-1 to 1). Equal power, but a sound off to one side
+/// sits a bit nearer the middle than its offset's sine says. The pan
+/// positions are measured on the client (Sober) from sounds 5 and 20
+/// studs out at 0 to 90 degrees, the same for a `Sound` and an
+/// `AudioEmitter`, in front and behind.
+pub fn pan_gains(side: f32) -> [f32; 2] {
+    const MEASURED: [(f32, f32); 7] = [
+        (0.0, 0.0),
+        (0.2588, 0.2344),
+        (0.5, 0.4596),
+        (0.7071, 0.6660),
+        (0.8660, 0.8391),
+        (0.9659, 0.9574),
+        (1.0, 1.0),
+    ];
+    let s = if side.is_finite() { side.abs().min(1.0) } else { 0.0 };
+    let span = MEASURED
+        .windows(2)
+        .find(|w| s <= w[1].0)
+        .unwrap_or(&MEASURED[5..]);
+    let t = (s - span[0].0) / (span[1].0 - span[0].0);
+    let pan = (span[0].1 + (span[1].1 - span[0].1) * t).copysign(side);
+    let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+    [angle.cos(), angle.sin()]
 }
 
 /// Decodes a whole sound asset. More than two channels fold down to stereo.
@@ -334,5 +367,23 @@ mod tests {
         assert!((rolloff(RollOff::InverseTapered, 12.0, min, max) - 10.0 / 12.0).abs() < 1e-9);
         let near_max = rolloff(RollOff::InverseTapered, 100.0, min, max);
         assert!((near_max - 0.01).abs() < 1e-9);
+    }
+
+    /// The gains measured on Sober for a sound 5 studs out at each angle
+    /// (normalised by the hard-right one): middle, 30 and 45 degrees, hard
+    /// left, and behind like in front.
+    #[test]
+    fn pan_gains_follow_the_real_clients_measured_panning() {
+        let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01;
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(close(pan_gains(0.0), [half, half]));
+        assert!(close(pan_gains(0.5), [0.4115, 0.9116]), "{:?}", pan_gains(0.5));
+        assert!(close(pan_gains(0.7071), [0.2589, 0.9662]), "{:?}", pan_gains(0.7071));
+        assert!(close(pan_gains(-1.0), [1.0, 0.0]));
+        assert!(close(pan_gains(f32::NAN), [half, half]));
+        for side in [0.1f32, 0.4, 0.8, 0.99] {
+            let [l, r] = pan_gains(side);
+            assert!((l * l + r * r - 1.0).abs() < 1e-5, "equal power at {side}");
+        }
     }
 }

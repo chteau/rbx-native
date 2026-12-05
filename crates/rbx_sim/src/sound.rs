@@ -395,7 +395,8 @@ impl Sounds {
             let mut gain = number(dom, db, sound, "Volume").clamp(0.0, MAX_VOLUME);
             gain *= group_volume(dom, db, sound);
             let mut pan = 0.0;
-            if let (Some(at), Some(ear)) = (emitter(dom, db, sound), listener) {
+            let spatial = emitter(dom, db, sound).zip(listener);
+            if let Some((at, ear)) = spatial {
                 let offset = [
                     at[0] - f64::from(ear.position.x),
                     at[1] - f64::from(ear.position.y),
@@ -425,6 +426,7 @@ impl Sounds {
                 speed: number(dom, db, sound, "PlaybackSpeed").max(0.0),
                 gain: gain as f32,
                 pan,
+                spatial: spatial.is_some(),
                 looped: flag(dom, db, sound, "Looped"),
             });
         }
