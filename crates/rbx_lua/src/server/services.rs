@@ -170,6 +170,110 @@ pub struct Arrival {
     pub gui: Option<Ref>,
 }
 
+/// The player's own settings (`UserGameSettings`, and what the Escape
+/// menu sets on `GuiService` and the player), as the editor keeps them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserSettings {
+    /// `Enum.ComputerCameraMovementMode`.
+    pub camera_mode: u32,
+    /// `Enum.ComputerMovementMode`.
+    pub movement_mode: u32,
+    /// Shift Lock Switch on: `ControlMode` MouseLockSwitch, else Classic.
+    pub shift_lock_switch: bool,
+    pub mouse_sensitivity: f32,
+    pub camera_inverted: bool,
+    /// `SavedQualityLevel`: 0 Automatic, else 1 to 10.
+    pub saved_quality: u32,
+    /// The level the renderer draws at, 1 to 10 (`GraphicsQualityLevel`).
+    pub quality: u32,
+    pub master_volume: f32,
+    pub fullscreen: bool,
+    pub performance_stats: bool,
+    pub player_names: bool,
+    pub badge_visible: bool,
+    pub haptics: bool,
+    /// `UiNavigationKeyBindEnabled`: `\` enters and leaves UI navigation.
+    pub ui_navigation: bool,
+    /// `Enum.PreferredTextSize`.
+    pub text_size: u32,
+    /// `GuiService.PreferredTransparency`.
+    pub transparency: f32,
+    pub reduced_motion: bool,
+    /// The game's language for this player (`Player.LocaleId`); empty
+    /// keeps the player's own.
+    pub locale: String,
+}
+
+impl Default for UserSettings {
+    /// A fresh install's.
+    fn default() -> Self {
+        UserSettings {
+            camera_mode: 0,
+            movement_mode: 0,
+            shift_lock_switch: true,
+            mouse_sensitivity: 0.2,
+            camera_inverted: false,
+            saved_quality: 0,
+            quality: 5,
+            master_volume: 0.8,
+            fullscreen: false,
+            performance_stats: false,
+            player_names: true,
+            badge_visible: true,
+            haptics: true,
+            ui_navigation: true,
+            text_size: 1,
+            transparency: 1.0,
+            reduced_motion: false,
+            locale: String::new(),
+        }
+    }
+}
+
+impl UserSettings {
+    /// The `UserGameSettings` properties these set, as stored.
+    pub fn game_settings(&self) -> Vec<(&'static str, rbx_dom::Variant)> {
+        use rbx_dom::Variant;
+        vec![
+            (
+                "ComputerCameraMovementMode",
+                Variant::Enum(self.camera_mode),
+            ),
+            ("ComputerMovementMode", Variant::Enum(self.movement_mode)),
+            (
+                "ControlMode",
+                Variant::Enum(u32::from(self.shift_lock_switch)),
+            ),
+            ("MouseSensitivity", Variant::Float32(self.mouse_sensitivity)),
+            ("CameraYInverted", Variant::Bool(self.camera_inverted)),
+            ("SavedQualityLevel", Variant::Enum(self.saved_quality)),
+            ("GraphicsQualityLevel", Variant::Int32(self.quality as i32)),
+            ("MasterVolume", Variant::Float32(self.master_volume)),
+            ("Fullscreen", Variant::Bool(self.fullscreen)),
+            (
+                "PerformanceStatsVisible",
+                Variant::Bool(self.performance_stats),
+            ),
+            ("PlayerNamesEnabled", Variant::Bool(self.player_names)),
+            ("BadgeVisible", Variant::Bool(self.badge_visible)),
+            (
+                "UiNavigationKeyBindEnabled",
+                Variant::Bool(self.ui_navigation),
+            ),
+        ]
+    }
+
+    /// The `GuiService` properties these set.
+    pub fn gui_service(&self) -> Vec<(&'static str, rbx_dom::Variant)> {
+        use rbx_dom::Variant;
+        vec![
+            ("PreferredTextSize", Variant::Enum(self.text_size)),
+            ("PreferredTransparency", Variant::Float32(self.transparency)),
+            ("ReducedMotionEnabled", Variant::Bool(self.reduced_motion)),
+        ]
+    }
+}
+
 /// The input a client has (`UserInputService.*Enabled`); touch also gives
 /// ContextActionService its on-screen buttons.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -363,6 +467,8 @@ pub(crate) struct Runtime {
     remotes: super::remote::Shared,
     /// The round trip to the server, seconds (`Player:GetNetworkPing()`).
     pub(crate) ping: Cell<f64>,
+    /// The player's own settings (`UserSettings()`).
+    pub(crate) user: RefCell<UserSettings>,
 }
 
 /// Downloaded model assets waiting to be made into instances.
@@ -396,6 +502,7 @@ impl Runtime {
             requests: RefCell::default(),
             remotes,
             ping: Cell::new(0.0),
+            user: RefCell::default(),
         })
     }
 
@@ -1987,6 +2094,35 @@ fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
                 Ok((w, h))
             },
         )?,
+    )?;
+    let r = runtime.clone();
+    host.set(
+        "user_settings",
+        lua.create_function(move |lua, id: u32| {
+            let ctx = engine(lua).ctx.clone();
+            let mut dom = ctx.dom_mut();
+            for (name, value) in r.user.borrow().game_settings() {
+                let _ = dom.set_property(Ref::new(id), name, value);
+            }
+            Ok(())
+        })?,
+    )?;
+    let r = runtime.clone();
+    host.set(
+        "haptics",
+        lua.create_function(move |_, ()| Ok(r.user.borrow().haptics))?,
+    )?;
+    // What `GetCameraYInvertValue` and `InFullScreen` answer: game scripts
+    // can't read the properties themselves.
+    let r = runtime.clone();
+    host.set(
+        "camera_inverted",
+        lua.create_function(move |_, ()| Ok(r.user.borrow().camera_inverted))?,
+    )?;
+    let r = runtime.clone();
+    host.set(
+        "fullscreen",
+        lua.create_function(move |_, ()| Ok(r.user.borrow().fullscreen))?,
     )?;
     let r = runtime.clone();
     host.set(
