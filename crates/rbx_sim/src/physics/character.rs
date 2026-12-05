@@ -59,10 +59,6 @@ const SWIM_BOUNCE: Real = 0.5;
 /// turn at this rate, rad/s (SwimMove `_*_turn`: up.y 0.991, 0.942,
 /// 0.852, 0.734 over the first frames, then 0.68 of the rest a frame).
 const SWIM_LEAN_RATE: Real = 24.0;
-/// Jump held under water pushes a swimmer up this hard, stud/s², on top
-/// of the water's push (SwimMove `_*_jumphold`: up at 10.9 stud/s for an
-/// R15, 22 for an R6, from 4.7 and 9.3 let go).
-const SWIM_RISE: Real = 117.0;
 
 /// What the drive does with a character this substep.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -123,10 +119,13 @@ pub struct SwimDrive {
     /// heads for and how fast, per second. The water's own push is off
     /// meanwhile.
     pub vertical: Option<[Real; 2]>,
-    /// Jump held under water.
-    pub rising: bool,
-    /// Jumping with its root still under water.
+    /// Jump held under water: how hard it pushes the swimmer up, stud/s².
+    pub rise: Real,
+    /// Jumping with its root still under water: the water neither pushes
+    /// nor slows it.
     pub launched: bool,
+    /// ... and holds it up against gravity meanwhile (an R6).
+    pub buoyed: bool,
     /// How hard it can slow down across, stud/s², when that's capped.
     pub coast: Option<Real>,
     /// The lean it heads for, radians from upright.
@@ -416,11 +415,9 @@ impl World {
                             weightless = true;
                         }
                         // Not a jump's way out, though (Swim `r15_jump_rise`).
-                        _ if drive.launch.is_none() => {
+                        _ if drive.launch.is_none() && !drive.swim.launched => {
                             v.y *= (-drive.swim_damping * h).exp();
-                            if drive.swim.rising {
-                                v.y += SWIM_RISE * h;
-                            }
+                            v.y += drive.swim.rise * h;
                         }
                         _ => {}
                     }
@@ -430,7 +427,7 @@ impl World {
                         v.y *= -SWIM_BOUNCE;
                     }
                 }
-                DriveMode::Air => weightless = drive.swim.launched,
+                DriveMode::Air => weightless = drive.swim.buoyed,
                 DriveMode::Off => {}
             }
             if substep == 0 {
