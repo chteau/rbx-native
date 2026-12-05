@@ -222,9 +222,8 @@ and `--network <profile>` apply to integration specs only. What a client
 prints shows in the test's output marked with the player's name
 (`[Player1] ...`).
 
-In the editor, the Tests dock lists integration specs and runs them while
-the Local Run beta is on; with it off they are left out
-of the tree, and the unit specs work as before.
+In the editor, the Tests dock lists integration specs and runs them in
+Local Run, next to the unit specs.
 
 ## In GitHub Actions
 

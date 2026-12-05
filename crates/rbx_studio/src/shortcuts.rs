@@ -21,6 +21,7 @@ pub(crate) enum Category {
     File,
     Edit,
     View,
+    Test,
     Explorer,
     Tools,
     Camera,
@@ -37,6 +38,8 @@ pub(crate) enum Category {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Scope {
     Global,
+    /// Anywhere but a script, where F5 and Shift+F5 are the debugger's.
+    Test,
     Explorer,
     Viewport,
     Script,
@@ -111,6 +114,11 @@ commands! {
     FocusPropertiesFilter, "focus_properties_filter", key!("shortcuts-filter-properties"), View, ["secondary-shift-p"];
     Fullbright, "fullbright", key!("shortcuts-fullbright"), View, ["alt-l"];
     MicroProfiler, "micro_profiler", key!("shortcuts-micro-profiler"), View, ["secondary-f6"];
+    // Studio 0.748's Test › Start Test Session keys (Test Here has none).
+    Play, "play", key!("shortcuts-play"), Test, ["f5"];
+    Run, "run", key!("shortcuts-run"), Test, ["f8"];
+    ServerClients, "server_clients", key!("shortcuts-server-clients"), Test, ["f7"];
+    StopTest, "stop_test", key!("shortcuts-stop-test"), Test, ["shift-f5"];
     Delete, "delete", key!("shortcuts-delete"), Explorer, ["delete", "backspace"];
     Rename, "rename", key!("shortcuts-rename"), Explorer, ["f2"];
     // Unbound by default: Studio gives Ctrl+Shift+P to the Properties filter
@@ -211,6 +219,7 @@ impl Category {
             Category::File => t!("shortcuts-category-file"),
             Category::Edit => t!("shortcuts-category-edit"),
             Category::View => t!("shortcuts-category-view"),
+            Category::Test => t!("shortcuts-category-test"),
             Category::Explorer => t!("shortcuts-category-explorer"),
             Category::Tools => t!("shortcuts-category-tools"),
             Category::Camera => t!("shortcuts-category-camera"),
@@ -226,6 +235,7 @@ impl Category {
     pub(crate) fn scope(self) -> Scope {
         match self {
             Category::File | Category::Edit | Category::View => Scope::Global,
+            Category::Test => Scope::Test,
             Category::Explorer => Scope::Explorer,
             Category::Tools | Category::Camera | Category::Terrain => Scope::Viewport,
             Category::Script | Category::Debug => Scope::Script,
@@ -608,8 +618,13 @@ pub(crate) fn command_for_action(action: &dyn Action) -> Option<Command> {
         MenuQuickOpen, MenuRedo, MenuSave, MenuSaveToFile, MenuStudioSettings,
         MenuToggleMicroProfiler, MenuUndo, MenuUngroup, MenuZoomIn, MenuZoomOut,
     };
+    use crate::menu_bar::{MenuPlay, MenuRunLocal, MenuServerClients, MenuStop};
     let id = action.as_any().type_id();
-    let table: [(TypeId, Command); 24] = [
+    let table: [(TypeId, Command); 28] = [
+        (TypeId::of::<MenuPlay>(), Command::Play),
+        (TypeId::of::<MenuRunLocal>(), Command::Run),
+        (TypeId::of::<MenuServerClients>(), Command::ServerClients),
+        (TypeId::of::<MenuStop>(), Command::StopTest),
         (TypeId::of::<MenuNewPlace>(), Command::NewPlace),
         (TypeId::of::<MenuOpenPlace>(), Command::OpenPlace),
         (TypeId::of::<MenuInsertObject>(), Command::InsertObject),
@@ -656,8 +671,13 @@ fn menu_labels() -> Vec<KeymapEntry> {
         MenuNewPlace, MenuOpenPlace, MenuPasteInstance, MenuPasteIntoInstance, MenuRedo, MenuSave,
         MenuSaveToFile, MenuToggleMicroProfiler, MenuUndo, MenuUngroup, MenuZoomIn, MenuZoomOut,
     };
+    use crate::menu_bar::{MenuPlay, MenuRunLocal, MenuServerClients, MenuStop};
     const LABEL_ONLY: Option<&str> = Some("RbxNativeMenuLabel");
     vec![
+        entry(Command::Play, MenuPlay, LABEL_ONLY),
+        entry(Command::Run, MenuRunLocal, LABEL_ONLY),
+        entry(Command::ServerClients, MenuServerClients, LABEL_ONLY),
+        entry(Command::StopTest, MenuStop, LABEL_ONLY),
         entry(Command::NewPlace, MenuNewPlace, LABEL_ONLY),
         entry(Command::OpenPlace, MenuOpenPlace, LABEL_ONLY),
         entry(Command::InsertObject, MenuInsertObject, LABEL_ONLY),

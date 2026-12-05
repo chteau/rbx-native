@@ -74,6 +74,8 @@ pub struct Players {
     /// Players a script kicked, with its message, for the session to
     /// take out.
     pub kicked: Vec<(Ref, String)>,
+    /// Play Here: where the next character goes instead of a spawn, once.
+    pub here: Option<CFrameData>,
 }
 
 const PLAYERS_METHODS: &[&str] = &[
@@ -684,7 +686,10 @@ impl Players {
         let Some(workspace) = service(dom, "Workspace") else {
             return;
         };
-        let mut spawn = self.pick_spawn(dom, db, player);
+        let mut spawn = match self.here.take() {
+            Some(here) => Some(here),
+            None => self.pick_spawn(dom, db, player),
+        };
         // Like `Model:MoveTo`, a spawn someone is standing on puts the new
         // character on top of them.
         if let Some(top) = spawn.as_mut() {

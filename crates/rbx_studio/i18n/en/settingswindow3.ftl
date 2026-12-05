@@ -96,10 +96,14 @@ settingswindow3-studio-presence = Show “In Studio” on Roblox
 settingswindow3-studio-presence-describe = Your friends see you in Studio, with the place when it’s linked.
 settingswindow3-offline-env = On (RBX_NATIVE_OFFLINE)
 settingswindow3-offline = Offline mode
-settingswindow3-offline-detected = Roblox can’t be reached right now, so RbxNative is offline already. Publishing, cloud places, DataStores and Play (real client) wait for the network; Play (local) and cached assets keep working.
-settingswindow3-offline-describe = Work without the network: nothing reaches Roblox or the web. Publishing, cloud places, DataStores and Play (real client) are off; Play (local) and cached assets keep working.
+settingswindow3-offline-detected = Roblox can’t be reached right now, so RbxNative is offline already. Publishing, cloud places, DataStores and the legacy Sober / Roséline Play wait for the network; Local Run and cached assets keep working.
+settingswindow3-offline-describe = Work without the network: nothing reaches Roblox or the web. Publishing, cloud places, DataStores and the legacy Sober / Roséline Play are off; Local Run and cached assets keep working.
 
 # Discord
 settingswindow3-discord-describe = Show “Editing in RbxNative” on your Discord profile.
 settingswindow3-discord-hide = Hide place and script names
 settingswindow3-discord-hide-describe = Show only that you’re in RbxNative.
+settingswindow3-play-client = Play client
+settingswindow3-play-client-local = Local Run (default)
+settingswindow3-play-client-legacy = Legacy: Sober / Roséline
+settingswindow3-play-client-describe = What Play and the MCP playtest tools start. Local Run plays the place right here in the editor, offline too. The legacy Sober / Roséline client stays until 1.0.0; the sandbox name below only matters to it.

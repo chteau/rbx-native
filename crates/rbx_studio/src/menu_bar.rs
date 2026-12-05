@@ -169,6 +169,8 @@ actions!(
         MenuPopularPlugins,
         MenuReloadPlugins,
         MenuPlay,
+        MenuPlayHere,
+        MenuServerClients,
         MenuStop,
         MenuControllerEmulator,
         MenuDocumentation,

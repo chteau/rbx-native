@@ -104,6 +104,7 @@ pub(crate) use layout::{
     Toolbar, FLOAT_START,
 };
 pub(crate) use play::copy_name::DEFAULT as PLAY_COPY_NAME_DEFAULT;
+pub(crate) use play::PlayClient;
 pub(crate) use playtests::DEFAULT_RATE_HZ as PLAYTEST_RATE_DEFAULT;
 pub(crate) use plugins::install_text_box_keys;
 pub(crate) use profiler_dock::OpenMicroProfiler;
@@ -800,6 +801,7 @@ impl Shell {
             team_presence: team_presence_settings,
             play_sandbox,
             play_copy_name,
+            play_client,
             playtest_rate_hz,
             network_presets,
             anim_sheet_height,
@@ -1267,7 +1269,7 @@ impl Shell {
             discord_started: 0,
             discord_idle: false,
             discord_idle_check: None,
-            play: play::Play::new(play_sandbox, play_copy_name, network_presets),
+            play: play::Play::new(play_sandbox, play_copy_name, play_client, network_presets),
             plugins: plugins::Plugins::default(),
             studio_presence: studio_presence::StudioPresence::new(studio_presence_enabled),
             team_presence: team_presence::TeamPresence::new(team_presence_settings, window, cx),
@@ -2456,6 +2458,7 @@ impl Shell {
             team_presence: self.team_presence.settings.clone(),
             play_sandbox: self.play.sandbox,
             play_copy_name: self.play.copy_name.clone(),
+            play_client: self.play.client,
             playtest_rate_hz: self.playtests.rate_hz,
             network_presets: self.play.network.saved.clone(),
             anim_sheet_height: self.anim.sheet_height,

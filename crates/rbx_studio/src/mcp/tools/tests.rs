@@ -136,6 +136,16 @@ fn get_studio_state_lists_the_live_data_models_during_play() {
         "- Current Studio Mode: Play\n- Available DataModels: Client, Server\n- Focused \
          DataModel in the viewport: Client"
     );
+    // Run: the server alone, shown in the editor.
+    let run = Studio {
+        play: PlayState::Run,
+        ..showing
+    };
+    assert_eq!(
+        super::studio::state(&run),
+        "- Current Studio Mode: Run\n- Available DataModels: Server\n- Focused DataModel in \
+         the viewport: Server"
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use rbx_play::protocol::{CommandBody, Located};
 use serde_json::Value;
 
 use super::MAX_WAIT_MS;
-use crate::mcp::PlayInput;
+use crate::mcp::{ClientInput, LocalAsk, LocalProbe, LocalStep, PlayInput};
 
 /// What Studio answers every input call that went through.
 const SUCCESS: &str = "Success";
@@ -266,16 +266,93 @@ pub(super) fn window_point(
     (px.round() as i32, py.round() as i32)
 }
 
+/// The playtest the steps act on: the legacy client or a Local Run.
+pub(super) fn client(play: PlayInput) -> Box<dyn Client> {
+    match play {
+        PlayInput::Client(play) => Box::new(Live::new(play)),
+        PlayInput::LocalRun(probe) => Box::new(LocalRun(probe)),
+    }
+}
+
+/// A Local Run's player: every step is answered on the editor's UI thread.
+struct LocalRun(LocalProbe);
+
+impl LocalRun {
+    fn send(&mut self, step: LocalStep, timeout: Duration) -> Result<String, String> {
+        let (answer, reply) = std::sync::mpsc::channel();
+        self.0
+             .0
+            .send(LocalAsk { step, answer })
+            .map_err(|_| "the playtest ended".to_owned())?;
+        match reply.recv_timeout(timeout) {
+            Ok(result) => result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Err("the Local Run did not answer in time".to_owned())
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Err("the playtest ended".to_owned())
+            }
+        }
+    }
+
+    fn act(&mut self, step: LocalStep) -> Result<(), String> {
+        self.send(step, ASK_TIMEOUT).map(drop)
+    }
+}
+
+impl Client for LocalRun {
+    fn ask(&mut self, body: CommandBody, timeout: Duration) -> Result<String, String> {
+        self.send(LocalStep::Ask(body), timeout)
+    }
+
+    fn size(&mut self) -> Result<(u32, u32), String> {
+        let size = self.send(LocalStep::Size, ASK_TIMEOUT)?;
+        let (w, h) = size.split_once('x').ok_or("no game view")?;
+        Ok((
+            w.parse().map_err(|_| "no game view")?,
+            h.parse().map_err(|_| "no game view")?,
+        ))
+    }
+
+    fn move_to(&mut self, x: i32, y: i32) -> Result<(), String> {
+        self.act(LocalStep::Move(x, y))
+    }
+
+    fn button(&mut self, button: Button, down: bool) -> Result<(), String> {
+        let number = match button {
+            Button::Left => 1,
+            Button::Right => 2,
+        };
+        self.act(LocalStep::Button(number, down))
+    }
+
+    fn scroll(&mut self, up: bool) -> Result<(), String> {
+        self.act(LocalStep::Scroll(up))
+    }
+
+    fn key(&mut self, key: &'static KeyCode, down: bool) -> Result<(), String> {
+        self.act(LocalStep::Key(key.name, down))
+    }
+
+    fn type_keys(&mut self, text: &str) -> Result<(), String> {
+        self.act(LocalStep::Type(text.to_owned()))
+    }
+
+    fn sleep(&mut self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
+}
+
 /// The real client: its probe over the channel, and OS input into the
 /// embedded window, opened at the first step that needs it.
 pub(super) struct Live {
-    play: PlayInput,
+    play: ClientInput,
     #[cfg(any(target_os = "linux", windows))]
     input: Option<rbx_play::embed::Input>,
 }
 
 impl Live {
-    pub(super) fn new(play: PlayInput) -> Self {
+    pub(super) fn new(play: ClientInput) -> Self {
         Live {
             play,
             #[cfg(any(target_os = "linux", windows))]

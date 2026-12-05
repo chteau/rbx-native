@@ -49,6 +49,7 @@ impl Shell {
         if super::view_snap::focus_key(keystroke, &window.context_stack()) {
             self.focus_selection(cx);
         }
+        self.handle_test_key(keystroke, cx);
         if crate::shortcuts::pressed(crate::shortcuts::Command::Fullbright, keystroke) {
             self.set_fullbright(!self.fullbright, cx);
         }

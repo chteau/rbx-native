@@ -17,6 +17,7 @@ mod pathfinding;
 pub use pathfinding::{PathRequest, Waypoint};
 mod query;
 mod remote;
+mod report;
 mod services;
 mod styles;
 mod terrain;

@@ -3373,6 +3373,9 @@ both the plain fetch failure and the silent fall back to a default
   shown as "(machine translated)" until reviewed.
 
 ### Play / Test (`rbx_play`, `shell::play`)
+Since 0.3.4 Play is Local Run (below). Everything in this section is the
+legacy client, picked in Settings › Files & recovery › Play client ("Legacy: Sober /
+Roséline"), and stays until 1.0.0.
 - [x] **Play without Roblox Studio** (`crates/rbx_play`, `shell/play`):
   Play publishes a probed copy of the place over a private sandbox
   experience (Settings › Account), restarts its servers, opens it in the
@@ -3596,14 +3599,20 @@ both the plain fetch failure and the silent fall back to a default
 
 ### Local Run (`rbx_sim`, `rbx_lua::server`, `shell::local_run`)
 Our own Roblox runtime, written from scratch. It graduated out of Beta
-Features in 0.3.0 and is always on. Nothing in it is copied or translated
+Features in 0.3.0 and is always on, and since 0.3.4 it's what Play starts
+(the legacy Sober / Roséline client stays a Settings choice until 1.0.0). Nothing in it is copied or translated
 from Roblox code: behaviour is measured against a real server and client
 and written down as goldens. Plan and status in
 `docs/research/local-run/PLAN.md`.
-- [x] **Play (local), Run (local) and Server & Clients** in the Test tab:
-  the place plays in the 3D view with no Roblox client, Run is the server
-  alone, Server & Clients is a server plus 1 to 8 players in detachable
-  tabs. Collaborators join a run as players over the co-edit room.
+- [x] **Play, Play Here, Run and Server & Clients** in the Test tab, the
+  Test menu and on Studio's keys (F5, F8, F7, Shift+F5 to stop): the place
+  plays in the 3D view with no Roblox client, Play Here puts the first
+  character where the camera is (measured in Studio 0.748), Run is the
+  server alone, Server & Clients is a server plus 1 to 8 players in
+  detachable tabs. Collaborators join a run as players over the co-edit
+  room. The MCP tools (start_stop_play, execute_luau on Client and
+  Server, the tree tools, character_navigation and the keyboard and
+  mouse tools) work on it too.
 - [x] **Runtime**: a server VM and a client VM per player on Luau 0.748
   with Roblox's flags, Deferred signals, Roblox's wait and timeout rules,
   our own replication (FilteringEnabled, ordering, network ownership,

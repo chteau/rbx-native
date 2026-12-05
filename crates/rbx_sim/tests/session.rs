@@ -501,6 +501,55 @@ fn a_second_player_spawns_on_top_of_the_first() {
     assert!(has(&lines, Peer::Server, "apart true"), "{lines:#?}");
 }
 
+/// Studio's Test Here, measured on 0.748: camera at (40, 15, 60) turned
+/// 30° and pitched -20°, the character's feet land at the camera (an R15
+/// root at (40, 18.05, 60)), facing the camera's look turned flat
+/// (cos 0.852, sin 0.524); a respawn goes back to the SpawnLocation.
+#[test]
+fn play_here_puts_the_first_character_at_the_camera_then_spawns_as_usual() {
+    let mut s = Session::new(place(
+        "local Players = game:GetService('Players') Players.RespawnTime = 1 local n = 0 \
+         Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function(c) \
+           n += 1 local r = c:WaitForChild('HumanoidRootPart') local h = c:WaitForChild('Humanoid') \
+           if not c.Parent then c.AncestryChanged:Wait() end local cf = r.CFrame \
+           print(string.format('spawn %d %.2f %.2f %.2f %.2f %.2f', n, cf.X, cf.Y, cf.Z, cf.LookVector.X, cf.LookVector.Z)) \
+           if n == 1 then task.wait(0.3) h.Health = 0 end end) end)",
+        "",
+    ))
+    .expect("the place runs");
+    s.start();
+    let look = [-0.5, -0.296_198_1, -0.813_797_7];
+    s.act(
+        Peer::Server,
+        rbx_sim::replay::Action::SpawnHere {
+            position: [40.0, 15.0, 60.0],
+            look,
+        },
+    );
+    s.join("Player1", -1, None).expect("joins");
+    let mut lines = Vec::new();
+    for _ in 0..240 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(
+        // The R6 noob's lowest point is 3 studs under its root.
+        has(
+            &lines,
+            Peer::Server,
+            "spawn 1 40.00 18.00 60.00 -0.52 -0.85"
+        ),
+        "{lines:#?}"
+    );
+    let second = lines
+        .iter()
+        .find(|(p, l)| *p == Peer::Server && l.starts_with("spawn 2 "))
+        .map(|(_, l)| l.split(' ').map(str::to_owned).collect::<Vec<_>>());
+    let second = second.expect("respawned");
+    let x: f32 = second[2].parse().unwrap();
+    assert!(x.abs() < 10.0, "back on the spawn: {second:?}");
+}
+
 #[test]
 fn the_server_sees_the_owner_s_walking_velocity() {
     let mut s = session(

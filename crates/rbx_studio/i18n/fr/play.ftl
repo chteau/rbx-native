@@ -1,7 +1,7 @@
 # Play: client updates and start steps
 play-client-updated = { $name } a été mis à jour vers sa dernière version.
 play-client-update-failed = Impossible de mettre à jour { $name } ({ $why }) : ce test utilise la version installée.
-play-real-client = Jouer (client réel)
+play-real-client = Ancien Jouer (Sober / Roséline)
 play-step-sandbox = Préparation du bac à sable…
 play-sandbox-made = Un bac à sable privé a été créé pour Jouer : une expérience nommée « { $name } » sur votre compte. Vous pouvez le changer dans { $setting }.
 play-step-checking = Recherche de Roblox…

@@ -94,3 +94,4 @@ play2-veil-text = Ne c'hall ket macOS diskouez ar c'hoari er gweled-mañ, neuze 
 play2-veil-stop = Paouez
 play2-veil-show = Diskouez Roblox
 play2-veil-not-running = Ne dro ket Roblox ken.
+play2-net-footnote-local = Furmiñ a ra an tremeniri etre servijer Local Run hag e c'hoarierien, neuze ar c'hoari e-unan a vez gorrekaet. Pellgargadennoù an aozer-mañ n'int ket gorrekaet.

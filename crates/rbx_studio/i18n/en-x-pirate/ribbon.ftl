@@ -28,7 +28,7 @@ ribbon-stats-waiting = Waitin’ fer the first report.
 
 # Test › play controls
 ribbon-play = Set Sail
-ribbon-play-offline-tooltip = Ye’re offline, and Play needs Roblox’s servers. Play (local) works offline.
+ribbon-play-offline-tooltip = Ye’re offline, and the old Sober / Roséline client needs Roblox’s servers. Turn Settings › Scrolls & salvage › Play client back to Local Run to sail offline.
 ribbon-leave = Jump Ship
 ribbon-leave-tooltip = Leave this here session; only its host can end it.
 ribbon-end-session = End Voyage
@@ -38,7 +38,6 @@ ribbon-invite = Recruit
 ribbon-step = Step
 ribbon-step-tooltip = Run one frame (1/60 s) of the paused game, matey.
 ribbon-run = Run
-ribbon-play-local = Sail (local)
 ribbon-server-clients = Server & Clients, arr
 ribbon-server-clients-tooltip = Start a local server and Test › Players test players, each in a window o’ their own, as Studio's Server & Clients does.
 ribbon-pause = Hold Fast
@@ -58,7 +57,7 @@ ribbon-reason-no-server = no test server yet, matey
 ribbon-reason-no-run-to-pause = there be no local run to pause
 ribbon-reason-replay-running = a replay be runnin’
 ribbon-reason-run-first = run the place locally first, matey
-ribbon-reason-next-play-local = takes effect on yer next Play (local)
+ribbon-reason-next-play-local = takes effect on yer next Play
 
 # Test › players, data, controller
 ribbon-players-1 = 1 Pirate
@@ -81,7 +80,7 @@ ribbon-exit-tooltip = Exit client window, savvy.
 ribbon-add-client = Recruit Client
 ribbon-add-client-tooltip = Add a client to the current session, matey.
 ribbon-remove-player-tooltip = Click to make the last player walk the plank and leave the game.
-ribbon-players-menu-tooltip = Local players fer Play (local) and Server & Clients
+ribbon-players-menu-tooltip = Local players fer Play and Server & Clients
 ribbon-data-menu-tooltip = Which DataStores yer local runs be usin’
 ribbon-controller = Controller
 
@@ -92,3 +91,7 @@ ribbon-fullbright-off-tooltip = Fullbright — light the 3D view with the place�
 ribbon-fullbright-on-tooltip = Fullbright — flat light and no shadows, to see in a dark brig. Lighting be not changed
 ribbon-tooltip-with-key = { $what } ({ $key })
 ribbon-manage-templates = Manage templates…
+ribbon-play-here = Sail From Here
+ribbon-play-here-tooltip = Set sail from where the spyglass be: yer character starts at the camera, then respawns at a SpawnLocation as usual.
+ribbon-play-tooltip = Sail the place in Local Run, right here aboard the editor. Works offline too, arr.
+ribbon-play-legacy-tooltip = Sail the place in the old Sober / Roséline client (Settings › Scrolls & salvage › Play client).

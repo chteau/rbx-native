@@ -14,7 +14,7 @@ profilerdock-server = Server
 profilerdock-client = Client { $number }
 # Dock
 profilerdock-options = MicroProfiler riggin’
-profilerdock-empty = Start Run (local) or Play (local) to profile it: every frame's script, physics, replication an’ render time, the debug.profilebegin scopes scripts open, the ScriptProfiler an’ each peer's Lua memory.
+profilerdock-empty = Start Run or Play to profile it: every frame's script, physics, replication an’ render time, the debug.profilebegin scopes scripts open, the ScriptProfiler an’ each peer's Lua memory.
 profilerdock-heading-frame = FRAME
 profilerdock-heading-scripts = SCRIPT PROFILER, ARR
 profilerdock-heading-memory = MEMORY

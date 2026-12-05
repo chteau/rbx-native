@@ -165,6 +165,9 @@ pub(crate) struct Settings {
     /// What Play names the sandbox while it runs a test; see
     /// `shell::play::copy_name`. Empty leaves the sandbox's name alone.
     pub(crate) play_copy_name: String,
+    /// What Play starts: Local Run, or the legacy Sober / Roséline client
+    /// (see `shell::play::PlayClient`).
+    pub(crate) play_client: crate::shell::PlayClient,
     /// Samples per second Play records playtests at; 0 is off. See
     /// `shell::playtests`.
     pub(crate) playtest_rate_hz: f32,
@@ -288,6 +291,7 @@ impl Default for Settings {
             team_presence: TeamPresenceSettings::default(),
             play_sandbox: None,
             play_copy_name: crate::shell::PLAY_COPY_NAME_DEFAULT.to_owned(),
+            play_client: crate::shell::PlayClient::default(),
             playtest_rate_hz: crate::shell::PLAYTEST_RATE_DEFAULT,
             network_presets: Vec::new(),
             anim_sheet_height: None,
@@ -561,6 +565,11 @@ fn load_from(path: &Path) -> Settings {
             .and_then(|v| v.as_str())
             .unwrap_or(crate::shell::PLAY_COPY_NAME_DEFAULT)
             .to_owned(),
+        play_client: value
+            .get("play_client")
+            .and_then(|v| v.as_str())
+            .map(crate::shell::PlayClient::from_key)
+            .unwrap_or_default(),
         playtest_rate_hz: value
             .get("playtest_rate_hz")
             .and_then(|v| v.as_f64())
@@ -858,6 +867,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
     });
     // Outside the literal: `json!` hits the macro recursion limit at this size.
     value["play_copy_name"] = settings.play_copy_name.clone().into();
+    value["play_client"] = settings.play_client.key().into();
     value["icon_pack_picked"] = settings.icon_pack_picked.unwrap_or(false).into();
     value["insert_anchored"] = settings.insert_anchored.into();
     value["mcp_server"] = settings.mcp_server.into();
@@ -1013,6 +1023,30 @@ mod tests {
                 std::process::id()
             ))
             .join("settings.json")
+    }
+
+    /// Play's client round-trips; a file from before the setting, or one
+    /// naming a client this build doesn't know, plays in Local Run.
+    #[test]
+    fn the_play_client_round_trips_and_defaults_to_local_run() {
+        use crate::shell::PlayClient;
+        let path = temp_settings_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for (stored, expected) in [
+            ("{}", PlayClient::LocalRun),
+            (r#"{"play_client":"sober"}"#, PlayClient::LocalRun),
+            (r#"{"play_client":"legacy"}"#, PlayClient::Legacy),
+        ] {
+            std::fs::write(&path, stored).unwrap();
+            assert_eq!(load_from(&path).play_client, expected, "{stored}");
+        }
+        let settings = Settings {
+            play_client: PlayClient::Legacy,
+            ..Settings::default()
+        };
+        save_to(&settings, &path).unwrap();
+        assert_eq!(load_from(&path).play_client, PlayClient::Legacy);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

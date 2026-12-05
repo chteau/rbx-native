@@ -16,7 +16,7 @@ profilerdock-server = Servidor
 profilerdock-client = Cliente { $number }
 # Dock
 profilerdock-options = Opciones de MicroProfiler
-profilerdock-empty = Inicia Ejecutar (local) o Jugar (local) para perfilarlo: el tiempo de script, física, replicación y renderizado de cada fotograma, los ámbitos debug.profilebegin que abren los scripts, el ScriptProfiler y la memoria Lua de cada par.
+profilerdock-empty = Inicia Ejecutar o Jugar para perfilarlo: el tiempo de script, física, replicación y renderizado de cada fotograma, los ámbitos debug.profilebegin que abren los scripts, el ScriptProfiler y la memoria Lua de cada par.
 profilerdock-heading-frame = FOTOGRAMA
 profilerdock-heading-scripts = SCRIPT PROFILER
 profilerdock-heading-memory = MEMORIA

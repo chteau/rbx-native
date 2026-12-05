@@ -75,6 +75,12 @@ pub enum Action {
         remote: Ref,
         args: Vec<rbx_lua::server::Wire>,
     },
+    /// Play Here: the first character to spawn stands at `position` (its
+    /// lowest point), facing `look` turned flat, instead of on a spawn.
+    SpawnHere {
+        position: [f32; 3],
+        look: [f32; 3],
+    },
     /// The editor's Command Bar runs `source` in this peer's DataModel, as
     /// Studio's does in the server's or the focused client's during Play.
     Command(String),

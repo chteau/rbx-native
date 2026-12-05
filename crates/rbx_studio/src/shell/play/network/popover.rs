@@ -27,7 +27,10 @@ const NEEDS: Option<&str> = None;
 #[cfg(not(any(windows, target_os = "macos")))]
 const NEEDS: Option<&str> = Some(key!("play2-net-footnote-sober"));
 
-fn footnote(helper_running: bool) -> String {
+fn footnote(client: super::super::PlayClient, helper_running: bool) -> String {
+    if client == super::super::PlayClient::LocalRun {
+        return crate::i18n::text(key!("play2-net-footnote-local")).to_owned();
+    }
     let first = super::elevation(helper_running).map(|(sentence, _)| sentence);
     let shapes = Some(crate::i18n::text(FOOTNOTE));
     [shapes, NEEDS.map(crate::i18n::text), first]
@@ -114,7 +117,7 @@ impl Shell {
             saving: None,
             save_error: None,
             status: None,
-            footnote: footnote(self.play.network.helper_running()),
+            footnote: footnote(self.play.client, self.play.network.helper_running()),
             _subscriptions: subscriptions,
         });
         cx.notify();

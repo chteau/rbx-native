@@ -96,10 +96,14 @@ settingswindow3-studio-presence = Show “In Studio” on Roblox, arr
 settingswindow3-studio-presence-describe = Yer mateys see ye in Studio, with the place when it’s linked.
 settingswindow3-offline-env = On (RBX_NATIVE_OFFLINE)
 settingswindow3-offline = Adrift (offline) mode
-settingswindow3-offline-detected = Roblox can’t be reached right now, so RbxNative be offline already. Publishin’, cloud places, DataStores an’ Play (real client) wait fer the network; Play (local) an’ cached assets keep workin’.
-settingswindow3-offline-describe = Work without the network: nothin’ reaches Roblox or the web. Publishin’, cloud places, DataStores an’ Play (real client) be off; Play (local) an’ cached assets keep workin’.
+settingswindow3-offline-detected = Roblox can’t be reached right now, so RbxNative be offline already. Publishin’, cloud places, DataStores an’ the old Sober / Roséline Play wait fer the network; Local Run an’ cached assets keep workin’.
+settingswindow3-offline-describe = Work without the network: nothin’ reaches Roblox or the web. Publishin’, cloud places, DataStores an’ the old Sober / Roséline Play be off; Local Run an’ cached assets keep workin’.
 
 # Discord
 settingswindow3-discord-describe = Show “Editing in RbxNative” on yer Discord profile.
 settingswindow3-discord-hide = Hide place an’ script names
 settingswindow3-discord-hide-describe = Show only that ye be in RbxNative.
+settingswindow3-play-client = Play client
+settingswindow3-play-client-local = Local Run (default)
+settingswindow3-play-client-legacy = Old salt: Sober / Roséline
+settingswindow3-play-client-describe = What Play an’ the MCP playtest tools set sail with. Local Run sails the place right here aboard the editor, offline too. The old Sober / Roséline client stays aboard till 1.0.0; the sandbox name below only matters to it.

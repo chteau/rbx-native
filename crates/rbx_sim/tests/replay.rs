@@ -115,3 +115,28 @@ fn clocks_randomness_and_guids_replay_as_recorded() {
         .collect();
     assert_eq!(recorded, replayed);
 }
+
+/// Play Here's spawn is part of the recording: the replay, read back from
+/// the file format, puts the character at the same spot with no divergence.
+#[test]
+fn a_play_here_run_replays_from_its_file() {
+    // As the editor starts Play Here.
+    let mut session = Session::new(fixture("obby.rbxlx")).unwrap();
+    session.record(5);
+    session.set_join_after(rbx_sim::JOIN_AFTER);
+    session.start();
+    session.act(
+        Peer::Server,
+        Action::SpawnHere {
+            position: [20.0, 8.0, -12.0],
+            look: [0.0, 0.0, 1.0],
+        },
+    );
+    session.join_later("Player1", -1, None);
+    session.run_for(3.0);
+    let recording = Recording::from_bytes(&session.recording().unwrap().to_bytes()).unwrap();
+    assert!(recording.actions.iter().any(
+        |l| matches!(l.action, Action::SpawnHere { position, .. } if position == [20.0, 8.0, -12.0])
+    ));
+    replay_all(recording);
+}

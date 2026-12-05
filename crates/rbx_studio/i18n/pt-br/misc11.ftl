@@ -37,7 +37,7 @@ misc11-camera-mode-adaptive = Adaptativa
 misc11-camera-mode-orbit = Órbita
 
 # Simulated device
-misc11-device-no-vr = Jogar: indisponível — Sober não tem VR
+misc11-device-no-vr = Jogar: indisponível, ainda não há VR
 misc11-device-too-big = Não cabe — amplie a vista 3D
 misc11-device-expected = esperado { $size }
 misc11-keyboard-cover-note = Área do teclado — não informada ao jogo
