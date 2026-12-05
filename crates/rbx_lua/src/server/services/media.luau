@@ -140,8 +140,9 @@ function HAPTIC.IsMotorSupported(_, kind, motor)
 	return vibrates(kind) and (motor == Enum.VibrationMotor.Large or motor == Enum.VibrationMotor.Small)
 end
 
+-- The menu's Haptics off: the game's vibrations go nowhere.
 function HAPTIC.SetMotor(service, kind, motor, ...)
-	if HAPTIC.IsMotorSupported(service, kind, motor) then
+	if HAPTIC.IsMotorSupported(service, kind, motor) and host.haptics() then
 		motors[kind] = motors[kind] or {}
 		motors[kind][motor] = table.pack(...)
 	end

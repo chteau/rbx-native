@@ -152,6 +152,7 @@ mod explorer;
 mod figma_store;
 mod folder_colors;
 mod freeze;
+mod game_settings;
 mod history;
 mod home;
 mod input_actions;

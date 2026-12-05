@@ -134,6 +134,9 @@ enum Command {
     /// The pseudo-localization preview's locale, `None` for text as written,
     /// see `Headless::set_pseudo_locale`.
     PseudoLocale(Option<rbx_viewer::PseudoLocale>),
+    /// The player's language's translations, see
+    /// `Headless::set_translations`.
+    Translations(Option<Arc<rbx_viewer::Translations>>),
     /// That device's safe-area insets, see `Headless::set_gui_safe_insets`.
     GuiSafeInsets(rbx_viewer::SafeInsets),
     /// Where a tool being configured would put the selection, the Align
@@ -409,6 +412,10 @@ impl Pump {
         let _ = self.commands.send(Command::PseudoLocale(locale));
     }
 
+    pub(super) fn translations(&self, translations: Option<Arc<rbx_viewer::Translations>>) {
+        let _ = self.commands.send(Command::Translations(translations));
+    }
+
     pub(super) fn gui_safe_insets(&self, insets: rbx_viewer::SafeInsets) {
         let _ = self.commands.send(Command::GuiSafeInsets(insets));
     }
@@ -545,6 +552,7 @@ fn run(
     let mut plugin_adornments = Vec::new();
     let mut park = false;
     let mut pseudo = None;
+    let mut translations = None;
     let mut overflows_sent = Vec::new();
     // Commands that arrived while parked, applied once the viewer is back.
     let mut held = Vec::new();
@@ -568,6 +576,7 @@ fn run(
                 plugin_adornments: &mut plugin_adornments,
                 park: &mut park,
                 pseudo: &mut pseudo,
+                translations: &mut translations,
             },
             wait,
             std::mem::take(&mut held),
@@ -579,6 +588,7 @@ fn run(
                 Some((resumed, waiting)) => {
                     viewer = resumed;
                     viewer.set_pseudo_locale(pseudo);
+                    viewer.set_translations(translations.clone());
                     held = waiting;
                     rebuilt = true;
                     owed = true;
@@ -837,6 +847,8 @@ struct Rendering<'a> {
     park: &'a mut bool,
     /// What [`Command::PseudoLocale`] last set, put back after a park.
     pseudo: &'a mut Option<rbx_viewer::PseudoLocale>,
+    /// What [`Command::Translations`] last set, put back after a park.
+    translations: &'a mut Option<Arc<rbx_viewer::Translations>>,
 }
 
 /// Applies everything the UI thread has asked for, blocking for up to `idle`
@@ -1030,6 +1042,11 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::PseudoLocale(locale) => {
             *rendering.pseudo = locale;
             rendering.viewer.set_pseudo_locale(locale);
+            rendering.canvas.touch();
+        }
+        Command::Translations(translations) => {
+            rendering.translations.clone_from(&translations);
+            rendering.viewer.set_translations(translations);
             rendering.canvas.touch();
         }
         Command::GuiSafeInsets(insets) => rendering.viewer.set_gui_safe_insets(insets),

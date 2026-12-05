@@ -651,6 +651,7 @@ fn read_core(r: &mut In) -> R<CoreGui> {
                 text: r.s()?,
                 at: read_floats(r)?,
                 health: r.opt(In::f32)?,
+                player: false,
             })
         })?,
         chat: r.b()?,
@@ -658,6 +659,10 @@ fn read_core(r: &mut In) -> R<CoreGui> {
         topbar: r.b()?,
         // Read after the frame's own fields (see `read_frame`).
         typing: false,
+        dev_camera_mode: 0,
+        dev_movement_mode: 0,
+        mouse_lock_off: false,
+        locales: Vec::new(),
     })
 }
 
@@ -707,6 +712,11 @@ fn write_frame(w: &mut Out, f: &Frame) {
     w.u(f.ack.into());
     if let Some(core) = &f.core {
         w.b(core.typing);
+        w.u(core.dev_camera_mode.into());
+        w.u(core.dev_movement_mode.into());
+        w.b(core.mouse_lock_off);
+        w.list(&core.locales, |w, s| w.s(s));
+        w.list(&core.labels, |w, l| w.b(l.player));
     }
 }
 
@@ -751,6 +761,17 @@ fn read_frame(r: &mut In, version: u8) -> R<Frame> {
     if version >= 3 {
         if let Some(core) = frame.core.as_mut() {
             core.typing = r.b()?;
+        }
+    }
+    if version >= 4 {
+        if let Some(core) = frame.core.as_mut() {
+            core.dev_camera_mode = r.u()? as u32;
+            core.dev_movement_mode = r.u()? as u32;
+            core.mouse_lock_off = r.b()?;
+            core.locales = r.list(In::s)?;
+            for (label, player) in core.labels.iter_mut().zip(r.list(In::b)?) {
+                label.player = player;
+            }
         }
     }
     Ok(frame)

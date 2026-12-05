@@ -78,6 +78,8 @@ pub enum Action {
     /// The editor's Command Bar runs `source` in this peer's DataModel, as
     /// Studio's does in the server's or the focused client's during Play.
     Command(String),
+    /// The player's own settings changed (the Escape menu's Settings).
+    UserSettings(rbx_lua::server::UserSettings),
 }
 
 /// An action as it was recorded: before frame `frame` stepped.
@@ -431,7 +433,10 @@ impl Trace {
         }
         if matches!(
             action,
-            Action::Viewport(_) | Action::SafeInsets(_) | Action::MenuOpen(_)
+            Action::Viewport(_)
+                | Action::SafeInsets(_)
+                | Action::MenuOpen(_)
+                | Action::UserSettings(_)
         ) {
             let same = self.actions.iter().rev().find(|l| {
                 l.peer == peer

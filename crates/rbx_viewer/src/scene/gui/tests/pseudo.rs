@@ -161,3 +161,30 @@ fn text_auto_localize_turns_off_is_left_as_written() {
         .collect();
     assert_eq!(texts, ["Builderman", "[! Þļåý !]"]);
 }
+
+#[test]
+fn the_players_language_swaps_auto_localized_text_whole() {
+    let (mut dom, gui) = screen_gui();
+    let play = label(&mut dom, gui, "Play", (100, 20));
+    let kept = label(&mut dom, gui, "Settings", (100, 20));
+    dom.set_property(kept, "AutoLocalize", Variant::Bool(false))
+        .unwrap();
+    let translations = [("Play", "Jouer"), ("Settings", "Réglages")]
+        .into_iter()
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .collect();
+    let screens: Vec<Screen> = screens(&dom)
+        .iter()
+        .map(|screen| screen.translated(&translations))
+        .collect();
+    let texts: Vec<(Ref, String)> = resolve_with(&screens, VIEWPORT, &mut Fixed)
+        .iter()
+        .map(|element| {
+            let typeset = element.text.as_ref().unwrap();
+            let whole = typeset.text.spans.iter().map(|span| span.text.as_str());
+            (element.referent, whole.collect())
+        })
+        .collect();
+    assert!(texts.contains(&(play, "Jouer".to_owned())), "{texts:?}");
+    assert!(texts.contains(&(kept, "Settings".to_owned())), "{texts:?}");
+}

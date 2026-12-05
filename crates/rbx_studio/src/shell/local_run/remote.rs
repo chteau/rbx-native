@@ -583,7 +583,7 @@ impl Shell {
             camera: None,
             state: Frame::default(),
             speaker: Speaker::new(Some(Arc::new(fetcher))),
-            sound: Mixer::new(self.viewport.read(cx).core_gui.volume),
+            sound: Mixer::new(),
             pumped: Instant::now(),
             sent: None,
             menu_open: false,
@@ -760,6 +760,7 @@ impl Shell {
                 shell.update(cx, |shell, cx| shell.local_run_resync(&dom, true, cx));
             }
         }
+        let traffic = self.play.live.local.remote.traffic();
         let Some(guest) = self.play.live.local.remote.guest.as_mut() else {
             return;
         };
@@ -803,7 +804,20 @@ impl Shell {
         for (kind, line) in shown.rows {
             output.push_text(kind, line);
         }
+        // A guest has no session to time: its memory and its link's
+        // rates since it joined.
+        let perf = crate::game_settings::get().performance_stats.then(|| {
+            let (sent, received) = traffic;
+            let seconds = guest.since.elapsed().as_secs_f64();
+            crate::workspace_view::core_gui::PerfSample {
+                mem: rbx_sim::loadtest::resident_mb() as f32,
+                sent: rate(sent.saturating_sub(guest.base.0), seconds) as f32,
+                recv: rate(received.saturating_sub(guest.base.1), seconds) as f32,
+                ..Default::default()
+            }
+        });
         let view = Shown {
+            perf,
             dom: guest.viewer.dom_rc(),
             changes,
             input: true,
@@ -830,13 +844,18 @@ impl Shell {
         let host = guest.host;
         let mut leave = false;
         let mut purchases = Vec::new();
+        let mut changed = None;
         for action in actions {
             match action {
                 CoreAction::Say(text) => late.push(Action::Chat(text)),
                 CoreAction::Reset => late.push(Action::Reset),
                 CoreAction::Purchase(bought) => purchases.push(bought),
                 CoreAction::Leave => leave = true,
-                CoreAction::Volume(volume) => guest.sound.set_volume(volume),
+                CoreAction::Settings(settings) => {
+                    guest.sound.apply(&settings);
+                    late.push(Action::UserSettings(settings.user_settings()));
+                    changed = Some(settings);
+                }
             }
         }
         guest.viewer.input(&late);
@@ -853,6 +872,9 @@ impl Shell {
         }
         for bought in purchases {
             remote.send_up(host, &Up::Purchase(bought));
+        }
+        if let Some(settings) = changed {
+            self.local_run_settings(settings, cx);
         }
         if leave {
             self.remote_guest_leave(cx);

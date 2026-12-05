@@ -56,7 +56,7 @@ pub(crate) use services::product_info;
 pub use services::{
     set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators, Device,
     LiveData, Notice, PurchasePrompt, Services, StreamRequest, TeleportRequest, TextMeasure,
-    WebSession,
+    UserSettings, WebSession,
 };
 pub use terrain::{TerrainOp, TerrainReply};
 
@@ -859,10 +859,85 @@ impl ServerVm {
         self.services.configure(config);
     }
 
+    /// The player's own settings (`UserSettings()`, the Escape menu's).
+    /// They land on `UserSettings().GameSettings`, `GuiService`'s
+    /// preferences and the local player's `LocaleId` (each firing its
+    /// `Changed`), and scale `GetMouseDelta`.
+    pub fn set_user_settings(&mut self, settings: UserSettings) -> Vec<Change> {
+        *self.services.user.borrow_mut() = settings.clone();
+        self.guarded(move |lua| {
+            input::set_mouse_scale(lua, settings.mouse_sensitivity / 0.2)?;
+            input::set_ui_navigation(lua, settings.ui_navigation)?;
+            let ctx = engine(lua).ctx.clone();
+            let mut dom = ctx.dom_mut();
+            let find = |dom: &WeakDom, class: &str| {
+                let mut stack = dom.root_refs().to_vec();
+                while let Some(r) = stack.pop() {
+                    let instance = dom.get(r)?;
+                    if instance.class() == class {
+                        return Some(r);
+                    }
+                    stack.extend_from_slice(instance.children());
+                }
+                None
+            };
+            let set = |dom: &mut WeakDom, target: Ref, name: &str, value: Variant| {
+                if dom.get(target).and_then(|i| i.properties().get(name)) != Some(&value) {
+                    let _ = dom.set_property(target, name, value);
+                }
+            };
+            if let Some(game) = find(&dom, "UserGameSettings") {
+                for (name, value) in settings.game_settings() {
+                    set(&mut dom, game, name, value);
+                }
+            }
+            // Every client has a GuiService; a place that never asked for
+            // one gets it now, so the settings are there when it does.
+            let gui = match find(&dom, "GuiService") {
+                Some(gui) => gui,
+                None => {
+                    let gui = dom.new_instance("GuiService", "GuiService", None);
+                    drop(dom);
+                    crate::defaults::apply(&ctx, "GuiService", gui);
+                    dom = ctx.dom_mut();
+                    gui
+                }
+            };
+            for (name, value) in settings.gui_service() {
+                set(&mut dom, gui, name, value);
+            }
+            let player = find(&dom, "Players").and_then(|p| {
+                match dom.get(p)?.properties().get("LocalPlayer") {
+                    Some(Variant::Ref(r)) => Some(*r),
+                    _ => None,
+                }
+            });
+            if let Some(player) = player {
+                let locale = if settings.locale.is_empty() {
+                    "en-us".to_owned()
+                } else {
+                    settings.locale.clone()
+                };
+                set(&mut dom, player, "LocaleId", Variant::String(locale));
+            }
+            Ok(())
+        })
+    }
+
+    /// The player's own settings, as last set.
+    pub fn user_settings(&self) -> UserSettings {
+        self.services.user.borrow().clone()
+    }
+
     /// The round trip between this peer and the server, in seconds, that
     /// `Player:GetNetworkPing()` returns.
     pub fn set_network_ping(&self, seconds: f64) {
         self.services.ping.set(seconds);
+    }
+
+    /// What `Player:GetNetworkPing()` returns, in seconds.
+    pub fn network_ping(&self) -> f64 {
+        self.services.ping.get()
     }
 
     /// The purchase prompts scripts asked for since the last call.

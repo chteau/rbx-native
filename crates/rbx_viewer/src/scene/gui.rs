@@ -47,7 +47,7 @@ pub(crate) use plan::{
     plan, plan_root, span_face, Align, GradientKind, Join, Screen, Text, Tile, ViewCamera, Viewport,
 };
 pub use plan::{player_gui, rich_runs, set_player_gui, shows_screen, RichRun, NO_PLAYER_GUI};
-pub use pseudo::{pseudo_localize, PseudoLocale};
+pub use pseudo::{pseudo_localize, PseudoLocale, Translations};
 pub(crate) use space::{plan as plan_space, Anchor, SpaceGui};
 pub(crate) use wheel::{scroll_target, ScrollWindow};
 pub use wheel::{GuiScrolls, ScrollTarget, ThumbGrab};

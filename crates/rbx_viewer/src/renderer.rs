@@ -558,6 +558,14 @@ impl Renderer {
         self.screen_gui_shown = shown;
     }
 
+    /// See `Gui::set_translations`.
+    pub(crate) fn set_translations(
+        &mut self,
+        translations: Option<std::sync::Arc<crate::Translations>>,
+    ) {
+        self.gui.set_translations(translations);
+    }
+
     /// See `Gui::set_pseudo_locale`.
     pub(crate) fn set_pseudo_locale(&mut self, locale: Option<crate::PseudoLocale>) {
         self.gui.set_pseudo_locale(locale);

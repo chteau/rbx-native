@@ -115,6 +115,21 @@ pub(super) fn member(
 }
 
 /// Starts a frame's input: the mouse delta restarts from zero.
+/// What the player's Camera Sensitivity multiplies `GetMouseDelta` by.
+pub(super) fn set_mouse_scale(lua: &Lua, scale: f32) -> Result<()> {
+    module(lua)?
+        .get::<Function>("setMouseScale")?
+        .call(f64::from(scale))
+}
+
+/// Whether `\` enters UI navigation (`UiNavigationKeyBindEnabled`, which
+/// game scripts can't read).
+pub(super) fn set_ui_navigation(lua: &Lua, enabled: bool) -> Result<()> {
+    module(lua)?
+        .get::<Function>("setUiNavigation")?
+        .call(enabled)
+}
+
 pub(super) fn frame(lua: &Lua) -> Result<()> {
     module(lua)?.get::<Function>("frame")?.call(())
 }

@@ -3625,6 +3625,17 @@ and written down as goldens. Plan and status in
   fitted to the real client (mean ΔE 1.55 over 76 scenes in
   `crates/rbx_viewer/fidelity`), runtime GUI with a clean-room core GUI,
   3D sound, video and text-to-speech.
+- [x] **Escape menu Settings, like the real client**: Audio, Chat &
+  Language, Display & Graphics and View & Controls with the client's rows,
+  wording, sizes and colours (measured side by side with the real client),
+  mouse, keyboard and gamepad navigation. Every row works in a run: volume
+  and output device, Fullscreen, Performance Stats, MicroProfiler, Graphics
+  Quality on our quality levels, Maximum Frame Rate, camera and movement
+  modes, sensitivity, inverted camera, Shift Lock, People's Names, text size,
+  background transparency, reduced motion, UI navigation (`\`) and Game
+  Language over the place's localization tables, all through
+  `UserGameSettings` and `GuiService`, saved per user. Voice chat,
+  translations and badge visibility need Roblox's servers and say so.
 - [x] **Orthographic Play camera**: with the Orthographic Camera beta on, a
   game camera set to Orthographic draws flat over black, and
   `WorldToViewportPoint`/`WorldToScreenPoint`/`ViewportPointToRay`/

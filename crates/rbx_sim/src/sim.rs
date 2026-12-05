@@ -112,6 +112,10 @@ pub struct Simulation {
     /// those by name (live probe: Delta, Bravo, Charlie, Alpha made that
     /// way show Alpha, Bravo, Charlie, Delta).
     pub(crate) renamed_stats: HashSet<Ref>,
+    /// The locales the place's tables translate to, and the frame they
+    /// were last read (once a second: they rarely change, and reading
+    /// them parses every table).
+    locales: (Option<u64>, Vec<String>),
 }
 
 /// The most frames the world catches up after a frame that overran.
@@ -167,6 +171,7 @@ impl Simulation {
             pacing: Pacing::Fixed,
             overran: None,
             renamed_stats: HashSet::new(),
+            locales: (None, Vec::new()),
         })
     }
 
@@ -627,6 +632,22 @@ impl Simulation {
             core.hotbar = Some(self.hotbar());
         }
         let dom = self.dom.borrow();
+        if let Some(p) = dom.get(player) {
+            let read = |name: &str| self.db.stored_or_default(p, name).map(|(_, v)| v.clone());
+            core.dev_camera_mode = match read("DevComputerCameraMode") {
+                Some(Variant::Enum(v)) => v,
+                _ => 0,
+            };
+            core.dev_movement_mode = match read("DevComputerMovementMode") {
+                Some(Variant::Enum(v)) => v,
+                _ => 0,
+            };
+            core.mouse_lock_off = matches!(read("DevEnableMouseLock"), Some(Variant::Bool(false)));
+        }
+        if self.locales.0.is_none_or(|at| self.frame >= at + 60) {
+            self.locales = (Some(self.frame), crate::gui::locales(&dom));
+        }
+        core.locales.clone_from(&self.locales.1);
         if health {
             let humanoid = crate::humanoid::reference(&dom, player, "Character").and_then(|c| {
                 dom.get(c)?
@@ -902,6 +923,18 @@ impl Simulation {
     /// `ScreenGui`s lay out in).
     pub fn set_viewport(&mut self, size: [f32; 2]) {
         self.shared.borrow_mut().gui.viewport = size;
+    }
+
+    /// The player's own settings, the Escape menu's (see
+    /// [`rbx_lua::server::UserSettings`]).
+    pub fn set_user_settings(&mut self, settings: rbx_lua::server::UserSettings) {
+        let changes = self.vm.set_user_settings(settings);
+        self.apply(changes);
+    }
+
+    /// The player's own settings, as last set.
+    pub fn user_settings(&self) -> rbx_lua::server::UserSettings {
+        self.vm.user_settings()
     }
 
     /// The device's safe-area insets (left, top, right, bottom).
@@ -1205,6 +1238,10 @@ impl Simulation {
     pub(crate) fn set_loaded(&mut self) {
         let changes = self.vm.set_loaded(true);
         self.apply(changes);
+        // The local player is in by now: its `LocaleId` takes the menu's
+        // Game Language.
+        let user = self.vm.user_settings();
+        self.set_user_settings(user);
         self.collect_output();
     }
 
@@ -1267,6 +1304,10 @@ impl Simulation {
     /// The round trip to the server, seconds: what `Player:GetNetworkPing()`
     /// returns and, on a client, `Stats.Network.ServerStatsItem["Data
     /// Ping"]` reads (in milliseconds).
+    pub fn network_ping(&self) -> f64 {
+        self.vm.network_ping()
+    }
+
     pub(crate) fn set_network_ping(&mut self, seconds: f64) {
         self.vm.set_network_ping(seconds);
         let mut dom = self.dom_mut();
