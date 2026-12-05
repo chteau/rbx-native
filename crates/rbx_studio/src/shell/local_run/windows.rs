@@ -669,6 +669,13 @@ impl Shell {
             chat.push(client.sim.take_chat());
             client_bursts.push(bursts(&mut client.sim));
         }
+        if let Some(sampler) = &run.playtest {
+            let mut said = super::playtest::output_logs(run.session.time(), &output);
+            for (i, lines) in chat.iter().enumerate() {
+                said.extend(sampler.chat(&run.session, i, lines));
+            }
+            super::playtest::feed(&mut self.playtests.recorder, said);
+        }
         // One client is heard: the one last played.
         let audible = run
             .audible
