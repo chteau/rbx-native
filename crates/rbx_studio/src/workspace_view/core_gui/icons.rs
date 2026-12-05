@@ -31,6 +31,13 @@ pub(super) enum Glyph {
     Owner,
     /// Next to the name of a verified account.
     Verified,
+    /// The Settings rows' arrows (17 × 29 px at 36), the bars' buttons
+    /// (30 px rings at 32) and a dropdown's caret.
+    ChevronLeft,
+    ChevronRight,
+    Minus,
+    Plus,
+    Caret,
 }
 
 const OPEN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F7F7F8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">"##;
@@ -82,6 +89,19 @@ fn body(glyph: Glyph) -> &'static str {
         Glyph::Verified => {
             r##"<rect x="3" y="3" width="18" height="18" rx="4.5" fill="#1F6FEB" stroke="none"/><path d="M7.5 12.3l3 3 6-6.3" stroke-width="2.4"/>"##
         }
+        Glyph::ChevronLeft => {
+            r##"<path d="M16.6 3.4L7.4 12l9.2 8.6" stroke="#CBCBCB" stroke-width="2.15"/>"##
+        }
+        Glyph::ChevronRight => {
+            r##"<path d="M7.4 3.4L16.6 12 7.4 20.6" stroke="#CBCBCB" stroke-width="2.15"/>"##
+        }
+        Glyph::Minus => {
+            r##"<circle cx="12" cy="12" r="10.5" stroke="#C6C7C7" stroke-width="1.5"/><path d="M7.5 12h9" stroke="#C6C7C7" stroke-width="1.5"/>"##
+        }
+        Glyph::Plus => {
+            r##"<circle cx="12" cy="12" r="10.5" stroke="#C6C7C7" stroke-width="1.5"/><path d="M7.5 12h9M12 7.5v9" stroke="#C6C7C7" stroke-width="1.5"/>"##
+        }
+        Glyph::Caret => r##"<path d="M4.5 7.5h15L12 17.5z" fill="#FFFFFF" stroke="none"/>"##,
     }
 }
 
@@ -140,6 +160,11 @@ mod tests {
             Glyph::Smile,
             Glyph::Owner,
             Glyph::Verified,
+            Glyph::ChevronLeft,
+            Glyph::ChevronRight,
+            Glyph::Minus,
+            Glyph::Plus,
+            Glyph::Caret,
         ] {
             assert!(tile(glyph).is_some(), "{glyph:?}");
         }
