@@ -120,7 +120,7 @@ impl LightingRaw {
         let (lamp, fit) = shadow;
         let (glare, haze) = match lighting.fog {
             Fog::Atmosphere { glare, haze, .. } => (glare, haze),
-            Fog::Linear { .. } => (0.0, 0.0),
+            Fog::Linear { .. } | Fog::Water { .. } => (0.0, 0.0),
         };
 
         LightingRaw {
@@ -181,6 +181,10 @@ fn fog(fog: &Fog) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
     match *fog {
         Fog::Linear { color, start, end } => {
             (vec4(color, 0.0), [start, end, 0.0, 0.0], [0.0; 4], [0.0; 4])
+        }
+        // The classic layout, `fog_range.w` marking the gamma-space blend.
+        Fog::Water { color, start, end } => {
+            (vec4(color, 0.0), [start, end, 0.0, 1.0], [0.0; 4], [0.0; 4])
         }
         Fog::Atmosphere {
             color,

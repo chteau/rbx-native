@@ -157,6 +157,10 @@ pub struct GeneratedImage {
 
 /// The names of the `StringValue`s a live place carries a [`Generated`] mesh
 /// and its texture under, inside the `MeshPart` they replace.
+/// The marker part a live place's scene fills with terrain water, and the
+/// folder of `Terrain` property values it sets, see [`Builder::water`].
+pub const WATER_MARKER: &str = "FidelityWater";
+pub const TERRAIN_VALUES: &str = "FidelityTerrain";
 pub const GENERATED_MESH: &str = "FidelityMesh";
 pub const GENERATED_TEXTURE: &str = "FidelityTexture";
 
@@ -343,6 +347,90 @@ impl Builder {
         self.dom
             .set_property(instance, key, value)
             .expect("the instance exists");
+    }
+
+    /// Terrain water filling the box from `min` to `max` in studs, on the
+    /// 4-stud voxel grid: here written into `Workspace.Terrain`'s voxels, in
+    /// the live place a marker part the client script fills with
+    /// `Terrain:FillBlock` and takes out (`roblox.rs`).
+    pub fn water(&mut self, min: [f32; 3], max: [f32; 3]) {
+        if self.live {
+            let center = [0, 1, 2].map(|i| (min[i] + max[i]) / 2.0);
+            let size = [0, 1, 2].map(|i| max[i] - min[i]);
+            let marker = self
+                .dom
+                .new_instance("Part", WATER_MARKER, Some(self.world));
+            self.set(marker, "Anchored", Variant::Bool(true));
+            self.set(marker, "size", vec3(size));
+            self.set(marker, "CFrame", Variant::CFrame(at(center)));
+            self.set(marker, "Transparency", float(1.0));
+            return;
+        }
+        let terrain = self.terrain_instance();
+        let mut grid = self
+            .dom
+            .get(terrain)
+            .and_then(|t| match t.properties().get("SmoothGrid") {
+                Some(Variant::Unknown { raw, .. }) => rbx_terrain::smooth_grid::decode(raw).ok(),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let voxel = |studs: f32| (studs / rbx_terrain::VOXEL_STUDS).round() as i32;
+        let water = rbx_terrain::Cell::full(rbx_terrain::Material::Water);
+        for x in voxel(min[0])..voxel(max[0]) {
+            for y in voxel(min[1])..voxel(max[1]) {
+                for z in voxel(min[2])..voxel(max[2]) {
+                    grid.set([x, y, z], water);
+                }
+            }
+        }
+        let raw = rbx_terrain::smooth_grid::encode(&grid);
+        self.set(terrain, "SmoothGrid", Variant::Unknown { type_id: 1, raw });
+    }
+
+    /// A `Terrain` property (`WaterColor`, `WaterTransparency`, ...): in
+    /// the live place a value object named after it the client script
+    /// copies over, since every scene shares the one `Terrain`.
+    pub fn terrain(&mut self, key: &str, value: Variant) {
+        if self.live {
+            let folder = match self.dom.get(self.world).and_then(|w| {
+                w.children()
+                    .iter()
+                    .copied()
+                    .find(|c| self.dom.get(*c).is_some_and(|i| i.name() == TERRAIN_VALUES))
+            }) {
+                Some(folder) => folder,
+                None => self
+                    .dom
+                    .new_instance("Folder", TERRAIN_VALUES, Some(self.world)),
+            };
+            let class = match value {
+                Variant::Color3(_) => "Color3Value",
+                _ => "NumberValue",
+            };
+            let holder = self.dom.new_instance(class, key, Some(folder));
+            let value = match value {
+                Variant::Float32(f) => Variant::Float64(f64::from(f)),
+                other => other,
+            };
+            self.set(holder, "Value", value);
+            return;
+        }
+        let terrain = self.terrain_instance();
+        self.set(terrain, key, value);
+    }
+
+    fn terrain_instance(&mut self) -> Ref {
+        let found = self.dom.get(self.world).and_then(|w| {
+            w.children()
+                .iter()
+                .copied()
+                .find(|c| self.dom.get(*c).is_some_and(|i| i.class() == "Terrain"))
+        });
+        found.unwrap_or_else(|| {
+            self.dom
+                .new_instance("Terrain", "Terrain", Some(self.world))
+        })
     }
 
     /// The Baseplate template's floor without its stud texture: 2048 studs

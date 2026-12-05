@@ -3683,8 +3683,19 @@ and written down as goldens. Plan and status in
   Move's vertical part dives and climbs, the camera steers in 3D, the root
   leans into the stroke, swimmers turn faster, an R6 glides to a stop, Jump
   held under water rises, and jumping out only works near the surface.
-  Still off: ledge stop distance, an R15 jumping out from deep down, and
-  no underwater fog in the view yet.
+  Jump held from deep hops out like Roblox's, an R6 stands on a shelf it
+  stops over, the R6 jump-out state sequence and the 3 stud ledge match.
+  Still off: the 1 stud ledge (the colliders don't tilt with the lean),
+  the R15 3 stud ledge's second hop, steering up at 45 degrees, level
+  swim drift, and the R6 24 stud drop's bottom bounce.
+- [x] **Underwater look** (fidelity refs recorded in Roséline on the Play
+  sandbox): fog in `WaterColor` that closes in with `WaterTransparency`,
+  and the surface seen from below. Roblox has no built-in underwater
+  muffle (games add an `EqualizerSoundEffect` themselves), so neither do we.
+- [x] **Terrain a script fills at run time shows in every Local Run view**,
+  Play and Server & Clients alike, including a fill on the server's first
+  frame before anyone joined, clears and material swaps, re-meshing only
+  the chunks that changed.
 - [x] **Orthographic Play camera**: with the Orthographic Camera beta on, a
   game camera set to Orthographic draws flat over black, and
   `WorldToViewportPoint`/`WorldToScreenPoint`/`ViewportPointToRay`/

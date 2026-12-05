@@ -1008,7 +1008,17 @@ impl Shell {
             let history = std::mem::replace(&mut self.history, History::new(DEFAULT_CAP));
             let selection = self.selected_all().to_vec();
             self.deselect(cx);
-            (stash_edited(&mut self.dom, shown), history, selection)
+            let edited = stash_edited(&mut self.dom, shown);
+            // What the run has that the edited place hasn't, its `Terrain`
+            // and whatever its scripts did before the first tick, reaches
+            // the viewport now: nothing would report it later.
+            let changes = changes_between(&edited, &self.dom);
+            if !changes.is_empty() {
+                let snapshots = self.dom.snapshot(&changes);
+                self.viewport
+                    .update(cx, |viewport, _| viewport.apply_changes(snapshots, changes));
+            }
+            (edited, history, selection)
         };
         let task = cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -2045,6 +2055,55 @@ mod tests {
                 "ServerStorage.Game.integration.spec"
             ]
         );
+    }
+
+    /// The run's server has a `Terrain` the edited place lacks, filled by a
+    /// script before the first tick: the start hands the viewport both.
+    #[test]
+    fn the_runs_terrain_and_an_early_fill_reach_the_viewport_at_start() {
+        let mut place = rbx_sim::conformance::bare_place();
+        let scripts = *place
+            .root_refs()
+            .iter()
+            .find(|r| {
+                place
+                    .get(**r)
+                    .is_some_and(|i| i.class() == "ServerScriptService")
+            })
+            .expect("bare_place has ServerScriptService");
+        let script = place.new_instance("Script", "Fill", Some(scripts));
+        let fill = "workspace.Terrain:FillBlock(CFrame.new(0, -8, 0), Vector3.new(16, 8, 16), \
+                    Enum.Material.Water)";
+        let _ = place.set_property(script, "Source", Variant::String(fill.into()));
+        for saved in super::all_refs(&place) {
+            if place.get(saved).is_some_and(|i| i.class() == "Terrain") {
+                place.remove(saved);
+            }
+        }
+        place.take_changes();
+        let mut session = rbx_sim::Session::new(place.clone()).expect("the place runs");
+        session.start();
+        let shown = session
+            .sim(rbx_sim::Peer::Server)
+            .expect("server")
+            .dom()
+            .clone();
+        let terrain = super::all_refs(&shown)
+            .into_iter()
+            .find(|r| shown.get(*r).is_some_and(|i| i.class() == "Terrain"))
+            .expect("the run has a Terrain");
+        assert!(place.get(terrain).is_none());
+        let grid = match shown.get(terrain).unwrap().properties().get("SmoothGrid") {
+            Some(Variant::Unknown { raw, .. }) => raw.clone(),
+            Some(Variant::String(text)) => text.clone().into_bytes(),
+            _ => Vec::new(),
+        };
+        let grid = rbx_terrain::smooth_grid::decode(&grid).unwrap_or_default();
+        assert!(
+            grid.get([0, -2, 0]).water_fraction() > 0.0,
+            "filled before the first tick"
+        );
+        assert!(changes_between(&place, &shown).contains(&rbx_dom::Change::Added(terrain)));
     }
 
     #[test]

@@ -12,7 +12,7 @@
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-use super::{Scene, GENERATED_MESH, GENERATED_TEXTURE};
+use super::{Scene, GENERATED_MESH, GENERATED_TEXTURE, TERRAIN_VALUES, WATER_MARKER};
 
 pub const READY: &str = "FIDELITY_READY ";
 pub const QUALITY: &str = "FIDELITY_QUALITY ";
@@ -191,6 +191,14 @@ if not game:IsLoaded() then
 end
 local root = game:GetService("ReplicatedStorage"):WaitForChild("Fidelity")
 local DEFAULTS = {{ {defaults} }}
+-- What a fresh place's Terrain holds, put back before every scene.
+local TERRAIN_DEFAULTS = {{
+	WaterColor = Color3.fromRGB(12, 84, 92),
+	WaterTransparency = 0.3,
+	WaterReflectance = 1,
+	WaterWaveSize = 0.15,
+	WaterWaveSpeed = 10,
+}}
 local SCENES = {{
 {scenes}
 }}
@@ -311,6 +319,22 @@ for _, scene in SCENES do
 	end
 	shown = folder.World:Clone()
 	generate(shown)
+	local terrain = workspace.Terrain
+	terrain:Clear()
+	for key, value in TERRAIN_DEFAULTS do
+		terrain[key] = value
+	end
+	for _, child in shown:GetChildren() do
+		if child.Name == "{WATER_MARKER}" then
+			terrain:FillBlock(child.CFrame, child.Size, Enum.Material.Water)
+			child:Destroy()
+		elseif child.Name == "{TERRAIN_VALUES}" then
+			for _, value in child:GetChildren() do
+				terrain[value.Name] = value.Value
+			end
+			child:Destroy()
+		end
+	end
 	shown.Parent = workspace
 	for _, child in folder.Gui:GetChildren() do
 		local screen = child:Clone()

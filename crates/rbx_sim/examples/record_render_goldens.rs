@@ -15,8 +15,11 @@
 //!
 //! ```text
 //! cargo run -p rbx_sim --example record_render_goldens -- \
-//!     <universe_id> <place_id> <cloudflared> <out> [--only a,b]
+//!     <universe_id> <place_id> <cloudflared> <out> [--only a,b] [--roseline]
 //! ```
+//!
+//! `--roseline` joins with Roséline (the macOS client) instead of the
+//! client `Launcher::detect` picks, for when Sober can't join.
 
 #[cfg(not(target_os = "linux"))]
 fn main() {
@@ -69,7 +72,7 @@ mod linux {
             args.get(..4).and_then(|a| <&[String; 4]>::try_from(a).ok()),
             args.get(4..).unwrap_or_default(),
         ) else {
-            eprintln!("usage: record_render_goldens <universe_id> <place_id> <cloudflared> <out> [--only a,b]");
+            eprintln!("usage: record_render_goldens <universe_id> <place_id> <cloudflared> <out> [--only a,b] [--roseline]");
             std::process::exit(2);
         };
         let only: Vec<String> = rest
@@ -105,7 +108,11 @@ mod linux {
             .or_else(rbx_cloud::keyring::stored_api_key)
             .expect("no API key: set RBX_API_KEY or run rbxstudio's key wizard");
         let client = rbx_cloud::Client::new(Some(key));
-        let launcher = Launcher::detect();
+        let launcher = if rest.iter().any(|a| a == "--roseline") {
+            Launcher::Roseline
+        } else {
+            Launcher::detect()
+        };
         let options = ClientOptions {
             sober_config: vec![("fflags".to_owned(), fflags())],
             ..Default::default()
