@@ -92,3 +92,44 @@ fn a_character_falls_into_water_and_swims_off_the_bottom() {
     let bounce = pool.windows(2).any(|p| p[0].1 < -30.0 && p[1].1 > 10.0);
     assert!(bounce, "no bounce off the pool's bottom: {pool:?}");
 }
+
+/// Swimming, without the goldens: born deep it swims at once and floats
+/// up, Move with a part down dives, a swimmer leans into its stroke and
+/// stands back up when it stops, Jump held under water rises faster, and
+/// the player's camera steers it up and down.
+#[test]
+fn a_swimmer_dives_leans_and_rises() {
+    let ours = conformance::run_some_in_sim(900.0, &["SwimMove".to_owned()], None)
+        .expect("SwimMove runs in rbx_sim");
+    let result = &ours["SwimMove"];
+    let num = |name: &str| result[name].as_f64().unwrap_or_else(|| panic!("{name}"));
+    let rows = |name: &str| -> Vec<Vec<String>> {
+        result[format!("_{name}")]
+            .as_str()
+            .unwrap()
+            .split(", ")
+            .map(|row| row.split(' ').map(str::to_owned).collect())
+            .collect()
+    };
+    for rig in ["r6", "r15"] {
+        assert_eq!(result[format!("{rig}_rise_states")], "Running>Swimming");
+        let rise = rows(&format!("{rig}_rise"));
+        assert!(rise.iter().all(|r| r[5] == "Swimming"), "{rig}: {rise:?}");
+        assert!(
+            num(&format!("{rig}_rise_y")) > -6.0,
+            "{rig} didn't float up"
+        );
+        assert!(num(&format!("{rig}_down_y")) < -9.0, "{rig} didn't dive");
+        // Leaning while it strokes, upright again once it stops.
+        let stop = rows(&format!("{rig}_stop"));
+        let up = |r: &Vec<String>| r[4].parse::<f64>().unwrap();
+        assert!(up(&stop[20]) < 0.5, "{rig}: {:?}", stop[20]);
+        assert!(up(stop.last().unwrap()) > 0.99, "{rig}: {stop:?}");
+        assert!(
+            num(&format!("{rig}_jumphold_y")) > num(&format!("{rig}_rise_y")),
+            "{rig}: Jump held rose no faster"
+        );
+    }
+    assert_eq!(result["cam_down_movedir"], "0,-0.71,-0.71");
+    assert!(num("cam_down_dy") < -5.0 && num("cam_up_dy") > 0.5);
+}
