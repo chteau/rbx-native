@@ -324,7 +324,10 @@ mod tests {
         mix.update(vec![voice(sound, &clip, 0., 1.)]);
         let mut out = vec![0.; 2 * 4];
         mix.render(&mut out);
-        assert!(out[0].abs() < 1e-3 && out[1] > 0.6, "hard right: {out:?}");
+        assert!(
+            out[0].abs() < 1e-3 && (out[1] - 0.5).abs() < 1e-3,
+            "hard right, all of it on the right: {out:?}"
+        );
         mix.update(vec![voice(sound, &clip, 0.05, 1.)]);
         assert!(mix.tracks[&sound].position < 0.01, "small drift kept");
         mix.update(vec![voice(sound, &clip, 0.5, 1.)]);

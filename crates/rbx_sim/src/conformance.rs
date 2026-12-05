@@ -554,13 +554,6 @@ pub const TESTS: &[Test] = &[
         tolerance: &[("*", 0.5)],
     },
     Test {
-        name: "WaterEntry",
-        source: include_str!("../conformance/tests/WaterEntry.luau"),
-        // The real client's own passes spread 5 stud/s on the speed going
-        // in: where in its frame the root crosses the surface.
-        tolerance: &[("*", 0.5), ("*_vy*", 6.0), ("*_in", 1.0), ("*_at", 3.0)],
-    },
-    Test {
         name: "DataStoreLimits",
         source: include_str!("../conformance/tests/DataStoreLimits.luau"),
         tolerance: &[],
@@ -807,6 +800,13 @@ pub const TESTS: &[Test] = &[
         // overrun_dts reads 0.25 s of wall-clock busy work: a loaded runner
         // lands 0.27 against Roblox's 0.25.
         tolerance: &[("after_stall_dts", 0.003), ("overrun_dts", 0.03)],
+    },
+    Test {
+        name: "WaterEntry",
+        source: include_str!("../conformance/tests/WaterEntry.luau"),
+        // The real client's own passes spread 5 stud/s on the speed going
+        // in: where in its frame the root crosses the surface.
+        tolerance: &[("*", 0.5), ("*_vy*", 6.0), ("*_in", 1.0), ("*_at", 3.0)],
     },
 ];
 

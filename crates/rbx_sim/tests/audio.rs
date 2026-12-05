@@ -125,12 +125,16 @@ fn a_client_graph_plays_at_the_fader_level_and_the_analyzer_reads_it() {
         "the analyzer read {read}, not {expected}"
     );
 
+    // A mono file reaches each speaker at equal power, 1/sqrt(2) of what
+    // the analyzer reads (Sober: an AudioPlayer at Volume 1 into an
+    // AudioDeviceOutput comes out at 0.70 a side).
+    let speaker = expected * std::f32::consts::FRAC_1_SQRT_2;
     let played = session.sim(Peer::Client(0)).unwrap().take_audio();
     let last = &played[played.len() - 12_000..];
     let rms = (last.iter().map(|f| f[0] * f[0]).sum::<f32>() / last.len() as f32).sqrt();
     assert!(
-        (rms - expected).abs() < 0.005,
-        "rendered at {rms}, not {expected}"
+        (rms - speaker).abs() < 0.005,
+        "rendered at {rms}, not {speaker}"
     );
 }
 
