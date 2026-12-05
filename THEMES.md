@@ -27,7 +27,8 @@ current one stays on screen.
 
 Settings › Appearance › Theme does all of this from inside the editor. Its
 cards list every theme, the built-in ones drawn in their own palette and
-each installed one showing its `preview` image, and a click switches to
+each installed one showing its `preview` image (or, without one, a small
+window drawn in its own colours), and a click switches to
 it; the dropdown below picks the same way, and the bin beside it
 uninstalls the one in use (the editor goes back to Default). **Install
 from GitHub** takes a repository link (`github.com/owner/repo`,
@@ -40,7 +41,7 @@ Installing the same repository again updates it.
 
 ```text
 manifest.json    required
-preview.png      required (PNG, JPEG or WebP; any name, see "preview")
+preview.png      optional (PNG, JPEG or WebP; any name, see "preview")
 theme.json       optional: colours, sizes, fonts, effects
 fonts/           optional: font files theme.json names (any folder name)
 widgets.json     optional: the toolkit's widgets (a GPUI Kit ThemeSet)
@@ -62,8 +63,14 @@ built-in icons, no `widgets.json` keeps Default's widgets.
 }
 ```
 
-Every field is required and non-empty. `preview` is a path inside the theme
-folder.
+Every field but `preview` is required and non-empty. `preview` is a path
+inside the theme folder to a PNG, JPEG or WebP image under 16 MiB. Leave it
+out and the theme's card is drawn from its colours instead. If it names a
+file that isn't there (or isn't an image, or sits outside the folder), the
+theme still loads, its card is drawn the same way, and Settings and the
+Output dock say what is wrong with the preview. A theme folder whose
+`manifest.json` is missing or broken is named under the theme cards with
+the reason, instead of just not showing up.
 
 ### `theme.json`
 
