@@ -219,3 +219,17 @@ fn user_emotes_off_keeps_the_players_own_out() {
     let menu = session.sim_mut(ME).unwrap().core_gui().emotes.expect("on");
     assert!(menu.slots.is_empty(), "{:?}", menu.slots);
 }
+
+#[test]
+fn a_signed_out_player_opens_an_empty_menu() {
+    // Signed out, the noob plays: no description emotes, like an account
+    // with nothing equipped, which the real client shows as an empty wheel.
+    let mut noob = WeakDom::new();
+    rbx_sim::character::noob(&mut noob, "Player1", None);
+    let mut session = joined(place(""), Some(noob));
+    session.act(ME, Action::EmotesMenu(true));
+    session.run_for(0.1);
+    let menu = session.sim_mut(ME).unwrap().core_gui().emotes.expect("on");
+    assert!(menu.open);
+    assert!(menu.slots.is_empty(), "{:?}", menu.slots);
+}

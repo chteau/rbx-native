@@ -36,6 +36,10 @@ const NOTICE_WIDTH: f32 = 432.;
 const NOTICE_ROOM: f32 = 338.;
 const NOTICE_TEXT: f32 = 24.;
 
+/// How far the left stick tilts before it points at a slot: past 80% of
+/// full tilt on the real client (0.8 doesn't, 0.82 does).
+const STICK_PICK: f32 = 0.8;
+
 /// The keys that move or jump the character: they close the wheel and go
 /// on to the game.
 const MOVE_KEYS: [&str; 9] = ["w", "a", "s", "d", "up", "down", "left", "right", "space"];
@@ -52,6 +56,9 @@ pub(super) struct Wheel {
     release: bool,
     /// Where the wheel was drawn, for the pointer.
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The game last heard a tilted left stick, so it walks until told
+    /// otherwise.
+    stick_to_game: bool,
 }
 
 /// The slot under a point `(dx, dy)` from the centre, within the ring.
@@ -89,13 +96,15 @@ impl CoreGuiView {
         self.actions.push(CoreAction::EmotesMenu(open));
     }
 
+    fn filled(&self, slot: u8) -> bool {
+        self.emotes_menu()
+            .is_some_and(|m| m.slots.iter().any(|s| s.slot == slot))
+    }
+
     /// The wheel's pick: the emote in `slot` plays (an empty one does
     /// nothing), and the wheel closes.
     fn pick(&mut self, slot: u8) {
-        if self
-            .emotes_menu()
-            .is_some_and(|m| m.slots.iter().any(|s| s.slot == slot))
-        {
+        if self.filled(slot) {
             self.actions.push(CoreAction::PlayEmote(slot));
         }
         self.set_wheel(false);
@@ -166,6 +175,52 @@ impl CoreGuiView {
         Some(false)
     }
 
+    /// A gamepad button while the wheel is up, as on the real client: A
+    /// plays the slot the left stick points at (with none, nothing
+    /// happens) and B closes it. `None` for the buttons the wheel leaves
+    /// to the game; the D-pad does nothing to it.
+    pub(super) fn wheel_pad(&mut self, code: &str) -> Option<bool> {
+        match code {
+            "ButtonA" => {
+                if let Some(slot) = self.wheel.hover {
+                    self.pick(slot);
+                }
+                Some(true)
+            }
+            "ButtonB" => {
+                self.set_wheel(false);
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+
+    /// The left stick (`Thumbstick1`, y up). While the wheel is up it
+    /// points at a slot, kept when the stick comes back to the middle, and
+    /// the character stands still; the right stick still turns the camera.
+    /// The Escape menu takes it too. Whether the game doesn't hear it.
+    pub(crate) fn left_stick(&mut self, x: f32, y: f32) -> bool {
+        if self.wheel_open() {
+            let tilt = x.hypot(y);
+            if tilt > STICK_PICK {
+                let r = PICTURE_AT / tilt;
+                self.wheel.hover = slot_at(x * r, -y * r).filter(|s| self.filled(*s));
+            }
+            return true;
+        }
+        if self.menu {
+            return true;
+        }
+        self.wheel.stick_to_game = x != 0. || y != 0.;
+        false
+    }
+
+    /// Once, when the wheel is up over a character the game still has
+    /// walking: the game's left stick goes back to the middle.
+    pub(crate) fn take_stick_release(&mut self) -> bool {
+        self.wheel_open() && std::mem::take(&mut self.wheel.stick_to_game)
+    }
+
     fn wheel_pointer(&self, at: Point<Pixels>) -> Option<(f32, f32)> {
         let c = self.wheel.bounds.get()?.center();
         Some((f32::from(at.x - c.x), f32::from(at.y - c.y)))
@@ -180,14 +235,10 @@ impl CoreGuiView {
     }
 
     fn wheel_hover(&mut self, at: Point<Pixels>) -> bool {
-        let filled = |slot: &u8| {
-            self.emotes_menu()
-                .is_some_and(|m| m.slots.iter().any(|s| s.slot == *slot))
-        };
         let hover = self
             .wheel_pointer(at)
             .and_then(|(dx, dy)| slot_at(dx, dy))
-            .filter(filled);
+            .filter(|slot| self.filled(*slot));
         std::mem::replace(&mut self.wheel.hover, hover) != hover
     }
 
@@ -210,11 +261,7 @@ impl CoreGuiView {
         let menu = self.emotes_menu()?;
         let hover = self.wheel.hover;
         let report = self.wheel.bounds.clone();
-        let middle = match hover.and_then(|h| menu.slots.iter().find(|s| s.slot == h)) {
-            Some(slot) => slot.name.clone(),
-            None if menu.slots.is_empty() => t!("coregui-emotes-none").to_owned(),
-            None => t!("coregui-emotes-select").to_owned(),
-        };
+        let middle = middle_text(menu, hover);
         let at = |r: f32, slot: u8, w: f32| {
             let angle = f32::from(slot - 1) * SECTOR;
             (
@@ -366,26 +413,15 @@ fn picture(asset_id: u64) -> String {
     format!("rbxthumb://type=Asset&id={asset_id}&w=150&h=150")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::slot_at;
-
-    #[test]
-    fn the_ring_maps_to_slots_clockwise_from_the_top() {
-        assert_eq!(slot_at(0., -150.), Some(1));
-        assert_eq!(slot_at(150., 0.), Some(3));
-        assert_eq!(slot_at(0., 150.), Some(5));
-        assert_eq!(slot_at(-150., 0.), Some(7));
-        assert_eq!(slot_at(-100., -110.), Some(8));
-        // A hair left of the top is still slot 1, past 22.5 degrees slot 8.
-        assert_eq!(slot_at(-10., -150.), Some(1));
-        assert_eq!(slot_at(-70., -150.), Some(8));
-    }
-
-    #[test]
-    fn the_centre_and_outside_are_no_slot() {
-        assert_eq!(slot_at(0., -50.), None);
-        assert_eq!(slot_at(0., -93.), None);
-        assert_eq!(slot_at(0., -205.), None);
+/// The wheel's middle: the pointed-at emote's name, else what to do, or,
+/// with nothing equipped (signed out too), that there's nothing to pick.
+fn middle_text(menu: &EmotesMenu, hover: Option<u8>) -> String {
+    match hover.and_then(|h| menu.slots.iter().find(|s| s.slot == h)) {
+        Some(slot) => slot.name.clone(),
+        None if menu.slots.is_empty() => t!("coregui-emotes-none").to_owned(),
+        None => t!("coregui-emotes-select").to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests;

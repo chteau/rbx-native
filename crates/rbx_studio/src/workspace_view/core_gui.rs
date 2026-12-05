@@ -394,7 +394,8 @@ impl CoreGuiView {
     }
 
     /// A gamepad button pressed (`KeyCode` name) while the game view has
-    /// the pad: Start opens and closes the menu; in it, the D-pad walks,
+    /// the pad: the top bar and the emotes wheel take theirs first
+    /// (`top_pad`, `wheel_pad`); Start opens and closes the menu; in it, the D-pad walks,
     /// A picks, B backs out and the bumpers switch tabs. Whether the menu
     /// took it (the game never sees what it took).
     pub(crate) fn gamepad(&mut self, code: &str) -> bool {
@@ -403,6 +404,11 @@ impl CoreGuiView {
         }
         if !self.menu {
             if let Some(taken) = self.top_pad(code) {
+                return taken;
+            }
+        }
+        if self.wheel_open() {
+            if let Some(taken) = self.wheel_pad(code) {
                 return taken;
             }
         }
