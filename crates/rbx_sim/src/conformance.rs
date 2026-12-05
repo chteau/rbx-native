@@ -290,6 +290,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[("*", 0.3), ("arrive", 2.0), ("timeout", 2.0)],
     },
     Test {
+        name: "HumanoidRunning",
+        source: include_str!("../conformance/tests/HumanoidRunning.luau"),
+        tolerance: &[("*_land_speed", 0.5)],
+    },
+    Test {
         name: "HumanoidJump",
         source: include_str!("../conformance/tests/HumanoidJump.luau"),
         tolerance: &[

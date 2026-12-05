@@ -283,7 +283,10 @@ pub struct Character {
     /// The floor's velocity under the root, zero with no floor.
     floor_velocity: [f64; 3],
     walk_to: Option<WalkTo>,
+    /// The speed `Running` last fired with, and the root's ground speed
+    /// after the last physics step.
     running: f64,
+    speed: f64,
     had_neck: bool,
     disabled: u32,
     stand: f64,
@@ -744,6 +747,7 @@ impl Humanoids {
                 floor_velocity: [0.0; 3],
                 walk_to: None,
                 running: 0.0,
+                speed: 0.0,
                 had_neck,
                 disabled: 0,
                 stand,
@@ -783,10 +787,15 @@ impl Humanoids {
                 }
             }
         }
-        self.change(humanoid, to);
+        // Its speed lives on that peer: `Running` stays there too.
+        self.transition(humanoid, to, false);
     }
 
     fn change(&mut self, humanoid: Ref, to: State) {
+        self.transition(humanoid, to, true);
+    }
+
+    fn transition(&mut self, humanoid: Ref, to: State, local: bool) {
         let Some(c) = self.characters.get_mut(&humanoid) else {
             return;
         };
@@ -799,6 +808,27 @@ impl Humanoids {
         if to == State::Swimming {
             // `Swimming` fires on the way in, at rest too (Swim `idle_speed`).
             c.running = -1.0;
+        }
+        // `Running` around a jump, ahead of the state change (HumanoidRunning
+        // `_*`): the speed on take off; on touching down only when moving;
+        // back into Running once, and a moving one a second time. The
+        // default Animate leaves its fall pose on these.
+        let speed = c.speed;
+        let times = match (from, to) {
+            _ if !local => 0,
+            (from, State::Jumping) if from.grounded() => 1,
+            (State::Jumping | State::Freefall, State::Landed) => usize::from(speed > 0.0),
+            (from, State::Running) if from != State::RunningNoPhysics => {
+                1 + usize::from(speed > 0.0)
+            }
+            _ => 0,
+        };
+        if times > 0 {
+            c.running = speed;
+        }
+        for _ in 0..times {
+            self.events
+                .push(signal(humanoid, "Running", vec![Arg::Number(speed)]));
         }
         self.events
             .push(signal(humanoid, "StateChanged", vec![from.arg(), to.arg()]));
@@ -1346,9 +1376,12 @@ impl Humanoids {
             let Some(c) = self.characters.get_mut(&id) else {
                 continue;
             };
+            c.speed = speed;
             let event = match c.state {
                 State::Swimming => "Swimming",
-                s if s.walks() => "Running",
+                // Airborne speed changes are not running: the default Animate
+                // would cut its jump and fall poses short for them.
+                s if s.grounded() => "Running",
                 _ => continue,
             };
             if (speed - c.running).abs() > 0.01 {
@@ -1574,13 +1607,20 @@ impl Humanoids {
                 {
                     return Ok(self.take_reply());
                 }
-                if let Some(c) = self.characters.get_mut(&humanoid) {
+                let turned = self.characters.get_mut(&humanoid).is_some_and(|c| {
                     c.walk_to = None;
-                }
+                    c.move_dir != dir
+                });
                 self.set_move(dom, db, humanoid, dir);
                 // `Running` with the speed it has when the move changes
-                // (HumanoidWalk `running`: 16 first, then the slowdown).
-                if let Some(c) = self.characters.get(&humanoid) {
+                // (HumanoidWalk `running`: 16 first, then the slowdown), not
+                // for the same move again every frame (HumanoidRunning
+                // `*_landed_count`), nor in the air.
+                if let Some(c) = self
+                    .characters
+                    .get(&humanoid)
+                    .filter(|c| turned && c.state.grounded())
+                {
                     let v = vector(dom, db, c.root, "AssemblyLinearVelocity");
                     let speed = (v[0] * v[0] + v[2] * v[2]).sqrt();
                     self.events
