@@ -110,7 +110,7 @@ fn opening_on_screen_is_what_gui_service_reads() {
 }
 
 #[test]
-fn turning_the_menu_off_hides_and_closes_it() {
+fn turning_the_menu_off_hides_it_but_keeps_it_open() {
     let mut session = playing(
         r#"
 local GuiService = game:GetService("GuiService")

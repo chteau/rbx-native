@@ -128,7 +128,8 @@ local function enter(name: string, fade: number?, reroll: boolean?): AnimationTr
 	local track = load(animation)
 	epoch += 1
 	pose = name
-	if name ~= "idle" then
+	-- A jump goes on through the emote (golden `Emotes`); moving off ends it.
+	if name ~= "idle" and name ~= "jump" and name ~= "fall" then
 		stopEmote()
 	end
 	if track == main then
@@ -237,7 +238,7 @@ local function equip(tool: Tool)
 	end)
 end
 
--- Emotes: standing still only; any other pose ends one.
+-- Emotes: standing still only; moving, climbing, swimming or sitting ends one.
 
 local function playEmote(request: any): (boolean, AnimationTrack?)
 	if pose ~= "idle" then

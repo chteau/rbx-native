@@ -741,10 +741,8 @@ pub(crate) fn call(
                 Some(k) => vec![*k],
                 None => CORE_TYPES.to_vec(),
             };
-            // Turning the menu off closes it; on again, it stays closed.
-            if !on && kinds.contains(&"EmotesMenu") {
-                gui.emotes_open = false;
-            }
+            // Turning the menu off only hides it: `GetEmotesMenuOpen` keeps
+            // reading what was set (golden `Emotes`).
             for k in kinds {
                 if on {
                     gui.disabled.remove(k);
