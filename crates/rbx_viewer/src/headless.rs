@@ -1192,6 +1192,16 @@ impl Headless {
         crate::renderer::submitted::take()
     }
 
+    /// Bytes the GPU allocator holds for this renderer's device (buffers
+    /// and textures), where the backend reports it (Vulkan, D3D12, Metal).
+    pub fn gpu_allocated(&mut self) -> Option<u64> {
+        self.offscreen.with_renderer(|_, device, _| {
+            device
+                .generate_allocator_report()
+                .map(|report| report.total_allocated_bytes)
+        })
+    }
+
     pub fn pick_meshes_changed(&mut self) -> bool {
         std::mem::take(&mut self.meshes_changed)
     }
