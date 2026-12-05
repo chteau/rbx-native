@@ -460,6 +460,17 @@ pub const TESTS: &[Test] = &[
         ],
     },
     Test {
+        name: "CharacterSounds",
+        source: include_str!("../conformance/tests/CharacterSounds.luau"),
+        tolerance: &[
+            ("*.on", 3.0),
+            ("*.off", 3.0),
+            ("*.vol", 0.05),
+            ("*.vol_off", 0.05),
+            ("*.pitch", 0.01),
+        ],
+    },
+    Test {
         name: "TextChat",
         source: include_str!("../conformance/tests/TextChat.luau"),
         tolerance: &[],
@@ -852,6 +863,10 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
     (
         "SoundPlayback",
         include_str!("../conformance/client/SoundPlayback.luau"),
+    ),
+    (
+        "CharacterSounds",
+        include_str!("../conformance/client/CharacterSounds.luau"),
     ),
     (
         "TextChat",
@@ -1480,15 +1495,27 @@ const CACHED_ASSETS: &[(&str, &[u64])] = &[
 
 /// The assets test `name` loads that neither the fixtures nor the asset
 /// cache have: an offline run can't check it.
-pub fn missing_assets(name: &str) -> Vec<u64> {
+/// The client's own files a test plays (`rbxasset://` paths), which an
+/// offline run likewise finds only in the asset cache.
+const CACHED_FILES: &[(&str, &[&str])] =
+    &[("CharacterSounds", &crate::character::CHARACTER_SOUND_FILES)];
+
+pub fn missing_assets(name: &str) -> Vec<String> {
     let cache = rbx_assets::AssetCache::new(None).ok();
-    CACHED_ASSETS
+    let ids = CACHED_ASSETS
         .iter()
         .filter(|(test, _)| *test == name)
         .flat_map(|(_, ids)| ids.iter().copied())
         .filter(|id| !FIXTURES.iter().any(|(f, _)| f == id))
         .filter(|id| cache.as_ref().and_then(|c| c.get_id(*id)).is_none())
-        .collect()
+        .map(|id| id.to_string());
+    let files = CACHED_FILES
+        .iter()
+        .filter(|(test, _)| *test == name)
+        .flat_map(|(_, paths)| paths.iter())
+        .filter(|path| cache.as_ref().and_then(|c| c.get_native(path)).is_none())
+        .map(|path| format!("rbxasset://{path}"));
+    ids.chain(files).collect()
 }
 
 /// The fixtures, then `fetcher` if there is one (an offline run has none,
