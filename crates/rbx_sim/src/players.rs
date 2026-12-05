@@ -486,9 +486,10 @@ pub(crate) fn players_of(dom: &WeakDom) -> Vec<Ref> {
         .collect()
 }
 
-/// A client's `PlayerScripts`: a copy of `StarterPlayerScripts`, and our
-/// default controls and camera unless the place brings its own
-/// `PlayerModule`. Made on the client, so the server never has it.
+/// A client's `PlayerScripts`: a copy of `StarterPlayerScripts`, then our
+/// default controls and camera and our character sounds where the place
+/// brings no `PlayerModule` or `RbxCharacterSounds` of its own. Made on
+/// the client, so the server never has it.
 pub(crate) fn player_scripts(dom: &mut WeakDom, db: &ReflectionDatabase, player: Ref) -> Ref {
     let scripts = dom.new_instance("PlayerScripts", "PlayerScripts", Some(player));
     let starter =
@@ -518,6 +519,17 @@ pub(crate) fn player_scripts(dom: &mut WeakDom, db: &ReflectionDatabase, player:
             loader,
             "Source",
             Variant::String(crate::character::PLAYER_LOADER_SOURCE.into()),
+        );
+    }
+    // A game's own RbxCharacterSounds wins, as it does on Roblox.
+    if child_named(dom, scripts, "RbxCharacterSounds").is_none() {
+        let sounds = dom.new_instance("LocalScript", "RbxCharacterSounds", Some(scripts));
+        set(
+            dom,
+            db,
+            sounds,
+            "Source",
+            Variant::String(crate::character::CHARACTER_SOUNDS_SOURCE.into()),
         );
     }
     scripts

@@ -1350,3 +1350,77 @@ fn a_client_move_to_it_cannot_reach_times_out_after_8_seconds() {
     assert!(has(&lines, Peer::Client(0), "first false 8"), "{lines:#?}");
     assert!(has(&lines, Peer::Client(0), "again false 12"), "{lines:#?}");
 }
+
+/// Our RbxCharacterSounds gives the character its nine sounds on its own
+/// client only, and the jump plays the jump sound.
+#[test]
+fn the_character_makes_its_sounds_on_its_client() {
+    let mut s = session(
+        place(
+            "local p = game:GetService('Players').PlayerAdded:Wait() \
+             local c = p.Character or p.CharacterAdded:Wait() \
+             task.wait(2) \
+             print('server sounds', c.HumanoidRootPart:FindFirstChildOfClass('Sound') ~= nil)",
+            "local p = game:GetService('Players').LocalPlayer \
+             local c = p.Character or p.CharacterAdded:Wait() \
+             local root = c:WaitForChild('HumanoidRootPart') \
+             task.wait(1) \
+             local n = 0 \
+             for _, d in root:GetChildren() do if d:IsA('Sound') then n += 1 end end \
+             print('sounds', n, root.Jumping.SoundId, root.Running.Looped, root.Died.SoundId) \
+             c.Humanoid.Jump = true \
+             task.wait(0.1) \
+             print('jumping', root.Jumping.IsPlaying)",
+        ),
+        1,
+    );
+    let mut lines = Vec::new();
+    for _ in 0..240 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(
+        has(
+            &lines,
+            Peer::Client(0),
+            "sounds 9 rbxasset://sounds/action_jump.mp3 true rbxasset://sounds/uuhhh.mp3"
+        ),
+        "{lines:#?}"
+    );
+    assert!(has(&lines, Peer::Client(0), "jumping true"), "{lines:#?}");
+    assert!(
+        has(&lines, Peer::Server, "server sounds false"),
+        "{lines:#?}"
+    );
+}
+
+/// A place's own RbxCharacterSounds in StarterPlayerScripts runs instead
+/// of ours, as on Roblox.
+#[test]
+fn a_place_s_own_character_sounds_replace_ours() {
+    let mut dom = place(
+        "",
+        "local p = game:GetService('Players').LocalPlayer \
+         local c = p.Character or p.CharacterAdded:Wait() \
+         task.wait(1) \
+         local scripts = 0 \
+         for _, d in p.PlayerScripts:GetChildren() do if d.Name == 'RbxCharacterSounds' then scripts += 1 end end \
+         print('scripts', scripts, c.HumanoidRootPart:FindFirstChildOfClass('Sound') ~= nil)",
+    );
+    let starter_player = service(&dom, "StarterPlayer");
+    let starter = dom.get(starter_player).unwrap().children()[0];
+    let theirs = dom.new_instance("LocalScript", "RbxCharacterSounds", Some(starter));
+    let _ = dom.set_property(theirs, "Source", Variant::String("print('theirs')".into()));
+    dom.take_changes();
+    let mut s = session(dom, 1);
+    let mut lines = Vec::new();
+    for _ in 0..180 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    assert!(has(&lines, Peer::Client(0), "theirs"), "{lines:#?}");
+    assert!(
+        has(&lines, Peer::Client(0), "scripts 1 false"),
+        "{lines:#?}"
+    );
+}
