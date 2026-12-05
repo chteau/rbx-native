@@ -189,7 +189,7 @@ impl NativeContent {
                 )
             })
             .collect();
-        copies.sort_by(|a, b| b.0.cmp(&a.0));
+        copies.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
         copies
             .into_iter()
             .filter_map(|(_, path)| std::fs::read(path).ok())
