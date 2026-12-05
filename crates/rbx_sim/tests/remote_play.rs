@@ -297,11 +297,18 @@ fn a_collaborator_plays_through_the_relay() {
             ahead = ahead.max(apart(root_part(&dom, "Guest").unwrap(), truth));
         }
         speaker.advance(&dom, 1.0 / rbx_sim::FRAME_HZ);
-        heard.push(speaker.playing().len());
+        // Their character's own sounds play too; only the chime counts here.
+        let chime = |sound: &Ref| dom.get(*sound).is_some_and(|i| i.name() == "Chime");
+        let chiming = speaker.playing().keys().filter(|s| chime(s)).count();
+        heard.push(chiming);
         // The chime loads on the guest's side, from their computer.
         for _ in 0..50 {
-            let voices = speaker.voices(&dom, camera.map(|(c, _)| c));
-            if voices.is_empty() && !speaker.playing().is_empty() {
+            let voices: Vec<_> = speaker
+                .voices(&dom, camera.map(|(c, _)| c))
+                .into_iter()
+                .filter(|v| chime(&v.sound))
+                .collect();
+            if voices.is_empty() && chiming > 0 {
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
             }
