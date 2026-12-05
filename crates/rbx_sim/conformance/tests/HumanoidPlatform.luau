@@ -27,12 +27,13 @@ return function(h, origin)
 	h.beats(40)
 	local r0, p0, raft0, lift0 = riderRoot.Position, passengerRoot.Position, raft.Position, lift.Position
 	carry.VectorVelocity = Vector3.new(8, 0, 0)
-	local result = { _rider = {}, _raft = {} }
+	local result = { _rider = {}, _raft = {}, _passenger = {} }
 	for _ = 1, 60 do
 		lift.CFrame = lift.CFrame + Vector3.new(8 / 60, 0, 0)
 		h.beat()
 		table.insert(result._rider, h.round(riderRoot.Position.X - r0.X, 2))
 		table.insert(result._raft, h.round(raft.Position.X - raft0.X, 2))
+		table.insert(result._passenger, h.round(passengerRoot.Position.Y - p0.Y, 2))
 	end
 	result.raft_dx = h.round(raft.Position.X - raft0.X, 2)
 	result.raft_dy = h.round(raft.Position.Y - raft0.Y, 2)
