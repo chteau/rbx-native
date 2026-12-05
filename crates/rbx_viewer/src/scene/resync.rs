@@ -303,7 +303,7 @@ impl Scene {
             .unwrap_or_default();
         if let Some(instance) = dom.get(referent) {
             let slot = self.materials.slot_for(instance.properties(), database);
-            wanted.images.extend(self.materials.maps_of(slot.layer));
+            wanted.maps = self.materials.maps_of(slot.layer);
         }
         wanted
     }

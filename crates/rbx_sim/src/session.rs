@@ -128,6 +128,7 @@ struct Stream {
     paused: bool,
     /// `Workspace.PersistentLoaded` fired on the client.
     persistent_loaded: bool,
+    units: streaming::Units,
 }
 
 /// `meters` indexes.
@@ -703,6 +704,7 @@ impl Session {
             recent: Vec::new(),
             paused: false,
             persistent_loaded: false,
+            units: streaming::Units::default(),
         });
         self.clients.push(Client {
             sim,
@@ -836,9 +838,14 @@ impl Session {
             self.traffic.bytes_out += copies * packet_size(&outgoing.packet) as u64;
         }
         let renamed = renamed_stats(&self.server.dom(), &stream);
-        let ops = frame_ops(stream, packets);
         let mut moved = self.server.moved_parts_since(&mut self.moving);
         moved.extend(self.relayed.iter().copied());
+        for stream_state in self.clients.iter_mut().filter_map(|c| c.stream.as_mut()) {
+            stream_state
+                .units
+                .note(&stream, moved.iter().map(|p| p.part));
+        }
+        let ops = frame_ops(stream, packets);
         let states: Vec<(Ref, State)> = self
             .server
             .humanoid_states()
@@ -1489,7 +1496,8 @@ impl Client {
             Some(Some(Variant::Ref(c))) => Some(*c),
             _ => None,
         };
-        let units = streaming::units(&sdom, server.db(), self.player, &characters, &|model| {
+        let mut kept = std::mem::take(&mut stream.units);
+        let (units, unit_set) = kept.get(&sdom, server.db(), self.player, &characters, &|model| {
             server.persistent_players(model)
         });
         let settings = stream.settings;
@@ -1530,14 +1538,13 @@ impl Client {
             let radius = if first { settings.min } else { settings.target };
             areas.extend(foci.iter().map(|f| (*f, radius)));
         }
-        let unit_set: HashSet<Ref> = units.iter().map(|u| u.root).collect();
         // A unit's ancestors that are units themselves (parts holding
         // parts): they come before it and stay while it does.
         let chain = |r: Ref| {
             let mut up = Vec::new();
             let mut at = sdom.parent(r);
             while let Some(p) = at {
-                if unit_set.contains(&p) {
+                if unit_set.contains_key(&p) {
                     up.push(p);
                 }
                 at = sdom.parent(p);
@@ -1547,7 +1554,7 @@ impl Client {
         };
         let mut wanted: Vec<(f32, Ref, bool)> = Vec::new();
         let mut staying = HashSet::new();
-        for unit in &units {
+        for unit in units {
             let persistent = unit.kind == Kind::Persistent;
             let reach = areas
                 .iter()
@@ -1580,7 +1587,7 @@ impl Client {
             }
         }
         // What the server took away goes by the server's own changes.
-        stream.have.retain(|r| unit_set.contains(r));
+        stream.have.retain(|r| unit_set.contains_key(r));
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut order = Vec::new();
         for (_, root, persistent) in wanted {
@@ -1606,6 +1613,7 @@ impl Client {
         for request in requests {
             server.stream_request_done(request.id);
         }
+        stream.units = kept;
         (order, out)
     }
 

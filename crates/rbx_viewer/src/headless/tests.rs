@@ -72,3 +72,132 @@ fn a_handed_in_device_builds_once_at_the_starting_rung() {
     assert!(matches!(headless.quality, QualityLevel::Level(level) if level <= 3));
     assert_eq!(gpu::ooms(), ooms);
 }
+
+/// Serves one small triangle for every mesh id, and nothing else.
+struct Triangles;
+
+impl crate::load::Source for Triangles {
+    fn image(
+        &self,
+        _: &rbx_assets::AssetRef,
+    ) -> Result<crate::assets::Image, crate::assets::Failure> {
+        Err(crate::assets::Failure {
+            warning: "no images here".into(),
+            transient: false,
+        })
+    }
+
+    fn mesh(
+        &self,
+        _: &rbx_assets::AssetRef,
+    ) -> Result<rbx_mesh::SkinnedMesh, crate::assets::Failure> {
+        let vertex = |x: f32| rbx_mesh::Vertex {
+            position: [x, 0.0, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.0; 2],
+            color: [255; 4],
+        };
+        Ok(rbx_mesh::SkinnedMesh::from(rbx_mesh::Mesh {
+            version: (2, 0),
+            vertices: vec![vertex(0.0), vertex(1.0), vertex(2.0)],
+            indices: vec![0, 1, 2],
+            lods: Vec::new(),
+            bounds: rbx_mesh::Aabb {
+                min: [0.0; 3],
+                max: [2.0, 0.0, 0.0],
+            },
+        }))
+    }
+
+    fn bytes(&self, _: &rbx_assets::AssetRef) -> Result<Vec<u8>, crate::assets::Failure> {
+        Err(crate::assets::Failure {
+            warning: "no bytes here".into(),
+            transient: false,
+        })
+    }
+}
+
+fn mesh_part(referent: u32, mesh: u32) -> Instance {
+    let mut part = Instance::new(Ref::new(referent), "MeshPart", "MeshPart");
+    let properties = part.properties_mut();
+    properties.insert(
+        "MeshId".into(),
+        rbx_dom::Variant::String(format!("rbxassetid://{mesh}")),
+    );
+    properties.insert(
+        "size".into(),
+        rbx_dom::Variant::Vector3(rbx_dom::Vector3Data {
+            x: 2.0,
+            y: 2.0,
+            z: 2.0,
+        }),
+    );
+    properties.insert(
+        "CFrame".into(),
+        rbx_dom::Variant::CFrame(rbx_dom::CFrameData {
+            position: rbx_dom::Vector3Data {
+                x: referent as f32 * 4.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        }),
+    );
+    part
+}
+
+/// Lets every fetch land and folds it in.
+fn settle(headless: &mut Headless) {
+    let started = std::time::Instant::now();
+    while headless.swap_assets() || headless.assets_in_flight() > 0 || !headless.landed.is_empty() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+}
+
+fn draws_mesh(headless: &Headless, referent: u32) -> bool {
+    let resolved = headless.loaded.scene().resolved_file_meshes();
+    resolved.slot_of(Ref::new(referent)).is_some()
+}
+
+/// Local Run's StreamingEnabled takes a far part out of the client and puts
+/// it back later. Its mesh is still in memory by then, so no fetch lands it,
+/// and a swap-in in between (any other asset arriving) had dropped it from
+/// the resolved set: the part came back as its grey box and stayed one.
+#[test]
+fn a_mesh_part_streamed_out_and_back_in_draws_its_mesh_again() {
+    let mut dom = WeakDom::new();
+    dom.insert(Instance::new(Ref::new(1), "Workspace", "Workspace"));
+    dom.set_parent(Ref::new(1), None);
+    for (referent, mesh) in [(2, 10), (3, 11)] {
+        dom.insert(mesh_part(referent, mesh));
+        dom.set_parent(Ref::new(referent), Some(Ref::new(1)));
+    }
+    let mut headless = noop_headless();
+    headless.toggles.textures = true;
+    headless.resident = Resident::fed_by(std::sync::Arc::new(Triangles));
+    headless.reload(&dom).expect("reloads");
+    settle(&mut headless);
+    assert!(draws_mesh(&headless, 2) && draws_mesh(&headless, 3));
+
+    // Streamed out, then a swap-in (another part's asset landing).
+    let far = dom.get(Ref::new(2)).cloned().expect("the part is there");
+    dom.remove(Ref::new(2));
+    headless
+        .apply_changes(&dom, &[rbx_dom::Change::Removed(Ref::new(2))])
+        .expect("patches");
+    dom.insert(mesh_part(4, 12));
+    dom.set_parent(Ref::new(4), Some(Ref::new(1)));
+    headless
+        .apply_changes(&dom, &[rbx_dom::Change::Added(Ref::new(4))])
+        .expect("patches");
+    settle(&mut headless);
+
+    // Streamed back in.
+    dom.insert(far);
+    dom.set_parent(Ref::new(2), Some(Ref::new(1)));
+    headless
+        .apply_changes(&dom, &[rbx_dom::Change::Added(Ref::new(2))])
+        .expect("patches");
+    settle(&mut headless);
+    assert!(draws_mesh(&headless, 2), "the part came back as a box");
+}

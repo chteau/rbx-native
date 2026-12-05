@@ -667,8 +667,21 @@ impl Simulation {
             use rbx_lua::server::Physics as _;
             let bridge = Bridge(self.shared.clone());
             let eye = [camera.position.x, camera.position.y, camera.position.z];
-            core.labels =
-                crate::gui::name_labels(&dom, self.db, player, eye, &|from, to, parts| {
+            let humanoids: Vec<Ref> = self
+                .shared
+                .borrow()
+                .humanoids
+                .found()
+                .iter()
+                .copied()
+                .collect();
+            core.labels = crate::gui::name_labels(
+                &dom,
+                self.db,
+                humanoids,
+                player,
+                eye,
+                &|from, to, parts| {
                     let filter = rbx_lua::server::QueryFilter {
                         parts,
                         include: false,
@@ -681,7 +694,8 @@ impl Simulation {
                     bridge
                         .raycast(from.map(f64::from), direction, &filter)
                         .is_some()
-                });
+                },
+            );
         }
         core.can_reset = !matches!(
             self.shared.borrow().gui.reset_callback(),
