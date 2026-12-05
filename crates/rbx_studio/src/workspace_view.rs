@@ -374,6 +374,15 @@ pub(crate) struct WorkspaceView {
     /// reported drawing at. In `Automatic` the two differ by design: the mode is
     /// the choice, the level is what the frame rate allows.
     quality: QualityLevel,
+    /// The editor's own quality while a game's Graphics Quality (Manual)
+    /// overrides it.
+    play_quality: Option<QualityLevel>,
+    /// A game's Maximum Frame Rate, as a frame time the render loop never
+    /// goes under while it plays.
+    play_cap: Option<Duration>,
+    /// The Game Language and the place's locales the GUI was last
+    /// translated for.
+    translated: Option<(Option<String>, Vec<String>)>,
     level: u8,
     /// The projection mode the user last picked from the Viewport panel's
     /// overflow menu (see `Shell::set_orthographic`).
@@ -639,6 +648,9 @@ impl WorkspaceView {
             multiplier: None,
             feel: rbx_viewer::CameraFeel::default(),
             quality,
+            play_quality: None,
+            play_cap: None,
+            translated: None,
             level: QualityLevel::MAX,
             orthographic,
             axis_indicator,
@@ -1486,6 +1498,54 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// What a playing game's Settings ask of the view: Graphics Quality
+    /// (Manual) over the editor's quality, Maximum Frame Rate as the render
+    /// loop's cap. Both lift once the game stops.
+    fn apply_play_settings(&mut self, cx: &mut Context<Self>) {
+        let playing = self.core_gui.state.is_some();
+        let settings = crate::game_settings::get();
+        match (playing, settings.quality_level()) {
+            (true, Some(_)) => {
+                if self.play_quality.is_none() {
+                    self.play_quality = Some(self.quality);
+                }
+                self.set_quality(settings.render_quality(), cx);
+            }
+            _ => {
+                if let Some(quality) = self.play_quality.take() {
+                    self.set_quality(quality, cx);
+                }
+            }
+        }
+        let cap = playing.then(|| Duration::from_secs_f64(1. / f64::from(settings.fps_cap())));
+        if cap != self.play_cap {
+            self.play_cap = cap;
+            self.retarget_pacing();
+        }
+    }
+
+    /// Translates the game's GUI into the player's Game Language from the
+    /// tables in `dom`, when the language or the tables' locales changed.
+    pub(crate) fn translate_gui(&mut self, dom: &rbx_dom::WeakDom) {
+        let locale = crate::game_settings::get().game_locale;
+        let locales = self
+            .core_gui
+            .state
+            .as_ref()
+            .map(|s| s.locales.clone())
+            .unwrap_or_default();
+        let key = (locale, locales);
+        if self.translated.as_ref() == Some(&key) {
+            return;
+        }
+        let translations = key
+            .0
+            .as_deref()
+            .map(|locale| std::sync::Arc::new(rbx_sim::gui::translations(dom, locale)));
+        self.pump.translations(translations);
+        self.translated = Some(key);
+    }
+
     /// The overlay's text objects that overflow under the pseudo locale.
     pub(crate) fn overflows(&self) -> &[rbx_dom::Ref] {
         &self.overflows
@@ -1615,7 +1675,10 @@ impl WorkspaceView {
     /// by `advance`'s own poll delay and the hover/drag gates) and the render
     /// thread itself (the actual throttle, see `Pump::set_interval`).
     fn retarget_pacing(&mut self) {
-        let next = self.pacing.interval(self.full_interval);
+        let full = self
+            .play_cap
+            .map_or(self.full_interval, |cap| self.full_interval.max(cap));
+        let next = self.pacing.interval(full);
         if next != self.interval {
             self.interval = next;
             self.pump.set_interval(next);
@@ -1628,6 +1691,7 @@ impl Render for WorkspaceView {
         // Only called while the dock actually mounts this panel, see
         // `advance` and the `painted` field.
         self.painted.set(true);
+        self.apply_play_settings(cx);
         let viewport = self.viewport.clone();
         let panel = self.panel.clone();
         let screen = self.screen;

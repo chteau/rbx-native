@@ -174,6 +174,8 @@ pub(super) struct Shown {
     pub(super) rows: Vec<(Peer, rbx_lua::Output)>,
     pub(super) editables: bool,
     pub(super) paused: bool,
+    /// Performance Stats' reading, while it shows.
+    pub(super) perf: Option<crate::workspace_view::core_gui::PerfSample>,
 }
 
 /// What `peer` printed, taken out of `output`.
@@ -256,8 +258,26 @@ pub(super) fn take_inputs(
             run.session.input(i, input);
         }
     }
-    if let Some(i) = run.audible.and_then(|p| index_of(&run.session, p)) {
-        for input in pad_inputs(run.pad, pad) {
+    if let Some(player) = run.audible {
+        let Some(i) = index_of(&run.session, player) else {
+            return;
+        };
+        let mut inputs = pad_inputs(run.pad, pad);
+        let shell = run
+            .windows
+            .iter()
+            .find(|w| w.home == Home::Player(player))
+            .and_then(|w| w.shell.upgrade());
+        if let Some(shell) = shell {
+            inputs = shell.update(cx, |shell, cx| {
+                shell.viewport.update(cx, |viewport, cx| {
+                    let kept = super::pad_through_menu(inputs, &mut viewport.core_gui);
+                    cx.notify();
+                    kept
+                })
+            });
+        }
+        for input in inputs {
             run.session.input(i, input);
         }
         run.pad = pad;
@@ -725,6 +745,8 @@ impl Shell {
                 Peer::Server => (Vec::new(), Vec::new()),
             };
             bursts.extend(server_bursts.iter().copied());
+            let perf = (input && crate::game_settings::get().performance_stats)
+                .then(|| super::perf_sample(&run.session, peer));
             let Some(sim) = run.session.sim_mut(peer) else {
                 continue;
             };
@@ -766,6 +788,7 @@ impl Shell {
                 mouse: sim.mouse_behavior(),
                 player_gui,
                 core: input.then(|| sim.core_gui()),
+                perf,
                 chat,
                 notices,
                 dialog,
@@ -795,6 +818,7 @@ impl Shell {
             }
         }
         let mut leaving = Vec::new();
+        let mut changed = None;
         for (player, actions, menu_open) in done {
             let Some(i) = index_of(&run.session, player) else {
                 continue;
@@ -805,7 +829,7 @@ impl Shell {
                 match action {
                     CoreAction::Say(text) => run.session.act(peer, Action::Chat(text)),
                     CoreAction::Reset => run.session.act(peer, Action::Reset),
-                    CoreAction::Volume(volume) => run.sound.set_volume(volume),
+                    CoreAction::Settings(settings) => changed = Some(settings),
                     CoreAction::Purchase(bought) => {
                         if let Some(prompt) = run.prompts.pop_front() {
                             run.session.purchase_finished(&prompt, bought);
@@ -831,6 +855,9 @@ impl Shell {
         }
         for (to, message) in outgoing {
             self.play.live.local.remote.send_down(to, &message);
+        }
+        if let Some(settings) = changed {
+            self.local_run_settings(settings, cx);
         }
         for player in leaving {
             self.local_run_exit_player(player, cx);
@@ -863,6 +890,7 @@ impl Shell {
             rows,
             editables,
             paused,
+            perf,
         } = shown;
         let mut repaint = !rows.is_empty() || input;
         if let Some(peer) = self.play.live.local.peer.as_mut() {
@@ -903,6 +931,10 @@ impl Shell {
                 core.notifications.extend(notices);
                 viewport.core_gui.update(core);
             }
+            if let Some(perf) = perf {
+                viewport.core_gui.push_perf(perf);
+            }
+            viewport.translate_gui(&dom.borrow());
             if let Some(play) = viewport.play.as_mut() {
                 play.mouse = mouse;
             }

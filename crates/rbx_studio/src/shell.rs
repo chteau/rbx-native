@@ -234,6 +234,9 @@ pub(crate) struct Shell {
     /// The dropdown's current pick, kept alongside the `Select` entity itself
     /// so a settings write never has to reach into GPUI state to read it back.
     quality_choice: QualityLevel,
+    /// The window went fullscreen for a game's Fullscreen setting (and goes
+    /// back when the game stops or the setting goes off).
+    play_fullscreen: bool,
     /// Whether the viewport's main camera is orthographic rather than
     /// perspective. Persisted (see `settings`); every write goes through
     /// [`Shell::save_settings`].
@@ -806,7 +809,9 @@ impl Shell {
             device_keyboard_layout,
             closed_documents,
             recent_icons: _,
+            game,
         } = settings;
+        crate::game_settings::set(game);
         // Before anything renders: every size token is read through these,
         // so a scale or target floor applied after the first frame would
         // flash.
@@ -1067,6 +1072,7 @@ impl Shell {
             show_all_services,
             service_overrides,
             quality_choice: quality,
+            play_fullscreen: false,
             orthographic,
             fullbright: false,
             axis_indicator,
@@ -1760,6 +1766,21 @@ impl Shell {
         self.set_quality(mode, cx);
     }
 
+    /// A game's Fullscreen setting, while Play (local) plays in this
+    /// window: the window goes fullscreen and shows the game alone; it
+    /// comes back as it was once the game stops or the setting goes off.
+    /// Whether the game fills the window.
+    fn sync_play_fullscreen(&mut self, window: &mut Window) -> bool {
+        let want = crate::game_settings::get().fullscreen && self.local_run_plays_here();
+        if want != self.play_fullscreen {
+            self.play_fullscreen = want;
+            if window.is_fullscreen() != want {
+                window.toggle_fullscreen();
+            }
+        }
+        want
+    }
+
     /// Switches the graphics quality mode. The dock's dropdown catches up
     /// on its next render (see `viewport_dock::rows`), since moving its
     /// selection needs that window.
@@ -2445,6 +2466,7 @@ impl Shell {
             closed_documents: self.documents.saved(),
             // Home's choice, which the editor never changes: keep the file's.
             recent_icons: Settings::load().recent_icons,
+            game: crate::game_settings::get(),
         };
         if let Err(err) = settings.save() {
             self.output
@@ -2594,6 +2616,7 @@ impl Render for Shell {
             .chain(self.floating_toolbars(&registry, window, cx))
             .collect();
         let toolbar_editor = self.toolbar_editor_overlay(&registry, cx);
+        let fullscreen = self.sync_play_fullscreen(window);
         self.dialog_up =
             !dialogs.is_empty() || !plugin_dialogs.is_empty() || toolbar_editor.is_some();
         v_flex()
@@ -2695,23 +2718,26 @@ impl Render for Shell {
                 }),
             )
             .children(self.theme_background(false))
-            .child(self.part(part_view::Part::Top, window, cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_1()
-                    .min_h_0()
-                    .children(left_bars)
+            .when(fullscreen, |this| this.child(self.viewport(window, cx)))
+            .when(!fullscreen, |this| {
+                this.child(self.part(part_view::Part::Top, window, cx))
                     .child(
-                        v_flex()
+                        h_flex()
+                            .w_full()
                             .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(self.workspace(window, cx)),
+                            .min_h_0()
+                            .children(left_bars)
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .child(self.workspace(window, cx)),
+                            )
+                            .children(right_bars),
                     )
-                    .children(right_bars),
-            )
-            .child(self.part(part_view::Part::Bottom, window, cx))
+                    .child(self.part(part_view::Part::Bottom, window, cx))
+            })
             // Painted at the window's root rather than inside the Explorer:
             // a popup nested in the tree's own scrolled, virtualised list
             // is clipped by it.
