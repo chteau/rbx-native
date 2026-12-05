@@ -1383,8 +1383,10 @@ mod tests {
 
     #[test]
     fn a_typed_sensitivity_is_kept_as_typed() {
-        let mut core = CoreGuiView::default();
-        core.focus = Some(Focus::Row(Row::Sensitivity));
+        let mut core = CoreGuiView {
+            focus: Some(Focus::Row(Row::Sensitivity)),
+            ..Default::default()
+        };
         core.activate(Row::Sensitivity);
         assert!(core.type_sensitivity("2.5"));
         assert!(core.settings_key("enter", false));
