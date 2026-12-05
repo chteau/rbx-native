@@ -52,17 +52,18 @@ const SWIM_PER_WALKSPEED_R6: f64 = 0.845;
 /// at 4.7 stud/s, an R6 at 9.3).
 const SWIM_DAMPING_R15: f64 = 9.2;
 /// The water fraction at the root, 0.5 being the surface, that starts
-/// Swimming from a fall or a jump: 1.06 studs over the surface for an R6,
+/// Swimming from a fall or a jump: 1.07 studs over the surface for an R6,
 /// 0.48 for an R15, where the root was this many seconds back.
 ///
-/// Fitted to every Freefall > Swimming frame and the frame before it in
-/// WaterEntry `*_trace` (falls at 49 to 140 stud/s), SwimMove
-/// `_*_jumphold` (hops at 47) and Swim `_*_jump`: an R6 swims from 0.77
-/// over at 49 stud/s but not from 0.6 at 101, and swims again from 1.15
-/// over on its way up, an R15 doesn't from 1.32.
-const SWIM_DEPTH_R6: f64 = 0.235;
+/// Fitted so every Freefall > Swimming lands on the real client's frame:
+/// WaterEntry `*_trace` (falls at 47 to 140 stud/s), SwimMove
+/// `_*_jumphold` (hops at 47) and Swim `_*_jump`. An R6 swims from 0.85
+/// over at 48 stud/s but not from 0.76 at 100, and swims again from 1.15
+/// over on its way up, an R15 doesn't from 1.32. The falls are read off
+/// our own trajectory, which runs up to 0.2 stud above Roblox's by then.
+const SWIM_DEPTH_R6: f64 = 0.233;
 const SWIM_DEPTH_R15: f64 = 0.38;
-const SWIM_LAG: f64 = 0.005;
+const SWIM_LAG: f64 = 0.0035;
 /// Below this water fraction at the root a swimmer is out (a stud and a
 /// bit over the surface, or the edge's last stud).
 const SWIM_LEAVE: f64 = 0.2;
@@ -1184,11 +1185,12 @@ impl Humanoids {
         if !flag(dom, db, id, "Jump") {
             return;
         }
+        // Not from Landed: Jump held through a landing goes Landed >
+        // Running > Jumping (SwimMove `_*_ledge3_states`).
         let can = matches!(
             state,
             State::Running
                 | State::RunningNoPhysics
-                | State::Landed
                 | State::Climbing
                 | State::Seated
                 | State::Swimming
