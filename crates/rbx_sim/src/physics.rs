@@ -40,7 +40,7 @@ use rbx_lua::server::{
 };
 use rbx_reflection::ReflectionDatabase;
 
-pub use character::{Drive, DriveMode, Floor};
+pub use character::{Drive, DriveMode, Floor, SwimDrive};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
 use part::{Joint, PartData};
@@ -1006,6 +1006,7 @@ impl World {
         gravity: Real,
         driven: &HashSet<RigidBodyHandle>,
         swimming: &HashSet<RigidBodyHandle>,
+        steered: &HashSet<RigidBodyHandle>,
     ) -> Vec<(RigidBodyHandle, Vector, Vector)> {
         let shared = self.shared.borrow();
         let terrain = &shared.terrain;
@@ -1022,7 +1023,7 @@ impl World {
             // Water takes a character once its middle is a stud from the
             // surface: the legs going in first don't slow the fall
             // (WaterEntry `_r6_lake4_trace`: slowing from 0.77 above).
-            if character && terrain.water_at(centre) < 0.25 {
+            if (character && terrain.water_at(centre) < 0.25) || steered.contains(&assembly.body) {
                 continue;
             }
             let (mut force, mut torque) = (Vector::ZERO, Vector::ZERO);
@@ -1983,7 +1984,15 @@ impl World {
             .filter_map(|d| self.parts.get(&d.root))
             .map(|p| self.assemblies[p.assembly].body)
             .collect();
-        let wet = self.water_forces(gravity, &driven, &swimming);
+        // A steered swimmer's drive holds it up instead of the water, and
+        // so does a jump's way out.
+        let steered: HashSet<RigidBodyHandle> = drives
+            .iter()
+            .filter(|d| (d.mode == DriveMode::Swim && d.swim.vertical.is_some()) || d.swim.launched)
+            .filter_map(|d| self.parts.get(&d.root))
+            .map(|p| self.assemblies[p.assembly].body)
+            .collect();
+        let wet = self.water_forces(gravity, &driven, &swimming, &steered);
         // A world just built has no contacts yet: everything takes 240 Hz once.
         let adaptive = adaptive && !std::mem::replace(&mut self.fresh, false);
         let g = Vector::new(0.0, -gravity, 0.0);
@@ -2074,7 +2083,7 @@ impl World {
             self.drive_characters(drives, h, gravity, substep);
             // Water pushes as a force, integrated with gravity (an impulse
             // ahead of the step reads back a frame's gravity short).
-            let wet = self.water_forces(gravity, &driven, &swimming);
+            let wet = self.water_forces(gravity, &driven, &swimming, &steered);
             self.push_water(&wet, 1.0);
             let quiet = self.listened.as_ref().map(|listened| Quiet {
                 by_collider: &self.by_collider,

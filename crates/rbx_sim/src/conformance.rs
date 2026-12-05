@@ -809,6 +809,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[("*", 0.5), ("*_vy*", 6.0), ("*_in", 1.0), ("*_at", 3.0)],
     },
     Test {
+        name: "SwimMove",
+        source: include_str!("../conformance/tests/SwimMove.luau"),
+        tolerance: &[("*", 0.5), ("*_turn_heading", 4.0), ("*_movedir", 0.05)],
+    },
+    Test {
         name: "Emotes",
         source: include_str!("../conformance/tests/Emotes.luau"),
         tolerance: &[],
@@ -882,6 +887,10 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
     (
         "CharacterSounds",
         include_str!("../conformance/client/CharacterSounds.luau"),
+    ),
+    (
+        "SwimMove",
+        include_str!("../conformance/client/SwimMove.luau"),
     ),
     (
         "TextChat",

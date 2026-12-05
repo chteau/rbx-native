@@ -10,7 +10,7 @@ use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
 
-use crate::physics::{Drive, DriveMode, World};
+use crate::physics::{Drive, DriveMode, SwimDrive, World};
 
 /// Floor sensor reach past the standing height: the frames Landed comes on
 /// after 3, 5 and 8 stud drops (HumanoidSensor `d3`, `d5`, `d8`, five
@@ -41,13 +41,16 @@ const CLIMB_GAP_R15: f64 = 0.46;
 /// R15 starts 0.15 stud past it, not 0.42; an R6 only once it touches).
 const CLIMB_REACH_R15: f64 = 0.25;
 const CLIMB_REACH_R6: f64 = 0.1;
-/// Swim speed per WalkSpeed (Swim `vx*`: 11.8 and 13.5 stud/s at 16).
-const SWIM_PER_WALKSPEED_R15: f64 = 0.74;
-const SWIM_PER_WALKSPEED_R6: f64 = 0.875;
-/// How fast an R15 swimmer's motion dies out, per second (WaterEntry
-/// `r15_lake*_vy`: from 96 stud/s to 11 in 6 frames, an R6 still at 34;
-/// Swim `_r15_sink` settles in a second where an R6 one bobs for two).
-const SWIM_DAMPING_R15: f64 = 8.0;
+/// Swim speed per WalkSpeed at the surface (SwimMove `_*_fast`: 23.6 and
+/// 27 stud/s at 32, Swim `vx*`: 11.8 and 13.5 at 16).
+const SWIM_PER_WALKSPEED_R15: f64 = 0.715;
+const SWIM_PER_WALKSPEED_R6: f64 = 0.845;
+/// How fast an R15 swimmer's motion dies out, per second, on top of the
+/// water's own drag (WaterEntry `r15_lake*_vy`: from 96 stud/s to 11 in 6
+/// frames, an R6 still at 34; Swim `_r15_sink` settles in a second where an
+/// R6 one bobs for two; SwimMove `_r15_rise`: let go deep down it floats up
+/// at 4.7 stud/s, an R6 at 9.3).
+const SWIM_DAMPING_R15: f64 = 9.2;
 /// The water fraction at the root, 0.5 being the surface, that starts
 /// Swimming, read this many frames ahead on the root's fall.
 const SWIM_DEPTH_R6: f64 = 0.46;
@@ -56,6 +59,63 @@ const SWIM_LEAD: f64 = 0.25;
 /// Below this water fraction at the root a swimmer is out (a stud and a
 /// bit over the surface, or the edge's last stud).
 const SWIM_LEAVE: f64 = 0.2;
+/// A swimmer can jump once its root is this close under the surface; held
+/// deeper, Jump swims it up (SwimMove `_*_jumphold`: the jump goes at 3.9
+/// studs down, R6 and R15).
+const SWIM_JUMP_DEPTH: f64 = 4.0;
+/// How a swimmer's body leans toward where it swims: the root's up vector
+/// heads for MoveDirection plus this much of its facing (SwimMove
+/// `_*_down`: up.y -0.895 swimming straight down, -0.507 and 0.506 on the
+/// diagonals, 0 level), and stands back up once it stops.
+const SWIM_LEAN_FACING: f64 = 0.5;
+
+/// How a rig swims once it's steered, fitted to SwimMove: under water it
+/// keeps `share` of its pace across and up or down, and the water lifts it
+/// `drift` stud/s on top (an R15 straight down at
+/// 9.1 stud/s, on the diagonals 7.5 across and 5.9 down or 9.2 up; an R6 at
+/// 10.5, 9.1 and 6.9). At the surface it swims at its whole pace and the
+/// lift holds it 0.2 stud under (`*_fast_y`), or a stud over swimming up
+/// (`cam_up_dy`). `rate` is how fast the vertical speed follows, per second.
+struct Stroke {
+    share: f64,
+    drift: f64,
+    rate: f64,
+    /// An R6 let go glides to a stop at this many stud/s² (SwimMove
+    /// `_r6_stop`: 13.5 to 0 in 16 frames); an R15 stops like on land.
+    coast: Option<f64>,
+}
+
+const SWIM_STROKE_R15: Stroke = Stroke {
+    share: 0.923,
+    drift: 1.55,
+    rate: 20.0,
+    coast: None,
+};
+const SWIM_STROKE_R6: Stroke = Stroke {
+    share: 0.95,
+    drift: 2.4,
+    rate: 20.0,
+    coast: Some(50.0),
+};
+
+impl Stroke {
+    /// The share of its pace a swimmer this deep keeps across.
+    fn across(&self, depth: f64) -> f64 {
+        let under = ((depth - 0.5) / 1.0).clamp(0.0, 1.0);
+        1.0 + (self.share - 1.0) * under
+    }
+
+    /// The vertical speed a swimmer this deep heads for, moving `up` (the
+    /// up part of MoveDirection) at `pace`.
+    fn vertical(&self, pace: f64, up: f64, depth: f64) -> f64 {
+        let surface = if up > 0.0 {
+            (depth + 1.0).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.share * pace * up * surface + self.drift * (depth - 0.2).clamp(-1.0, 1.0)
+    }
+}
 
 /// `Enum.HumanoidStateType`, by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +251,13 @@ pub struct Character {
     /// How fast AutoRotate is turning it, rad/s.
     spin: f64,
     move_dir: [f64; 3],
+    /// How far the root has leaned over swimming, radians, and how fast it
+    /// is leaning.
+    tilt: [f64; 2],
+    /// Studs the root is under the water's surface (within two of it),
+    /// and whether it is close enough to the surface to jump out.
+    depth: f64,
+    surfacing: bool,
     /// The floor's velocity under the root, zero with no floor.
     floor_velocity: [f64; 3],
     walk_to: Option<WalkTo>,
@@ -323,12 +390,20 @@ pub(crate) fn cframe(dom: &WeakDom, db: &ReflectionDatabase, r: Ref) -> Option<C
 
 /// `Humanoid:Move(v, true)`: `v` in the current camera's frame, its -Z the
 /// camera's look direction laid flat (its up direction when it looks
-/// straight down).
-fn relative_to_camera(dom: &WeakDom, v: [f64; 3]) -> [f64; 3] {
+/// straight down). A swimmer takes the camera's whole turn, so it swims
+/// where the camera looks (SwimMove `cam_down_movedir`: 0, -0.71, -0.71).
+fn relative_to_camera(dom: &WeakDom, v: [f64; 3], swimming: bool) -> [f64; 3] {
     let Some((camera, _)) = crate::input::camera(dom) else {
         return v;
     };
     let r = camera.rotation.map(f64::from);
+    if swimming {
+        return [
+            r[0] * v[0] + r[1] * v[1] + r[2] * v[2],
+            r[3] * v[0] + r[4] * v[1] + r[5] * v[2],
+            r[6] * v[0] + r[7] * v[1] + r[8] * v[2],
+        ];
+    }
     let flat = |x: f64, z: f64| {
         let length = (x * x + z * z).sqrt();
         (length > 1e-4).then(|| [x / length, z / length])
@@ -639,6 +714,9 @@ impl Humanoids {
                 yaw: yaw_of(&root_cf),
                 spin: 0.0,
                 move_dir: [0.0; 3],
+                tilt: [0.0; 2],
+                depth: -2.0,
+                surfacing: false,
                 floor_velocity: [0.0; 3],
                 walk_to: None,
                 running: 0.0,
@@ -949,14 +1027,52 @@ impl Humanoids {
             _ => SWIM_DEPTH_R15,
         };
         let wet = ahead >= deep;
+        let surfacing = terrain.has_water()
+            && world.part_pose(root).is_some_and(|p| {
+                let above = rapier3d::prelude::Vector::new(0.0, SWIM_JUMP_DEPTH, 0.0);
+                terrain.water_at(p.translation + above) < 0.5
+            });
+        let upright = self.characters.get_mut(&id).is_some_and(|c| {
+            c.depth = (water - 0.5) * 4.0;
+            c.surfacing = surfacing;
+            c.tilt[0] < std::f64::consts::FRAC_PI_4
+        });
         match state {
-            State::Freefall if wet && vy <= 0.0 && self.enabled(id, State::Swimming) => {
+            // Rising, it swims again only once it's under (SwimMove
+            // `_*_jumphold_states`: Jump held from deep down goes Swimming >
+            // Jumping > Freefall > Swimming every three frames up to the top).
+            State::Freefall
+                if wet && (vy <= 0.0 || water >= deep) && self.enabled(id, State::Swimming) =>
+            {
                 self.change(id, State::Swimming)
             }
-            // Feet found the bottom with the root at the surface: up and
-            // running (Swim `shelf_state`). One still under that touches
-            // the bottom keeps swimming (WaterEntry `*_pool48_states`).
-            State::Swimming if floor.is_some() && water < 0.75 => self.change(id, State::GettingUp),
+            // Put or walked in with its root under, it swims straight away
+            // (SwimMove `*_rise_states`: Running>Swimming 15 down, and on
+            // the first frame with the root at the surface).
+            State::Running | State::RunningNoPhysics | State::Landed
+                if water >= 0.5 && self.enabled(id, State::Swimming) =>
+            {
+                // Born deep under, it never says it was Running first (one
+                // born at the surface does: SwimMove `*_stop_states`).
+                let born = State::RunningNoPhysics.arg();
+                self.events.retain(|e| {
+                    surfacing
+                        || !matches!(e, Event::Signal { owner, name, args }
+                        if *owner == id && name == "StateChanged" && args.first() == Some(&born))
+                });
+                self.change(id, State::Swimming)
+            }
+            // An R15 whose feet find the bottom with its root at the
+            // surface gets up once it has stopped and stood back up (Swim
+            // `shelf_state`, `_r15_states`: 8 frames after letting go). One
+            // still under that touches the bottom keeps swimming (WaterEntry
+            // `*_pool48_states`), and an R6 never stands up out of it (Swim
+            // `r6_shelf_state`).
+            State::Swimming
+                if floor.is_some() && water < 0.75 && upright && rig == Some(Rig::R15) =>
+            {
+                self.change(id, State::GettingUp)
+            }
             // Out of it through the side or the top: getting up, then running
             // or falling from there (CharacterSounds `swim`: up 4 frames
             // before the water's edge, then 12 frames of falling). Bobbing a
@@ -1047,7 +1163,7 @@ impl Humanoids {
                 | State::Seated
                 | State::Swimming
         );
-        if !can || !self.enabled(id, State::Jumping) {
+        if !can || !self.enabled(id, State::Jumping) || (state == State::Swimming && !c.surfacing) {
             return;
         }
         if state == State::Seated {
@@ -1088,13 +1204,29 @@ impl Humanoids {
         };
         let speed = number(dom, db, id, "WalkSpeed");
         let walks = c.state.walks();
+        // An R6 jumping out from under water: the water holds it up and
+        // doesn't slow it (Swim `r6_jump_rise`, SwimMove `_r6_jumphold`).
+        // An R15's limbs still drag (Swim `r15_jump_rise`).
+        let mut swim = SwimDrive {
+            launched: c.state == State::Jumping && c.depth > 0.0 && c.rig == Rig::R6,
+            ..SwimDrive::default()
+        };
         let walk = if c.state == State::Swimming {
-            let pace = speed
-                * match c.rig {
-                    Rig::R15 => SWIM_PER_WALKSPEED_R15,
-                    Rig::R6 => SWIM_PER_WALKSPEED_R6,
-                };
-            [c.move_dir[0] * pace, 0.0, c.move_dir[2] * pace]
+            let (pace, stroke) = match c.rig {
+                Rig::R15 => (SWIM_PER_WALKSPEED_R15 * speed, SWIM_STROKE_R15),
+                Rig::R6 => (SWIM_PER_WALKSPEED_R6 * speed, SWIM_STROKE_R6),
+            };
+            let m = c.move_dir;
+            let across = (m[0] * m[0] + m[2] * m[2]).sqrt();
+            let moving = across + m[1].abs() > 1e-6;
+            swim.rising = !moving && flag(dom, db, id, "Jump");
+            swim.coast = stroke.coast;
+            if moving {
+                swim.lean = (across + SWIM_LEAN_FACING).atan2(m[1]);
+                swim.vertical = Some([stroke.vertical(pace, m[1], c.depth), stroke.rate]);
+            }
+            let pace = pace * stroke.across(c.depth);
+            [m[0] * pace, 0.0, m[2] * pace]
         } else if walks {
             [c.move_dir[0] * speed, 0.0, c.move_dir[2] * speed]
         } else {
@@ -1136,6 +1268,8 @@ impl Humanoids {
                 Rig::R15 => SWIM_DAMPING_R15,
                 Rig::R6 => 0.0,
             },
+            swim,
+            tilt: c.tilt,
         }
     }
 
@@ -1155,6 +1289,7 @@ impl Humanoids {
                 if let Some(c) = self.characters.get_mut(&id) {
                     c.yaw = drive.yaw;
                     c.spin = drive.spin;
+                    c.tilt = drive.tilt;
                 }
             }
             let v = world.part_velocity(drive.root).unwrap_or_default();
@@ -1360,17 +1495,24 @@ impl Humanoids {
                 Ok(CallReply::value(Arg::Bool(on)))
             }
             "Move" => {
+                // Only a swimmer keeps the up and down of a move (SwimMove
+                // `*_down_y`: Move(0, -1, 0) swims down).
+                let swimming = self
+                    .characters
+                    .get(&humanoid)
+                    .is_some_and(|c| c.state == State::Swimming);
                 let v = match args.first() {
-                    Some(Arg::Vector3(v)) => [f64::from(v[0]), 0.0, f64::from(v[2])],
+                    Some(Arg::Vector3(v)) => v.map(f64::from),
                     _ => return Err("Argument 1 missing or nil".into()),
                 };
                 let v = match args.get(1) {
-                    Some(Arg::Bool(true)) => relative_to_camera(dom, v),
+                    Some(Arg::Bool(true)) => relative_to_camera(dom, v, swimming),
                     _ => v,
                 };
-                let length = (v[0] * v[0] + v[2] * v[2]).sqrt();
+                let v = if swimming { v } else { [v[0], 0.0, v[2]] };
+                let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
                 let dir = if length > 1.0 {
-                    [v[0] / length, 0.0, v[2] / length]
+                    v.map(|x| x / length)
                 } else {
                     v
                 };
