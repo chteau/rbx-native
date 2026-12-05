@@ -3661,7 +3661,8 @@ and written down as goldens. Plan and status in
   and unavailable notices, no animation), the signed-in player's equipped
   emotes from the avatar API (cached) or the game's own, picks by click or
   1 to 8, movement closing it and ending the emote, the top bar menu
-  button's dropdown with its Emotes entry (Select, A and the D-pad on a pad), `GuiService`
+  button's dropdown with its Emotes entry (Select, A and the D-pad on a pad),
+  the left stick, A and B on the open wheel, `GuiService`
   `EmotesMenuOpen`, `SetCoreGuiEnabled(EmotesMenu)`, `UserEmotesEnabled`,
   `Humanoid:PlayEmote` (conformance test `Emotes`).
 - [x] **Character sounds**: our own `RbxCharacterSounds`, measured on the
