@@ -530,23 +530,7 @@ impl Terrain {
     /// How much water is at `p`, 0 to 1: the voxels' water fractions
     /// blended between their centres, so 0.5 marks the surface.
     pub(crate) fn water_at(&self, p: Vector) -> Real {
-        let q = p / CELL - 0.5;
-        let base = q.floor();
-        let t = q - base;
-        let mut sum = 0.0;
-        for i in 0..8 {
-            let (dx, dy, dz) = (i & 1, (i >> 1) & 1, (i >> 2) & 1);
-            let v = [base.x as i32 + dx, base.y as i32 + dy, base.z as i32 + dz];
-            let w = self.grid.get(v).water_fraction();
-            if w == 0.0 {
-                continue;
-            }
-            let weight = (if dx == 1 { t.x } else { 1.0 - t.x })
-                * (if dy == 1 { t.y } else { 1.0 - t.y })
-                * (if dz == 1 { t.z } else { 1.0 - t.z });
-            sum += weight * Real::from(w);
-        }
-        sum
+        self.grid.water_at([p.x, p.y, p.z])
     }
 
     pub(crate) fn has_water(&self) -> bool {
