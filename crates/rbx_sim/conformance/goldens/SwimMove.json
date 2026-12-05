@@ -1289,9 +1289,7 @@
     "cam_up_dz": "Steered with the camera 45 degrees up: ours climbs out like Roblox's but covers 1.1 stud less forward (8.3 against 9.4).",
     "r15_ledge1_x": "Swimming into a ledge a stud over the water: Roblox's head meets the wall first and stops it 0.7 to 0.8 stud further out than ours.",
     "r6_ledge1_x": "Swimming into a ledge a stud over the water: Roblox's head meets the wall first and stops it 0.7 to 0.8 stud further out than ours.",
-    "r15_ledge3_x": "Swimming into a ledge 3 studs up with Jump held: both hop out onto the dock, but Roblox's lands 0.6 stud nearer the edge and its hops fall on different frames.",
-    "r6_ledge3_x": "Swimming into a ledge 3 studs up with Jump held: both hop out onto the dock, but Roblox's lands 0.6 stud nearer the edge and its hops fall on different frames.",
-    "r15_ledge3_states": "Swimming into a ledge 3 studs up with Jump held: both hop out onto the dock, but Roblox's lands 0.6 stud nearer the edge and its hops fall on different frames.",
-    "r6_ledge3_states": "Swimming into a ledge 3 studs up with Jump held: both hop out onto the dock, but Roblox's lands 0.6 stud nearer the edge and its hops fall on different frames."
+    "r15_ledge3_x": "Swimming into a ledge 3 studs up with Jump held: Roblox's second hop leaves the water at 51 stud/s with Move held, ours at 46.5, so ours drops onto the dock 6 frames early, hops once more and ends 0.6 stud further on.",
+    "r15_ledge3_states": "Swimming into a ledge 3 studs up with Jump held: Roblox's second hop leaves the water at 51 stud/s with Move held, ours at 46.5, so ours drops onto the dock 6 frames early, hops once more and ends 0.6 stud further on."
   }
 }

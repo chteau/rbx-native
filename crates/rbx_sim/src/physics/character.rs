@@ -58,6 +58,10 @@ const SWIM_BOUNCE: Real = 0.5;
 /// How fast a swimmer leans over and stands back up: a critically damped
 /// turn at this rate, rad/s (SwimMove `_*_turn`: up.y 0.991, 0.942,
 /// 0.852, 0.734 over the first frames, then 0.68 of the rest a frame).
+/// How fast a character in the air speeds up toward its Move, stud/s²
+/// (SwimMove `_*_ledge3`: hopping out of the water from rest with Move
+/// held, 9.5 stud/s 5 frames on and 16 by 10).
+const AIR_ACCEL: Real = 130.0;
 const SWIM_LEAN_RATE: Real = 24.0;
 
 /// What the drive does with a character this substep.
@@ -427,7 +431,10 @@ impl World {
                         v.y *= -SWIM_BOUNCE;
                     }
                 }
-                DriveMode::Air => weightless = drive.swim.buoyed,
+                DriveMode::Air => {
+                    weightless = drive.swim.buoyed;
+                    cap = cap.min(AIR_ACCEL * h);
+                }
                 DriveMode::Off => {}
             }
             if substep == 0 {
