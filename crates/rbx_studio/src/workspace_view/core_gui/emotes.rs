@@ -12,6 +12,7 @@ use std::time::Instant;
 use gpui_kit::*;
 use rbx_sim::emotes::{EmoteFailure, EmotesMenu, SLOTS};
 
+mod pad;
 mod paint;
 
 use self::paint::{paint_alert, paint_wheel, white};
@@ -35,10 +36,6 @@ const SECTOR: f32 = TAU / SLOTS as f32;
 const NOTICE_WIDTH: f32 = 432.;
 const NOTICE_ROOM: f32 = 338.;
 const NOTICE_TEXT: f32 = 24.;
-
-/// How far the left stick tilts before it points at a slot: past 80% of
-/// full tilt on the real client (0.8 doesn't, 0.82 does).
-const STICK_PICK: f32 = 0.8;
 
 /// The keys that move or jump the character: they close the wheel and go
 /// on to the game.
@@ -173,52 +170,6 @@ impl CoreGuiView {
             self.set_wheel(false);
         }
         Some(false)
-    }
-
-    /// A gamepad button while the wheel is up, as on the real client: A
-    /// plays the slot the left stick points at (with none, nothing
-    /// happens) and B closes it. `None` for the buttons the wheel leaves
-    /// to the game; the D-pad does nothing to it.
-    pub(super) fn wheel_pad(&mut self, code: &str) -> Option<bool> {
-        match code {
-            "ButtonA" => {
-                if let Some(slot) = self.wheel.hover {
-                    self.pick(slot);
-                }
-                Some(true)
-            }
-            "ButtonB" => {
-                self.set_wheel(false);
-                Some(true)
-            }
-            _ => None,
-        }
-    }
-
-    /// The left stick (`Thumbstick1`, y up). While the wheel is up it
-    /// points at a slot, kept when the stick comes back to the middle, and
-    /// the character stands still; the right stick still turns the camera.
-    /// The Escape menu takes it too. Whether the game doesn't hear it.
-    pub(crate) fn left_stick(&mut self, x: f32, y: f32) -> bool {
-        if self.wheel_open() {
-            let tilt = x.hypot(y);
-            if tilt > STICK_PICK {
-                let r = PICTURE_AT / tilt;
-                self.wheel.hover = slot_at(x * r, -y * r).filter(|s| self.filled(*s));
-            }
-            return true;
-        }
-        if self.menu {
-            return true;
-        }
-        self.wheel.stick_to_game = x != 0. || y != 0.;
-        false
-    }
-
-    /// Once, when the wheel is up over a character the game still has
-    /// walking: the game's left stick goes back to the middle.
-    pub(crate) fn take_stick_release(&mut self) -> bool {
-        self.wheel_open() && std::mem::take(&mut self.wheel.stick_to_game)
     }
 
     fn wheel_pointer(&self, at: Point<Pixels>) -> Option<(f32, f32)> {
