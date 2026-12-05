@@ -3662,6 +3662,14 @@ and written down as goldens. Plan and status in
   falling, landing and splash volumes following the speed. A place's own
   script replaces it. The files come through the `rbxasset://` chain, the
   death sound through Roblox's catalogue upload of it.
+- [x] **Local Run loudness and panning like the real client**: measured on
+  Sober at six Volume steps (a straight line) and across the pan range,
+  equal power panning with no boost, 2D stereo files as they are, 3D stereo
+  folded to one channel, for Sound and the Audio API alike.
+- [x] **Falling into water like the real client** (conformance test
+  `WaterEntry`): the fall keeps its speed until the root is in, R15
+  swimmers stop harder than R6 ones, a swimmer bounces off a pool's bottom
+  and keeps swimming, and swimming out the side gets up and falls.
 - [x] **Orthographic Play camera**: with the Orthographic Camera beta on, a
   game camera set to Orthographic draws flat over black, and
   `WorldToViewportPoint`/`WorldToScreenPoint`/`ViewportPointToRay`/
