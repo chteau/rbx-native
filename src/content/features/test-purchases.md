@@ -9,7 +9,7 @@ During Play, game passes, developer products, catalog items, bundles and subscri
 
 ## How it works
 
-- Play swaps the published copy's `MarketplaceService` lookups for a stand-in.
+- Play has the dialog built in. Legacy Play swaps the published copy's `MarketplaceService` lookups for a stand-in.
 - Prompts open a copy of Roblox's test purchase dialog, same motion, backdrop and Buy delay, then "Purchase completed".
 - A bought pass, item, bundle or subscription stays owned for the rest of the session.
 - Developer products go through your `ProcessReceipt` (or `BindReceiptHandler`) like for real.

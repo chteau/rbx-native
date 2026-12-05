@@ -1,20 +1,21 @@
 ---
 title: "Local Run"
 description: "Play your place right in the editor on our own runtime, no Roblox client needed."
-summary: "Run (local), Play (local) and Server & Clients on our own runtime, offline too."
+summary: "Play, Run and Server & Clients on our own runtime, offline too."
 area: "play"
 order: 15
 ---
 
-Play (local) runs your place in the 3D view on RbxNative's own Roblox runtime, written from scratch. No Roblox client, no Sober, no sandbox publish, and it works with no internet. It's for testing fast and offline, real [Play](/features/play/) stays the reference. {.lead}
+Play runs your place in the 3D view on RbxNative's own Roblox runtime, written from scratch. No Roblox client, no Sober, no sandbox publish, and it works with no internet. It's the default Play now, the real client is still there as [Legacy Play](/features/play/) until 1.0.0. {.lead}
 
-<figure class="shot"><img src="/assets/clips/local-run.webp" alt="Play (local): the noob in a place running on our own runtime, with the Core GUI and player list" width="1920" height="858" loading="lazy"></figure>
+<figure class="shot"><img src="/assets/clips/local-run.webp" alt="Play: the noob in a place running on our own runtime, with the Core GUI and player list" width="1920" height="858" loading="lazy"></figure>
 
 ## How to use it
 
-- Play (local) is on the Test tab and in the Test menu. Your character spawns and the game runs in the 3D view.
-- Run (local), in the Test menu, runs just the server, like Studio's Run.
-- Test › Server & Clients starts a server and 1 to 8 players, each in its own tab you can detach. Collaborators can join your run as players over the co-edit room.
+- Play (F5) is on the Test tab and in the Test menu. Your character spawns and the game runs in the 3D view.
+- Play Here drops your first character where the edit camera is.
+- Run (F8) runs just the server, like Studio's Run.
+- Server & Clients (F7) starts a server and 1 to 8 players, each in its own tab you can detach. Collaborators can join your run as players over the co-edit room.
 - You play as your own avatar when you're signed in, the cached one offline, and the Rig Builder noob otherwise.
 - To debug a run there's the Remote Inspector, the Leak Finder, the MicroProfiler, the ScriptProfiler and the Load test dock with bot players. A run can be recorded and replayed, and the [Network Simulator](/features/network-simulator/) shapes it too.
 - Whole-game integration specs run from the [test runner](/features/test-runner/).
@@ -30,7 +31,7 @@ Play (local) runs your place in the 3D view on RbxNative's own Roblox runtime, w
 
 ## Compared to Studio
 
-- Studio's Play runs Roblox's engine. This is a different runtime, checked against about 3,500 goldens recorded from a real Roblox server and client, so a game can still behave differently here. When it matters, test in real Play.
+- Studio's Play runs Roblox's engine. This is a different runtime, checked against about 3,500 goldens recorded from a real Roblox server and client, so a game can still behave differently here. When it matters, switch to Legacy Play and test in the real client.
 - Server & Clients works like Studio's Clients and Servers.
 - None of it is copied from Roblox code: behaviour is measured on the real client and written down.
 

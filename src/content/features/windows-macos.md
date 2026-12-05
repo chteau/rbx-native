@@ -9,8 +9,8 @@ The same editor builds for Windows (x64) and macOS (Apple Silicon). Both are exp
 
 ## Good to know
 
-- Windows: a per-user setup or `install.ps1`, opens `.rbxl` and `.rbxlx` files. Play runs the Roblox client inside the 3D view.
-- macOS: a `.dmg` or `install.sh`. Play runs the game in the Roblox app. The app is signed but not notarized, so the first open needs right-click, Open.
+- Windows: a per-user setup or `install.ps1`, opens `.rbxl` and `.rbxlx` files. Legacy Play runs the Roblox client inside the 3D view.
+- macOS: a `.dmg` or `install.sh`. Legacy Play runs the game in the Roblox app. The app is signed but not notarized, so the first open needs right-click, Open.
 - No GPU that can draw (like some Windows on ARM VMs) falls back instead of crashing.
 
 More in the docs: [Install](/docs/install/). {.see}

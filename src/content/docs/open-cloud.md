@@ -55,4 +55,4 @@ Never commit a key, in this repo or any other.
 
 ## Signing in
 
-Separate from the key. Play, Team Create and presence use a Roblox sign-in, done by code from the first-run setup or Settings, Account.
+Separate from the key. Legacy Play, Team Create and presence use a Roblox sign-in, done by code from the first-run setup or Settings, Account.

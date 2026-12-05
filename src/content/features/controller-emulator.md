@@ -9,7 +9,8 @@ Test › Controller opens an emulator for a Generic Gamepad, PS4, PS5, Xbox or G
 
 ## How it works
 
-- No script can fake gamepad input, so it plugs in a real virtual controller (Linux uinput) with the ids and layout of the real pad, while the window is open during Play.
+- In Play the game sees it as Gamepad1.
+- No script can fake gamepad input in the real client, so in Legacy Play it plugs in a real virtual controller (Linux uinput) with the ids and layout of the real pad, while the window is open.
 - On Windows it's a ViGEmBus Xbox 360 or DualShock 4 pad, through a `ViGEmClient.dll` you put next to the editor.
 
 ## Limits

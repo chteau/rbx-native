@@ -79,8 +79,8 @@ Same editor everywhere, but each system has a few things to know.
 
 - Windows 10 or 11, x64. No ARM build yet.
 - SmartScreen warns on the first launch of the setup, the installer isn't signed with a paid certificate. More info, then Run anyway.
-- Play runs the Roblox client inside the editor's 3D view.
-- The network simulator uses the WinDivert driver, so Windows asks for admin the first time you shape a Play. It lets go of the driver when Play stops.
+- Legacy Play runs the Roblox client inside the editor's 3D view.
+- The network simulator uses the WinDivert driver, so Windows asks for admin the first time you shape a Legacy Play. It lets go of the driver when Play stops.
 
 ### macOS {#macos}
 
@@ -89,13 +89,13 @@ Same editor everywhere, but each system has a few things to know.
 - Apple Silicon only (M1 and newer).
 - The app is signed but not notarized, so the first open from the disk image gets "can't check the app". Right-click RbxNative in Applications, Open, then Open again. The terminal install skips this.
 - After each update macOS asks once for your login password so RbxNative can read your saved Roblox key from the Keychain. Pick Always Allow and it stays quiet until the next version.
-- macOS can't put another app inside a window, so Play runs the game in the Roblox app next to the editor. F8 or the RbxNative button in the game opens the panel.
-- The network simulator asks for admin once, the first time you shape a Play.
+- macOS can't put another app inside a window, so Legacy Play runs the game in the Roblox app next to the editor. F8 or the RbxNative button in the game opens the panel.
+- The network simulator asks for admin once, the first time you shape a Legacy Play.
 
 ### Linux {#linux}
 
 - x86\_64. X11 is the main target. Wayland works but the cursor doesn't get captured, so anything that needs pointer lock won't feel right.
-- Play (local) needs nothing extra, it's our own runtime. Play with the real Roblox client needs [Sober](https://sober.vinegarhq.org) or Roséline, Roblox doesn't ship a Linux client.
+- Play needs nothing extra, it's our own runtime. Legacy Play with the real Roblox client needs [Sober](https://sober.vinegarhq.org) or Roséline, Roblox doesn't ship a Linux client.
 - The AppImage needs FUSE, most desktops have it. If not, run it with `--appimage-extract-and-run`.
 - The Flatpak can't run programs on the host, so the network simulator, the controller emulator and device simulation aren't in it.
 

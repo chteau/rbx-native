@@ -66,9 +66,9 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
   </div>
 
   <p class="feature-group">New in 0.3.0</p>
-  <HomeFeature wide title="Local Run" icon="spawn-location" image="local-run" href="/features/local-run/" label="Play (local): the noob in a place running on our own runtime, with the Core GUI and player list">
-    <p class="lead">Hit Play (local) and your place runs right in the 3D view, on our own Roblox runtime written from scratch. No Roblox client, no Studio, no sandbox publish, and it works offline.</p>
-    <p>Server and client scripts, physics, Humanoids, your avatar, replication and the Core GUI are all in. Run (local) runs just the server, Server &amp; Clients starts 1 to 8 players in their own tabs. Real Play is still the reference, this one is for testing fast.</p>
+  <HomeFeature wide title="Local Run" icon="spawn-location" image="local-run" href="/features/local-run/" label="Play: the noob in a place running on our own runtime, with the Core GUI and player list">
+    <p class="lead">Hit Play and your place runs right in the 3D view, on our own Roblox runtime written from scratch. No Roblox client, no Studio, no sandbox publish, and it works offline.</p>
+    <p>Server and client scripts, physics, Humanoids, your avatar, replication and the Core GUI are all in. Run runs just the server, Server &amp; Clients starts 1 to 8 players in their own tabs. The real Roblox client stays as Legacy Play until 1.0.0.</p>
   </HomeFeature>
   <div class="feature-row">
     <HomeFeature title="Script Sync" image="script-sync" href="/features/script-sync/" label="Sync with Directory in the Explorer's right-click menu">
@@ -83,7 +83,7 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
   </div>
   <ul class="feature-notes">
     <li class="reveal"><strong>Offline mode</strong> No internet? The whole app keeps going from the cache, and Make available offline packs a place's assets so it still plays. <a href="/features/offline-mode/">More on offline mode</a>.</li>
-    <li class="reveal"><strong>EditableMesh and EditableImage</strong> Every AssetService constructor and method, in Play (local), the Command Bar and plugins. The 3D view redraws whatever a script changes. <a href="/features/editables/">More on editables</a>.</li>
+    <li class="reveal"><strong>EditableMesh and EditableImage</strong> Every AssetService constructor and method, in Play, the Command Bar and plugins. The 3D view redraws whatever a script changes. <a href="/features/editables/">More on editables</a>.</li>
     <li class="reveal"><strong>Solid modeling on meshes</strong> Union, Intersect and Negate take MeshParts, carved as their real triangles. It's a beta, <a href="/features/unions/">unions</a> have the details.</li>
   </ul>
 
@@ -136,7 +136,7 @@ const tickerWords = ["No Wine", "No VM", "From scratch in Rust", "Open source", 
   <div>
     <h2 class="reveal"><span class="line"><span>Install</span></span></h2>
     <p>To build it yourself you need Rust 1.96 or newer from <a href="https://rustup.rs">rustup.rs</a>. First build takes a while, it's a big project.</p>
-    <p>X11 is the main target. Wayland works but without pointer lock. Play (local) needs nothing else, it's our own runtime. Play with the real Roblox client needs Sober or Roséline. Most things work without a Roblox account.</p>
+    <p>X11 is the main target. Wayland works but without pointer lock. Play needs nothing else, it's our own runtime. Legacy Play with the real Roblox client needs Sober or Roséline. Most things work without a Roblox account.</p>
     <p><a href="/docs/install/">Full install guide</a>, <a href="/docs/">all the docs</a>. Stuck? Ask on <a href="https://discord.gg/5KSmhcqHt5">Discord</a>.</p>
   </div>
   <pre class="wipe reveal"><code><span class="c"># Debian/Ubuntu</span>

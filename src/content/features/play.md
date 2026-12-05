@@ -1,17 +1,18 @@
 ---
-title: "Play without Studio"
-description: "Hit Play and the real Roblox client runs inside the editor."
+title: "Legacy Play"
+description: "The real Roblox client inside the editor, kept as Legacy until 1.0.0."
 area: "play"
 order: 10
 ---
 
-Play publishes a copy of your place to a private sandbox experience, opens it in the Roblox client (Sober or Roséline on Linux, the Roblox app on macOS and Windows) and embeds the game window right over the 3D view. {.lead}
+Play runs on [Local Run](/features/local-run/) now. The old Play is still there as Legacy until 1.0.0: it publishes a copy of your place to a private sandbox experience, opens it in the Roblox client (Sober or Roséline on Linux, the Roblox app on macOS and Windows) and embeds the game window right over the 3D view. {.lead}
 
 <figure class="shot"><img src="/assets/clips/play.webp" alt="A playtest running embedded in the editor" width="1280" height="760" loading="lazy"></figure>
 
 ## How to use it
 
-- Hit Play on the Test tab. The first one takes a moment, the next ones start in about 4 seconds.
+- Pick it in Settings, Files & recovery, Play client: "Legacy: Sober / Roséline".
+- Then hit Play on the Test tab. The first one takes a moment, the next ones start in about 4 seconds.
 - Click the game to give it the keyboard. Stop, closing Roblox or leaving the game ends the session.
 - Invite copies a link to the exact test server, so a friend can join your test.
 - Server and client prints, warnings and errors land in Output, tagged like Studio (Server blue, Client green). Click a `Script:line` to open it.
@@ -28,6 +29,6 @@ Play publishes a copy of your place to a private sandbox experience, opens it in
 - You need to be signed in to Roblox, and on Linux you need Sober or Roséline installed.
 - Places up to 150 MB.
 - If Sober can't join (like while it waits on an update), Play says so and uses Roséline if you have it.
-- No client installed, or no network? [Play (local)](/features/local-run/) needs neither.
+- It goes away at 1.0.0. The default Play, [Local Run](/features/local-run/), needs no client and no network.
 
 More in the docs: [Playtesting](/docs/playtesting/). {.see}
