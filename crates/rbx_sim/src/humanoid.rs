@@ -44,9 +44,18 @@ const CLIMB_REACH_R6: f64 = 0.1;
 /// Swim speed per WalkSpeed (Swim `vx*`: 11.8 and 13.5 stud/s at 16).
 const SWIM_PER_WALKSPEED_R15: f64 = 0.74;
 const SWIM_PER_WALKSPEED_R6: f64 = 0.875;
-/// How fast an R15 swimmer's bob dies out, per second (Swim `_r15_sink`
-/// settles in a second where an R6 one, left to the water, bobs for two).
-const SWIM_DAMPING_R15: f64 = 4.0;
+/// How fast an R15 swimmer's motion dies out, per second (WaterEntry
+/// `r15_lake*_vy`: from 96 stud/s to 11 in 6 frames, an R6 still at 34;
+/// Swim `_r15_sink` settles in a second where an R6 one bobs for two).
+const SWIM_DAMPING_R15: f64 = 8.0;
+/// The water fraction at the root, 0.5 being the surface, that starts
+/// Swimming, read this many frames ahead on the root's fall.
+const SWIM_DEPTH_R6: f64 = 0.46;
+const SWIM_DEPTH_R15: f64 = 0.56;
+const SWIM_LEAD: f64 = 0.25;
+/// Below this water fraction at the root a swimmer is out (a stud and a
+/// bit over the surface, or the edge's last stud).
+const SWIM_LEAVE: f64 = 0.2;
 
 /// `Enum.HumanoidStateType`, by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -923,15 +932,36 @@ impl Humanoids {
         } else {
             0.0
         };
-        // Bobbing up out of it is still swimming (Swim `_r6_sink`).
-        let (wet, in_water) = (water >= 0.5, water > 0.0);
+        // Swimming starts by the water a quarter frame on, at the rig's own
+        // depth: an R6 a little before its root is under, an R15 a little
+        // after (WaterEntry `*_lake*_trace`, the first Swimming frame).
+        let rig = self.characters.get(&id).map(|c| c.rig);
+        let ahead = if terrain.has_water() {
+            world.part_pose(root).map_or(0.0, |p| {
+                let lead = rapier3d::prelude::Vector::new(0.0, vy * SWIM_LEAD / 60.0, 0.0);
+                terrain.water_at(p.translation + lead)
+            })
+        } else {
+            0.0
+        };
+        let deep = match rig {
+            Some(Rig::R6) => SWIM_DEPTH_R6,
+            _ => SWIM_DEPTH_R15,
+        };
+        let wet = ahead >= deep;
         match state {
             State::Freefall if wet && vy <= 0.0 && self.enabled(id, State::Swimming) => {
                 self.change(id, State::Swimming)
             }
-            // Feet found the bottom: up and running (Swim `shelf_state`).
-            State::Swimming if floor.is_some() => self.change(id, State::GettingUp),
-            State::Swimming if !in_water => self.change(id, State::Freefall),
+            // Feet found the bottom with the root at the surface: up and
+            // running (Swim `shelf_state`). One still under that touches
+            // the bottom keeps swimming (WaterEntry `*_pool48_states`).
+            State::Swimming if floor.is_some() && water < 0.75 => self.change(id, State::GettingUp),
+            // Out of it through the side or the top: getting up, then running
+            // or falling from there (CharacterSounds `swim`: up 4 frames
+            // before the water's edge, then 12 frames of falling). Bobbing a
+            // little over the surface is still swimming (Swim `_r6_sink`).
+            State::Swimming if water < SWIM_LEAVE => self.change(id, State::GettingUp),
             State::Jumping if age >= 1 => self.change(id, State::Freefall),
             State::Freefall if age >= 1 && floor.is_some() && vy <= 0.0 => {
                 self.change(id, State::Landed)
@@ -944,7 +974,11 @@ impl Humanoids {
                     if !fresh {
                         c.no_floor += 1;
                     }
-                    if c.no_floor >= FREEFALL_FRAMES {
+                    // Already falling as fast as that much gravity would
+                    // make it, it doesn't wait (CharacterSounds `swim`: out
+                    // of the water's side, one frame of Running).
+                    let falling = vy < -f64::from(FREEFALL_FRAMES) * gravity / 60.0;
+                    if c.no_floor >= FREEFALL_FRAMES || falling {
                         self.change(id, State::Freefall);
                     }
                 }

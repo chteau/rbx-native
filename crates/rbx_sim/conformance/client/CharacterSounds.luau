@@ -5,7 +5,9 @@
 -- A step gives `<step>.<sound>.on` (the frame it first starts, counted
 -- from the step's start), `.vol` and `.pitch` then, and `.off` and
 -- `.vol_off` when it next stops. "watch" then "read" give a death the
--- server causes in between.
+-- server causes in between, with `.dist` and `.dist_off`: how far the
+-- listener (the camera) is from the sound when it starts and stops, and
+-- `.side`: how far to the listener's right it starts, -1 to 1.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -29,8 +31,15 @@ end
 
 -- Watches `character`'s sounds every frame; the returned function stops
 -- and gives the step's fields, named under `step`.
-local function watcher(character, step)
+local function watcher(character, step, distances)
 	local list = sounds(character)
+	local function offset(s)
+		local at = s.Parent:IsA("BasePart") and s.Parent.Position or workspace.CurrentCamera.Focus.Position
+		return at - workspace.CurrentCamera.CFrame.Position
+	end
+	local function distance(s)
+		return r(offset(s).Magnitude, 1)
+	end
 	local frame, seen, out = 0, {}, {}
 	-- One still playing from the step before is left to finish first.
 	for _, s in list do
@@ -47,10 +56,18 @@ local function watcher(character, step)
 				out[key .. ".on"] = frame
 				out[key .. ".vol"] = r(s.Volume, 3)
 				out[key .. ".pitch"] = r(s.PlaybackSpeed)
+				if distances then
+					local o = offset(s)
+					out[key .. ".dist"] = distance(s)
+					out[key .. ".side"] = r(o.Unit:Dot(workspace.CurrentCamera.CFrame.RightVector))
+				end
 				seen[s] = "playing"
 			elseif state == "playing" and not s.IsPlaying then
 				out[key .. ".off"] = frame
 				out[key .. ".vol_off"] = r(s.Volume, 3)
+				if distances then
+					out[key .. ".dist_off"] = distance(s)
+				end
 				seen[s] = "done"
 			end
 		end
@@ -68,7 +85,7 @@ return function(ch, step, origin, truss, water)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:WaitForChild("HumanoidRootPart")
 	if step == "watch" then
-		pending = watcher(character, "died")
+		pending = watcher(character, "died", true)
 		return {}
 	elseif step == "read" then
 		return pending and pending() or {}

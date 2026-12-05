@@ -48,6 +48,8 @@ const HOLD_BAND: Real = 0.05;
 const SETTLED_SPEED: Real = 1.0;
 /// Half the height of the box the floor sensor casts.
 const SENSOR_THICKNESS: Real = 0.01;
+/// How much of its speed a swimmer keeps, upwards, off the bottom.
+const SWIM_BOUNCE: Real = 0.5;
 
 /// What the drive does with a character this substep.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -87,7 +89,7 @@ pub struct Drive {
     /// How fast the facing turns, rad/s.
     pub spin: Real,
     /// A jump's take-off speed and how far the root is lifted, used on the
-    /// first substep.
+    /// first substep of the frame it's handed in.
     pub launch: Option<[Real; 2]>,
     /// On a truss: how far to walk in to it this frame, along the facing.
     pub approach: Real,
@@ -277,7 +279,7 @@ impl World {
                 None => drive.spin = 0.0,
             }
             let floor = match drive.mode {
-                DriveMode::Ground => {
+                DriveMode::Ground | DriveMode::Swim => {
                     self.floor_under(drive.root, drive.stand, drive.half, drive.yaw, HOLD_BAND)
                 }
                 _ => None,
@@ -349,11 +351,21 @@ impl World {
                     );
                     target = Vector::new(0.0, v.y, 0.0);
                 }
-                DriveMode::Swim => v.y *= (-drive.swim_damping * h).exp(),
+                DriveMode::Swim => {
+                    // Not a jump's way out, though (Swim `r15_jump_rise`).
+                    if drive.launch.is_none() {
+                        v.y *= (-drive.swim_damping * h).exp();
+                    }
+                    // Feet meeting the bottom bounce off it like a part
+                    // (WaterEntry `_r6_pool48_trace`: -52.7 to 23.6 stud/s).
+                    if floor.is_some_and(|f| f.distance <= drive.stand) && v.y < 0.0 {
+                        v.y *= -SWIM_BOUNCE;
+                    }
+                }
                 DriveMode::Air | DriveMode::Off => {}
             }
             if substep == 0 {
-                if let Some([speed, lift]) = drive.launch.take() {
+                if let Some([speed, lift]) = drive.launch {
                     v.y = speed + gravity * h;
                     if lift != 0.0 {
                         let up = body.translation() + Vector::new(0.0, lift, 0.0);

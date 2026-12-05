@@ -5,10 +5,16 @@
 -- lands from a range of heights, climbs a truss, splashes into water
 -- from a range of heights, swims, gets up and dies. The client
 -- watches its own character; the server only builds the truss and the
--- water and kills the character at the end. Needs a player.
+-- water and kills the character at the end. Needs a player. The
+-- character is a plain R6 rig given as the StarterCharacter, so the
+-- experience's avatar settings don't change what's measured.
 return function(h, origin)
 	local player = h.player()
+	local rig = h.character(origin, "R6", nil, true)
+	rig.Name = "StarterCharacter"
+	rig.Parent = game:GetService("StarterPlayer")
 	player:LoadCharacter()
+	rig:Destroy()
 	local character = player.Character or player.CharacterAdded:Wait()
 	local humanoid = character:WaitForChild("Humanoid")
 	h.beats(90)

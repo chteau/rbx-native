@@ -47,3 +47,45 @@ fn matches_the_recorded_goldens() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Water, without the goldens: a character dropped in falls freely until
+/// its middle is about a stud from the surface (its legs going in first
+/// don't slow it), and one that reaches a pool's bottom bounces off it and
+/// keeps swimming instead of getting up under water.
+#[test]
+fn a_character_falls_into_water_and_swims_off_the_bottom() {
+    let ours = conformance::run_some_in_sim(600.0, &["WaterEntry".to_owned()], None)
+        .expect("WaterEntry runs in rbx_sim");
+    let result = &ours["WaterEntry"];
+    let fields = result.as_object().unwrap();
+    for (name, states) in fields.iter().filter(|(k, _)| k.ends_with("_states")) {
+        assert!(
+            !states.as_str().unwrap().contains("GettingUp"),
+            "{name}: {states}"
+        );
+    }
+    let frames = |name: &str| -> Vec<(f64, f64)> {
+        result[format!("_{name}_trace")]
+            .as_str()
+            .unwrap()
+            .split(", ")
+            .map(|row| {
+                let mut cells = row.split(' ').map(|c| c.parse::<f64>().unwrap_or(0.0));
+                (cells.next().unwrap(), cells.next().unwrap())
+            })
+            .collect()
+    };
+    for rig in ["r6", "r15"] {
+        let lake = frames(&format!("{rig}_lake24"));
+        // Every frame that ends with the root 1.6 studs or more above the
+        // surface gained a full frame of gravity (196.2 / 60).
+        for pair in lake.windows(2).skip(8) {
+            if pair[1].0 >= 1.6 {
+                assert!((pair[0].1 - pair[1].1 - 3.27).abs() < 0.1, "{rig}: {pair:?}");
+            }
+        }
+    }
+    let pool = frames("r6_pool48");
+    let bounce = pool.windows(2).any(|p| p[0].1 < -30.0 && p[1].1 > 10.0);
+    assert!(bounce, "no bounce off the pool's bottom: {pool:?}");
+}
