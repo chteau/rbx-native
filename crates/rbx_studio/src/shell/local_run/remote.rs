@@ -849,6 +849,8 @@ impl Shell {
             match action {
                 CoreAction::Say(text) => late.push(Action::Chat(text)),
                 CoreAction::Reset => late.push(Action::Reset),
+                CoreAction::EmotesMenu(open) => late.push(Action::EmotesMenu(open)),
+                CoreAction::PlayEmote(slot) => late.push(Action::PlayEmote(slot)),
                 CoreAction::Purchase(bought) => purchases.push(bought),
                 CoreAction::Leave => leave = true,
                 CoreAction::Settings(settings) => {

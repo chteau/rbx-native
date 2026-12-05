@@ -162,6 +162,10 @@ pub struct CoreGui {
     pub mouse_lock_off: bool,
     /// The locales the place's `LocalizationTable`s translate to, sorted.
     pub locales: Vec<String>,
+    /// The emotes menu, `EmotesMenu` on (see [`crate::emotes`]).
+    pub emotes: Option<crate::emotes::EmotesMenu>,
+    /// Picks from the emotes menu that didn't play, handed over once.
+    pub emote_failures: Vec<crate::emotes::EmoteFailure>,
 }
 
 /// One tool in the hotbar.
@@ -212,6 +216,12 @@ pub struct Gui {
     pub system_messages: Vec<String>,
     /// The device is a touch screen, typing on its on-screen keyboard.
     pub(crate) touch: bool,
+    /// `GuiService:GetEmotesMenuOpen()`.
+    pub(crate) emotes_open: bool,
+    /// The emote the menu asked for, while its animation loads.
+    pub(crate) emote_loading: Option<u64>,
+    /// Picks from the emotes menu that didn't play, for its notice.
+    pub(crate) emote_failures: Vec<crate::emotes::EmoteFailure>,
 }
 
 impl Default for Gui {
@@ -233,6 +243,9 @@ impl Default for Gui {
             notifications: Vec::new(),
             system_messages: Vec::new(),
             touch: false,
+            emotes_open: false,
+            emote_loading: None,
+            emote_failures: Vec::new(),
         }
     }
 }
@@ -632,7 +645,10 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
             "SetCoreGuiEnabled" | "GetCoreGuiEnabled" | "SetCore" | "GetCore"
         ),
         "PlayerGui" => matches!(key, "GetTopbarTransparency" | "SetTopbarTransparency"),
-        "GuiService" => matches!(key, "GetGuiInset" | "IsTenFootInterface"),
+        "GuiService" => matches!(
+            key,
+            "GetGuiInset" | "IsTenFootInterface" | "GetEmotesMenuOpen" | "SetEmotesMenuOpen"
+        ),
         "UserInputService" => key == "GetFocusedTextBox",
         _ => {
             db.is_subclass_of(class, "TextBox")
@@ -708,6 +724,12 @@ pub(crate) fn call(
                 .collect();
             Ok(CallReply::value(Arg::Instances(found)))
         }
+        "GetEmotesMenuOpen" => Ok(CallReply::value(Arg::Bool(gui.emotes_open))),
+        // Kept while the menu is off: it shows once turned on again.
+        "SetEmotesMenuOpen" => {
+            gui.emotes_open = matches!(args.first(), Some(Arg::Bool(true)));
+            Ok(CallReply::default())
+        }
         "GetCoreGuiEnabled" => {
             let kind = core_type(args.first())?;
             Ok(CallReply::value(Arg::Bool(gui.core_enabled(&kind))))
@@ -719,6 +741,8 @@ pub(crate) fn call(
                 Some(k) => vec![*k],
                 None => CORE_TYPES.to_vec(),
             };
+            // Turning the menu off only hides it: `GetEmotesMenuOpen` keeps
+            // reading what was set (golden `Emotes`).
             for k in kinds {
                 if on {
                     gui.disabled.remove(k);

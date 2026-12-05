@@ -278,20 +278,34 @@ pub(super) fn perf_sample(
 
 /// The pad's inputs as the game gets them past the core GUI: Start and,
 /// while the Escape menu is up, every button work the menu (see
-/// `CoreGuiView::gamepad`), and the game hears none of what it took.
+/// `CoreGuiView::gamepad`), the left stick points at the emotes wheel's
+/// slots while it's up (`CoreGuiView::left_stick`), and the game hears none
+/// of what they took.
 pub(super) fn pad_through_menu(
     inputs: Vec<rbx_sim::Input>,
     core: &mut crate::workspace_view::core_gui::CoreGuiView,
 ) -> Vec<rbx_sim::Input> {
-    inputs
+    use rbx_sim::Input;
+    let mut kept: Vec<Input> = inputs
         .into_iter()
         .filter(|input| match input {
-            rbx_sim::Input::GamepadButton {
+            Input::GamepadButton {
                 code, down: true, ..
             } => !core.gamepad(code),
+            Input::GamepadAxis { code, position, .. } if code == "Thumbstick1" => {
+                !core.left_stick(position[0], position[1])
+            }
             _ => !core.menu_open(),
         })
-        .collect()
+        .collect();
+    if core.take_stick_release() {
+        kept.push(Input::GamepadAxis {
+            pad: 1,
+            code: "Thumbstick1".into(),
+            position: [0.0; 3],
+        });
+    }
+    kept
 }
 
 /// The most local players a test runs (Studio's Server & Clients count
@@ -1756,6 +1770,8 @@ impl Shell {
             match action {
                 CoreAction::Say(text) => run.session.act(run.view, Action::Chat(text)),
                 CoreAction::Reset => run.session.act(run.view, Action::Reset),
+                CoreAction::EmotesMenu(open) => run.session.act(run.view, Action::EmotesMenu(open)),
+                CoreAction::PlayEmote(slot) => run.session.act(run.view, Action::PlayEmote(slot)),
                 CoreAction::Settings(_) => {}
                 CoreAction::Purchase(bought) => {
                     if let Some(prompt) = run.prompts.pop_front() {

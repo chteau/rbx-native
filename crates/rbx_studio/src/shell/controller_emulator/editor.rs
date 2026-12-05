@@ -280,11 +280,11 @@ mod tests {
     #[test]
     fn a_taken_key_moves_and_the_warning_names_the_old_control() {
         let mut editing = recording(EAST);
-        assert!(editing.record_key("space", Device::Xbox));
-        assert_eq!(editing.draft.get(&EAST).map(String::as_str), Some("space"));
+        assert!(editing.record_key("9", Device::Xbox));
+        assert_eq!(editing.draft.get(&EAST).map(String::as_str), Some("9"));
         assert!(!editing.draft.contains_key(&SOUTH));
         let warning = editing.warning.unwrap();
-        assert!(warning.contains("Space") && warning.contains("A"));
+        assert!(warning.contains('9') && warning.contains('A'));
         assert_eq!(editing.recording, None);
     }
 

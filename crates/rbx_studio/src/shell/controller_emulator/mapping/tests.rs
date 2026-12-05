@@ -12,9 +12,10 @@ fn key_labels_read_as_printed_on_the_keyboard() {
 }
 
 #[test]
-fn defaults_bind_every_control_to_its_own_key() {
+fn defaults_bind_every_control_but_home_to_its_own_key() {
     let bindings = defaults();
-    assert_eq!(bindings.len(), Control::all().len());
+    assert_eq!(bindings.len(), Control::all().len() - 1);
+    assert!(!bindings.contains_key(&Control::Button(Button::Home)));
     let keys: HashSet<&String> = bindings.values().collect();
     assert_eq!(keys.len(), bindings.len());
 }
@@ -31,7 +32,7 @@ fn wasd_drives_the_left_stick_and_opposites_cancel() {
 
 #[test]
 fn keys_press_buttons_and_pull_triggers() {
-    let state = state_for(&held(&["space", "up", "c"]), &defaults());
+    let state = state_for(&held(&["9", "1", "p"]), &defaults());
     assert!(state.pressed(Button::South));
     assert!(state.pressed(Button::DpadUp));
     assert!(!state.pressed(Button::East));
@@ -43,10 +44,10 @@ fn binding_a_taken_key_moves_it_and_names_the_loser() {
     let mut bindings = defaults();
     let south = Control::Button(Button::South);
     let east = Control::Button(Button::East);
-    assert_eq!(bind(&mut bindings, east, "space"), Some(south));
-    assert_eq!(bindings.get(&east).map(String::as_str), Some("space"));
+    assert_eq!(bind(&mut bindings, east, "9"), Some(south));
+    assert_eq!(bindings.get(&east).map(String::as_str), Some("9"));
     assert!(!bindings.contains_key(&south));
-    assert_eq!(bind(&mut bindings, east, "space"), None);
+    assert_eq!(bind(&mut bindings, east, "9"), None);
 }
 
 #[test]
@@ -57,7 +58,7 @@ fn the_keyboard_overrides_a_dragged_stick_only_while_held() {
     let idle = merge(&pointer, &PadState::default());
     assert_eq!(idle.stick(Side::Left), (0.3, 0.2));
     assert_eq!(idle.trigger(Side::Left), 0.4);
-    let keys = state_for(&held(&["a", "z"]), &defaults());
+    let keys = state_for(&held(&["a", "e"]), &defaults());
     let both = merge(&pointer, &keys);
     assert_eq!(both.stick(Side::Left), (-1., 0.));
     assert_eq!(both.trigger(Side::Left), 1.);
@@ -80,6 +81,45 @@ fn saved_choices_round_trip_and_garbage_falls_back() {
             .bindings(Device::Xbox),
         Bindings::new()
     );
+}
+
+#[test]
+fn defaults_are_studios_key_map() {
+    let bindings = defaults();
+    let key = |control| bindings.get(&control).map(String::as_str);
+    use Button::*;
+    for (button, expected) in [
+        (South, "9"),
+        (East, "0"),
+        (West, "8"),
+        (North, "7"),
+        (LeftBumper, "r"),
+        (RightBumper, "o"),
+        (Select, "q"),
+        (Start, "u"),
+        (LeftStick, "f"),
+        (RightStick, "h"),
+        (DpadUp, "1"),
+        (DpadDown, "3"),
+        (DpadLeft, "2"),
+        (DpadRight, "4"),
+    ] {
+        assert_eq!(key(Control::Button(button)), Some(expected), "{button:?}");
+    }
+    assert_eq!(key(Control::Trigger(Side::Left)), Some("e"));
+    assert_eq!(key(Control::Trigger(Side::Right)), Some("p"));
+    assert_eq!(key(Control::Stick(Side::Right, Direction::Up)), Some("i"));
+}
+
+#[test]
+fn a_saved_custom_map_outlives_new_defaults() {
+    let mut custom = defaults();
+    bind(&mut custom, Control::Button(Button::South), "space");
+    let mut saved = Saved::default();
+    saved.set_bindings(Device::Xbox, custom.clone());
+    let loaded = Saved::from_json(&saved.to_json());
+    assert_eq!(loaded.bindings(Device::Xbox), custom);
+    assert_eq!(loaded.bindings(Device::Ps5), defaults());
 }
 
 #[test]

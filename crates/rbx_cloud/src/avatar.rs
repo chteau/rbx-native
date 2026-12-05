@@ -54,6 +54,17 @@ pub struct AvatarBodyColors {
     pub left_leg: u32,
 }
 
+/// An emote equipped in one of the emotes menu's eight slots.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AvatarEmote {
+    #[serde(rename = "assetId")]
+    pub asset_id: u64,
+    #[serde(rename = "assetName", default)]
+    pub name: String,
+    /// The slot, 1 to 8.
+    pub position: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Avatar {
     /// `scale` in an outfit's details.
@@ -66,6 +77,9 @@ pub struct Avatar {
     pub body_colors: AvatarBodyColors,
     #[serde(default)]
     pub assets: Vec<AvatarAsset>,
+    /// The equipped emotes (an outfit has none).
+    #[serde(default)]
+    pub emotes: Vec<AvatarEmote>,
 }
 
 impl Avatar {
@@ -117,6 +131,17 @@ mod tests {
         assert_eq!(avatar.body_colors.right_leg, 119);
         assert_eq!(avatar.assets.len(), 2);
         assert_eq!(avatar.assets[0].asset_type.id, 8);
+        assert!(avatar.emotes.is_empty());
+    }
+
+    #[test]
+    fn reads_the_equipped_emotes() {
+        let body = br#"{"scales":{"height":1.0,"width":1.0,"head":1.0,"depth":1.0,"proportion":0.0,"bodyType":0.0},"playerAvatarType":"R15","bodyColors":{"headColorId":24,"torsoColorId":23,"rightArmColorId":24,"leftArmColorId":24,"rightLegColorId":119,"leftLegColorId":119},"assets":[],"emotes":[{"assetId":82026568595380,"assetName":"Tyranno","position":1},{"assetId":76976190923828,"assetName":"HAKKEN","position":2}]}"#;
+        let avatar = Avatar::from_json(body).unwrap();
+        assert_eq!(avatar.emotes.len(), 2);
+        assert_eq!(avatar.emotes[1].name, "HAKKEN");
+        assert_eq!(avatar.emotes[1].position, 2);
+        assert_eq!(avatar.emotes[0].asset_id, 82026568595380);
     }
 
     #[test]

@@ -800,7 +800,19 @@ fn glasses() -> WeakDom {
 
 #[test]
 fn a_dynamic_head_keeps_a_neutral_face_controls_takes_face_accessories_and_records_the_mood() {
-    let avatar = Avatar::from_json(&avatar_json("R15", DYNAMIC_EXTRA)).unwrap();
+    let mut avatar = Avatar::from_json(&avatar_json("R15", DYNAMIC_EXTRA)).unwrap();
+    avatar.emotes = vec![
+        rbx_cloud::AvatarEmote {
+            asset_id: 76976190923828,
+            name: "HAKKEN".into(),
+            position: 2,
+        },
+        rbx_cloud::AvatarEmote {
+            asset_id: 82026568595380,
+            name: "Tyranno".into(),
+            position: 1,
+        },
+    ];
     let worn = [
         worn_asset(12, DYNAMIC_HEAD, dynamic_head_source()),
         worn_asset(14, 42, glasses()),
@@ -813,6 +825,20 @@ fn a_dynamic_head_keeps_a_neutral_face_controls_takes_face_accessories_and_recor
     let late = dress(&mut dom, rig, &worn);
     assert!(merge(early, late).iter().all(|f| *f == Fate::Used));
     describe_avatar(&mut dom, rig, &avatar);
+    let humanoid = child_named(&dom, rig, "Humanoid").unwrap();
+    let description = child_named(&dom, humanoid, "HumanoidDescription").unwrap();
+    let json = |key: &str| match dom.get(description).unwrap().properties().get(key) {
+        Some(Variant::String(text)) => serde_json::from_str::<serde_json::Value>(text).unwrap(),
+        other => panic!("{key}: {other:?}"),
+    };
+    assert_eq!(
+        json("EquippedEmotesDataInternal"),
+        serde_json::json!([{ "Slot": 1, "Name": "Tyranno" }, { "Slot": 2, "Name": "HAKKEN" }])
+    );
+    assert_eq!(
+        json("EmotesDataInternal"),
+        serde_json::json!({ "Tyranno": [82026568595380u64], "HAKKEN": [76976190923828u64] })
+    );
     let head = child_named(&dom, rig, "Head").unwrap();
     assert_eq!(children_of(&dom, head, "FaceControls").len(), 1);
     assert!(child_of_class(&dom, head, "Decal").is_none());

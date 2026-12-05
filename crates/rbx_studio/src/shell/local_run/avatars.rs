@@ -394,6 +394,7 @@ impl StudioAvatars {
                 left_leg: 194,
             },
             assets,
+            emotes: Vec::new(),
         }
     }
 }

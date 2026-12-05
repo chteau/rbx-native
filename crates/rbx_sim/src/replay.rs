@@ -86,6 +86,10 @@ pub enum Action {
     Command(String),
     /// The player's own settings changed (the Escape menu's Settings).
     UserSettings(rbx_lua::server::UserSettings),
+    /// The emotes menu opened or closed on screen.
+    EmotesMenu(bool),
+    /// The player picked the emote in this slot of the emotes menu.
+    PlayEmote(u8),
 }
 
 /// An action as it was recorded: before frame `frame` stepped.
@@ -442,6 +446,7 @@ impl Trace {
             Action::Viewport(_)
                 | Action::SafeInsets(_)
                 | Action::MenuOpen(_)
+                | Action::EmotesMenu(_)
                 | Action::UserSettings(_)
         ) {
             let same = self.actions.iter().rev().find(|l| {

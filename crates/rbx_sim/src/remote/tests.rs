@@ -201,6 +201,15 @@ fn every_message_and_value_crosses_unchanged() {
             dev_movement_mode: 2,
             mouse_lock_off: true,
             locales: vec!["fr-fr".into()],
+            emotes: Some(crate::emotes::EmotesMenu {
+                open: true,
+                slots: vec![crate::emotes::EmoteSlot {
+                    slot: 3,
+                    name: "Hello".into(),
+                    asset_id: 3576686446,
+                }],
+            }),
+            emote_failures: vec![crate::emotes::EmoteFailure::NotR15],
         }),
         chat: vec![ChatLine {
             prefix: "a:".into(),

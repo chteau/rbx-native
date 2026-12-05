@@ -3,14 +3,17 @@
 //! the top bar's menu and chat buttons, the People list with `leaderstats`,
 //! the chat window and bubbles, the backpack hotbar, health once hurt, the
 //! red edge on death, the Escape menu with its respawn and leave
-//! confirmations, notifications and the message a kicked player gets.
+//! confirmations, the emotes menu, notifications and the message a kicked
+//! player gets.
 //! Our own drawing and icons from the sim's state (`rbx_sim::gui::CoreGui`);
 //! nothing here copies Roblox's CoreScripts or images. Each part shows only
 //! while the game leaves its `CoreGuiType` (and `TopbarEnabled`) on.
 
+mod emotes;
 mod icons;
 mod perf_stats;
 pub(crate) mod settings_page;
+mod topbar_menu;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -50,6 +53,12 @@ const HOTBAR_FONT: &str = "Source Sans Pro";
 const WHITE: u32 = 0xf7f7f8;
 /// The top bar buttons' fill.
 const BAR: u32 = 0x191f24;
+/// The top bar's logo from the view's top left corner, and the gap between
+/// it and the pill: 16, 12 and 8 px in Studio's Play and in the client
+/// alike.
+pub(super) const BAR_LEFT: f32 = 16.;
+const BAR_TOP: f32 = 12.;
+const BAR_GAP: f32 = 8.;
 /// Below this view height (logical pixels) the Escape menu packs tighter.
 const SHORT_MENU: f32 = 600.;
 
@@ -73,6 +82,10 @@ pub(crate) enum CoreAction {
     Settings(crate::game_settings::GameSettings),
     /// The test purchase dialog closed: bought or cancelled.
     Purchase(bool),
+    /// The emotes menu opened or closed.
+    EmotesMenu(bool),
+    /// The emotes menu's pick: the emote in this slot.
+    PlayEmote(u8),
 }
 
 /// The Escape menu's tabs.
@@ -221,6 +234,9 @@ pub(crate) struct CoreGuiView {
     /// Play (local)'s players are still joining: the server runs its
     /// first moments under a loading screen.
     pub(crate) joining: bool,
+    wheel: emotes::Wheel,
+    /// The top bar's menu button dropdown.
+    top: topbar_menu::TopMenu,
 }
 
 impl Default for CoreGuiView {
@@ -252,6 +268,8 @@ impl Default for CoreGuiView {
             arrived: Arc::default(),
             badges: Default::default(),
             joining: false,
+            wheel: emotes::Wheel::default(),
+            top: topbar_menu::TopMenu::default(),
         }
     }
 }
@@ -349,6 +367,8 @@ impl CoreGuiView {
     }
 
     fn open_menu(&mut self) {
+        self.set_wheel(false);
+        self.close_top_menu();
         self.menu = true;
         self.tab = Tab::People;
         self.confirm = None;
@@ -380,12 +400,23 @@ impl CoreGuiView {
     }
 
     /// A gamepad button pressed (`KeyCode` name) while the game view has
-    /// the pad: Start opens and closes the menu; in it, the D-pad walks,
+    /// the pad: the top bar and the emotes wheel take theirs first
+    /// (`top_pad`, `wheel_pad`); Start opens and closes the menu; in it, the D-pad walks,
     /// A picks, B backs out and the bumpers switch tabs. Whether the menu
     /// took it (the game never sees what it took).
     pub(crate) fn gamepad(&mut self, code: &str) -> bool {
         if self.state.is_none() {
             return false;
+        }
+        if !self.menu {
+            if let Some(taken) = self.top_pad(code) {
+                return taken;
+            }
+        }
+        if self.wheel_open() {
+            if let Some(taken) = self.wheel_pad(code) {
+                return taken;
+            }
         }
         if code == "ButtonStart" {
             if self.menu {
@@ -484,6 +515,15 @@ impl CoreGuiView {
                 self.menu_key(key, keystroke.modifiers.shift);
             }
             return true;
+        }
+        if self.top.open && key == "escape" {
+            if pressed {
+                self.close_top_menu();
+            }
+            return true;
+        }
+        if let Some(taken) = self.wheel_key(keystroke, pressed) {
+            return taken;
         }
         match key {
             "escape" => {
@@ -636,6 +676,8 @@ impl CoreGuiView {
         self.page.locales.clone_from(&state.locales);
         self.take_devices();
         self.state = Some(state);
+        self.update_wheel();
+        self.load_wheel_pictures();
     }
 
     /// Starts loading the hotbar's icons not asked for yet, and takes in the
@@ -645,25 +687,30 @@ impl CoreGuiView {
             self.icons.extend(arrived.drain(..));
         }
         for slot in slots {
-            if slot.icon.is_empty() || self.icons.contains_key(&slot.icon) {
-                continue;
-            }
-            self.icons.insert(slot.icon.clone(), None);
-            let (uri, arrived) = (slot.icon.clone(), self.arrived.clone());
-            std::thread::spawn(move || {
-                let image = rbx_viewer::asset_bytes(&uri)
-                    .ok()
-                    .and_then(|bytes| image::load_from_memory(&bytes).ok())
-                    .and_then(|image| {
-                        let image = image.to_rgba8();
-                        let (w, h) = image.dimensions();
-                        crate::render_image::to_render_image(image.into_raw(), w, h)
-                    });
-                if let Ok(mut arrived) = arrived.lock() {
-                    arrived.push((uri, image));
-                }
-            });
+            self.load_image(&slot.icon);
         }
+    }
+
+    /// Starts loading the image at `uri`, once.
+    fn load_image(&mut self, uri: &str) {
+        if uri.is_empty() || self.icons.contains_key(uri) {
+            return;
+        }
+        self.icons.insert(uri.to_owned(), None);
+        let (uri, arrived) = (uri.to_owned(), self.arrived.clone());
+        std::thread::spawn(move || {
+            let image = rbx_viewer::asset_bytes(&uri)
+                .ok()
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .and_then(|image| {
+                    let image = image.to_rgba8();
+                    let (w, h) = image.dimensions();
+                    crate::render_image::to_render_image(image.into_raw(), w, h)
+                });
+            if let Ok(mut arrived) = arrived.lock() {
+                arrived.push((uri, image));
+            }
+        });
     }
 
     pub(crate) fn clear(&mut self) {
@@ -1135,8 +1182,8 @@ impl WorkspaceView {
             .then(|| Point::new(px(pixel.x / scale), px(pixel.y / scale)))
     }
 
-    /// The top bar: the menu button, then the pill with the menu and chat
-    /// toggles.
+    /// The top bar: the logo (the Escape menu), then the pill with the
+    /// dropdown's button and the chat toggle.
     fn core_topbar(&self, chat: bool, cx: &mut Context<Self>) -> Div {
         let menu = || {
             cx.listener(|view: &mut Self, _: &MouseDownEvent, _, cx| {
@@ -1151,10 +1198,10 @@ impl WorkspaceView {
         };
         div()
             .absolute()
-            .top(px(12.))
-            .left(px(12.))
+            .top(px(BAR_TOP))
+            .left(px(BAR_LEFT))
             .flex()
-            .gap(px(12.))
+            .gap(px(BAR_GAP))
             .child(
                 bar_button("core-logo")
                     .w(px(44.))
@@ -1171,8 +1218,35 @@ impl WorkspaceView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon(Glyph::Menu, 24.))
-                            .on_mouse_down(MouseButton::Left, menu()),
+                            .child(
+                                div()
+                                    .size(px(36.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    // Lit while its dropdown is open, as the client's is.
+                                    .when(self.core_gui.top.open, |lit| lit.bg(solid(0x353b45ff)))
+                                    .when(self.core_gui.top_pad_on_button(), |ring| {
+                                        ring.border_2().border_color(solid(WHITE << 8 | 0xff))
+                                    })
+                                    .child(icon(
+                                        if self.core_gui.top.open {
+                                            Glyph::Close
+                                        } else {
+                                            Glyph::Menu
+                                        },
+                                        24.,
+                                    )),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    view.core_gui.toggle_top_menu();
+                                    cx.notify();
+                                }),
+                            ),
                     )
                     .when(chat, |this| {
                         let open = self.core_gui.chat_open;
@@ -1889,6 +1963,10 @@ impl WorkspaceView {
                 root = root.child(self.perf_strip(cx)).children(self.perf_detail());
             }
         }
+        if let Some(wheel) = core.emote_wheel(cx) {
+            root = root.child(wheel);
+        }
+        root = root.children(core.emote_notice(window));
         if !core.toasts.is_empty() {
             root = root.child(
                 div()
@@ -1907,6 +1985,7 @@ impl WorkspaceView {
             }
             if state.topbar {
                 root = root.child(self.core_topbar(state.chat, cx));
+                root = root.children(core.topbar_menu(cx));
             }
         }
         if let Some((title, line)) = &core.purchase {

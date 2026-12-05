@@ -27,6 +27,10 @@ pub(super) enum Glyph {
     List,
     Zoom,
     Smile,
+    /// The top bar dropdown's Leaderboard, Emotes and Respawn.
+    Trophy,
+    Emote,
+    Respawn,
     /// Next to the name of the experience's owner in the People list.
     Owner,
     /// Next to the name of a verified account.
@@ -77,6 +81,15 @@ fn body(glyph: Glyph) -> &'static str {
         }
         Glyph::Zoom => {
             r##"<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.3 15.3L20 20M10.5 7.8v5.4M7.8 10.5h5.4"/>"##
+        }
+        Glyph::Trophy => {
+            r##"<path d="M7.5 4.5h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6.5H4.5c0 2.6 1.3 4 3.4 4.3M16.5 6.5h3c0 2.6-1.3 4-3.4 4.3"/><path d="M12 14v3.5M8.5 19.5h7"/>"##
+        }
+        Glyph::Emote => {
+            r##"<circle cx="11" cy="13" r="7.5"/><path d="M8 15.2c1.6 1.6 4.4 1.6 6 0"/><path d="M8.6 10.6h.01M13.4 10.6h.01" stroke-width="2.4"/><path d="M19 2.8v4M17 4.8h4"/>"##
+        }
+        Glyph::Respawn => {
+            r##"<circle cx="10" cy="6" r="2.8"/><path d="M5 20v-3.5c0-2.6 2.2-4.5 5-4.5 1.2 0 2.3.3 3.2.9"/><path d="M14.5 17.5a3.5 3.5 0 1 0 1.2-2.7"/><path d="M15.3 12.6v2.4h2.4"/>"##
         }
         Glyph::Smile => {
             r##"<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14c.8 1.4 2 2.1 3.5 2.1s2.7-.7 3.5-2.1"/><path d="M9.3 9.5v.8M14.7 9.5v.8" stroke-width="2.2"/>"##
@@ -158,6 +171,9 @@ mod tests {
             Glyph::List,
             Glyph::Zoom,
             Glyph::Smile,
+            Glyph::Trophy,
+            Glyph::Emote,
+            Glyph::Respawn,
             Glyph::Owner,
             Glyph::Verified,
             Glyph::ChevronLeft,

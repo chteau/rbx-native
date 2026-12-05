@@ -22,6 +22,7 @@ pub enum Burst {
 pub mod character;
 mod chat;
 pub mod conformance;
+pub mod emotes;
 mod engine;
 mod explosion;
 pub mod gui;
