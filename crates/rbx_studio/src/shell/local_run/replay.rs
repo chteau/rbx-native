@@ -219,6 +219,7 @@ impl Shell {
                 divergence: first,
                 seek: None,
             }),
+            playtest: None,
             windowed: false,
             remote: rbx_sim::remote::Host::default(),
             carried: Vec::new(),

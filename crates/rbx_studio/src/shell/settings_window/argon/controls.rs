@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
-use gpui_kit::component::{h_flex, Icon, IndexPath, Sizable as _};
+use gpui_kit::component::{h_flex, Icon, Sizable as _};
 use gpui_kit::*;
 
 use crate::settings::argon::{Level, Setting, Value};
@@ -149,11 +149,7 @@ impl SettingsWindow {
                 continue;
             };
             let row = setting.choices().iter().position(|c| *c == choice);
-            if state.read(cx).selected_index(cx).map(|index| index.row) != row {
-                state.update(cx, |state, cx| {
-                    state.set_selected_index(row.map(IndexPath::new), window, cx)
-                });
-            }
+            super::super::kit::follow(state, row, window, cx);
         }
         for (setting, input) in &self.argon.numbers {
             let Value::Number(n) = at(*setting) else {
