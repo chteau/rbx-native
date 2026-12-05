@@ -304,7 +304,8 @@ mod tests {
             mix.render(&mut out);
             [out[0], out[1]]
         };
-        let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+        let near =
+            |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
         let half = std::f32::consts::FRAC_1_SQRT_2;
         assert!(near(heard(&stereo, false, 0.), [0.25, 0.25]));
         assert!(near(heard(&mono, false, 0.), [0.5 * half, 0.5 * half]));

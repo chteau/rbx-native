@@ -84,12 +84,16 @@ pub fn pan_gains(side: f32) -> [f32; 2] {
         (0.0, 0.0),
         (0.2588, 0.2344),
         (0.5, 0.4596),
-        (0.7071, 0.6660),
+        (std::f32::consts::FRAC_1_SQRT_2, 0.6660),
         (0.8660, 0.8391),
         (0.9659, 0.9574),
         (1.0, 1.0),
     ];
-    let s = if side.is_finite() { side.abs().min(1.0) } else { 0.0 };
+    let s = if side.is_finite() {
+        side.abs().min(1.0)
+    } else {
+        0.0
+    };
     let span = MEASURED
         .windows(2)
         .find(|w| s <= w[1].0)
@@ -374,11 +378,20 @@ mod tests {
     /// left, and behind like in front.
     #[test]
     fn pan_gains_follow_the_real_clients_measured_panning() {
-        let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01;
+        let close =
+            |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01;
         let half = std::f32::consts::FRAC_1_SQRT_2;
         assert!(close(pan_gains(0.0), [half, half]));
-        assert!(close(pan_gains(0.5), [0.4115, 0.9116]), "{:?}", pan_gains(0.5));
-        assert!(close(pan_gains(0.7071), [0.2589, 0.9662]), "{:?}", pan_gains(0.7071));
+        assert!(
+            close(pan_gains(0.5), [0.4115, 0.9116]),
+            "{:?}",
+            pan_gains(0.5)
+        );
+        assert!(
+            close(pan_gains(half), [0.2589, 0.9662]),
+            "{:?}",
+            pan_gains(half)
+        );
         assert!(close(pan_gains(-1.0), [1.0, 0.0]));
         assert!(close(pan_gains(f32::NAN), [half, half]));
         for side in [0.1f32, 0.4, 0.8, 0.99] {

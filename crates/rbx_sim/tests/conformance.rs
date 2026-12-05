@@ -81,7 +81,10 @@ fn a_character_falls_into_water_and_swims_off_the_bottom() {
         // surface gained a full frame of gravity (196.2 / 60).
         for pair in lake.windows(2).skip(8) {
             if pair[1].0 >= 1.6 {
-                assert!((pair[0].1 - pair[1].1 - 3.27).abs() < 0.1, "{rig}: {pair:?}");
+                assert!(
+                    (pair[0].1 - pair[1].1 - 3.27).abs() < 0.1,
+                    "{rig}: {pair:?}"
+                );
             }
         }
     }

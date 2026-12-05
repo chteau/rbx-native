@@ -1178,11 +1178,18 @@ mod tests {
         let level = |clip: Arc<Clip>| {
             let mut renderer = Renderer::default();
             let block = renderer.render(&chain(clip, Kind::Fader(1.0)), 4800);
-            (rms(&block, 0), rms(&block, 1), renderer.analysis[&ANALYZER].rms)
+            (
+                rms(&block, 0),
+                rms(&block, 1),
+                renderer.analysis[&ANALYZER].rms,
+            )
         };
         let (l, r, read) = level(mono(&sine(440.0)));
         let half = sine_rms() * FRAC_1_SQRT_2;
-        assert!((l - half).abs() < 0.005 && (r - half).abs() < 0.005, "{l} {r}");
+        assert!(
+            (l - half).abs() < 0.005 && (r - half).abs() < 0.005,
+            "{l} {r}"
+        );
         assert!((read - sine_rms()).abs() < 0.01, "analyzer {read}");
         let (l, r, _) = level(sine(440.0));
         assert!((l - sine_rms()).abs() < 0.005 && (r - sine_rms()).abs() < 0.005);
