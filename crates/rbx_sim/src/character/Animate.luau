@@ -28,7 +28,9 @@ local RUN_FROM = 14
 -- At or below this speed a running humanoid counts as standing.
 local STANDING = 0.5
 local FADE = 0.2
-local JUMP_FALLBACK_LENGTH = 0.3
+-- How long the jump pose holds before the fall takes over, however long the
+-- jump animation itself is: a flat jump spends its second half falling.
+local JUMP_HOLD = 0.31
 local EMOTES = { wave = true, point = true, dance = true, dance2 = true, dance3 = true, laugh = true, cheer = true }
 local INTERRUPTED = {
 	[Enum.HumanoidStateType.FallingDown] = true,
@@ -292,9 +294,9 @@ keep(humanoid.Jumping:Connect(function(active: boolean)
 		return
 	end
 	local token = epoch
-	task.delay(if track.Length > 0 then track.Length else JUMP_FALLBACK_LENGTH, function()
+	task.delay(JUMP_HOLD, function()
 		if token == epoch then
-			enter("fall", 0.2)
+			enter("fall", 0.3)
 		end
 	end)
 end))
