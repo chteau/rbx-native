@@ -19,7 +19,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
 use rbx_animation::import::asset::content_id;
-use rbx_assets::{AssetCache, AssetFetcher};
+use rbx_assets::{AssetCache, AssetFetcher, AssetRef};
 use rbx_dom::{CFrameData, Content, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
@@ -70,6 +70,8 @@ pub(crate) struct Sounds {
     /// the Output.
     pub failures: Vec<String>,
     clips: HashMap<u64, Load>,
+    /// Files the client ships with (`rbxasset://sounds/...`), by path.
+    native: HashMap<String, Load>,
     tracks: HashMap<Ref, Track>,
     known: BTreeSet<Ref>,
     /// What each `AudioRecorder` last recorded.
@@ -81,6 +83,29 @@ fn sound_id(dom: &WeakDom, sound: Ref) -> String {
         Some(Variant::Content(Content::Uri(s))) | Some(Variant::String(s)) => s.clone(),
         _ => String::new(),
     }
+}
+
+/// An `rbxasset://` file through the editor's chain (the asset cache, then
+/// Roblox's content packages, Sober's or a local install's copy, then the
+/// catalogue upload standing in for it), the way the renderer finds
+/// textures.
+fn fetch_native(path: &str, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Clip, String> {
+    struct Ids(Option<Arc<dyn AssetFetcher>>);
+    impl AssetFetcher for Ids {
+        fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {
+            match &self.0 {
+                Some(inner) => inner.fetch_id(id),
+                None => Err(rbx_assets::FetchError::NotFound(id)),
+            }
+        }
+    }
+    let cache = AssetCache::new(None).map_err(|e| e.to_string())?;
+    let native = rbx_assets::NativeContent::new(cache.native_packages_dir());
+    let resolver = rbx_assets::AssetResolver::new(cache, Box::new(Ids(fetcher)), native);
+    let asset = resolver
+        .resolve(&AssetRef::Native(path.to_owned()))
+        .map_err(|e| e.to_string())?;
+    crate::audio::decode(asset.bytes)
 }
 
 fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Clip, String> {
@@ -137,8 +162,52 @@ impl Sounds {
         }
     }
 
+    /// The clip of a shipped file: the asset cache's copy at once, else
+    /// fetched in the background the first time. One no source has stays
+    /// silent: the file is the client's, not the game's.
+    pub(crate) fn native_clip(&mut self, path: &str) -> Option<Arc<Clip>> {
+        if let Some(Load::Pending(receiver)) = self.native.get(path) {
+            let name = || format!("sound:{path}");
+            if let Some(done) = crate::replay::Gate::take(&self.gate, name, receiver) {
+                let load = done.map_or(Load::Failed, |c| Load::Ready(Arc::new(c)));
+                self.native.insert(path.to_owned(), load);
+            }
+        }
+        let replaying = self.fetcher.as_ref().is_some_and(|f| f.caches());
+        let cached = || AssetCache::new(None).ok()?.get_native(path);
+        if !self.native.contains_key(path) && !replaying {
+            if let Some(clip) = cached().and_then(|bytes| crate::audio::decode(bytes).ok()) {
+                self.native
+                    .insert(path.to_owned(), Load::Ready(Arc::new(clip)));
+            }
+        }
+        if !self.native.contains_key(path) {
+            let (send, receive) = mpsc::channel();
+            let (owned, fetcher) = (path.to_owned(), self.fetcher.clone());
+            std::thread::spawn(move || {
+                let _ = send.send(fetch_native(&owned, fetcher));
+            });
+            self.native.insert(path.to_owned(), Load::Pending(receive));
+        }
+        match self.native.get(path) {
+            Some(Load::Ready(clip)) => Some(clip.clone()),
+            _ => None,
+        }
+    }
+
+    /// The clip a content string names: an asset id or a shipped file.
+    pub(crate) fn clip_for(&mut self, content: &str) -> Option<Arc<Clip>> {
+        match content_id(content) {
+            Some(id) => self.clip(id),
+            None => match AssetRef::parse(content) {
+                Ok(AssetRef::Native(path)) => self.native_clip(&path),
+                _ => None,
+            },
+        }
+    }
+
     pub(crate) fn clip_of(&mut self, dom: &WeakDom, sound: Ref) -> Option<Arc<Clip>> {
-        content_id(&sound_id(dom, sound)).and_then(|id| self.clip(id))
+        self.clip_for(&sound_id(dom, sound))
     }
 
     /// `IsPlaying`, `IsLoaded`, `TimeLength` and the live `TimePosition`.

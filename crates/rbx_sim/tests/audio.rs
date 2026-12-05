@@ -1,7 +1,8 @@
 //! The Audio API on a client: a LocalScript's AudioPlayer -> AudioFader ->
 //! AudioDeviceOutput graph plays at the fader's level, and an analyzer on
-//! the fader reads it. Its own test binary: it points the asset cache at a
-//! folder of its own, holding the tone the player plays.
+//! the fader reads it; and a Sound naming a file the client ships
+//! (`rbxasset://`) plays it. Their own test binary: they point the asset
+//! cache at a folder of its own, holding the tone they play.
 
 use rbx_dom::{Ref, Variant};
 use rbx_sim::{conformance, Peer, Session};
@@ -66,14 +67,20 @@ task.wait(1)
 print(string.format("rms %.3f", analyzer.RmsLevel))
 "#;
 
-#[test]
-fn a_client_graph_plays_at_the_fader_level_and_the_analyzer_reads_it() {
+/// The cache both tests read: the tone as an asset id and as a shipped
+/// file. Both set the same value, so neither disturbs the other.
+fn use_cache() {
     let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("audio-graph-cache");
-    std::fs::create_dir_all(cache.join("rbx-native/assets/ids")).unwrap();
-    std::fs::write(cache.join(format!("rbx-native/assets/ids/{ASSET}")), tone()).unwrap();
-    // Alone in this binary: nothing else reads the environment meanwhile.
+    let assets = cache.join("rbx-native/assets");
+    std::fs::create_dir_all(assets.join("ids")).unwrap();
+    std::fs::create_dir_all(assets.join("native/sounds")).unwrap();
+    std::fs::write(assets.join(format!("ids/{ASSET}")), tone()).unwrap();
+    std::fs::write(assets.join("native/sounds/tone.wav"), tone()).unwrap();
     std::env::set_var("XDG_CACHE_HOME", &cache);
+}
 
+/// A bare place with `source` as a LocalScript, one player in.
+fn client_session(source: &str) -> Session {
     let mut dom = conformance::bare_place();
     let starter_player = dom
         .root_refs()
@@ -83,11 +90,18 @@ fn a_client_graph_plays_at_the_fader_level_and_the_analyzer_reads_it() {
         .unwrap();
     let scripts: Ref = dom.get(starter_player).unwrap().children()[0];
     let local = dom.new_instance("LocalScript", "Graph", Some(scripts));
-    let _ = dom.set_property(local, "Source", Variant::String(CLIENT.into()));
+    let _ = dom.set_property(local, "Source", Variant::String(source.into()));
     dom.take_changes();
     let mut session = Session::new(dom).expect("the place runs");
     session.start();
     session.join("Player1", -1, None).expect("joins");
+    session
+}
+
+#[test]
+fn a_client_graph_plays_at_the_fader_level_and_the_analyzer_reads_it() {
+    use_cache();
+    let mut session = client_session(CLIENT);
 
     let mut printed = Vec::new();
     for _ in 0..150 {
@@ -118,4 +132,43 @@ fn a_client_graph_plays_at_the_fader_level_and_the_analyzer_reads_it() {
         (rms - expected).abs() < 0.005,
         "rendered at {rms}, not {expected}"
     );
+}
+
+/// `rbxasset://sounds/...` (the character sounds' files) loads from the
+/// asset cache's copy of the shipped file, plays for its length and ends.
+#[test]
+fn a_sound_plays_a_file_the_client_ships() {
+    use_cache();
+    let mut session = client_session(
+        r#"
+local sound = Instance.new("Sound")
+sound.SoundId = "rbxasset://sounds/tone.wav"
+sound.Parent = workspace
+sound.Ended:Connect(function()
+	print("ended")
+end)
+task.wait(0.1)
+print("loaded", sound.IsLoaded, sound.TimeLength)
+sound:Play()
+"#,
+    );
+    let (mut printed, mut heard) = (Vec::new(), false);
+    for _ in 0..120 {
+        session.step();
+        for (peer, output) in session.take_output() {
+            printed.extend(output.lines().iter().map(|l| (peer, l.clone())));
+        }
+        let voices = session.sim(Peer::Client(0)).unwrap().voices();
+        heard |= voices
+            .iter()
+            .any(|v| v.gain > 0.0 && v.clip.seconds() > 0.9);
+    }
+    let said = |text: &str| {
+        printed
+            .iter()
+            .any(|(p, l)| *p == Peer::Client(0) && l == text)
+    };
+    assert!(said("loaded true 1"), "{printed:#?}");
+    assert!(said("ended"), "{printed:#?}");
+    assert!(heard, "the sound never reached the mixer");
 }
