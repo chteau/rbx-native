@@ -107,11 +107,20 @@ impl Mix {
                     track.looped = voice.looped;
                 }
                 _ => {
+                    // One that just started plays from its start, as a
+                    // client's does, even when the sim got a few frames
+                    // ahead of the mix (a hitch as a character dies): the
+                    // drift that leaves stays inside DRIFT.
+                    let position = if voice.position < DRIFT {
+                        0.
+                    } else {
+                        voice.position
+                    };
                     self.tracks.insert(
                         voice.sound,
                         Track {
                             clip: voice.clip,
-                            position: voice.position,
+                            position,
                             speed: voice.speed,
                             gain: voice.gain,
                             pan: voice.pan,
@@ -275,5 +284,21 @@ mod tests {
         mix.muted = true;
         mix.render(&mut out);
         assert!(out.iter().all(|s| *s == 0.));
+    }
+
+    #[test]
+    fn a_sound_first_seen_just_after_it_started_plays_from_its_start() {
+        let clip = ones(1.);
+        let (fresh, joined) = (Ref::new(3), Ref::new(4));
+        let mut mix = Mix {
+            volume: 1.,
+            ..Default::default()
+        };
+        mix.update(vec![
+            voice(fresh, &clip, 0.1, 0.),
+            voice(joined, &clip, 0.4, 0.),
+        ]);
+        assert_eq!(mix.tracks[&fresh].position, 0.);
+        assert_eq!(mix.tracks[&joined].position, 0.4);
     }
 }
