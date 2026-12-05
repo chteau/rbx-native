@@ -90,6 +90,9 @@ const WATER_FACE_RAMP: Real = 0.75;
 /// A character's drag in water per stud³ submerged, per stud/s: its
 /// controller's, not its faces' (Swim `r15_vx*`, `r15_jump_rise`).
 const WATER_DRAG_CHARACTER: Real = 5.7;
+/// The same once it's Swimming (WaterEntry `r6_lake*_vy`: 6.4 slows a
+/// dropped R6 frame for frame like the real client; 5.7 sinks it 1.5 deeper).
+const WATER_DRAG_SWIMMER: Real = 6.4;
 /// Studs between the points a part is sampled at for water.
 const WATER_SAMPLE: Real = 0.5;
 
@@ -1002,6 +1005,7 @@ impl World {
         &self,
         gravity: Real,
         driven: &HashSet<RigidBodyHandle>,
+        swimming: &HashSet<RigidBodyHandle>,
     ) -> Vec<(RigidBodyHandle, Vector, Vector)> {
         let shared = self.shared.borrow();
         let terrain = &shared.terrain;
@@ -1015,6 +1019,12 @@ impl World {
             };
             let centre = body.center_of_mass();
             let character = driven.contains(&assembly.body);
+            // Water takes a character once its middle is a stud from the
+            // surface: the legs going in first don't slow the fall
+            // (WaterEntry `_r6_lake4_trace`: slowing from 0.77 above).
+            if character && terrain.water_at(centre) < 0.25 {
+                continue;
+            }
             let (mut force, mut torque) = (Vector::ZERO, Vector::ZERO);
             for collider in body
                 .colliders()
@@ -1055,7 +1065,12 @@ impl World {
                     let wet = (0.5 - above / edge).clamp(0.0, 1.0);
                     let v = body.velocity_at_point(p);
                     let drag = if character {
-                        v * (WATER_DRAG_CHARACTER * dv * wet)
+                        let k = if swimming.contains(&assembly.body) {
+                            WATER_DRAG_SWIMMER
+                        } else {
+                            WATER_DRAG_CHARACTER
+                        };
+                        v * (k * dv * wet)
                     } else {
                         Self::face_drag(shape, terrain, pose, local_p, v, dv)
                     };
@@ -1962,7 +1977,13 @@ impl World {
             .filter_map(|d| self.parts.get(&d.root))
             .map(|p| self.assemblies[p.assembly].body)
             .collect();
-        let wet = self.water_forces(gravity, &driven);
+        let swimming: HashSet<RigidBodyHandle> = drives
+            .iter()
+            .filter(|d| d.mode == DriveMode::Swim)
+            .filter_map(|d| self.parts.get(&d.root))
+            .map(|p| self.assemblies[p.assembly].body)
+            .collect();
+        let wet = self.water_forces(gravity, &driven, &swimming);
         // A world just built has no contacts yet: everything takes 240 Hz once.
         let adaptive = adaptive && !std::mem::replace(&mut self.fresh, false);
         let g = Vector::new(0.0, -gravity, 0.0);
@@ -2053,7 +2074,7 @@ impl World {
             self.drive_characters(drives, h, gravity, substep);
             // Water pushes as a force, integrated with gravity (an impulse
             // ahead of the step reads back a frame's gravity short).
-            let wet = self.water_forces(gravity, &driven);
+            let wet = self.water_forces(gravity, &driven, &swimming);
             self.push_water(&wet, 1.0);
             let quiet = self.listened.as_ref().map(|listened| Quiet {
                 by_collider: &self.by_collider,

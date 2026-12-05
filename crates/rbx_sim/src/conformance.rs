@@ -467,6 +467,8 @@ pub const TESTS: &[Test] = &[
             ("*.off", 3.0),
             ("*.vol", 0.05),
             ("*.vol_off", 0.05),
+            ("*.dist*", 0.5),
+            ("*.side", 0.1),
             ("*.pitch", 0.01),
             ("listener_distance", 0.5),
         ],
@@ -798,6 +800,13 @@ pub const TESTS: &[Test] = &[
         // overrun_dts reads 0.25 s of wall-clock busy work: a loaded runner
         // lands 0.27 against Roblox's 0.25.
         tolerance: &[("after_stall_dts", 0.003), ("overrun_dts", 0.03)],
+    },
+    Test {
+        name: "WaterEntry",
+        source: include_str!("../conformance/tests/WaterEntry.luau"),
+        // The real client's own passes spread 5 stud/s on the speed going
+        // in: where in its frame the root crosses the surface.
+        tolerance: &[("*", 0.5), ("*_vy*", 6.0), ("*_in", 1.0), ("*_at", 3.0)],
     },
 ];
 
@@ -1663,12 +1672,17 @@ fn show(value: Option<&Value>) -> String {
 /// `tolerance`: Roblox computes in single precision, so a sample can round
 /// the other way at the fourth decimal.
 fn numbers_match(g: Option<&Value>, o: Option<&Value>, tolerance: f64) -> bool {
+    // Printed (`"1, 2 3"`) or a JSON array of numbers.
     let list = |v: Option<&Value>| -> Option<Vec<f64>> {
-        v?.as_str()?
-            .split(|c: char| c.is_whitespace() || matches!(c, ',' | '{' | '}'))
-            .filter(|w| !w.is_empty())
-            .map(|w| w.parse().ok())
-            .collect()
+        match v? {
+            Value::Array(items) => items.iter().map(Value::as_f64).collect(),
+            v => v
+                .as_str()?
+                .split(|c: char| c.is_whitespace() || matches!(c, ',' | '{' | '}'))
+                .filter(|w| !w.is_empty())
+                .map(|w| w.parse().ok())
+                .collect(),
+        }
     };
     match (list(g), list(o)) {
         (Some(g), Some(o)) => {
@@ -1811,6 +1825,16 @@ mod tests {
             tolerance: &[("x", 1.0)],
         };
         assert_eq!(bare.tolerance_of("y"), 0.0);
+    }
+
+    #[test]
+    fn json_lists_of_numbers_match_number_by_number() {
+        use serde_json::json;
+        let (g, near, far) = (json!([1.0, -2.0]), json!([1.4, -2.3]), json!([1.0, -2.6]));
+        assert!(super::numbers_match(Some(&g), Some(&near), 0.5));
+        assert!(!super::numbers_match(Some(&g), Some(&far), 0.5));
+        assert!(!super::numbers_match(Some(&g), Some(&json!([1.0])), 0.5));
+        assert!(!super::numbers_match(Some(&g), Some(&json!(["a", 1])), 0.5));
     }
 
     #[test]

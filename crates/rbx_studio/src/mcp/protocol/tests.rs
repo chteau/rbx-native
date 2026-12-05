@@ -125,6 +125,26 @@ fn tools_list_matches_studios_names_and_arguments() {
     }
 }
 
+/// Play is Local Run unless Settings picks the legacy client, so the tools
+/// that reach into a playtest say how each one is reached.
+#[test]
+fn playtest_tools_describe_local_run_first() {
+    let answer = reply(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#).unwrap();
+    let tools = answer["result"]["tools"].as_array().unwrap();
+    for name in [
+        "start_stop_play",
+        "execute_luau",
+        "user_mouse_input",
+        "user_keyboard_input",
+    ] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        let description = tool["description"].as_str().unwrap();
+        let local = description.find("Local Run").expect(name);
+        let legacy = description.find("legacy Roblox client").expect(name);
+        assert!(local < legacy, "{name}: {description}");
+    }
+}
+
 #[test]
 fn a_missing_studio_id_is_still_accepted_with_one_editor() {
     let answer = reply(

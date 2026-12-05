@@ -7,7 +7,7 @@
 //! docs' description of what they do.
 
 use std::collections::{HashMap, HashSet};
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_1_SQRT_2, PI};
 use std::sync::Arc;
 
 use rbx_dom::Ref;
@@ -396,7 +396,17 @@ impl Renderer {
         let mut out = vec![[0.0; 2]; frames];
         for (node, kind) in sinks {
             match kind {
-                Kind::Output => mix(&mut out, &self.input(&mut pass, node, "Input")),
+                Kind::Output => {
+                    let mut input = self.input(&mut pass, node, "Input");
+                    // A mono signal reaches the speakers at equal power in
+                    // the middle, each side at 1/√2, as on the real client.
+                    if mono_in(graph, node, "Input", &mut HashSet::new()) {
+                        for f in &mut input {
+                            *f = f.map(|s| s * FRAC_1_SQRT_2);
+                        }
+                    }
+                    mix(&mut out, &input);
+                }
                 Kind::Analyzer { window, spectrum } => {
                     let input = self.input(&mut pass, node, "Input");
                     let state = self.states.entry(node).or_default();
@@ -453,13 +463,21 @@ impl Renderer {
                     .cloned()
                     .collect();
                 let mut sum = silence;
+                // An emitter is one point, panned like a Sound: a mono
+                // signal as it is, a stereo one folded at equal power
+                // (both measured on the real client).
                 for h in heard {
                     let input = self.input(pass, h.emitter, "Input");
-                    let angle = (h.pan.clamp(-1.0, 1.0) + 1.0) * PI / 4.0;
-                    let (l, r) = (angle.cos() * 2f32.sqrt(), angle.sin() * 2f32.sqrt());
+                    let fold = if mono_in(pass.graph, h.emitter, "Input", &mut HashSet::new()) {
+                        [1.0, 0.0]
+                    } else {
+                        [FRAC_1_SQRT_2; 2]
+                    };
+                    let [l, r] = crate::audio::pan_gains(h.pan);
                     for (s, x) in sum.iter_mut().zip(&input) {
-                        s[0] += x[0] * h.gain * l;
-                        s[1] += x[1] * h.gain * r;
+                        let mono = (x[0] * fold[0] + x[1] * fold[1]) * h.gain;
+                        s[0] += mono * l;
+                        s[1] += mono * r;
                     }
                 }
                 sum
@@ -512,6 +530,30 @@ impl Renderer {
         pass.done.insert(key, block.clone());
         block
     }
+}
+
+/// Whether everything wired into `node`'s `pin` is mono (carried as the
+/// same samples on both sides): a mono file, one side split off, or an
+/// effect chain on those. A listener's and a mixer's output are stereo.
+fn mono_in(graph: &Graph, node: Ref, pin: &str, seen: &mut HashSet<Ref>) -> bool {
+    graph
+        .wires
+        .iter()
+        .filter(|w| w.target == node && w.target_pin == pin)
+        .all(|w| {
+            if !seen.insert(w.source) {
+                return true;
+            }
+            let mono = match graph.nodes.get(&w.source).map(|n| &n.kind) {
+                Some(Kind::Player(p)) => p.clip.as_ref().is_none_or(|c| c.channels == 1),
+                Some(Kind::Listener | Kind::Mixer) => false,
+                Some(Kind::Splitter) if w.source_pin != "Output" => true,
+                Some(_) => mono_in(graph, w.source, "Input", seen),
+                None => true,
+            };
+            seen.remove(&w.source);
+            mono
+        })
 }
 
 fn mix(into: &mut [Frame], block: &[Frame]) {
@@ -853,22 +895,33 @@ mod tests {
     const ANALYZER: Ref = Ref::new(4);
     const AMPLITUDE: f32 = 0.5;
 
+    /// A stereo file with the same sine on both sides, so the effects
+    /// are measured at the level they reach the speakers.
     fn sine(hz: f32) -> Arc<Clip> {
         Arc::new(Clip {
             samples: (0..RATE as usize)
-                .map(|i| (2.0 * PI * hz * i as f32 / RATE).sin() * AMPLITUDE)
+                .flat_map(|i| [(2.0 * PI * hz * i as f32 / RATE).sin() * AMPLITUDE; 2])
                 .collect(),
-            channels: 1,
+            channels: 2,
             rate: RATE as u32,
         })
     }
 
+    fn mono(clip: &Clip) -> Arc<Clip> {
+        Arc::new(Clip {
+            samples: clip.samples.iter().step_by(2).copied().collect(),
+            channels: 1,
+            rate: clip.rate,
+        })
+    }
+
     fn impulse() -> Arc<Clip> {
-        let mut samples = vec![0.0; RATE as usize * 2];
+        let mut samples = vec![0.0; RATE as usize * 4];
         samples[0] = 1.0;
+        samples[1] = 1.0;
         Arc::new(Clip {
             samples,
-            channels: 1,
+            channels: 2,
             rate: RATE as u32,
         })
     }
@@ -1100,7 +1153,7 @@ mod tests {
     #[test]
     fn a_listener_hears_its_emitters_at_their_gain_and_side() {
         let listener = Ref::new(5);
-        let mut graph = chain(sine(440.0), Kind::Emitter);
+        let mut graph = chain(mono(&sine(440.0)), Kind::Emitter);
         graph.nodes.insert(listener, node(Kind::Listener));
         graph.wires = vec![wire(SOURCE, NODE), wire(listener, SINK)];
         graph.hearing.push(Hearing {
@@ -1111,11 +1164,49 @@ mod tests {
         });
         let block = Renderer::default().render(&graph, 4800);
         assert!(block.iter().all(|f| f[0].abs() < 1e-6), "hard right");
+        // A mono file hard right at the file's own level, as on the client.
         let right = rms(&block, 1);
+        assert!((right - 0.5 * sine_rms()).abs() < 0.01, "{right}");
+    }
+
+    /// As measured on the real client: a mono file reaches the speakers at
+    /// 1/√2 a side while an analyzer reads it at its own level; a stereo
+    /// file plays as it is; through an emitter a stereo one folds at equal
+    /// power.
+    #[test]
+    fn a_mono_file_reaches_the_speakers_at_equal_power() {
+        let level = |clip: Arc<Clip>| {
+            let mut renderer = Renderer::default();
+            let block = renderer.render(&chain(clip, Kind::Fader(1.0)), 4800);
+            (
+                rms(&block, 0),
+                rms(&block, 1),
+                renderer.analysis[&ANALYZER].rms,
+            )
+        };
+        let (l, r, read) = level(mono(&sine(440.0)));
+        let half = sine_rms() * FRAC_1_SQRT_2;
         assert!(
-            (right - 0.5 * 2f32.sqrt() * sine_rms()).abs() < 0.01,
-            "{right}"
+            (l - half).abs() < 0.005 && (r - half).abs() < 0.005,
+            "{l} {r}"
         );
+        assert!((read - sine_rms()).abs() < 0.01, "analyzer {read}");
+        let (l, r, _) = level(sine(440.0));
+        assert!((l - sine_rms()).abs() < 0.005 && (r - sine_rms()).abs() < 0.005);
+
+        let listener = Ref::new(5);
+        let mut graph = chain(sine(440.0), Kind::Emitter);
+        graph.nodes.insert(listener, node(Kind::Listener));
+        graph.wires = vec![wire(SOURCE, NODE), wire(listener, SINK)];
+        graph.hearing.push(Hearing {
+            emitter: NODE,
+            listener,
+            gain: 1.0,
+            pan: 1.0,
+        });
+        let block = Renderer::default().render(&graph, 4800);
+        let right = rms(&block, 1);
+        assert!((right - 2f32.sqrt() * sine_rms()).abs() < 0.01, "{right}");
     }
 
     #[test]

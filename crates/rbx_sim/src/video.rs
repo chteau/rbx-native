@@ -414,6 +414,7 @@ impl Videos {
                 speed: 1.0,
                 gain: number(dom, db, r, "Volume").max(0.0) as f32,
                 pan: 0.0,
+                spatial: false,
                 looped: flag(dom, db, r, "Looped"),
             });
         }

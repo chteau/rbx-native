@@ -1056,12 +1056,21 @@ pub(crate) fn fit_to_screen(wanted: Size<Pixels>, cx: &App) -> Bounds<Pixels> {
     let Some(display) = cx.primary_display() else {
         return Bounds::centered(None, wanted, cx);
     };
-    let area = display.visible_bounds();
+    centred_in(display.visible_bounds(), wanted)
+}
+
+/// GPUI's X11 back end opens every window 2px right of where it's asked
+/// (a workaround for GNOME on Ubuntu 22). Where no window manager places it
+/// again, a screen-wide window, and Play's Fullscreen with it, showed a
+/// 2px black strip down the left edge and lost 2px off the right.
+const X11_NUDGE: f32 = if cfg!(target_os = "linux") { 2.0 } else { 0.0 };
+
+fn centred_in(area: Bounds<Pixels>, wanted: Size<Pixels>) -> Bounds<Pixels> {
     let fitted = wanted.min(&area.size);
     let center = area.center();
     Bounds::new(
         point(
-            center.x - fitted.width / 2.0,
+            center.x - fitted.width / 2.0 - px(X11_NUDGE),
             center.y - fitted.height / 2.0,
         ),
         fitted,
@@ -1124,6 +1133,18 @@ mod tests {
         for font in super::BUNDLED_FONTS {
             assert_eq!(&font[..4], &[0, 1, 0, 0]);
         }
+    }
+
+    /// A window as wide as the screen lands on its left edge once GPUI's
+    /// X11 back end has moved it right by its 2px.
+    #[test]
+    fn a_screen_wide_window_lands_on_the_left_edge() {
+        use gpui_kit::{point, px, size, Bounds};
+        let area = Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(860.)));
+        let placed = super::centred_in(area, size(px(1600.), px(900.)));
+        assert_eq!(placed.size, area.size);
+        assert_eq!(f32::from(placed.origin.x) + super::X11_NUDGE, 0.0);
+        assert_eq!(placed.origin.y, px(0.));
     }
 
     #[test]
