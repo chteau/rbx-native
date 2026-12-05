@@ -112,10 +112,15 @@ pub fn remove(cache: &AssetCache, key: &str) -> u64 {
 }
 
 /// What every Play (local) needs whatever the place: the stock `Animate`
-/// script's animations.
+/// script's animations and the character sounds' files.
 pub fn engine_seeds() -> BTreeSet<AssetRef> {
     crate::character::animate::animation_ids()
         .map(AssetRef::Id)
+        .chain(
+            crate::character::CHARACTER_SOUND_FILES
+                .iter()
+                .map(|path| AssetRef::Native((*path).to_owned())),
+        )
         .collect()
 }
 
@@ -423,8 +428,9 @@ mod tests {
     }
 
     #[test]
-    fn the_stock_animations_are_always_packed() {
+    fn the_stock_animations_and_character_sounds_are_always_packed() {
         assert!(engine_seeds().contains(&AssetRef::Id(507766388)));
+        assert!(engine_seeds().contains(&AssetRef::Native("sounds/uuhhh.mp3".into())));
     }
 
     #[test]

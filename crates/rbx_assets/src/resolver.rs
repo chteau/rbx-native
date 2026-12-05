@@ -140,11 +140,16 @@ impl AssetResolver {
 /// that names one still shows what Studio shows. Tried only after the
 /// package itself has answered "not there", so a package that does carry
 /// the file wins.
-const SUBSTITUTES: [(&str, u64); 2] = [
+const SUBSTITUTES: [(&str, u64); 3] = [
     // `SpawnLocation`'s own decal, absent from every content-textures package.
     ("textures/SpawnLocation.png", 6891610111),
     // The image an `ImageLabel` shows before it is given one.
     ("textures/ui/GuiImagePlaceholder.png", 6293578665),
+    // The death sound the character sounds name, in no package of Studio's or
+    // the player's: the real client plays Roblox's "Official OOF Sound
+    // Effect" (matched against a Sober capture of five deaths, correlation
+    // 0.996, the same 0.33 s).
+    ("sounds/uuhhh.mp3", 79348298352567),
 ];
 
 /// Font files and families the content packages dropped, and the ones the
@@ -279,6 +284,7 @@ mod tests {
             substitute_for("textures/ui/GuiImagePlaceholder.png"),
             Some(6293578665)
         );
+        assert_eq!(substitute_for("sounds/uuhhh.mp3"), Some(79348298352567));
         assert_eq!(substitute_for("sky/sun.jpg"), None);
     }
 

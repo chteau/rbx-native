@@ -1,7 +1,7 @@
-//! What a player's character is made of: our own `Animate` and `Health`
-//! scripts, and the noob, the character of a player we have no avatar for
-//! (classic yellow, blue and green blocks, our own R6 rig, no Roblox
-//! assets).
+//! What a player's character is made of: our own `Animate`, `Health` and
+//! `RbxCharacterSounds` scripts, and the noob, the character of a player
+//! we have no avatar for (classic yellow, blue and green blocks, our own R6
+//! rig, no Roblox assets).
 
 use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 
@@ -17,6 +17,23 @@ pub const PLAYER_MODULE_SOURCE: &str = include_str!("character/PlayerModule.luau
 
 /// The `LocalScript` that starts it.
 pub const PLAYER_LOADER_SOURCE: &str = "require(script.Parent:WaitForChild(\"PlayerModule\"))\n";
+
+/// Our own `RbxCharacterSounds`: footsteps, jump, landing, falling,
+/// climbing, swimming, splash, getting up and death, made on each client.
+pub const CHARACTER_SOUNDS_SOURCE: &str = include_str!("character/CharacterSounds.luau");
+
+/// The client's own files those sounds play (`rbxasset://` paths), for an
+/// offline pack to keep.
+pub const CHARACTER_SOUND_FILES: [&str; 8] = [
+    "sounds/action_falling.ogg",
+    "sounds/action_footsteps_plastic.mp3",
+    "sounds/action_get_up.mp3",
+    "sounds/action_jump.mp3",
+    "sounds/action_jump_land.mp3",
+    "sounds/action_swim.mp3",
+    "sounds/impact_water.mp3",
+    "sounds/uuhhh.mp3",
+];
 
 /// `BrickColor`s of the noob: Bright yellow, Bright blue, Br. yellowish
 /// green.
@@ -237,6 +254,20 @@ pub fn finish(dom: &mut WeakDom, model: Ref, r15: bool) {
 #[cfg(test)]
 mod tests {
     use rbx_dom::{Content, Ref, Variant, WeakDom};
+
+    /// The files listed for offline packs are the ones the script plays.
+    #[test]
+    fn the_sound_files_listed_are_the_ones_the_script_names() {
+        let named: Vec<&str> = super::CHARACTER_SOUNDS_SOURCE
+            .split("\"rbxasset://")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        let mut unique = named.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique, super::CHARACTER_SOUND_FILES);
+    }
 
     fn child(dom: &WeakDom, parent: Ref, name: &str) -> Ref {
         dom.get(parent)

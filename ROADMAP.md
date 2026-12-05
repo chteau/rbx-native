@@ -3656,6 +3656,12 @@ and written down as goldens. Plan and status in
   Language over the place's localization tables, all through
   `UserGameSettings` and `GuiService`, saved per user. Voice chat,
   translations and badge visibility need Roblox's servers and say so.
+- [x] **Character sounds**: our own `RbxCharacterSounds`, measured on the
+  real client (conformance test `CharacterSounds`): footsteps, jump,
+  landing, falling, climbing, swimming, splash, getting up and death, the
+  falling, landing and splash volumes following the speed. A place's own
+  script replaces it. The files come through the `rbxasset://` chain, the
+  death sound through Roblox's catalogue upload of it.
 - [x] **Orthographic Play camera**: with the Orthographic Camera beta on, a
   game camera set to Orthographic draws flat over black, and
   `WorldToViewportPoint`/`WorldToScreenPoint`/`ViewportPointToRay`/

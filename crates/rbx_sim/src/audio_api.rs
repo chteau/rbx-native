@@ -14,7 +14,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use rbx_animation::import::asset::content_id;
 use rbx_dom::{CFrameData, Content, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
@@ -202,7 +201,7 @@ fn clip(sounds: &mut Sounds, dom: &WeakDom, player: Ref) -> Option<Arc<Clip>> {
         })?;
     match temporary(uri) {
         Some(recorder) => sounds.recordings.get(&recorder).cloned(),
-        None => sounds.clip(content_id(uri)?),
+        None => sounds.clip_for(uri),
     }
 }
 

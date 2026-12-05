@@ -22,6 +22,11 @@ const SETUP_CDN: &str = "https://setup.rbxcdn.com";
 /// fonts fell back to a system face wherever no local install filled in.
 const VERSION_ENDPOINT: &str =
     "https://clientsettings.roblox.com/v2/client-version/WindowsStudio64";
+/// The player build, asked for a file Studio's packages dropped: the client
+/// still ships `sounds/action_falling.ogg` (the character's falling loop)
+/// where Studio's content-sounds only has an `.mp3` of it.
+const PLAYER_VERSION_ENDPOINT: &str =
+    "https://clientsettings.roblox.com/v2/client-version/WindowsPlayer";
 /// Packages have been observed in the tens of MiB; anything past this is
 /// almost certainly a manifest pointing at the wrong URL, not a real package.
 #[cfg(not(target_arch = "wasm32"))]
@@ -125,13 +130,28 @@ impl NativeContent {
         let mut last_not_found = None;
         for package in candidates {
             let found = match &version {
-                Ok(version) => self.fetch_from_package(version, package, path),
-                // Offline, or Roblox unreachable: a package downloaded on an
-                // earlier run still holds every file it held then.
-                Err(_) => match self.newest_cached_package(package) {
-                    Some(zip_bytes) => extract_file_from_zip(&zip_bytes, path),
-                    None => continue,
+                Ok(version) => match self.fetch_from_package(version, package, path) {
+                    Err(AssetError::NativeFileNotFound(p)) => fetch_player_version()
+                        .map_err(|_| AssetError::NativeFileNotFound(p))
+                        .and_then(|player| self.fetch_from_package(&player, package, path)),
+                    found => found,
                 },
+                // Offline, or Roblox unreachable: a package downloaded on an
+                // earlier run still holds every file it held then, the
+                // newest copy holding it wins.
+                Err(_) => {
+                    let mut found = None;
+                    for zip_bytes in self.cached_packages(package) {
+                        found = Some(extract_file_from_zip(&zip_bytes, path));
+                        if matches!(found, Some(Ok(_))) {
+                            break;
+                        }
+                    }
+                    match found {
+                        Some(found) => found,
+                        None => continue,
+                    }
+                }
             };
             match found {
                 Ok(bytes) => return Ok(bytes),
@@ -147,16 +167,32 @@ impl NativeContent {
         }
     }
 
-    /// The most recently written copy of `package` in the cache, whatever
-    /// Studio version it came from.
+    /// The most recently written copy of `package` in the cache.
+    #[cfg(test)]
     fn newest_cached_package(&self, package: &str) -> Option<Vec<u8>> {
+        self.cached_packages(package).next()
+    }
+
+    /// Every copy of `package` in the cache, newest first, whatever build
+    /// it came from (Studio's, or the player's for a file Studio dropped).
+    fn cached_packages(&self, package: &str) -> impl Iterator<Item = Vec<u8>> {
         let suffix = format!("-{package}");
-        let newest = std::fs::read_dir(&self.packages_dir)
-            .ok()?
+        let mut copies: Vec<_> = std::fs::read_dir(&self.packages_dir)
+            .into_iter()
+            .flatten()
             .flatten()
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix))
-            .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())?;
-        std::fs::read(newest.path()).ok()
+            .map(|entry| {
+                (
+                    entry.metadata().and_then(|m| m.modified()).ok(),
+                    entry.path(),
+                )
+            })
+            .collect();
+        copies.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+        copies
+            .into_iter()
+            .filter_map(|(_, path)| std::fs::read(path).ok())
     }
 
     /// Best-effort extra fallback through a local Sober (Flatpak) install,
@@ -271,14 +307,26 @@ fn extract_file_from_zip(zip_bytes: &[u8], path: &str) -> Result<Vec<u8>, AssetE
 /// once Roblox is reachable again.
 fn fetch_studio_version() -> Result<String, AssetError> {
     static VERSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let mut known = VERSION.lock().unwrap_or_else(|e| e.into_inner());
+    fetch_version(&VERSION, VERSION_ENDPOINT)
+}
+
+fn fetch_player_version() -> Result<String, AssetError> {
+    static VERSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    fetch_version(&VERSION, PLAYER_VERSION_ENDPOINT)
+}
+
+/// The build `endpoint` names, asked once per run.
+fn fetch_version(
+    slot: &std::sync::Mutex<Option<String>>,
+    endpoint: &str,
+) -> Result<String, AssetError> {
+    let mut known = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(version) = known.as_ref() {
         return Ok(version.clone());
     }
-    let body = http_get_text(VERSION_ENDPOINT)?;
-    let version = client_version_upload(&body).ok_or_else(|| {
-        AssetError::Network(format!("{VERSION_ENDPOINT} named no clientVersionUpload"))
-    })?;
+    let body = http_get_text(endpoint)?;
+    let version = client_version_upload(&body)
+        .ok_or_else(|| AssetError::Network(format!("{endpoint} named no clientVersionUpload")))?;
     *known = Some(version.clone());
     Ok(version)
 }
@@ -599,6 +647,13 @@ mod tests {
             Some(&b"new"[..])
         );
         assert_eq!(native.newest_cached_package("content-models.zip"), None);
+        // A file the newest copy dropped is still read off an older one.
+        assert_eq!(
+            native
+                .cached_packages("content-fonts.zip")
+                .collect::<Vec<_>>(),
+            [b"new".to_vec(), b"old".to_vec()]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
