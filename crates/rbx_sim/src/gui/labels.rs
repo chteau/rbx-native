@@ -48,40 +48,61 @@ fn humanoid_of(dom: &WeakDom, model: Ref) -> Option<Ref> {
         .find(|c| dom.get(*c).is_some_and(|i| i.class() == "Humanoid"))
 }
 
-/// Every Humanoid under `root`, its model and its head (top centre).
+/// A Humanoid, its model and its head's top centre.
+type Subject = (Ref, Ref, [f32; 3]);
+
+/// The Humanoids of `humanoids` under `root`, outside any other Humanoid,
+/// each with its model and its head (top centre), in tree order. Taken
+/// from the simulation's own list of them: walking the whole of Workspace
+/// for them each frame cost a big map a fair part of its frame.
 fn subjects(
     dom: &WeakDom,
     db: &ReflectionDatabase,
     root: Ref,
-    out: &mut Vec<(Ref, Ref, [f32; 3])>,
-) {
-    let Some(instance) = dom.get(root) else {
-        return;
-    };
-    for child in instance.children() {
-        let Some(c) = dom.get(*child) else { continue };
-        if c.class() == "Humanoid" {
-            let head = instance
+    humanoids: impl IntoIterator<Item = Ref>,
+) -> Vec<Subject> {
+    let mut found: Vec<(Vec<usize>, Subject)> = humanoids
+        .into_iter()
+        .filter_map(|humanoid| {
+            if dom.get(humanoid)?.class() != "Humanoid" {
+                return None;
+            }
+            // Where it sits, as child indices down from `root`: what orders
+            // them as the tree does.
+            let mut path = Vec::new();
+            let mut at = humanoid;
+            loop {
+                let parent = dom.parent(at)?;
+                let up = dom.get(parent)?;
+                path.push(up.children().iter().position(|c| *c == at)?);
+                if parent == root {
+                    break;
+                }
+                if up.class() == "Humanoid" {
+                    return None;
+                }
+                at = parent;
+            }
+            path.reverse();
+            let model = dom.parent(humanoid)?;
+            let head = dom
+                .get(model)?
                 .children()
                 .iter()
                 .copied()
-                .find(|h| dom.get(*h).is_some_and(|i| i.name() == "Head"));
-            let top = head.and_then(|h| {
-                let cf = crate::humanoid::cframe(dom, db, h)?;
-                let size = crate::humanoid::vector(dom, db, h, "Size");
-                Some([
-                    cf.position.x,
-                    cf.position.y + size[1] as f32 / 2.0,
-                    cf.position.z,
-                ])
-            });
-            if let Some(top) = top {
-                out.push((*child, root, top));
-            }
-        } else {
-            subjects(dom, db, *child, out);
-        }
-    }
+                .find(|h| dom.get(*h).is_some_and(|i| i.name() == "Head"))?;
+            let cf = crate::humanoid::cframe(dom, db, head)?;
+            let size = crate::humanoid::vector(dom, db, head, "Size");
+            let top = [
+                cf.position.x,
+                cf.position.y + size[1] as f32 / 2.0,
+                cf.position.z,
+            ];
+            Some((path, (humanoid, model, top)))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.into_iter().map(|(_, subject)| subject).collect()
 }
 
 fn team(dom: &WeakDom, player: Option<Ref>) -> Option<Ref> {
@@ -95,11 +116,13 @@ fn descendants(dom: &WeakDom, root: Ref, out: &mut HashSet<Ref>) {
     }
 }
 
-/// The labels `player` sees from `camera`. `blocked(from, to, ignore)` says
-/// whether a part not in `ignore` is in the way.
+/// The labels `player` sees from `camera`, over `humanoids` (every Humanoid
+/// in `dom`, or more). `blocked(from, to, ignore)` says whether a part not
+/// in `ignore` is in the way.
 pub fn name_labels(
     dom: &WeakDom,
     db: &ReflectionDatabase,
+    humanoids: impl IntoIterator<Item = Ref>,
     player: Ref,
     camera: [f32; 3],
     blocked: &dyn Fn([f32; 3], [f32; 3], HashSet<Ref>) -> bool,
@@ -116,8 +139,7 @@ pub fn name_labels(
     let viewer = own.and_then(|c| humanoid_of(dom, c));
     let players: Vec<Ref> = crate::players::players_of(dom);
     let my_team = team(dom, Some(player));
-    let mut found = Vec::new();
-    subjects(dom, db, workspace, &mut found);
+    let found = subjects(dom, db, workspace, humanoids);
     let mut labels = Vec::new();
     for (humanoid, model, top) in found {
         if Some(model) == own {
@@ -221,9 +243,50 @@ mod tests {
         humanoid_of(dom, rig).unwrap()
     }
 
+    /// Every Humanoid in `dom`, what the simulation's list holds.
+    fn every(dom: &WeakDom) -> Vec<Ref> {
+        let mut stack = dom.root_refs().to_vec();
+        let mut found = Vec::new();
+        while let Some(at) = stack.pop() {
+            let Some(i) = dom.get(at) else { continue };
+            stack.extend(i.children().iter().copied());
+            if i.class() == "Humanoid" {
+                found.push(at);
+            }
+        }
+        found
+    }
+
     fn labels(dom: &WeakDom, player: Ref, camera: [f32; 3]) -> Vec<NameLabel> {
         let db = ReflectionDatabase::shared();
-        name_labels(dom, db, player, camera, &|_, _, _| false)
+        name_labels(dom, db, every(dom), player, camera, &|_, _, _| false)
+    }
+
+    #[test]
+    fn rigs_come_in_tree_order_and_none_from_inside_a_humanoid() {
+        let (mut dom, player, rig) = world();
+        let workspace = dom.parent(rig).unwrap();
+        let folder = dom.new_instance("Folder", "Folder", Some(workspace));
+        let second = dom.new_instance("Model", "Second", Some(folder));
+        let head = dom.new_instance("Part", "Head", Some(second));
+        let cf = crate::humanoid::identity();
+        dom.set_property(head, "CFrame", Variant::CFrame(cf)).ok();
+        dom.new_instance("Humanoid", "Humanoid", Some(second));
+        // A rig parented inside a Humanoid is never looked into.
+        let h = humanoid(&dom, rig);
+        let hidden = dom.new_instance("Model", "Hidden", Some(h));
+        let head = dom.new_instance("Part", "Head", Some(hidden));
+        dom.set_property(head, "CFrame", Variant::CFrame(cf)).ok();
+        dom.new_instance("Humanoid", "Humanoid", Some(hidden));
+
+        let mut shuffled = every(&dom);
+        shuffled.reverse();
+        let db = ReflectionDatabase::shared();
+        let got = name_labels(&dom, db, shuffled, player, [0.0, 5.0, 0.0], &|_, _, _| {
+            false
+        });
+        let names: Vec<&str> = got.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(names, ["Rig", "Second"]);
     }
 
     #[test]
@@ -274,8 +337,11 @@ mod tests {
         let db = ReflectionDatabase::shared();
         let wall = |_: [f32; 3], _: [f32; 3], _: HashSet<Ref>| true;
         dom.set_property(h, "NameOcclusion", Variant::Enum(2)).ok();
-        assert!(name_labels(&dom, db, player, [0.0; 3], &wall).is_empty());
+        assert!(name_labels(&dom, db, every(&dom), player, [0.0; 3], &wall).is_empty());
         dom.set_property(h, "NameOcclusion", Variant::Enum(0)).ok();
-        assert_eq!(name_labels(&dom, db, player, [0.0; 3], &wall).len(), 1);
+        assert_eq!(
+            name_labels(&dom, db, every(&dom), player, [0.0; 3], &wall).len(),
+            1
+        );
     }
 }
