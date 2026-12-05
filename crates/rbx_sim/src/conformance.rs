@@ -808,6 +808,11 @@ pub const TESTS: &[Test] = &[
         // in: where in its frame the root crosses the surface.
         tolerance: &[("*", 0.5), ("*_vy*", 6.0), ("*_in", 1.0), ("*_at", 3.0)],
     },
+    Test {
+        name: "Emotes",
+        source: include_str!("../conformance/tests/Emotes.luau"),
+        tolerance: &[],
+    },
 ];
 
 /// The folder in `ReplicatedStorage` holding the client halves of the
@@ -898,6 +903,7 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         "JoinTimeline",
         include_str!("../conformance/client/JoinTimeline.luau"),
     ),
+    ("Emotes", include_str!("../conformance/client/Emotes.luau")),
 ];
 const PARALLEL_PROBE: &str = include_str!("../conformance/client/ParallelProbe.luau");
 const CLIENT_RUNNER: &str = include_str!("../conformance/client/Runner.luau");

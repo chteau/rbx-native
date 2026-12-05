@@ -293,6 +293,15 @@ function HUMANOID.PlayEmoteAsync(self, name)
 	return ok and played == true
 end
 
+-- Superseded by PlayEmoteAsync, same answer.
+HUMANOID.PlayEmote = HUMANOID.PlayEmoteAsync
+
+-- The emotes menu's pick, from the editor (the sim already left out a
+-- moving or R6 character).
+function M.playEmote(humanoid, name)
+	task.spawn(pcall, HUMANOID.PlayEmoteAsync, humanoid, name)
+end
+
 -- HumanoidDescription -------------------------------------------------------
 
 local DESCRIPTION = {}

@@ -579,6 +579,8 @@ impl Session {
                     Action::Reset => sim.reset_character(),
                     Action::Command(source) => sim.run_command(&source),
                     Action::UserSettings(settings) => sim.set_user_settings(settings),
+                    Action::EmotesMenu(open) => sim.set_emotes_open(open),
+                    Action::PlayEmote(slot) => sim.play_emote(slot),
                     _ => {}
                 }
             }

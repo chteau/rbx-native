@@ -45,8 +45,8 @@ use crate::{Input, LineKind, MouseBehavior, Peer, Session};
 /// is refused, not misread; an earlier one's messages still read (version
 /// 1 had no sounds and no input count in a frame, version 2 no TextBox
 /// focus in its core GUI, version 3 no developer locks, locales or player
-/// labels).
-pub const VERSION: u8 = 4;
+/// labels, version 4 no emotes menu).
+pub const VERSION: u8 = 5;
 
 mod codec;
 pub use codec::{decode_down, decode_up, encode_down, encode_up};
@@ -683,7 +683,7 @@ impl Predictor {
                 self.held[slot] = *down;
             }
             // The menu takes the keys: the control script lets go too.
-            Action::MenuOpen(true) | Action::Reset => {
+            Action::MenuOpen(true) | Action::EmotesMenu(true) | Action::Reset => {
                 self.held = [false; 4];
                 self.jump = false;
             }
@@ -1020,6 +1020,8 @@ fn allowed(action: &Action) -> bool {
             | Action::Chat(_)
             | Action::Reset
             | Action::UserSettings(_)
+            | Action::EmotesMenu(_)
+            | Action::PlayEmote(_)
     )
 }
 
