@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.3.4" date="2026-12-05">
+      <description>
+        <p>Play now runs Local Run, our own runtime, by default; the real Roblox client stays available as Legacy until 1.0.0. The in-game Escape menu has the real client's Settings tab with every row working, characters make their footstep, jump, landing, swimming and death sounds at the real client's levels, water entry behaves like the real client, and far meshes on streamed maps no longer turn into boxes while big maps hitch less.</p>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-12-04">
       <description>
         <p>RbxNative speaks your language: French, German, Spanish, Brazilian Portuguese, Breton (beta) and Pirate English, picked from your system or in Settings. Big detailed maps are much faster: quick hover and drag hit tests, meshes culled out of view, and the docks no longer redraw with every viewport frame. Team Create shows Studio's Multiple Sessions Detected box when your account opens the place elsewhere, the Studio themes' ribbon is Studio's height, and .rbxlx files save Content properties like Studio does.</p>
