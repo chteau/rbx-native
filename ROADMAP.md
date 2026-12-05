@@ -3608,6 +3608,17 @@ and written down as goldens. Plan and status in
   with Roblox's flags, Deferred signals, Roblox's wait and timeout rules,
   our own replication (FilteringEnabled, ordering, network ownership,
   RemoteEvent/RemoteFunction argument rules), StreamingEnabled.
+- [x] **Big maps in Play (local)**: the client view draws through the
+  editor's culling (`renderer::cull`), shadows included. A mesh part that
+  streams out and back in draws its mesh again rather than its box. Each
+  client keeps its streaming units between looks (`streaming::Units`),
+  walking Workspace again only when the tree changes shape, and name
+  labels start from the simulation's Humanoid list. `examples/bench_view`
+  in `rbx_sim` times the view from four sides. Far meshes stay at LOD 0:
+  the real client still drew a 3,500-triangle mesh at full detail 670
+  studs away, though the `RenderFidelity` docs give 250 and 500 stud
+  steps. `Model.LevelOfDetail` StreamingMesh and SLIM need Roblox's
+  cloud-baked meshes, which a local place doesn't have.
 - [x] **Physics and characters**: Rapier stepped at Roblox's adaptive
   rates, contacts, constraints and movers, terrain collision and water,
   unions through `rbx_csg`; Humanoids (R6 and R15, walk, jump, climb,
