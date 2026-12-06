@@ -3,8 +3,10 @@
 //! (Sober, 800 × 600, Text size Medium). The experience's icon on a frosted
 //! card with its name and creator, the icon blurred and drifting behind,
 //! "Joining server" at the bottom, a close button once it has been up a
-//! while. Drawn with our own shapes and the experience's own icon; nothing
-//! here comes from Roblox's CoreScripts or images.
+//! while. Drawn with our own shapes and the experience's own icon; where
+//! the real client would show Roblox's placeholder icon (or the place has
+//! no icon at all) RbxNative's logo stands in. Nothing here comes from
+//! Roblox's CoreScripts or images.
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -43,9 +45,8 @@ const BADGE_GAP: f32 = 7.;
 const BACKGROUND: u32 = 0x17181f;
 const CARD: u32 = 0x212226c4;
 const SUBTLE: u32 = 0xd6d7dd;
-/// The pale cast on the icon, and the tile shown while there is none.
+/// The pale cast on the icon.
 const ICON_CAST: u32 = 0xffffff21;
-const NO_ICON: u32 = 0xffffff3d;
 
 /// What the screen says of the experience, and its pictures.
 pub(crate) struct Card {
@@ -58,9 +59,12 @@ pub(crate) struct Card {
 }
 
 impl Card {
-    /// `icon` is the experience icon's encoded bytes, when it has one.
+    /// `icon` is the experience's own icon, encoded; RbxNative's logo
+    /// stands in when there is none or it doesn't decode.
     pub(crate) fn new(name: String, creator: Option<(String, bool)>, icon: Option<&[u8]>) -> Self {
-        let decoded = icon.and_then(|bytes| image::load_from_memory(bytes).ok());
+        let decoded = icon
+            .and_then(|bytes| image::load_from_memory(bytes).ok())
+            .or_else(|| logo().cloned().map(image::DynamicImage::ImageRgba8));
         let to_image = |image: image::RgbaImage| {
             let (w, h) = image.dimensions();
             crate::render_image::to_render_image(image.into_raw(), w, h)
@@ -72,6 +76,25 @@ impl Card {
             icon: decoded.and_then(|i| to_image(i.to_rgba8())),
         }
     }
+}
+
+/// The app's logo on its dark tile, as the app icon has it but square to
+/// the edges: the icon's corners are rounded where it's drawn.
+fn logo() -> Option<&'static image::RgbaImage> {
+    const SIDE: u32 = 512;
+    static LOGO: OnceLock<Option<image::RgbaImage>> = OnceLock::new();
+    LOGO.get_or_init(|| {
+        let mark = include_str!("../../../../../assets/icons/brand/rbxnative-logo.svg");
+        let paths = &mark[mark.find("<path")?..mark.rfind("</g>")?];
+        // The app icon's (packaging/flatpak) mark placement, less its 4 px
+        // margin.
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" fill="#121213"/><g transform="translate(17.16 29.40) scale(3.6)">{paths}</g></svg>"##
+        );
+        let rgba = crate::class_icons::rasterize_rgba(svg.as_bytes(), SIDE)?;
+        image::RgbaImage::from_raw(SIDE, SIDE, rgba)
+    })
+    .as_ref()
 }
 
 /// The icon small and blurred, on a clear margin so its edges blur away
@@ -353,86 +376,11 @@ fn experience_icon(card: &Card, shine: Option<Arc<RenderImage>>, size: f32) -> D
         .relative()
         .size(px(size))
         .flex_none()
-        .map(|this| match card.icon.clone() {
-            Some(image) => this.child(picture(image)).child(tile().bg(rgba(ICON_CAST))),
-            None => this.child(tile().bg(rgba(NO_ICON))),
+        .when_some(card.icon.clone(), |this, image| {
+            this.child(picture(image)).child(tile().bg(rgba(ICON_CAST)))
         })
         .when_some(shine, |this, shine| this.child(picture(shine)))
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use gpui_kit::{px, Size};
-
-    use super::{
-        drift, shine_alpha, shine_frames, Card, LoadingScreen, CLOSE_AFTER, DRIFT_PERIOD, FADE,
-        ICON, SHINE_FRAMES,
-    };
-
-    fn screen() -> LoadingScreen {
-        LoadingScreen::new(Arc::new(Card::new("Obby".into(), None, None)))
-    }
-
-    #[test]
-    fn the_content_fades_in_then_out_once_joined() {
-        let mut screen = screen();
-        let start = screen.shown;
-        assert_eq!(screen.content_opacity(start), 0.);
-        assert!((screen.content_opacity(start + FADE / 2) - 0.5).abs() < 1e-3);
-        assert_eq!(screen.content_opacity(start + FADE * 4), 1.);
-        let joined = start + Duration::from_secs(2);
-        screen.joined(joined);
-        // A second report of the join doesn't restart the fade.
-        screen.joined(joined + FADE / 2);
-        assert!((screen.content_opacity(joined + FADE / 4) - 0.75).abs() < 1e-3);
-        assert!(!screen.done(joined + FADE / 2));
-        assert!(screen.done(joined + FADE));
-        assert_eq!(screen.content_scale(joined), 1.);
-        assert!((screen.content_scale(joined + FADE) - 0.6).abs() < 1e-3);
-    }
-
-    #[test]
-    fn the_close_button_waits_and_goes_once_joined() {
-        let mut screen = screen();
-        let start = screen.shown;
-        assert!(!screen.close_shown(start + CLOSE_AFTER - Duration::from_millis(1)));
-        assert!(screen.close_shown(start + CLOSE_AFTER));
-        screen.joined(start + CLOSE_AFTER);
-        assert!(!screen.close_shown(start + CLOSE_AFTER));
-    }
-
-    #[test]
-    fn the_shine_crosses_the_icon_as_recorded() {
-        // 0.33 s in, the band's middle crosses x = 2 on the icon's 14th row.
-        assert!((shine_alpha(2., 14., 0.33) - 0.65).abs() < 0.03);
-        // Its tail is still on the bottom right corner as it starts over...
-        assert!(shine_alpha(ICON, ICON, 1.99) > 0.1);
-        // ...and nothing of it is on the icon at the start.
-        assert_eq!(shine_alpha(ICON, 0., 0.), 0.);
-        assert_eq!(shine_frames().len(), SHINE_FRAMES);
-    }
-
-    #[test]
-    fn the_backdrop_loops_every_twenty_seconds() {
-        let size = Size::new(px(800.), px(600.));
-        let (x, y) = drift(0., size);
-        assert!((x - 473.).abs() < 2. && (y - 317.).abs() < 2.);
-        let (x2, y2) = drift(DRIFT_PERIOD, size);
-        assert!((x - x2).abs() < 1e-2 && (y - y2).abs() < 1e-2);
-        // Furthest right about 4 s in.
-        assert!(drift(4., size).0 > 635.);
-    }
-
-    #[test]
-    fn a_card_without_an_icon_has_no_pictures() {
-        let card = Card::new(
-            "Place".into(),
-            Some(("Builder".into(), false)),
-            Some(b"not a png"),
-        );
-        assert!(card.icon.is_none() && card.backdrop.is_none());
-    }
-}
+mod tests;
