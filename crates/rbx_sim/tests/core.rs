@@ -172,6 +172,35 @@ fn topbar_enabled_false_hides_the_core_gui() {
     assert!(core.players.is_none() && core.health.is_none() && core.hotbar.is_none());
 }
 
+#[test]
+fn remove_default_loading_screen_reaches_the_editor() {
+    let mut session = playing("", "");
+    assert!(
+        !session
+            .sim_mut(Peer::Client(0))
+            .unwrap()
+            .core_gui()
+            .loading_screen_removed
+    );
+    // The client has no SetDefaultLoadingScreen or IsDefaultLoadingScreen:
+    // indexing one errors, as there.
+    let client = r#"
+local first = game:GetService("ReplicatedFirst")
+if not pcall(function() return first.IsDefaultLoadingScreen end)
+	and not pcall(function() return first.SetDefaultLoadingScreen end) then
+	first:RemoveDefaultLoadingScreen()
+end
+"#;
+    let mut session = playing("", client);
+    assert!(
+        session
+            .sim_mut(Peer::Client(0))
+            .unwrap()
+            .core_gui()
+            .loading_screen_removed
+    );
+}
+
 fn health(session: &Session) -> f64 {
     let sim = session.sim(Peer::Server).unwrap();
     let (_, character) = sim.local_player().unwrap();

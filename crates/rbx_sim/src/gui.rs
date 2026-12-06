@@ -166,6 +166,9 @@ pub struct CoreGui {
     pub emotes: Option<crate::emotes::EmotesMenu>,
     /// Picks from the emotes menu that didn't play, handed over once.
     pub emote_failures: Vec<crate::emotes::EmoteFailure>,
+    /// The game took the default loading screen down
+    /// (`ReplicatedFirst:RemoveDefaultLoadingScreen()`): it shows its own.
+    pub loading_screen_removed: bool,
 }
 
 /// One tool in the hotbar.
@@ -222,6 +225,8 @@ pub struct Gui {
     pub(crate) emote_loading: Option<u64>,
     /// Picks from the emotes menu that didn't play, for its notice.
     pub(crate) emote_failures: Vec<crate::emotes::EmoteFailure>,
+    /// `ReplicatedFirst:RemoveDefaultLoadingScreen()` was called.
+    pub(crate) loading_screen_removed: bool,
 }
 
 impl Default for Gui {
@@ -246,6 +251,7 @@ impl Default for Gui {
             emotes_open: false,
             emote_loading: None,
             emote_failures: Vec::new(),
+            loading_screen_removed: false,
         }
     }
 }
@@ -650,6 +656,7 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
             "GetGuiInset" | "IsTenFootInterface" | "GetEmotesMenuOpen" | "SetEmotesMenuOpen"
         ),
         "UserInputService" => key == "GetFocusedTextBox",
+        "ReplicatedFirst" => key == "RemoveDefaultLoadingScreen",
         _ => {
             db.is_subclass_of(class, "TextBox")
                 && matches!(key, "CaptureFocus" | "ReleaseFocus" | "IsFocused")
@@ -723,6 +730,10 @@ pub(crate) fn call(
                 })
                 .collect();
             Ok(CallReply::value(Arg::Instances(found)))
+        }
+        "RemoveDefaultLoadingScreen" => {
+            gui.loading_screen_removed = true;
+            Ok(CallReply::default())
         }
         "GetEmotesMenuOpen" => Ok(CallReply::value(Arg::Bool(gui.emotes_open))),
         // Kept while the menu is off: it shows once turned on again.
