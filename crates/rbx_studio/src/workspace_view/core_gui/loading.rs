@@ -118,13 +118,24 @@ impl LoadingScreen {
         self.joined.is_some_and(|at| now.duration_since(at) >= FADE)
     }
 
+    /// How far into the fade out `now` is, 0 to 1.
+    fn closing(&self, now: Instant) -> f32 {
+        self.joined.map_or(0., |at| {
+            (now.duration_since(at).as_secs_f32() / FADE.as_secs_f32()).min(1.)
+        })
+    }
+
     /// The icon and its text's opacity at `now`.
     fn content_opacity(&self, now: Instant) -> f32 {
         let opening = now.duration_since(self.shown).as_secs_f32() / FADE.as_secs_f32();
-        let closing = self.joined.map_or(0., |at| {
-            now.duration_since(at).as_secs_f32() / FADE.as_secs_f32()
-        });
-        (opening.min(1.) - closing).clamp(0., 1.)
+        (opening.min(1.) - self.closing(now)).clamp(0., 1.)
+    }
+
+    /// The icon and its text shrink as they fade out, each about its own
+    /// middle: to 0.6 of their size by the end (0.65 measured on the last
+    /// frame before the screen went, 0.45 s in).
+    fn content_scale(&self, now: Instant) -> f32 {
+        1. - 0.4 * self.closing(now)
     }
 
     fn close_shown(&self, now: Instant) -> bool {
@@ -195,6 +206,10 @@ pub(super) fn loading_screen(
     let side = 0.825 * f32::from(size.width.max(size.height)) * BACKDROP_SIZE as f32
         / BACKDROP_ICON as f32;
     let (cx, cy) = drift(t, size);
+    let scale = screen.content_scale(now);
+    let (title, creator) = (f32::from(tpx(TITLE)), f32::from(tpx(CREATOR)));
+    let title_middle = card_top + ICON / 2. + TITLE_GAP + title / 2.;
+    let creator_middle = title_middle + title / 2. + CREATOR_GAP + creator / 2.;
     let shine = shine_frames()
         .get((t % SHINE_PERIOD / SHINE_PERIOD * SHINE_FRAMES as f32) as usize % SHINE_FRAMES)
         .cloned();
@@ -229,17 +244,12 @@ pub(super) fn loading_screen(
             linear_color_stop(rgba(0x00000073), 1.),
         )))
         .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top(px(card_top))
-                .flex()
-                .justify_center()
+            row(card_top, card_height)
+                .opacity(1. - screen.closing(now))
                 .child(
                     div()
                         .w(px(CARD_WIDTH))
-                        .h(px(card_height))
+                        .h_full()
                         .rounded(px(8.))
                         .bg(rgba(CARD)),
                 ),
@@ -247,44 +257,49 @@ pub(super) fn loading_screen(
         .child(
             div()
                 .absolute()
-                .left_0()
-                .right_0()
-                .top(px(card_top - ICON / 2.))
-                .flex()
-                .flex_col()
-                .items_center()
+                .inset_0()
                 .opacity(screen.content_opacity(now))
-                .child(experience_icon(card, shine))
                 .child(
-                    div()
-                        .mt(px(TITLE_GAP))
-                        .max_w(px(CARD_WIDTH - 2. * CARD_PAD))
-                        .truncate()
-                        .h(tpx(TITLE))
-                        .line_height(tpx(TITLE))
-                        .text_size(tpx(TITLE))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(WHITE))
-                        .child(card.name.clone()),
+                    row(card_top - ICON / 2. * scale, ICON * scale).child(experience_icon(
+                        card,
+                        shine,
+                        ICON * scale,
+                    )),
+                )
+                .child(
+                    row(title_middle - title / 2. * scale, title * scale).child(
+                        div()
+                            .max_w(px(CARD_WIDTH - 2. * CARD_PAD))
+                            .truncate()
+                            .line_height(px(title * scale))
+                            .text_size(px(title * scale))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(WHITE))
+                            .child(card.name.clone()),
+                    ),
                 )
                 .when_some(card.creator.clone(), |this, (name, verified)| {
                     this.child(
-                        div()
-                            .mt(px(CREATOR_GAP))
-                            .max_w(px(CARD_WIDTH - 2. * CARD_PAD))
-                            .flex()
-                            .items_center()
-                            .gap(px(BADGE_GAP))
-                            .h(tpx(CREATOR))
-                            .line_height(tpx(CREATOR))
-                            .text_size(tpx(CREATOR))
-                            .text_color(rgb(SUBTLE))
-                            .child(div().truncate().child(name))
-                            // The tile is 3/4 of the glyph's canvas: a
-                            // badge as tall as the name's capitals.
-                            .when(verified, |this| {
-                                this.child(div().m(px(-2.7)).child(icon(Glyph::Verified, 21.3)))
-                            }),
+                        row(creator_middle - creator / 2. * scale, creator * scale).child(
+                            div()
+                                .max_w(px(CARD_WIDTH - 2. * CARD_PAD))
+                                .flex()
+                                .items_center()
+                                .gap(px(BADGE_GAP * scale))
+                                .line_height(px(creator * scale))
+                                .text_size(px(creator * scale))
+                                .text_color(rgb(SUBTLE))
+                                .child(div().truncate().child(name))
+                                // The tile is 3/4 of the glyph's canvas: a
+                                // badge as tall as the name's capitals.
+                                .when(verified, |this| {
+                                    this.child(
+                                        div()
+                                            .m(px(-2.7 * scale))
+                                            .child(icon(Glyph::Verified, 21.3 * scale)),
+                                    )
+                                }),
+                        ),
                     )
                 }),
         )
@@ -316,17 +331,27 @@ pub(super) fn loading_screen(
         })
 }
 
-fn experience_icon(card: &Card, shine: Option<Arc<RenderImage>>) -> Div {
-    let tile = || div().absolute().inset_0().rounded(px(ICON_RADIUS));
-    let picture = |image: Arc<RenderImage>| {
-        img(image)
-            .absolute()
-            .size(px(ICON))
-            .rounded(px(ICON_RADIUS))
-    };
+/// A full-width strip `height` tall at `top`, its content centred.
+fn row(top: f32, height: f32) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(top))
+        .h(px(height))
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+fn experience_icon(card: &Card, shine: Option<Arc<RenderImage>>, size: f32) -> Div {
+    let radius = ICON_RADIUS * size / ICON;
+    let tile = || div().absolute().inset_0().rounded(px(radius));
+    let picture =
+        |image: Arc<RenderImage>| img(image).absolute().size(px(size)).rounded(px(radius));
     div()
         .relative()
-        .size(px(ICON))
+        .size(px(size))
         .flex_none()
         .map(|this| match card.icon.clone() {
             Some(image) => this.child(picture(image)).child(tile().bg(rgba(ICON_CAST))),
@@ -365,6 +390,8 @@ mod tests {
         assert!((screen.content_opacity(joined + FADE / 4) - 0.75).abs() < 1e-3);
         assert!(!screen.done(joined + FADE / 2));
         assert!(screen.done(joined + FADE));
+        assert_eq!(screen.content_scale(joined), 1.);
+        assert!((screen.content_scale(joined + FADE) - 0.6).abs() < 1e-3);
     }
 
     #[test]
