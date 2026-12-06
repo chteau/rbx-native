@@ -1,5 +1,5 @@
 //! `GET thumbnails.roblox.com/v1/games/icons`: an experience's icon for the
-//! Home screen's grid. Anonymous, and answers for private universes too
+//! Home screen's grid and the Local Run loading screen. Anonymous, and answers for private universes too
 //! (checked live, 2026-09-25), so no scope is needed. And
 //! `/v1/users/avatar-headshot`: a collaborator's round headshot, as Studio
 //! shows it beside the people in a Team Create session; anonymous too.
@@ -61,22 +61,47 @@ impl Client {
                 .map(u64::to_string)
                 .collect::<Vec<_>>()
                 .join(",");
-            let response = self.get_with(ICONS_URL, false, true, |req| {
-                req.query("universeIds", &ids)
-                    .query("size", "512x512")
-                    .query("format", "Png")
-                    .query("isCircular", "false")
-            })?;
-            if !(200..300).contains(&response.status) {
-                return Err(error::error_for_status(
-                    ICONS_URL,
-                    response.status,
-                    &response.headers,
-                ));
-            }
-            icons.extend(parse(&response.body)?);
+            icons.extend(self.icons_page(&ids, "PlaceHolder")?);
         }
         Ok(icons)
+    }
+
+    /// The experience's own icon URL; `None` while it has none (or it
+    /// isn't ready) and Roblox would serve one of its default placeholders.
+    /// Each universe gets one of several placeholders, and the endpoint
+    /// gives no flag for it, but `returnPolicy=ForcePlaceHolder` names the
+    /// one this universe gets: the icon is that one when the two match.
+    pub fn custom_game_icon_url(&self, universe_id: u64) -> Result<Option<String>, CloudError> {
+        let ids = universe_id.to_string();
+        let Some((_, icon)) = self.icons_page(&ids, "PlaceHolder")?.into_iter().next() else {
+            return Ok(None);
+        };
+        let placeholder = self
+            .icons_page(&ids, "ForcePlaceHolder")?
+            .into_iter()
+            .next();
+        Ok(match placeholder {
+            Some((_, placeholder)) if same_image(&icon, &placeholder) => None,
+            _ => Some(icon),
+        })
+    }
+
+    fn icons_page(&self, ids: &str, policy: &str) -> Result<Vec<(u64, String)>, CloudError> {
+        let response = self.get_with(ICONS_URL, false, true, |req| {
+            req.query("universeIds", ids)
+                .query("size", "512x512")
+                .query("format", "Png")
+                .query("isCircular", "false")
+                .query("returnPolicy", policy)
+        })?;
+        if !(200..300).contains(&response.status) {
+            return Err(error::error_for_status(
+                ICONS_URL,
+                response.status,
+                &response.headers,
+            ));
+        }
+        parse(&response.body)
     }
 
     /// `(user_id, headshot URL)` for every user whose 48×48 circular
@@ -237,9 +262,40 @@ fn parse(body: &[u8]) -> Result<Vec<(u64, String)>, CloudError> {
         .collect())
 }
 
+/// Whether two thumbnail URLs are the same picture: the CDN host and the
+/// size/format tail vary, the first path segment (`180DAY-<hash>`) names
+/// the image.
+fn same_image(a: &str, b: &str) -> bool {
+    let image = |url: &str| {
+        url.split_once("://")
+            .map_or(url, |(_, rest)| rest)
+            .split('/')
+            .nth(1)
+            .map(str::to_owned)
+    };
+    image(a).is_some_and(|name| Some(name) == image(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_a_placeholder_icon_from_a_custom_one() {
+        // Answers for the Play sandbox (default icon) and a game with its
+        // own, each against its ForcePlaceHolder answer (2026-12-06).
+        let sandbox = "https://t7.rbxcdn.com/180DAY-88edbd4c22e4a1b7ef17bb94d78ebde1";
+        assert!(same_image(sandbox, sandbox));
+        assert!(same_image(
+            "https://tr.rbxcdn.com/180DAY-88edbd4c22e4a1b7ef17bb94d78ebde1/150/150/GameIcon1/Png/noFilter",
+            sandbox
+        ));
+        assert!(!same_image(
+            "https://tr.rbxcdn.com/180DAY-8c9483d381a2da30608e6b1bce490bef/512/512/Image/Png/noFilter",
+            "https://t5.rbxcdn.com/180DAY-26de3a6f3be928df6691f27dc32575c9"
+        ));
+        assert!(!same_image("not a url", "not a url"));
+    }
 
     #[test]
     fn keeps_completed_icons_only() {
