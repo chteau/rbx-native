@@ -4,8 +4,8 @@ use std::time::Duration;
 use gpui_kit::{px, Size};
 
 use super::{
-    drift, logo, shine_alpha, shine_frames, Card, LoadingScreen, BACKDROP_SIZE, CLOSE_AFTER,
-    DRIFT_PERIOD, FADE, ICON, SHINE_FRAMES,
+    backdrop, dim_to, drift, logo, shine_alpha, shine_frames, Card, LoadingScreen, BACKDROP_SIZE,
+    CLOSE_AFTER, DRIFT_PERIOD, FADE, ICON, PLACEHOLDER_MEAN, SHINE_FRAMES,
 };
 
 fn screen() -> LoadingScreen {
@@ -85,4 +85,21 @@ fn an_icon_of_its_own_is_kept() {
         .unwrap();
     let card = Card::new("Place".into(), None, Some(&png));
     assert_eq!(card.icon.unwrap().size(0).width.0, 64);
+}
+
+#[test]
+fn the_logo_backdrop_is_dimmed_to_the_placeholder_brightness() {
+    let mut blurred = backdrop(&image::DynamicImage::ImageRgba8(logo().unwrap().clone()));
+    dim_to(&mut blurred, PLACEHOLDER_MEAN);
+    let (sum, weight) = blurred.pixels().fold((0f32, 0f32), |(s, w), p| {
+        let a = f32::from(p[3]) / 255.;
+        let luma =
+            (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.;
+        (s + luma * a, w + a)
+    });
+    assert!(
+        (sum / weight - PLACEHOLDER_MEAN).abs() < 0.01,
+        "mean {}",
+        sum / weight
+    );
 }

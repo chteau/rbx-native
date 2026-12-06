@@ -62,9 +62,9 @@ impl Card {
     /// `icon` is the experience's own icon, encoded; RbxNative's logo
     /// stands in when there is none or it doesn't decode.
     pub(crate) fn new(name: String, creator: Option<(String, bool)>, icon: Option<&[u8]>) -> Self {
-        let decoded = icon
-            .and_then(|bytes| image::load_from_memory(bytes).ok())
-            .or_else(|| logo().cloned().map(image::DynamicImage::ImageRgba8));
+        let own = icon.and_then(|bytes| image::load_from_memory(bytes).ok());
+        let is_logo = own.is_none();
+        let decoded = own.or_else(|| logo().cloned().map(image::DynamicImage::ImageRgba8));
         let to_image = |image: image::RgbaImage| {
             let (w, h) = image.dimensions();
             crate::render_image::to_render_image(image.into_raw(), w, h)
@@ -72,7 +72,13 @@ impl Card {
         Card {
             name,
             creator,
-            backdrop: decoded.as_ref().and_then(|i| to_image(backdrop(i))),
+            backdrop: decoded.as_ref().and_then(|i| {
+                let mut blurred = backdrop(i);
+                if is_logo {
+                    dim_to(&mut blurred, PLACEHOLDER_MEAN);
+                }
+                to_image(blurred)
+            }),
             icon: decoded.and_then(|i| to_image(i.to_rgba8())),
         }
     }
@@ -95,6 +101,30 @@ fn logo() -> Option<&'static image::RgbaImage> {
         image::RgbaImage::from_raw(SIDE, SIDE, rgba)
     })
     .as_ref()
+}
+
+/// How bright the client's placeholder icon is on average (0..1). The
+/// white logo behind the card would glow far brighter than the placeholder
+/// the real client blurs there, so its backdrop is dimmed to this.
+const PLACEHOLDER_MEAN: f32 = 0.14;
+
+/// Scales `image`'s colours so the opaque pixels average `mean`.
+fn dim_to(image: &mut image::RgbaImage, mean: f32) {
+    let (sum, weight) = image.pixels().fold((0f32, 0f32), |(sum, weight), p| {
+        let a = f32::from(p[3]) / 255.;
+        let luma =
+            (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.;
+        (sum + luma * a, weight + a)
+    });
+    if weight == 0. || sum / weight <= mean {
+        return;
+    }
+    let scale = mean / (sum / weight);
+    for p in image.pixels_mut() {
+        for c in &mut p.0[..3] {
+            *c = (f32::from(*c) * scale).round() as u8;
+        }
+    }
 }
 
 /// The icon small and blurred, on a clear margin so its edges blur away
