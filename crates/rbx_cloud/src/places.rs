@@ -83,6 +83,12 @@ struct GamesRaw {
 
 #[derive(Deserialize)]
 struct GameRaw {
+    /// 0 when the experience is private to the asker: the name reads
+    /// "[TITLE UNAVAILABLE]" and the creator "[UNKNOWN]" then.
+    #[serde(default)]
+    id: u64,
+    #[serde(default)]
+    name: String,
     creator: CreatorRaw,
 }
 
@@ -91,11 +97,44 @@ struct CreatorRaw {
     id: u64,
     #[serde(rename = "type")]
     kind: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default, rename = "hasVerifiedBadge")]
+    has_verified_badge: bool,
 }
 
 #[derive(Deserialize)]
 struct GroupRaw {
     owner: Option<GroupOwnerRaw>,
+    #[serde(default)]
+    name: String,
+    #[serde(default, rename = "hasVerifiedBadge")]
+    has_verified_badge: bool,
+}
+
+/// What the client's loading screen says of an experience: its name, who
+/// made it (a user's name or a group's) and whether they carry Roblox's
+/// verified badge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperienceCard {
+    pub name: String,
+    pub creator: String,
+    pub verified: bool,
+}
+
+/// The card `games.roblox.com/v1/games` gives, `None` for an experience
+/// private to the asker.
+fn parse_card(body: &[u8]) -> Result<Option<ExperienceCard>, serde_json::Error> {
+    let raw: GamesRaw = serde_json::from_slice(body)?;
+    Ok(raw
+        .data
+        .into_iter()
+        .find(|game| game.id != 0)
+        .map(|game| ExperienceCard {
+            name: game.name,
+            creator: game.creator.name,
+            verified: game.creator.has_verified_badge,
+        }))
 }
 
 #[derive(Deserialize)]
@@ -254,6 +293,36 @@ impl Client {
         })
     }
 
+    /// The loading screen's card for an experience. The anonymous games
+    /// list answers for public experiences; a private one comes from Open
+    /// Cloud (the key must reach it) and its owner's profile.
+    pub fn experience_card(&self, universe_id: u64) -> Result<ExperienceCard, CloudError> {
+        let url = format!("https://games.roblox.com/v1/games?universeIds={universe_id}");
+        let response = self.get_raw(&url, false, true)?;
+        if (200..300).contains(&response.status) {
+            if let Some(card) = parse_card(&response.body)? {
+                return Ok(card);
+            }
+        }
+        let universe = self.universe(universe_id)?;
+        let (creator, verified) = match universe.owner {
+            Owner::User(id) => {
+                let user = self.user_info(id)?;
+                (user.name, user.verified)
+            }
+            Owner::Group(id) => {
+                let url = format!("https://groups.roblox.com/v1/groups/{id}");
+                let group: GroupRaw = self.anonymous_json(&url)?;
+                (group.name, group.has_verified_badge)
+            }
+        };
+        Ok(ExperienceCard {
+            name: universe.display_name,
+            creator,
+            verified,
+        })
+    }
+
     /// The user who owns a group (`groups.roblox.com/v1/groups/{id}`,
     /// anonymous); `None` for an ownerless group.
     pub fn group_owner(&self, group_id: u64) -> Result<Option<u64>, CloudError> {
@@ -319,6 +388,21 @@ pub fn place_id_from_link(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_public_experience_has_a_card_and_a_private_one_none() {
+        let public = br#"{"data":[{"id":42,"name":"Obby","creator":{"id":5,"name":"Builder","type":"User","hasVerifiedBadge":true}}]}"#;
+        assert_eq!(
+            parse_card(public).unwrap(),
+            Some(ExperienceCard {
+                name: "Obby".into(),
+                creator: "Builder".into(),
+                verified: true,
+            })
+        );
+        let private = br#"{"data":[{"id":0,"name":"[TITLE UNAVAILABLE]","creator":{"id":0,"name":"[UNKNOWN]","type":"User","hasVerifiedBadge":false}}]}"#;
+        assert_eq!(parse_card(private).unwrap(), None);
+    }
 
     #[test]
     fn reads_a_page_of_places_and_its_cursor() {
