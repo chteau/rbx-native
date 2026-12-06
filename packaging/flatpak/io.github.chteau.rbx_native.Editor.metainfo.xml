@@ -92,9 +92,9 @@
   </screenshots>
 
   <releases>
-    <release version="0.3.4" date="2026-12-05">
+    <release version="0.3.4" date="2026-12-06">
       <description>
-        <p>Play now runs Local Run, our own runtime, by default; the real Roblox client stays available as Legacy until 1.0.0. The in-game Escape menu has the real client's Settings tab with every row working, characters make their footstep, jump, landing, swimming and death sounds at the real client's levels, water entry behaves like the real client, and far meshes on streamed maps no longer turn into boxes while big maps hitch less.</p>
+        <p>Play now runs Local Run, our own runtime, by default; the real Roblox client stays available as Legacy until 1.0.0. The in-game Escape menu has the real client's Settings tab with every row working, the emote wheel works, characters swim in terrain water, jump with the right animation and make their footstep, jump, landing, swimming and death sounds at the real client's levels. Playtest recording captures Local Run, far meshes on streamed maps no longer turn into boxes, and big maps hitch less.</p>
       </description>
     </release>
     <release version="0.3.3" date="2026-12-04">
