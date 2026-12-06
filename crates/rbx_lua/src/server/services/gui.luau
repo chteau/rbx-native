@@ -1,6 +1,6 @@
 --!nonstrict
 -- GuiService on a Local Run client, past what the engine answers itself
--- (GetGuiInset, IsTenFootInterface): selection (Select, SelectedObject's
+-- (GetGuiInset, IsTenFootInterface, the emotes menu's state): selection (Select, SelectedObject's
 -- SelectionLost/SelectionGained), the menu toggles a script can read back,
 -- notifications through the core GUI's toast, and stand-ins for the
 -- inspect menu, which Local Run doesn't have.
@@ -26,7 +26,6 @@ end
 
 local state = {
 	inspect = true,
-	emotes = false,
 	paused = true,
 }
 local notifications = 0
@@ -81,14 +80,6 @@ end
 
 function SERVICE.SetInspectMenuEnabled(_, enabled)
 	state.inspect = enabled == true
-end
-
-function SERVICE.GetEmotesMenuOpen(_)
-	return state.emotes
-end
-
-function SERVICE.SetEmotesMenuOpen(_, open)
-	state.emotes = open == true
 end
 
 function SERVICE.GetGameplayPausedNotificationEnabled(_)

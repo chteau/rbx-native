@@ -28,7 +28,9 @@ local RUN_FROM = 14
 -- At or below this speed a running humanoid counts as standing.
 local STANDING = 0.5
 local FADE = 0.2
-local JUMP_FALLBACK_LENGTH = 0.3
+-- How long the jump pose holds before the fall takes over, however long the
+-- jump animation itself is: a flat jump spends its second half falling.
+local JUMP_HOLD = 0.31
 local EMOTES = { wave = true, point = true, dance = true, dance2 = true, dance3 = true, laugh = true, cheer = true }
 local INTERRUPTED = {
 	[Enum.HumanoidStateType.FallingDown] = true,
@@ -128,7 +130,8 @@ local function enter(name: string, fade: number?, reroll: boolean?): AnimationTr
 	local track = load(animation)
 	epoch += 1
 	pose = name
-	if name ~= "idle" then
+	-- A jump goes on through the emote (golden `Emotes`); moving off ends it.
+	if name ~= "idle" and name ~= "jump" and name ~= "fall" then
 		stopEmote()
 	end
 	if track == main then
@@ -237,7 +240,7 @@ local function equip(tool: Tool)
 	end)
 end
 
--- Emotes: standing still only; any other pose ends one.
+-- Emotes: standing still only; moving, climbing, swimming or sitting ends one.
 
 local function playEmote(request: any): (boolean, AnimationTrack?)
 	if pose ~= "idle" then
@@ -291,9 +294,9 @@ keep(humanoid.Jumping:Connect(function(active: boolean)
 		return
 	end
 	local token = epoch
-	task.delay(if track.Length > 0 then track.Length else JUMP_FALLBACK_LENGTH, function()
+	task.delay(JUMP_HOLD, function()
 		if token == epoch then
-			enter("fall", 0.2)
+			enter("fall", 0.3)
 		end
 	end)
 end))

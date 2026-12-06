@@ -4,7 +4,8 @@
 //! design's, in pixels, like the other windows drawn after it (the launcher,
 //! the Argon Diff window); only the window itself follows the UI scale.
 
-use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::component::select::{SearchableVec, SelectState};
+use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath};
 use gpui_kit::*;
 
 use crate::tokens;
@@ -55,6 +56,23 @@ pub(in crate::shell) fn key_hint(keys: &'static str) -> Div {
         .line_height(px(12.))
         .text_color(tokens::text2())
         .child(keys)
+}
+
+/// Puts a dropdown on `row`, the one its setting holds now. A dropdown
+/// keeps its own selection, so without this a reset arrow, a card click or
+/// an edited file changes the setting under a dropdown that still shows
+/// the old pick. Every Settings dropdown runs through it on render.
+pub(in crate::shell) fn follow(
+    state: &Entity<SelectState<SearchableVec<SharedString>>>,
+    row: Option<usize>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if state.read(cx).selected_index(cx).map(|index| index.row) != row {
+        state.update(cx, |state, cx| {
+            state.set_selected_index(row.map(IndexPath::new), window, cx)
+        });
+    }
 }
 
 pub(in crate::shell) fn card() -> Div {

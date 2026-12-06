@@ -162,6 +162,9 @@ pub(crate) enum Fog {
         /// `Atmosphere.Haze`: how thick the band along the horizon gets.
         haze: f32,
     },
+    /// The eye under terrain water: linear in view distance like the classic
+    /// fog, but blended in gamma-encoded colour (see `renderer::underwater`).
+    Water { color: Vec3, start: f32, end: f32 },
 }
 
 /// Everything the surface shaders read, with the place's sRGB colours already

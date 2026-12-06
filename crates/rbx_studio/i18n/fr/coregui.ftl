@@ -38,3 +38,12 @@ coregui-volume = Volume
 coregui-purchase-buy = Acheter (test)
 coregui-purchase-allow = Autoriser (test)
 coregui-cancel = Annuler
+
+# Menu des emotes
+coregui-emotes-select = Choisissez une emote
+coregui-emotes-none = Aucune emote équipée
+coregui-emotes-unavailable = Vous ne pouvez pas utiliser d'emotes pour le moment.
+coregui-emotes-r15 = Passez à votre avatar R15 pour jouer une emote.
+coregui-topbar-captures = Captures
+coregui-topbar-leaderboard = Classement
+coregui-topbar-emotes = Emotes

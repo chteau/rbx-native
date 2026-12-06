@@ -12,6 +12,7 @@ use rbx_dom::{
 use rbx_lua::server::ChatLine;
 
 use super::{Down, Frame, Op, Parent, Up, VERSION};
+use crate::emotes::{EmoteFailure, EmoteSlot, EmotesMenu};
 use crate::gui::{CoreGui, HotbarSlot, NameLabel, PlayerRow};
 use crate::replay::format::{action, read_action, In, Out, R};
 use crate::{LineKind, MouseBehavior};
@@ -663,6 +664,8 @@ fn read_core(r: &mut In) -> R<CoreGui> {
         dev_movement_mode: 0,
         mouse_lock_off: false,
         locales: Vec::new(),
+        emotes: None,
+        emote_failures: Vec::new(),
     })
 }
 
@@ -717,6 +720,15 @@ fn write_frame(w: &mut Out, f: &Frame) {
         w.b(core.mouse_lock_off);
         w.list(&core.locales, |w, s| w.s(s));
         w.list(&core.labels, |w, l| w.b(l.player));
+        w.opt(core.emotes.as_ref(), |w, menu| {
+            w.b(menu.open);
+            w.list(&menu.slots, |w, s| {
+                w.u(s.slot.into());
+                w.s(&s.name);
+                w.u(s.asset_id);
+            });
+        });
+        w.list(&core.emote_failures, |w, f| w.b(*f == EmoteFailure::NotR15));
     }
 }
 
@@ -772,6 +784,28 @@ fn read_frame(r: &mut In, version: u8) -> R<Frame> {
             for (label, player) in core.labels.iter_mut().zip(r.list(In::b)?) {
                 label.player = player;
             }
+        }
+    }
+    if version >= 5 {
+        if let Some(core) = frame.core.as_mut() {
+            core.emotes = r.opt(|r| {
+                Ok(EmotesMenu {
+                    open: r.b()?,
+                    slots: r.list(|r| {
+                        Ok(EmoteSlot {
+                            slot: r.u()? as u8,
+                            name: r.s()?,
+                            asset_id: r.u()?,
+                        })
+                    })?,
+                })
+            })?;
+            core.emote_failures = r.list(|r| {
+                Ok(match r.b()? {
+                    true => EmoteFailure::NotR15,
+                    false => EmoteFailure::Unavailable,
+                })
+            })?;
         }
     }
     Ok(frame)

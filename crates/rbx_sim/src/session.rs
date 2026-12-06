@@ -389,6 +389,12 @@ impl Session {
         if find_root(&dom, "Players").is_none() {
             dom.new_instance("Players", "Players", None);
         }
+        // So is `Workspace.Terrain`, which scripts fill and read.
+        if let Some(workspace) = find_root(&dom, "Workspace") {
+            if crate::terrain::find(&dom).is_none() {
+                dom.new_instance("Terrain", "Terrain", Some(workspace));
+            }
+        }
         let mut server = Simulation::new(dom)?;
         server.make_server();
         // Clients copy the server's `Stats`, so their own items under it
@@ -579,6 +585,8 @@ impl Session {
                     Action::Reset => sim.reset_character(),
                     Action::Command(source) => sim.run_command(&source),
                     Action::UserSettings(settings) => sim.set_user_settings(settings),
+                    Action::EmotesMenu(open) => sim.set_emotes_open(open),
+                    Action::PlayEmote(slot) => sim.play_emote(slot),
                     _ => {}
                 }
             }

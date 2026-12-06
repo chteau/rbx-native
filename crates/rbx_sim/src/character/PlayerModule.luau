@@ -25,6 +25,16 @@ local START_ZOOM = 12.5
 local START_PITCH = math.rad(-15)
 local TURN_PER_PIXEL = math.rad(0.5562)
 local PITCH_LIMIT = math.rad(80)
+-- A gamepad's sticks, measured on the real client (the macOS one, with a
+-- virtual Xbox pad, 2026-12-05): neither does anything up to 0.2 of full
+-- tilt. Fully tilted, the right stick turns the camera round in 7.49 s
+-- (48.1 degrees a second) and up or down at 34.9 degrees a second; at 0.8
+-- and 0.6 tilt it turns 0.585 and 0.33 times as fast, which past the dead
+-- zone (rescaled from 0 to 1) fits that to the power 1.7.
+local STICK_DEADZONE = 0.2
+local PAD_YAW_SPEED = math.rad(48.1)
+local PAD_PITCH_SPEED = math.rad(34.9)
+local PAD_TURN_CURVE = 1.7
 local FOCUS_ABOVE_ROOT = 1.5
 local SHIFT_LOCK_OFFSET = Vector3.new(1.75, 0, 0)
 local ZOOM_SCALE, ZOOM_ADD = 1.5, 1
@@ -69,6 +79,27 @@ end
 
 local Controls = { enabled = false, moveVector = Vector3.zero }
 local held = { forward = 0, back = 0, left = 0, right = 0, jump = false }
+-- The gamepad's sticks as last heard (x right, y up).
+local sticks = { move = Vector2.zero, look = Vector2.zero }
+
+-- A stick past the dead zone, its length rescaled from 0 to 1.
+local function pastDeadzone(stick)
+	local tilt = stick.Magnitude
+	if tilt <= STICK_DEADZONE then
+		return Vector2.zero, 0
+	end
+	local amount = math.min((tilt - STICK_DEADZONE) / (1 - STICK_DEADZONE), 1)
+	return stick.Unit, amount
+end
+
+local function stickAction(slot)
+	return function(_, state, input)
+		sticks[slot] = if state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel
+			then Vector2.zero
+			else Vector2.new(input.Position.X, input.Position.Y)
+		return Enum.ContextActionResult.Pass
+	end
+end
 
 local MOVE_KEYS = {
 	moveForwardAction = { "forward", Enum.KeyCode.W, Enum.KeyCode.Up },
@@ -100,8 +131,21 @@ function Controls:Enable(on)
 	end
 	ContextActionService:BindActionAtPriority("jumpAction", function(_, state)
 		held.jump = state == Enum.UserInputState.Begin
+		-- A tap is one jump: the request the held frames left set in the air
+		-- goes with the key, or the landing would take off again.
+		local h = humanoid()
+		if not held.jump and h then
+			h.Jump = false
+		end
 		return Enum.ContextActionResult.Pass
-	end, false, priority, Enum.KeyCode.Space)
+	end, false, priority, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+	ContextActionService:BindActionAtPriority(
+		"moveThumbstickAction",
+		stickAction("move"),
+		false,
+		priority,
+		Enum.KeyCode.Thumbstick1
+	)
 end
 
 function Controls:Disable()
@@ -113,7 +157,9 @@ function Controls:Disable()
 		ContextActionService:UnbindAction(action)
 	end
 	ContextActionService:UnbindAction("jumpAction")
+	ContextActionService:UnbindAction("moveThumbstickAction")
 	held.forward, held.back, held.left, held.right, held.jump = 0, 0, 0, 0, false
+	sticks.move = Vector2.zero
 	self.moveVector = Vector3.zero
 	local h = humanoid()
 	if h then
@@ -137,6 +183,8 @@ local function steer()
 		return
 	end
 	local move = Vector3.new(held.right - held.left, 0, held.back - held.forward)
+	local dir, amount = pastDeadzone(sticks.move)
+	move += Vector3.new(dir.X, 0, -dir.Y) * amount
 	if move.Magnitude > 1 then
 		move = move.Unit
 	end
@@ -384,11 +432,17 @@ local function update(dt)
 	else
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
+	local lookDir, lookAmount = pastDeadzone(sticks.look)
 	if locked or looking then
 		local delta = UserInputService:GetMouseDelta()
 		local invert = gameSettings:GetCameraYInvertValue()
 		yaw -= delta.X * TURN_PER_PIXEL
 		pitch = math.clamp(pitch - invert * delta.Y * TURN_PER_PIXEL, -PITCH_LIMIT, PITCH_LIMIT)
+	elseif lookAmount > 0 and not GuiService.MenuIsOpen then
+		local turn = lookDir * lookAmount ^ PAD_TURN_CURVE * (dt or 0)
+		local invert = gameSettings:GetCameraYInvertValue()
+		yaw -= turn.X * PAD_YAW_SPEED
+		pitch = math.clamp(pitch + invert * turn.Y * PAD_PITCH_SPEED, -PITCH_LIMIT, PITCH_LIMIT)
 	elseif mode == 2 and h and target == h and not first and h.MoveDirection.Magnitude > 0.1 then
 		-- Follow: the camera swings round behind the way the character walks.
 		local dir = h.MoveDirection
@@ -524,6 +578,13 @@ function PlayerModule:GetCameras()
 end
 
 Controls:Enable()
+ContextActionService:BindActionAtPriority(
+	"LocalRunGamepadLook",
+	stickAction("look"),
+	false,
+	Enum.ContextActionPriority.Medium.Value,
+	Enum.KeyCode.Thumbstick2
+)
 RunService:BindToRenderStep("LocalRunControls", Enum.RenderPriority.Input.Value, steer)
 RunService:BindToRenderStep("LocalRunCamera", Enum.RenderPriority.Camera.Value, update)
 

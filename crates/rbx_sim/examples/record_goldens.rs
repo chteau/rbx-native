@@ -10,8 +10,11 @@
 //!
 //! ```text
 //! cargo run -p rbx_sim --example record_goldens -- \
-//!     <universe_id> <place_id> <base.rbxl | bare> <cloudflared>
+//!     <universe_id> <place_id> <base.rbxl | bare> <cloudflared> [--roseline]
 //! ```
+//!
+//! `--roseline` joins with Roséline (the macOS client) instead of the
+//! client found first, for when Sober can't start.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -37,7 +40,7 @@ fn main() {
         args.get(4..).unwrap_or_default(),
     ) else {
         eprintln!(
-            "usage: record_goldens <universe_id> <place_id> <base.rbxl> <cloudflared> [--passes N] [--only A,B]"
+            "usage: record_goldens <universe_id> <place_id> <base.rbxl> <cloudflared> [--passes N] [--only A,B] [--roseline]"
         );
         std::process::exit(2);
     };
@@ -101,7 +104,11 @@ fn main() {
         say(&format!("restart servers: {err}"));
     }
 
-    let launcher = Launcher::detect();
+    let launcher = if rest.iter().any(|a| a == "--roseline") {
+        Launcher::Roseline
+    } else {
+        Launcher::detect()
+    };
     say(&format!("launching {launcher:?}"));
     let game = ClientProcess::spawn(launcher, &join_uri(place, &session)).expect("launch");
 

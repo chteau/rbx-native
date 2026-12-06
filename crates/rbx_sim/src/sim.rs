@@ -615,8 +615,23 @@ impl Simulation {
             return core;
         };
         let (health, backpack, list) = {
-            let shared = self.shared.borrow();
-            let gui = &shared.gui;
+            let mut shared = self.shared.borrow_mut();
+            let shared = &mut *shared;
+            if let Some(id) = shared.gui.emote_loading {
+                match shared.animations.loaded(id) {
+                    Some(true) => shared.gui.emote_loading = None,
+                    Some(false) => {
+                        shared.gui.emote_loading = None;
+                        shared
+                            .gui
+                            .emote_failures
+                            .push(crate::emotes::EmoteFailure::Unavailable);
+                    }
+                    None => {}
+                }
+            }
+            let gui = &mut shared.gui;
+            core.emote_failures = std::mem::take(&mut gui.emote_failures);
             core.typing = gui.focus.is_some();
             core.topbar = !gui.core_flag("TopbarEnabled", false);
             core.chat =
@@ -648,14 +663,32 @@ impl Simulation {
             self.locales = (Some(self.frame), crate::gui::locales(&dom));
         }
         core.locales.clone_from(&self.locales.1);
-        if health {
-            let humanoid = crate::humanoid::reference(&dom, player, "Character").and_then(|c| {
-                dom.get(c)?
-                    .children()
-                    .iter()
-                    .copied()
-                    .find(|h| dom.get(*h).is_some_and(|i| i.class() == "Humanoid"))
+        let humanoid = crate::humanoid::reference(&dom, player, "Character").and_then(|c| {
+            dom.get(c)?
+                .children()
+                .iter()
+                .copied()
+                .find(|h| dom.get(*h).is_some_and(|i| i.class() == "Humanoid"))
+        });
+        let (emotes_on, emotes_open) = {
+            let gui = &self.shared.borrow().gui;
+            (gui.core_enabled("EmotesMenu"), gui.emotes_open)
+        };
+        if core.topbar && emotes_on {
+            let description = humanoid.and_then(|h| {
+                dom.get(h)?.children().iter().copied().find(|d| {
+                    dom.get(*d)
+                        .is_some_and(|i| i.class() == "HumanoidDescription")
+                })
             });
+            core.emotes = Some(crate::emotes::EmotesMenu {
+                open: emotes_open,
+                slots: description
+                    .map(|d| crate::emotes::slots(&dom, d))
+                    .unwrap_or_default(),
+            });
+        }
+        if health {
             core.health = humanoid.map(|h| {
                 (
                     crate::humanoid::number(&dom, self.db, h, "Health"),
@@ -852,6 +885,63 @@ impl Simulation {
             name: if open { "MenuOpened" } else { "MenuClosed" }.into(),
             args: Vec::new(),
         });
+    }
+
+    /// The emotes menu opened or closed on screen:
+    /// `GuiService:GetEmotesMenuOpen()` follows.
+    pub fn set_emotes_open(&mut self, open: bool) {
+        self.shared.borrow_mut().gui.emotes_open = open;
+    }
+
+    /// The emotes menu's pick: the local character plays the emote in
+    /// `slot`. An R6 character, or an emote that can't load, gets the
+    /// menu's notice instead; a moving one just doesn't play it (all as the
+    /// real client does).
+    pub fn play_emote(&mut self, slot: u8) {
+        let Some((_, Some(character))) = self.local_player() else {
+            return;
+        };
+        let picked = {
+            let dom = self.dom.borrow();
+            let humanoid = dom.get(character).and_then(|c| {
+                c.children()
+                    .iter()
+                    .copied()
+                    .find(|h| dom.get(*h).is_some_and(|i| i.class() == "Humanoid"))
+            });
+            humanoid.and_then(|h| {
+                let r15 = matches!(
+                    self.db.stored_or_default(dom.get(h)?, "RigType"),
+                    Some((_, Variant::Enum(1)))
+                );
+                let moving = crate::humanoid::vector(&dom, self.db, h, "MoveDirection")
+                    .iter()
+                    .any(|v| v.abs() > 1e-3);
+                let description = dom.get(h)?.children().iter().copied().find(|d| {
+                    dom.get(*d)
+                        .is_some_and(|i| i.class() == "HumanoidDescription")
+                })?;
+                let emote = crate::emotes::slots(&dom, description)
+                    .into_iter()
+                    .find(|s| s.slot == slot)?;
+                Some((h, r15, moving, emote))
+            })
+        };
+        let Some((humanoid, r15, moving, emote)) = picked else {
+            return;
+        };
+        if !r15 {
+            let failure = crate::emotes::EmoteFailure::NotR15;
+            self.shared.borrow_mut().gui.emote_failures.push(failure);
+            return;
+        }
+        if moving {
+            return;
+        }
+        self.shared.borrow_mut().gui.emote_loading = Some(emote.asset_id);
+        let changes = self.vm.play_emote(humanoid, &emote.name);
+        self.apply(changes);
+        self.collect_output();
     }
 
     /// Play Here (see `Action::SpawnHere`): the next character spawned
@@ -2283,7 +2373,14 @@ impl Simulation {
         // Terrain's voxels come back from an edit or the server, not a shape.
         if class == "Terrain" {
             if matches!(name, "SmoothGrid" | "MaterialColors") {
-                self.shared.borrow_mut().terrain.changed(&dom, referent);
+                let merged = self.shared.borrow_mut().terrain.changed(&dom, referent);
+                drop(dom);
+                if merged {
+                    self.shared
+                        .borrow_mut()
+                        .terrain
+                        .write_back(&mut self.dom.borrow_mut());
+                }
             }
             return;
         }

@@ -157,11 +157,19 @@ pub(in crate::shell) fn section_card(
     shell: &Entity<Shell>,
     query: Option<&str>,
 ) -> Div {
-    let rows = section
-        .rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, row)| render_row((index, i), row, shell, query));
+    let rows = section.rows.into_iter().enumerate().map(|(i, row)| {
+        let id = (index, i);
+        let reset = row.reset.clone().map(|reset| {
+            let shell = shell.clone();
+            ghost_icon(
+                ("reset", id.0 * 100 + id.1),
+                "rotate-ccw",
+                t!("settingswindow4-reset-default"),
+            )
+            .on_click(move |_, _, cx| shell.update(cx, |shell, cx| reset(shell, cx)))
+        });
+        render_row(id, row, reset, query)
+    });
     card().children(section.head).children(rows)
 }
 
@@ -192,24 +200,22 @@ fn marked(text: SharedString, query: Option<&str>) -> AnyElement {
         .into_any_element()
 }
 
-fn render_row(
+/// The narrowest a row's label and description may get beside the
+/// control. A narrower window moves the control under them instead of
+/// squeezing the text to a word per line.
+pub(super) const LABEL_MIN_WIDTH: f32 = 200.;
+
+/// `reset` is the row's reset icon, when it is off its default.
+pub(super) fn render_row(
     id: (usize, usize),
     row: Row,
-    shell: &Entity<Shell>,
+    reset: Option<Stateful<Div>>,
     query: Option<&str>,
 ) -> Stateful<Div> {
     let label_matched = query.is_some_and(|q| row.label.to_lowercase().contains(&q.to_lowercase()));
     let (label_color, description_color) = (tokens::text(), tokens::text2());
-    let reset = row.reset.clone().map(|reset| {
-        let shell = shell.clone();
-        ghost_icon(
-            ("reset", id.0 * 100 + id.1),
-            "rotate-ccw",
-            t!("settingswindow4-reset-default"),
-        )
-        .on_click(move |_, _, cx| shell.update(cx, |shell, cx| reset(shell, cx)))
-    });
     let control = h_flex()
+        .debug_selector(|| "row-control".into())
         .flex_none()
         .items_center()
         .gap(px(8.))
@@ -238,12 +244,15 @@ fn render_row(
                 .py(px(10.))
                 .pr(px(16.))
                 .pl(px(if row.indent { 40. } else { 16. }))
-                .gap(px(16.))
+                .flex_wrap()
+                .gap_x(px(16.))
+                .gap_y(px(8.))
                 .items_center()
                 .child(
                     v_flex()
+                        .debug_selector(|| "row-label".into())
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(LABEL_MIN_WIDTH))
                         .gap(px(2.))
                         .child(
                             h_flex()

@@ -808,6 +808,21 @@ pub const TESTS: &[Test] = &[
         // in: where in its frame the root crosses the surface.
         tolerance: &[("*", 0.5), ("*_vy*", 6.0), ("*_in", 1.0), ("*_at", 3.0)],
     },
+    Test {
+        name: "SwimMove",
+        source: include_str!("../conformance/tests/SwimMove.luau"),
+        tolerance: &[("*", 0.5), ("*_turn_heading", 4.0), ("*_movedir", 0.05)],
+    },
+    Test {
+        name: "Emotes",
+        source: include_str!("../conformance/tests/Emotes.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "HumanoidRunning",
+        source: include_str!("../conformance/tests/HumanoidRunning.luau"),
+        tolerance: &[("*_land_speed", 0.5)],
+    },
 ];
 
 /// The folder in `ReplicatedStorage` holding the client halves of the
@@ -879,6 +894,10 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         include_str!("../conformance/client/CharacterSounds.luau"),
     ),
     (
+        "SwimMove",
+        include_str!("../conformance/client/SwimMove.luau"),
+    ),
+    (
         "TextChat",
         include_str!("../conformance/client/TextChat.luau"),
     ),
@@ -898,6 +917,7 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         "JoinTimeline",
         include_str!("../conformance/client/JoinTimeline.luau"),
     ),
+    ("Emotes", include_str!("../conformance/client/Emotes.luau")),
 ];
 const PARALLEL_PROBE: &str = include_str!("../conformance/client/ParallelProbe.luau");
 const CLIENT_RUNNER: &str = include_str!("../conformance/client/Runner.luau");

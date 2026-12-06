@@ -350,6 +350,28 @@ impl VoxelGrid {
     }
 
     /// Every non-Air voxel with its coordinate.
+    /// How much water there is at a point (in studs): the voxels' water
+    /// fractions blended between their centres, 0.5 being the surface.
+    pub fn water_at(&self, studs: [f64; 3]) -> f64 {
+        let q = studs.map(|v| v / f64::from(VOXEL_STUDS) - 0.5);
+        let base = q.map(f64::floor);
+        let t = [0, 1, 2].map(|a| q[a] - base[a]);
+        let mut sum = 0.0;
+        for i in 0..8 {
+            let d = [i & 1, (i >> 1) & 1, (i >> 2) & 1];
+            let voxel = [0, 1, 2].map(|a| base[a] as i32 + d[a]);
+            let w = self.get(voxel).water_fraction();
+            if w == 0.0 {
+                continue;
+            }
+            let weight: f64 = (0..3)
+                .map(|a| if d[a] == 1 { t[a] } else { 1.0 - t[a] })
+                .product();
+            sum += weight * f64::from(w);
+        }
+        sum
+    }
+
     pub fn voxels(&self) -> impl Iterator<Item = ([i32; 3], Cell)> + '_ {
         self.chunks.iter().flat_map(|(key, chunk)| {
             let origin = key.origin();

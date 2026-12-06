@@ -37,6 +37,11 @@ const TURN_LAG: Real = 0.45;
 /// doesn't have. Closing 63 % of the gap a 240 Hz substep leaves 2 % after
 /// one frame.
 const CAMERA_TURN_RATE: Real = 240.0;
+/// A swimmer's turn starts slower and settles faster than a walker's
+/// (SwimMove `*_turn_heading`: 0.81 of the turn left after two frames,
+/// then 0.64 every two, a walker's 0.74 throughout).
+const SWIM_TURN_GAIN: Real = 9.7;
+const SWIM_TURN_LAG: Real = 0.2;
 /// The floor sensor's footprint against the root's own half size: a root
 /// walking off a ledge loses the floor a frame before it starts to drop
 /// (HumanoidSensor `ledge_states`, `_ledge`).
@@ -50,6 +55,14 @@ const SETTLED_SPEED: Real = 1.0;
 const SENSOR_THICKNESS: Real = 0.01;
 /// How much of its speed a swimmer keeps, upwards, off the bottom.
 const SWIM_BOUNCE: Real = 0.5;
+/// How fast a swimmer leans over and stands back up: a critically damped
+/// turn at this rate, rad/s (SwimMove `_*_turn`: up.y 0.991, 0.942,
+/// 0.852, 0.734 over the first frames, then 0.68 of the rest a frame).
+/// How fast a character in the air speeds up toward its Move, stud/s²
+/// (SwimMove `_*_ledge3`: hopping out of the water from rest with Move
+/// held, 9.5 stud/s 5 frames on and 16 by 10).
+const AIR_ACCEL: Real = 130.0;
+const SWIM_LEAN_RATE: Real = 24.0;
 
 /// What the drive does with a character this substep.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -97,6 +110,30 @@ pub struct Drive {
     pub climb: Real,
     /// In water: how fast vertical motion dies out, per second.
     pub swim_damping: Real,
+    pub swim: SwimDrive,
+    /// How far the root leans over, radians toward its facing, and how
+    /// fast it is leaning: handed back like `yaw`.
+    pub tilt: [Real; 2],
+}
+
+/// A swimmer's drive on top of `walk`, its horizontal target.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SwimDrive {
+    /// Steered up or down (or held at the surface): the vertical speed it
+    /// heads for and how fast, per second. The water's own push is off
+    /// meanwhile.
+    pub vertical: Option<[Real; 2]>,
+    /// Jump held under water: how hard it pushes the swimmer up, stud/s².
+    pub rise: Real,
+    /// Jumping with its root still under water: the water neither pushes
+    /// nor slows it.
+    pub launched: bool,
+    /// ... and holds it up against gravity meanwhile (an R6).
+    pub buoyed: bool,
+    /// How hard it can slow down across, stud/s², when that's capped.
+    pub coast: Option<Real>,
+    /// The lean it heads for, radians from upright.
+    pub lean: Real,
 }
 
 /// What the sensor found under a root.
@@ -272,7 +309,12 @@ impl World {
                     if drive.camera_relative {
                         drive.spin = left * (1.0 - (-CAMERA_TURN_RATE * h).exp()) / h;
                     } else {
-                        drive.spin += TURN_LAG * (TURN_GAIN * left - drive.spin);
+                        let (gain, lag) = if drive.mode == DriveMode::Swim {
+                            (SWIM_TURN_GAIN, SWIM_TURN_LAG)
+                        } else {
+                            (TURN_GAIN, TURN_LAG)
+                        };
+                        drive.spin += lag * (gain * left - drive.spin);
                     }
                     drive.yaw += drive.spin * h;
                 }
@@ -297,10 +339,29 @@ impl World {
                 0.7
             };
             let root_now = *body.position() * offset;
-            let upright =
-                Pose::from_parts(root_now.translation, Rotation::from_rotation_y(drive.yaw));
-            if root_now.rotation.angle_between(upright.rotation) > 1e-9 {
-                body.set_position(upright * offset.inverse(), false);
+            if drive.mode == DriveMode::Swim {
+                let [angle, rate] = drive.tilt;
+                let rate = rate
+                    + (SWIM_LEAN_RATE * SWIM_LEAN_RATE * (drive.swim.lean - angle)
+                        - 2.0 * SWIM_LEAN_RATE * rate)
+                        * h;
+                drive.tilt = [angle + rate * h, rate];
+            } else {
+                drive.tilt = [0.0, 0.0];
+            }
+            let turn =
+                Rotation::from_rotation_y(drive.yaw) * Rotation::from_rotation_x(-drive.tilt[0]);
+            if root_now.rotation.angle_between(turn) > 1e-9 {
+                let rotation = turn * offset.rotation.inverse();
+                // A swimmer turns about its middle, so its root swings
+                // round as it leans and stands up (SwimMove `_*_stop`: the
+                // root goes on 0.3 stud and comes back as it stands).
+                let translation = if drive.mode == DriveMode::Swim {
+                    body.center_of_mass() - rotation * body.mass_properties().local_mprops.local_com
+                } else {
+                    (Pose::from_parts(root_now.translation, turn) * offset.inverse()).translation
+                };
+                body.set_position(Pose::from_parts(translation, rotation), false);
             }
             body.set_angvel(Vector::ZERO, false);
             // A character never sleeps: its drive moves it every substep.
@@ -352,9 +413,17 @@ impl World {
                     target = Vector::new(0.0, v.y, 0.0);
                 }
                 DriveMode::Swim => {
-                    // Not a jump's way out, though (Swim `r15_jump_rise`).
-                    if drive.launch.is_none() {
-                        v.y *= (-drive.swim_damping * h).exp();
+                    match drive.swim.vertical {
+                        Some([speed, rate]) if drive.launch.is_none() => {
+                            v.y += (speed - v.y) * (1.0 - (-rate * h).exp());
+                            weightless = true;
+                        }
+                        // Not a jump's way out, though (Swim `r15_jump_rise`).
+                        _ if drive.launch.is_none() && !drive.swim.launched => {
+                            v.y *= (-drive.swim_damping * h).exp();
+                            v.y += drive.swim.rise * h;
+                        }
+                        _ => {}
                     }
                     // Feet meeting the bottom bounce off it like a part
                     // (WaterEntry `_r6_pool48_trace`: -52.7 to 23.6 stud/s).
@@ -362,7 +431,11 @@ impl World {
                         v.y *= -SWIM_BOUNCE;
                     }
                 }
-                DriveMode::Air | DriveMode::Off => {}
+                DriveMode::Air => {
+                    weightless = drive.swim.buoyed;
+                    cap = cap.min(AIR_ACCEL * h);
+                }
+                DriveMode::Off => {}
             }
             if substep == 0 {
                 if let Some([speed, lift]) = drive.launch {
@@ -371,6 +444,11 @@ impl World {
                         let up = body.translation() + Vector::new(0.0, lift, 0.0);
                         body.set_translation(up, false);
                     }
+                }
+            }
+            if let (DriveMode::Swim, Some(coast)) = (drive.mode, drive.swim.coast) {
+                if target.x * target.x + target.z * target.z < v.x * v.x + v.z * v.z {
+                    cap = cap.min(coast * h);
                 }
             }
             if drive.mode != DriveMode::Climb {

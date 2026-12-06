@@ -396,6 +396,14 @@ pub(crate) fn action(w: &mut Out, a: &Action) {
             w.u(14);
             position.iter().chain(look).for_each(|x| w.f32(*x));
         }
+        Action::EmotesMenu(open) => {
+            w.u(15);
+            w.b(*open);
+        }
+        Action::PlayEmote(slot) => {
+            w.u(16);
+            w.u(u64::from(*slot));
+        }
     }
 }
 
@@ -592,6 +600,8 @@ pub(crate) fn read_action(r: &mut In) -> R<Action> {
             position: [r.f32()?, r.f32()?, r.f32()?],
             look: [r.f32()?, r.f32()?, r.f32()?],
         },
+        15 => Action::EmotesMenu(r.b()?),
+        16 => Action::PlayEmote(r.u()? as u8),
         n => return Err(format!("unknown action {n} in the recording")),
     })
 }

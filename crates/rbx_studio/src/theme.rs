@@ -36,7 +36,7 @@ pub(crate) use apply::{apply, startup};
 pub(crate) use github::{install, label as install_label, Progress, Source};
 pub(crate) use overrides::Overrides;
 pub(crate) use pack::{
-    installed, is_reserved, preview, themes_dir, uninstall, Manifest, ThemePack,
+    installed, is_reserved, preview, themes_dir, uninstall, unlisted, Manifest, ThemePack,
 };
 pub(crate) use watch::{fingerprint, Watch, POLL_INTERVAL};
 

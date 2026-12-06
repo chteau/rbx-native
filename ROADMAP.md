@@ -3656,6 +3656,15 @@ and written down as goldens. Plan and status in
   Language over the place's localization tables, all through
   `UserGameSettings` and `GuiService`, saved per user. Voice chat,
   translations and badge visibility need Roblox's servers and say so.
+- [x] **Emotes menu, like the real client**: the wheel on `.` (measured on
+  Sober and the macOS client: size, slots, pictures, hover, text, the R15
+  and unavailable notices, no animation), the signed-in player's equipped
+  emotes from the avatar API (cached) or the game's own, picks by click or
+  1 to 8, movement closing it and ending the emote, the top bar menu
+  button's dropdown with its Emotes entry (Select, A and the D-pad on a pad),
+  the left stick, A and B on the open wheel, `GuiService`
+  `EmotesMenuOpen`, `SetCoreGuiEnabled(EmotesMenu)`, `UserEmotesEnabled`,
+  `Humanoid:PlayEmote` (conformance test `Emotes`).
 - [x] **Character sounds**: our own `RbxCharacterSounds`, measured on the
   real client (conformance test `CharacterSounds`): footsteps, jump,
   landing, falling, climbing, swimming, splash, getting up and death, the
@@ -3670,6 +3679,23 @@ and written down as goldens. Plan and status in
   `WaterEntry`): the fall keeps its speed until the root is in, R15
   swimmers stop harder than R6 ones, a swimmer bounces off a pool's bottom
   and keeps swimming, and swimming out the side gets up and falls.
+- [x] **Swimming like the real client** (conformance test `SwimMove`):
+  Move's vertical part dives and climbs, the camera steers in 3D, the root
+  leans into the stroke, swimmers turn faster, an R6 glides to a stop, Jump
+  held under water rises, and jumping out only works near the surface.
+  Jump held from deep hops out like Roblox's, an R6 stands on a shelf it
+  stops over, the R6 jump-out state sequence and the 3 stud ledge match.
+  Still off: the 1 stud ledge (the colliders don't tilt with the lean),
+  the R15 3 stud ledge's second hop, steering up at 45 degrees, level
+  swim drift, and the R6 24 stud drop's bottom bounce.
+- [x] **Underwater look** (fidelity refs recorded in Roséline on the Play
+  sandbox): fog in `WaterColor` that closes in with `WaterTransparency`,
+  and the surface seen from below. Roblox has no built-in underwater
+  muffle (games add an `EqualizerSoundEffect` themselves), so neither do we.
+- [x] **Terrain a script fills at run time shows in every Local Run view**,
+  Play and Server & Clients alike, including a fill on the server's first
+  frame before anyone joined, clears and material swaps, re-meshing only
+  the chunks that changed.
 - [x] **Orthographic Play camera**: with the Orthographic Camera beta on, a
   game camera set to Orthographic draws flat over black, and
   `WorldToViewportPoint`/`WorldToScreenPoint`/`ViewportPointToRay`/

@@ -132,3 +132,122 @@ end)"
     assert!(dancing.contains("dance/"), "{dancing}");
     assert!(session.clients[0].sim.take_chat().is_empty());
 }
+
+/// What the main pose does from Space on, one Heartbeat at a time: `start
+/// <pose>` when a track comes in, `solo <pose>` when it plays alone at full
+/// weight. A tap on Space, then 1.5 s for the landing to settle. `r15`
+/// plays a block R15 instead of the noob.
+fn poses_through_a_jump(walking: bool, r15: bool) -> Vec<String> {
+    let mut dom = place(&format!(
+        "{PLAYING}local was = {{}}
+local solo = ''
+game:GetService('RunService').Heartbeat:Connect(function()
+    local now = {{}}
+    for _, t in a:GetPlayingAnimationTracks() do
+        local pose = t.Animation.Parent.Name
+        if pose ~= 'mood' then
+            if not was[pose] and pose == 'jump' then print('pose rig', h.RigType.Name) end
+            now[pose] = t
+            if not was[pose] then print('pose start', pose) end
+        end
+    end
+    was = now
+    local only = next(now)
+    if only and next(now, only) == nil and now[only].WeightCurrent > 0.99 and solo ~= only then
+        solo = only
+        print('pose solo', only)
+    end
+end)"
+    ));
+    if r15 {
+        // The conformance harness's plain-part R15, as StarterCharacter.
+        let sss = dom
+            .root_refs()
+            .iter()
+            .copied()
+            .find(|r| {
+                dom.get(*r)
+                    .is_some_and(|i| i.class() == "ServerScriptService")
+            })
+            .expect("ServerScriptService");
+        let harness = dom.new_instance("ModuleScript", "Harness", Some(sss));
+        let source = include_str!("../conformance/tests/Harness.luau");
+        let _ = dom.set_property(harness, "Source", Variant::String(source.into()));
+        let script = dom.new_instance("Script", "R15", Some(sss));
+        let source =
+            "local rig = require(script.Parent.Harness).character(Vector3.zero, 'R15', nil, true)
+rig.Name = 'StarterCharacter'
+rig.Parent = game:GetService('StarterPlayer')";
+        let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+        dom.take_changes();
+    }
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(1.0);
+    if walking {
+        key(&mut session, "W", true);
+        session.run_for(0.6);
+    }
+    session.clients[0].sim.take_output();
+    key(&mut session, "Space", true);
+    session.run_for(0.1);
+    key(&mut session, "Space", false);
+    session.run_for(1.5);
+    session.clients[0]
+        .sim
+        .take_output()
+        .lines()
+        .iter()
+        .filter_map(|l| l.strip_prefix("pose ").map(str::to_owned))
+        .collect()
+}
+
+fn rig(r15: bool) -> &'static str {
+    if r15 {
+        "rig R15"
+    } else {
+        "rig R6"
+    }
+}
+
+/// One jump, not cut short by the airborne speed: the jump plays alone,
+/// the fall crossfades in before the landing (a flat jump lasts about
+/// 0.53 s; the fall comes 0.31 s in), then the ground pose takes over.
+#[test]
+fn a_standing_jump_plays_jump_then_fall_then_idles() {
+    for r15 in [false, true] {
+        let poses = poses_through_a_jump(false, r15);
+        assert_eq!(
+            poses,
+            [
+                rig(r15),
+                "start jump",
+                "solo jump",
+                "start fall",
+                "start idle",
+                "solo idle"
+            ],
+            "{poses:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_running_jump_plays_jump_then_fall_then_runs_again() {
+    for r15 in [false, true] {
+        let poses = poses_through_a_jump(true, r15);
+        assert_eq!(
+            poses,
+            [
+                rig(r15),
+                "start jump",
+                "solo jump",
+                "start fall",
+                "start run",
+                "solo run"
+            ],
+            "{poses:#?}"
+        );
+    }
+}

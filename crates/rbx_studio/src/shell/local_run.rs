@@ -31,6 +31,7 @@ mod live_prompt;
 pub(in crate::shell) mod mcp;
 mod offline;
 pub(in crate::shell) mod owners;
+mod playtest;
 mod remote;
 mod replay;
 mod sound;
@@ -86,6 +87,9 @@ struct Running {
     pad: Option<rbx_play::gamepad::PadState>,
     /// Playing a recording back instead of taking input.
     replay: Option<replay::ReplayState>,
+    /// What the Playtests dock records of the run; `None` in a replay and
+    /// with recording off.
+    playtest: Option<playtest::Sampler>,
     /// Server & Clients: the session shows in a test window, a tab per
     /// peer (see `windows`), this window keeps the edited place.
     windowed: bool,
@@ -278,20 +282,34 @@ pub(super) fn perf_sample(
 
 /// The pad's inputs as the game gets them past the core GUI: Start and,
 /// while the Escape menu is up, every button work the menu (see
-/// `CoreGuiView::gamepad`), and the game hears none of what it took.
+/// `CoreGuiView::gamepad`), the left stick points at the emotes wheel's
+/// slots while it's up (`CoreGuiView::left_stick`), and the game hears none
+/// of what they took.
 pub(super) fn pad_through_menu(
     inputs: Vec<rbx_sim::Input>,
     core: &mut crate::workspace_view::core_gui::CoreGuiView,
 ) -> Vec<rbx_sim::Input> {
-    inputs
+    use rbx_sim::Input;
+    let mut kept: Vec<Input> = inputs
         .into_iter()
         .filter(|input| match input {
-            rbx_sim::Input::GamepadButton {
+            Input::GamepadButton {
                 code, down: true, ..
             } => !core.gamepad(code),
+            Input::GamepadAxis { code, position, .. } if code == "Thumbstick1" => {
+                !core.left_stick(position[0], position[1])
+            }
             _ => !core.menu_open(),
         })
-        .collect()
+        .collect();
+    if core.take_stick_release() {
+        kept.push(Input::GamepadAxis {
+            pad: 1,
+            code: "Thumbstick1".into(),
+            position: [0.0; 3],
+        });
+    }
+    kept
 }
 
 /// The most local players a test runs (Studio's Server & Clients count
@@ -977,6 +995,8 @@ impl Shell {
             });
         }
         let windowed = windows.is_some();
+        // Every Play records for the Playtests dock, as the legacy one does.
+        self.playtests_session_start();
         // Play (local) shows the server under the loading screen until
         // its players joined; Server & Clients opens their windows then.
         let view = rbx_sim::Peer::Server;
@@ -994,7 +1014,17 @@ impl Shell {
             let history = std::mem::replace(&mut self.history, History::new(DEFAULT_CAP));
             let selection = self.selected_all().to_vec();
             self.deselect(cx);
-            (stash_edited(&mut self.dom, shown), history, selection)
+            let edited = stash_edited(&mut self.dom, shown);
+            // What the run has that the edited place hasn't, its `Terrain`
+            // and whatever its scripts did before the first tick, reaches
+            // the viewport now: nothing would report it later.
+            let changes = changes_between(&edited, &self.dom);
+            if !changes.is_empty() {
+                let snapshots = self.dom.snapshot(&changes);
+                self.viewport
+                    .update(cx, |viewport, _| viewport.apply_changes(snapshots, changes));
+            }
+            (edited, history, selection)
         };
         let task = cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -1026,6 +1056,7 @@ impl Shell {
             player: kept,
             pad: None,
             replay: None,
+            playtest: playtest::Sampler::new(self.playtests.rate_hz),
             windowed,
             windows: Vec::new(),
             test_window: None,
@@ -1351,6 +1382,7 @@ impl Shell {
         }
         if replay.is_none() {
             self.play.live.local.recording = session.recording();
+            self.playtests_session_end(cx);
         }
         let seconds = session.time();
         session.shutdown();
@@ -1609,6 +1641,9 @@ impl Shell {
                 break;
             }
         }
+        if let Some(sampler) = run.playtest.as_mut() {
+            playtest::feed(&mut self.playtests.recorder, sampler.take(&run.session));
+        }
         if capture {
             let events = run.session.take_remote_events();
             run.remotes.borrow_mut().take(events, run.session.time());
@@ -1703,6 +1738,10 @@ impl Shell {
         for i in 0..run.session.clients.len() {
             if let Some(sim) = run.session.sim_mut(rbx_sim::Peer::Client(i)) {
                 let lines = sim.take_chat();
+                if let Some(sampler) = &run.playtest {
+                    let said = sampler.chat(&run.session, i, &lines);
+                    playtest::feed(&mut self.playtests.recorder, said);
+                }
                 if run.view == rbx_sim::Peer::Client(i) {
                     chat = lines;
                 }
@@ -1756,6 +1795,8 @@ impl Shell {
             match action {
                 CoreAction::Say(text) => run.session.act(run.view, Action::Chat(text)),
                 CoreAction::Reset => run.session.act(run.view, Action::Reset),
+                CoreAction::EmotesMenu(open) => run.session.act(run.view, Action::EmotesMenu(open)),
+                CoreAction::PlayEmote(slot) => run.session.act(run.view, Action::PlayEmote(slot)),
                 CoreAction::Settings(_) => {}
                 CoreAction::Purchase(bought) => {
                     if let Some(prompt) = run.prompts.pop_front() {
@@ -1787,6 +1828,10 @@ impl Shell {
         );
         mirror(&viewed.dom(), &mut self.dom, &changes);
         let output = run.session.take_output();
+        if run.playtest.is_some() {
+            let logs = playtest::output_logs(run.session.time(), &output);
+            playtest::feed(&mut self.playtests.recorder, logs);
+        }
         self.dom.take_changes();
         push_rows(&mut self.output, output, run.playing);
         if follows && viewing_client {
@@ -2029,6 +2074,55 @@ mod tests {
                 "ServerStorage.Game.integration.spec"
             ]
         );
+    }
+
+    /// The run's server has a `Terrain` the edited place lacks, filled by a
+    /// script before the first tick: the start hands the viewport both.
+    #[test]
+    fn the_runs_terrain_and_an_early_fill_reach_the_viewport_at_start() {
+        let mut place = rbx_sim::conformance::bare_place();
+        let scripts = *place
+            .root_refs()
+            .iter()
+            .find(|r| {
+                place
+                    .get(**r)
+                    .is_some_and(|i| i.class() == "ServerScriptService")
+            })
+            .expect("bare_place has ServerScriptService");
+        let script = place.new_instance("Script", "Fill", Some(scripts));
+        let fill = "workspace.Terrain:FillBlock(CFrame.new(0, -8, 0), Vector3.new(16, 8, 16), \
+                    Enum.Material.Water)";
+        let _ = place.set_property(script, "Source", Variant::String(fill.into()));
+        for saved in super::all_refs(&place) {
+            if place.get(saved).is_some_and(|i| i.class() == "Terrain") {
+                place.remove(saved);
+            }
+        }
+        place.take_changes();
+        let mut session = rbx_sim::Session::new(place.clone()).expect("the place runs");
+        session.start();
+        let shown = session
+            .sim(rbx_sim::Peer::Server)
+            .expect("server")
+            .dom()
+            .clone();
+        let terrain = super::all_refs(&shown)
+            .into_iter()
+            .find(|r| shown.get(*r).is_some_and(|i| i.class() == "Terrain"))
+            .expect("the run has a Terrain");
+        assert!(place.get(terrain).is_none());
+        let grid = match shown.get(terrain).unwrap().properties().get("SmoothGrid") {
+            Some(Variant::Unknown { raw, .. }) => raw.clone(),
+            Some(Variant::String(text)) => text.clone().into_bytes(),
+            _ => Vec::new(),
+        };
+        let grid = rbx_terrain::smooth_grid::decode(&grid).unwrap_or_default();
+        assert!(
+            grid.get([0, -2, 0]).water_fraction() > 0.0,
+            "filled before the first tick"
+        );
+        assert!(changes_between(&place, &shown).contains(&rbx_dom::Change::Added(terrain)));
     }
 
     #[test]

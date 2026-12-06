@@ -1,6 +1,7 @@
 //! Appearance › Theme's cards, one per listed theme. The built-in themes,
 //! Default, High contrast and Light, are small windows drawn in
-//! their own palette; an installed theme shows its preview image.
+//! their own palette; an installed theme shows its preview image, or, with
+//! none it can show, a window drawn in its own palette too.
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -28,6 +29,10 @@ fn mini(id: &str) -> Mini {
     let palette = theme::ThemePack::embedded(id)
         .expect("built-in themes always load")
         .palette;
+    mini_of(&palette)
+}
+
+fn mini_of(palette: &theme::Palette) -> Mini {
     Mini {
         body: palette.color("dock"),
         chrome: palette.color("black"),
@@ -50,6 +55,73 @@ static CARDS: std::sync::LazyLock<[Mini; 5]> = std::sync::LazyLock::new(|| {
     ]
 });
 
+/// The installed themes the cards can't show a preview image for, and the
+/// theme folders left out of the list, each with what to tell the author.
+/// Read when the list is: each drawn face loads its theme.
+#[derive(Default)]
+pub(in crate::shell::settings_window) struct Faces {
+    /// By theme id: the window drawn from the theme's palette (Default's
+    /// when the theme doesn't load) and why its preview couldn't be used,
+    /// when it names one.
+    drawn: Vec<(String, Mini, Option<String>)>,
+    /// By folder name, with what is wrong with its manifest.
+    pub(in crate::shell::settings_window) unlisted: Vec<(String, String)>,
+}
+
+impl Faces {
+    pub(in crate::shell::settings_window) fn read(listed: &[(String, theme::Manifest)]) -> Self {
+        let Some(themes) = theme::themes_dir() else {
+            return Faces::default();
+        };
+        let drawn = listed
+            .iter()
+            .filter(|(id, manifest)| {
+                builtin_name(id).is_none() && theme::preview(&themes, id, manifest).is_none()
+            })
+            .map(
+                |(id, manifest)| match theme::ThemePack::load_from(&themes, id) {
+                    Ok(pack) => (
+                        id.clone(),
+                        mini_of(&pack.palette),
+                        manifest.preview_problem(&themes.join(id)),
+                    ),
+                    Err(err) => (id.clone(), mini(theme::DEFAULT_ID), Some(err)),
+                },
+            )
+            .collect();
+        Faces {
+            drawn,
+            unlisted: theme::unlisted(&themes),
+        }
+    }
+
+    /// What the cards say under them: a theme drawn for a broken preview,
+    /// a folder left out, one line each.
+    fn notes(&self, listed: &[(String, theme::Manifest)]) -> Vec<SharedString> {
+        let drawn = self.drawn.iter().filter_map(|(id, _, problem)| {
+            let problem = problem.as_ref()?;
+            let name = listed.iter().find(|(listed, _)| listed == id)?;
+            Some(
+                t!(
+                    "settingswindow2-theme-preview-drawn",
+                    theme = name.1.name,
+                    problem = problem
+                )
+                .into(),
+            )
+        });
+        let unlisted = self.unlisted.iter().map(|(folder, problem)| {
+            t!(
+                "settingswindow2-theme-unlisted",
+                folder = folder,
+                problem = problem
+            )
+            .into()
+        });
+        drawn.chain(unlisted).collect()
+    }
+}
+
 /// `color` over `under`, both straight.
 fn over(color: Rgba, under: Rgba) -> Rgba {
     let mix = |c: f32, u: f32| c * color.a + u * (1. - color.a);
@@ -66,7 +138,9 @@ impl SettingsWindow {
         let current = self.shell.read(cx).appearance.theme.clone();
         let current = current.as_deref().unwrap_or(theme::DEFAULT_ID);
         let themes = theme::themes_dir();
-        div()
+        let faces = &self.appearance.faces;
+        let notes = faces.notes(&self.appearance.listed);
+        let grid = div()
             .grid()
             .grid_cols(3)
             .gap(px(10.))
@@ -98,11 +172,14 @@ impl SettingsWindow {
                             "{} \u{b7} {}",
                             manifest.author, manifest.version
                         )),
-                        Face::Image(
-                            themes
-                                .as_deref()
-                                .and_then(|dir| theme::preview(dir, id, manifest)),
-                        ),
+                        match faces.drawn.iter().find(|(drawn, ..)| drawn == id) {
+                            Some((_, mini, _)) => Face::Drawn(mini),
+                            None => Face::Image(
+                                themes
+                                    .as_deref()
+                                    .and_then(|dir| theme::preview(dir, id, manifest)),
+                            ),
+                        },
                     ),
                 };
                 let pick = id.clone();
@@ -110,6 +187,15 @@ impl SettingsWindow {
                     .id(SharedString::from(format!("theme-{id}")))
                     .cursor_pointer()
                     .on_click(self.set(move |shell, cx| shell.pick_theme(&pick, cx)))
+            }));
+        v_flex()
+            .child(grid)
+            .children(notes.into_iter().map(|note| {
+                text(11.5, 16.)
+                    .px(px(16.))
+                    .pb(px(12.))
+                    .text_color(tokens::text_error())
+                    .child(note)
             }))
             .into_any_element()
     }

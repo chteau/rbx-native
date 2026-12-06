@@ -144,8 +144,11 @@ fn an_invalid_download_leaves_the_installed_theme_untouched() {
     )
     .unwrap();
 
-    // No preview image: the manifest does not validate.
-    let broken = zip(&[("r/manifest.json", MANIFEST)]);
+    // A manifest missing its required fields does not validate.
+    let broken = zip(&[
+        ("r/manifest.json", br#"{"name":"Dusk"}"#),
+        ("r/preview.png", b"v2"),
+    ]);
     assert!(install_archive(&themes, "dusk", &broken).is_err());
     // A bad colour in theme.json fails the same way.
     let bad_colour = zip(&[

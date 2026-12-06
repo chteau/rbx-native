@@ -132,11 +132,13 @@ fn the_default_theme_is_complete_and_ships_its_preview() {
     assert_eq!(pack.manifest.author, "@chteau");
     assert!(pack.icons.is_none(), "Default draws the built-in icon kit");
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/themes/default");
-    Manifest::parse(
-        &fs::read_to_string(assets.join("manifest.json")).unwrap(),
-        Some(&assets),
-    )
-    .expect("the preview image exists beside the manifest");
+    let manifest =
+        Manifest::parse(&fs::read_to_string(assets.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(
+        manifest.preview_problem(&assets),
+        None,
+        "the preview image exists beside the manifest"
+    );
     let png = fs::read(assets.join(&pack.manifest.preview)).unwrap();
     assert_eq!(&png[1..4], b"PNG");
 }
@@ -312,21 +314,82 @@ fn a_blurred_background_paints_a_cached_softened_copy() {
 // ---------------------------------------------------------------- packs
 
 #[test]
-fn a_manifest_needs_every_field_and_a_preview_inside_the_theme() {
-    let dir = scratch();
-    write(&dir, "preview.png", b"png");
-    assert!(Manifest::parse(MANIFEST, Some(&dir)).is_ok());
-
+fn a_manifest_needs_every_field_but_the_preview() {
+    assert!(Manifest::parse(MANIFEST).is_ok());
+    let without = r#"{"name":"Dusk","author":"a","description":"d","version":"1"}"#;
+    assert_eq!(Manifest::parse(without).unwrap().preview, "");
     for bad in [
         r#"{"name":"Dusk"}"#,
         r#"{"name":" ","author":"a","description":"d","version":"1","preview":"preview.png"}"#,
-        r#"{"name":"Dusk","author":"a","description":"d","version":"1","preview":"none.png"}"#,
-        r#"{"name":"Dusk","author":"a","description":"d","version":"1","preview":"../preview.png"}"#,
     ] {
-        assert!(Manifest::parse(bad, Some(&dir)).is_err(), "{bad}");
+        assert!(Manifest::parse(bad).is_err(), "{bad}");
     }
     let long = MANIFEST.replace("Dusk", &"x".repeat(65));
-    assert!(Manifest::parse(&long, Some(&dir)).is_err());
+    assert!(Manifest::parse(&long).is_err());
+}
+
+#[test]
+fn a_preview_must_be_an_image_inside_the_theme_to_show() {
+    let dir = scratch();
+    write(&dir, "preview.png", b"png");
+    write(&dir, "notes.txt", b"hi");
+    let with = |preview: &str| {
+        Manifest::parse(&MANIFEST.replace("preview.png", preview))
+            .unwrap()
+            .preview_problem(&dir)
+    };
+    assert_eq!(with("preview.png"), None);
+    for bad in ["none.png", "../preview.png", "notes.txt"] {
+        assert!(with(bad).is_some_and(|why| why.contains(bad)), "{bad}");
+    }
+    let without = r#"{"name":"Dusk","author":"a","description":"d","version":"1"}"#;
+    assert_eq!(
+        Manifest::parse(without).unwrap().preview_problem(&dir),
+        None
+    );
+}
+
+/// A folder without its preview image still loads and is listed (its card
+/// is drawn from its colours), and the load says what is wrong.
+#[test]
+fn a_theme_without_its_preview_image_is_listed_and_loads_with_a_warning() {
+    let themes = scratch();
+    let dir = theme(&themes, "dusk", Some(r##"{"colors":{"dock":"#201810"}}"##));
+    fs::remove_file(dir.join("preview.png")).unwrap();
+    let listed: Vec<String> = pack::installed(&themes)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert!(listed.contains(&"dusk".to_owned()), "{listed:?}");
+    assert_eq!(
+        pack::preview(&themes, "dusk", &Manifest::parse(MANIFEST).unwrap()),
+        None
+    );
+    let pack = ThemePack::load_from(&themes, "dusk").unwrap();
+    assert_eq!(pack.palette.color("dock"), rgb(0x201810));
+    assert!(
+        pack.warnings.iter().any(|w| w.contains("preview.png")),
+        "{:?}",
+        pack.warnings
+    );
+    assert!(pack::unlisted(&themes).is_empty());
+}
+
+#[test]
+fn unlisted_names_each_broken_theme_folder_with_why() {
+    let themes = scratch();
+    theme(&themes, "fine", None);
+    write(&themes, "broken/manifest.json", b"{}");
+    fs::create_dir_all(themes.join("empty")).unwrap();
+    let unlisted = pack::unlisted(&themes);
+    let folders: Vec<&str> = unlisted.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(folders, ["broken", "empty"]);
+    assert!(
+        unlisted[0].1.starts_with("manifest.json"),
+        "{}",
+        unlisted[0].1
+    );
+    assert!(unlisted[1].1.contains("manifest.json"), "{}", unlisted[1].1);
 }
 
 #[test]

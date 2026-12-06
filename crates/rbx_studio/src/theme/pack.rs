@@ -3,7 +3,7 @@
 //! error message and never a half-switched editor.
 //!
 //! ```text
-//! <config>/themes/<id>/manifest.json   required: name, author, description, version, preview
+//! <config>/themes/<id>/manifest.json   required: name, author, description, version; optional: preview
 //! <config>/themes/<id>/theme.json      optional: colours, sizes, effects (see `palette`)
 //! <config>/themes/<id>/widgets.json    optional: a GPUI Kit `ThemeSet` for the toolkit's widgets
 //! <config>/themes/<id>/icons/*.svg     optional: an icon pack (see `packs::IconOverlay`)
@@ -80,55 +80,59 @@ pub(crate) struct Manifest {
     pub(crate) author: String,
     pub(crate) description: String,
     pub(crate) version: String,
-    /// Relative to the theme folder.
+    /// Relative to the theme folder. Empty when the theme has none: its
+    /// card is then drawn from its own colours.
+    #[serde(default)]
     pub(crate) preview: String,
 }
 
 impl Manifest {
-    /// Every field present, non-blank and of a length a chooser can lay out.
-    /// With a `dir`, the preview must also be an image inside it.
-    pub(crate) fn parse(json: &str, dir: Option<&Path>) -> Result<Self, String> {
+    /// Every required field present and non-blank, and every field of a
+    /// length a chooser can lay out.
+    pub(crate) fn parse(json: &str) -> Result<Self, String> {
         let manifest: Manifest =
             serde_json::from_str(json).map_err(|err| format!("manifest.json: {err}"))?;
-        for (field, value, max) in [
-            ("name", &manifest.name, 64),
-            ("author", &manifest.author, 64),
-            ("description", &manifest.description, 500),
-            ("version", &manifest.version, 32),
-            ("preview", &manifest.preview, 256),
+        for (field, value, max, required) in [
+            ("name", &manifest.name, 64, true),
+            ("author", &manifest.author, 64, true),
+            ("description", &manifest.description, 500, true),
+            ("version", &manifest.version, 32, true),
+            ("preview", &manifest.preview, 256, false),
         ] {
-            if value.trim().is_empty() {
+            if required && value.trim().is_empty() {
                 return Err(t!("theme-manifest-field-empty", field = field));
             }
             if value.chars().count() > max {
                 return Err(t!("theme-manifest-field-long", field = field, max = max));
             }
         }
-        if let Some(dir) = dir {
-            let preview = inside(dir, &manifest.preview).ok_or_else(|| {
-                t!(
-                    "theme-preview-outside",
-                    preview = format!("{:?}", manifest.preview)
-                )
-            })?;
-            let is_image = matches!(
-                preview
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(str::to_lowercase)
-                    .as_deref(),
-                Some("png" | "jpg" | "jpeg" | "webp")
-            );
-            let fits = fs::metadata(&preview)
-                .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_IMAGE_BYTES);
-            if !is_image || !fits {
-                return Err(t!(
-                    "theme-preview-not-image",
-                    preview = format!("{:?}", manifest.preview)
-                ));
-            }
-        }
         Ok(manifest)
+    }
+
+    /// Why the preview the manifest names can't be shown from `dir`, the
+    /// theme's folder: outside it, missing, too big or not an image. `None`
+    /// when it can, or when the manifest names none. A theme with a bad
+    /// preview still loads and is listed; this is what its card and the
+    /// Output dock tell the author.
+    pub(crate) fn preview_problem(&self, dir: &Path) -> Option<String> {
+        if self.preview.trim().is_empty() {
+            return None;
+        }
+        let quoted = format!("{:?}", self.preview);
+        let Some(preview) = inside(dir, &self.preview) else {
+            return Some(t!("theme-preview-outside", preview = quoted));
+        };
+        let is_image = matches!(
+            preview
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_lowercase)
+                .as_deref(),
+            Some("png" | "jpg" | "jpeg" | "webp")
+        );
+        let fits = fs::metadata(&preview)
+            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_IMAGE_BYTES);
+        (!is_image || !fits).then(|| t!("theme-preview-not-image", preview = quoted))
     }
 }
 
@@ -151,7 +155,7 @@ impl ThemePack {
     pub(crate) fn builtin() -> Self {
         ThemePack {
             id: DEFAULT_ID.to_owned(),
-            manifest: Manifest::parse(DEFAULT_MANIFEST_JSON, None)
+            manifest: Manifest::parse(DEFAULT_MANIFEST_JSON)
                 .expect("assets/themes/default/manifest.json is a valid manifest"),
             dir: None,
             palette: Palette::builtin().clone(),
@@ -172,7 +176,7 @@ impl ThemePack {
             let (palette, warnings) = palette::build(Some(&palette::parse(theme)?), None)?;
             Ok(ThemePack {
                 id: id.to_owned(),
-                manifest: Manifest::parse(manifest, None)?,
+                manifest: Manifest::parse(manifest)?,
                 dir: None,
                 widgets: widgets_config(widgets, palette.mode)?,
                 palette,
@@ -214,12 +218,13 @@ impl ThemePack {
     /// checks a download before it replaces anything.
     pub(super) fn read(id: &str, dir: &Path) -> Result<Self, String> {
         let dir = dir.to_path_buf();
-        let manifest = Manifest::parse(&read_json(&dir.join("manifest.json"))?, Some(&dir))?;
+        let manifest = Manifest::parse(&read_json(&dir.join("manifest.json"))?)?;
         let theme_file = match optional_json(&dir.join("theme.json"))? {
             Some(json) => Some(palette::parse(&json)?),
             None => None,
         };
-        let (palette, warnings) = palette::build(theme_file.as_ref(), Some(&dir))?;
+        let (palette, mut warnings) = palette::build(theme_file.as_ref(), Some(&dir))?;
+        warnings.extend(manifest.preview_problem(&dir));
         let widgets = match optional_json(&dir.join("widgets.json"))? {
             Some(json) => follow_palette(widgets_config(&json, palette.mode)?, &palette, false),
             None if palette.mode == ThemeMode::Light => follow_palette(
@@ -334,22 +339,29 @@ pub(crate) fn themes_dir() -> Option<PathBuf> {
     default_config_dir().map(|dir| dir.join("themes"))
 }
 
-/// Default and the other themes shipped inside the editor first, then
-/// every installed theme with a valid manifest, by name. What a theme
-/// chooser lists.
-pub(crate) fn installed(themes: &Path) -> Vec<(String, Manifest)> {
-    let mut found: Vec<(String, Manifest)> = fs::read_dir(themes)
+/// Every installed theme folder, with its manifest or why it has none
+/// that can be listed.
+fn scan(themes: &Path) -> impl Iterator<Item = (String, Result<Manifest, String>)> + '_ {
+    fs::read_dir(themes)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|entry| entry.path().is_dir())
         .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
         .filter(|id| is_plain_name(id) && !is_reserved(id))
-        .filter_map(|id| {
-            let dir = themes.join(&id);
-            let json = read_json(&dir.join("manifest.json")).ok()?;
-            Some((id, Manifest::parse(&json, Some(&dir)).ok()?))
+        .map(|id| {
+            let manifest = read_json(&themes.join(&id).join("manifest.json"))
+                .and_then(|json| Manifest::parse(&json));
+            (id, manifest)
         })
+}
+
+/// Default and the other themes shipped inside the editor first, then
+/// every installed theme with a valid manifest, by name. What a theme
+/// chooser lists.
+pub(crate) fn installed(themes: &Path) -> Vec<(String, Manifest)> {
+    let mut found: Vec<(String, Manifest)> = scan(themes)
+        .filter_map(|(id, manifest)| Some((id, manifest.ok()?)))
         .collect();
     found.sort_by_cached_key(|(id, manifest)| (manifest.name.to_lowercase(), id.clone()));
     let embedded = [DEFAULT_ID]
@@ -360,14 +372,29 @@ pub(crate) fn installed(themes: &Path) -> Vec<(String, Manifest)> {
     embedded.chain(found).collect()
 }
 
+/// The theme folders [`installed`] leaves out, by folder name, each with
+/// what is wrong with its manifest, so a chooser can say so rather than
+/// drop them silently.
+pub(crate) fn unlisted(themes: &Path) -> Vec<(String, String)> {
+    let mut skipped: Vec<(String, String)> = scan(themes)
+        .filter_map(|(id, manifest)| Some((id, manifest.err()?)))
+        .collect();
+    skipped.sort();
+    skipped
+}
+
 /// The preview image of an installed theme, for a chooser's card. `None`
-/// for the built-in themes (they are drawn) and for a preview that is
-/// missing, not a file, or outside the theme folder.
+/// for the built-in themes (they are drawn) and for a theme with no usable
+/// preview (see [`Manifest::preview_problem`]).
 pub(crate) fn preview(themes: &Path, id: &str, manifest: &Manifest) -> Option<PathBuf> {
-    if is_reserved(id) || !is_plain_name(id) {
+    if is_reserved(id) || !is_plain_name(id) || manifest.preview.trim().is_empty() {
         return None;
     }
-    inside(&themes.join(id), &manifest.preview).filter(|path| path.is_file())
+    let dir = themes.join(id);
+    if manifest.preview_problem(&dir).is_some() {
+        return None;
+    }
+    inside(&dir, &manifest.preview)
 }
 
 /// Deletes an installed theme's folder. The themes shipped inside the
@@ -456,6 +483,7 @@ mod preview_tests {
         assert_eq!(preview(&root, "mine", &manifest("missing.png")), None);
         assert_eq!(preview(&root, "mine", &manifest("../mine/p.png")), None);
         assert_eq!(preview(&root, DEFAULT_ID, &manifest("p.png")), None);
+        assert_eq!(preview(&root, "mine", &manifest("")), None);
         let _ = fs::remove_dir_all(&root);
     }
 }

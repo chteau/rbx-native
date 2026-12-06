@@ -1,23 +1,22 @@
 //! Keyboard → pad mappings, one set per device, and the emulator's saved
 //! choices in `<config>/controller_emulator.json`.
 //!
-//! Defaults, the same on every pad (positional, so `Space` is Xbox A and
-//! PlayStation Cross alike):
+//! Defaults, the same on every pad (positional, so `9` is Xbox A and
+//! PlayStation Cross alike), as Studio's Controller Emulator ships them:
 //!
 //! | Keys | Control |
 //! |---|---|
 //! | W A S D | left stick |
 //! | I J K L | right stick |
-//! | arrow keys | D-pad |
-//! | Space / F / R / T | south / east / west / north face button |
-//! | Q / E | left / right bumper |
-//! | Z / C | left / right trigger (fully pulled) |
-//! | X / M | left / right stick click |
-//! | Backspace / Enter / Home | select / start / home |
+//! | 1 / 3 / 2 / 4 | D-pad up / down / left / right |
+//! | 9 / 0 / 8 / 7 | south / east / west / north face button |
+//! | R / O | left / right bumper |
+//! | E / P | left / right trigger (fully pulled) |
+//! | F / H | left / right stick click |
+//! | Q / U | select / start |
 //!
-//! WASD and IJKL keep both hands on home-row clusters, as the two thumbs
-//! sit on a pad; the arrows stay free for the D-pad, which games use for
-//! menus.
+//! Home has no key, as in Studio. A device the user remapped keeps its own
+//! map; only the others follow these.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -141,21 +140,20 @@ pub(super) fn defaults() -> Bindings {
             .zip(keys)
     };
     let buttons = [
-        (South, "space"),
-        (East, "f"),
-        (West, "r"),
-        (North, "t"),
-        (LeftBumper, "q"),
-        (RightBumper, "e"),
-        (Select, "backspace"),
-        (Start, "enter"),
-        (Home, "home"),
-        (LeftStick, "x"),
-        (RightStick, "m"),
-        (DpadUp, "up"),
-        (DpadDown, "down"),
-        (DpadLeft, "left"),
-        (DpadRight, "right"),
+        (South, "9"),
+        (East, "0"),
+        (West, "8"),
+        (North, "7"),
+        (LeftBumper, "r"),
+        (RightBumper, "o"),
+        (Select, "q"),
+        (Start, "u"),
+        (LeftStick, "f"),
+        (RightStick, "h"),
+        (DpadUp, "1"),
+        (DpadDown, "3"),
+        (DpadLeft, "2"),
+        (DpadRight, "4"),
     ]
     .map(|(button, key)| (Control::Button(button), key));
     buttons
@@ -163,8 +161,8 @@ pub(super) fn defaults() -> Bindings {
         .chain(stick(Side::Left, ["w", "s", "a", "d"]))
         .chain(stick(Side::Right, ["i", "k", "j", "l"]))
         .chain([
-            (Control::Trigger(Side::Left), "z"),
-            (Control::Trigger(Side::Right), "c"),
+            (Control::Trigger(Side::Left), "e"),
+            (Control::Trigger(Side::Right), "p"),
         ])
         .map(|(control, key)| (control, key.to_owned()))
         .collect()

@@ -168,7 +168,12 @@ impl Bots {
                 };
                 if matches!(
                     logged.action,
-                    Action::Input(_) | Action::Chat(_) | Action::Reset | Action::MenuOpen(_)
+                    Action::Input(_)
+                        | Action::Chat(_)
+                        | Action::Reset
+                        | Action::MenuOpen(_)
+                        | Action::EmotesMenu(_)
+                        | Action::PlayEmote(_)
                 ) {
                     by_client
                         .entry(i)
