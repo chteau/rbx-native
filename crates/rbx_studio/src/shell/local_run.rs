@@ -27,6 +27,7 @@ use super::Shell;
 mod avatars;
 pub(crate) mod badges;
 pub(crate) mod data;
+mod experience;
 mod live_prompt;
 pub(in crate::shell) mod mcp;
 mod offline;
@@ -40,6 +41,7 @@ pub(crate) mod windows;
 use crate::command_bar::Feedback;
 use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
+use crate::workspace_view::core_gui::loading::{Card, LoadingScreen};
 use crate::workspace_view::core_gui::CoreAction;
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
@@ -147,6 +149,9 @@ pub(crate) struct LocalRun {
     here: Option<([f32; 3], [f32; 3])>,
     /// The MCP input tools' steps on this run (see `mcp`).
     mcp: mcp::Mcp,
+    /// The loading screen's experience card, from the last Play's start (a
+    /// teleport's run keeps it).
+    card: Option<Arc<Card>>,
 }
 
 impl Default for LocalRun {
@@ -165,6 +170,7 @@ impl Default for LocalRun {
             live_prompt: None,
             here: None,
             mcp: mcp::Mcp::default(),
+            card: None,
         }
     }
 }
@@ -867,17 +873,21 @@ impl Shell {
         );
         cx.notify();
         let universe = crate::home::link_of(&self.path).map_or(0, |l| l.universe_id);
+        let path = self.path.clone();
         cx.spawn(async move |this, cx| {
-            let (player, badges) = cx
+            let (player, badges, card) = cx
                 .background_executor()
                 .spawn(async move {
                     let player = avatars::resolve();
                     let badges = badges::resolve(universe, player.0.user_id);
-                    (player, badges)
+                    let verified = badges.verified.contains(&player.0.user_id);
+                    let card = experience::resolve(universe, &path, &player.0, verified);
+                    (player, badges, card)
                 })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 shell.play.live.local.starting = false;
+                shell.play.live.local.card = Some(card);
                 if shell.local_run_can_start() {
                     shell
                         .viewport
@@ -1078,8 +1088,13 @@ impl Shell {
             return;
         }
         if playing {
-            self.viewport
-                .update(cx, |viewport, _| viewport.core_gui.joining = true);
+            let card = self.play.live.local.card.clone().unwrap_or_else(|| {
+                let name = self.path.file_stem().unwrap_or_default();
+                Arc::new(Card::new(name.to_string_lossy().into_owned(), None, None))
+            });
+            self.viewport.update(cx, |viewport, _| {
+                viewport.core_gui.loading = Some(LoadingScreen::new(card));
+            });
         }
         // Play's player screens come once the player joins, none before.
         // Run has no player at all and draws StarterGui's screens, as
@@ -1180,6 +1195,11 @@ impl Shell {
             return;
         }
         self.local_run_show(rbx_sim::Peer::Client(0), cx);
+        self.viewport.update(cx, |viewport, _| {
+            if let Some(loading) = viewport.core_gui.loading.as_mut() {
+                loading.joined(Instant::now());
+            }
+        });
     }
 
     /// The shown tree becomes `view`'s.
@@ -1314,10 +1334,13 @@ impl Shell {
         cx.notify();
     }
 
-    /// Play (local) is playing a client in this window's viewport.
+    /// Play (local) is playing a client in this window's viewport, or
+    /// its loading screen is up there while the player joins.
     pub(super) fn local_run_plays_here(&self) -> bool {
         self.play.live.local.running.as_ref().is_some_and(|run| {
-            run.playing && !run.windowed && matches!(run.view, rbx_sim::Peer::Client(_))
+            run.playing
+                && !run.windowed
+                && (run.joining || matches!(run.view, rbx_sim::Peer::Client(_)))
         })
     }
 

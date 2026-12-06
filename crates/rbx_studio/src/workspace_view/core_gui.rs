@@ -11,6 +11,7 @@
 
 mod emotes;
 mod icons;
+pub(crate) mod loading;
 mod perf_stats;
 pub(crate) mod settings_page;
 mod topbar_menu;
@@ -231,9 +232,9 @@ pub(crate) struct CoreGuiView {
     arrived: Arc<Mutex<Vec<(String, Icon)>>>,
     /// Who the People list marks as the owner and as verified.
     pub(crate) badges: crate::shell::local_run::badges::Badges,
-    /// Play (local)'s players are still joining: the server runs its
-    /// first moments under a loading screen.
-    pub(crate) joining: bool,
+    /// Play (local)'s loading screen, from the start until the player is
+    /// in and it has faded (or the game took it down).
+    pub(crate) loading: Option<loading::LoadingScreen>,
     wheel: emotes::Wheel,
     /// The top bar's menu button dropdown.
     top: topbar_menu::TopMenu,
@@ -267,7 +268,7 @@ impl Default for CoreGuiView {
             icons: HashMap::new(),
             arrived: Arc::default(),
             badges: Default::default(),
-            joining: false,
+            loading: None,
             wheel: emotes::Wheel::default(),
             top: topbar_menu::TopMenu::default(),
         }
@@ -658,6 +659,9 @@ impl CoreGuiView {
     /// The sim's latest state; its notifications join the ones still up.
     pub(crate) fn update(&mut self, mut state: CoreGui) {
         let now = Instant::now();
+        if state.loading_screen_removed || self.loading.as_ref().is_some_and(|l| l.done(now)) {
+            self.loading = None;
+        }
         self.toasts
             .retain(|(_, _, at)| now.duration_since(*at) < TOAST);
         for (title, text) in std::mem::take(&mut state.notifications) {
@@ -1104,20 +1108,6 @@ fn toast(title: &str, text: &str) -> Div {
         .when(!text.is_empty(), |this| {
             this.child(div().text_color(rgb(0xc4c6ca)).child(text.to_owned()))
         })
-}
-
-/// The loading screen while Play (local)'s players join.
-fn joining() -> Div {
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgb(0x191b1d))
-        .text_color(rgb(0xc4c6ca))
-        .text_size(tpx(18.))
-        .child(t!("coregui-joining"))
 }
 
 fn kicked(message: &str) -> Div {
@@ -1905,7 +1895,10 @@ impl WorkspaceView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let core = &self.core_gui;
-        if core.state.is_none() && core.kicked.is_none() && core.purchase.is_none() && !core.joining
+        if core.state.is_none()
+            && core.kicked.is_none()
+            && core.purchase.is_none()
+            && core.loading.is_none()
         {
             return None;
         }
@@ -1915,8 +1908,18 @@ impl WorkspaceView {
         if client_font(cx) {
             root = root.font_family(FONT);
         }
-        if core.joining {
-            return Some(root.child(joining()).into_any_element());
+        if let Some(screen) = &core.loading {
+            window.request_animation_frame();
+            let (w, h) = self.viewport.get().size;
+            let scale = window.scale_factor();
+            let size = Size::new(px(w as f32 / scale), px(h as f32 / scale));
+            let close = cx.listener(|view: &mut Self, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                view.core_gui.actions.push(CoreAction::Leave);
+                cx.notify();
+            });
+            let screen = loading::loading_screen(screen, size, Instant::now(), close);
+            return Some(root.child(screen).into_any_element());
         }
         if let Some(state) = &core.state {
             let dead = state.health.is_some_and(|(now, _)| now <= 0.0);

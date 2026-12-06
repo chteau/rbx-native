@@ -6,7 +6,7 @@ coregui-tab-report = Melden
 coregui-tab-help = Hilfe
 
 # Lade- und Rauswurfbildschirme
-coregui-joining = Beitreten…
+coregui-joining-server = Server wird beigetreten
 coregui-disconnected = Verbindung getrennt
 coregui-kicked = Sie wurden aus diesem Erlebnis entfernt.
 coregui-kicked-reason = Sie wurden aus diesem Erlebnis entfernt: { $message }

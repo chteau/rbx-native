@@ -453,16 +453,10 @@ end
 function CONTENT.UnregisterDefaultEncryptionKey(_) end
 function CONTENT.UnregisterEncryptionKey(_) end
 
--- ReplicatedFirst: a Local Run shows no default loading screen to remove,
--- and its join snapshot lands whole.
+-- ReplicatedFirst: a Local Run's join snapshot lands whole.
+-- `RemoveDefaultLoadingScreen` is the simulation's (the editor draws the
+-- loading screen).
 local REPLICATED_FIRST = {}
-
-function REPLICATED_FIRST.RemoveDefaultLoadingScreen(_) end
-function REPLICATED_FIRST.SetDefaultLoadingScreen(_, _show) end
-
-function REPLICATED_FIRST.IsDefaultLoadingScreen(_)
-	return false
-end
 
 function REPLICATED_FIRST.IsFinishedReplicating(_)
 	return true

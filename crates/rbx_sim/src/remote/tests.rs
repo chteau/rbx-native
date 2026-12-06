@@ -210,6 +210,7 @@ fn every_message_and_value_crosses_unchanged() {
                 }],
             }),
             emote_failures: vec![crate::emotes::EmoteFailure::NotR15],
+            loading_screen_removed: false,
         }),
         chat: vec![ChatLine {
             prefix: "a:".into(),

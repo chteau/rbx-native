@@ -218,6 +218,11 @@ pub(crate) fn rasterize(svg: &[u8]) -> Option<Arc<RenderImage>> {
 /// [`rasterize`] onto a `side`-pixel square tile: also the device keyboard
 /// cover's Twemoji.
 pub(crate) fn rasterize_at(svg: &[u8], side: u32) -> Option<Arc<RenderImage>> {
+    to_render_image(rasterize_rgba(svg, side)?, side, side)
+}
+
+/// `svg` onto a `side`-pixel square, as straight (not premultiplied) RGBA.
+pub(crate) fn rasterize_rgba(svg: &[u8], side: u32) -> Option<Vec<u8>> {
     let tree = Tree::from_data(svg, &Options::default()).ok()?;
     let mut pixmap = Pixmap::new(side, side)?;
     let size = tree.size();
@@ -236,7 +241,7 @@ pub(crate) fn rasterize_at(svg: &[u8], side: u32) -> Option<Arc<RenderImage>> {
     // `Pixmap` is premultiplied alpha; `to_render_image`'s consumers (decoded
     // PNG tiles, wgpu readback frames) are not, and the anti-aliased edges
     // every glyph here has would come out darkened without this.
-    let straight: Vec<u8> = pixmap
+    let straight = pixmap
         .pixels()
         .iter()
         .flat_map(|pixel| {
@@ -249,8 +254,7 @@ pub(crate) fn rasterize_at(svg: &[u8], side: u32) -> Option<Arc<RenderImage>> {
             ]
         })
         .collect();
-
-    to_render_image(straight, side, side)
+    Some(straight)
 }
 
 #[cfg(test)]

@@ -79,7 +79,9 @@ pub use new_experience::{
     create_experience, creator_groups, name_experience, own_experiences, CreatedExperience,
     CreatorGroup, OwnExperience,
 };
-pub use places::{place_id_from_link, remember_universe_of_place, PlaceSummary, UserInfo};
+pub use places::{
+    place_id_from_link, remember_universe_of_place, ExperienceCard, PlaceSummary, UserInfo,
+};
 pub use publish::PublishMode;
 pub use retry::rate_limit_waits;
 pub use scopes::{

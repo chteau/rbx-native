@@ -607,9 +607,13 @@ impl Simulation {
     /// the notifications are handed over once.
     pub fn core_gui(&mut self) -> crate::gui::CoreGui {
         let local = self.shared.borrow().players.local;
-        let mut core = crate::gui::CoreGui {
-            notifications: std::mem::take(&mut self.shared.borrow_mut().gui.notifications),
-            ..Default::default()
+        let mut core = {
+            let gui = &mut self.shared.borrow_mut().gui;
+            crate::gui::CoreGui {
+                notifications: std::mem::take(&mut gui.notifications),
+                loading_screen_removed: gui.loading_screen_removed,
+                ..Default::default()
+            }
         };
         let Some(player) = local else {
             return core;
