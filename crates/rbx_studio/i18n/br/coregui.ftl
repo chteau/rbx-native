@@ -6,7 +6,7 @@ coregui-tab-report = Danevell
 coregui-tab-help = Skoazell
 
 # Skrammoù kargañ hag argas
-coregui-joining = O kevreañ…
+coregui-joining-server = O kevreañ ouzh ar servijer
 coregui-disconnected = Digevreet
 coregui-kicked = Argaset oc'h bet eus ar c'hoari-mañ.
 coregui-kicked-reason = Argaset oc'h bet eus ar c'hoari-mañ: { $message }

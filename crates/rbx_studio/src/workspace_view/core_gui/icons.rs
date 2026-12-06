@@ -17,6 +17,8 @@ pub(super) enum Glyph {
     Chat,
     ChatOn,
     Close,
+    /// The loading screen's close button: a finer cross.
+    Dismiss,
     People,
     Settings,
     Gallery,
@@ -57,6 +59,7 @@ fn body(glyph: Glyph) -> &'static str {
             r##"<path d="M4 4.5h16v11.5h-5.5l-2.5 3-2.5-3H4z" fill="#F7F7F8"/><path d="M8.5 8.8h7M10 12h4" stroke="#191F24"/>"##
         }
         Glyph::Close => r##"<path d="M6 6l12 12M18 6L6 18"/>"##,
+        Glyph::Dismiss => r##"<path d="M6 6l12 12M18 6L6 18" stroke-width="1.3"/>"##,
         Glyph::People => {
             r##"<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5z"/><path d="M15 5.2a3 3 0 0 1 0 5.6M17 14.3c1.8.6 3 2.2 3.5 4.7h-3"/>"##
         }
@@ -161,6 +164,7 @@ mod tests {
             Glyph::Chat,
             Glyph::ChatOn,
             Glyph::Close,
+            Glyph::Dismiss,
             Glyph::People,
             Glyph::Settings,
             Glyph::Gallery,

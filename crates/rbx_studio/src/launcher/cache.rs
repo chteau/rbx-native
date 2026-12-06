@@ -102,7 +102,7 @@ pub(crate) fn read_icon(universe_id: u64) -> Option<Vec<u8>> {
 const ICON_SIZE: u32 = 256;
 
 /// Stores `png` shrunk to [`ICON_SIZE`]; the original if it can't be read.
-pub(super) fn write_icon(universe_id: u64, png: &[u8]) {
+pub(crate) fn write_icon(universe_id: u64, png: &[u8]) {
     let Some(path) = icon_file(universe_id) else {
         return;
     };

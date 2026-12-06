@@ -6,7 +6,7 @@ coregui-tab-report = Report
 coregui-tab-help = Help
 
 # Loading and kicked screens
-coregui-joining = Joining…
+coregui-joining-server = Joining server
 coregui-disconnected = Disconnected
 coregui-kicked = You were kicked from this experience.
 coregui-kicked-reason = You were kicked from this experience: { $message }

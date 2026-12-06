@@ -1440,8 +1440,11 @@ impl WorkspaceView {
     /// Hands the keyboard and mouse to Play's game, or (`false`)
     /// back to the free camera where it was.
     pub(crate) fn set_play_local(&mut self, playing: bool) {
+        // The loading screen stays up over the view the player joined in.
+        let loading = self.core_gui.loading.take();
         self.core_gui.clear();
         if playing {
+            self.core_gui.loading = loading;
             let mut play = PlayInput::default();
             play.text("");
             self.play = Some(play);
@@ -2208,17 +2211,20 @@ impl Render for WorkspaceView {
                 this.child(measure)
             })
             .children(self.core_gui_element(window, cx))
-            // A player's view is the game's: no editor camera controls.
-            .when(self.play.is_none(), |this| {
-                this.children(self.camera_row(cx))
-            })
+            // A player's view is the game's (from its loading screen on): no
+            // editor camera controls.
+            .when(
+                self.play.is_none() && self.core_gui.loading.is_none(),
+                |this| this.children(self.camera_row(cx)),
+            )
             // No pose yet (the very first frame or two, before the render
             // thread's first `Ready` lands, see `self.view`'s own doc) draws
             // nothing rather than a widget with no orientation to show.
             // A player's view is the game's: no editor widget over its GUI.
             .when_some(
-                self.view
-                    .filter(|_| self.axis_indicator && self.play.is_none()),
+                self.view.filter(|_| {
+                    self.axis_indicator && self.play.is_none() && self.core_gui.loading.is_none()
+                }),
                 |this, pose| {
                     this.child(
                         orientation_indicator(pose, self.indicator.clone()).on_mouse_down(

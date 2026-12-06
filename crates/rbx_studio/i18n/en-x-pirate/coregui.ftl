@@ -6,7 +6,7 @@ coregui-tab-report = Snitch
 coregui-tab-help = Aid
 
 # Loading and kicked screens
-coregui-joining = Boardin’…
+coregui-joining-server = Boardin’ the server
 coregui-disconnected = Cast adrift
 coregui-kicked = Ye were thrown overboard from this experience.
 coregui-kicked-reason = Ye were thrown overboard from this experience: { $message }

@@ -4,7 +4,8 @@
 //! game's developers too, to the player when their Open Cloud key can
 //! manage the experience. Both come from the web API and are kept in the
 //! avatar cache, `owners.json` (universe → owners) and `verified.json`
-//! (user → badge), so an offline run still shows them.
+//! (user → badge), so an offline run still shows them. The loading
+//! screen's card (`super::experience`) keeps its own file there too.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -23,14 +24,14 @@ fn file(name: &str) -> Option<PathBuf> {
     rbx_assets::cache_root().map(|root| root.join("avatars").join(name))
 }
 
-fn load<T: serde::de::DeserializeOwned + Default>(name: &str) -> T {
+pub(super) fn load<T: serde::de::DeserializeOwned + Default>(name: &str) -> T {
     file(name)
         .and_then(|path| fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
-fn store<T: serde::Serialize>(name: &str, value: &T) {
+pub(super) fn store<T: serde::Serialize>(name: &str, value: &T) {
     if let (Some(path), Ok(json)) = (file(name), serde_json::to_vec(value)) {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);

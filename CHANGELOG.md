@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.5
+
+- **Local Run has the real client's loading screen.** Starting Play showed a dark view with a lone "Joining…" in the middle. Now it's the default loading screen the Roblox client shows: the experience's icon on a frosted card with its name and creator (verified badge included), the icon blurred and drifting slowly behind, the shine sweeping over the icon, "Joining server" at the bottom, and the close button if joining drags on. I recorded Sober joining my sandbox place and took the layout, colours, text sizes and timings off the frames: the card fades in over half a second and fades out the same once you're in. The name, creator and icon come from Roblox and get cached, so an offline run still shows them. A place that isn't published shows its file name and you as the creator. A game calling `ReplicatedFirst:RemoveDefaultLoadingScreen()` takes it down at once, like on the client. `SetDefaultLoadingScreen` and `IsDefaultLoadingScreen` are gone: the client has neither, so calling them errors there too. (@chteau)
+
 ## 2026-12-06
 
 - **Jumping in Local Run plays the jump and fall animations.** You'd jump and the character just kept its run or idle pose in the air. Our Humanoid fired `Running` every frame while airborne (the default controls call `Move` every frame, and every `Move` fired it), so the Animate script went straight back to running. I recorded a new conformance test, HumanoidRunning, on the real client (Sober, R6 and R15, from standing and while walking) to see what Roblox really fires: the speed once on take off, nothing in the air, once on touching down if you're moving, then once or twice going back to Running, and never for the same `Move` again. Ours does exactly that now. The jump pose also holds for 0.31 s before the fall takes over instead of the whole jump animation's length, so a normal jump shows the fall before landing, and a quick tap on Space doesn't jump twice anymore. (@chteau)
