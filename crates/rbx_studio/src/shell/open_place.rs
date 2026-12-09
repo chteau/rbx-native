@@ -73,7 +73,9 @@ impl Shell {
     }
 
     fn open_picked(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if crate::playtests::repro::is_repro(&path) {
+        if crate::playtests::repro::is_repro(&path)
+            || crate::playtests::repro::is_run_recording(&path)
+        {
             self.open_repro_window(path, cx);
         } else if is_place_file(&path) || super::game::manifest::is_manifest(&path) {
             self.request_open(path, cx);

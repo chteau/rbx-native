@@ -3723,7 +3723,9 @@ and written down as goldens. Plan and status in
   dock drive scripted players that walk, jump, click and fire remotes,
   watching server step time, memory and DataStore calls.
 - [x] **Record and replay**: a run saves a `.rbxnrec` and replays it with a
-  per-frame hash, so a replay that drifts says where.
+  per-frame hash, so a replay that drifts says where. File › Open, a drop
+  or the command line opens a `.rbxnrec` in a read-only window of its own
+  over a copy of the place it started from, replaying at once.
 - [x] **Offline**: Test › Offline packs a place's meshes, textures,
   sounds, animations and packages; with them a run needs no network.
 - [x] **`EditableMesh` and `EditableImage`**: every `AssetService`
@@ -3803,6 +3805,10 @@ and written down as goldens. Plan and status in
   terrain edges, BallSocket drift, jump apex), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
   controllers, `FieldOfViewMode` keeping its angle when the window resizes
+  (not measured), and see-through
+  parts blending the way Studio does (it mixes in gamma space, a SmoothPlastic
+  part at Transparency 0.4 over black is (159, 96, 1) here and (96, 52, 1)
+  there).
   (not measured), and opening a `.rbxnrec` in the repro viewer.
 
 ### Platform
@@ -4192,8 +4198,9 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   editor version and a note), which opens read-only in its own window with
   the session on the timeline and its errors, chat and marks in Output.
   Copy bug report puts a Markdown summary on the clipboard. Format in
-  `docs/repro-format.md`. Opening a Local Run `.rbxnrec` the same way is
-  still to do (see Local Run under "What's been implemented").
+  `docs/repro-format.md`. A Local Run `.rbxnrec` opens the same way, in a
+  read-only window that replays it (see Local Run under "What's been
+  implemented").
 - Integration tests, the Remote Inspector, bot players and the Leak Finder
   landed with Local Run, see its section under "What's been implemented".
 - [x] Play on Windows (RobloxPlayerBeta) and macOS: run in the 0.3.0

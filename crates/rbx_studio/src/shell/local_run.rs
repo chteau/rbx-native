@@ -132,6 +132,9 @@ pub(crate) struct LocalRun {
     offline: offline::Offline,
     /// The last run's recording, for Replay and Save recording.
     recording: Option<rbx_sim::replay::Recording>,
+    /// The `.rbxnrec` this window was opened on: its place is a throwaway
+    /// copy, so Save is refused (Save to File As… keeps one).
+    pub(in crate::shell) opened: Option<std::path::PathBuf>,
     /// The replay transport's scrub rail.
     rail: Option<Entity<gpui_kit::component::slider::SliderState>>,
     /// In a Server & Clients test window: the session it shows.
@@ -163,6 +166,7 @@ impl Default for LocalRun {
             arriving: None,
             offline: offline::Offline::default(),
             recording: None,
+            opened: None,
             rail: None,
             peer: None,
             shown_gui: None,
