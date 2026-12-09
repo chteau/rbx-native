@@ -153,6 +153,9 @@ jobs:
         working-directory: crates/rbx_android
         run: |
           set -euo pipefail
+          # rbx_bytecode's build script runs `cargo metadata --offline` for
+          # the target, so every crate in the android graph has to be on disk.
+          cargo fetch --locked --target aarch64-linux-android
           # --release: a debug-profile APK of this tree is enormous, and the
           # workspace's [profile.dev.package] optimizations make it slow to
           # link on top.
