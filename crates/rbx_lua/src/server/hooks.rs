@@ -1047,7 +1047,12 @@ impl Hooks for ServerHooks {
                     .get(self.mark.get()..)
                     .is_some_and(|fresh| fresh.iter().any(parent))
         };
-        if !deferred_signals(lua) || reparented() {
+        // A bound function's reparents under Server Authority fire after
+        // it returns (the InstanceStitching golden: what it made is
+        // already its own when `ChildAdded` runs).
+        let binding = crate::engine::simulation::active(lua)
+            && crate::engine::simulation::server_authority(lua);
+        if !deferred_signals(lua) || (reparented() && !binding) {
             fire_fresh(lua, &self.fired)?;
         }
         Ok(())

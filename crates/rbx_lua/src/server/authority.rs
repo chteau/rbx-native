@@ -19,6 +19,18 @@ impl ServerVm {
         self.guarded(|lua| crate::engine::simulation::run(lua, frame, dt))
     }
 
+    /// Server Authority runs (or stops): a server's attributes take its
+    /// limits.
+    pub fn set_server_authority(&mut self, on: bool) {
+        crate::engine::simulation::set_server_authority(&self.lua, on, !self.client.get());
+    }
+
+    /// The instances bound functions made since the last call, with their
+    /// stitch ids.
+    pub fn take_made(&mut self) -> Vec<(Ref, u64)> {
+        crate::engine::simulation::take_made(&self.lua)
+    }
+
     /// The state of every `InputAction` under `player`.
     pub fn input_action_states(&mut self, player: Ref) -> Vec<(Ref, Arg)> {
         let services = self.services.clone();

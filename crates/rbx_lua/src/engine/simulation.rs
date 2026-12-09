@@ -35,6 +35,82 @@ struct Simulating {
     bindings: RefCell<Vec<Binding>>,
     /// Bound functions running now (a binding's `task.spawn` runs inside).
     depth: Cell<u32>,
+    /// `Workspace.AuthorityMode` is `Server`.
+    authority: Cell<bool>,
+    limits: Cell<bool>,
+    /// Instances made in a binding this frame, by script: what tells two
+    /// made the same frame apart.
+    counters: RefCell<std::collections::HashMap<String, u32>>,
+    /// Instances made in bindings, with their stitch id, not yet taken.
+    made: RefCell<Vec<(Ref, u64)>>,
+}
+
+/// One `Instance.new`, `Clone` or `Instance.fromExisting` call in a bound
+/// function under Server Authority: what each instance it makes gets its
+/// stitch id from (creator-docs `projects/server-authority/techniques`,
+/// Technical behavior), with the class and source of each.
+pub(crate) struct Making {
+    script: String,
+    call: u32,
+}
+
+impl Making {
+    /// The id of a `class` instance made from `source`: the script for
+    /// `Instance.new`, the instance copied for `Clone` (each copy its own
+    /// original) and `Instance.fromExisting`. The same on the server and a
+    /// client that make it in the same order within a frame; the frames
+    /// are matched apart (see `rbx_sim`'s `settle_made`).
+    pub(crate) fn id(&self, class: &str, source: Option<Ref>) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut eat = |bytes: &[u8]| {
+            for b in bytes.iter().chain([0xff].iter()) {
+                hash = (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        eat(class.as_bytes());
+        match source {
+            Some(r) => eat(&r.value().to_le_bytes()),
+            None => eat(self.script.as_bytes()),
+        }
+        eat(&self.call.to_le_bytes());
+        hash
+    }
+}
+
+/// A call making instances starts: its [`Making`] when a bound function
+/// makes them under Server Authority.
+pub(crate) fn making(lua: &Lua) -> Option<Making> {
+    let state = lua.app_data_ref::<Simulating>()?;
+    if state.depth.get() == 0 || !state.authority.get() {
+        return None;
+    }
+    let script = scheduler::script_frames(lua)
+        .into_iter()
+        .next()
+        .map(|(script, _, _)| script)
+        .unwrap_or_default();
+    let mut counters = state.counters.borrow_mut();
+    let call = counters.entry(script.clone()).or_default();
+    *call += 1;
+    Some(Making {
+        script,
+        call: *call,
+    })
+}
+
+/// `referent` was made in a bound function with stitch id `id`.
+pub(crate) fn made(lua: &Lua, referent: Ref, id: u64) {
+    if let Some(state) = lua.app_data_ref::<Simulating>() {
+        state.made.borrow_mut().push((referent, id));
+    }
+}
+
+/// The instances made in bound functions since the last call, with their
+/// stitch ids.
+pub(crate) fn take_made(lua: &Lua) -> Vec<(Ref, u64)> {
+    lua.app_data_ref::<Simulating>()
+        .map(|s| std::mem::take(&mut *s.made.borrow_mut()))
+        .unwrap_or_default()
 }
 
 pub(crate) fn install(lua: &Lua) {
@@ -98,6 +174,9 @@ pub(crate) fn run(lua: &Lua, frame: u64, dt: f64) -> Result<()> {
             .filter_map(|b| Some((live(b)?, b.every)))
             .collect()
     };
+    if let Some(state) = lua.app_data_ref::<Simulating>() {
+        state.counters.borrow_mut().clear();
+    }
     if due.is_empty() {
         return Ok(());
     }
@@ -114,6 +193,27 @@ pub(crate) fn run(lua: &Lua, frame: u64, dt: f64) -> Result<()> {
         }
     }
     result
+}
+
+/// Server Authority runs in this VM; `limits` on a server's, whose
+/// attributes then have its limits (the PredictedAttributes golden: a
+/// client's binding wrote a 65th attribute without an error).
+pub(crate) fn set_server_authority(lua: &Lua, on: bool, limits: bool) {
+    if let Some(state) = lua.app_data_ref::<Simulating>() {
+        state.authority.set(on);
+        state.limits.set(on && limits);
+    }
+}
+
+pub(crate) fn server_authority(lua: &Lua) -> bool {
+    lua.app_data_ref::<Simulating>()
+        .is_some_and(|s| s.authority.get())
+}
+
+/// Whether SetAttribute keeps to Server Authority's limits here.
+pub(crate) fn attribute_limits(lua: &Lua) -> bool {
+    lua.app_data_ref::<Simulating>()
+        .is_some_and(|s| s.limits.get())
 }
 
 /// A bound function is running.
