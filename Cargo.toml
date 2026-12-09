@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# Vendored crates stay out of the workspace (and its clippy and tests): the
+# Android host names `vendor/gpui-mobile` by path, which would otherwise make
+# it a member.
+exclude = ["vendor"]
 
 # The oldest Rust that builds the whole tree: wasmtime 49 (WASM plugins
 # through rbx_wasm) asks for 1.96, so cargo says so up front instead of
@@ -103,6 +107,10 @@ gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # Same alpha blending fix for Windows (DirectX): `vendor/gpui-pre-windows`.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+# Android: `vendor/gpui-pre-platform` is gpui-pre-platform 0.3.4 unchanged but
+# for the marked Android arm GPUI Kit needs to compile there (see
+# `vendor/README.md`).
+gpui-pre-platform = { path = "vendor/gpui-pre-platform" }
 # Luau as live Roblox ships it (see `vendor/README.md` and
 # `rbx_lua::LUAU_VERSION`): mlua's unreleased master is the first with the
 # Luau 0.747 C API (the `integer` type is gone, so the type tags moved), and
