@@ -830,6 +830,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[],
     },
     Test {
+        name: "CreateCollection",
+        source: include_str!("../conformance/tests/CreateCollection.luau"),
+        tolerance: &[],
+    },
+    Test {
         name: "FieldOfViewMode",
         source: include_str!("../conformance/tests/FieldOfViewMode.luau"),
         tolerance: &[("*", 0.05)],

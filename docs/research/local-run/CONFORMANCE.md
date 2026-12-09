@@ -2696,7 +2696,7 @@ b	 c` |  | ok |
 | EditableApi | color_alpha | `0.502` | `0.502` | +0.000 | ok |
 | EditableApi | colors | `4.0` | `4.0` | +0.000 | ok |
 | EditableApi | content | `EnumItem:Enum.ContentSourceType.Object` | `EnumItem:Enum.ContentSourceType.Object` |  | ok |
-| EditableApi | destroyed_read | `buffer:buffer: 0x940955c2aab744ed` | `buffer:buffer: 0x00007398f8fedec0` |  | known gap |
+| EditableApi | destroyed_read | `buffer:buffer: 0x940955c2aab744ed` | `buffer:buffer: 0x00007c9c4ce489e0` |  | known gap |
 | EditableApi | draw_image | `nil` | `nil` |  | ok |
 | EditableApi | draw_image_clipped | `nil` | `nil` |  | ok |
 | EditableApi | drawn_image | `255,255,0,255` | `255,255,0,255` |  | ok |
@@ -4699,6 +4699,75 @@ b	 c` |  | ok |
 | EditableCombine | SoftLight_33_0.25 | `197,245,7,255` | `197,245,7,255` |  | ok |
 | EditableCombine | SoftLight_33_0.5 | `205,243,8,255` | `205,243,8,255` |  | ok |
 | EditableCombine | SoftLight_half_canvas | `124,140,180,154` | `124,140,180,154` |  | ok |
+| CreateCollection | bad_member | `string:error: Bogus is not a valid member of CollectionHandle` | `string:error: Bogus is not a valid member of CollectionHandle` |  | ok |
+| CreateCollection | destroy | `nil:nil` | `nil:nil` |  | ok |
+| CreateCollection | destroy_again | `string:error: Collection does not exist` | `string:error: Collection does not exist` |  | ok |
+| CreateCollection | enabled | `boolean:true` | `boolean:true` |  | ok |
+| CreateCollection | foreach_bad | `string:error: Expected function, got number` | `string:error: Expected function, got number` |  | ok |
+| CreateCollection | foreach_calls_disabled | `Instance:Part:A` | `Instance:Part:A` |  | ok |
+| CreateCollection | foreach_calls_late | `Instance:Part:A` | `Instance:Part:A` |  | ok |
+| CreateCollection | foreach_calls_now | `Instance:Part:A` | `Instance:Part:A` |  | ok |
+| CreateCollection | foreach_returned | `nil:nil` | `nil:nil` |  | ok |
+| CreateCollection | in_a | `#A@Workspace \| .Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `#A@Workspace \| .Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | ok |
+| CreateCollection | in_a_all_destroyed | `` | `` |  | ok |
+| CreateCollection | in_a_destroyed | `#A@Workspace \| .Probe@Box \| .Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `#A@Workspace \| .Probe@Box \| .Probe@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | known gap |
+| CreateCollection | in_a_moved | `#A@Workspace \| .Probe@Box \| .Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `#A@Workspace \| .Probe@Box \| .Probe@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | known gap |
+| CreateCollection | in_a_moved_beat | `#A@Workspace \| .Probe@Box \| .Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `#A@Workspace \| .Probe@Box \| .Probe@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | known gap |
+| CreateCollection | in_a_renamed | `.Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `.Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | ok |
+| CreateCollection | in_a_untagged | `#A@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `#A@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part#A@Workspace \| Part, Model@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | ok |
+| CreateCollection | in_folder | `` | `` |  | ok |
+| CreateCollection | in_kid | `>> Part@Workspace \| BasePart@Workspace \| Part > Part@Workspace \| Part >> Part@Workspace \| Part Part@Workspace \| Part, Model@Workspace \| Part@A \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [$Level = 3]@Workspace \| [Anchored = true]@Workspace \| [Name = "Kid"]@Workspace \| [Transparency < 1]@Workspace` | `>> Part@Workspace \| BasePart@Workspace \| Part > Part@Workspace \| Part >> Part@Workspace \| Part Part@Workspace \| Part, Model@Workspace \| Part@A \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [$Level = 3]@Workspace \| [Anchored = true]@Workspace \| [Name = "Kid"]@Workspace \| [Transparency < 1]@Workspace` |  | ok |
+| CreateCollection | in_late_disabled | `.Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` | `.Probe@Workspace \| > Part@Workspace \| >> Part@Workspace \| BasePart@Workspace \| Part Part@Workspace \| Part, Model@Workspace \| Part.Probe@Workspace \| Part@Workspace \| Part[Transparency = 0]@Workspace \| [Anchored = true]@Workspace \| [Transparency < 1]@Workspace` |  | ok |
+| CreateCollection | in_stored | `` | `` |  | ok |
+| CreateCollection | in_workspace | `` | `` |  | ok |
+| CreateCollection | make_amp | `string:error: Unexpected trailing character: '&'` | `string:error: Unexpected trailing character: '&'` |  | ok |
+| CreateCollection | make_attr | `string:error: Property Size of type Vector3 is not supported for comparison` | `string:error: Property Size of type Vector3 is not supported for comparison` |  | ok |
+| CreateCollection | make_basepart | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_child | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_class_name | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_class_tag | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_comma | `string:error: Expected at least one combinator or a filter` | `string:error: Expected at least one combinator or a filter` |  | ok |
+| CreateCollection | make_desc | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_dot | `string:error: Expected identifier for a tag name` | `string:error: Expected identifier for a tag name` |  | ok |
+| CreateCollection | make_empty | `string:error: Expected at least one combinator or a filter` | `string:error: Expected at least one combinator or a filter` |  | ok |
+| CreateCollection | make_folder_child | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_hash | `string:error: Expected identifier for a name` | `string:error: Expected identifier for a name` |  | ok |
+| CreateCollection | make_kid_root | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_lead_child | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_lead_desc | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_list | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_missing | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_name | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_number | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_open | `string:error: Expected at least one filter` | `string:error: Expected at least one filter` |  | ok |
+| CreateCollection | make_part | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_part_child | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_part_desc | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_probe | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_prop_attr | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_prop_bare | `string:error: comparison operator expected after property name` | `string:error: comparison operator expected after property name` |  | ok |
+| CreateCollection | make_prop_bool | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_prop_lt | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_prop_name | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_prop_ne | `string:error: comparison operator expected after property name` | `string:error: comparison operator expected after property name` |  | ok |
+| CreateCollection | make_prop_number | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_rooted | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_space | `string:error: Expected at least one combinator or a filter` | `string:error: Expected at least one combinator or a filter` |  | ok |
+| CreateCollection | make_space_desc | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_star | `string:error: Expected at least one filter` | `string:error: Expected at least one filter` |  | ok |
+| CreateCollection | make_tag | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_trailing | `string:error: Expected at least one filter` | `string:error: Expected at least one filter` |  | ok |
+| CreateCollection | make_ws_child | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | make_ws_desc | `CollectionHandle:Collection` | `CollectionHandle:Collection` |  | ok |
+| CreateCollection | members | `Query=string Root=Instance Destroy=function ForEach=function Enabled=boolean` | `Query=string Root=Instance Destroy=function ForEach=function Enabled=boolean` |  | ok |
+| CreateCollection | number_query | `string:5` | `string:5` |  | ok |
+| CreateCollection | query | `string:Probe` | `string:Probe` |  | ok |
+| CreateCollection | query_after_destroy | `string:error: Collection does not exist` | `string:error: Collection does not exist` |  | ok |
+| CreateCollection | root | `Instance:Workspace:Workspace` | `Instance:Workspace:Workspace` |  | ok |
+| CreateCollection | same_query_equal | `false` | `false` |  | ok |
+| CreateCollection | set_enabled | `boolean:false` | `boolean:false` |  | ok |
+| CreateCollection | set_query | `string:error: Collection.Query is read-only and cannot be written to` | `string:error: Collection.Query is read-only and cannot be written to` |  | ok |
+| CreateCollection | tostring | `Collection` | `Collection` |  | ok |
 | FieldOfViewMode | diagonal_back_diagonal | `90.0` | `90.0` | +0.000 | ok |
 | FieldOfViewMode | diagonal_back_max_axis | `79.52` | `79.52` | +0.000 | ok |
 | FieldOfViewMode | diagonal_back_mode | `Diagonal` | `Diagonal` |  | ok |
@@ -4894,3 +4963,6 @@ Known gaps:
 - **SwimMove.r15_ledge3_states**: Swimming into a ledge 3 studs up with Jump held: Roblox's second hop leaves the water at 51 stud/s with Move held, ours at 46.5, so ours drops onto the dock 6 frames early, hops once more and ends 0.6 stud further on.
 - **SwimMove.r15_stop_x**: Ours drifts 1.41 studs after letting go against 1.95 live; one 2026-11 pass had 1.9, the rest 1.95
 - **SwimMove.r6_ledge1_x**: Swimming into a ledge a stud over the water: Roblox's head meets the wall first and stops it 0.7 to 0.8 stud further out than ours.
+- **CreateCollection.in_a_destroyed**: the live server keeps the part in its '> Part' collection after it moves from Workspace into a folder, though a child of a part was never in it; we answer from the tree as it is now, so the moved part leaves it
+- **CreateCollection.in_a_moved**: the live server keeps the part in its '> Part' collection after it moves from Workspace into a folder, though a child of a part was never in it; we answer from the tree as it is now, so the moved part leaves it
+- **CreateCollection.in_a_moved_beat**: the live server keeps the part in its '> Part' collection after it moves from Workspace into a folder, though a child of a part was never in it; we answer from the tree as it is now, so the moved part leaves it
