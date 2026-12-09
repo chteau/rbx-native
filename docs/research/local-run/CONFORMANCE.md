@@ -2696,7 +2696,7 @@ b	 c` |  | ok |
 | EditableApi | color_alpha | `0.502` | `0.502` | +0.000 | ok |
 | EditableApi | colors | `4.0` | `4.0` | +0.000 | ok |
 | EditableApi | content | `EnumItem:Enum.ContentSourceType.Object` | `EnumItem:Enum.ContentSourceType.Object` |  | ok |
-| EditableApi | destroyed_read | `buffer:buffer: 0x940955c2aab744ed` | `buffer:buffer: 0x00007e4c80ef4470` |  | known gap |
+| EditableApi | destroyed_read | `buffer:buffer: 0x940955c2aab744ed` | `buffer:buffer: 0x00007398f8fedec0` |  | known gap |
 | EditableApi | draw_image | `nil` | `nil` |  | ok |
 | EditableApi | draw_image_clipped | `nil` | `nil` |  | ok |
 | EditableApi | drawn_image | `255,255,0,255` | `255,255,0,255` |  | ok |
@@ -4699,6 +4699,51 @@ b	 c` |  | ok |
 | EditableCombine | SoftLight_33_0.25 | `197,245,7,255` | `197,245,7,255` |  | ok |
 | EditableCombine | SoftLight_33_0.5 | `205,243,8,255` | `205,243,8,255` |  | ok |
 | EditableCombine | SoftLight_half_canvas | `124,140,180,154` | `124,140,180,154` |  | ok |
+| FieldOfViewMode | diagonal_back_diagonal | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | diagonal_back_max_axis | `79.52` | `79.52` | +0.000 | ok |
+| FieldOfViewMode | diagonal_back_mode | `Diagonal` | `Diagonal` |  | ok |
+| FieldOfViewMode | diagonal_back_vertical | `58.03` | `58.03` | +0.000 | ok |
+| FieldOfViewMode | diagonal_back_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | diagonal_square_diagonal | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | diagonal_square_max_axis | `70.53` | `70.53` | +0.000 | ok |
+| FieldOfViewMode | diagonal_square_mode | `Diagonal` | `Diagonal` |  | ok |
+| FieldOfViewMode | diagonal_square_vertical | `70.53` | `70.53` | +0.000 | ok |
+| FieldOfViewMode | diagonal_square_viewport | `800x800` | `800x800` |  | ok |
+| FieldOfViewMode | diagonal_wide_diagonal | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | diagonal_wide_max_axis | `79.52` | `79.52` | +0.000 | ok |
+| FieldOfViewMode | diagonal_wide_mode | `Diagonal` | `Diagonal` |  | ok |
+| FieldOfViewMode | diagonal_wide_vertical | `58.03` | `58.03` | +0.000 | ok |
+| FieldOfViewMode | diagonal_wide_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | maxaxis_back_diagonal | `110.61` | `110.61` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_back_max_axis | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_back_mode | `MaxAxis` | `MaxAxis` |  | ok |
+| FieldOfViewMode | maxaxis_back_vertical | `67.38` | `67.38` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_back_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | maxaxis_square_diagonal | `126.87` | `126.87` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_square_max_axis | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_square_mode | `MaxAxis` | `MaxAxis` |  | ok |
+| FieldOfViewMode | maxaxis_square_vertical | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_square_viewport | `800x800` | `800x800` |  | ok |
+| FieldOfViewMode | maxaxis_wide_diagonal | `110.61` | `110.61` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_wide_max_axis | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_wide_mode | `MaxAxis` | `MaxAxis` |  | ok |
+| FieldOfViewMode | maxaxis_wide_vertical | `67.38` | `67.38` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_wide_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | vertical_back_diagonal | `115.78` | `115.78` | +0.000 | ok |
+| FieldOfViewMode | vertical_back_max_axis | `92.81` | `92.81` | +0.000 | ok |
+| FieldOfViewMode | vertical_back_mode | `Vertical` | `Vertical` |  | ok |
+| FieldOfViewMode | vertical_back_vertical | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_back_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | vertical_square_diagonal | `88.88` | `88.88` | +0.000 | ok |
+| FieldOfViewMode | vertical_square_max_axis | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_square_mode | `Vertical` | `Vertical` |  | ok |
+| FieldOfViewMode | vertical_square_vertical | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_square_viewport | `800x800` | `800x800` |  | ok |
+| FieldOfViewMode | vertical_wide_diagonal | `115.78` | `115.78` | +0.000 | ok |
+| FieldOfViewMode | vertical_wide_max_axis | `92.81` | `92.81` | +0.000 | ok |
+| FieldOfViewMode | vertical_wide_mode | `Vertical` | `Vertical` |  | ok |
+| FieldOfViewMode | vertical_wide_vertical | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_wide_viewport | `1200x800` | `1200x800` |  | ok |
 | PathfindingCosts | block_label_labels | `` | `` |  | ok |
 | PathfindingCosts | block_label_length | `0.0` | `0.0` | +0.000 | ok |
 | PathfindingCosts | block_label_status | `NoPath` | `NoPath` |  | ok |

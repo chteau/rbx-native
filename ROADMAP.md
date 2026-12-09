@@ -3805,8 +3805,7 @@ and written down as goldens. Plan and status in
   edges, BallSocket drift, jump apex; pathfinding is down to one cost that
   depends on where Roblox's navmesh tiles fall), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
-  controllers, `FieldOfViewMode` keeping its angle when the window resizes
-  (not measured), and see-through
+  controllers, and see-through
   parts blending the way Studio does (it mixes in gamma space, a SmoothPlastic
   part at Transparency 0.4 over black is (159, 96, 1) here and (96, 52, 1)
   there).

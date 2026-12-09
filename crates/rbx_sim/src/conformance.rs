@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 use serde_json::Value;
 
+use crate::replay::Action;
 use crate::{Peer, Session};
 
 pub mod streaming;
@@ -829,6 +830,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[],
     },
     Test {
+        name: "FieldOfViewMode",
+        source: include_str!("../conformance/tests/FieldOfViewMode.luau"),
+        tolerance: &[("*", 0.05)],
+    },
+    Test {
         name: "PathfindingCosts",
         source: include_str!("../conformance/tests/PathfindingCosts.luau"),
         tolerance: &[("*", 2.0), ("*_length", 6.0)],
@@ -902,6 +908,10 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
     (
         "CameraInput",
         include_str!("../conformance/client/CameraInput.luau"),
+    ),
+    (
+        "FieldOfViewMode",
+        include_str!("../conformance/client/FieldOfViewMode.luau"),
     ),
     (
         "RemoteArgs",
@@ -1447,8 +1457,17 @@ pub fn run_in_sim(limit: f64) -> Result<BTreeMap<String, Value>, String> {
 /// recorder makes it XTest input on the real client's window, rbx_sim
 /// Session input (`wheel in|out N`, `drag DX DY` with the right button,
 /// `key NAME` pressed and released, `click X Y` with the left button at
-/// window pixel X, Y, `hold NAME MS` a key held MS milliseconds).
+/// window pixel X, Y, `hold NAME MS` a key held MS milliseconds, `resize W H`
+/// for the window itself, see [`gesture_viewport`]).
 pub const GESTURE: &str = "CONFORMANCE_GESTURE ";
+
+/// The window size a `resize W H` gesture asks for.
+pub fn gesture_viewport(gesture: &str) -> Option<[f32; 2]> {
+    match gesture.split_whitespace().collect::<Vec<_>>()[..] {
+        ["resize", w, h] => Some([w.parse().ok()?, h.parse().ok()?]),
+        _ => None,
+    }
+}
 
 /// A gesture as rbx_sim input, one batch per frame (a drag's button is
 /// down for the frame its motion comes in, as with a real mouse).
@@ -1783,7 +1802,10 @@ fn run_session(
             }
             for line in output.lines() {
                 if let Some(gesture) = line.strip_prefix(GESTURE) {
-                    gestures.extend(gesture_inputs(gesture));
+                    match gesture_viewport(gesture) {
+                        Some(size) => session.act(Peer::Client(0), Action::Viewport(size)),
+                        None => gestures.extend(gesture_inputs(gesture)),
+                    }
                 }
 
                 lines.push(line.clone());
