@@ -246,6 +246,58 @@ gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
 
+## `gpui-pre-platform` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_platform` as published)
+
+Unmodified crates.io 0.3.4 source (its `Cargo.lock` and `.cargo-ok` dropped)
+but for an Android arm in `current_platform`, marked "rbx-native addition".
+GPUI Kit names this crate on every target, and with no arm for Android the
+function has no body there and the crate does not compile. The arm is never
+reached: the Android app's `Application` comes from `gpui-mobile`'s host,
+with its own platform. Upstream's 0.3.5 has the same gap; drop this once
+GPUI Kit builds for Android without it.
+
+## `gpui-mobile` (`gpui-pre-mobile` f706039, Apache-2.0 of its GPL/AGPL/Apache choice, `longbridge/gpui-mobile`)
+
+The Android platform `crates/rbx_android` hosts the editor on (its
+host-driven entry point, the wgpu renderer over the app's surface, touch and
+IME plumbing). Brought in by TouseefX's Android port. Upstream's
+`.github`, `.cargo`, `screenshots/`, example app and to-do files are
+dropped, and so is its `[dev-dependencies]` and `[profile]` sections. Changes,
+each marked in the source:
+
+- Built on gpui-pre 0.3.4 (the snapshot `vendor/gpui-pre` carries) rather
+  than 0.3.5: the `gpui-pre` and `gpui-pre-wgpu` pins say `=0.3.4`, and the
+  0.3.5-only trait methods (`Platform::on_system_sleep` and
+  `prevent_idle_sleep`, `PlatformWindow::visibility` and
+  `on_visibility_change`) are left out of `src/android/platform.rs` and
+  `src/android/window.rs`, marked "rbx-native change".
+- `AndroidPlatform::flush_main_thread_tasks` and `tick` in
+  `src/android/platform.rs` clone the dispatcher out of the platform's state
+  lock before running anything, marked "rbx-native fix". Upstream runs the
+  host's main-thread tasks with that (non-reentrant) lock held, so the first
+  task that asked the platform for its display or a window hung the render
+  thread for good: a black screen.
+- `crate-type` is only `rlib`, marked "rbx-native addition": the app's own
+  crate is the `cdylib`, and building this one as a static and dynamic
+  library too only cost time.
+- The clipboard talks to Android's real `ClipboardManager` (upstream's was
+  an in-process stub, so Paste never saw what another app copied), from TouseefX's port: `AndroidClipboard` in
+  `src/android/platform.rs` calls `readClipboardText`/`writeClipboardText` on
+  the app's `io.github.chteau.rbxnative.MainActivity`. Upstream has its own
+  since f9fe5a76.
+- `AndroidCredentialStore` in the same file keeps entries in a file in the
+  app's private storage instead of an in-memory map that forgot them at exit,
+  also from TouseefX's port. The editor itself keeps its key through
+  `rbx_cloud::keyring`'s file store there.
+- Pinch, marked "rbx-native addition": `android::PinchPoint`,
+  `host::pinch` and `AndroidWindow::on_pinch`/`handle_pinch` turn a pinch the
+  app recognized (`crates/rbx_android/src/pinch.rs`) into GPUI's
+  `PlatformInput::Pinch`, which gpui-pre 0.3.4's touch recognizer never makes.
+
+To upgrade: take the revision that pins the gpui-pre `vendor/gpui-pre` is
+on, re-apply the above, and check `crates/rbx_android` still builds
+(`.github/workflows/android.yml`).
+
 ## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
 
 luau0-src 0.24.0+luau747 (its `testcrate` dropped, and its `[workspace]`
