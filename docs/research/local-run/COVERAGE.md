@@ -130,7 +130,7 @@ Security `None`, measured in Local Run. Properties, functions and events as ther
 | ClickDetector | 3/3 | - | 4/4 | MouseClick, MouseHoverEnter, MouseHoverLeave, RightMouseClick |  |
 | DragDetector | 26/27 | 5/5 | 3/3 | AddConstraintFunction, GetReferenceFrame, RestartDrag, SetDragStyleFunction, SetPermissionPolicyFunction, DragContinue, DragEnd, DragStart |  |
 | Clouds | 4/4 | - | - |  |  |
-| CollectionService | - | 8/10 | 2/2 | AddTag, GetAllTags, GetInstanceAddedSignal, GetInstanceRemovedSignal, GetTagged, GetTags, HasTag, RemoveTag, TagAdded, TagRemoved | CreateCollection, GetCollections |
+| CollectionService | - | 10/10 | 2/2 | AddTag, CreateCollection, GetAllTags, GetCollections, GetInstanceAddedSignal, GetInstanceRemovedSignal, GetTagged, GetTags, HasTag, RemoveTag, TagAdded, TagRemoved |  |
 | CommerceService | - | 4/4 | 1/1 | PromptCommerceProductPurchase, PromptRealWorldCommerceBrowser, GetCommerceProductInfoAsync, UserEligibleForRealWorldCommerceAsync, PromptCommerceProductPurchaseFinished |  |
 | CompositeValueCurve | 1/1 | 0/2 | - |  | GetComponentCurves, GetValueAtTime |
 | ConfigService | - | 4/4 | - | ClearTestingValue, SetTestingValue, GetConfigAsync, GetConfigForPlayerAsync |  |

@@ -3743,7 +3743,7 @@ and written down as goldens. Plan and status in
   draws at Studio's brightness with no glow, both measured in Studio 0.748.
 - [ ] 📋 **Still open**: the off conformance rows (buoyancy, pathfinding,
   terrain edges, BallSocket drift, jump apex), plugins inside a run,
-  `CollectionService:CreateCollection`, `ControllerManager` character
+  `ControllerManager` character
   controllers, `FieldOfViewMode` keeping its angle when the window resizes
   (not measured), opening a `.rbxnrec` in the repro viewer, and see-through
   parts blending the way Studio does (it mixes in gamma space, a SmoothPlastic
@@ -4240,7 +4240,7 @@ nothing for most of this batch too.
 | `SerializationService` | Inert. `SerializeValue` throws "not yet enabled" | Nothing to build |
 | `FollowRotationBoneBehavior`, `FollowTwistBoneBehavior` | Locked. Creating one needs `InternalTest` | Nothing to build |
 | `TestCoordinatorService`, `AppHandle`, `ParticipantHandle` | Inert. `GetService` returns nil | Nothing to build |
-| `CollectionService:GetCollections`, `GetAllCollections` | `GetCollections(root)` answers (an empty list in a place with none); `GetAllCollections` needs `RobloxScript`. The Collections beta is off | See the betas below |
+| `CollectionService:GetCollections`, `GetAllCollections` | `GetCollections(instance)` lists the enabled collections an instance is in, as a live server does; `GetAllCollections` needs `RobloxScript`. The Collections beta is off | See the betas below |
 | `RunService.BindToSimulationParallel`, `BindToAnimationParallel` | Callable. Gameplay only | Local Run runs them (serially) |
 | `Workspace.NextGenerationPhysicsSolver` | A `RolloutState` (`Default`), not a bool. Gameplay only | Round-trips |
 | `AvatarCollisionRules` hitbox, `BodyPartsCollidableOnDeath`, `TouchAndQueryDetectionMode` | Gameplay only | Round-trips |
@@ -4304,7 +4304,7 @@ there. What each does live, and where it stands here:
 | If Local/Const Bindings | `const x = 1` and `if local y = f() then` both run | Not built: `if local` needs Luau 740, newer than the 736 mlua ships |
 | InputActionLabel | A `GuiObject` (TextColor3 0.105, 0.164, 0.207, ImageColor3 white, TextSize 8); in edit it draws a white box with a placeholder cube glyph | Not built: the keybinding glyph set is Roblox's art, and what it shows in Play is unmeasured |
 | MaterialVariant Alpha Mode | `MaterialVariant.AlphaMode`, default Opaque (Overlay 0, Transparency 1, TintMask 2, Opaque 3); the row shows under Appearance only with the beta on | Built behind a beta of the same name (PR #407) |
-| Collections | `CollectionService:CreateCollection(query)` returns a `CollectionHandle` (`Query`, `Root`, `Destroy`), no `GetInstances` | Not built: the handle's reads and callbacks aren't discoverable yet |
+| Collections | `CollectionService:CreateCollection(query, root)` returns a `CollectionHandle` (`Query`, `Root`, `Enabled`, `ForEach`, `Destroy`), no `GetInstances` | Local Run runs it as a live server does (CreateCollection golden); no Collections view in the editor yet |
 | CreateAssetAsync Lua API | `AssetService:CreateAssetAsync` exists | Not built: an upload API, nothing for the editor to draw |
 | Mixed Content for CreateSurfaceAppearance | `AssetService:CreateSurfaceAppearanceAsync{ColorMap = Content}` returns a `SurfaceAppearance`; local `rbxasset://` content is refused in the client | Local Run has it (runtime API) |
 | Solid Modeling On Meshes | `GeometryService:SubtractAsync` takes a `MeshPart` and returns a `MeshPart`; `FragmentAsync` is new | Editor half built behind a beta of the same name ("CSG on meshes" under Editor); Local Run has the runtime half |
@@ -4512,10 +4512,13 @@ on in real Studio and measuring it there, the same as everything above.
 - [ ] 📋 **Collections** (`CollectionService:CreateCollection`):
   query-based collections. The Tags editor already sits on
   `CollectionService`; a Collections view (and the "Collections Debugger"
-  Roblox announced with it) would sit beside it. Tried 2026-11-21:
-  `CreateCollection(query)` returns a `CollectionHandle` with `Query`,
-  `Root` and `Destroy` and no `GetInstances`, so how it hands results back
-  is still unknown.
+  Roblox announced with it) would sit beside it. Local Run runs the API
+  itself as a live server does, measured 2026-12-09 (CreateCollection
+  golden): the query language (class with subclasses, `.Tag`, `#Name`,
+  `[Prop = v]`, `[$Attr = v]`, `>`, `>>`, `,`) with Roblox's parse errors,
+  `Root`, `Enabled`, `ForEach` (once per member there is now, never again),
+  `Destroy`, and `GetCollections(instance)`. One gap: a part that moves
+  out of a `> Part` collection's reach stays in it live, and leaves it here.
 - [ ] 📋 **Face Capture** and **Live Animation Creator**: the Animation
   Editor recording a face from a camera, and posing an avatar from a video.
   Both need a pose tracker running locally; neither has a Roblox format of

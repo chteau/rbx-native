@@ -9,7 +9,7 @@
 //! fire deferred when the first instance with a tag comes in and the last
 //! one goes. Each VM keeps the tags it has seen on the DataModel's
 //! instances, so tags written any way (a replicated `Tags`, a clone
-//! parented in) fire once.
+//! parented in) fire once. `CreateCollection` is in `handle`.
 
 use std::collections::HashMap;
 
@@ -20,6 +20,9 @@ use super::signal::{self, LuaSignal, Owner, SignalKey};
 use super::{engine, Engine};
 use crate::instance::{tags, LuaInstance};
 use crate::plugin::api::Arg;
+
+mod handle;
+mod query;
 
 /// The tags this VM has seen on instances in the DataModel.
 #[derive(Default)]
@@ -70,6 +73,14 @@ pub(crate) fn member(lua: &Lua, key: &str) -> Result<Option<Value>> {
                 Ok(())
             })?
         }
+        "CreateCollection" => {
+            lua.create_function(|lua, (_, query, root): (Value, Value, Value)| {
+                handle::create(lua, &query, &root)
+            })?
+        }
+        "GetCollections" => lua.create_function(|lua, (_, instance): (Value, Value)| {
+            lua.create_sequence_from(handle::containing(lua, &instance)?)
+        })?,
         "GetInstanceAddedSignal" | "GetInstanceRemovedSignal" => {
             let event = key[3..key.len() - 6].to_string();
             lua.create_function(move |_, (_, tag): (Value, Value)| {
