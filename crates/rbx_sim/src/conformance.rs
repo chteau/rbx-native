@@ -823,6 +823,11 @@ pub const TESTS: &[Test] = &[
         source: include_str!("../conformance/tests/HumanoidRunning.luau"),
         tolerance: &[("*_land_speed", 0.5)],
     },
+    Test {
+        name: "EditableCombine",
+        source: include_str!("../conformance/tests/EditableCombine.luau"),
+        tolerance: &[],
+    },
 ];
 
 /// The folder in `ReplicatedStorage` holding the client halves of the

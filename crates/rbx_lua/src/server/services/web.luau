@@ -305,9 +305,8 @@ function ASSETS.CreateDecalAsync(_, content)
 	return created("Decal", "AssetService:CreateDecalAsync", content, DECAL_MAPS)
 end
 
--- Not switched on yet on Roblox (golden WebMarket).
-function ASSETS.CreateTextureAsync(_, _content)
-	fail("AssetService::CreateTextureAsync is not yet enabled")
+function ASSETS.CreateTextureAsync(_, content)
+	return created("Texture", "AssetService:CreateTextureAsync", content, DECAL_MAPS)
 end
 
 local COMPOSE_LIMIT = 8
