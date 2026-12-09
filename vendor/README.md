@@ -246,14 +246,19 @@ gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
 
-## `luau0-src` (0.24.1+luau749, MIT, `mlua-rs/luau-src-rs`)
+## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
 
 luau0-src 0.24.0+luau747 (its `testcrate` dropped, and its `[workspace]`
 with it) with the Luau sources under `luau/` (`Ast`, `Bytecode`, `CodeGen`,
 `Common`, `Compiler`, `Config`, `Inliner`, `Require`, `VM`) replaced by
 upstream `luau-lang/luau`'s 0.749 release, unmodified, and the version
-raised to 0.24.1+luau749 so mlua-sys's `luau0-src = "0.24.0"` takes it.
-`luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own.
+raised to 0.24.2+luau749 so mlua-sys's `luau0-src = "0.24.0"` takes it.
+`luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own,
+plus `luau_getfflag` and `luau_getfint` in `lflags.cpp`, marked `rbx-native
+patch`, which read a flag back for the Command Bar's `game:GetFastFlag` and
+`GetFastInt`. Raise the patch version along with a change under `Custom`:
+mlua-sys only rebuilds the C++ when the package's version moves (the same
+goes for the patches below).
 A patch, marked `rbx-native patch` in `Compiler/src/Compiler.cpp`: the
 fast `pcall`/`xpcall` call is only compiled for a global left out of
 `mutableGlobals`. Scripts run in a safe environment, where the fast call
