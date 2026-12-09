@@ -129,6 +129,11 @@ pub struct Simulation {
     /// A Server Authority client's inputs as its simulation phase left
     /// them this frame: what the server runs the frame with.
     ran: crate::authority::Inputs,
+    /// What a Server Authority server's bound functions made, by stitch
+    /// id, not yet sent to its clients.
+    created: Vec<(u64, Ref)>,
+    /// How far a Server Authority client predicts around its character.
+    radius: crate::authority::Radius,
 }
 
 /// The most frames the world catches up after a frame that overran.
@@ -189,6 +194,8 @@ impl Simulation {
             resimulating: false,
             predictor: Default::default(),
             ran: Default::default(),
+            created: Vec::new(),
+            radius: Default::default(),
         })
     }
 
@@ -1327,6 +1334,7 @@ impl Simulation {
         self.animate(world_dt);
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
+        let simulation_started = std::time::Instant::now();
         self.simulation_phase(started, dt);
 
         let physics_started = std::time::Instant::now();
@@ -1335,6 +1343,7 @@ impl Simulation {
             touches.extend(self.physics_step());
         }
         self.costs.physics += physics_started.elapsed();
+        self.radius.step(simulation_started.elapsed().as_secs_f64());
 
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();
