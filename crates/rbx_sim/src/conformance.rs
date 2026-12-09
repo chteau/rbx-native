@@ -828,12 +828,35 @@ pub const TESTS: &[Test] = &[
         source: include_str!("../conformance/tests/ServerAuthority.luau"),
         tolerance: &[],
     },
+    Test {
+        name: "PredictionRadius",
+        source: include_str!("../conformance/tests/PredictionRadius.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "PredictedAttributes",
+        source: include_str!("../conformance/tests/PredictedAttributes.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "InstanceStitching",
+        source: include_str!("../conformance/tests/InstanceStitching.luau"),
+        // When the server's copy comes and the client's own goes moves
+        // with the link and the client's lead: Roblox's own two passes
+        // were 6 and 15 frames apart.
+        tolerance: &[("*.frames", 10.0)],
+    },
 ];
 
 /// Tests of `Workspace.AuthorityMode` `Server`: they go in a place of their
 /// own with it and its five companions set ([`set_server_authority`]),
 /// recorded alone (`--only`) and run in a session of their own.
-pub const SERVER_AUTHORITY: &[&str] = &["ServerAuthority"];
+pub const SERVER_AUTHORITY: &[&str] = &[
+    "ServerAuthority",
+    "PredictionRadius",
+    "PredictedAttributes",
+    "InstanceStitching",
+];
 
 /// What Studio writes when `AuthorityMode` becomes `Server` (creator-docs
 /// `projects/server-authority`, Setup): `AuthorityMode` and the five
@@ -951,6 +974,18 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         "ServerAuthority",
         include_str!("../conformance/client/ServerAuthority.luau"),
     ),
+    (
+        "PredictionRadius",
+        include_str!("../conformance/client/PredictionRadius.luau"),
+    ),
+    (
+        "PredictedAttributes",
+        include_str!("../conformance/client/PredictedAttributes.luau"),
+    ),
+    (
+        "InstanceStitching",
+        include_str!("../conformance/client/InstanceStitching.luau"),
+    ),
 ];
 const PARALLEL_PROBE: &str = include_str!("../conformance/client/ParallelProbe.luau");
 const CLIENT_RUNNER: &str = include_str!("../conformance/client/Runner.luau");
@@ -1055,7 +1090,49 @@ pub fn add_to(dom: &mut WeakDom, runs: u32, only: &[String]) {
     add_client_half(dom);
     if server_authority_only(only) {
         set_server_authority(dom);
+        add_authored_attributes(dom);
     }
+}
+
+/// PredictedAttributes' instances that come with the place past Server
+/// Authority's attribute limits (Studio lets them be set while editing):
+/// 64, 65 and 70 attributes, a payload of 60 numbers with long names, a
+/// 51-character name and string value.
+fn add_authored_attributes(dom: &mut WeakDom) {
+    let storage = service(dom, "ReplicatedStorage");
+    let mut set = |name: &str, attributes: Vec<(String, Variant)>| {
+        let folder = child(dom, "Folder", name, storage);
+        let mut blob = None;
+        for (key, value) in &attributes {
+            blob = rbx_dom::attributes::set_attribute(blob.as_ref(), key, Some(value), None);
+        }
+        if let Some(blob) = blob {
+            let _ = dom.set_property(folder, "AttributesSerialize", blob);
+        }
+    };
+    for (name, count) in [("PA64", 64), ("PA65", 65), ("PACount", 70)] {
+        set(
+            name,
+            (1..=count)
+                .map(|n| (format!("A{n:02}"), Variant::Bool(true)))
+                .collect(),
+        );
+    }
+    set(
+        "PAPayload",
+        (1..=60)
+            .map(|n| (format!("A{n:02}longername"), Variant::Float64(f64::from(n))))
+            .chain([("A01".to_owned(), Variant::Float64(1.0))])
+            .collect(),
+    );
+    set(
+        "PALong",
+        vec![
+            ("A01".to_owned(), Variant::Float64(1.0)),
+            ("n".repeat(51), Variant::Float64(1.0)),
+            ("S51".to_owned(), Variant::String("s".repeat(51))),
+        ],
+    );
 }
 
 /// What the client/server tests need on the client: the modules and

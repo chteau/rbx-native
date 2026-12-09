@@ -15,7 +15,7 @@
 //! golden's `teleport`, `impulse` and `push` phases), scripts don't see
 //! it: no `Rollback`, no `Misprediction`, no bound function run again.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use rbx_dom::Ref;
 use rbx_lua::server::Arg;
@@ -44,9 +44,9 @@ pub(crate) const NO_OWNERSHIP: &str =
 /// frame round trip.
 const MARGIN: u64 = 3;
 
-/// Studs from the character's root within which an unanchored assembly is
-/// predicted under `Automatic`.
-pub(crate) const RADIUS: f64 = 64.0;
+/// How many frames apart the server and a client may make an instance and
+/// still have it stitched.
+const STITCH_WINDOW: u64 = 1;
 
 /// Frames of predictions a client keeps to check the server's against: a
 /// state older than that is past checking (a round trip of 2 s).
@@ -82,6 +82,10 @@ pub(crate) struct Steer {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Snapshot {
     pub poses: BTreeMap<Ref, Placed>,
+    /// What the server's bound functions made on the frame, by stitch id.
+    pub created: Vec<(u64, Ref)>,
+    /// Each predicted instance's attributes, as it stores them.
+    pub attributes: BTreeMap<Ref, Option<rbx_dom::Variant>>,
     /// The humanoids' controllers as each peer ran them: what going back
     /// to a frame puts back with the poses.
     pub characters: Vec<Character>,
@@ -99,30 +103,53 @@ fn turned(a: &rbx_dom::CFrameData, b: &rbx_dom::CFrameData) -> bool {
         .any(|(x, y)| (x - y).abs() > ROTATION_TOLERANCE)
 }
 
-/// Whether `predicted` got the server's `authoritative` wrong, for the
+/// What `predicted` got wrong of the server's `authoritative`, for the
 /// instances the server reported on: the poses of assembly `roots` (the
-/// rest of an assembly follows its root). Attributes replicate as they
-/// always do.
-pub(crate) fn mispredicted(
+/// rest of an assembly follows its root) and every instance's attributes
+/// (the PredictedAttributes golden: a client-only write is put back).
+/// Returns how many instances it checked and those it got wrong.
+pub(crate) fn compare(
     predicted: &Snapshot,
     authoritative: &Snapshot,
     roots: &HashSet<Ref>,
-) -> bool {
-    authoritative
+) -> (usize, Vec<Ref>) {
+    let mut checked = HashSet::new();
+    let mut wrong = BTreeSet::new();
+    for (r, server) in &authoritative.attributes {
+        if let Some(mine) = predicted.attributes.get(r) {
+            checked.insert(*r);
+            if !same_attributes(mine, server) {
+                wrong.insert(*r);
+            }
+        }
+    }
+    for (part, server) in authoritative
         .poses
         .iter()
         .filter(|(p, _)| roots.contains(p))
-        .any(|(part, server)| {
-            predicted.poses.get(part).is_some_and(|mine| {
-                far(
-                    mine.cframe.position,
-                    server.cframe.position,
-                    POSITION_TOLERANCE,
-                ) || turned(&mine.cframe, &server.cframe)
-                    || far(mine.linear, server.linear, VELOCITY_TOLERANCE)
-                    || far(mine.angular, server.angular, VELOCITY_TOLERANCE)
-            })
-        })
+    {
+        let Some(mine) = predicted.poses.get(part) else {
+            continue;
+        };
+        checked.insert(*part);
+        if far(
+            mine.cframe.position,
+            server.cframe.position,
+            POSITION_TOLERANCE,
+        ) || turned(&mine.cframe, &server.cframe)
+            || far(mine.linear, server.linear, VELOCITY_TOLERANCE)
+            || far(mine.angular, server.angular, VELOCITY_TOLERANCE)
+        {
+            wrong.insert(*part);
+        }
+    }
+    (checked.len(), wrong.into_iter().collect())
+}
+
+/// Whether two attribute blobs hold the same attributes, whatever their
+/// bytes.
+pub(crate) fn same_attributes(a: &Option<rbx_dom::Variant>, b: &Option<rbx_dom::Variant>) -> bool {
+    rbx_dom::attributes::decode(a.as_ref()) == rbx_dom::attributes::decode(b.as_ref())
 }
 
 /// Frames a client runs ahead of the server: what its inputs take to get
@@ -168,6 +195,13 @@ impl Prediction {
 #[derive(Default)]
 pub(crate) struct Predictor {
     history: VecDeque<(u64, Inputs, Snapshot)>,
+    /// What its bound functions made, by frame, stitch id and instance,
+    /// until the server's state for that frame comes.
+    pub made: Vec<(u64, u64, Ref)>,
+    /// Its instances the server made too, until the server's copy is here
+    /// to stand in: (its own, the server's).
+    pub stitching: Vec<(Ref, Ref)>,
+    pub tally: Tally,
 }
 
 impl Predictor {
@@ -199,6 +233,41 @@ impl Predictor {
             .collect()
     }
 
+    /// The server's state for `frame` came, with what it made then: an
+    /// instance this client made a frame either side with the same stitch
+    /// id goes on to [`Self::stitching`]; those made before `frame` that
+    /// found none are returned, mispredicted (the InstanceStitching golden:
+    /// the client's own goes as the server's arrives, also when the server
+    /// made it a frame later; with none it goes a few frames on).
+    pub(crate) fn settle_made(&mut self, frame: u64, created: &[(u64, Ref)]) -> Vec<Ref> {
+        let mut matched = 0;
+        for &(id, theirs) in created {
+            let near = |&(made_on, mine, _): &(u64, u64, Ref)| {
+                mine == id && made_on.abs_diff(frame) <= STITCH_WINDOW
+            };
+            if let Some(i) = self.made.iter().position(near) {
+                matched += 1;
+                let (_, _, own) = self.made.remove(i);
+                self.stitching.push((own, theirs));
+            }
+        }
+        let mut gone = Vec::new();
+        self.made.retain(|&(made_on, _, own)| {
+            let late = made_on + STITCH_WINDOW <= frame;
+            if late {
+                gone.push(own);
+            }
+            !late
+        });
+        self.tally.expired += gone.len() as u64;
+        self.tally.server_only += (created.len() - matched) as u64;
+        let mut ids: Vec<u64> = created.iter().map(|(id, _)| *id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        self.tally.collisions[0] += (created.len() - ids.len()) as u64;
+        gone
+    }
+
     /// Forgets frames up to `frame`: checked against the server already.
     pub(crate) fn checked(&mut self, frame: u64) {
         while self.history.front().is_some_and(|e| e.0 <= frame) {
@@ -213,17 +282,50 @@ impl Predictor {
 pub(crate) struct InputBuffer {
     queued: BTreeMap<u64, Inputs>,
     last: Inputs,
-    /// Inputs that arrived after their frame ran.
-    pub late: u64,
+    /// The newest frame inputs came for.
+    newest: u64,
+    /// Inputs taken, and those dropped: arrived after their frame ran,
+    /// after a later frame's, or too far ahead to keep (creator-docs
+    /// `projects/server-authority/techniques`: "too old", "out of order",
+    /// "buffer full").
+    pub accepted: u64,
+    pub drops: [u64; 3],
 }
 
 impl InputBuffer {
     pub(crate) fn arrive(&mut self, frame: u64, inputs: Inputs, now: u64) {
-        if frame <= now {
-            self.late += 1;
+        let drop = if frame <= now {
+            Some(0)
+        } else if frame < self.newest {
+            Some(1)
+        } else if frame > now + KEPT as u64 {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(reason) = drop {
+            self.drops[reason] += 1;
             return;
         }
+        self.accepted += 1;
+        self.newest = frame;
         self.queued.insert(frame, inputs);
+    }
+
+    /// The share of inputs taken: all of them before any came.
+    pub(crate) fn accept_rate(&self) -> f64 {
+        let total = self.accepted + self.drops.iter().sum::<u64>();
+        if total == 0 {
+            1.0
+        } else {
+            self.accepted as f64 / total as f64
+        }
+    }
+
+    /// The visualizer's Clear: its tallies start again.
+    pub(crate) fn clear_tallies(&mut self) {
+        self.accepted = 0;
+        self.drops = [0; 3];
     }
 
     /// The inputs for frame `frame`.
@@ -240,6 +342,16 @@ impl InputBuffer {
         &self.last
     }
 }
+
+mod authored;
+mod radius;
+mod stats;
+
+pub(crate) use authored::trim_all;
+pub use authored::{sorted as authored_attributes, Dropped};
+pub(crate) use radius::Radius;
+pub(crate) use stats::Tally;
+pub use stats::{AuthorityStats, Mispredicted, Misprediction};
 
 #[cfg(test)]
 mod tests;

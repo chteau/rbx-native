@@ -11,6 +11,12 @@ use super::{Role, Simulation};
 use crate::authority::{self, Inputs, Snapshot, Steer, OFF, ON};
 use crate::sim::Placed;
 
+mod stats;
+mod stitch;
+
+/// Where an instance keeps its attributes.
+const ATTRIBUTES: &str = "AttributesSerialize";
+
 impl Simulation {
     /// `Workspace.AuthorityMode` is `Server` in this place.
     pub(crate) fn authority_mode_server(&self) -> bool {
@@ -31,6 +37,11 @@ impl Simulation {
         shared.prediction.on = on;
         shared.prediction.client = self.role == Role::Client;
         shared.ownership.server_authority = on;
+        drop(shared);
+        self.vm.set_server_authority(on);
+        if on && self.role == Role::Server {
+            authority::trim_all(&mut self.dom.borrow_mut());
+        }
     }
 
     pub(crate) fn server_authority(&self) -> bool {
@@ -47,10 +58,14 @@ impl Simulation {
         let changes = self.vm.simulate(self.frame, dt);
         self.vm.set_time(self.time());
         self.apply(changes);
-        let client = {
+        let (on, client) = {
             let shared = self.shared.borrow();
-            shared.prediction.on && shared.prediction.client
+            (shared.prediction.on, shared.prediction.client)
         };
+        if !on {
+            return;
+        }
+        self.note_made(client);
         if client {
             self.ran = self.inputs();
         }
@@ -145,6 +160,12 @@ impl Simulation {
                 },
             );
         }
+        for r in instances {
+            if let Some(instance) = dom.get(*r) {
+                let blob = instance.properties().get(ATTRIBUTES).cloned();
+                snapshot.attributes.insert(*r, blob);
+            }
+        }
         drop(dom);
         let shared = self.shared.borrow();
         snapshot.characters = instances
@@ -155,11 +176,12 @@ impl Simulation {
     }
 
     /// A client's predicted set for this frame: its character and the
-    /// unanchored assemblies within reach of it, plus those set `On`, less
-    /// those set `Off`. Returns the instances, for the server.
+    /// unanchored assemblies within its radius (see
+    /// [`authority::Radius`]), plus those set `On`, less those set `Off`. Returns the instances, for the server.
     pub(crate) fn predict(&mut self) -> Vec<Ref> {
         let character = self.local_player().and_then(|(_, c)| c);
         let assemblies = self.world.unanchored();
+        let radius = self.radius.studs();
         let dom = self.dom.borrow();
         let mut shared = self.shared.borrow_mut();
         let shared = &mut *shared;
@@ -194,7 +216,7 @@ impl Simulation {
                 own || root.is_some_and(|(_, at)| {
                     part_position(&dom, assembly[0]).is_some_and(|p| {
                         let d: f64 = (0..3).map(|i| (p[i] - at[i]).powi(2)).sum();
-                        d.sqrt() <= authority::RADIUS
+                        d.sqrt() <= radius
                     })
                 })
             };
@@ -304,13 +326,23 @@ impl Simulation {
     /// `Misprediction` and ran no bound function again, for a server
     /// script's teleport, a server-only binding's launch or a client-only
     /// binding's push, which it did put back (the golden's `teleport.*`,
-    /// `impulse.*`, `push.*` and `push_client_dz_later`).
+    /// `impulse.*`, `push.*` and `push_client_dz_later`). What its bound
+    /// functions made by that frame goes, the server's copy standing in for
+    /// it if the server made it too (instance stitching).
     pub(crate) fn reconcile(&mut self, frame: u64, server: &Snapshot) {
+        for own in self.predictor.settle_made(frame, &server.created) {
+            self.drop_made(own);
+        }
+        self.stitch_arrived();
         let Some(mine) = self.predictor.predicted(frame).cloned() else {
             return;
         };
         let roots = self.shared.borrow().prediction.roots.clone();
-        if authority::mispredicted(&mine, server, &roots) {
+        let (checked, wrong) = authority::compare(&mine, server, &roots);
+        self.predictor.tally.checked(frame, checked, wrong.len());
+        if !wrong.is_empty() {
+            let misprediction = self.misprediction(frame, &wrong, &mine, server);
+            self.predictor.tally.mispredicted(misprediction);
             self.restore(&mine, server);
             self.resimulate(frame);
         }
@@ -320,8 +352,10 @@ impl Simulation {
     /// Replays the frames predicted after `frame` from the state put back
     /// there, with the inputs each ran with.
     fn resimulate(&mut self, frame: u64) {
+        let started = std::time::Instant::now();
         let current = self.frame;
         self.resimulating = true;
+        let mut steps = 0;
         for (f, inputs) in self.predictor.after(frame) {
             if f > current {
                 break;
@@ -330,9 +364,12 @@ impl Simulation {
             self.replay(&inputs);
             self.physics_step();
             self.keep_frame(inputs);
+            steps += 1;
         }
         self.resimulating = false;
         self.frame = current;
+        self.predictor.tally.resimulated(current, steps);
+        self.radius.spend(started.elapsed().as_secs_f64());
     }
 
     /// A frame's inputs put back on the client for a replayed frame: no
@@ -365,6 +402,19 @@ impl Simulation {
             if roots.contains(&placed.part) {
                 self.world.set_velocity(placed.part, placed.linear, false);
                 self.world.set_velocity(placed.part, placed.angular, true);
+            }
+        }
+        {
+            let mut dom = self.dom.borrow_mut();
+            for (r, blob) in &server.attributes {
+                let differs = mine
+                    .attributes
+                    .get(r)
+                    .is_some_and(|m| !authority::same_attributes(m, blob));
+                if differs && dom.get(*r).is_some() {
+                    let blob = blob.clone().unwrap_or(Variant::String(String::new()));
+                    let _ = dom.set_property(*r, ATTRIBUTES, blob);
+                }
             }
         }
         let mut shared = self.shared.borrow_mut();

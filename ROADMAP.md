@@ -3767,12 +3767,31 @@ and written down as goldens. Plan and status in
   properties of instances in the DataModel and call anything but
   `ServiceProvider`'s methods, with Roblox's error texts. Under Server
   Authority the default controls move the character in the simulation, so
-  a `Humanoid:Move` from a render step does nothing, as measured. Not
-  matched: the prediction radius is a fixed 64 studs where Roblox's grows
-  (its 40 and 100 stud parts were sometimes predicted, sometimes not);
-  attributes replicate as usual on predicted instances (the 64 attribute
-  limit isn't applied); instance stitching and the Studio visualizer
-  (Ctrl+Shift+F6) are not done.
+  a `Humanoid:Move` from a render step does nothing, as measured. Three
+  more goldens cover the rest. PredictionRadius: the radius is a sphere
+  around the character's root that starts at nothing, grows 4 studs a
+  second up to 32, then 5% a second up to about 988 (the real client
+  stopped between 984 and 992), held once the simulation step costs about
+  5 ms and cut by 30% a second at 8 ms or more, judged once a second on
+  bound functions, physics and replays (render work doesn't count).
+  PredictedAttributes: SetAttribute errors past 64 attributes, past 1024
+  bytes, on names and string values over 50 characters, on every instance,
+  with Roblox's texts; a place's own attributes lose long text, what's
+  past 1024 bytes and then all but the last 63 as the game starts (the
+  Attributes section says which); a client-only write is put back.
+  InstanceStitching: what `Instance.new`, `Clone` and the new
+  `Instance.fromExisting` make in a bound function on a client stands
+  until the server's state for that frame comes, then the server's copy
+  arrives and the client's own goes in the same frame, or it just goes if
+  the server made none. The Server Authority visualizer is in Local Run
+  (Ctrl+Shift+F6, with the timeline on Ctrl+Shift+I and stitching on
+  Ctrl+Shift+S, boxes, labels, pause and scrubbing); Studio's sort,
+  resimulation compensation, pre-rollback and post-resim boxes, hover and
+  non-spatial toggles aren't, since what they show can't be seen from
+  outside. Not matched: the radius thresholds are our own step costs,
+  not Roblox's, so a game that's slow here shrinks it at its own pace;
+  the stitch id is ours (class, source, frame and call order per script),
+  Roblox's isn't documented.
 - [ ] 📋 **Still open**: the off conformance rows (buoyancy, pathfinding,
   terrain edges, BallSocket drift, jump apex), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character

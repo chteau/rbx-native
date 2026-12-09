@@ -255,8 +255,13 @@ fn a_client_only_push_is_put_back() {
 /// link's own rows (the client's ping and lead) within the recording's
 /// spread.
 fn off(golden: &serde_json::Value, ours: &serde_json::Value) -> Vec<String> {
+    off_in("ServerAuthority", golden, ours)
+}
+
+fn off_in(name: &str, golden: &serde_json::Value, ours: &serde_json::Value) -> Vec<String> {
     let mut off: Vec<String> = ["_client_ping", "_client_time_ahead"]
         .into_iter()
+        .filter(|field| !golden["result"][field].is_null())
         .filter(|field| {
             let (roblox, mine) = (golden["result"][field].as_f64(), ours[field].as_f64());
             let spread = golden["spread"][field].as_f64().unwrap_or(0.0);
@@ -269,10 +274,7 @@ fn off(golden: &serde_json::Value, ours: &serde_json::Value) -> Vec<String> {
             )
         })
         .collect();
-    let test = conformance::TESTS
-        .iter()
-        .find(|t| t.name == "ServerAuthority")
-        .unwrap();
+    let test = conformance::TESTS.iter().find(|t| t.name == name).unwrap();
     off.extend(
         conformance::compare(test, golden, ours)
             .into_iter()
@@ -305,4 +307,56 @@ fn matches_the_recording_behind_the_network_simulator() {
             .expect("recording");
     let off = off(&golden, &ours["ServerAuthority"]);
     assert!(off.is_empty(), "{off:#?}");
+}
+
+/// One of the Server Authority goldens beyond the first, across the same
+/// like link.
+fn matches_golden(name: &str) {
+    let only = vec![name.to_owned()];
+    let ours = conformance::run_on_network(600.0, &only, even(1.0 / 120.0)).expect("runs");
+    let golden = conformance::golden(name).expect("golden");
+    let off = off_in(name, &golden, &ours[name]);
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+#[test]
+fn the_radius_reaches_a_part_as_it_grows() {
+    // The PredictionRadius golden: from nothing, 4 studs a second. Its
+    // timelines are wall-clock rates that differ pass to pass, so this
+    // checks the shape: a loose part 14 studs out isn't predicted at first
+    // and is 5 seconds in.
+    let server = r#"
+        local Players = game:GetService("Players")
+        local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+        local character = player.Character or player.CharacterAdded:Wait()
+        local root = character:WaitForChild("HumanoidRootPart")
+        task.wait(0.2)
+        local part = Instance.new("Part")
+        part.Name = "Far"
+        part.Size = Vector3.new(1, 1, 1)
+        part.Position = root.Position + Vector3.new(14, 0, 0)
+        part.Parent = workspace
+    "#;
+    let client = r#"
+        local RunService = game:GetService("RunService")
+        local part = workspace:WaitForChild("Far")
+        task.wait(1)
+        print("first", RunService:GetPredictionStatus(part).Name)
+        task.wait(4)
+        print("later", RunService:GetPredictionStatus(part).Name)
+    "#;
+    let mut run = Run::new(place(server, client, false), even(1.0 / 120.0));
+    run.frames(420);
+    assert_eq!(run.printed(Peer::Client(0), "first"), ["None"]);
+    assert_eq!(run.printed(Peer::Client(0), "later"), ["Predicted"]);
+}
+
+#[test]
+fn predicted_attributes_match_their_golden() {
+    matches_golden("PredictedAttributes");
+}
+
+#[test]
+fn instance_stitching_matches_its_golden() {
+    matches_golden("InstanceStitching");
 }

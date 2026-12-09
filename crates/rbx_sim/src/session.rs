@@ -36,7 +36,7 @@ use crate::remote_log::{packet_size, Ends, Fate, RemoteLog};
 use crate::replay::{self, Action, Recording, Trace};
 use crate::sim::{Placed, Simulation};
 use crate::streaming::{self, Integrity, Kind, Settings};
-use crate::{Input, Output, FRAME_HZ};
+use crate::{AuthorityStats, Input, Output, FRAME_HZ};
 
 /// Frames between two looks at what a streaming client should have: what
 /// comes into range lands ~0.1 s later (the streaming goldens).
@@ -912,6 +912,7 @@ impl Session {
         let time = sent as f64 / FRAME_HZ;
         let mut clients_time = std::time::Duration::ZERO;
         let mut clients_cpu = std::time::Duration::ZERO;
+        let created = self.server.take_created();
         let server = &self.server;
         let log = &mut self.remote_log;
         if let Some(log) = log.as_mut() {
@@ -1018,7 +1019,8 @@ impl Session {
             };
             client.down.reliable(sent, &network.down, rtt, rest);
             if authority {
-                let snapshot = server.authoritative(&client.predicts);
+                let mut snapshot = server.authoritative(&client.predicts);
+                snapshot.created = created.clone();
                 let _ =
                     client
                         .down
@@ -1288,6 +1290,26 @@ impl Session {
         self.server.purchase_finished(prompt, bought);
         if let Some(client) = self.clients.iter_mut().find(|c| c.player == prompt.player) {
             client.sim.purchase_finished(prompt, bought);
+        }
+    }
+
+    /// Server Authority's numbers for local player `index`'s client, as
+    /// the editor's visualizer shows them; none unless it runs it.
+    pub fn authority_stats(&self, index: usize) -> Option<AuthorityStats> {
+        let client = self.clients.get(index)?;
+        let mut stats = client.sim.authority_stats()?;
+        stats.input_accept = client.inputs.accept_rate();
+        stats.drops = client.inputs.drops;
+        stats.step_offset = client.sim.frame() as i64 - self.server.frame() as i64;
+        stats.input_latency = (self.network.up.latency * FRAME_HZ).round().max(0.0) as u64;
+        Some(stats)
+    }
+
+    /// The visualizer's Clear for local player `index`'s client.
+    pub fn clear_authority_stats(&mut self, index: usize) {
+        if let Some(client) = self.clients.get_mut(index) {
+            client.sim.clear_authority_stats();
+            client.inputs.clear_tallies();
         }
     }
 
@@ -1726,6 +1748,7 @@ impl Client {
                 for snap in snaps {
                     self.deliver(snap);
                 }
+                self.sim.stitch_arrived();
             }
             Down::Unreliable(packet) => self.deliver(Snap::Packet(packet)),
             Down::Physics(frame, poses) => {
