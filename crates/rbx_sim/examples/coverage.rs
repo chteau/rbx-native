@@ -289,6 +289,14 @@ end
 FACTORIES.PluginManager = function()
 	return PluginManager()
 end
+-- Studio's Command Bar may not make a Player, but it has a local one.
+FACTORIES.Player = function()
+	local players = game:GetService("Players")
+	local ok, made = pcall(function()
+		return players.LocalPlayer or players:CreateLocalPlayer()
+	end)
+	return if ok and made then made else Instance.new("Player")
+end
 -- The Command Bar has no `plugin`, but Studio's PluginManager makes one.
 local plugin = plugin
 	or select(2, pcall(function()
@@ -727,11 +735,12 @@ fn main() {
          `LocalUserSecurity`. The probe makes an instance of each class (or of its first creatable subclass, or \
          asks the API that hands one out) and indexes every member; it counts as there when that gives a value, \
          not an error or nil.\n\n\
-         The same probe ran in real Studio 0.748's Command Bar (`--studio-probe`, then `--import-studio` on \
+         The same probe ran in real Studio 0.749's Command Bar (`--studio-probe`, then `--import-studio` on \
          Studio's log, kept in `studio-reach.tsv`). The Command Bar runs at identity 4 and reaches every \
          `PluginSecurity` and `LocalUserSecurity` member whose instance a script can get (`PluginManager():\
-         CreatePlugin()` hands it a `Plugin`); the member lists below mark with † what Studio didn't reach \
-         either (`IXPService` isn't a service there, `File`, `PluginConnection` and the like aren't handed out).\n\n\
+         CreatePlugin()` hands it a `Plugin`, `Players:CreateLocalPlayer()` a `Player`); the member lists \
+         below mark with † what Studio didn't reach either (`IXPService` isn't a service there, `File`, \
+         `PluginConnection` and the like aren't handed out).\n\n\
          Read the property numbers with care: any property the reflection database knows reads back as data \
          (its saved value or default), whether or not the runtime acts on it. What the sim actually simulates is \
          listed in `PLAN.md`. Functions and events count when they exist, whether or not the runtime acts on \

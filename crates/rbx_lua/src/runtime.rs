@@ -137,6 +137,7 @@ impl Runtime {
         lua.globals()
             .set("printidentity", globals::printidentity(&lua, &ctx, 4)?)?;
         crate::studio::install(&lua, &ctx)?;
+        crate::studio::local_user::install(&lua)?;
         engine::install(&lua, Engine::new(ctx, host.clone()))?;
         lua.set_app_data(selection::Selection::default());
         host::install_require(&lua)?;

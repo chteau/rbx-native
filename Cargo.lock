@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "luau0-src"
-version = "0.24.1+luau749"
+version = "0.24.2+luau749"
 dependencies = [
  "cc",
 ]
@@ -7177,6 +7177,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.7",
  "libc",
+ "md-5",
  "mlua",
  "rbx_animation",
  "rbx_assets",
