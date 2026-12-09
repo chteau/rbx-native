@@ -15,9 +15,10 @@ return function(h, origin)
 		return gui
 	end
 	local reset = screen("ConfReset", true)
+	-- Clear of the top left, where the real client's chat window sits.
 	h.new("TextButton", {
 		Name = "Button",
-		Position = UDim2.fromOffset(100, 100),
+		Position = UDim2.fromOffset(450, 250),
 		Size = UDim2.fromOffset(200, 80),
 	}, reset)
 	h.new("TextBox", {
