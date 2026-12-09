@@ -14,6 +14,9 @@ const STEP: Duration = Duration::from_millis(16);
 pub fn perform(gesture: &str) -> Result<(), String> {
     let fail = |e: rbx_play::embed::EmbedError| format!("{e:?}");
     let window = client_window()?;
+    if let Some([w, h]) = rbx_sim::conformance::gesture_viewport(gesture) {
+        return resize(window, w as u32, h as u32);
+    }
     let mut input = Input::open(window).map_err(fail)?;
     let (w, h) = input.size().map_err(fail)?;
     let (cx, cy) = (w as i32 / 2, h as i32 / 2);
@@ -63,6 +66,27 @@ pub fn perform(gesture: &str) -> Result<(), String> {
         _ => return Err("unknown gesture".into()),
     }
     Ok(())
+}
+
+/// Sizes the client's window and the windows it sits in: with no window
+/// manager on the recorder's Xephyr the requests are taken as they are.
+fn resize(window: u32, width: u32, height: u32) -> Result<(), String> {
+    use x11rb::protocol::xproto::ConfigureWindowAux;
+    let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
+    let root = conn.setup().roots[screen].root;
+    let size = ConfigureWindowAux::new().width(width).height(height);
+    let mut at = window;
+    while at != root {
+        conn.configure_window(at, &size)
+            .map_err(|e| e.to_string())?;
+        at = conn
+            .query_tree(at)
+            .map_err(|e| e.to_string())?
+            .reply()
+            .map_err(|e| e.to_string())?
+            .parent;
+    }
+    conn.flush().map_err(|e| e.to_string())
 }
 
 /// The biggest mapped window whose `WM_CLASS` is the client's.

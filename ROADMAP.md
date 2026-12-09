@@ -3744,8 +3744,7 @@ and written down as goldens. Plan and status in
 - [ ] 📋 **Still open**: the off conformance rows (buoyancy, pathfinding,
   terrain edges, BallSocket drift, jump apex), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
-  controllers, `FieldOfViewMode` keeping its angle when the window resizes
-  (not measured), opening a `.rbxnrec` in the repro viewer, and see-through
+  controllers, opening a `.rbxnrec` in the repro viewer, and see-through
   parts blending the way Studio does (it mixes in gamma space, a SmoothPlastic
   part at Transparency 0.4 over black is (159, 96, 1) here and (96, 52, 1)
   there).
