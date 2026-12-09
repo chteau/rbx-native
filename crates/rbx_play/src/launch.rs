@@ -196,7 +196,12 @@ impl Launcher {
                     }
                     None => command_for("flatpak"),
                 };
-                cmd.arg("run")
+                // Host certificate paths mean nothing inside the sandbox,
+                // and `cargo run` sets both (openssl-probe): Sober then fails
+                // every TLS check and won't start.
+                cmd.env_remove("SSL_CERT_FILE")
+                    .env_remove("SSL_CERT_DIR")
+                    .arg("run")
                     .args(&options.flatpak_args)
                     .args([self.app_id().expect("a flatpak client"), uri]);
                 cmd

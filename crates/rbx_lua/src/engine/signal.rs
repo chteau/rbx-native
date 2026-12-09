@@ -290,14 +290,18 @@ const EVENT_DEPTH: u32 = 6;
 /// would be: `None`, with the error Roblox reports, past [`EVENT_DEPTH`].
 /// A firing replayed from the change log (`change`) is as deep as the
 /// handler that made the change, one deeper when that handler was one of
-/// the same event's; any other is as deep as the handler running now. An
+/// the same event's (the handler running now, for a write whose events run
+/// before it returns); any other is as deep as the handler running now. An
 /// instance a deferred thread or another event's handler made is no
 /// re-entrancy, however many rounds in a row such writes keep coming.
 fn handler_depth(lua: &Lua, key: &SignalKey, change: Option<u64>, func: &Function) -> Option<u32> {
     let engine = engine(lua);
     let scheduler = engine.scheduler.borrow_mut();
     let cause = match change {
-        Some(number) => scheduler.cause_of(number).map(|cause| &cause.event),
+        Some(number) => scheduler
+            .cause_of(number)
+            .map(|cause| &cause.event)
+            .or(scheduler.event.as_ref()),
         None => scheduler.event.as_ref(),
     };
     let depth = match cause {
@@ -353,11 +357,13 @@ pub(crate) fn fire_deferred(lua: &Lua, key: &SignalKey, args: &[Arg]) -> Result<
     Ok(())
 }
 
+/// Whether the place's `Workspace.SignalBehavior` is `Deferred`. `Default`
+/// means `Immediate`, in Studio and again on live servers (the
+/// SignalBehavior golden recorded 2026-12, place version 691; the one from
+/// 2026-11 had them deferred).
 pub(crate) fn deferred_signals(lua: &Lua) -> bool {
-    const DEFAULT: u32 = 0;
     const DEFERRED: u32 = 2;
     let engine = engine(lua);
-    let default_deferred = engine.host.default_deferred();
     let ctx = engine.ctx.clone();
     let dom = ctx.dom();
     let workspace = dom
@@ -367,11 +373,10 @@ pub(crate) fn deferred_signals(lua: &Lua) -> bool {
         .find(|i| i.class() == "Workspace");
     workspace.is_some_and(|w| {
         let props = w.properties();
-        match props.get("SignalBehavior2").or(props.get("SignalBehavior")) {
-            Some(Variant::Enum(DEFERRED)) => true,
-            Some(Variant::Enum(DEFAULT)) | None => default_deferred,
-            _ => false,
-        }
+        matches!(
+            props.get("SignalBehavior2").or(props.get("SignalBehavior")),
+            Some(Variant::Enum(DEFERRED))
+        )
     })
 }
 

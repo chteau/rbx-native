@@ -72,4 +72,4 @@ core-month-dec = Ker
 core-step-new-icon = Arlun nevez
 
 # Doareennoù
-core-attributes-limits-help = Server Authority: un instance raksellet na eileskemm nemet he 64 doareenn gentañ, gant anvioù ha talvoudoù testenn a 50 arouezenn d’ar muiañ.
+core-attributes-limits-help = Server Authority: pa grog ar c'hoari, ne vir un instañs nemet an 63 doareenn ziwezhañ dezhañ, 1024 okted en holl, gant anvioù ha talvoudoù testenn a 50 arouezenn d’ar muiañ. Goude e c'hall ar skriptoù mont betek 64.

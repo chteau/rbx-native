@@ -110,6 +110,33 @@ const SPECIAL_PROBES: [(&str, [f32; 3]); 9] = [
     ("foil", [-9.0, 1.5, 7.5]),
 ];
 
+/// [`see_through`]'s walls and blocks: each block's front face, named by its
+/// colour, its `Transparency` and the wall behind it.
+const SEE_THROUGH_PROBES: [(&str, [f32; 3]); 22] = [
+    ("black wall", [-6.0, 7.2, -5.5]),
+    ("grey wall", [6.0, 7.2, -5.5]),
+    ("orange 0 on black", [-10.5, 2.0, -3.5]),
+    ("orange 0.2 on black", [-8.25, 2.0, -3.5]),
+    ("orange 0.4 on black", [-6.0, 2.0, -3.5]),
+    ("orange 0.6 on black", [-3.75, 2.0, -3.5]),
+    ("orange 0.8 on black", [-1.5, 2.0, -3.5]),
+    ("orange 0 on grey", [1.5, 2.0, -3.5]),
+    ("orange 0.2 on grey", [3.75, 2.0, -3.5]),
+    ("orange 0.4 on grey", [6.0, 2.0, -3.5]),
+    ("orange 0.6 on grey", [8.25, 2.0, -3.5]),
+    ("orange 0.8 on grey", [10.5, 2.0, -3.5]),
+    ("blue 0 on black", [-10.5, 5.0, -3.5]),
+    ("blue 0.2 on black", [-8.25, 5.0, -3.5]),
+    ("blue 0.4 on black", [-6.0, 5.0, -3.5]),
+    ("blue 0.6 on black", [-3.75, 5.0, -3.5]),
+    ("blue 0.8 on black", [-1.5, 5.0, -3.5]),
+    ("blue 0 on grey", [1.5, 5.0, -3.5]),
+    ("blue 0.2 on grey", [3.75, 5.0, -3.5]),
+    ("blue 0.4 on grey", [6.0, 5.0, -3.5]),
+    ("blue 0.6 on grey", [8.25, 5.0, -3.5]),
+    ("blue 0.8 on grey", [10.5, 5.0, -3.5]),
+];
+
 /// What Studio's Baseplate template writes into `Lighting` (without its
 /// `Sky`, `Atmosphere` and effects): the look most places start from.
 fn studio() -> Vec<(&'static str, Variant)> {
@@ -260,6 +287,35 @@ fn special(b: &mut Builder) {
     b.set(back, "Transparency", float(0.5));
     b.part(BALL, [3.0; 3], at([10.0, 1.5, 5.0]), [163, 162, 165], METAL);
     b.part(BLOCK, [3.0; 3], at([-9.0, 1.5, 6.0]), [163, 162, 165], FOIL);
+}
+
+/// SmoothPlastic blocks at `Transparency` 0 to 0.8 over a black wall and a
+/// grey one, casting no shadow so the wall behind each stays as it is.
+fn see_through(b: &mut Builder) {
+    b.floor();
+    b.block([12.0, 8.0, 1.0], [-6.0, 4.0, -6.0], [0, 0, 0]);
+    b.block([12.0, 8.0, 1.0], [6.0, 4.0, -6.0], [163, 162, 165]);
+    for &(name, [x, y, _]) in &SEE_THROUGH_PROBES[2..] {
+        let colour = if y < 3.0 {
+            [255, 170, 0]
+        } else {
+            [13, 105, 172]
+        };
+        let block = b.part(
+            BLOCK,
+            [2.0, 2.0, 1.0],
+            at([x, y, -4.0]),
+            colour,
+            SMOOTH_PLASTIC,
+        );
+        let transparency = name.split(' ').nth(1).and_then(|t| t.parse().ok());
+        b.set(
+            block,
+            "Transparency",
+            float(transparency.expect("named with its transparency")),
+        );
+        b.set(block, "CastShadow", Variant::Bool(false));
+    }
 }
 
 /// Pillars receding into the distance, for fog and atmosphere.
@@ -745,6 +801,16 @@ pub fn scenes() -> Vec<Scene> {
                 studio(),
                 special,
             )
+        },
+        Scene {
+            name: "see_through",
+            about: "SmoothPlastic orange and blue at Transparency 0 to 0.8 over a black wall and a grey one",
+            eye: [0.0, 3.5, 8.0],
+            look_at: [0.0, 3.5, -5.0],
+            fov: 70.0,
+            lighting: studio(),
+            probes: SEE_THROUGH_PROBES.to_vec(),
+            build: see_through,
         },
         Scene {
             probes: SPECIAL_PROBES.to_vec(),

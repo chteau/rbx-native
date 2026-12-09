@@ -56,6 +56,19 @@ fn sober_command_runs_flatpak() {
 }
 
 #[test]
+fn flatpak_clients_drop_the_host_certificate_paths() {
+    for launcher in [Launcher::Sober, Launcher::Roseline] {
+        let cmd = launcher.command("roblox://placeId=1");
+        let removed: Vec<_> = cmd
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(key, _)| key.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(removed, ["SSL_CERT_DIR", "SSL_CERT_FILE"]);
+    }
+}
+
+#[test]
 fn roseline_command_runs_flatpak() {
     let uri = "roblox://placeId=1";
     let cmd = Launcher::Roseline.command(uri);

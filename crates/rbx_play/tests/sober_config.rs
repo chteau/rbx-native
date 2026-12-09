@@ -159,7 +159,8 @@ fn a_quiet_client_gets_a_notice_and_a_loud_one_does_not() {
 }
 
 /// Play's Sober launch adds nothing that cuts the client off from the
-/// sound server: no env, no `--nosocket`, no socket or filesystem override.
+/// sound server: no env set (only the host's certificate paths dropped), no
+/// `--nosocket`, no socket or filesystem override.
 #[test]
 fn the_sober_launch_keeps_the_sound_socket() {
     let cmd = Launcher::Sober.command_with("roblox://placeId=1", &ClientOptions::default());
@@ -169,5 +170,5 @@ fn the_sober_launch_keeps_the_sound_socket() {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     assert_eq!(args, ["run", "org.vinegarhq.Sober", "roblox://placeId=1"]);
-    assert_eq!(cmd.get_envs().count(), 0);
+    assert!(cmd.get_envs().all(|(_, value)| value.is_none()));
 }

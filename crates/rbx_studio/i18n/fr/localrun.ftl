@@ -15,6 +15,7 @@ localrun-group-text = { $who } est invité à rejoindre le groupe { $id }. Ceci 
 localrun-purchase-avatar-items-one = { $n } article d’avatar ({ $detail })
 localrun-purchase-avatar-items-other = { $n } articles d’avatar ({ $detail })
 localrun-purchase-roblox-subscription = un abonnement Roblox
+localrun-purchase-private-server = un serveur privé pour cette expérience
 localrun-transfer-title = Transfert de Robux (test)
 localrun-transfer-text = { $who } envoie { $amount } Robux à l’utilisateur { $receiver }. Ceci est un test : aucun Robux n’est transféré.
 localrun-cancel-title = Résilier l’abonnement (test)

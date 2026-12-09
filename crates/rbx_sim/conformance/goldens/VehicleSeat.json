@@ -1,5 +1,5 @@
 {
-  "passes": 3,
+  "passes": 4,
   "raw": [
     {
       "occupant_after_jump": "nil",
@@ -35,7 +35,7 @@
       "sit": true,
       "sit_after_jump": false,
       "state": "Seated",
-      "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@53",
+      "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@52 Landed>Running@54",
       "steer_right": 0,
       "steer_stop": 0,
       "throttle_float_fwd": 0,
@@ -56,7 +56,28 @@
       "sit": true,
       "sit_after_jump": false,
       "state": "Seated",
-      "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@53",
+      "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@52 Landed>Running@54",
+      "steer_right": 0,
+      "steer_stop": 0,
+      "throttle_float_fwd": 0,
+      "throttle_fwd": 0,
+      "throttle_right": 0,
+      "throttle_stop": 0
+    },
+    {
+      "occupant_after_jump": "nil",
+      "occupant_now": true,
+      "root_above_seat": 1,
+      "seat.HeadsUpDisplay": true,
+      "seat.MaxSpeed": 25,
+      "seat.Steer": 0,
+      "seat.Throttle": 0,
+      "seat.Torque": 10,
+      "seat.TurnSpeed": 1,
+      "sit": true,
+      "sit_after_jump": false,
+      "state": "Seated",
+      "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@54",
       "steer_right": 0,
       "steer_stop": 0,
       "throttle_float_fwd": 0,
@@ -78,7 +99,7 @@
     "sit": true,
     "sit_after_jump": false,
     "state": "Seated",
-    "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@53",
+    "states": "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@52 Landed>Running@54",
     "steer_right": 0.0,
     "steer_stop": 0.0,
     "throttle_float_fwd": 0.0,
@@ -86,7 +107,7 @@
     "throttle_right": 0.0,
     "throttle_stop": 0.0
   },
-  "source": "real Roblox server, place 3086963177 version 589, joined with Sober",
+  "source": "real Roblox server, place 3086963177 version 691, joined with Sober",
   "spread": {
     "root_above_seat": 0.0,
     "seat.MaxSpeed": 0.0,
@@ -94,6 +115,11 @@
     "seat.Throttle": 0.0,
     "seat.Torque": 0.0,
     "seat.TurnSpeed": 0.0,
+    "states": [
+      "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@52 Landed>Running@54",
+      "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@53",
+      "Running>Seated@0 Seated>Jumping@25 Jumping>Freefall@26 Freefall>Landed@54"
+    ],
     "steer_right": 0.0,
     "steer_stop": 0.0,
     "throttle_float_fwd": 0.0,

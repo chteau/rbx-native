@@ -91,6 +91,7 @@ The docs list the events but not where waits resume, and they say `Stepped` and 
 ### Signals
 
 - Deferred is now what a live server does with `SignalBehavior` left at `Default`: `Fire` and a property write queue their handlers, which run at the end of the resumption point, Fire's before the write's. Golden (recorded 2026-11, place version 537): `after_fire after_set handler changed`. In Milestone 1 (version 535, a few weeks earlier) the same test printed the immediate order, so Roblox flipped the default for live servers in between. rbx_sim follows: `Default` means Deferred on the server host; Studio's edit runtime keeps Immediate. Our deferred queue runs a resumption point's queued handlers before the instance events of its writes, which is right for this golden but not for a write followed by a `Fire`.
+- And back: the re-recording of 2026-12-09 (place version 691) printed the immediate order again on all four passes, `handler after_fire changed after_set`, so `Default` is `Immediate` again in rbx_sim. Roblox has now flipped it twice; the weekly re-recording catches the next one.
 - Handlers run newest connection first, and a `:Wait()` counts as a connection. Golden: connect A, B, then Wait W, then C, fire: `C W B A`.
 - `Workspace.SignalBehavior` is `NotScriptable`: reading it errors on a real server, so it does in ours. A place file that stores Immediate or Deferred gets that.
 

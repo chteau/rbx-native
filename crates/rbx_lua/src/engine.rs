@@ -15,6 +15,7 @@ pub(crate) mod parallel;
 pub(crate) mod require;
 pub(crate) mod scheduler;
 pub(crate) mod signal;
+pub(crate) mod simulation;
 mod thread_error;
 
 use std::cell::RefCell;
@@ -46,12 +47,6 @@ pub(crate) trait Host {
     /// Whether a signal calls its newest connection first, as a real
     /// server does with immediate signals (`Wait`s count as connections).
     fn newest_first(&self) -> bool {
-        false
-    }
-
-    /// Whether `SignalBehavior` `Default` means `Deferred` here (live
-    /// servers since late 2026; Studio's edit runtime keeps `Immediate`).
-    fn default_deferred(&self) -> bool {
         false
     }
 
@@ -122,6 +117,7 @@ pub(crate) fn engine(lua: &Lua) -> Rc<Engine> {
 /// before sandboxing.
 pub(crate) fn install(lua: &Lua, engine: Rc<Engine>) -> mlua::Result<()> {
     lua.set_app_data(engine);
+    simulation::install(lua);
     scheduler::install(lua)?;
     parallel::install(lua)
 }

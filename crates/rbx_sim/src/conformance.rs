@@ -823,7 +823,64 @@ pub const TESTS: &[Test] = &[
         source: include_str!("../conformance/tests/HumanoidRunning.luau"),
         tolerance: &[("*_land_speed", 0.5)],
     },
+    Test {
+        name: "EditableCombine",
+        source: include_str!("../conformance/tests/EditableCombine.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "ServerAuthority",
+        source: include_str!("../conformance/tests/ServerAuthority.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "PredictionRadius",
+        source: include_str!("../conformance/tests/PredictionRadius.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "PredictedAttributes",
+        source: include_str!("../conformance/tests/PredictedAttributes.luau"),
+        tolerance: &[],
+    },
+    Test {
+        name: "InstanceStitching",
+        source: include_str!("../conformance/tests/InstanceStitching.luau"),
+        // When the server's copy comes and the client's own goes moves
+        // with the link and the client's lead: Roblox's own two passes
+        // were 6 and 15 frames apart.
+        tolerance: &[("*.frames", 10.0)],
+    },
 ];
+
+/// Tests of `Workspace.AuthorityMode` `Server`: they go in a place of their
+/// own with it and its five companions set ([`set_server_authority`]),
+/// recorded alone (`--only`) and run in a session of their own.
+pub const SERVER_AUTHORITY: &[&str] = &[
+    "ServerAuthority",
+    "PredictionRadius",
+    "PredictedAttributes",
+    "InstanceStitching",
+];
+
+/// What Studio writes when `AuthorityMode` becomes `Server` (creator-docs
+/// `projects/server-authority`, Setup): `AuthorityMode` and the five
+/// companions, `SignalBehavior` under its file name.
+pub fn set_server_authority(dom: &mut WeakDom) {
+    const ENABLED: u32 = 2;
+    const DEFERRED: u32 = 2;
+    let workspace = service(dom, "Workspace");
+    for (name, value) in [
+        ("AuthorityMode", Variant::Enum(0)),
+        ("NextGenerationReplication", Variant::Enum(ENABLED)),
+        ("PlayerScriptsUseInputActionSystem", Variant::Enum(ENABLED)),
+        ("SignalBehavior2", Variant::Enum(DEFERRED)),
+        ("UseFixedSimulation", Variant::Enum(ENABLED)),
+        ("StreamingEnabled", Variant::Bool(true)),
+    ] {
+        let _ = dom.set_property(workspace, name, value);
+    }
+}
 
 /// The folder in `ReplicatedStorage` holding the client halves of the
 /// client/server tests, `Shared`, and the `Call`/`Ready` remotes the
@@ -918,6 +975,22 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         include_str!("../conformance/client/JoinTimeline.luau"),
     ),
     ("Emotes", include_str!("../conformance/client/Emotes.luau")),
+    (
+        "ServerAuthority",
+        include_str!("../conformance/client/ServerAuthority.luau"),
+    ),
+    (
+        "PredictionRadius",
+        include_str!("../conformance/client/PredictionRadius.luau"),
+    ),
+    (
+        "PredictedAttributes",
+        include_str!("../conformance/client/PredictedAttributes.luau"),
+    ),
+    (
+        "InstanceStitching",
+        include_str!("../conformance/client/InstanceStitching.luau"),
+    ),
 ];
 const PARALLEL_PROBE: &str = include_str!("../conformance/client/ParallelProbe.luau");
 const CLIENT_RUNNER: &str = include_str!("../conformance/client/Runner.luau");
@@ -932,11 +1005,23 @@ pub fn selected(only: &[String]) -> impl Iterator<Item = (usize, &'static Test)>
         .filter(move |(_, t)| only.is_empty() || only.iter().any(|n| n == t.name))
 }
 
+/// The tests that go in one place for `only`: [`selected`], less the
+/// [`SERVER_AUTHORITY`] ones when `only` is empty (they need a place of
+/// their own).
+fn placed(only: &[String]) -> impl Iterator<Item = (usize, &'static Test)> + '_ {
+    selected(only).filter(move |(_, t)| !only.is_empty() || !SERVER_AUTHORITY.contains(&t.name))
+}
+
+/// Whether `only` names Server Authority tests and nothing else.
+fn server_authority_only(only: &[String]) -> bool {
+    !only.is_empty() && only.iter().all(|n| SERVER_AUTHORITY.contains(&n.as_str()))
+}
+
 /// The runner `Script`: each test in `only` (every test when empty) in
 /// turn, in a corner of its own that depends only on its place in
 /// [`TESTS`], the whole lot `runs` times over.
 pub fn runner_source(runs: u32, only: &[String]) -> String {
-    let names: Vec<String> = selected(only)
+    let names: Vec<String> = placed(only)
         .map(|(i, t)| format!("{{ {}, \"{}\" }}", i + 1, t.name))
         .collect();
     format!(
@@ -982,8 +1067,8 @@ fn service(dom: &mut WeakDom, class: &str) -> Ref {
 pub fn add_to(dom: &mut WeakDom, runs: u32, only: &[String]) {
     let sss = service(dom, "ServerScriptService");
     let folder = child(dom, "Folder", FOLDER, sss);
-    let modules = std::iter::once(("Harness", HARNESS))
-        .chain(selected(only).map(|(_, t)| (t.name, t.source)));
+    let modules =
+        std::iter::once(("Harness", HARNESS)).chain(placed(only).map(|(_, t)| (t.name, t.source)));
     for (name, source) in modules {
         let module = child(dom, "ModuleScript", name, folder);
         let _ = dom.set_property(module, "Source", Variant::String(source.into()));
@@ -1008,6 +1093,51 @@ pub fn add_to(dom: &mut WeakDom, runs: u32, only: &[String]) {
     let runner = child(dom, "Script", RUNNER, sss);
     let _ = dom.set_property(runner, "Source", Variant::String(runner_source(runs, only)));
     add_client_half(dom);
+    if server_authority_only(only) {
+        set_server_authority(dom);
+        add_authored_attributes(dom);
+    }
+}
+
+/// PredictedAttributes' instances that come with the place past Server
+/// Authority's attribute limits (Studio lets them be set while editing):
+/// 64, 65 and 70 attributes, a payload of 60 numbers with long names, a
+/// 51-character name and string value.
+fn add_authored_attributes(dom: &mut WeakDom) {
+    let storage = service(dom, "ReplicatedStorage");
+    let mut set = |name: &str, attributes: Vec<(String, Variant)>| {
+        let folder = child(dom, "Folder", name, storage);
+        let mut blob = None;
+        for (key, value) in &attributes {
+            blob = rbx_dom::attributes::set_attribute(blob.as_ref(), key, Some(value), None);
+        }
+        if let Some(blob) = blob {
+            let _ = dom.set_property(folder, "AttributesSerialize", blob);
+        }
+    };
+    for (name, count) in [("PA64", 64), ("PA65", 65), ("PACount", 70)] {
+        set(
+            name,
+            (1..=count)
+                .map(|n| (format!("A{n:02}"), Variant::Bool(true)))
+                .collect(),
+        );
+    }
+    set(
+        "PAPayload",
+        (1..=60)
+            .map(|n| (format!("A{n:02}longername"), Variant::Float64(f64::from(n))))
+            .chain([("A01".to_owned(), Variant::Float64(1.0))])
+            .collect(),
+    );
+    set(
+        "PALong",
+        vec![
+            ("A01".to_owned(), Variant::Float64(1.0)),
+            ("n".repeat(51), Variant::Float64(1.0)),
+            ("S51".to_owned(), Variant::String("s".repeat(51))),
+        ],
+    );
 }
 
 /// What the client/server tests need on the client: the modules and
@@ -1312,7 +1442,7 @@ pub fn run_in_sim(limit: f64) -> Result<BTreeMap<String, Value>, String> {
 /// recorder makes it XTest input on the real client's window, rbx_sim
 /// Session input (`wheel in|out N`, `drag DX DY` with the right button,
 /// `key NAME` pressed and released, `click X Y` with the left button at
-/// window pixel X, Y).
+/// window pixel X, Y, `hold NAME MS` a key held MS milliseconds).
 pub const GESTURE: &str = "CONFORMANCE_GESTURE ";
 
 /// A gesture as rbx_sim input, one batch per frame (a drag's button is
@@ -1362,7 +1492,7 @@ pub fn gesture_inputs(gesture: &str) -> Vec<Vec<crate::Input>> {
                 button(false),
             ]
         }
-        Some("key") => {
+        Some(verb @ ("key" | "hold")) => {
             let code = words.get(1).copied().unwrap_or_default().to_owned();
             let key = |down| {
                 vec![Input::Key {
@@ -1370,7 +1500,15 @@ pub fn gesture_inputs(gesture: &str) -> Vec<Vec<crate::Input>> {
                     down,
                 }]
             };
-            vec![key(true), key(false)]
+            let held = if verb == "hold" {
+                (number(2) as f64 / 1000.0 * crate::FRAME_HZ).round() as usize
+            } else {
+                1
+            };
+            let mut frames = vec![key(true)];
+            frames.extend((1..held.max(1)).map(|_| Vec::new()));
+            frames.push(key(false));
+            frames
         }
         _ => Vec::new(),
     }
@@ -1403,8 +1541,11 @@ fn run(
     fetcher: Option<std::sync::Arc<dyn rbx_assets::AssetFetcher>>,
     network: crate::link::Network,
 ) -> Result<BTreeMap<String, Value>, String> {
-    let (timed, rest): (Vec<String>, Vec<String>) = selected(only)
+    let (authority, others): (Vec<String>, Vec<String>) = selected(only)
         .map(|(_, t)| t.name.to_owned())
+        .partition(|name| SERVER_AUTHORITY.contains(&name.as_str()));
+    let (timed, rest): (Vec<String>, Vec<String>) = others
+        .into_iter()
         .partition(|name| SCRIPT_PACED.contains(&name.as_str()));
     // Each test only depends on its own corner of the world (its place in
     // `TESTS`) and simulated time, so the suite splits over servers run
@@ -1427,6 +1568,13 @@ fn run(
         if !timed.is_empty() {
             runs.push((timed, 1, true));
         }
+        // A session each: one test's load moves the prediction radius the
+        // next one would start with (PredictionRadius burns it to nothing).
+        runs.extend(
+            authority
+                .into_iter()
+                .map(|name| (vec![name], PASSES, false)),
+        );
         let handles: Vec<_> = runs
             .into_iter()
             .map(|(group, passes, paced)| {

@@ -1,8 +1,10 @@
 //! A client's editable memory budget. Roblox gives a client a fixed
 //! amount for editables and hands back `nil` past it, while servers,
 //! Studio and plugins have no limit. The sizes are fitted to what a phone
-//! client allowed (the EditableBudget golden): twenty 1024² images,
-//! seven empty growable meshes, 226 fixed copies of a 300-vertex mesh.
+//! client allowed (the EditableBudget golden): twenty 1024² images (19
+//! on some passes), seven empty growable meshes, 443 fixed copies of a
+//! 300-vertex mesh (226 before the 2026-12 recording: a vertex or a face
+//! now costs about half what it did).
 //! An editable no script holds any more gives its share back, as one
 //! destroyed does.
 
@@ -19,7 +21,7 @@ const MESH_BUDGET: u64 = 64 << 20;
 /// What a mesh that can still grow reserves.
 const GROWABLE: u64 = MESH_BUDGET * 2 / 15;
 /// Per vertex and per face.
-const ELEMENT: u64 = 427;
+const ELEMENT: u64 = 219;
 
 #[derive(Default)]
 struct Budget {
@@ -121,8 +123,9 @@ mod tests {
         let empty = mesh_cost(&MeshData::default());
         assert_eq!(MESH_BUDGET / empty, 7);
         let fixed = 598 * ELEMENT;
-        assert_eq!((MESH_BUDGET - empty - fixed) / fixed, 226);
-        assert_eq!(MESH_BUDGET / (empty + fixed), 7);
+        assert_eq!((MESH_BUDGET - empty - fixed) / fixed, 443);
+        // Six growable copies next to the growable source.
+        assert_eq!(MESH_BUDGET / (empty + fixed) - 1, 6);
         assert_eq!(IMAGE_BUDGET / image_cost(1024, 1024), 20);
     }
 }

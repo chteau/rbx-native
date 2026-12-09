@@ -11,6 +11,7 @@ properties2-tag-name-empty = ezhomm en deus un dikedenn eus un anv
 properties2-tag-nul = un dikedenn ne c'hall ket enderc'hel un arouezenn NUL
 properties2-tag-missing = { $name } n'eo ket unan eus tikedennoù ar skouer-mañ
 # Bevennoù eiladur Server Authority
-properties2-replication-count = Goude an 64 doareenn gentañ: n'int ket eilet war ar skouerioù diouganet
-properties2-replication-name = Anv dreist 50 arouezenn: n'eo ket eilet war ar skouerioù diouganet
-properties2-replication-value = Talvoud dreist 50 arouezenn: n'eo ket eilet war ar skouerioù diouganet
+properties2-replication-count = A-raok an 63 doareenn ziwezhañ: lamet pa grog ur c'hoari Server Authority
+properties2-replication-payload = Dreist 1024 okted a zoareennoù: lamet pa grog ur c'hoari Server Authority
+properties2-replication-name = Anv dreist 50 arouezenn: lamet pa grog ur c'hoari Server Authority
+properties2-replication-value = Talvoud dreist 50 arouezenn: lamet pa grog ur c'hoari Server Authority
