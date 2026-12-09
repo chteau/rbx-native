@@ -1,0 +1,65 @@
+//! The Android launch: what [`crate::run_desktop`] does inside its `run`
+//! callback, minus what a host-driven app cannot have. No command line, no
+//! splash window and no updater; the host (`crates/rbx_android`) builds the
+//! GPUI application on its render thread and already holds the one surface
+//! every window draws on.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::App;
+
+use crate::{
+    beta, class_icons, crash_log, i18n, key_store, launcher, live_dump, menu_bar, packs,
+    ribbon_icons, scale, shell, theme, themed, workspace_view, EditorBoot, Settings,
+};
+
+/// Called once, from the host's launch closure, with the application alive.
+pub fn boot(cx: &mut App) {
+    crash_log::init();
+    beta::init();
+    let settings = Settings::load();
+    rbx_net::set_forced(settings.offline);
+    live_dump::startup();
+    crash_log::start_session();
+    rbx_viewer::prefer_level(settings.quality);
+    std::thread::spawn(|| {
+        if let Ok(cache) = rbx_assets::AssetCache::new(None) {
+            cache.trim_to_default();
+        }
+    });
+
+    let mut user = packs::UserContent::load();
+    class_icons::set_user_pack(packs::layered(
+        user.theme.icons.clone(),
+        user.icon_overlay.take(),
+    ));
+    ribbon_icons::set_choice(user.appearance.ribbon_icons);
+    i18n::apply(user.appearance.language.as_deref());
+    let theme = user.theme.clone();
+    let overrides = user.appearance.overrides();
+    let settings = themed(settings, theme.palette.mode);
+
+    gpui_kit::init(cx);
+    crate::install_fonts(cx);
+    theme::startup(&theme, &overrides, cx);
+    scale::install(cx);
+    shell::install_key_bindings(cx);
+    shell::install_text_box_keys(cx);
+    workspace_view::install_key_bindings(cx);
+    menu_bar::install_key_bindings(cx);
+
+    let boot = EditorBoot {
+        settings,
+        launch: Default::default(),
+        user,
+    };
+    // The key goes into `rbx_cloud` before Home reads it, as on the desktop;
+    // the host's store is a file in the app's private storage, so this
+    // answers at once.
+    cx.spawn(async move |cx| {
+        key_store::restore_at_startup(cx).await;
+        cx.update(|cx| launcher::open_home(Rc::new(RefCell::new(Some(boot))), cx));
+    })
+    .detach();
+}
