@@ -232,6 +232,7 @@ fn arg_to_variant(ctx: &Ctx, name: &str, value: Arg) -> Result<Option<(Variant, 
 
 fn set_attribute(
     ctx: &Ctx,
+    authority: bool,
     referent: Ref,
     name: &str,
     value: Option<(Variant, Option<String>)>,
@@ -254,6 +255,9 @@ fn set_attribute(
         }),
     };
     let (value, enum_type) = value.unzip();
+    if authority {
+        authority_name_limits(name, value.as_ref())?;
+    }
     let blob = rbx_dom::attributes::set_attribute(
         Some(&blob),
         name,
@@ -272,9 +276,67 @@ fn set_attribute(
     if same(old.as_ref()) == same(Some(&blob)) {
         return Ok(());
     }
+    if authority && value.is_some() {
+        authority_size_limits(&blob)?;
+    }
     ctx.dom_mut()
         .set_property(referent, ATTRIBUTES, blob)
         .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+    Ok(())
+}
+
+/// Under Server Authority, the most attributes an instance holds, and the
+/// most their payload weighs (the PredictedAttributes golden: each costs its
+/// name, its value as the attribute format writes it, and 6 bytes).
+const AUTHORITY_ATTRIBUTES: u32 = 64;
+const AUTHORITY_PAYLOAD: usize = 1024;
+/// The longest attribute name and string value under Server Authority.
+const AUTHORITY_TEXT: usize = 50;
+
+/// What SetAttribute refuses under Server Authority before it writes:
+/// a long name, or a long string value (the golden's `name51`,
+/// `string51`).
+fn authority_name_limits(name: &str, value: Option<&Variant>) -> Result<()> {
+    if name.len() > AUTHORITY_TEXT {
+        return Err(mlua::Error::runtime(format!(
+            "Attribute name exceeds {AUTHORITY_TEXT} character limit (\"{name}\")"
+        )));
+    }
+    if matches!(value, Some(Variant::String(text)) if text.len() > AUTHORITY_TEXT) {
+        return Err(mlua::Error::runtime(format!(
+            "Attribute string value exceeds {AUTHORITY_TEXT} character limit (\"{name}\")"
+        )));
+    }
+    Ok(())
+}
+
+/// What SetAttribute refuses under Server Authority once it knows what the
+/// instance would hold: a 65th attribute, or a payload past 1024 bytes
+/// (the golden's `fill.*`). `blob` is the attribute format: a count, then
+/// per attribute 5 bytes of framing, its name and its value.
+fn authority_size_limits(blob: &Variant) -> Result<()> {
+    let raw = match blob {
+        Variant::String(text) => text.as_bytes(),
+        Variant::Unknown { raw, .. } => raw.as_slice(),
+        _ => return Ok(()),
+    };
+    let Some(count) = raw
+        .get(..4)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+    else {
+        return Ok(());
+    };
+    if count > AUTHORITY_ATTRIBUTES {
+        return Err(mlua::Error::runtime(format!(
+            "Attribute count exceeds {AUTHORITY_ATTRIBUTES} attributes"
+        )));
+    }
+    if raw.len() - 4 + count as usize > AUTHORITY_PAYLOAD {
+        return Err(mlua::Error::runtime(format!(
+            "Attribute total payload exceeds {AUTHORITY_PAYLOAD} bytes"
+        )));
+    }
     Ok(())
 }
 
@@ -300,9 +362,10 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
             arg::to_lua(lua, &ctx, &value.unwrap_or(Arg::Nil))
         })?,
         "SetAttribute" => {
-            lua.create_function(move |_, (_this, name, value): (Value, String, Value)| {
+            lua.create_function(move |lua, (_this, name, value): (Value, String, Value)| {
                 let variant = arg_to_variant(&ctx, &name, arg::from_lua(&value))?;
-                set_attribute(&ctx, referent, &name, variant)
+                let authority = super::simulation::attribute_limits(lua);
+                set_attribute(&ctx, authority, referent, &name, variant)
             })?
         }
         "GetAttributes" => lua.create_function(move |lua, _this: Value| {

@@ -1994,12 +1994,26 @@ impl Render for WorkspaceView {
                 let scale = window.scale_factor();
                 let notch = f32::from(event.delta.pixel_delta(px(1.)).y);
                 view.plugin_mouse_wheel(notch, event.position, scale, cx);
+                if event.modifiers.control
+                    && view.core_gui.authority.scrub(wheel_notches(event.delta))
+                {
+                    cx.notify();
+                    return;
+                }
                 if let Some(play) = view.play.as_mut() {
                     play.wheel(wheel_notches(event.delta));
                     return;
                 }
                 view.wheel(event.position, event.delta, event.modifiers.shift, scale);
             }))
+            .capture_action(
+                cx.listener(|view, _: &crate::menu_bar::MenuQuickOpen, _, cx| {
+                    if view.play.is_some() && view.core_gui.authority.pause_key() {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 view.note_input();
                 // Typed into the measurement box: its, not the view's,

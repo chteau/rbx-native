@@ -11,6 +11,7 @@ properties2-tag-name-empty = ein Tag benötigt einen Namen
 properties2-tag-nul = ein Tag darf kein NUL-Zeichen enthalten
 properties2-tag-missing = { $name } ist keines der Tags dieser Instanz
 # Server Authority replication limits
-properties2-replication-count = Über die ersten 64 Attribute hinaus: wird auf vorhergesagten Instanzen nicht repliziert
-properties2-replication-name = Name länger als 50 Zeichen: wird auf vorhergesagten Instanzen nicht repliziert
-properties2-replication-value = Wert länger als 50 Zeichen: wird auf vorhergesagten Instanzen nicht repliziert
+properties2-replication-count = Vor den letzten 63 Attributen: wird beim Start eines Server-Authority-Spiels entfernt
+properties2-replication-payload = Über 1024 Bytes an Attributen: wird beim Start eines Server-Authority-Spiels entfernt
+properties2-replication-name = Name länger als 50 Zeichen: wird beim Start eines Server-Authority-Spiels entfernt
+properties2-replication-value = Wert länger als 50 Zeichen: wird beim Start eines Server-Authority-Spiels entfernt

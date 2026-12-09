@@ -7,6 +7,7 @@
 //! made back to the simulation, and asks a [`Physics`] for what only the
 //! simulation knows (masses) or can do (impulses).
 
+mod authority;
 mod chat;
 mod csg;
 mod curves;
@@ -38,7 +39,7 @@ use rbx_reflection::ReflectionDatabase;
 use crate::ctx::Ctx;
 use crate::engine::changes::{fire_changes, first_number};
 use crate::engine::events::{self, instance_key};
-use crate::engine::signal::{self, deferred_signals, Owner, SignalKey};
+use crate::engine::signal::{self, Owner, SignalKey};
 use crate::engine::{self, engine, scheduler, Engine, Host};
 use crate::hooks::HookSlot;
 use crate::instance::tree::full_name;
@@ -227,6 +228,18 @@ pub trait Physics {
         Ok(true)
     }
 
+    /// `RunService:GetPredictionStatus(instance)`, an `Enum.PredictionStatus`
+    /// value: `None` (2) outside Server Authority.
+    fn prediction_status(&self, _instance: Ref) -> u32 {
+        2
+    }
+
+    /// `RunService:SetPredictionMode(instance, mode)`, `mode` an
+    /// `Enum.PredictionMode` value.
+    fn set_prediction_mode(&self, _instance: Ref, _mode: u32) -> Result<(), String> {
+        Ok(())
+    }
+
     /// `child` moved from `old` to `new`, as its events fire: the signals
     /// the engine adds, fired just before its `AncestryChanged`
     /// (`after: false`; a tool's `Unequipped`) or after its
@@ -367,13 +380,6 @@ impl Host for ServerHost {
     /// The SignalBehavior golden: A, B connected, then a `Wait` W, then C,
     /// fire as `C W B A`.
     fn newest_first(&self) -> bool {
-        true
-    }
-
-    /// The SignalBehavior golden recorded 2026-11 (place version 537):
-    /// handlers run after `Fire` and after a property write returns, on a
-    /// place that leaves `SignalBehavior` at `Default`.
-    fn default_deferred(&self) -> bool {
         true
     }
 
@@ -1239,13 +1245,12 @@ impl ServerVm {
                 Ok(()) => {}
                 Err(_) => break,
             }
-            // Deferred signals: what was queued runs at the end of this
-            // resumption point, ahead of the instance events of its writes.
-            if deferred_signals(&self.lua) {
-                if let Err(error) = scheduler::run_deferred(&self.lua) {
-                    ran = Err(error);
-                    break;
-                }
+            // `task.defer` and deferred signals: what was queued runs at the
+            // end of this resumption point, ahead of the instance events of
+            // its writes.
+            if let Err(error) = scheduler::run_deferred(&self.lua) {
+                ran = Err(error);
+                break;
             }
             match fire_fresh(&self.lua, &self.fired) {
                 Ok(true) => {}

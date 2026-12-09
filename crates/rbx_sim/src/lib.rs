@@ -9,6 +9,8 @@ pub mod animation;
 pub mod audio;
 mod audio_api;
 pub mod audio_graph;
+mod authority;
+pub use authority::{authored_attributes, AuthorityStats, Dropped, Mispredicted, Misprediction};
 pub mod bots;
 
 /// What a script asked of a `ParticleEmitter` beyond its properties.

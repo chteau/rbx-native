@@ -1,11 +1,11 @@
 {
-  "passes": 5,
+  "passes": 4,
   "raw": [
     {
       "heavy_into_light_a": 27,
       "heavy_into_light_b": 27,
       "light_into_heavy_a": 2.57,
-      "light_into_heavy_b": 2.58,
+      "light_into_heavy_b": 2.57,
       "mass_1": 0.06,
       "mass_2": 4.2,
       "mass_3": 42,
@@ -27,8 +27,8 @@
     },
     {
       "heavy_into_light_a": 27,
-      "heavy_into_light_b": 27,
-      "light_into_heavy_a": 2.57,
+      "heavy_into_light_b": 27.02,
+      "light_into_heavy_a": 2.58,
       "light_into_heavy_b": 2.58,
       "mass_1": 0.06,
       "mass_2": 4.2,
@@ -38,21 +38,9 @@
       "weld_mass": 8
     },
     {
-      "heavy_into_light_a": 27,
-      "heavy_into_light_b": 27,
-      "light_into_heavy_a": 2.57,
-      "light_into_heavy_b": 2.58,
-      "mass_1": 0.06,
-      "mass_2": 4.2,
-      "mass_3": 42,
-      "mass_4": 600,
-      "weld_assembly": 32,
-      "weld_mass": 8
-    },
-    {
-      "heavy_into_light_a": 27,
-      "heavy_into_light_b": 27,
-      "light_into_heavy_a": 2.57,
+      "heavy_into_light_a": 27.01,
+      "heavy_into_light_b": 27.01,
+      "light_into_heavy_a": 2.58,
       "light_into_heavy_b": 2.58,
       "mass_1": 0.06,
       "mass_2": 4.2,
@@ -64,8 +52,8 @@
   ],
   "result": {
     "heavy_into_light_a": 27.0,
-    "heavy_into_light_b": 27.0,
-    "light_into_heavy_a": 2.57,
+    "heavy_into_light_b": 27.01,
+    "light_into_heavy_a": 2.58,
     "light_into_heavy_b": 2.58,
     "mass_1": 0.06,
     "mass_2": 4.2,
@@ -74,12 +62,12 @@
     "weld_assembly": 32.0,
     "weld_mass": 8.0
   },
-  "source": "real Roblox server, place 3086963177 version 576, joined with Sober",
+  "source": "real Roblox server, place 3086963177 version 691, joined with Sober",
   "spread": {
-    "heavy_into_light_a": 0.0,
-    "heavy_into_light_b": 0.0,
-    "light_into_heavy_a": 0.0,
-    "light_into_heavy_b": 0.0,
+    "heavy_into_light_a": 0.010000000000001563,
+    "heavy_into_light_b": 0.019999999999999574,
+    "light_into_heavy_a": 0.010000000000000231,
+    "light_into_heavy_b": 0.010000000000000231,
     "mass_1": 0.0,
     "mass_2": 0.0,
     "mass_3": 0.0,

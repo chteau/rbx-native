@@ -72,4 +72,4 @@ core-month-dec = Dec
 core-step-new-icon = Fresh icon
 
 # Attributes
-core-attributes-limits-help = Server Authority: a predicted instance replicates only its first 64 attributes, with names and string values o’ 50 characters or fewer.
+core-attributes-limits-help = Server Authority: when the game sets sail, an instance keeps only the last 63 o' its own attributes, 1024 bytes in all, with names and string values o’ 50 characters or fewer. Scripts can then stow up to 64.

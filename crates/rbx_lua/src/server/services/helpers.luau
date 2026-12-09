@@ -1,7 +1,7 @@
 --!nonstrict
 -- The smaller helpers of Debris, Players, Player and RunService that a
 -- Local Run answers by itself: one machine, friends and groups as the web
--- tells the editor's signed-in user, no network delay, no prediction. Members not listed here fall through
+-- tells the editor's signed-in user, no network delay. Members not listed here fall through
 -- to the engine's own.
 local host = ...
 
@@ -379,25 +379,6 @@ function PLAYER.GetFriendsWhoPlayedAsync(_)
 	return {}
 end
 
-local RUN = {}
-
-function RUN.IsResimulating(_)
-	return false
-end
-
-function RUN.GetPredictionStatus(_)
-	return Enum.PredictionStatus.None
-end
-
-function RUN.SetPredictionMode(_) end
-
-function RUN.BindToSimulation(self, callback)
-	if type(callback) ~= "function" then
-		fail("Argument 1 missing or nil")
-	end
-	return self.PreSimulation:Connect(callback)
-end
-
 -- A preload goes to the asset cache (an offline pack, an earlier run)
 -- first, then the network; an instance stands for every asset it and its
 -- descendants use. What can't be had fails with the client's warning.
@@ -554,7 +535,7 @@ local TABLES = {
 	UserSettings = USER,
 	Players = PLAYERS,
 	Player = PLAYER,
-	RunService = RUN,
+	RunService = {},
 	ContentProvider = CONTENT,
 	ReplicatedFirst = REPLICATED_FIRST,
 }

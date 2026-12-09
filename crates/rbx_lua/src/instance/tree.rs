@@ -107,7 +107,12 @@ pub(crate) fn find_ancestor_where(
 /// Copies a subtree under fresh referents, the way `Instance:Clone` does: a
 /// reference to an instance inside the copied subtree (a joint's `Part0`, a
 /// model's `PrimaryPart`) points at its copy; one outside stays as it was.
-pub(crate) fn deep_clone(dom: &mut WeakDom, source: Ref, parent: Option<Ref>) -> Option<Ref> {
+/// Returns the copy, and each original's copy.
+pub(crate) fn deep_clone(
+    dom: &mut WeakDom,
+    source: Ref,
+    parent: Option<Ref>,
+) -> Option<(Ref, std::collections::HashMap<Ref, Ref>)> {
     let mut copies = std::collections::HashMap::new();
     let copy = copy_tree(dom, source, parent, &mut copies)?;
     for new in copies.values() {
@@ -121,6 +126,24 @@ pub(crate) fn deep_clone(dom: &mut WeakDom, source: Ref, parent: Option<Ref>) ->
                 }
             }
         }
+    }
+    Some((copy, copies))
+}
+
+/// `Instance.fromExisting`: `source`'s class, name and properties in a new
+/// instance without a parent, its children left out.
+pub(crate) fn copy_one(dom: &mut WeakDom, source: Ref) -> Option<Ref> {
+    let (class, name, properties) = {
+        let instance = dom.get(source)?;
+        (
+            instance.class().to_string(),
+            instance.name().to_string(),
+            instance.properties().clone(),
+        )
+    };
+    let copy = dom.new_instance(&class, &name, None);
+    if let Some(instance) = dom.get_mut(copy) {
+        *instance.properties_mut() = properties;
     }
     Some(copy)
 }

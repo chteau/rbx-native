@@ -15,6 +15,7 @@ localrun-group-text = { $who } be asked to join group { $id }. This be a test: n
 localrun-purchase-avatar-items-one = { $n } avatar items o’ booty ({ $detail })
 localrun-purchase-avatar-items-other = { $n } avatar items o’ booty ({ $detail })
 localrun-purchase-roblox-subscription = a Roblox subscription, arr
+localrun-purchase-private-server = a private server fer this here experience, arr
 localrun-transfer-title = Robux handover (test)
 localrun-transfer-text = { $who } sends { $amount } Robux to user { $receiver }. This be a test: no Robux move.
 localrun-cancel-title = Belay subscription (test)

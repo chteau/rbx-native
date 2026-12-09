@@ -252,14 +252,10 @@ local function playerOf(method, player)
 	return player
 end
 
--- Not released on Roblox yet: a live server refuses these (golden
--- WebMarket).
-local function unreleased(method)
-	fail("MarketplaceService:" .. method .. "() API is not yet released.")
-end
-
-function SERVICE.OpenShop(_, _player)
-	unreleased("OpenShop")
+-- A live server takes any argument, nil included (golden WebMarket); the
+-- shop it opens is Roblox's own overlay, which Local Run doesn't draw.
+function SERVICE.OpenShop(self, _player)
+	serviceId = host.id(self)
 end
 
 local BULK_LIMIT = 20
@@ -310,8 +306,10 @@ function SERVICE.PromptRobloxSubscriptionPurchase(self, player)
 	host.prompt("MarketplaceService.PromptRobloxSubscriptionPurchase", player, 0)
 end
 
-function SERVICE.PromptVIPServerPurchase(_, _player)
-	unreleased("PromptVIPServerPurchase")
+function SERVICE.PromptVIPServerPurchase(self, player)
+	serviceId = host.id(self)
+	playerOf("PromptVIPServerPurchase", player)
+	host.prompt("MarketplaceService.PromptVIPServerPurchase", player, 0)
 end
 
 local transfers = {} -- transfer id -> { sender, receiver, amount }
@@ -396,7 +394,7 @@ local function subscriptionArgs(method, player, subscription)
 	end
 	task.wait()
 	if not subscription:match("^EXP%-%d%d%d%d%d+$") and not host.owns(player.UserId, "subscription:" .. subscription) then
-		fail("MarketPlaceService::" .. method .. " failed because: HTTP 400")
+		fail("MarketPlaceService::" .. method .. " failed because: HTTP 400 (Bad Request)")
 	end
 end
 

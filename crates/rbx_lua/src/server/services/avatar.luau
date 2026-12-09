@@ -282,6 +282,9 @@ function HUMANOID.PlayEmoteAsync(self, name)
 	if not ids or not ids[1] then
 		fail("No emote exists with name " .. name)
 	end
+	if self.RigType ~= Enum.HumanoidRigType.R15 then
+		fail("Playing emotes is only supported for R15 characters")
+	end
 	local animate = self.Parent and self.Parent:FindFirstChild("Animate")
 	local play = animate and animate:FindFirstChild("PlayEmote")
 	if not (play and play:IsA("BindableFunction")) then

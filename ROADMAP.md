@@ -3748,6 +3748,57 @@ and written down as goldens. Plan and status in
   Every other see-through part mixes over the scene in the square root of
   radiance like the real client (a Transparency ramp over black and grey
   walls, measured in Sober, the `see_through` fidelity scene).
+- [x] **Server Authority** (`Workspace.AuthorityMode = Server`), checked
+  against the ServerAuthority conformance test recorded on Sober (Play
+  sandbox, four recordings, one of them behind 50 ms each way through the
+  Network Simulator's shaping). The server runs every player's character
+  from the inputs their client sends for each frame (its controls and its
+  `InputAction` states); a client runs ahead of the server by its uplink
+  plus 3 frames (the real client was 4 to 10 frames ahead over a 1 to 2
+  frame round trip, 11 behind 50 ms each way), predicts its character and
+  the loose assemblies near it, keeps its recent frames, and when the
+  server's state for a frame differs it goes back to it and replays the
+  frames since with their inputs. Like the real client it does that
+  without telling scripts: no `Rollback`, no `Misprediction`, no bound
+  function run again, for a server script's teleport, a server-only
+  binding's change or a client-only push (which shows at once and is put
+  back). The Network Simulator's latency, jitter and loss set the lead, so
+  the effect shows in Play. Scripts get `BindToSimulation` (frequency,
+  priority, disconnect, run between `PreSimulation` and `PostSimulation`
+  reading the step's start time), `GetPredictionStatus` (a client's
+  predicted assembly roots, models and humanoids `Predicted`, the rest
+  `None`; the server's characters and anchored parts `Authoritative`,
+  loose parts `None`), `SetPredictionMode` (`On`, `Off`, `Automatic`, a
+  no-op on the server), and the network ownership API errors like Roblox's.
+  A bound function may read anything, write only Simulation Access
+  properties of instances in the DataModel and call anything but
+  `ServiceProvider`'s methods, with Roblox's error texts. Under Server
+  Authority the default controls move the character in the simulation, so
+  a `Humanoid:Move` from a render step does nothing, as measured. Three
+  more goldens cover the rest. PredictionRadius: the radius is a sphere
+  around the character's root that starts at nothing, grows 4 studs a
+  second up to 32, then 5% a second up to about 988 (the real client
+  stopped between 984 and 992), held once the simulation step costs about
+  5 ms and cut by 30% a second at 8 ms or more, judged once a second on
+  bound functions, physics and replays (render work doesn't count).
+  PredictedAttributes: SetAttribute errors past 64 attributes, past 1024
+  bytes, on names and string values over 50 characters, on every instance,
+  with Roblox's texts; a place's own attributes lose long text, what's
+  past 1024 bytes and then all but the last 63 as the game starts (the
+  Attributes section says which); a client-only write is put back.
+  InstanceStitching: what `Instance.new`, `Clone` and the new
+  `Instance.fromExisting` make in a bound function on a client stands
+  until the server's state for that frame comes, then the server's copy
+  arrives and the client's own goes in the same frame, or it just goes if
+  the server made none. The Server Authority visualizer is in Local Run
+  (Ctrl+Shift+F6, with the timeline on Ctrl+Shift+I and stitching on
+  Ctrl+Shift+S, boxes, labels, pause and scrubbing); Studio's sort,
+  resimulation compensation, pre-rollback and post-resim boxes, hover and
+  non-spatial toggles aren't, since what they show can't be seen from
+  outside. Not matched: the radius thresholds are our own step costs,
+  not Roblox's, so a game that's slow here shrinks it at its own pace;
+  the stitch id is ours (class, source, frame and call order per script),
+  Roblox's isn't documented.
 - [ ] 📋 **Still open**: the off conformance rows (buoyancy, pathfinding,
   terrain edges, BallSocket drift, jump apex), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
@@ -4182,10 +4233,6 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   client larger than the 3D view, still refused: an XComposite capture of
   the client works under Mutter but costs 7 ms a frame at 1920×1044 and its
   input cannot be forwarded cleanly.
-- [ ] ⚠️ **Running Server Authority is impossible.** Prediction, rollback
-  and resimulation are engine behaviour, the same wall as physics, listed
-  under "Explicitly impossible". What remains of the item is the Network
-  Simulator above, which is what would matter most for these places.
 - [ ] 📋 **Controller Emulator: what is still open**: a real controller
   through Sober cannot be tried on the machine it was built on (none is
   plugged in), nor lighting the drawing from one. The editor's own Play
@@ -4630,10 +4677,9 @@ and no amount of reverse engineering changes that:
   "What's been implemented").
 - **Roblox's exact physics and anti-cheat**: Local Run simulates physics
   with Rapier, fitted to recorded goldens, but Roblox's solver itself is
-  closed, and no real server authority is possible from rbx-native. That covers Roblox's new
-  Server Authority model too: client prediction, rollback and resimulation
-  are engine behaviour, so only its settings can be edited here (see
-  Play / Test).
+  closed. Local Run's server authority, Roblox's Server Authority model
+  included (prediction, rollback and resimulation, see Local Run), runs on
+  that Rapier physics, not Roblox's.
   The simulation half of an `AnimationConstraint` (a limb driven by
   `MaxForce`/`MaxTorque` with `IsKinematic` off, ragdolls) falls here as
   well: its pose is edited and played like a `Motor6D`'s, but nothing
