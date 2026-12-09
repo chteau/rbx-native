@@ -2208,15 +2208,15 @@ b	 c` |  | ok |
 | Pathfinding | link_length | `50.0` | `50.0` | +0.000 | ok |
 | Pathfinding | link_status | `Success` | `Success` |  | ok |
 | Pathfinding | neon_cost10_actions | `` | `` |  | ok |
-| Pathfinding | neon_cost10_count | `9.0` | `17.0` | +8.000 | off |
+| Pathfinding | neon_cost10_count | `9.0` | `17.0` | +8.000 | known gap |
 | Pathfinding | neon_cost10_first_x | `-15.0` | `-15.0` | +0.000 | ok |
 | Pathfinding | neon_cost10_first_y | `0.0` | `0.0` | +0.000 | ok |
 | Pathfinding | neon_cost10_first_z | `-10.0` | `-10.0` | +0.000 | ok |
-| Pathfinding | neon_cost10_labels | `Plastic Neon Plastic` | `Plastic` |  | off |
+| Pathfinding | neon_cost10_labels | `Plastic Neon Plastic` | `Plastic` |  | known gap |
 | Pathfinding | neon_cost10_last_x | `15.0` | `15.0` | +0.000 | ok |
 | Pathfinding | neon_cost10_last_y | `0.56` | `0.0` | -0.560 | ok |
 | Pathfinding | neon_cost10_last_z | `-10.0` | `-10.0` | +0.000 | ok |
-| Pathfinding | neon_cost10_length | `30.06` | `54.48` | +24.420 | off |
+| Pathfinding | neon_cost10_length | `30.06` | `52.26` | +22.200 | known gap |
 | Pathfinding | neon_cost10_status | `Success` | `Success` |  | ok |
 | Pathfinding | neon_cost_actions | `` | `` |  | ok |
 | Pathfinding | neon_cost_count | `17.0` | `17.0` | +0.000 | ok |
@@ -2227,7 +2227,7 @@ b	 c` |  | ok |
 | Pathfinding | neon_cost_last_x | `15.0` | `15.0` | +0.000 | ok |
 | Pathfinding | neon_cost_last_y | `0.56` | `0.0` | -0.560 | ok |
 | Pathfinding | neon_cost_last_z | `-10.0` | `-10.0` | +0.000 | ok |
-| Pathfinding | neon_cost_length | `55.7` | `54.48` | -1.220 | ok |
+| Pathfinding | neon_cost_length | `55.7` | `52.26` | -3.440 | ok |
 | Pathfinding | neon_cost_status | `Success` | `Success` |  | ok |
 | Pathfinding | neon_free_actions | `` | `` |  | ok |
 | Pathfinding | neon_free_count | `9.0` | `9.0` | +0.000 | ok |
@@ -2245,16 +2245,10 @@ b	 c` |  | ok |
 | Pathfinding | params_bad | `Unable to cast string to float` | `Unable to cast string to float` |  | ok |
 | Pathfinding | params_unknown | `ok` | `ok` |  | ok |
 | Pathfinding | pass_through_actions | `` | `` |  | ok |
-| Pathfinding | pass_through_count | `0.0` | `9.0` | +9.000 | off |
-| Pathfinding | pass_through_first_x | `-` | `-15.0` |  | off |
-| Pathfinding | pass_through_first_y | `-` | `0.0` |  | off |
-| Pathfinding | pass_through_first_z | `-` | `0.0` |  | off |
-| Pathfinding | pass_through_labels | `` | `Plastic` |  | off |
-| Pathfinding | pass_through_last_x | `-` | `15.0` |  | off |
-| Pathfinding | pass_through_last_y | `-` | `0.0` |  | off |
-| Pathfinding | pass_through_last_z | `-` | `0.0` |  | off |
-| Pathfinding | pass_through_length | `0.0` | `30.0` | +30.000 | off |
-| Pathfinding | pass_through_status | `NoPath` | `Success` |  | off |
+| Pathfinding | pass_through_count | `0.0` | `0.0` | +0.000 | ok |
+| Pathfinding | pass_through_labels | `` | `` |  | ok |
+| Pathfinding | pass_through_length | `0.0` | `0.0` | +0.000 | ok |
+| Pathfinding | pass_through_status | `NoPath` | `NoPath` |  | ok |
 | Pathfinding | path_class | `Path` | `Path` |  | ok |
 | Pathfinding | pit_actions | `` | `` |  | ok |
 | Pathfinding | pit_count | `0.0` | `0.0` | +0.000 | ok |
@@ -2303,7 +2297,7 @@ b	 c` |  | ok |
 | Pathfinding | wall_last_x | `15.0` | `15.0` | +0.000 | ok |
 | Pathfinding | wall_last_y | `0.0` | `0.0` | +0.000 | ok |
 | Pathfinding | wall_last_z | `-10.0` | `-10.0` | +0.000 | ok |
-| Pathfinding | wall_length | `53.67` | `54.3` | +0.630 | ok |
+| Pathfinding | wall_length | `53.67` | `52.15` | -1.520 | ok |
 | Pathfinding | wall_status | `Success` | `Success` |  | ok |
 | Pathfinding | waypoint_new | `1, 2, 3 Jump L` | `1, 2, 3 Jump L` |  | ok |
 | TeleportApi | async_bad_options | `Unable to cast value to Object` | `Unable to cast value to Object` |  | ok |
@@ -4774,6 +4768,129 @@ b	 c` |  | ok |
 | CreateCollection | set_enabled | `boolean:false` | `boolean:false` |  | ok |
 | CreateCollection | set_query | `string:error: Collection.Query is read-only and cannot be written to` | `string:error: Collection.Query is read-only and cannot be written to` |  | ok |
 | CreateCollection | tostring | `Collection` | `Collection` |  | ok |
+| FieldOfViewMode | diagonal_back_diagonal | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | diagonal_back_max_axis | `79.52` | `79.52` | +0.000 | ok |
+| FieldOfViewMode | diagonal_back_mode | `Diagonal` | `Diagonal` |  | ok |
+| FieldOfViewMode | diagonal_back_vertical | `58.03` | `58.03` | +0.000 | ok |
+| FieldOfViewMode | diagonal_back_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | diagonal_square_diagonal | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | diagonal_square_max_axis | `70.53` | `70.53` | +0.000 | ok |
+| FieldOfViewMode | diagonal_square_mode | `Diagonal` | `Diagonal` |  | ok |
+| FieldOfViewMode | diagonal_square_vertical | `70.53` | `70.53` | +0.000 | ok |
+| FieldOfViewMode | diagonal_square_viewport | `800x800` | `800x800` |  | ok |
+| FieldOfViewMode | diagonal_wide_diagonal | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | diagonal_wide_max_axis | `79.52` | `79.52` | +0.000 | ok |
+| FieldOfViewMode | diagonal_wide_mode | `Diagonal` | `Diagonal` |  | ok |
+| FieldOfViewMode | diagonal_wide_vertical | `58.03` | `58.03` | +0.000 | ok |
+| FieldOfViewMode | diagonal_wide_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | maxaxis_back_diagonal | `110.61` | `110.61` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_back_max_axis | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_back_mode | `MaxAxis` | `MaxAxis` |  | ok |
+| FieldOfViewMode | maxaxis_back_vertical | `67.38` | `67.38` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_back_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | maxaxis_square_diagonal | `126.87` | `126.87` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_square_max_axis | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_square_mode | `MaxAxis` | `MaxAxis` |  | ok |
+| FieldOfViewMode | maxaxis_square_vertical | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_square_viewport | `800x800` | `800x800` |  | ok |
+| FieldOfViewMode | maxaxis_wide_diagonal | `110.61` | `110.61` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_wide_max_axis | `90.0` | `90.0` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_wide_mode | `MaxAxis` | `MaxAxis` |  | ok |
+| FieldOfViewMode | maxaxis_wide_vertical | `67.38` | `67.38` | +0.000 | ok |
+| FieldOfViewMode | maxaxis_wide_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | vertical_back_diagonal | `115.78` | `115.78` | +0.000 | ok |
+| FieldOfViewMode | vertical_back_max_axis | `92.81` | `92.81` | +0.000 | ok |
+| FieldOfViewMode | vertical_back_mode | `Vertical` | `Vertical` |  | ok |
+| FieldOfViewMode | vertical_back_vertical | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_back_viewport | `1200x800` | `1200x800` |  | ok |
+| FieldOfViewMode | vertical_square_diagonal | `88.88` | `88.88` | +0.000 | ok |
+| FieldOfViewMode | vertical_square_max_axis | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_square_mode | `Vertical` | `Vertical` |  | ok |
+| FieldOfViewMode | vertical_square_vertical | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_square_viewport | `800x800` | `800x800` |  | ok |
+| FieldOfViewMode | vertical_wide_diagonal | `115.78` | `115.78` | +0.000 | ok |
+| FieldOfViewMode | vertical_wide_max_axis | `92.81` | `92.81` | +0.000 | ok |
+| FieldOfViewMode | vertical_wide_mode | `Vertical` | `Vertical` |  | ok |
+| FieldOfViewMode | vertical_wide_vertical | `70.0` | `70.0` | +0.000 | ok |
+| FieldOfViewMode | vertical_wide_viewport | `1200x800` | `1200x800` |  | ok |
+| PathfindingCosts | block_label_labels | `` | `` |  | ok |
+| PathfindingCosts | block_label_length | `0.0` | `0.0` | +0.000 | ok |
+| PathfindingCosts | block_label_status | `NoPath` | `NoPath` |  | ok |
+| PathfindingCosts | block_pass_0_labels | `Plastic Door Plastic` | `Plastic Door Plastic` |  | ok |
+| PathfindingCosts | block_pass_0_length | `30.0` | `30.0` | +0.000 | ok |
+| PathfindingCosts | block_pass_0_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | block_pass_60_labels | `Plastic Door Plastic` | `Plastic Door Plastic` |  | ok |
+| PathfindingCosts | block_pass_60_length | `30.0` | `30.0` | +0.000 | ok |
+| PathfindingCosts | block_pass_60_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | block_pass_cost_labels | `` | `` |  | ok |
+| PathfindingCosts | block_pass_cost_length | `0.0` | `0.0` | +0.000 | ok |
+| PathfindingCosts | block_pass_cost_status | `NoPath` | `NoPath` |  | ok |
+| PathfindingCosts | block_short_labels | `Plastic Door Plastic` | `Plastic Door Plastic` |  | ok |
+| PathfindingCosts | block_short_length | `30.0` | `30.0` | +0.000 | ok |
+| PathfindingCosts | block_short_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c1000_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w12_c1000_length | `59.21` | `55.47` | -3.740 | ok |
+| PathfindingCosts | w12_c1000_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c100_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w12_c100_length | `59.21` | `55.47` | -3.740 | ok |
+| PathfindingCosts | w12_c100_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c10_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w12_c10_length | `59.21` | `55.47` | -3.740 | ok |
+| PathfindingCosts | w12_c10_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c1_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w12_c1_length | `30.05` | `30.0` | -0.050 | ok |
+| PathfindingCosts | w12_c1_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c20_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w12_c20_length | `59.21` | `55.47` | -3.740 | ok |
+| PathfindingCosts | w12_c20_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c2_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w12_c2_length | `30.05` | `30.0` | -0.050 | ok |
+| PathfindingCosts | w12_c2_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c3_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w12_c3_length | `30.05` | `30.0` | -0.050 | ok |
+| PathfindingCosts | w12_c3_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c50_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w12_c50_length | `59.21` | `55.47` | -3.740 | ok |
+| PathfindingCosts | w12_c50_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w12_c5_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w12_c5_length | `59.21` | `55.47` | -3.740 | ok |
+| PathfindingCosts | w12_c5_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c1000_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w6_c1000_length | `55.69` | `52.26` | -3.430 | ok |
+| PathfindingCosts | w6_c1000_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c100_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w6_c100_length | `55.69` | `52.26` | -3.430 | ok |
+| PathfindingCosts | w6_c100_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c10_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w6_c10_length | `55.69` | `52.26` | -3.430 | ok |
+| PathfindingCosts | w6_c10_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c1_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w6_c1_length | `30.04` | `30.0` | -0.040 | ok |
+| PathfindingCosts | w6_c1_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c20_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w6_c20_length | `55.69` | `52.26` | -3.430 | ok |
+| PathfindingCosts | w6_c20_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c2_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w6_c2_length | `30.04` | `30.0` | -0.040 | ok |
+| PathfindingCosts | w6_c2_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c3_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w6_c3_length | `30.04` | `30.0` | -0.040 | ok |
+| PathfindingCosts | w6_c3_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c50_labels | `Plastic` | `Plastic` |  | ok |
+| PathfindingCosts | w6_c50_length | `55.69` | `52.26` | -3.430 | ok |
+| PathfindingCosts | w6_c50_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | w6_c5_labels | `Plastic Neon Plastic` | `Plastic Neon Plastic` |  | ok |
+| PathfindingCosts | w6_c5_length | `30.04` | `30.0` | -0.040 | ok |
+| PathfindingCosts | w6_c5_status | `Success` | `Success` |  | ok |
+| PathfindingCosts | wall_labels | `` | `` |  | ok |
+| PathfindingCosts | wall_length | `0.0` | `0.0` | +0.000 | ok |
+| PathfindingCosts | wall_own_0_labels | `` | `` |  | ok |
+| PathfindingCosts | wall_own_0_length | `0.0` | `0.0` | +0.000 | ok |
+| PathfindingCosts | wall_own_0_status | `NoPath` | `NoPath` |  | ok |
+| PathfindingCosts | wall_own_60_labels | `` | `` |  | ok |
+| PathfindingCosts | wall_own_60_length | `0.0` | `0.0` | +0.000 | ok |
+| PathfindingCosts | wall_own_60_status | `NoPath` | `NoPath` |  | ok |
+| PathfindingCosts | wall_status | `NoPath` | `NoPath` |  | ok |
 
 Known gaps:
 
@@ -4803,6 +4920,9 @@ Known gaps:
 - **MemoryStore**: queue_waited measures ReadAsync's wait with os.clock, the host's CPU clock; a headless run steps the game faster than real time, so the one-second wait (game time) passes in less. In a live Play (local) the two agree.
 - **HttpJson**: num_third_e10: 1e10/3 needs 17 digits to round-trip and Roblox picks 3333333333.3333337 among the 17-digit strings that do, where ours prints the nearest, 3333333333.3333335. Both read back as the same number.
 - **Pathfinding**: pass_through_*: the live server gave NoPath for a PathfindingModifier with PassThrough added just before ComputeAsync (its navigation mesh hadn't caught up); Local Run builds its grid per request, so the door is passed at once.
+- **Pathfinding.neon_cost10_count**: Live crosses the 6 stud Neon strip at cost 10 here, but the same strip, same walk, same cost recorded somewhere else in the world (PathfindingCosts w6_c10) goes around, and a cost per stud of Neon (ours) fits every PathfindingCosts row. Roblox's navmesh is built in world-aligned tiles, so where a strip sits against them changes what a cost does; ours has no tiles
+- **Pathfinding.neon_cost10_labels**: Live crosses the 6 stud Neon strip at cost 10 here, but the same strip, same walk, same cost recorded somewhere else in the world (PathfindingCosts w6_c10) goes around, and a cost per stud of Neon (ours) fits every PathfindingCosts row. Roblox's navmesh is built in world-aligned tiles, so where a strip sits against them changes what a cost does; ours has no tiles
+- **Pathfinding.neon_cost10_length**: Live crosses the 6 stud Neon strip at cost 10 here, but the same strip, same walk, same cost recorded somewhere else in the world (PathfindingCosts w6_c10) goes around, and a cost per stud of Neon (ours) fits every PathfindingCosts row. Roblox's navmesh is built in world-aligned tiles, so where a strip sits against them changes what a cost does; ours has no tiles
 - **SocialPolicy.voice_enabled**: the recording account has voice chat; a local run has no voice, so IsVoiceEnabledForUserIdAsync is false
 - **WebMarket.places_first**: the sandbox is published and has a place; an unpublished Local Run (GameId 0) has none, so its first page is empty
 - **WebServices.stream_no_url**: WebStreamClient is Studio-only: the live server (RCC) refuses it, a Local Run follows Studio and opens streams

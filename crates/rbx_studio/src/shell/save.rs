@@ -126,8 +126,11 @@ impl Shell {
     }
 
     fn save_in_place(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.playtests.repro.is_some() {
-            let message = t!("misc3-repro-read-only");
+        if self.is_read_only_copy() {
+            let message = match self.playtests.repro {
+                Some(_) => t!("misc3-repro-read-only"),
+                None => t!("localrun3-recording-read-only"),
+            };
             self.warn(message.to_owned(), cx);
             return Err(message.to_owned());
         }
@@ -230,6 +233,7 @@ impl Shell {
         if self.playtests.repro.take().is_some() {
             self.playtests_refresh(cx);
         }
+        self.play.live.local.opened = None;
         cx.notify();
         Ok(())
     }

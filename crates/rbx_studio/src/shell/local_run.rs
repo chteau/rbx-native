@@ -132,6 +132,9 @@ pub(crate) struct LocalRun {
     offline: offline::Offline,
     /// The last run's recording, for Replay and Save recording.
     recording: Option<rbx_sim::replay::Recording>,
+    /// The `.rbxnrec` this window was opened on: its place is a throwaway
+    /// copy, so Save is refused (Save to File As… keeps one).
+    pub(in crate::shell) opened: Option<std::path::PathBuf>,
     /// The replay transport's scrub rail.
     rail: Option<Entity<gpui_kit::component::slider::SliderState>>,
     /// In a Server & Clients test window: the session it shows.
@@ -163,6 +166,7 @@ impl Default for LocalRun {
             arriving: None,
             offline: offline::Offline::default(),
             recording: None,
+            opened: None,
             rail: None,
             peer: None,
             shown_gui: None,
@@ -241,6 +245,23 @@ fn pad_inputs(
         }
     }
     out
+}
+
+/// The Server Authority visualizer's Clear passed on, and its numbers for
+/// `peer`'s client while it's up (`Some(None)` off Server Authority).
+pub(super) fn authority_viz(
+    viewport: &mut crate::workspace_view::WorkspaceView,
+    session: &mut rbx_sim::Session,
+    peer: rbx_sim::Peer,
+) -> Option<Option<rbx_sim::AuthorityStats>> {
+    let rbx_sim::Peer::Client(i) = peer else {
+        return None;
+    };
+    let viz = &mut viewport.core_gui.authority;
+    if std::mem::take(&mut viz.clear) {
+        session.clear_authority_stats(i);
+    }
+    viz.shown().then(|| session.authority_stats(i))
 }
 
 /// Performance Stats' reading of `peer` in `session`: the process's
@@ -1878,6 +1899,9 @@ impl Shell {
             let perf = crate::game_settings::get()
                 .performance_stats
                 .then(|| perf_sample(&run.session, run.view));
+            let authority = self.viewport.update(cx, |viewport, _| {
+                authority_viz(viewport, &mut run.session, run.view)
+            });
             let viewed_dom = run.session.sim(run.view).map(|v| v.dom_rc());
             let core = run
                 .session
@@ -1891,6 +1915,9 @@ impl Shell {
                 }
                 if let Some(perf) = perf {
                     viewport.core_gui.push_perf(perf);
+                }
+                if let Some(stats) = authority {
+                    viewport.core_gui.authority.push(stats);
                 }
                 if let Some(dom) = &viewed_dom {
                     viewport.translate_gui(&dom.borrow());

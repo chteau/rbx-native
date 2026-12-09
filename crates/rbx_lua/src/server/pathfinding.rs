@@ -12,7 +12,11 @@
 //! attachment; `Costs` by material or label make a detour, `math.huge`
 //! forbids; a goal inside a part goes to the part's top. Characters
 //! (models with a Humanoid) are no obstacle, nor are parts that don't
-//! collide.
+//! collide. A `PassThrough` modifier works the way the pathfinding guide
+//! sets a door up, on a part that doesn't collide put around the obstacle:
+//! what stands inside it is walked through, and the floor there takes the
+//! modifier's label (PathfindingCosts `block_*`). On a part that collides
+//! it changes nothing (`wall_own_*`, Pathfinding `pass_through`: NoPath).
 
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
@@ -41,6 +45,11 @@ const MAX_SIDE: i64 = 384;
 const LAYERS: usize = 4;
 /// Floors steeper than this aren't walkable (normal's y).
 const MIN_NORMAL_Y: f64 = 0.6;
+/// Column rays go this far off the cell's corner, so a part edge on a
+/// stud line counts for the cells on one side only: a 6 stud Neon strip is
+/// 6 cells, not 7, and costs what the live server charges for 6 studs
+/// (PathfindingCosts `w6_c5` crosses, `w6_c10` goes around).
+const EDGE_NUDGE: f64 = 0.001;
 /// Snap the start and goal to a floor at most this far up or down.
 const SNAP: f64 = 10.0;
 
@@ -97,6 +106,34 @@ struct Source<'a> {
     bottom: f64,
     height: f64,
     characters: Characters,
+    passes: Vec<PassVolume>,
+}
+
+/// A part that doesn't collide holding a `PassThrough` modifier.
+struct PassVolume {
+    position: [f64; 3],
+    /// The part's axes, as the columns of its rotation.
+    axes: [[f64; 3]; 3],
+    half: [f64; 3],
+    label: String,
+}
+
+impl PassVolume {
+    /// How far above the volume's bottom `point` is, when it lies inside
+    /// (within a hundredth of a stud).
+    fn height_inside(&self, point: [f64; 3]) -> Option<f64> {
+        let d = [
+            point[0] - self.position[0],
+            point[1] - self.position[1],
+            point[2] - self.position[2],
+        ];
+        let local = self
+            .axes
+            .map(|axis| axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2]);
+        (0..3)
+            .all(|i| local[i].abs() <= self.half[i] + 0.01)
+            .then(|| local[1] + self.half[1])
+    }
 }
 
 /// Which parts belong to a character (a model with a Humanoid), worked out
@@ -203,7 +240,10 @@ impl Grid<'_> {
     fn raw(&self, x: i64, z: i64) -> Option<&Vec<Floor>> {
         let index = self.index(x, z)?;
         Some(self.raw.get_or_init(index, || {
-            column(&self.source, (x as f64 * CELL, z as f64 * CELL))
+            column(
+                &self.source,
+                (x as f64 * CELL + EDGE_NUDGE, z as f64 * CELL + EDGE_NUDGE),
+            )
         }))
     }
 
@@ -242,14 +282,14 @@ impl Grid<'_> {
 
 /// The parts of every character (a model holding a Humanoid).
 /// What a hit part's floor is called (its modifier's label, or its
-/// material), and whether its modifier lets agents through it.
-fn describe(ctx: &Ctx, part: Ref, terrain: Option<&'static str>) -> (String, bool) {
+/// material).
+fn describe(ctx: &Ctx, part: Ref, terrain: Option<&'static str>) -> String {
     if let Some(material) = terrain {
-        return (material.to_owned(), false);
+        return material.to_owned();
     }
     let dom = ctx.dom();
     let Some(instance) = dom.get(part) else {
-        return ("Plastic".to_owned(), false);
+        return "Plastic".to_owned();
     };
     for child in instance.children() {
         let Some(modifier) = dom.get(*child) else {
@@ -258,15 +298,12 @@ fn describe(ctx: &Ctx, part: Ref, terrain: Option<&'static str>) -> (String, boo
         if modifier.class() != "PathfindingModifier" {
             continue;
         }
-        let props = modifier.properties();
-        let pass = matches!(props.get("PassThrough"), Some(Variant::Bool(true)));
-        let label = match props.get("Label") {
+        return match modifier.properties().get("Label") {
             Some(Variant::String(s)) if !s.is_empty() => s.clone(),
             _ => material_name(ctx, instance),
         };
-        return (label, pass);
     }
-    (material_name(ctx, instance), false)
+    material_name(ctx, instance)
 }
 
 fn material_name(ctx: &Ctx, instance: &rbx_dom::Instance) -> String {
@@ -311,8 +348,14 @@ fn column(source: &Source, (x, z): (f64, f64)) -> Vec<Floor> {
             break;
         };
         let y = hit.position[1];
-        let (label, pass) = describe(ctx, hit.part, hit.material);
-        if pass {
+        // Inside a PassThrough volume, anything rising more than a step off
+        // its bottom is walked through; a floor near the bottom stays one.
+        let pass = source
+            .passes
+            .iter()
+            .filter_map(|v| Some((v, v.height_inside(hit.position)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if hit.material.is_none() && pass.is_some_and(|(_, up)| up > STEP) {
             filter.parts.insert(hit.part);
             from = y - 0.01;
             continue;
@@ -320,7 +363,10 @@ fn column(source: &Source, (x, z): (f64, f64)) -> Vec<Floor> {
         if hit.normal[1] >= MIN_NORMAL_Y && ceiling - y >= height {
             floors.push(Floor {
                 y,
-                label,
+                label: match pass {
+                    Some((volume, _)) => volume.label.clone(),
+                    None => describe(ctx, hit.part, hit.material),
+                },
                 open: true,
             });
             if floors.len() >= LAYERS {
@@ -400,6 +446,7 @@ fn build<'a>(physics: &'a dyn Physics, ctx: &'a Ctx, request: &PathRequest) -> G
             bottom,
             height: request.height,
             characters: Characters::default(),
+            passes: find_pass_volumes(ctx),
         },
         raw: Cells::new(cells),
         columns: Cells::new(cells),
@@ -626,6 +673,49 @@ fn find_links(ctx: &Ctx) -> Vec<([f64; 3], [f64; 3], String, bool)> {
         };
         let both = !matches!(props.get("IsBidirectional"), Some(Variant::Bool(false)));
         out.push((a, b, label, both));
+    }
+    out
+}
+
+/// Every part that doesn't collide and holds a `PassThrough` modifier.
+fn find_pass_volumes(ctx: &Ctx) -> Vec<PassVolume> {
+    let dom = ctx.dom();
+    let mut out = Vec::new();
+    let mut stack: Vec<Ref> = dom.root_refs().to_vec();
+    while let Some(r) = stack.pop() {
+        let Some(instance) = dom.get(r) else { continue };
+        stack.extend(instance.children().iter().copied());
+        if instance.class() != "PathfindingModifier"
+            || !matches!(
+                instance.properties().get("PassThrough"),
+                Some(Variant::Bool(true))
+            )
+        {
+            continue;
+        }
+        let Some(part) = dom.parent(r).and_then(|p| dom.get(p)) else {
+            continue;
+        };
+        let props = part.properties();
+        let (Some(Variant::CFrame(cframe)), Some(Variant::Vector3(size))) =
+            (props.get("CFrame"), props.get("size"))
+        else {
+            continue;
+        };
+        if !matches!(props.get("CanCollide"), Some(Variant::Bool(false))) {
+            continue;
+        }
+        let m = cframe.rotation.map(f64::from);
+        let label = match instance.properties().get("Label") {
+            Some(Variant::String(s)) if !s.is_empty() => s.clone(),
+            _ => material_name(ctx, part),
+        };
+        out.push(PassVolume {
+            position: [cframe.position.x, cframe.position.y, cframe.position.z].map(f64::from),
+            axes: [0, 1, 2].map(|c| [m[c], m[3 + c], m[6 + c]]),
+            half: [size.x, size.y, size.z].map(|v| f64::from(v) / 2.0),
+            label,
+        });
     }
     out
 }

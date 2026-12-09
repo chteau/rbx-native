@@ -33,8 +33,14 @@ impl Shell {
     /// Edits since the last save, including typing still on the script
     /// editor's debounce. Never in a repro, whose place is a throwaway copy.
     pub(super) fn has_unsaved_changes(&self) -> bool {
-        self.playtests.repro.is_none()
+        !self.is_read_only_copy()
             && (self.recovery.unsaved() || self.scripts.open.values().any(|open| open.pending))
+    }
+
+    /// A repro's or an opened `.rbxnrec`'s window, whose place is a
+    /// throwaway copy.
+    pub(super) fn is_read_only_copy(&self) -> bool {
+        self.playtests.repro.is_some() || self.play.live.local.opened.is_some()
     }
 
     pub(crate) fn close_place(&mut self, cx: &mut Context<Self>) {

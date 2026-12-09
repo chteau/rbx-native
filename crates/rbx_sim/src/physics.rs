@@ -168,6 +168,8 @@ pub struct Shared {
     pub(crate) animations: crate::animation::Animations,
     /// Who simulates what.
     pub(crate) ownership: crate::ownership::Ownership,
+    /// Server Authority: who predicts what.
+    pub(crate) prediction: crate::authority::Prediction,
     /// Engine calls on a humanoid another peer simulates, for the session
     /// to hand to its owner: (humanoid, method, arguments).
     pub(crate) forwarded: Vec<(Ref, String, Vec<rbx_lua::server::Arg>)>,
@@ -478,6 +480,9 @@ impl Physics for Bridge {
     }
 
     fn network_owner(&self, part: Ref) -> Result<Option<Ref>, String> {
+        if self.0.borrow().prediction.on {
+            return Ok(None);
+        }
         let (_, anchored) = self.assembly(part)?;
         if anchored {
             return Err(crate::ownership::ANCHORED.into());
@@ -486,6 +491,9 @@ impl Physics for Bridge {
     }
 
     fn set_network_owner(&self, part: Ref, owner: Option<Ref>, auto: bool) -> Result<(), String> {
+        if self.0.borrow().prediction.on {
+            return Err(crate::authority::NO_OWNERSHIP.into());
+        }
         let (parts, anchored) = self.assembly(part)?;
         if anchored {
             return Err(crate::ownership::ANCHORED.into());
@@ -500,6 +508,59 @@ impl Physics for Bridge {
             return Err(crate::ownership::ANCHORED.into());
         }
         Ok(self.0.borrow().ownership.is_auto(part))
+    }
+
+    /// The server's statuses (the golden's `server_status`): its
+    /// players' characters and anchored parts are `Authoritative`, a loose
+    /// part `None`.
+    fn prediction_status(&self, instance: Ref) -> u32 {
+        use crate::authority::{AUTHORITATIVE, NONE};
+        let shared = self.0.borrow();
+        let prediction = &shared.prediction;
+        if !prediction.on || prediction.client {
+            return prediction.client_status(instance);
+        }
+        let Some((dom, db)) = shared.dom_and_db() else {
+            return NONE;
+        };
+        let dom = dom.borrow();
+        let in_character = shared.players.members.iter().any(|m| {
+            crate::humanoid::reference(&dom, m.player, "Character").is_some_and(|model| {
+                let mut at = Some(instance);
+                while let Some(r) = at {
+                    if r == model {
+                        return true;
+                    }
+                    at = dom.parent(r);
+                }
+                false
+            })
+        });
+        let anchored = dom.get(instance).is_some_and(|i| {
+            db.is_subclass_of(i.class(), "BasePart")
+                && matches!(i.properties().get("Anchored"), Some(Variant::Bool(true)))
+        });
+        if in_character || anchored {
+            AUTHORITATIVE
+        } else {
+            NONE
+        }
+    }
+
+    /// A client's `SetPredictionMode`; the server's does nothing (the
+    /// golden's `server_set_mode`).
+    fn set_prediction_mode(&self, instance: Ref, mode: u32) -> Result<(), String> {
+        let mut shared = self.0.borrow_mut();
+        let prediction = &mut shared.prediction;
+        if !prediction.client {
+            return Ok(());
+        }
+        if mode == crate::authority::AUTOMATIC {
+            prediction.modes.remove(&instance);
+        } else {
+            prediction.modes.insert(instance, mode);
+        }
+        Ok(())
     }
 
     fn reparented(

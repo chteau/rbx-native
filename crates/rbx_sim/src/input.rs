@@ -432,15 +432,50 @@ pub(crate) fn set_viewport(dom: &mut WeakDom, size: [f32; 2]) {
         x: size[0],
         y: size[1],
     });
-    if let Some(camera) = camera {
-        if dom
-            .get(camera)
-            .and_then(|c| c.properties().get("ViewportSize"))
-            != Some(&value)
-        {
-            let _ = dom.set_property(camera, "ViewportSize", value);
-        }
+    let Some(camera) = camera else {
+        return;
+    };
+    let Some(instance) = dom.get(camera) else {
+        return;
+    };
+    let props = instance.properties();
+    let old = match props.get("ViewportSize") {
+        Some(old) if *old == value => return,
+        Some(Variant::Vector2(v)) => Some([v.x, v.y]),
+        _ => None,
+    };
+    let mode = match props.get("FieldOfViewMode") {
+        Some(Variant::Enum(mode)) => *mode,
+        _ => 0,
+    };
+    let fov = match props.get("FieldOfView") {
+        Some(Variant::Float32(fov)) => Some(*fov),
+        _ => None,
+    };
+    let kept = old
+        .zip(fov)
+        .and_then(|(old, fov)| kept_fov(mode, fov, old, size));
+    let _ = dom.set_property(camera, "ViewportSize", value);
+    if let Some(fov) = kept {
+        let _ = dom.set_property(camera, "FieldOfView", Variant::Float32(fov));
     }
+}
+
+/// The vertical `FieldOfView` that keeps a `Diagonal` (1) or `MaxAxis` (2)
+/// `FieldOfViewMode` camera's angle when its viewport goes from `old` to
+/// `new`; `None` for `Vertical`, which keeps the vertical angle itself.
+/// The angles are worked out as `drag.luau` reads them back; the live
+/// client keeps them the same way (FieldOfViewMode golden).
+fn kept_fov(mode: u32, fov: f32, old: [f32; 2], new: [f32; 2]) -> Option<f32> {
+    let aspect = |[w, h]: [f32; 2]| w / h.max(1.0);
+    let (a, b) = (aspect(old), aspect(new));
+    let scale = match mode {
+        1 => ((1.0 + a * a) / (1.0 + b * b)).sqrt(),
+        2 => a.max(1.0) / b.max(1.0),
+        _ => return None,
+    };
+    let half = (fov.to_radians() / 2.0).tan() * scale;
+    Some((2.0 * half.atan()).to_degrees())
 }
 
 /// `player`'s humanoid and the camera's yaw (0 faces -Z).
@@ -548,4 +583,24 @@ pub(crate) fn client_camera(dom: &mut WeakDom, db: &ReflectionDatabase) {
         }),
     );
     let _ = dom.set_property(workspace, "CurrentCamera", Variant::Ref(camera));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kept_fov;
+
+    /// The real client's angles from the FieldOfViewMode golden: Diagonal
+    /// at 90 is FieldOfView 58.03 at 1200 x 800 and 70.53 square, MaxAxis
+    /// at 90 is 67.38 and 90.
+    #[test]
+    fn a_resize_keeps_the_diagonal_and_max_axis_angles() {
+        let wide = [1200.0, 800.0];
+        let square = [800.0, 800.0];
+        let near = |a: Option<f32>, b: f32| (a.unwrap() - b).abs() < 0.01;
+        assert!(near(kept_fov(1, 58.03, wide, square), 70.53));
+        assert!(near(kept_fov(1, 70.53, square, wide), 58.03));
+        assert!(near(kept_fov(2, 67.38, wide, square), 90.0));
+        assert!(near(kept_fov(2, 90.0, square, wide), 67.38));
+        assert_eq!(kept_fov(0, 70.0, wide, square), None);
+    }
 }

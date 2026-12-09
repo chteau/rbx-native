@@ -385,6 +385,7 @@ fn main() {
         settings_only: false,
         test_peer: false,
         repro: None,
+        replay: None,
     };
 
     // Everything read from the config directory beyond `settings.json`, in one
@@ -590,6 +591,9 @@ pub(crate) fn open_editor(
     if playtests::repro::is_repro(path) {
         return open_repro(path, boot, cx);
     }
+    if playtests::repro::is_run_recording(path) {
+        return open_run_recording(path, boot, cx);
+    }
     let EditorBoot {
         settings,
         launch,
@@ -666,6 +670,40 @@ fn open_repro(
     };
     let title = SharedString::from(format!("{} (repro)", opened.manifest.place.name));
     launch.repro = Some(opened);
+    open_editor_window(title, place, settings, launch, user, cx);
+    Ok(())
+}
+
+/// A Local Run `.rbxnrec`, replayed read-only in a window of its own over a
+/// copy of the place it started from. Not added to Recent either.
+fn open_run_recording(
+    path: &Path,
+    boot: EditorBoot,
+    cx: &mut App,
+) -> Result<(), Box<(String, EditorBoot)>> {
+    let EditorBoot {
+        settings,
+        mut launch,
+        user,
+    } = boot;
+    println!("opening recording {}…", path.display());
+    let loaded = playtests::repro::open_run_for_editor(path)
+        .and_then(|opened| Ok((load(&opened.place, &launch, settings.icon_pack)?, opened)));
+    let (place, opened) = match loaded {
+        Ok(loaded) => loaded,
+        Err(message) => {
+            return Err(Box::new((
+                t!("core-cant-open", file = file_name(path), message = message),
+                EditorBoot {
+                    settings,
+                    launch,
+                    user,
+                },
+            )))
+        }
+    };
+    let title = SharedString::from(t!("localrun3-replay-title", file = file_name(path)));
+    launch.replay = Some(opened);
     open_editor_window(title, place, settings, launch, user, cx);
     Ok(())
 }

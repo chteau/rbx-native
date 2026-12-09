@@ -246,24 +246,33 @@ gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
 
-## `luau0-src` (0.24.1+luau748, MIT, `mlua-rs/luau-src-rs`)
+## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
 
 luau0-src 0.24.0+luau747 (its `testcrate` dropped, and its `[workspace]`
 with it) with the Luau sources under `luau/` (`Ast`, `Bytecode`, `CodeGen`,
 `Common`, `Compiler`, `Config`, `Inliner`, `Require`, `VM`) replaced by
-upstream `luau-lang/luau`'s 0.748 release, unmodified, and the version
-raised to 0.24.1+luau748 so mlua-sys's `luau0-src = "0.24.0"` takes it.
-`luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own.
-One patch, marked `rbx-native patch` in `Compiler/src/Compiler.cpp`: the
+upstream `luau-lang/luau`'s 0.749 release, unmodified, and the version
+raised to 0.24.2+luau749 so mlua-sys's `luau0-src = "0.24.0"` takes it.
+`luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own,
+plus `luau_getfflag` and `luau_getfint` in `lflags.cpp`, marked `rbx-native
+patch`, which read a flag back for the Command Bar's `game:GetFastFlag` and
+`GetFastInt`. Raise the patch version along with a change under `Custom`:
+mlua-sys only rebuilds the C++ when the package's version moves (the same
+goes for the patches below).
+A patch, marked `rbx-native patch` in `Compiler/src/Compiler.cpp`: the
 fast `pcall`/`xpcall` call is only compiled for a global left out of
 `mutableGlobals`. Scripts run in a safe environment, where the fast call
 goes straight to the builtin; `rbx_lua` lists `pcall`/`xpcall` as mutable
 so a call reaches its own `pcall`, which hands scripts a binding error's
-message rather than its error object. Re-apply it on a bump.
+message rather than its error object. And one in `VM/src/lmem.cpp`:
+`luaM_toobig` keeps the old "memory allocation error: block too big",
+which a live Roblox server still gives for `buffer.create(2^30 + 1)`
+(the `ScriptLimits` golden), where upstream 0.749 names the object and
+the limit. Re-apply both on a bump.
 Patched in through the root `Cargo.toml`, which also takes `mlua` and
 `mlua-sys` from mlua's master at a pinned commit: no mlua release has the
 Luau 0.747 C API yet (the `integer` type is gone, so the type tags moved),
-and 0.747 to 0.748 changed no public header.
+and 0.747 to 0.749 changed no `VM` or `Compiler` header.
 
 Why: scripts must parse and run as on live Roblox, the day Roblox turns a
 feature on. `rbx_lua::LUAU_VERSION` records the Luau live Roblox runs, and
@@ -273,7 +282,9 @@ links an older one.
 Finding Roblox's version: every fast flag a Luau release adds is in the
 Studio binary that ships it and every flag it removes is gone, so compare
 `strings RobloxStudioBeta.exe` against each release's
-`LUAU_FASTFLAGVARIABLE`s (Studio 0.748 matches 0.748 exactly). The flags
+`LUAU_FASTFLAGVARIABLE`s (Studio 0.749 has none of the six flags 0.749
+removed and six of the seven it added; the missing one, `LuauCompileTableFoldConditionLocals`,
+only touches the experimental `if local` syntax). The flags
 Roblox has on are in `https://clientsettingscdn.roblox.com/v2/settings/application/PCStudioApp`.
 
 Bumping:

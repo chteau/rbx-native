@@ -11,6 +11,7 @@ properties2-tag-name-empty = a tag needs a name
 properties2-tag-nul = a tag cannot contain a NUL character
 properties2-tag-missing = { $name } is not one of this instance's tags
 # Server Authority replication limits
-properties2-replication-count = Past the first 64 attributes: not replicated on predicted instances
-properties2-replication-name = Name over 50 characters: not replicated on predicted instances
-properties2-replication-value = Value over 50 characters: not replicated on predicted instances
+properties2-replication-count = Before the last 63 attributes: dropped when a Server Authority game starts
+properties2-replication-payload = Past 1024 bytes of attributes: dropped when a Server Authority game starts
+properties2-replication-name = Name over 50 characters: dropped when a Server Authority game starts
+properties2-replication-value = Value over 50 characters: dropped when a Server Authority game starts

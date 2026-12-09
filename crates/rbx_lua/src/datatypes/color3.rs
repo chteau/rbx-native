@@ -66,9 +66,27 @@ impl UserData for LuaColor3 {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaColor3| {
             Ok(*this == other)
         });
+        // Six significant digits, as Roblox prints it (the ServerAuthority
+        // golden's `in_sim.read_color`: "0.639216, 0.635294, 0.647059").
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("{}, {}, {}", this.0.r, this.0.g, this.0.b))
+            let c = this.0;
+            Ok(format!("{}, {}, {}", six(c.r), six(c.g), six(c.b)))
         });
+    }
+}
+
+/// `%g`: six significant digits, trailing zeros dropped.
+fn six(v: f32) -> String {
+    let v = f64::from(v);
+    if v == 0.0 || !v.is_finite() {
+        return format!("{v}");
+    }
+    let decimals = (5 - v.abs().log10().floor() as i32).max(0) as usize;
+    let text = format!("{v:.decimals$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
     }
 }
 

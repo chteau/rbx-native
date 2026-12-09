@@ -41,10 +41,11 @@ impl Shell {
 
         let server_authority = replication::is_server_authority(&self.dom);
         let unreplicated: BTreeMap<String, &'static str> = if server_authority {
-            replication::unreplicated(&attrs::attributes(&self.dom, reference))
-                .into_iter()
-                .map(|(name, reason)| (name.to_owned(), reason))
-                .collect()
+            replication::unreplicated(
+                self.dom
+                    .get(reference)
+                    .and_then(|i| i.properties().get("AttributesSerialize")),
+            )
         } else {
             BTreeMap::new()
         };

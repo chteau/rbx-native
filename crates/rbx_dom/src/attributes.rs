@@ -534,12 +534,33 @@ pub fn set_attribute(
         write(&mut body, new, || enum_type.map(str::to_string))?;
         count += 1;
     }
+    Some(blob(count, body, value))
+}
+
+/// The blob of only those entries of `value` that `keep` picks, by index
+/// into its entries (see [`split_entries`]); `None` when it can't be read.
+pub fn keep_entries(
+    value: &Variant,
+    keep: impl FnOnce(&[(String, Variant, Vec<u8>)]) -> Vec<usize>,
+) -> Option<Variant> {
+    let entries = split_entries(value)?;
+    let kept = keep(&entries);
+    let body = kept
+        .iter()
+        .flat_map(|&i| entries[i].2.iter().copied())
+        .collect();
+    Some(blob(kept.len() as u32, body, Some(value)))
+}
+
+/// A blob of `count` entries written out in `body`, the same kind of
+/// `Variant` as `value` was.
+fn blob(count: u32, body: Vec<u8>, value: Option<&Variant>) -> Variant {
     let mut out = Vec::new();
     if count > 0 {
         out.extend(count.to_le_bytes());
         out.extend(body);
     }
-    Some(match String::from_utf8(out) {
+    match String::from_utf8(out) {
         Ok(text) if !matches!(value, Some(Variant::Unknown { .. })) => Variant::String(text),
         Ok(text) => Variant::Unknown {
             type_id: 0x01,
@@ -549,7 +570,7 @@ pub fn set_attribute(
             type_id: 0x01,
             raw: err.into_bytes(),
         },
-    })
+    }
 }
 
 /// The `CollectionService` tags of an instance: the `Tags` property is the tag

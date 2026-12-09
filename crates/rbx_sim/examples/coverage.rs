@@ -10,7 +10,8 @@
 //! a factory for the classes only another API hands out, or the first
 //! creatable subclass for an abstract one) and indexes every member of the
 //! levels it can reach. A member counts as there when indexing it gives a
-//! value instead of an error or nil.
+//! value instead of an error or nil (nil is a value for a property that
+//! holds an instance or `PhysicalProperties`, nil when unset).
 //!
 //! ```text
 //! cargo run -p rbx_sim --example coverage -- docs/research/local-run/COVERAGE.md
@@ -23,7 +24,7 @@ use rbx_dom::{Variant, WeakDom};
 use rbx_lua::plugin::{Context, Input, Origin, OutputKind, PluginHost, PluginSource, SourceBody};
 use rbx_lua::Runtime;
 use rbx_reflection::ReflectionDatabase;
-use rbx_sim::Simulation;
+use rbx_sim::{Session, Simulation};
 use serde_json::Value;
 
 const PREFIX: &str = "COV\t";
@@ -73,6 +74,10 @@ struct Member {
     /// Deprecated, hidden or `NotScriptable`: counted on their own, outside
     /// the target.
     retired: bool,
+    /// A reference to an instance, which reads nil when it points nowhere
+    /// (`Instance.Parent` of a new instance), or `CustomPhysicalProperties`,
+    /// nil when unset: there nil counts as there.
+    nilable: bool,
 }
 
 struct Class {
@@ -121,6 +126,9 @@ fn member(value: &Value) -> Option<Member> {
         retired: ["Deprecated", "NotScriptable", "Hidden"]
             .iter()
             .any(|t| tags.iter().any(|x| x == t)),
+        nilable: kind == "Property"
+            && (value["ValueType"]["Category"] == "Class"
+                || value["ValueType"]["Name"] == "PhysicalProperties"),
     })
 }
 
@@ -263,6 +271,62 @@ local FACTORIES = {
 		return game:GetService("Players"):GetFriendsAsync(1)
 	end,
 }
+-- Classes only another API hands out, on the client.
+local function localPlayer()
+	return game:GetService("Players").LocalPlayer
+end
+local TCS = game:GetService("TextChatService")
+local function channel()
+	local made = Instance.new("TextChannel")
+	made.Parent = TCS
+	return made
+end
+FACTORIES.AnimationTrack = function()
+	local rig = Instance.new("Model")
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Parent = rig
+	local animator = Instance.new("Animator", Instance.new("Humanoid", rig))
+	rig.PrimaryPart = root
+	rig.Parent = workspace
+	return animator:LoadAnimation(Instance.new("Animation"))
+end
+FACTORIES.Tween = function()
+	return game:GetService("TweenService"):Create(Instance.new("Part"), TweenInfo.new(1), { Transparency = 1 })
+end
+FACTORIES.TweenBase = FACTORIES.Tween
+FACTORIES.Mouse = function()
+	return localPlayer():GetMouse()
+end
+for _, name in { "PlayerGui", "PlayerScripts" } do
+	FACTORIES[name] = function()
+		return localPlayer():WaitForChild(name, 5)
+	end
+end
+FACTORIES.EditableImage = function()
+	return game:GetService("AssetService"):CreateEditableImage()
+end
+FACTORIES.EditableMesh = function()
+	return game:GetService("AssetService"):CreateEditableMesh()
+end
+for _, name in { "BubbleChatConfiguration", "ChatWindowConfiguration", "ChatInputBarConfiguration",
+	"ChannelTabsConfiguration" } do
+	FACTORIES[name] = function()
+		return TCS:FindFirstChildOfClass(name)
+	end
+end
+FACTORIES.ChatWindowMessageProperties = function()
+	return TCS:FindFirstChildOfClass("ChatWindowConfiguration"):DeriveNewMessageProperties()
+end
+FACTORIES.TextChatMessage = function()
+	return channel():DisplaySystemMessage("coverage")
+end
+FACTORIES.TextSource = function()
+	return channel():AddUserAsync(localPlayer().UserId)
+end
+FACTORIES.Translator = function()
+	return game:GetService("LocalizationService"):GetTranslatorForLocaleAsync("en-us")
+end
 "#;
 
 /// The Studio side's classes: `settings()` services, what `plugin` hands
@@ -288,6 +352,14 @@ FACTORIES.DebuggerManager = function()
 end
 FACTORIES.PluginManager = function()
 	return PluginManager()
+end
+-- Studio's Command Bar may not make a Player, but it has a local one.
+FACTORIES.Player = function()
+	local players = game:GetService("Players")
+	local ok, made = pcall(function()
+		return players.LocalPlayer or players:CreateLocalPlayer()
+	end)
+	return if ok and made then made else Instance.new("Player")
 end
 -- The Command Bar has no `plugin`, but Studio's PluginManager makes one.
 local plugin = plugin
@@ -335,7 +407,7 @@ FACTORIES.DataModel = function()
 	return game
 end
 FACTORIES.ServiceProvider = FACTORIES.DataModel
-local function probe(declared, class, service, members)
+local function probe(declared, class, service, members, nilable)
 	local ok, instance = pcall(function()
 		local factory = FACTORIES[declared]
 		if factory then
@@ -356,7 +428,7 @@ local function probe(declared, class, service, members)
 			local found, value = pcall(function()
 				return instance[member]
 			end)
-			there = found and value ~= nil
+			there = found and (value ~= nil or nilable[member] == true)
 			detail = if found then typeof(value) .. " " .. tostring(value) else tostring(value)
 		end
 		detail = string.sub((string.gsub(detail, "%s+", " ")), 1, 160)
@@ -375,33 +447,60 @@ fn levels(host: Host) -> &'static [Level] {
     }
 }
 
-/// `server` picks the game probe's half: the classes only a server's
-/// services hand out, or the rest.
-fn probe_source(classes: &[Class], host: Host, server: bool) -> String {
+/// The classes the probe's `FACTORIES` get from the local player, which
+/// only a joined client has.
+const FROM_LOCAL_PLAYER: &[&str] = &["Mouse", "PlayerGui", "PlayerScripts", "TextSource"];
+
+/// Which part of the game probe a run asks: the classes only a server's
+/// services hand out, those only a joined client's player has, or the rest.
+#[derive(Clone, Copy, PartialEq)]
+enum Half {
+    Server,
+    Client,
+    Rest,
+}
+
+impl Half {
+    fn asks(self, class: &str) -> bool {
+        match self {
+            Half::Server => FROM_SERVICES.contains(&class),
+            Half::Client => FROM_LOCAL_PLAYER.contains(&class),
+            Half::Rest => !FROM_SERVICES.contains(&class) && !FROM_LOCAL_PLAYER.contains(&class),
+        }
+    }
+}
+
+fn probe_source(classes: &[Class], host: Host, half: Half) -> String {
     let mut source = String::from(match host {
         Host::Game => GAME_FACTORIES,
         _ => STUDIO_FACTORIES,
     });
     source.push_str(PROBE);
     for class in classes {
-        if host == Host::Game && FROM_SERVICES.contains(&class.name.as_str()) != server {
+        if host == Host::Game && !half.asks(&class.name) {
             continue;
         }
-        let names: Vec<String> = class
-            .members
-            .iter()
-            .filter(|m| levels(host).contains(&m.level))
-            .map(|m| lua_string(&m.name))
+        let wanted = || {
+            class
+                .members
+                .iter()
+                .filter(|m| levels(host).contains(&m.level))
+        };
+        let names: Vec<String> = wanted().map(|m| lua_string(&m.name)).collect();
+        let nilable: Vec<String> = wanted()
+            .filter(|m| m.nilable)
+            .map(|m| format!("[{}] = true", lua_string(&m.name)))
             .collect();
         if names.is_empty() {
             continue;
         }
         let (made, service) = reach(classes, class).unwrap_or_default();
         source.push_str(&format!(
-            "probe({}, {}, {service}, {{ {} }})\n",
+            "probe({}, {}, {service}, {{ {} }}, {{ {} }})\n",
             lua_string(&class.name),
             lua_string(&made),
-            names.join(", ")
+            names.join(", "),
+            nilable.join(", ")
         ));
     }
     source.push_str("print(\"COV_DONE\")\n");
@@ -428,14 +527,18 @@ fn parse(lines: &[String]) -> BTreeSet<(String, String)> {
         .collect()
 }
 
-fn probe_game(classes: &[Class], server: bool) -> BTreeSet<(String, String)> {
+fn probe_game(classes: &[Class], half: Half) -> BTreeSet<(String, String)> {
+    if half == Half::Client {
+        return probe_client(classes);
+    }
+    let server = half == Half::Server;
     let mut dom = place();
     let sss = dom.new_instance("ServerScriptService", "ServerScriptService", None);
     let script = dom.new_instance("Script", "Coverage", Some(sss));
     let _ = dom.set_property(
         script,
         "Source",
-        Variant::String(probe_source(classes, Host::Game, server)),
+        Variant::String(probe_source(classes, Host::Game, half)),
     );
     dom.take_changes();
     let mut sim = Simulation::new(dom).expect("the sim starts");
@@ -457,12 +560,40 @@ fn probe_game(classes: &[Class], server: bool) -> BTreeSet<(String, String)> {
     parse(&lines)
 }
 
+/// A LocalScript on the client of a player who joined a session, for what
+/// hangs off `Players.LocalPlayer` (its `Mouse`, `PlayerGui`).
+fn probe_client(classes: &[Class]) -> BTreeSet<(String, String)> {
+    let mut dom = place();
+    let first = dom.new_instance("ReplicatedFirst", "ReplicatedFirst", None);
+    let script = dom.new_instance("LocalScript", "Coverage", Some(first));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(probe_source(classes, Host::Game, Half::Client)),
+    );
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the session starts");
+    session.start();
+    session.join("Player1", 1, None).expect("the player joins");
+    let mut lines = Vec::new();
+    for _ in 0..600 {
+        for (_, output) in session.take_output() {
+            lines.extend(output.lines().iter().cloned());
+        }
+        if lines.iter().any(|l| l == "COV_DONE") {
+            break;
+        }
+        session.step();
+    }
+    parse(&lines)
+}
+
 fn probe_plugin(classes: &[Class]) -> BTreeSet<(String, String)> {
     let mut dom = place();
     let mut host = PluginHost::new(ReflectionDatabase::embedded(), None);
     host.add(PluginSource {
         name: "Coverage".to_owned(),
-        body: SourceBody::Luau(probe_source(classes, Host::Plugin, false)),
+        body: SourceBody::Luau(probe_source(classes, Host::Plugin, Half::Rest)),
         origin: Origin::Roblox {
             path: PathBuf::from("Coverage.lua"),
         },
@@ -493,7 +624,7 @@ fn probe_plugin(classes: &[Class]) -> BTreeSet<(String, String)> {
 fn probe_command_bar(classes: &[Class]) -> BTreeSet<(String, String)> {
     let mut runtime = Runtime::new(place(), ReflectionDatabase::embedded()).expect("runtime");
     let output = runtime
-        .run(&probe_source(classes, Host::CommandBar, false))
+        .run(&probe_source(classes, Host::CommandBar, Half::Rest))
         .unwrap_or_else(|err| panic!("the Command Bar probe failed: {err:?}"));
     parse(output.lines())
 }
@@ -602,7 +733,7 @@ fn main() {
     // (grep them from Studio's log) are what this tool's are checked against.
     match args.as_slice() {
         [flag, path] if flag == "--studio-probe" => {
-            let source = probe_source(&classes, Host::Studio, false);
+            let source = probe_source(&classes, Host::Studio, Half::Rest);
             std::fs::write(path, source).unwrap_or_else(|err| panic!("{path}: {err}"));
             return;
         }
@@ -641,8 +772,9 @@ fn main() {
                 .collect()
         });
     let out = args.first().cloned();
-    let mut game = probe_game(&classes, false);
-    game.extend(probe_game(&classes, true));
+    let mut game = probe_game(&classes, Half::Rest);
+    game.extend(probe_game(&classes, Half::Server));
+    game.extend(probe_game(&classes, Half::Client));
     let plugin = probe_plugin(&classes);
     let command_bar = probe_command_bar(&classes);
 
@@ -723,15 +855,17 @@ fn main() {
          Generated by `cargo run -p rbx_sim --example coverage -- docs/research/local-run/COVERAGE.md` from \
          `assets/API-Dump.json`, by security level. Each member counts once, under the class that declares it. \
          Each place a script runs gets a probe: a server script in a fresh Local Run for game scripts (security \
-         `None`), a plugin in the plugin host for plugins (`PluginSecurity`), and a Command Bar run for \
+         `None`, plus a LocalScript on a joined player's client for what hangs off `LocalPlayer`), a plugin in the plugin host for plugins (`PluginSecurity`), and a Command Bar run for \
          `LocalUserSecurity`. The probe makes an instance of each class (or of its first creatable subclass, or \
          asks the API that hands one out) and indexes every member; it counts as there when that gives a value, \
-         not an error or nil.\n\n\
-         The same probe ran in real Studio 0.748's Command Bar (`--studio-probe`, then `--import-studio` on \
+         not an error or nil (nil counts for a property holding an instance or `PhysicalProperties`, which is \
+         nil when unset in Roblox too).\n\n\
+         The same probe ran in real Studio 0.749's Command Bar (`--studio-probe`, then `--import-studio` on \
          Studio's log, kept in `studio-reach.tsv`). The Command Bar runs at identity 4 and reaches every \
          `PluginSecurity` and `LocalUserSecurity` member whose instance a script can get (`PluginManager():\
-         CreatePlugin()` hands it a `Plugin`); the member lists below mark with † what Studio didn't reach \
-         either (`IXPService` isn't a service there, `File`, `PluginConnection` and the like aren't handed out).\n\n\
+         CreatePlugin()` hands it a `Plugin`, `Players:CreateLocalPlayer()` a `Player`); the member lists \
+         below mark with † what Studio didn't reach either (`IXPService` isn't a service there, `File`, \
+         `PluginConnection` and the like aren't handed out).\n\n\
          Read the property numbers with care: any property the reflection database knows reads back as data \
          (its saved value or default), whether or not the runtime acts on it. What the sim actually simulates is \
          listed in `PLAN.md`. Functions and events count when they exist, whether or not the runtime acts on \
