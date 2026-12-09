@@ -803,7 +803,7 @@ fn loaded(lua: &Lua, name: &str) -> Result<Option<Table>> {
     lua.named_registry_value::<Option<Table>>(&registry_key(name))
 }
 
-fn module(lua: &Lua, runtime: &Rc<Runtime>, name: &str) -> Result<Table> {
+pub(super) fn module(lua: &Lua, runtime: &Rc<Runtime>, name: &str) -> Result<Table> {
     if let Some(module) = loaded(lua, name)? {
         return Ok(module);
     }

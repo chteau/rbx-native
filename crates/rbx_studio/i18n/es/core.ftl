@@ -72,4 +72,4 @@ core-month-dec = dic
 core-step-new-icon = Nuevo icono
 
 # Atributos
-core-attributes-limits-help = Server Authority: una instancia predicha solo replica sus primeros 64 atributos, con nombres y valores de cadena de 50 caracteres o menos.
+core-attributes-limits-help = Server Authority: al iniciar el juego, una instancia solo conserva los últimos 63 de sus propios atributos, 1024 bytes en total, con nombres y valores de cadena de 50 caracteres o menos. Luego los scripts pueden llegar a 64.

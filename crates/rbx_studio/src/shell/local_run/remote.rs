@@ -818,6 +818,7 @@ impl Shell {
         });
         let view = Shown {
             perf,
+            authority: None,
             dom: guest.viewer.dom_rc(),
             changes,
             input: true,

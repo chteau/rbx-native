@@ -2,8 +2,10 @@ use rbx_dom::Instance;
 
 use super::*;
 
-fn attrs(entries: &[(String, Variant)]) -> BTreeMap<String, Variant> {
-    entries.iter().cloned().collect()
+fn attrs(entries: &[(String, Variant)]) -> Option<Variant> {
+    entries.iter().fold(None, |blob, (name, value)| {
+        rbx_dom::attributes::set_attribute(blob.as_ref(), name, Some(value), None)
+    })
 }
 
 #[test]
@@ -14,7 +16,7 @@ fn attributes_within_the_limits_all_replicate() {
         ("Health".into(), Variant::Float64(1.0)),
     ]);
 
-    assert!(unreplicated(&map).is_empty());
+    assert!(unreplicated(map.as_ref()).is_empty());
 }
 
 #[test]
@@ -26,23 +28,26 @@ fn a_long_name_or_string_value_is_flagged_but_a_long_number_is_not() {
         ("Fine".into(), Variant::String("short".into())),
     ]);
 
-    let flagged = unreplicated(&map);
+    let flagged = unreplicated(map.as_ref());
     assert_eq!(flagged.len(), 2);
     assert!(flagged["Label"].starts_with("Value over 50"));
+    assert!(!flagged.contains_key("Fine"));
     assert!(flagged.keys().any(|name| name.len() == 51));
 }
 
 #[test]
-fn only_the_first_64_attributes_replicate() {
+fn past_63_attributes_the_first_ones_go() {
     let map = attrs(
         &(0..66)
             .map(|i| (format!("a{i:02}"), Variant::Bool(true)))
             .collect::<Vec<_>>(),
     );
 
-    let flagged = unreplicated(&map);
-    assert_eq!(flagged.len(), 2);
-    assert!(flagged.contains_key("a64") && flagged.contains_key("a65"));
+    let flagged = unreplicated(map.as_ref());
+    assert_eq!(flagged.len(), 3);
+    assert!(["a00", "a01", "a02"]
+        .iter()
+        .all(|n| flagged.contains_key(*n)));
 }
 
 #[test]

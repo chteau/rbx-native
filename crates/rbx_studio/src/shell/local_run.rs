@@ -243,6 +243,23 @@ fn pad_inputs(
     out
 }
 
+/// The Server Authority visualizer's Clear passed on, and its numbers for
+/// `peer`'s client while it's up (`Some(None)` off Server Authority).
+pub(super) fn authority_viz(
+    viewport: &mut crate::workspace_view::WorkspaceView,
+    session: &mut rbx_sim::Session,
+    peer: rbx_sim::Peer,
+) -> Option<Option<rbx_sim::AuthorityStats>> {
+    let rbx_sim::Peer::Client(i) = peer else {
+        return None;
+    };
+    let viz = &mut viewport.core_gui.authority;
+    if std::mem::take(&mut viz.clear) {
+        session.clear_authority_stats(i);
+    }
+    viz.shown().then(|| session.authority_stats(i))
+}
+
 /// Performance Stats' reading of `peer` in `session`: the process's
 /// memory, the last quarter second's simulation and render time a frame,
 /// the client's replication rates (`Stats`) and its ping.
@@ -1878,6 +1895,9 @@ impl Shell {
             let perf = crate::game_settings::get()
                 .performance_stats
                 .then(|| perf_sample(&run.session, run.view));
+            let authority = self.viewport.update(cx, |viewport, _| {
+                authority_viz(viewport, &mut run.session, run.view)
+            });
             let viewed_dom = run.session.sim(run.view).map(|v| v.dom_rc());
             let core = run
                 .session
@@ -1891,6 +1911,9 @@ impl Shell {
                 }
                 if let Some(perf) = perf {
                     viewport.core_gui.push_perf(perf);
+                }
+                if let Some(stats) = authority {
+                    viewport.core_gui.authority.push(stats);
                 }
                 if let Some(dom) = &viewed_dom {
                     viewport.translate_gui(&dom.borrow());

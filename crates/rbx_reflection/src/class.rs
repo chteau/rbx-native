@@ -29,6 +29,9 @@ pub struct PropertyDescriptor {
     /// `"0 1 0 1 1 0 "`), from Roblox's `Full-API-Dump.json`; the plain dump has
     /// none unless `rbx_studio::live_dump` copied them in.
     pub dump_default: Option<String>,
+    /// The dump's `SimulationAccess`: Server Authority predicts it, and a
+    /// `RunService:BindToSimulation` function may touch it.
+    pub simulation: bool,
 }
 
 impl PropertyDescriptor {
@@ -84,6 +87,8 @@ pub struct FunctionDescriptor {
     pub return_type: String,
     /// See [`MemberDescriptor::scriptable`].
     pub scriptable: bool,
+    /// See [`PropertyDescriptor::simulation`].
+    pub simulation: bool,
 }
 
 impl FunctionDescriptor {
@@ -105,4 +110,6 @@ pub struct MemberDescriptor {
     /// member the dump tags `NotScriptable` or keeps to Roblox's own code
     /// (`RobloxScriptSecurity`, `RobloxSecurity`, `LocalUserSecurity`).
     pub scriptable: bool,
+    /// See [`PropertyDescriptor::simulation`].
+    pub simulation: bool,
 }
