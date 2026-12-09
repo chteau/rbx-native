@@ -33,7 +33,7 @@ pub struct ProfileLabel {
 /// The CPU time this thread has used: what a script costs, however long
 /// the machine kept it off a core. Off Unix, the wall clock since the
 /// first call.
-pub(crate) fn thread_cpu() -> Duration {
+pub fn thread_cpu() -> Duration {
     #[cfg(unix)]
     {
         let mut ts = libc::timespec {

@@ -7,6 +7,7 @@
 //! made back to the simulation, and asks a [`Physics`] for what only the
 //! simulation knows (masses) or can do (impulses).
 
+mod authority;
 mod chat;
 mod csg;
 mod curves;
@@ -225,6 +226,18 @@ pub trait Physics {
     /// `GetNetworkOwnershipAuto()`.
     fn network_ownership_auto(&self, _part: Ref) -> Result<bool, String> {
         Ok(true)
+    }
+
+    /// `RunService:GetPredictionStatus(instance)`, an `Enum.PredictionStatus`
+    /// value: `None` (2) outside Server Authority.
+    fn prediction_status(&self, _instance: Ref) -> u32 {
+        2
+    }
+
+    /// `RunService:SetPredictionMode(instance, mode)`, `mode` an
+    /// `Enum.PredictionMode` value.
+    fn set_prediction_mode(&self, _instance: Ref, _mode: u32) -> Result<(), String> {
+        Ok(())
     }
 
     /// `child` moved from `old` to `new`, as its events fire: the signals

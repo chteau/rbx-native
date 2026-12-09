@@ -332,10 +332,11 @@ pub struct Humanoids {
     /// Whether the client's `UserGameSettings.RotationType` is
     /// `CameraRelative` (shift lock, first person).
     pub rotation_camera_relative: bool,
-    /// The local player's humanoid and the camera's yaw while it is: with
-    /// AutoRotate on, it turns to the camera's facing, moving or not, at its
-    /// usual turn rate.
-    pub camera_relative: Option<(Ref, f64)>,
+    /// The humanoids turned to a camera's yaw while it is (the local
+    /// player's; on a Server Authority server, each player's that sent
+    /// one): with AutoRotate on, each turns to that facing, moving or not,
+    /// at its usual turn rate.
+    pub camera_relative: Vec<(Ref, f64)>,
 }
 
 /// `found` after `changes`: a humanoid comes with its `Added` and goes with
@@ -571,6 +572,13 @@ fn in_workspace(dom: &WeakDom, mut at: Ref) -> bool {
         at = parent;
     }
     dom.get(at).is_some_and(|i| i.class() == "Workspace")
+}
+
+impl Character {
+    /// `Humanoid:Move`'s direction now, in world space.
+    pub(crate) fn move_dir(&self) -> [f64; 3] {
+        self.move_dir
+    }
 }
 
 impl Humanoids {
@@ -996,6 +1004,23 @@ impl Humanoids {
         }
     }
 
+    /// A Server Authority input's move for `id`: `Humanoid:Move` as the
+    /// client's controls left it, in world space.
+    pub(crate) fn steer_input(
+        &mut self,
+        dom: &mut WeakDom,
+        db: &ReflectionDatabase,
+        id: Ref,
+        dir: [f64; 3],
+    ) {
+        if self.register(dom, db, id) {
+            if let Some(c) = self.characters.get_mut(&id) {
+                c.walk_to = None;
+            }
+            self.set_move(dom, db, id, dir);
+        }
+    }
+
     fn set_move(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref, dir: [f64; 3]) {
         if let Some(c) = self.characters.get_mut(&id) {
             c.move_dir = dir;
@@ -1312,8 +1337,9 @@ impl Humanoids {
         let auto = flag(dom, db, id, "AutoRotate");
         let camera = self
             .camera_relative
-            .filter(|(h, _)| *h == id)
-            .map(|(_, yaw)| yaw)
+            .iter()
+            .find(|(h, _)| *h == id)
+            .map(|(_, yaw)| *yaw)
             .filter(|_| {
                 matches!(mode, DriveMode::Ground | DriveMode::Air | DriveMode::Swim)
                     && c.state != State::Seated

@@ -25,6 +25,8 @@ pub(crate) struct Placed {
 use crate::players::{Avatars, Due};
 use crate::scripts;
 
+mod authority;
+
 /// Which side of the game a simulation plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -116,6 +118,22 @@ pub struct Simulation {
     /// were last read (once a second: they rarely change, and reading
     /// them parses every table).
     locales: (Option<u64>, Vec<String>),
+    /// Server Authority: the camera yaws players' inputs turn their
+    /// characters to this frame (see [`crate::authority::Steer`]).
+    facing: Vec<(Ref, f64)>,
+    /// Replaying a frame after a misprediction: no joins, respawns or
+    /// touches, only physics.
+    resimulating: bool,
+    /// A Server Authority client's recent frames.
+    predictor: crate::authority::Predictor,
+    /// A Server Authority client's inputs as its simulation phase left
+    /// them this frame: what the server runs the frame with.
+    ran: crate::authority::Inputs,
+    /// What a Server Authority server's bound functions made, by stitch
+    /// id, not yet sent to its clients.
+    created: Vec<(u64, Ref)>,
+    /// How far a Server Authority client predicts around its character.
+    radius: crate::authority::Radius,
 }
 
 /// The most frames the world catches up after a frame that overran.
@@ -172,6 +190,12 @@ impl Simulation {
             overran: None,
             renamed_stats: HashSet::new(),
             locales: (None, Vec::new()),
+            facing: Vec::new(),
+            resimulating: false,
+            predictor: Default::default(),
+            ran: Default::default(),
+            created: Vec::new(),
+            radius: Default::default(),
         })
     }
 
@@ -1310,6 +1334,10 @@ impl Simulation {
         self.animate(world_dt);
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
+        // CPU time, not wall: the radius follows what the step costs, not
+        // how busy the rest of the machine is.
+        let simulation_started = rbx_lua::profiler::thread_cpu();
+        self.simulation_phase(started, dt);
 
         let physics_started = std::time::Instant::now();
         let mut touches = Vec::new();
@@ -1317,6 +1345,8 @@ impl Simulation {
             touches.extend(self.physics_step());
         }
         self.costs.physics += physics_started.elapsed();
+        self.radius
+            .step((rbx_lua::profiler::thread_cpu() - simulation_started).as_secs_f64());
 
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();
@@ -1539,24 +1569,31 @@ impl Simulation {
     /// as physics moves are.
     pub(crate) fn place_parts(&mut self, parts: &[Placed]) {
         for placed in parts {
-            let (part, cf) = (&placed.part, &placed.cframe);
-            if self.simulates(*part) {
+            if self.simulates(placed.part) {
                 continue;
             }
+            // Anchored here since the peer moved it (a server script
+            // anchoring a character it then teleports): this side's pose
+            // stands.
+            let anchored = self.dom.borrow().get(placed.part).is_some_and(|i| {
+                matches!(i.properties().get("Anchored"), Some(Variant::Bool(true)))
+            });
+            if !anchored {
+                self.put_part(placed);
+            }
+        }
+    }
+
+    /// Puts `placed`'s part where it says, velocities too, unlogged as
+    /// physics moves are.
+    pub(crate) fn put_part(&mut self, placed: &Placed) {
+        let (part, cf) = (&placed.part, &placed.cframe);
+        {
             {
                 let mut dom = self.dom.borrow_mut();
                 let Some(instance) = dom.get_mut(*part) else {
-                    continue;
+                    return;
                 };
-                // Anchored here since the peer moved it (a server script
-                // anchoring a character it then teleports): this side's
-                // pose stands.
-                if matches!(
-                    instance.properties().get("Anchored"),
-                    Some(Variant::Bool(true))
-                ) {
-                    continue;
-                }
                 let class = instance.class().to_owned();
                 let props = instance.properties_mut();
                 props.insert("CFrame".into(), Variant::CFrame(*cf));
@@ -1658,7 +1695,7 @@ impl Simulation {
     /// The server's auto ownership for the frame, then each assembly's
     /// body made dynamic or kinematic as its owner says.
     fn sync_ownership(&mut self) {
-        if self.role == Role::Server {
+        if self.role == Role::Server && !self.server_authority() {
             let characters: Vec<(Ref, std::collections::HashSet<Ref>, [f64; 3])> = {
                 let dom = self.dom.borrow();
                 let shared = self.shared.borrow();
@@ -1728,8 +1765,10 @@ impl Simulation {
 
     fn physics_step(&mut self) -> Vec<Touch> {
         let (gravity, fallen_height) = self.workspace_numbers();
-        self.players_step();
-        self.explode();
+        if !self.resimulating {
+            self.players_step();
+            self.explode();
+        }
         {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
@@ -1738,8 +1777,10 @@ impl Simulation {
             shared.humanoids.camera_relative = match (self.role, shared.players.local) {
                 (Role::Client, Some(player)) if shared.humanoids.rotation_camera_relative => {
                     crate::input::camera_facing(&dom, player)
+                        .into_iter()
+                        .collect()
                 }
-                _ => None,
+                _ => std::mem::take(&mut self.facing),
             };
         }
         let edits = self.dom.borrow_mut().take_changes();
@@ -1804,7 +1845,11 @@ impl Simulation {
                 name: "CFrame".to_string(),
             }));
         }
-        let fallen = self.world.fallen(fallen_height, self.role != Role::Client);
+        let fallen = if self.resimulating {
+            Vec::new()
+        } else {
+            self.world.fallen(fallen_height, self.role != Role::Client)
+        };
         for part in fallen {
             // A client destroys only what it made; the server the rest.
             if self.role == Role::Client && !crate::ownership::client_made(part) {

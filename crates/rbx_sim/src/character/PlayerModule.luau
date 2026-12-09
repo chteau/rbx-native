@@ -585,7 +585,15 @@ ContextActionService:BindActionAtPriority(
 	Enum.ContextActionPriority.Medium.Value,
 	Enum.KeyCode.Thumbstick2
 )
-RunService:BindToRenderStep("LocalRunControls", Enum.RenderPriority.Input.Value, steer)
+-- Under Server Authority the controls move the character in the
+-- simulation, as the inputs the server runs it with: a Humanoid:Move from
+-- a render step does nothing there (the ServerAuthority golden's
+-- `move_*_distance`).
+if workspace.AuthorityMode == Enum.AuthorityMode.Server then
+	RunService:BindToSimulation(steer, Enum.StepFrequency.Hz60)
+else
+	RunService:BindToRenderStep("LocalRunControls", Enum.RenderPriority.Input.Value, steer)
+end
 RunService:BindToRenderStep("LocalRunCamera", Enum.RenderPriority.Camera.Value, update)
 
 return PlayerModule
