@@ -106,6 +106,10 @@ pub struct Client {
     overruled: Vec<Ref>,
     /// With `StreamingEnabled`: what of Workspace it has.
     stream: Option<Stream>,
+    /// Server Authority: the inputs it sent, at the server, by frame.
+    inputs: crate::authority::InputBuffer,
+    /// The instances it said it predicts, at the server.
+    predicts: Vec<Ref>,
 }
 
 /// A client's side of instance streaming. The server decides (`have` is
@@ -131,6 +135,10 @@ struct Stream {
     units: streaming::Units,
 }
 
+/// The most frames a Server Authority client runs in one step to get back
+/// ahead of the server.
+const CATCH_UP_FRAMES: u64 = 3;
+
 /// `meters` indexes.
 const DOWN_DATA: usize = 0;
 const DOWN_PHYSICS: usize = 1;
@@ -152,6 +160,9 @@ enum Down {
     Unreliable(Packet),
     /// Poses from the server's frame `.0`.
     Physics(u64, Vec<Placed>),
+    /// Server Authority: what the server had at frame `.0` for what the
+    /// client predicts.
+    Authority(u64, crate::authority::Snapshot),
     /// One look at what to stream: the integrity pause, the units coming
     /// in (`true` for a persistent model) and those going out.
     Stream {
@@ -173,6 +184,9 @@ enum Up {
     /// With the Remote inspector's number for it, while it captures.
     Unreliable(Packet, Option<u64>),
     Physics(u64, Vec<Placed>),
+    /// Server Authority: its inputs for frame `.0`, and the instances it
+    /// predicts.
+    Inputs(u64, crate::authority::Inputs, Vec<Ref>),
     Rest {
         states: Vec<(Ref, State)>,
         tracks: Vec<TrackOp>,
@@ -704,6 +718,14 @@ impl Session {
             sim.set_user_settings(user);
         }
         sim.start();
+        // Server Authority: the client runs on the server's frames, ahead
+        // by what its inputs take to get there.
+        let authority = self.server.authority_mode_server();
+        self.server.set_server_authority(authority);
+        if authority {
+            sim.set_server_authority(true);
+            sim.jump_to_frame(self.server.frame() + crate::authority::lead(&self.network.up));
+        }
         let stream = settings.map(|settings| Stream {
             settings,
             have: HashSet::new(),
@@ -734,6 +756,8 @@ impl Session {
             moving: HashSet::new(),
             overruled: Vec::new(),
             stream,
+            inputs: Default::default(),
+            predicts: Vec::new(),
         });
         Ok(index)
     }
@@ -815,6 +839,10 @@ impl Session {
                         self.server.place_parts(&parts);
                         self.relayed.extend(parts);
                     }
+                    Up::Inputs(frame, inputs, predicts) => {
+                        client.inputs.arrive(frame, inputs, now);
+                        client.predicts = predicts;
+                    }
                     Up::Rest {
                         states,
                         tracks,
@@ -832,6 +860,12 @@ impl Session {
             }
         }
 
+        if self.server.server_authority() {
+            for client in &mut self.clients {
+                let inputs = client.inputs.take(now + 1).clone();
+                self.server.apply_inputs(client.player, &inputs);
+            }
+        }
         self.server.step();
 
         let sent = self.server.frame();
@@ -888,10 +922,13 @@ impl Session {
                 client.sim.trace_remotes(true);
             }
             client.sim.renamed_stats.extend(renamed.iter().copied());
-            let owned = server.ownership_mut().owned_by(client.player);
-            // Paused, the client stops simulating its character.
-            let paused = client.stream.as_ref().is_some_and(|s| s.paused);
-            client.sim.ownership_mut().owned = if paused { HashSet::new() } else { owned };
+            let authority = client.sim.server_authority();
+            if !authority {
+                let owned = server.ownership_mut().owned_by(client.player);
+                // Paused, the client stops simulating its character.
+                let paused = client.stream.as_ref().is_some_and(|s| s.paused);
+                client.sim.ownership_mut().owned = if paused { HashSet::new() } else { owned };
+            }
             client.sim.sync_collision_groups(server);
             let mut unreliable = Vec::new();
             let mut calls = Vec::new();
@@ -980,13 +1017,23 @@ impl Session {
                 forwarded: forwarded.clone(),
             };
             client.down.reliable(sent, &network.down, rtt, rest);
+            if authority {
+                let snapshot = server.authoritative(&client.predicts);
+                let _ = client
+                    .down
+                    .unreliable(sent, &network.down, Down::Authority(sent, snapshot));
+            }
 
             let client_started = std::time::Instant::now();
             let client_cpu = thread_cpu();
             for frame in client.down.due(sent) {
                 client.apply(frame);
             }
-            client.sim.step();
+            if authority {
+                client.predict_ahead(sent, &network);
+            } else {
+                client.sim.step();
+            }
             client.collect(sent, &network, server, log.as_mut(), time);
             clients_time += client_started.elapsed();
             if let (Some(after), Some(before)) = (thread_cpu(), client_cpu) {
@@ -998,6 +1045,7 @@ impl Session {
                 log_oversized(log, server, &self.clients, Some(index), time);
             }
         }
+        self.server.clear_script_moves();
         self.meter(sent);
 
         self.frames += 1;
@@ -1652,8 +1700,27 @@ impl Client {
     }
 
     /// One frame's worth of what the server sent, arriving.
+    /// A Server Authority client's frames up to the server's frame `sent`
+    /// plus its lead (none when it is past that already, a few to catch
+    /// up): each predicted, kept, and its next inputs sent.
+    fn predict_ahead(&mut self, sent: u64, network: &Network) {
+        let target = sent + crate::authority::lead(&network.up);
+        let behind = target.saturating_sub(self.sim.frame());
+        for _ in 0..behind.min(CATCH_UP_FRAMES) {
+            let predicts = self.sim.predict();
+            self.sim.step();
+            let inputs = self.sim.take_ran();
+            self.sim.keep_frame(inputs.clone());
+            let frame = self.sim.frame();
+            let _ = self
+                .up
+                .unreliable(sent, &network.up, Up::Inputs(frame, inputs, predicts));
+        }
+    }
+
     fn apply(&mut self, frame: Down) {
         match frame {
+            Down::Authority(frame, snapshot) => self.sim.reconcile(frame, &snapshot),
             Down::Place(snaps) => self.arrive(snaps),
             Down::Ops(snaps) => {
                 for snap in snaps {

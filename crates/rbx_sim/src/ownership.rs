@@ -51,6 +51,9 @@ pub struct Ownership {
     /// A client: the parts its player owns, as the server last said.
     pub owned: HashSet<Ref>,
     pub client: bool,
+    /// Server Authority: the server simulates everything (a client what
+    /// it predicts, `owned`).
+    pub server_authority: bool,
 }
 
 impl Ownership {
@@ -85,7 +88,7 @@ impl Ownership {
                 || parts.iter().all(|p| client_made(*p));
             !mine
         } else {
-            parts.iter().any(|p| self.owner(*p).is_some())
+            !self.server_authority && parts.iter().any(|p| self.owner(*p).is_some())
         }
     }
 
@@ -146,6 +149,9 @@ impl Ownership {
 
     /// Every part `player` owns.
     pub fn owned_by(&self, player: Ref) -> HashSet<Ref> {
+        if self.server_authority {
+            return HashSet::new();
+        }
         let pinned = self
             .explicit
             .iter()

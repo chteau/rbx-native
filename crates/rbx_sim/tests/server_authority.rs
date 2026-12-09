@@ -1,0 +1,269 @@
+//! Server Authority in a Local Run (`Workspace.AuthorityMode` `Server`):
+//! the client predicting its character ahead of the server, the server's
+//! state rolling it back, and the script API, across the simulated link.
+
+use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_sim::link::{Network, Way};
+use rbx_sim::{conformance, Input, Peer, Session};
+
+fn service(dom: &WeakDom, class: &str) -> Ref {
+    dom.root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == class))
+        .unwrap_or_else(|| panic!("no {class}"))
+}
+
+/// A bare place, Server Authority on unless `automatic`, with a server
+/// Script and a LocalScript in StarterPlayerScripts.
+fn place(server: &str, client: &str, automatic: bool) -> WeakDom {
+    let mut dom = conformance::bare_place();
+    if !automatic {
+        conformance::set_server_authority(&mut dom);
+    }
+    let sss = service(&dom, "ServerScriptService");
+    let script = dom.new_instance("Script", "Server", Some(sss));
+    let _ = dom.set_property(script, "Source", Variant::String(server.into()));
+    let starter_player = service(&dom, "StarterPlayer");
+    let starter = dom.get(starter_player).unwrap().children()[0];
+    let local = dom.new_instance("LocalScript", "Client", Some(starter));
+    let _ = dom.set_property(local, "Source", Variant::String(client.into()));
+    dom.take_changes();
+    dom
+}
+
+fn even(latency: f64) -> Network {
+    let way = Way {
+        latency,
+        jitter: 0.0,
+        loss: 0.0,
+    };
+    Network { down: way, up: way }
+}
+
+struct Run {
+    session: Session,
+    lines: Vec<(Peer, String)>,
+}
+
+impl Run {
+    fn new(dom: WeakDom, network: Network) -> Run {
+        let mut session = Session::new(dom).expect("the place runs");
+        session.set_network(network);
+        session.start();
+        session.join("Player1", -1, None).expect("joins");
+        Run {
+            session,
+            lines: Vec::new(),
+        }
+    }
+
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.session.step();
+            for (peer, output) in self.session.take_output() {
+                self.lines
+                    .extend(output.lines().iter().map(|l| (peer, l.clone())));
+            }
+        }
+    }
+
+    fn printed(&self, peer: Peer, prefix: &str) -> Vec<String> {
+        self.lines
+            .iter()
+            .filter(|(p, _)| *p == peer)
+            .filter_map(|(_, l)| l.strip_prefix(prefix).map(|r| r.trim().to_owned()))
+            .collect()
+    }
+
+    fn root_z(&self, peer: Peer) -> f32 {
+        let sim = self.session.sim(peer).unwrap();
+        let (player, _) = self.session.clients[0].sim.local_player().unwrap();
+        let dom = sim.dom();
+        let Some(Variant::Ref(character)) = dom.get(player).unwrap().properties().get("Character")
+        else {
+            panic!("no character")
+        };
+        let root = dom
+            .get(*character)
+            .unwrap()
+            .children()
+            .iter()
+            .copied()
+            .find(|c| dom.get(*c).is_some_and(|i| i.name() == "HumanoidRootPart"))
+            .unwrap();
+        match dom.get(root).unwrap().properties().get("CFrame") {
+            Some(Variant::CFrame(cf)) => cf.position.z,
+            _ => panic!("no CFrame"),
+        }
+    }
+}
+
+const STATUS: &str = r#"
+local RunService = game:GetService("RunService")
+local player = game:GetService("Players").LocalPlayer or game:GetService("Players"):GetPlayers()[1]
+    or game:GetService("Players").PlayerAdded:Wait()
+local character = player.Character or player.CharacterAdded:Wait()
+local root = character:WaitForChild("HumanoidRootPart")
+task.wait(1)
+print("status", RunService:GetPredictionStatus(root).Name, RunService:GetPredictionStatus(workspace.Baseplate).Name)
+"#;
+
+#[test]
+fn prediction_status_follows_the_authority_mode() {
+    let mut run = Run::new(place(STATUS, STATUS, false), Network::default());
+    run.frames(180);
+    assert_eq!(
+        run.printed(Peer::Server, "status"),
+        ["Authoritative Authoritative"]
+    );
+    assert_eq!(
+        run.printed(Peer::Client(0), "status"),
+        ["Predicted None"]
+    );
+
+    let mut run = Run::new(place(STATUS, STATUS, true), Network::default());
+    run.frames(180);
+    assert_eq!(run.printed(Peer::Server, "status"), ["None None"]);
+    assert_eq!(run.printed(Peer::Client(0), "status"), ["None None"]);
+}
+
+#[test]
+fn the_client_runs_ahead_by_its_uplink_and_the_server_walks_its_inputs() {
+    let mut run = Run::new(place("", "", false), even(0.1));
+    run.frames(150);
+    // The client's frames are the server's, 9 ahead: the 6 its inputs take
+    // and the 3 frame margin.
+    let ahead = run.session.clients[0].sim.frame() - run.session.server.frame();
+    assert_eq!(ahead, 9);
+
+    run.session.input(
+        0,
+        Input::Key {
+            code: "W".into(),
+            down: true,
+        },
+    );
+    run.frames(60);
+    let (client, server) = (run.root_z(Peer::Client(0)), run.root_z(Peer::Server));
+    // The server ran the same inputs on the same frames: it trails by the
+    // 9 frames the client is ahead, 16 studs/s × 0.15 s.
+    assert!(
+        (2.0..3.0).contains(&(server - client)),
+        "client z {client}, server z {server}"
+    );
+    // Walking is predicted right: nothing was rolled back.
+    assert!(run.printed(Peer::Client(0), "mis").is_empty());
+}
+
+const WATCH: &str = r#"
+    local RunService = game:GetService("RunService")
+    local resims = 0
+    RunService:BindToSimulation(function()
+        if RunService:IsResimulating() then
+            resims += 1
+        end
+    end, Enum.StepFrequency.Hz60)
+    RunService.Rollback:Connect(function(at)
+        resims = 0
+        print("rollback", math.floor(at * 60 + 0.5), math.floor(time() * 60 + 0.5))
+    end)
+    RunService.Misprediction:Connect(function(at, instances, stats)
+        local names = {}
+        for _, entry in instances do
+            for name, pair in entry.Properties or {} do
+                table.insert(names, entry.Instance.Name .. "." .. name .. "=" .. typeof(pair.Authoritative))
+            end
+        end
+        table.sort(names)
+        print("mis", math.floor(at * 60 + 0.5), resims, typeof(stats.ResimulationTime), table.concat(names, " "))
+    end)
+"#;
+
+const CHARACTER: &str = r#"
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+    local character = player.Character or player.CharacterAdded:Wait()
+    local root = character:WaitForChild("HumanoidRootPart")
+    task.wait(1.5)
+"#;
+
+/// The client's Rollback and Misprediction lines past the character's
+/// first second (its landing as it spawns may be mispredicted).
+fn after_spawn(run: &Run, prefix: &str) -> Vec<String> {
+    run.printed(Peer::Client(0), prefix)
+        .into_iter()
+        .filter(|l| l.split(' ').next().unwrap().parse::<i64>().unwrap() > 60)
+        .collect()
+}
+
+#[test]
+fn a_server_script_teleport_lands_without_a_rollback() {
+    // As on the real client (the golden's `teleport.*`): the character
+    // moves, no Rollback, no Misprediction, nothing resimulated.
+    let server = format!("{CHARACTER}\nroot.CFrame += Vector3.new(0, 0, 20)");
+    let mut run = Run::new(place(&server, WATCH, false), even(0.05));
+    run.frames(60);
+    let before = run.root_z(Peer::Client(0));
+    run.frames(90);
+    assert!(after_spawn(&run, "rollback").is_empty(), "{:?}", run.lines);
+    assert!(after_spawn(&run, "mis").is_empty(), "{:?}", run.lines);
+    let after = run.root_z(Peer::Client(0));
+    assert!((after - before - 20.0).abs() < 1.0, "{before} -> {after}");
+}
+
+#[test]
+fn a_server_only_simulation_change_rolls_the_client_back() {
+    // A server binding the client doesn't run pushes the character: the
+    // client finds out a round trip later, goes back to the server's frame
+    // and replays the frames since.
+    let server = format!(
+        "{CHARACTER}
+        local done = false
+        RunService:BindToSimulation(function()
+            if not done then
+                done = true
+                root.CFrame += Vector3.new(0, 0, 20)
+            end
+        end, Enum.StepFrequency.Hz60)"
+    );
+    let mut run = Run::new(place(&server, WATCH, false), even(0.05));
+    run.frames(60);
+    let before = run.root_z(Peer::Client(0));
+    run.frames(90);
+    let rollback = after_spawn(&run, "rollback");
+    let mis = after_spawn(&run, "mis");
+    assert_eq!(rollback.len(), 1, "{:?}", run.lines);
+    assert_eq!(mis.len(), 1, "{:?}", run.lines);
+    let rb: Vec<i64> = rollback[0].split(' ').map(|n| n.parse().unwrap()).collect();
+    let fields: Vec<&str> = mis[0].split(' ').collect();
+    // Found 3 frames down the link from 6 frames ahead, before the
+    // client's next frame: 8 frames to replay.
+    assert_eq!(fields[0].parse::<i64>().unwrap(), rb[0]);
+    assert_eq!(rb[1] - rb[0], 8);
+    assert_eq!(fields[1], "8");
+    assert_eq!(fields[2], "number");
+    assert!(mis[0].contains("HumanoidRootPart.CFrame=CFrame"), "{}", mis[0]);
+    let after = run.root_z(Peer::Client(0));
+    assert!((after - before - 20.0).abs() < 1.0, "{before} -> {after}");
+}
+
+#[test]
+fn matches_the_recorded_golden_across_a_like_link() {
+    // The golden's client had a 1 to 2 frame round trip to the server.
+    let only = vec!["ServerAuthority".to_owned()];
+    let ours = conformance::run_on_network(600.0, &only, even(1.0 / 120.0)).expect("runs");
+    let test = conformance::TESTS
+        .iter()
+        .find(|t| t.name == "ServerAuthority")
+        .unwrap();
+    let golden = conformance::golden("ServerAuthority").expect("golden");
+    let off: Vec<String> = conformance::compare(test, &golden, &ours["ServerAuthority"])
+        .into_iter()
+        .filter(|r| !r.pass && r.gap.is_none())
+        .map(|r| format!("{}: roblox {} ours {}", r.field, r.golden, r.ours))
+        .collect();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
