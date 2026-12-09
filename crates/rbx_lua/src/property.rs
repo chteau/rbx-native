@@ -54,17 +54,58 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
             .database()
             .stored_or_default(instance, name)
             .map(|(_, value)| value.clone())
-            .or_else(|| ctx.database().content_id_default(instance.class(), name));
+            .or_else(|| ctx.database().content_id_default(instance.class(), name))
+            .or_else(|| engine_default(ctx, instance.class(), &descriptor.name));
         (descriptor.value_type.clone(), stored)
     };
 
     // Neither stored nor recorded: a value only a running engine computes
     // (`AbsoluteSize` before anything laid the object out). Roblox never
     // hands such a property back as nil, so it reads as its type's zero.
-    let Some(stored) = stored.or_else(|| zero_of(&value_type)) else {
+    // An enum the engine fills in (`Player.CameraMode`) reads as its item
+    // numbered 0, where every such enum starts (`Classic`, `UserChoice`).
+    let enum_zero = || {
+        ctx.database()
+            .enum_name(&value_type, 0)
+            .map(|_| Variant::Enum(0))
+    };
+    let Some(stored) = stored.or_else(|| zero_of(&value_type)).or_else(enum_zero) else {
         return Ok(Some(Value::Nil));
     };
     to_lua::variant_to_lua(lua, ctx, name, &value_type, &stored).map(Some)
+}
+
+/// What real Studio 0.749 reads for a property a fresh instance has no
+/// recorded default for, where that isn't its type's zero or its enum's
+/// item 0 (measured in its Command Bar).
+fn engine_default(ctx: &Ctx, class: &str, name: &str) -> Option<Variant> {
+    use rbx_dom::{Color3Data, UDim};
+    let database = ctx.database();
+    let is = |base: &str| database.is_subclass_of(class, base);
+    let item =
+        |enum_name: &str, item: &str| database.enum_value(enum_name, item).map(Variant::Enum);
+    match name {
+        // BrickColor 1, "White": a player on no team.
+        "TeamColor" if is("Player") => Some(Variant::BrickColor(1)),
+        "CollisionFidelity" if is("TriangleMeshPart") => item("CollisionFidelity", "Box"),
+        "FloorMaterial" if is("Humanoid") => item("Material", "Air"),
+        "Strength" if is("UIBlur") => item("UIBlurStrength", "Heavy"),
+        "Color" if is("UIBlur") => Some(Variant::Color3(Color3Data {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+        })),
+        "CornerRadius" if is("UICorner") => Some(Variant::UDim(UDim {
+            scale: 0.0,
+            offset: 8,
+        })),
+        "SortType" if is("AudioSearchParams") => item("AudioSortType", "Relevance"),
+        "AudioSubType" if is("AudioSearchParams") => item("AudioSubType", "Music"),
+        "AvatarType" if is("AvatarBodyRules") => item("GameAvatarType", "R15"),
+        "AdShape" if is("AdGui") => item("AdShape", "HorizontalRectangle"),
+        "PreferredTextSize" if is("GuiService") => item("PreferredTextSize", "Medium"),
+        _ => None,
+    }
 }
 
 /// The zero value of a property type, where it has an obvious one.
@@ -88,6 +129,8 @@ fn zero_of(value_type: &str) -> Option<Variant> {
         "int64" => Variant::Int64(0),
         "bool" => Variant::Bool(false),
         "string" => Variant::String(String::new()),
+        // An asset nothing set (`Decal.ColorMapContent`): `Content.none`.
+        "Content" => Variant::Content(rbx_dom::Content::None),
         _ => return None,
     })
 }
