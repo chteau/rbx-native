@@ -49,7 +49,6 @@ pub use crate::plugin::api::Arg;
 use crate::runtime::{install_globals, install_require, install_shared};
 use crate::LuaError;
 
-pub use authority::Mispredicted;
 pub use chat::ChatLine;
 pub use hooks::CollisionGroups;
 pub use input::VirtualInput;

@@ -29,18 +29,15 @@ fn at(parts: &[(Ref, f32)]) -> Snapshot {
 #[test]
 fn a_pose_within_tolerance_is_no_misprediction() {
     let part = Ref::new(7);
-    assert!(mismatches(&at(&[(part, 1.0)]), &at(&[(part, 1.005)]), &[part].into()).is_empty());
-    let found = mismatches(&at(&[(part, 1.0)]), &at(&[(part, 1.5)]), &[part].into());
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].instance, part);
-    assert_eq!(found[0].properties[0].0, "CFrame");
+    assert!(!mispredicted(&at(&[(part, 1.0)]), &at(&[(part, 1.005)]), &[part].into()));
+    assert!(mispredicted(&at(&[(part, 1.0)]), &at(&[(part, 1.5)]), &[part].into()));
 }
 
 #[test]
 fn only_what_the_server_reported_is_checked() {
     let (a, b) = (Ref::new(1), Ref::new(2));
     // `b` is predicted but the server said nothing of it this frame.
-    assert!(mismatches(&at(&[(a, 0.0), (b, 9.0)]), &at(&[(a, 0.0)]), &[a, b].into()).is_empty());
+    assert!(!mispredicted(&at(&[(a, 0.0), (b, 9.0)]), &at(&[(a, 0.0)]), &[a, b].into()));
 }
 
 #[test]
@@ -48,7 +45,7 @@ fn only_assembly_roots_poses_are_checked() {
     let (root, limb) = (Ref::new(1), Ref::new(2));
     let mine = at(&[(root, 0.0), (limb, 0.0)]);
     let server = at(&[(root, 0.0), (limb, 3.0)]);
-    assert!(mismatches(&mine, &server, &[root].into()).is_empty());
+    assert!(!mispredicted(&mine, &server, &[root].into()));
 }
 
 #[test]

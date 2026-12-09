@@ -122,17 +122,14 @@ pub struct Simulation {
     /// characters to this frame (see [`crate::authority::Steer`]).
     facing: Vec<(Ref, f64)>,
     /// Replaying a frame after a misprediction: no joins, respawns or
-    /// touches, only the simulation.
+    /// touches, only physics.
     resimulating: bool,
     /// A Server Authority client's recent frames.
     predictor: crate::authority::Predictor,
     /// A Server Authority client's inputs as its simulation phase left
     /// them this frame: what the server runs the frame with.
     ran: crate::authority::Inputs,
-    /// A Server Authority server's parts its scripts moved this frame
-    /// outside the simulation phase, and whether that phase runs now.
-    script_moved: HashSet<Ref>,
-    simulating: bool,
+
 }
 
 /// The most frames the world catches up after a frame that overran.
@@ -193,8 +190,7 @@ impl Simulation {
             resimulating: false,
             predictor: Default::default(),
             ran: Default::default(),
-            script_moved: HashSet::new(),
-            simulating: false,
+
         })
     }
 
@@ -1333,7 +1329,7 @@ impl Simulation {
         self.animate(world_dt);
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
-        self.simulation_phase(started, dt, false);
+        self.simulation_phase(started, dt);
 
         let physics_started = std::time::Instant::now();
         let mut touches = Vec::new();
@@ -2323,7 +2319,6 @@ impl Simulation {
     /// before the next step. Scripts newly placed where they run start.
     fn apply(&mut self, changes: Vec<Change>) {
         self.seen(&changes);
-        self.note_script_moves(&changes);
         let first = self.dom.borrow().mutations() + 1 - changes.len() as u64;
         self.shared
             .borrow_mut()

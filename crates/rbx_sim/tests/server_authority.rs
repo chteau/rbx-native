@@ -156,27 +156,20 @@ fn the_client_runs_ahead_by_its_uplink_and_the_server_walks_its_inputs() {
     assert!(run.printed(Peer::Client(0), "mis").is_empty());
 }
 
+/// A client script logging what Server Authority lets scripts see of a
+/// correction: Rollback, Misprediction, and a bound function run again.
 const WATCH: &str = r#"
     local RunService = game:GetService("RunService")
-    local resims = 0
     RunService:BindToSimulation(function()
         if RunService:IsResimulating() then
-            resims += 1
+            print("seen resimulating")
         end
     end, Enum.StepFrequency.Hz60)
-    RunService.Rollback:Connect(function(at)
-        resims = 0
-        print("rollback", math.floor(at * 60 + 0.5), math.floor(time() * 60 + 0.5))
+    RunService.Rollback:Connect(function()
+        print("seen rollback")
     end)
-    RunService.Misprediction:Connect(function(at, instances, stats)
-        local names = {}
-        for _, entry in instances do
-            for name, pair in entry.Properties or {} do
-                table.insert(names, entry.Instance.Name .. "." .. name .. "=" .. typeof(pair.Authoritative))
-            end
-        end
-        table.sort(names)
-        print("mis", math.floor(at * 60 + 0.5), resims, typeof(stats.ResimulationTime), table.concat(names, " "))
+    RunService.Misprediction:Connect(function()
+        print("seen misprediction")
     end)
 "#;
 
@@ -189,36 +182,32 @@ const CHARACTER: &str = r#"
     task.wait(1.5)
 "#;
 
-/// The client's Rollback and Misprediction lines past the character's
-/// first second (its landing as it spawns may be mispredicted).
-fn after_spawn(run: &Run, prefix: &str) -> Vec<String> {
-    run.printed(Peer::Client(0), prefix)
-        .into_iter()
-        .filter(|l| l.split(' ').next().unwrap().parse::<i64>().unwrap() > 60)
-        .collect()
-}
-
-#[test]
-fn a_server_script_teleport_lands_without_a_rollback() {
-    // As on the real client (the golden's `teleport.*`): the character
-    // moves, no Rollback, no Misprediction, nothing resimulated.
-    let server = format!("{CHARACTER}\nroot.CFrame += Vector3.new(0, 0, 20)");
-    let mut run = Run::new(place(&server, WATCH, false), even(0.05));
+/// Runs `server` against the watching client and checks the client's
+/// character ends up 20 studs further along z, as the server put it, with
+/// nothing seen by its scripts.
+fn lands_unseen(server: &str) {
+    let mut run = Run::new(place(server, WATCH, false), even(0.05));
     run.frames(60);
     let before = run.root_z(Peer::Client(0));
     run.frames(90);
-    assert!(after_spawn(&run, "rollback").is_empty(), "{:?}", run.lines);
-    assert!(after_spawn(&run, "mis").is_empty(), "{:?}", run.lines);
+    assert!(run.printed(Peer::Client(0), "seen").is_empty(), "{:?}", run.lines);
     let after = run.root_z(Peer::Client(0));
     assert!((after - before - 20.0).abs() < 1.0, "{before} -> {after}");
 }
 
 #[test]
-fn a_server_only_simulation_change_rolls_the_client_back() {
+fn a_server_script_teleport_lands_unseen() {
+    // The golden's `teleport.*`: the character moves, no Rollback, no
+    // Misprediction, nothing resimulated.
+    lands_unseen(&format!("{CHARACTER}\nroot.CFrame += Vector3.new(0, 0, 20)"));
+}
+
+#[test]
+fn a_server_only_simulation_change_is_corrected_unseen() {
     // A server binding the client doesn't run pushes the character: the
-    // client finds out a round trip later, goes back to the server's frame
-    // and replays the frames since.
-    let server = format!(
+    // client finds out a round trip later and goes back to the server's
+    // state, as the golden's `impulse.*` and `push.*`.
+    lands_unseen(&format!(
         "{CHARACTER}
         local done = false
         RunService:BindToSimulation(function()
@@ -227,26 +216,62 @@ fn a_server_only_simulation_change_rolls_the_client_back() {
                 root.CFrame += Vector3.new(0, 0, 20)
             end
         end, Enum.StepFrequency.Hz60)"
+    ));
+}
+
+#[test]
+fn a_client_only_push_is_put_back() {
+    // The golden's `push_client_dz_*`: a client binding moves its own
+    // character 3 studs, it shows at once, and the server's state puts it
+    // back.
+    let client = r#"
+        local RunService = game:GetService("RunService")
+        local player = game:GetService("Players").LocalPlayer
+        local root = (player.Character or player.CharacterAdded:Wait()):WaitForChild("HumanoidRootPart")
+        task.wait(1.5)
+        local start = root.Position.Z
+        local done = false
+        RunService:BindToSimulation(function()
+            if not done then
+                done = true
+                root.CFrame += Vector3.new(0, 0, 3)
+            end
+        end, Enum.StepFrequency.Hz60)
+        task.wait(2 / 60)
+        print("soon", math.floor((root.Position.Z - start) * 10 + 0.5) / 10)
+        task.wait(40 / 60)
+        print("later", math.floor((root.Position.Z - start) * 10 + 0.5) / 10)
+    "#;
+    let mut run = Run::new(place("", client, false), even(1.0 / 120.0));
+    run.frames(220);
+    assert_eq!(run.printed(Peer::Client(0), "soon"), ["3"]);
+    assert_eq!(run.printed(Peer::Client(0), "later"), ["0"]);
+}
+
+/// Rows of `ours` off from `golden` (a ServerAuthority recording), the
+/// link's own rows (the client's ping and lead) within the recording's
+/// spread.
+fn off(golden: &serde_json::Value, ours: &serde_json::Value) -> Vec<String> {
+    let mut off: Vec<String> = ["_client_ping", "_client_time_ahead"]
+        .into_iter()
+        .filter(|field| {
+            let (roblox, mine) = (golden["result"][field].as_f64(), ours[field].as_f64());
+            let spread = golden["spread"][field].as_f64().unwrap_or(0.0);
+            !matches!((roblox, mine), (Some(r), Some(m)) if (r - m).abs() <= spread)
+        })
+        .map(|field| format!("{field}: roblox {} ours {}", golden["result"][field], ours[field]))
+        .collect();
+    let test = conformance::TESTS
+        .iter()
+        .find(|t| t.name == "ServerAuthority")
+        .unwrap();
+    off.extend(
+        conformance::compare(test, golden, ours)
+            .into_iter()
+            .filter(|r| !r.pass && r.gap.is_none())
+            .map(|r| format!("{}: roblox {} ours {}", r.field, r.golden, r.ours)),
     );
-    let mut run = Run::new(place(&server, WATCH, false), even(0.05));
-    run.frames(60);
-    let before = run.root_z(Peer::Client(0));
-    run.frames(90);
-    let rollback = after_spawn(&run, "rollback");
-    let mis = after_spawn(&run, "mis");
-    assert_eq!(rollback.len(), 1, "{:?}", run.lines);
-    assert_eq!(mis.len(), 1, "{:?}", run.lines);
-    let rb: Vec<i64> = rollback[0].split(' ').map(|n| n.parse().unwrap()).collect();
-    let fields: Vec<&str> = mis[0].split(' ').collect();
-    // Found 3 frames down the link from 6 frames ahead, before the
-    // client's next frame: 8 frames to replay.
-    assert_eq!(fields[0].parse::<i64>().unwrap(), rb[0]);
-    assert_eq!(rb[1] - rb[0], 8);
-    assert_eq!(fields[1], "8");
-    assert_eq!(fields[2], "number");
-    assert!(mis[0].contains("HumanoidRootPart.CFrame=CFrame"), "{}", mis[0]);
-    let after = run.root_z(Peer::Client(0));
-    assert!((after - before - 20.0).abs() < 1.0, "{before} -> {after}");
+    off
 }
 
 #[test]
@@ -254,16 +279,21 @@ fn matches_the_recorded_golden_across_a_like_link() {
     // The golden's client had a 1 to 2 frame round trip to the server.
     let only = vec!["ServerAuthority".to_owned()];
     let ours = conformance::run_on_network(600.0, &only, even(1.0 / 120.0)).expect("runs");
-    let test = conformance::TESTS
-        .iter()
-        .find(|t| t.name == "ServerAuthority")
-        .unwrap();
     let golden = conformance::golden("ServerAuthority").expect("golden");
-    let off: Vec<String> = conformance::compare(test, &golden, &ours["ServerAuthority"])
-        .into_iter()
-        .filter(|r| !r.pass && r.gap.is_none())
-        .map(|r| format!("{}: roblox {} ours {}", r.field, r.golden, r.ours))
-        .collect();
+    let off = off(&golden, &ours["ServerAuthority"]);
     assert!(off.is_empty(), "{off:#?}");
 }
 
+#[test]
+fn matches_the_recording_behind_the_network_simulator() {
+    // The same test recorded with Sober behind 50 ms each way
+    // (`record_goldens --latency 50`, slirp4netns and netem): an 8 frame
+    // round trip with the link's own, and the client 11 frames ahead. The
+    // same link here (half a frame each way on top) gives the same.
+    let only = vec!["ServerAuthority".to_owned()];
+    let ours = conformance::run_on_network(600.0, &only, even(0.05 + 1.0 / 120.0)).expect("runs");
+    let golden: serde_json::Value = serde_json::from_str(include_str!("data/server_authority_latency50.json"))
+        .expect("recording");
+    let off = off(&golden, &ours["ServerAuthority"]);
+    assert!(off.is_empty(), "{off:#?}");
+}

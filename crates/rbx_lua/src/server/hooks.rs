@@ -415,9 +415,9 @@ impl ServerHooks {
             "FrameNumber" => Err(mlua::Error::runtime(
                 "The current thread cannot read 'FrameNumber' (lacking capability InternalTest)",
             )),
-            "IsResimulating" => method(lua, |lua, _: MultiValue| {
-                Ok(crate::engine::simulation::resimulating(lua))
-            }),
+            // The live client corrects a misprediction without running the
+            // bound functions again (the ServerAuthority golden's `push.*`).
+            "IsResimulating" => flag(lua, false),
             "BindToSimulation" => method(lua, |lua, args: MultiValue| {
                 let mut args = args.into_iter().skip(1);
                 let Some(Value::Function(callback)) = args.next() else {

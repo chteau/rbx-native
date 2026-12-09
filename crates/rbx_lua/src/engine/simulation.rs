@@ -1,8 +1,7 @@
 //! `RunService:BindToSimulation` and the rules a bound function runs under
 //! (creator-docs `projects/server-authority`, `RunService`): each binding
 //! runs every `frequency`'s worth of 60 Hz frames, lowest `priority` first,
-//! in the frame's simulation phase, and on a Server Authority client once
-//! more for every frame it resimulates. While one runs, what it may do is
+//! in the frame's simulation phase. While one runs, what it may do is
 //! the ServerAuthority golden's `in_sim.*`: read anything, write only
 //! properties with Simulation Access (on instances in the DataModel),
 //! call anything but `ServiceProvider`'s methods without it.
@@ -36,7 +35,6 @@ struct Simulating {
     bindings: RefCell<Vec<Binding>>,
     /// Bound functions running now (a binding's `task.spawn` runs inside).
     depth: Cell<u32>,
-    resimulating: Cell<bool>,
 }
 
 pub(crate) fn install(lua: &Lua) {
@@ -78,7 +76,7 @@ pub(crate) fn bind(
 
 /// Runs the bindings due on simulation frame `frame`, `dt` after the last
 /// frame: each gets the time since its own last run.
-pub(crate) fn run(lua: &Lua, frame: u64, dt: f64, resimulating: bool) -> Result<()> {
+pub(crate) fn run(lua: &Lua, frame: u64, dt: f64) -> Result<()> {
     let due: Vec<(Function, u64)> = {
         let Some(state) = lua.app_data_ref::<Simulating>() else {
             return Ok(());
@@ -103,10 +101,9 @@ pub(crate) fn run(lua: &Lua, frame: u64, dt: f64, resimulating: bool) -> Result<
     if due.is_empty() {
         return Ok(());
     }
-    let state = lua.app_data_ref::<Simulating>().map(|s| {
-        s.resimulating.set(resimulating);
-        s.depth.set(s.depth.get() + 1);
-    });
+    let state = lua
+        .app_data_ref::<Simulating>()
+        .map(|s| s.depth.set(s.depth.get() + 1));
     let result = due.into_iter().try_for_each(|(func, every)| {
         let args = MultiValue::from_vec(vec![mlua::Value::Number(dt * every as f64)]);
         scheduler::spawn(lua, func, args)
@@ -114,7 +111,6 @@ pub(crate) fn run(lua: &Lua, frame: u64, dt: f64, resimulating: bool) -> Result<
     if state.is_some() {
         if let Some(s) = lua.app_data_ref::<Simulating>() {
             s.depth.set(s.depth.get().saturating_sub(1));
-            s.resimulating.set(false);
         }
     }
     result
@@ -124,12 +120,6 @@ pub(crate) fn run(lua: &Lua, frame: u64, dt: f64, resimulating: bool) -> Result<
 pub(crate) fn active(lua: &Lua) -> bool {
     lua.app_data_ref::<Simulating>()
         .is_some_and(|s| s.depth.get() > 0)
-}
-
-/// `RunService:IsResimulating()`.
-pub(crate) fn resimulating(lua: &Lua) -> bool {
-    lua.app_data_ref::<Simulating>()
-        .is_some_and(|s| s.depth.get() > 0 && s.resimulating.get())
 }
 
 /// Indexing `key` of a `class` instance from a bound function: reading

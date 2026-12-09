@@ -6,12 +6,10 @@
 use std::collections::HashSet;
 
 use rbx_dom::{Ref, Variant};
-use rbx_lua::server::{Event, Mispredicted};
 
 use super::{Role, Simulation};
 use crate::authority::{self, Inputs, Snapshot, Steer, OFF, ON};
 use crate::sim::Placed;
-use crate::FRAME_HZ;
 
 impl Simulation {
     /// `Workspace.AuthorityMode` is `Server` in this place.
@@ -44,44 +42,18 @@ impl Simulation {
     /// `sim_time_behind_heartbeat`: a frame behind what Heartbeat then
     /// reads). A Server Authority client's controls are its inputs once
     /// they ran.
-    pub(super) fn simulation_phase(&mut self, started: f64, dt: f64, resimulating: bool) {
+    pub(super) fn simulation_phase(&mut self, started: f64, dt: f64) {
         self.vm.set_time(started);
-        self.simulating = true;
-        let changes = self.vm.simulate(self.frame, dt, resimulating);
+        let changes = self.vm.simulate(self.frame, dt);
         self.vm.set_time(self.time());
         self.apply(changes);
-        self.simulating = false;
         let client = {
             let shared = self.shared.borrow();
             shared.prediction.on && shared.prediction.client
         };
-        if client && !resimulating {
+        if client {
             self.ran = self.inputs();
         }
-    }
-
-    /// A Server Authority server notes the parts its scripts move outside
-    /// the simulation phase: those are put on the clients predicting them
-    /// as they are (see [`Self::reconcile`]).
-    pub(super) fn note_script_moves(&mut self, changes: &[rbx_dom::Change]) {
-        if self.role != Role::Server || self.simulating || !self.server_authority() {
-            return;
-        }
-        for change in changes {
-            if let rbx_dom::Change::Property { referent, name } = change {
-                if matches!(
-                    name.as_str(),
-                    "CFrame" | "Position" | "Orientation" | "AssemblyLinearVelocity" | "Velocity"
-                ) {
-                    self.script_moved.insert(*referent);
-                }
-            }
-        }
-    }
-
-    /// Starts the server's next frame of script moves.
-    pub(crate) fn clear_script_moves(&mut self) {
-        self.script_moved.clear();
     }
 
     /// The inputs this frame ran with (see [`Self::simulation_phase`]).
@@ -141,9 +113,7 @@ impl Simulation {
 
     /// The server's state of `instances` (what a client said it predicts).
     pub(crate) fn authoritative(&self, instances: &[Ref]) -> Snapshot {
-        let mut snapshot = self.snapshot(instances);
-        snapshot.moved_by_script = instances.iter().any(|r| self.script_moved.contains(r));
-        snapshot
+        self.snapshot(instances)
     }
 
     fn snapshot(&self, instances: &[Ref]) -> Snapshot {
@@ -329,48 +299,28 @@ impl Simulation {
     }
 
     /// The server's state for frame `frame` reaches a client: if it
-    /// predicted otherwise, it goes back to the server's state there
-    /// (`Rollback`), replays the frames since with the inputs it had
-    /// (`IsResimulating`) and reports what it got wrong (`Misprediction`).
+    /// predicted otherwise, it goes back to the server's state there and
+    /// replays the frames since with the inputs each ran with, physics
+    /// only. Scripts don't see it: the real client fired no `Rollback` or
+    /// `Misprediction` and ran no bound function again, for a server
+    /// script's teleport, a server-only binding's launch or a client-only
+    /// binding's push, which it did put back (the golden's `teleport.*`,
+    /// `impulse.*`, `push.*` and `push_client_dz_later`).
     pub(crate) fn reconcile(&mut self, frame: u64, server: &Snapshot) {
         let Some(mine) = self.predictor.predicted(frame).cloned() else {
             return;
         };
-        // A server script moved it: the client takes the server's state and
-        // catches up to its own frame unseen, no Rollback, no binding run
-        // again (the golden's `teleport.*`).
-        if server.moved_by_script {
-            self.restore(&mine, server);
-            self.resimulate(frame, false);
-            return;
-        }
         let roots = self.shared.borrow().prediction.roots.clone();
-        let found = authority::mismatches(&mine, server, &roots);
-        if found.is_empty() {
-            self.predictor.checked(frame);
-            return;
+        if authority::mispredicted(&mine, server, &roots) {
+            self.restore(&mine, server);
+            self.resimulate(frame);
         }
-        let started = std::time::Instant::now();
-        self.restore(&mine, server);
-        let at = frame as f64 / FRAME_HZ;
-        self.fire(Event::RunService("Rollback", vec![at]));
-        self.resimulate(frame, true);
-        let instances: Vec<Mispredicted> = found
-            .into_iter()
-            .map(|m| Mispredicted {
-                instance: m.instance,
-                properties: m.properties,
-            })
-            .collect();
-        let took = started.elapsed().as_secs_f64();
-        let changes = self.vm.fire_misprediction(at, &instances, took);
-        self.apply(changes);
+        self.predictor.checked(frame);
     }
 
     /// Replays the frames predicted after `frame` from the state put back
-    /// there, with the inputs each ran with, and the bound functions too
-    /// when `bindings`.
-    fn resimulate(&mut self, frame: u64, bindings: bool) {
+    /// there, with the inputs each ran with.
+    fn resimulate(&mut self, frame: u64) {
         let current = self.frame;
         self.resimulating = true;
         for (f, inputs) in self.predictor.after(frame) {
@@ -378,22 +328,16 @@ impl Simulation {
                 break;
             }
             self.frame = f;
-            self.vm.set_time(self.time());
             self.replay(&inputs);
-            if bindings {
-                self.simulation_phase((f - 1) as f64 / FRAME_HZ, 1.0 / FRAME_HZ, true);
-            }
             self.physics_step();
             self.keep_frame(inputs);
         }
         self.resimulating = false;
         self.frame = current;
-        self.vm.set_time(self.time());
-        self.predictor.checked(frame);
     }
 
-    /// A frame's inputs put back on the client for a resimulated frame:
-    /// no events.
+    /// A frame's inputs put back on the client for a replayed frame: no
+    /// events.
     fn replay(&mut self, inputs: &Inputs) {
         if let Some(steer) = &inputs.steer {
             self.steer(steer);

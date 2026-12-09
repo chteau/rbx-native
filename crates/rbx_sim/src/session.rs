@@ -1045,7 +1045,6 @@ impl Session {
                 log_oversized(log, server, &self.clients, Some(index), time);
             }
         }
-        self.server.clear_script_moves();
         self.meter(sent);
 
         self.frames += 1;

@@ -10,13 +10,14 @@
 //! character (or forced on with `RunService:SetPredictionMode`) by
 //! simulating them itself. Each frame the server sends back what it had for
 //! those instances; the client checks it against what it predicted for that
-//! frame and, if they differ, rolls back to the server's state and
-//! resimulates up to where it was, inputs and `BindToSimulation` functions
-//! replayed.
+//! frame and, if they differ, goes back to the server's state and replays
+//! the frames since with the inputs it had. As on the real client (the
+//! golden's `teleport`, `impulse` and `push` phases), scripts don't see
+//! it: no `Rollback`, no `Misprediction`, no bound function run again.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use rbx_dom::{Ref, Variant};
+use rbx_dom::Ref;
 use rbx_lua::server::Arg;
 
 use crate::humanoid::Character;
@@ -39,8 +40,8 @@ pub(crate) const NO_OWNERSHIP: &str =
     "Can not call Network Ownership API when workspace.AuthorityMode = Enums.AuthorityMode.Server.";
 
 /// Frames a client runs ahead of the server beyond what its inputs take to
-/// get there: the golden's client is 5 to 8 frames ahead across a 2 frame
-/// round trip.
+/// get there: the golden's client is 4 to 10 frames ahead across a 1 to 2
+/// frame round trip.
 const MARGIN: u64 = 3;
 
 /// Studs from the character's root within which an unanchored assembly is
@@ -81,20 +82,9 @@ pub(crate) struct Steer {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Snapshot {
     pub poses: BTreeMap<Ref, Placed>,
-    /// The humanoids' controllers as each peer ran them: what a rollback
-    /// puts back with the poses.
+    /// The humanoids' controllers as each peer ran them: what going back
+    /// to a frame puts back with the poses.
     pub characters: Vec<Character>,
-    /// A server script moved one of them this frame, outside the
-    /// simulation.
-    pub moved_by_script: bool,
-}
-
-/// One instance the client got wrong: the properties, with what it
-/// predicted and what the server had.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Mismatch {
-    pub instance: Ref,
-    pub properties: Vec<(&'static str, Variant, Variant)>,
 }
 
 fn far(a: rbx_dom::Vector3Data, b: rbx_dom::Vector3Data, tolerance: f32) -> bool {
@@ -109,52 +99,27 @@ fn turned(a: &rbx_dom::CFrameData, b: &rbx_dom::CFrameData) -> bool {
         .any(|(x, y)| (x - y).abs() > ROTATION_TOLERANCE)
 }
 
-/// What `predicted` got wrong against the server's `authoritative`, for
-/// the instances the server reported on: the poses of assembly `roots`
-/// (the rest of an assembly follows its root). Attributes replicate as
-/// they always do: the golden's server writes to the predicted character's
-/// attributes, in the simulation or not, roll nothing back.
-pub(crate) fn mismatches(
+/// Whether `predicted` got the server's `authoritative` wrong, for the
+/// instances the server reported on: the poses of assembly `roots` (the
+/// rest of an assembly follows its root). Attributes replicate as they
+/// always do.
+pub(crate) fn mispredicted(
     predicted: &Snapshot,
     authoritative: &Snapshot,
     roots: &HashSet<Ref>,
-) -> Vec<Mismatch> {
-    let mut found: BTreeMap<Ref, Mismatch> = BTreeMap::new();
-    fn entry(found: &mut BTreeMap<Ref, Mismatch>, instance: Ref) -> &mut Mismatch {
-        found.entry(instance).or_insert_with(|| Mismatch {
-            instance,
-            properties: Vec::new(),
+) -> bool {
+    authoritative
+        .poses
+        .iter()
+        .filter(|(p, _)| roots.contains(p))
+        .any(|(part, server)| {
+            predicted.poses.get(part).is_some_and(|mine| {
+                far(mine.cframe.position, server.cframe.position, POSITION_TOLERANCE)
+                    || turned(&mine.cframe, &server.cframe)
+                    || far(mine.linear, server.linear, VELOCITY_TOLERANCE)
+                    || far(mine.angular, server.angular, VELOCITY_TOLERANCE)
+            })
         })
-    }
-    for (part, server) in authoritative.poses.iter().filter(|(p, _)| roots.contains(p)) {
-        let Some(mine) = predicted.poses.get(part) else {
-            continue;
-        };
-        if far(mine.cframe.position, server.cframe.position, POSITION_TOLERANCE)
-            || turned(&mine.cframe, &server.cframe)
-        {
-            entry(&mut found, *part).properties.push((
-                "CFrame",
-                Variant::CFrame(mine.cframe),
-                Variant::CFrame(server.cframe),
-            ));
-        }
-        if far(mine.linear, server.linear, VELOCITY_TOLERANCE) {
-            entry(&mut found, *part).properties.push((
-                "AssemblyLinearVelocity",
-                Variant::Vector3(mine.linear),
-                Variant::Vector3(server.linear),
-            ));
-        }
-        if far(mine.angular, server.angular, VELOCITY_TOLERANCE) {
-            entry(&mut found, *part).properties.push((
-                "AssemblyAngularVelocity",
-                Variant::Vector3(mine.angular),
-                Variant::Vector3(server.angular),
-            ));
-        }
-    }
-    found.into_values().collect()
 }
 
 /// Frames a client runs ahead of the server: what its inputs take to get
