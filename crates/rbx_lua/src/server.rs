@@ -38,7 +38,7 @@ use rbx_reflection::ReflectionDatabase;
 use crate::ctx::Ctx;
 use crate::engine::changes::{fire_changes, first_number};
 use crate::engine::events::{self, instance_key};
-use crate::engine::signal::{self, deferred_signals, Owner, SignalKey};
+use crate::engine::signal::{self, Owner, SignalKey};
 use crate::engine::{self, engine, scheduler, Engine, Host};
 use crate::hooks::HookSlot;
 use crate::instance::tree::full_name;
@@ -367,13 +367,6 @@ impl Host for ServerHost {
     /// The SignalBehavior golden: A, B connected, then a `Wait` W, then C,
     /// fire as `C W B A`.
     fn newest_first(&self) -> bool {
-        true
-    }
-
-    /// The SignalBehavior golden recorded 2026-11 (place version 537):
-    /// handlers run after `Fire` and after a property write returns, on a
-    /// place that leaves `SignalBehavior` at `Default`.
-    fn default_deferred(&self) -> bool {
         true
     }
 
@@ -1239,13 +1232,12 @@ impl ServerVm {
                 Ok(()) => {}
                 Err(_) => break,
             }
-            // Deferred signals: what was queued runs at the end of this
-            // resumption point, ahead of the instance events of its writes.
-            if deferred_signals(&self.lua) {
-                if let Err(error) = scheduler::run_deferred(&self.lua) {
-                    ran = Err(error);
-                    break;
-                }
+            // `task.defer` and deferred signals: what was queued runs at the
+            // end of this resumption point, ahead of the instance events of
+            // its writes.
+            if let Err(error) = scheduler::run_deferred(&self.lua) {
+                ran = Err(error);
+                break;
             }
             match fire_fresh(&self.lua, &self.fired) {
                 Ok(true) => {}
