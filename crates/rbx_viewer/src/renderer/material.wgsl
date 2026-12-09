@@ -597,6 +597,9 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     if input.kind == KIND_NEON {
         return vec4<f32>(shaded.color, uniforms.glow.x);
     }
+    if input.kind != KIND_GLASS && input.kind != KIND_FORCE_FIELD && alpha < 1.0 && source.x > 1 {
+        return see_through(shaded.color, alpha, frag);
+    }
     if input.kind != KIND_GLASS || alpha >= 1.0 || source.x <= 1 {
         return vec4<f32>(shaded.color, alpha);
     }
@@ -635,6 +638,24 @@ fn neon_see_through(albedo: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32>
     let behind = sqrt(max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0)));
     let mixed = alpha * root + (1.0 - alpha) * behind;
     return vec4<f32>(mixed * mixed, 1.0);
+}
+
+/// An ordinary see-through part over the opaque scene behind it. The real
+/// client mixes it in the square root of radiance, like see-through Neon,
+/// not in radiance: a SmoothPlastic (255, 170, 0) at Transparency 0.4 over a
+/// black wall reads (91, 92, 25) there and was (122, 111, 25) here, and the
+/// whole Transparency ramp over black and grey walls in the `see_through`
+/// fidelity scene follows the root. The colour handed to the pipeline's
+/// `src * alpha + dst * (1 - alpha)` blend is the one that lands exactly on
+/// that mix over the opaque scene, and the alpha stays the part's, so a
+/// see-through part behind this one still shows through it.
+fn see_through(color: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32> {
+    let source = vec2<i32>(textureDimensions(refraction_source));
+    let texel = clamp(vec2<i32>(frag.xy), vec2<i32>(0), source - vec2<i32>(1));
+    let behind = max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0));
+    let mixed = alpha * sqrt(max(color, vec3<f32>(0.0))) + (1.0 - alpha) * sqrt(behind);
+    let kept = max(alpha, 1e-4);
+    return vec4<f32>((mixed * mixed - (1.0 - kept) * behind) / kept, kept);
 }
 
 /// What a shaded fragment is, where the caller needs the surface as well as

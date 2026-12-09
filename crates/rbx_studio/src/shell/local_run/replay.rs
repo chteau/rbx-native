@@ -149,6 +149,19 @@ impl Shell {
         }
     }
 
+    /// A `.rbxnrec` opened as a window of its own (see
+    /// `main::open_run_recording`): it replays at once, and Replay and Save
+    /// recording keep working on it after Stop.
+    pub(in crate::shell) fn local_run_open_recording(
+        &mut self,
+        opened: crate::playtests::repro::OpenedRun,
+        cx: &mut Context<Self>,
+    ) {
+        self.play.live.local.opened = Some(opened.file);
+        self.play.live.local.recording = Some(opened.recording.clone());
+        self.local_run_replay_recording(opened.recording, cx);
+    }
+
     fn local_run_replay_recording(&mut self, recording: Recording, cx: &mut Context<Self>) {
         let frames = recording.frame_count();
         let engine = recording.engine.clone();

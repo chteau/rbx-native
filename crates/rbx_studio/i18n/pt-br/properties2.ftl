@@ -11,6 +11,7 @@ properties2-tag-name-empty = uma tag precisa de um nome
 properties2-tag-nul = uma tag não pode conter um caractere NUL
 properties2-tag-missing = { $name } não é uma das tags desta instância
 # Server Authority replication limits
-properties2-replication-count = Além dos primeiros 64 atributos: não replicado em instâncias previstas
-properties2-replication-name = Nome com mais de 50 caracteres: não replicado em instâncias previstas
-properties2-replication-value = Valor com mais de 50 caracteres: não replicado em instâncias previstas
+properties2-replication-count = Antes dos últimos 63 atributos: removido quando um jogo Server Authority começa
+properties2-replication-payload = Além de 1024 bytes de atributos: removido quando um jogo Server Authority começa
+properties2-replication-name = Nome com mais de 50 caracteres: removido quando um jogo Server Authority começa
+properties2-replication-value = Valor com mais de 50 caracteres: removido quando um jogo Server Authority começa

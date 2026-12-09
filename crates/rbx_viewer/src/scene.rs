@@ -105,13 +105,15 @@ pub(crate) const EXCLUDED_CLASS: &str = "Terrain";
 const FORCE_FIELD_ALPHA: f32 = 0.5;
 
 /// Whether a surface reads the opaque scene behind it: `Glass` bends it,
-/// and see-through `Neon` blends over it the way Studio does, which no
-/// fixed-function blend can (see `material.wgsl`'s `NEON_SEE_THROUGH_CAP`).
+/// and anything else see-through but a `ForceField` blends over it the way
+/// the real client does, in the square root of radiance, which no
+/// fixed-function blend can (see `material.wgsl`'s `see_through` and
+/// `NEON_SEE_THROUGH_CAP`).
 pub(crate) fn reads_behind(material: &Slot, alpha: f32) -> bool {
     match material.kind {
         Kind::Glass => true,
-        Kind::Neon => alpha < 1.0,
-        _ => false,
+        Kind::ForceField => false,
+        _ => alpha < 1.0,
     }
 }
 

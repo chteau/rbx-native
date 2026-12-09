@@ -3613,7 +3613,7 @@ and written down as goldens. Plan and status in
   room. The MCP tools (start_stop_play, execute_luau on Client and
   Server, the tree tools, character_navigation and the keyboard and
   mouse tools) work on it too.
-- [x] **Runtime**: a server VM and a client VM per player on Luau 0.748
+- [x] **Runtime**: a server VM and a client VM per player on Luau 0.749
   with Roblox's flags, Deferred signals, Roblox's wait and timeout rules,
   our own replication (FilteringEnabled, ordering, network ownership,
   RemoteEvent/RemoteFunction argument rules), StreamingEnabled.
@@ -3633,9 +3633,13 @@ and written down as goldens. Plan and status in
   unions through `rbx_csg`; Humanoids (R6 and R15, walk, jump, climb,
   seats, swimming, death), avatars (yours when signed in, cached offline,
   the Rig Builder noob otherwise), our own PlayerModule and Animate.
-- [x] **Game API**: 74% of the members game scripts can reach (functions
-  66%, events 74%, properties 79%), counted from the API dump in
-  `docs/research/local-run/COVERAGE.md`. DataStores and MemoryStore are
+- [x] **Game API**: 92% of the members game scripts can reach (functions
+  93%, events 93%, properties 92%), counted from the API dump in
+  `docs/research/local-run/COVERAGE.md`. What's left is mostly Studio's
+  importer, test runner and debugger classes and Roblox-side services
+  (feature matching, web streams, queues). The Command Bar has every
+  `LocalUserSecurity` member real Studio's reaches (47 of 71; the rest is
+  `IXPService`, which Studio's Command Bar can't get either). DataStores and MemoryStore are
   live online and local offline, with a read-only guard for real games.
 - [x] **Conformance**: about 3,500 goldens recorded from a real server and
   client (`docs/research/local-run/CONFORMANCE.md`), 56 rows still off,
@@ -3719,7 +3723,9 @@ and written down as goldens. Plan and status in
   dock drive scripted players that walk, jump, click and fire remotes,
   watching server step time, memory and DataStore calls.
 - [x] **Record and replay**: a run saves a `.rbxnrec` and replays it with a
-  per-frame hash, so a replay that drifts says where.
+  per-frame hash, so a replay that drifts says where. File › Open, a drop
+  or the command line opens a `.rbxnrec` in a read-only window of its own
+  over a copy of the place it started from, replaying at once.
 - [x] **Offline**: Test › Offline packs a place's meshes, textures,
   sounds, animations and packages; with them a run needs no network.
 - [x] **`EditableMesh` and `EditableImage`**: every `AssetService`
@@ -3741,15 +3747,70 @@ and written down as goldens. Plan and status in
   textured MeshPart shows its image's own colour where the image is clear
   (only an R15 body part shows its Color there), and a see-through Neon part
   draws at Studio's brightness with no glow, both measured in Studio 0.748.
+  Every other see-through part mixes over the scene in the square root of
+  radiance like the real client (a Transparency ramp over black and grey
+  walls, measured in Sober, the `see_through` fidelity scene).
+- [x] **Server Authority** (`Workspace.AuthorityMode = Server`), checked
+  against the ServerAuthority conformance test recorded on Sober (Play
+  sandbox, four recordings, one of them behind 50 ms each way through the
+  Network Simulator's shaping). The server runs every player's character
+  from the inputs their client sends for each frame (its controls and its
+  `InputAction` states); a client runs ahead of the server by its uplink
+  plus 3 frames (the real client was 4 to 10 frames ahead over a 1 to 2
+  frame round trip, 11 behind 50 ms each way), predicts its character and
+  the loose assemblies near it, keeps its recent frames, and when the
+  server's state for a frame differs it goes back to it and replays the
+  frames since with their inputs. Like the real client it does that
+  without telling scripts: no `Rollback`, no `Misprediction`, no bound
+  function run again, for a server script's teleport, a server-only
+  binding's change or a client-only push (which shows at once and is put
+  back). The Network Simulator's latency, jitter and loss set the lead, so
+  the effect shows in Play. Scripts get `BindToSimulation` (frequency,
+  priority, disconnect, run between `PreSimulation` and `PostSimulation`
+  reading the step's start time), `GetPredictionStatus` (a client's
+  predicted assembly roots, models and humanoids `Predicted`, the rest
+  `None`; the server's characters and anchored parts `Authoritative`,
+  loose parts `None`), `SetPredictionMode` (`On`, `Off`, `Automatic`, a
+  no-op on the server), and the network ownership API errors like Roblox's.
+  A bound function may read anything, write only Simulation Access
+  properties of instances in the DataModel and call anything but
+  `ServiceProvider`'s methods, with Roblox's error texts. Under Server
+  Authority the default controls move the character in the simulation, so
+  a `Humanoid:Move` from a render step does nothing, as measured. Three
+  more goldens cover the rest. PredictionRadius: the radius is a sphere
+  around the character's root that starts at nothing, grows 4 studs a
+  second up to 32, then 5% a second up to about 988 (the real client
+  stopped between 984 and 992), held once the simulation step costs about
+  5 ms and cut by 30% a second at 8 ms or more, judged once a second on
+  bound functions, physics and replays (render work doesn't count).
+  PredictedAttributes: SetAttribute errors past 64 attributes, past 1024
+  bytes, on names and string values over 50 characters, on every instance,
+  with Roblox's texts; a place's own attributes lose long text, what's
+  past 1024 bytes and then all but the last 63 as the game starts (the
+  Attributes section says which); a client-only write is put back.
+  InstanceStitching: what `Instance.new`, `Clone` and the new
+  `Instance.fromExisting` make in a bound function on a client stands
+  until the server's state for that frame comes, then the server's copy
+  arrives and the client's own goes in the same frame, or it just goes if
+  the server made none. The Server Authority visualizer is in Local Run
+  (Ctrl+Shift+F6, with the timeline on Ctrl+Shift+I and stitching on
+  Ctrl+Shift+S, boxes, labels, pause and scrubbing); Studio's sort,
+  resimulation compensation, pre-rollback and post-resim boxes, hover and
+  non-spatial toggles aren't, since what they show can't be seen from
+  outside. Not matched: the radius thresholds are our own step costs,
+  not Roblox's, so a game that's slow here shrinks it at its own pace;
+  the stitch id is ours (class, source, frame and call order per script),
+  Roblox's isn't documented.
 - [ ] 📋 **Still open**: the off conformance rows (buoyancy, terrain
   edges, BallSocket drift, jump apex; pathfinding is down to one cost that
   depends on where Roblox's navmesh tiles fall), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
   controllers, `FieldOfViewMode` keeping its angle when the window resizes
-  (not measured), opening a `.rbxnrec` in the repro viewer, and see-through
+  (not measured), and see-through
   parts blending the way Studio does (it mixes in gamma space, a SmoothPlastic
   part at Transparency 0.4 over black is (159, 96, 1) here and (96, 52, 1)
   there).
+  (not measured), and opening a `.rbxnrec` in the repro viewer.
 
 ### Platform
 - [x] **Offline mode** (`rbx_net`): every outside request goes through
@@ -4138,8 +4199,9 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   editor version and a note), which opens read-only in its own window with
   the session on the timeline and its errors, chat and marks in Output.
   Copy bug report puts a Markdown summary on the clipboard. Format in
-  `docs/repro-format.md`. Opening a Local Run `.rbxnrec` the same way is
-  still to do (see Local Run under "What's been implemented").
+  `docs/repro-format.md`. A Local Run `.rbxnrec` opens the same way, in a
+  read-only window that replays it (see Local Run under "What's been
+  implemented").
 - Integration tests, the Remote Inspector, bot players and the Leak Finder
   landed with Local Run, see its section under "What's been implemented".
 - [x] Play on Windows (RobloxPlayerBeta) and macOS: run in the 0.3.0
@@ -4179,10 +4241,6 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   client larger than the 3D view, still refused: an XComposite capture of
   the client works under Mutter but costs 7 ms a frame at 1920×1044 and its
   input cannot be forwarded cleanly.
-- [ ] ⚠️ **Running Server Authority is impossible.** Prediction, rollback
-  and resimulation are engine behaviour, the same wall as physics, listed
-  under "Explicitly impossible". What remains of the item is the Network
-  Simulator above, which is what would matter most for these places.
 - [ ] 📋 **Controller Emulator: what is still open**: a real controller
   through Sober cannot be tried on the machine it was built on (none is
   plugged in), nor lighting the drawing from one. The editor's own Play
@@ -4627,10 +4685,9 @@ and no amount of reverse engineering changes that:
   "What's been implemented").
 - **Roblox's exact physics and anti-cheat**: Local Run simulates physics
   with Rapier, fitted to recorded goldens, but Roblox's solver itself is
-  closed, and no real server authority is possible from rbx-native. That covers Roblox's new
-  Server Authority model too: client prediction, rollback and resimulation
-  are engine behaviour, so only its settings can be edited here (see
-  Play / Test).
+  closed. Local Run's server authority, Roblox's Server Authority model
+  included (prediction, rollback and resimulation, see Local Run), runs on
+  that Rapier physics, not Roblox's.
   The simulation half of an `AnimationConstraint` (a limb driven by
   `MaxForce`/`MaxTorque` with `IsKinematic` off, ragdolls) falls here as
   well: its pose is edited and played like a `Motor6D`'s, but nothing

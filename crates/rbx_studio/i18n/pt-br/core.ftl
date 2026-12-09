@@ -72,4 +72,4 @@ core-month-dec = dez
 core-step-new-icon = Novo ícone
 
 # Attributes
-core-attributes-limits-help = Server Authority: uma instância prevista replica apenas seus primeiros 64 atributos, com nomes e valores de texto de no máximo 50 caracteres.
+core-attributes-limits-help = Server Authority: quando o jogo começa, uma instância mantém só os últimos 63 dos seus próprios atributos, 1024 bytes no total, com nomes e valores de texto de no máximo 50 caracteres. Depois, scripts podem chegar a 64.

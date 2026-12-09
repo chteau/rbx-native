@@ -12,22 +12,25 @@ use crate::engine::signal::{LuaSignal, Owner, SignalKey};
 use crate::instance::LuaInstance;
 use crate::lua_enum::LuaEnumItem;
 
-fn func(
+pub(super) fn func(
     lua: &Lua,
     f: impl Fn(&Lua, MultiValue) -> Result<Value> + 'static,
 ) -> Result<Option<Value>> {
     Ok(Some(Value::Function(lua.create_function(f)?)))
 }
 
-fn void(lua: &Lua, f: impl Fn(&Lua, MultiValue) -> Result<()> + 'static) -> Result<Option<Value>> {
+pub(super) fn void(
+    lua: &Lua,
+    f: impl Fn(&Lua, MultiValue) -> Result<()> + 'static,
+) -> Result<Option<Value>> {
     Ok(Some(Value::Function(lua.create_function(f)?)))
 }
 
-fn fail(message: &str) -> mlua::Error {
+pub(super) fn fail(message: &str) -> mlua::Error {
     mlua::Error::runtime(message.to_owned())
 }
 
-fn signal(lua: &Lua, referent: Ref, event: &str) -> Result<Option<Value>> {
+pub(super) fn signal(lua: &Lua, referent: Ref, event: &str) -> Result<Option<Value>> {
     let key = SignalKey::new(Owner::Instance(referent), event);
     Ok(Some(Value::UserData(lua.create_userdata(LuaSignal(key))?)))
 }
@@ -38,18 +41,18 @@ pub(crate) fn enum_item(lua: &Lua, ctx: &Ctx, enum_name: &str, item: &str) -> Re
 }
 
 /// The `n`th argument after `self`.
-fn arg(args: &MultiValue, n: usize) -> Value {
+pub(super) fn arg(args: &MultiValue, n: usize) -> Value {
     args.get(n + 1).cloned().unwrap_or(Value::Nil)
 }
 
-fn instance_arg(args: &MultiValue, n: usize) -> Option<Ref> {
+pub(super) fn instance_arg(args: &MultiValue, n: usize) -> Option<Ref> {
     arg(args, n)
         .as_userdata()
         .and_then(|u| u.borrow::<LuaInstance>().ok())
         .map(|i| i.referent())
 }
 
-fn registry(lua: &Lua, key: &str) -> Result<Table> {
+pub(super) fn registry(lua: &Lua, key: &str) -> Result<Table> {
     if let Some(found) = lua.named_registry_value::<Option<Table>>(key)? {
         return Ok(found);
     }

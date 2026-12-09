@@ -615,6 +615,34 @@ fn repro_open_writes_the_embedded_place() {
 }
 
 #[test]
+fn a_local_run_recording_opens_over_a_copy_of_its_place() {
+    let dir = temp_dir("run_open");
+    let recording = rbx_sim::replay::Recording {
+        engine: rbx_sim::replay::ENGINE.into(),
+        place_hash: 7,
+        place: b"the starting place".to_vec(),
+        seed: 3,
+        services: None,
+        actions: Vec::new(),
+        frames: Vec::new(),
+        reels: Vec::new(),
+        blobs: Default::default(),
+    };
+    let path = repro_file(&dir, "run.RBXNREC", &recording.to_bytes());
+    assert!(repro::is_run_recording(&path));
+    assert!(!repro::is_repro(&path));
+    let opened = repro::open_run(&path, &dir.join("out")).unwrap();
+    assert_eq!(std::fs::read(&opened.place).unwrap(), b"the starting place");
+    assert_ne!(opened.place, path);
+    assert_eq!(opened.recording.seed, 3);
+    assert_eq!(opened.file, path);
+
+    let junk = repro_file(&dir, "junk.rbxnrec", b"not a recording");
+    assert!(repro::open_run(&junk, &dir.join("out")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn repro_open_without_the_place_explains_a_mismatch() {
     let dir = temp_dir("repro_open_bare");
     let rec = sample_recording();

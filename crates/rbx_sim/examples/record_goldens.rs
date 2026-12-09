@@ -11,10 +11,13 @@
 //! ```text
 //! cargo run -p rbx_sim --example record_goldens -- \
 //!     <universe_id> <place_id> <base.rbxl | bare> <cloudflared> [--roseline]
+//!     [--latency MS --slirp4netns PATH]
 //! ```
 //!
 //! `--roseline` joins with Roséline (the macOS client) instead of the
-//! client found first, for when Sober can't start.
+//! client found first, for when Sober can't start. `--latency` (Linux)
+//! starts the client behind Play's network simulator with MS of added
+//! delay each way, through the `slirp4netns` binary given.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -40,7 +43,7 @@ fn main() {
         args.get(4..).unwrap_or_default(),
     ) else {
         eprintln!(
-            "usage: record_goldens <universe_id> <place_id> <base.rbxl> <cloudflared> [--passes N] [--only A,B] [--roseline]"
+            "usage: record_goldens <universe_id> <place_id> <base.rbxl> <cloudflared> [--passes N] [--only A,B] [--roseline] [--latency MS --slirp4netns PATH]"
         );
         std::process::exit(2);
     };
@@ -110,7 +113,28 @@ fn main() {
         Launcher::detect()
     };
     say(&format!("launching {launcher:?}"));
-    let game = ClientProcess::spawn(launcher, &join_uri(place, &session)).expect("launch");
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut options = rbx_play::launch::ClientOptions::default();
+    #[cfg(target_os = "linux")]
+    let _shaper = flag("--latency").map(|ms| {
+        use rbx_play::netsim::{NetConditions, OneWay};
+        let ms: f64 = ms.parse().expect("latency in ms");
+        let slirp = flag("--slirp4netns").expect("--latency needs --slirp4netns PATH");
+        let mut shaper =
+            rbx_play::netsim::Shaper::start(std::path::Path::new(slirp), false).expect("shaper");
+        let way = OneWay::new(ms, 0.0, 0.0);
+        shaper
+            .apply(&NetConditions {
+                inbound: way,
+                outbound: way,
+            })
+            .expect("shape");
+        options.wrapper = shaper.wrapper();
+        say(&format!("client behind {ms} ms each way"));
+        shaper
+    });
+    let game =
+        ClientProcess::spawn_with(launcher, &join_uri(place, &session), &options).expect("launch");
 
     let mut lines = Vec::new();
     let verbose = std::env::var_os("RECORD_VERBOSE").is_some();

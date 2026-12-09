@@ -357,3 +357,109 @@ children\t0";
     let out = runtime().run(&probe).expect("probe runs").lines().to_vec();
     assert_eq!(out, studio.lines().collect::<Vec<_>>());
 }
+
+/// Properties the engine fills in rather than the file, read on fresh
+/// instances, as real Studio 0.749's Command Bar printed them: an enum's
+/// item 0 when nothing says otherwise, the measured ones where it isn't,
+/// `Content.none`, and `BodyColors`' BrickColor views.
+#[test]
+fn engine_filled_properties_read_like_studio() {
+    let studio = "\
+Player.CameraMode|true|Enum.CameraMode.Classic
+Player.DevCameraOcclusionMode|true|Enum.DevCameraOcclusionMode.Zoom
+Player.DevComputerCameraMode|true|Enum.DevComputerCameraMovementMode.UserChoice
+Player.DevComputerMovementMode|true|Enum.DevComputerMovementMode.UserChoice
+Player.DevTouchCameraMode|true|Enum.DevTouchCameraMovementMode.UserChoice
+Player.DevTouchMovementMode|true|Enum.DevTouchMovementMode.UserChoice
+Player.MembershipType|true|Enum.MembershipType.None
+Player.AgeChecked|true|Enum.AgeCheckStatus.Unchecked
+Player.DeviceTrustLevel|true|Enum.PlayerDeviceTrustLevel.Pending
+Player.FrustumStreaming|true|Enum.FrustumStreamingMode.Default
+Player.TeamColor|true|White
+Decal.ResampleMode|true|Enum.ResamplerMode.Default
+Decal.ColorMapContent|true|Content{SourceType=None}
+Frame.GuiState|true|Enum.GuiState.Idle
+Frame.InputSink|true|Enum.InputSink.None
+ScreenGui.InputSinkEnabled|true|Enum.RolloutState.Default
+SurfaceGui.Face|true|Enum.NormalId.Front
+TrussPart.Style|true|Enum.Style.AlternatingSupports
+MeshPart.CollisionFidelity|true|Enum.CollisionFidelity.Box
+MeshPart.FluidFidelity|true|Enum.FluidFidelity.Automatic
+Humanoid.FloorMaterial|true|Enum.Material.Air
+Lighting.LightAttenuationMode|true|Enum.LightAttenuationMode.Legacy
+RunService.RunState|true|Enum.RunState.Stopped
+UIBlur.Strength|true|Enum.UIBlurStrength.Heavy
+UIBlur.Color|true|1, 1, 1
+UICorner.CornerRadius|true|0, 8
+BodyColors.HeadColor|true|Cool yellow
+BodyColors.TorsoColor|true|Dark green
+Folder.ExplorerIconContent|true|Content{SourceType=None}
+Model.ExplorerIconContent|true|Content{SourceType=None}
+WrapLayer.UniformScaleContent|true|Content{SourceType=None}
+ColorCorrectionEffect.ColorLutContent|true|Content{SourceType=None}
+AvatarEffectDescription.EffectType|true|Enum.AvatarEffectType.None
+AudioSearchParams.SortType|true|Enum.AudioSortType.Relevance
+AudioSearchParams.AudioSubType|true|Enum.AudioSubType.Music
+AvatarBodyRules.AvatarType|true|Enum.GameAvatarType.R15
+AdGui.AdShape|true|Enum.AdShape.HorizontalRectangle
+AdGui.Status|true|Enum.AdUnitStatus.Inactive
+UIS.MouseBehavior|true|Enum.MouseBehavior.Default
+UIS.PreferredInput|true|Enum.PreferredInput.KeyboardAndMouse
+GuiService.PreferredTextSize|true|Enum.PreferredTextSize.Medium
+GuiService.ViewportDisplaySize|true|Enum.DisplaySize.Small
+VRService.GuiInputUserCFrame|true|Enum.UserCFrame.Head
+Workspace.ReplicationFrequency|true|Enum.ReplicationMode.Automatic
+DraggerService.DraggerMovementMode|true|Enum.DraggerMovementMode.Geometric
+Part.CustomPhysicalProperties|true|nil";
+    let probe = r#"
+local out = {}
+local function p(label, f)
+	local ok, v = pcall(f)
+	table.insert(out, "" .. label .. "|" .. tostring(ok) .. "|" .. tostring(v))
+end
+local players = game:GetService("Players")
+local lp = players.LocalPlayer or players:CreateLocalPlayer()
+for _, k in { "CameraMode", "DevCameraOcclusionMode", "DevComputerCameraMode", "DevComputerMovementMode", "DevTouchCameraMode", "DevTouchMovementMode", "MembershipType", "AgeChecked", "DeviceTrustLevel", "FrustumStreaming", "TeamColor" } do
+	p("Player." .. k, function() return lp[k] end)
+end
+local function new(c) return Instance.new(c) end
+p("Decal.ResampleMode", function() return new("Decal").ResampleMode end)
+p("Decal.ColorMapContent", function() return new("Decal").ColorMapContent end)
+p("Frame.GuiState", function() return new("Frame").GuiState end)
+p("Frame.InputSink", function() return new("Frame").InputSink end)
+p("ScreenGui.InputSinkEnabled", function() return new("ScreenGui").InputSinkEnabled end)
+p("SurfaceGui.Face", function() return new("SurfaceGui").Face end)
+p("TrussPart.Style", function() return new("TrussPart").Style end)
+p("MeshPart.CollisionFidelity", function() return new("MeshPart").CollisionFidelity end)
+p("MeshPart.FluidFidelity", function() return new("MeshPart").FluidFidelity end)
+p("Humanoid.FloorMaterial", function() return new("Humanoid").FloorMaterial end)
+p("Lighting.LightAttenuationMode", function() return game:GetService("Lighting").LightAttenuationMode end)
+p("RunService.RunState", function() return game:GetService("RunService").RunState end)
+p("UIBlur.Strength", function() return new("UIBlur").Strength end)
+p("UIBlur.Color", function() return new("UIBlur").Color end)
+p("UICorner.CornerRadius", function() return new("UICorner").CornerRadius end)
+p("BodyColors.HeadColor", function() return new("BodyColors").HeadColor end)
+p("BodyColors.TorsoColor", function() return new("BodyColors").TorsoColor end)
+p("Folder.ExplorerIconContent", function() return new("Folder").ExplorerIconContent end)
+p("Model.ExplorerIconContent", function() return new("Model").ExplorerIconContent end)
+p("WrapLayer.UniformScaleContent", function() return new("WrapLayer").UniformScaleContent end)
+p("ColorCorrectionEffect.ColorLutContent", function() return new("ColorCorrectionEffect").ColorLutContent end)
+p("AvatarEffectDescription.EffectType", function() return new("AvatarEffectDescription").EffectType end)
+p("AudioSearchParams.SortType", function() return new("AudioSearchParams").SortType end)
+p("AudioSearchParams.AudioSubType", function() return new("AudioSearchParams").AudioSubType end)
+p("AvatarBodyRules.AvatarType", function() return new("AvatarBodyRules").AvatarType end)
+p("AdGui.AdShape", function() return new("AdGui").AdShape end)
+p("AdGui.Status", function() return new("AdGui").Status end)
+p("UIS.MouseBehavior", function() return game:GetService("UserInputService").MouseBehavior end)
+p("UIS.PreferredInput", function() return game:GetService("UserInputService").PreferredInput end)
+p("GuiService.PreferredTextSize", function() return game:GetService("GuiService").PreferredTextSize end)
+p("GuiService.ViewportDisplaySize", function() return game:GetService("GuiService").ViewportDisplaySize end)
+p("VRService.GuiInputUserCFrame", function() return game:GetService("VRService").GuiInputUserCFrame end)
+p("Workspace.ReplicationFrequency", function() return workspace.ReplicationFrequency end)
+p("DraggerService.DraggerMovementMode", function() return game:GetService("DraggerService").DraggerMovementMode end)
+p("Part.CustomPhysicalProperties", function() return new("Part").CustomPhysicalProperties end)
+for _, l in out do print(l) end
+"#;
+    let out = runtime().run(probe).expect("probe runs").lines().to_vec();
+    assert_eq!(out, studio.lines().collect::<Vec<_>>());
+}
