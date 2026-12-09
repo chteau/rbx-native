@@ -3613,7 +3613,7 @@ and written down as goldens. Plan and status in
   room. The MCP tools (start_stop_play, execute_luau on Client and
   Server, the tree tools, character_navigation and the keyboard and
   mouse tools) work on it too.
-- [x] **Runtime**: a server VM and a client VM per player on Luau 0.748
+- [x] **Runtime**: a server VM and a client VM per player on Luau 0.749
   with Roblox's flags, Deferred signals, Roblox's wait and timeout rules,
   our own replication (FilteringEnabled, ordering, network ownership,
   RemoteEvent/RemoteFunction argument rules), StreamingEnabled.
@@ -3633,9 +3633,13 @@ and written down as goldens. Plan and status in
   unions through `rbx_csg`; Humanoids (R6 and R15, walk, jump, climb,
   seats, swimming, death), avatars (yours when signed in, cached offline,
   the Rig Builder noob otherwise), our own PlayerModule and Animate.
-- [x] **Game API**: 74% of the members game scripts can reach (functions
-  66%, events 74%, properties 79%), counted from the API dump in
-  `docs/research/local-run/COVERAGE.md`. DataStores and MemoryStore are
+- [x] **Game API**: 92% of the members game scripts can reach (functions
+  93%, events 93%, properties 92%), counted from the API dump in
+  `docs/research/local-run/COVERAGE.md`. What's left is mostly Studio's
+  importer, test runner and debugger classes and Roblox-side services
+  (feature matching, web streams, queues). The Command Bar has every
+  `LocalUserSecurity` member real Studio's reaches (47 of 71; the rest is
+  `IXPService`, which Studio's Command Bar can't get either). DataStores and MemoryStore are
   live online and local offline, with a read-only guard for real games.
 - [x] **Conformance**: about 3,500 goldens recorded from a real server and
   client (`docs/research/local-run/CONFORMANCE.md`), 56 rows still off,

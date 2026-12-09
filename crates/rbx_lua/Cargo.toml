@@ -42,6 +42,8 @@ uuid = { version = "1", features = ["v4"] }
 # `utf8.graphemes`, a Roblox addition to Luau's utf8 library; already in the
 # build through the editor's text widgets.
 unicode-segmentation = "1"
+# Script:GetHash is the MD5 of its Source, the crate rbx_binary uses.
+md-5 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 # `CLOCK_THREAD_CPUTIME_ID`: script time on a script-paced run.

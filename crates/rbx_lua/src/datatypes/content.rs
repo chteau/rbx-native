@@ -53,7 +53,21 @@ impl UserData for LuaContent {
         });
     }
 
-    fn add_methods<M: UserDataMethods<Self>>(_methods: &mut M) {}
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        // As Studio prints one: `Content{SourceType=Uri, Uri=rbxassetid://1}`.
+        methods.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
+            Ok(match &this.0 {
+                Source::None => "Content{SourceType=None}".to_owned(),
+                Source::Uri(uri) => format!("Content{{SourceType=Uri, Uri={uri}}}"),
+                Source::Object(object) => {
+                    let tostring: mlua::Function = lua.globals().get("tostring")?;
+                    let name: String = tostring.call(object.clone())?;
+                    format!("Content{{SourceType=Object, Object={name}}}")
+                }
+                Source::Opaque(_) => "Content{SourceType=Opaque}".to_owned(),
+            })
+        });
+    }
 }
 
 pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
