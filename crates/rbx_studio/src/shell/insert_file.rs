@@ -48,7 +48,9 @@ impl Shell {
         let mut imports = Vec::new();
         let mut place = None;
         for path in paths.iter().cloned() {
-            if crate::playtests::repro::is_repro(&path) {
+            if crate::playtests::repro::is_repro(&path)
+                || crate::playtests::repro::is_run_recording(&path)
+            {
                 self.open_repro_window(path, cx);
             } else if is_model_file(&path) {
                 models.push(path);

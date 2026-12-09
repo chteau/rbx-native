@@ -6,9 +6,9 @@
 //! - `repro.json`, the [`Manifest`]: `format` is always `"rbxrepro"`,
 //!   `version` this layout's number (1), and `kind` which recording it
 //!   carries. `"rbxrec"` (a [`super::format`] file) is the only kind so
-//!   far; a later kind (Local Run's deterministic `.rbxnrec`) gets its own
-//!   name, and an editor that doesn't know a kind says so instead of
-//!   guessing. Then the editor version that wrote it, when (Unix seconds),
+//!   far, and an editor that doesn't know a kind says so instead of
+//!   guessing. A Local Run `.rbxnrec` carries its own place, so it opens
+//!   without an archive (see [`open_run`]). Then the editor version that wrote it, when (Unix seconds),
 //!   the sender's note, the recording's entry name, and `place`: its name,
 //!   the SHA-256 and size of the place bytes, the Roblox universe and place
 //!   ids when it is published, and `file`, the entry holding the place, or
@@ -321,10 +321,54 @@ pub(crate) fn open(
 /// [`open`] for the editor: the place goes in the OS temp folder, and a
 /// published place that was left out is looked for in Recent.
 pub(crate) fn open_for_editor(path: &Path) -> Result<Opened, String> {
-    open(path, &std::env::temp_dir().join("rbxnative-repro"), |id| {
+    open(path, &repro_root(), |id| {
         crate::home::recent()
             .into_iter()
             .find(|place| place.place_id == Some(id) && place.path.is_file())
             .map(|place| place.path)
     })
+}
+
+fn repro_root() -> PathBuf {
+    std::env::temp_dir().join("rbxnative-repro")
+}
+
+/// A Local Run recording (`rbx_sim::replay`), saved by Test › Save
+/// recording.
+pub(crate) const RUN_EXTENSION: &str = "rbxnrec";
+
+pub(crate) fn is_run_recording(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(RUN_EXTENSION))
+}
+
+/// A Local Run recording ready for an editor window: a copy of the place
+/// as the run started, which the window replays the recording over.
+#[derive(Debug)]
+pub(crate) struct OpenedRun {
+    pub(crate) file: PathBuf,
+    pub(crate) place: PathBuf,
+    pub(crate) recording: rbx_sim::replay::Recording,
+}
+
+/// Reads the `.rbxnrec` at `path` and writes the place it carries in a
+/// folder of its own under `root`.
+pub(crate) fn open_run(path: &Path, root: &Path) -> Result<OpenedRun, String> {
+    let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+    let recording = rbx_sim::replay::Recording::from_bytes(&bytes)?;
+    let dir = root.join(format!("{:016x}", crate::recovery::fnv1a(&bytes)));
+    std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    let place = dir.join(PLACE);
+    crate::save::write_atomic(&place, &recording.place)?;
+    Ok(OpenedRun {
+        file: path.to_path_buf(),
+        place,
+        recording,
+    })
+}
+
+/// [`open_run`] for the editor, into the OS temp folder.
+pub(crate) fn open_run_for_editor(path: &Path) -> Result<OpenedRun, String> {
+    open_run(path, &repro_root())
 }
