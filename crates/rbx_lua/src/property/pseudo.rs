@@ -328,8 +328,8 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
                 .into_lua(lua)
                 .map(Some)
         }
-        "BrickColor" => {
-            let Some((_, color)) = brick_color_target(ctx, referent)? else {
+        _ if brick_color_view(ctx, referent, name).is_some() => {
+            let Some((_, color)) = brick_color_target(ctx, referent, name)? else {
                 return Ok(None);
             };
             let rgb = match color {
@@ -369,28 +369,42 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
     }
 }
 
-/// Where a part's `BrickColor` really lives: `Color`, under whichever name
-/// the instance stores it (or its default), since Roblox derives the one
-/// from the other, the closest colour in the table, and saves only
-/// `Color`. `None` for a class with no `BrickColor`.
-fn brick_color_target(ctx: &Ctx, referent: Ref) -> Result<Option<(String, Variant)>> {
+/// The colour a `BrickColor` property is a view onto: a part's `BrickColor`
+/// onto `Color`, `BodyColors.HeadColor` onto `HeadColor3`. Roblox saves
+/// only the colour and derives the other, the closest one in the table.
+/// `None` for any other property.
+fn brick_color_view(ctx: &Ctx, referent: Ref, name: &str) -> Option<String> {
+    let dom = ctx.dom();
+    let class = dom.get(referent)?.class();
+    let database = ctx.database();
+    if database.resolve_property(class, name)?.value_type != "BrickColor" {
+        return None;
+    }
+    let color = match name {
+        "BrickColor" => "Color".to_owned(),
+        _ => format!("{name}3"),
+    };
+    database.resolve_property(class, &color)?;
+    Some(color)
+}
+
+/// Where a `BrickColor` view really lives (see [`brick_color_view`]): the
+/// colour, under whichever name the instance stores it, or its default.
+fn brick_color_target(ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<(String, Variant)>> {
+    let Some(color) = brick_color_view(ctx, referent, name) else {
+        return Ok(None);
+    };
     let dom = ctx.dom();
     let instance = dom.get(referent).ok_or_else(missing_instance)?;
-    let database = ctx.database();
-    if database
-        .resolve_property(instance.class(), "BrickColor")
-        .is_none()
-    {
-        return Ok(None);
-    }
-    Ok(database
-        .stored_or_default(instance, "Color")
+    Ok(ctx
+        .database()
+        .stored_or_default(instance, &color)
         .map(|(key, value)| (key.to_owned(), value.clone())))
 }
 
-fn brick_color_expected(value: &Value) -> mlua::Error {
+fn brick_color_expected(name: &str, value: &Value) -> mlua::Error {
     mlua::Error::runtime(format!(
-        "Unable to assign property BrickColor. BrickColor expected, got {}",
+        "Unable to assign property {name}. BrickColor expected, got {}",
         value.type_name()
     ))
 }
@@ -482,16 +496,16 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             write_cframe(ctx, referent, frame)?;
             Ok(true)
         }
-        "BrickColor" => {
-            let Some((key, color)) = brick_color_target(ctx, referent)? else {
+        _ if brick_color_view(ctx, referent, name).is_some() => {
+            let Some((key, color)) = brick_color_target(ctx, referent, name)? else {
                 return Ok(false);
             };
             let Value::UserData(data) = value else {
-                return Err(brick_color_expected(value));
+                return Err(brick_color_expected(name, value));
             };
             let brick_color = data
                 .borrow::<LuaBrickColor>()
-                .map_err(|_| brick_color_expected(value))?;
+                .map_err(|_| brick_color_expected(name, value))?;
             let [r, g, b] = brick_color.0.rgb;
             // In the representation `Color` already holds there: the saved
             // `Color3uint8`, or a `Color3` a hand-written file kept.
