@@ -1563,9 +1563,13 @@ fn run(
         if !timed.is_empty() {
             runs.push((timed, 1, true));
         }
-        if !authority.is_empty() {
-            runs.push((authority, PASSES, false));
-        }
+        // A session each: one test's load moves the prediction radius the
+        // next one would start with (PredictionRadius burns it to nothing).
+        runs.extend(
+            authority
+                .into_iter()
+                .map(|name| (vec![name], PASSES, false)),
+        );
         let handles: Vec<_> = runs
             .into_iter()
             .map(|(group, passes, paced)| {

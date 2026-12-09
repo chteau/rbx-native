@@ -11,7 +11,7 @@ properties2-tag-name-empty = une balise doit avoir un nom
 properties2-tag-nul = une balise ne peut pas contenir de caractère NUL
 properties2-tag-missing = { $name } ne fait pas partie des balises de cette instance
 # Server Authority replication limits
-properties2-replication-count = Avant les 63 derniers attributs : retiré au lancement d'un jeu Server Authority
-properties2-replication-payload = Au-delà de 1024 octets d'attributs : retiré au lancement d'un jeu Server Authority
-properties2-replication-name = Nom de plus de 50 caractères : retiré au lancement d'un jeu Server Authority
-properties2-replication-value = Valeur de plus de 50 caractères : retirée au lancement d'un jeu Server Authority
+properties2-replication-count = Avant les 63 derniers attributs : retiré au lancement d'un jeu Server Authority
+properties2-replication-payload = Au-delà de 1024 octets d'attributs : retiré au lancement d'un jeu Server Authority
+properties2-replication-name = Nom de plus de 50 caractères : retiré au lancement d'un jeu Server Authority
+properties2-replication-value = Valeur de plus de 50 caractères : retirée au lancement d'un jeu Server Authority

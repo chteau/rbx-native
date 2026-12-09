@@ -72,4 +72,4 @@ core-month-dec = déc.
 core-step-new-icon = Nouvelle icône
 
 # Attributs
-core-attributes-limits-help = Server Authority : au lancement du jeu, une instance ne garde que les 63 derniers de ses attributs, 1024 octets en tout, avec des noms et des valeurs texte de 50 caractères au plus. Les scripts peuvent ensuite aller jusqu'à 64.
+core-attributes-limits-help = Server Authority : au lancement du jeu, une instance ne garde que les 63 derniers de ses attributs, 1024 octets en tout, avec des noms et des valeurs texte de 50 caractères au plus. Les scripts peuvent ensuite aller jusqu'à 64.

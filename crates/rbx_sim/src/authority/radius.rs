@@ -8,7 +8,8 @@ use crate::FRAME_HZ;
 /// (Simulation radius) says, it "grows and shrinks based on the
 /// performance characteristics of the device": once a second, by what the
 /// client's simulation steps (bound functions and physics, replays
-/// included) cost on average over that second, over our own floor. The golden's numbers: from
+/// included) cost on average (this thread's CPU time) over that second, over our
+/// own floor. The golden's numbers: from
 /// nothing it grows 4 studs a second, past 32 by 5% a second up to about
 /// 988; a busy wait of 5 ms in a binding holds it, one of 8 ms or more
 /// shrinks it by 30% a second.

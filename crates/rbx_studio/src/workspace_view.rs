@@ -1995,10 +1995,7 @@ impl Render for WorkspaceView {
                 let notch = f32::from(event.delta.pixel_delta(px(1.)).y);
                 view.plugin_mouse_wheel(notch, event.position, scale, cx);
                 if event.modifiers.control
-                    && view
-                        .core_gui
-                        .authority
-                        .scrub(wheel_notches(event.delta) as f32)
+                    && view.core_gui.authority.scrub(wheel_notches(event.delta))
                 {
                     cx.notify();
                     return;

@@ -352,7 +352,7 @@ impl Simulation {
     /// Replays the frames predicted after `frame` from the state put back
     /// there, with the inputs each ran with.
     fn resimulate(&mut self, frame: u64) {
-        let started = std::time::Instant::now();
+        let started = rbx_lua::profiler::thread_cpu();
         let current = self.frame;
         self.resimulating = true;
         let mut steps = 0;
@@ -369,7 +369,8 @@ impl Simulation {
         self.resimulating = false;
         self.frame = current;
         self.predictor.tally.resimulated(current, steps);
-        self.radius.spend(started.elapsed().as_secs_f64());
+        self.radius
+            .spend((rbx_lua::profiler::thread_cpu() - started).as_secs_f64());
     }
 
     /// A frame's inputs put back on the client for a replayed frame: no

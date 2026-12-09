@@ -1334,7 +1334,9 @@ impl Simulation {
         self.animate(world_dt);
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
-        let simulation_started = std::time::Instant::now();
+        // CPU time, not wall: the radius follows what the step costs, not
+        // how busy the rest of the machine is.
+        let simulation_started = rbx_lua::profiler::thread_cpu();
         self.simulation_phase(started, dt);
 
         let physics_started = std::time::Instant::now();
@@ -1343,7 +1345,8 @@ impl Simulation {
             touches.extend(self.physics_step());
         }
         self.costs.physics += physics_started.elapsed();
-        self.radius.step(simulation_started.elapsed().as_secs_f64());
+        self.radius
+            .step((rbx_lua::profiler::thread_cpu() - simulation_started).as_secs_f64());
 
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();
