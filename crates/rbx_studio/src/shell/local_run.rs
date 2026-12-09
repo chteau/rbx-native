@@ -725,6 +725,9 @@ fn purchase_text(
         "MarketplaceService.PromptRobloxSubscriptionPurchase" => {
             t!("localrun-purchase-roblox-subscription").to_owned()
         }
+        "MarketplaceService.PromptVIPServerPurchase" => {
+            t!("localrun-purchase-private-server").to_owned()
+        }
         "MarketplaceService.PromptRobuxTransferAsync" => {
             let receiver = prompt.subscription.split(',').nth(1).unwrap_or("?");
             return (

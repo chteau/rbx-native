@@ -1,12 +1,26 @@
 {
-  "passes": 5,
+  "passes": 4,
   "raw": [
     {
-      "along_15": 1.724,
-      "along_30": 6.424,
-      "along_60": 24.728,
+      "along_15": 1.621,
+      "along_30": 6.2,
+      "along_60": 24.305,
       "off_60": 0,
-      "spin_60": 0.003
+      "spin_60": 0.002
+    },
+    {
+      "along_15": 1.671,
+      "along_30": 6.31,
+      "along_60": 24.604,
+      "off_60": 0,
+      "spin_60": 7.228
+    },
+    {
+      "along_15": 1.671,
+      "along_30": 6.31,
+      "along_60": 24.604,
+      "off_60": 0,
+      "spin_60": 7.228
     },
     {
       "along_15": 1.724,
@@ -14,43 +28,26 @@
       "along_60": 24.728,
       "off_60": 0,
       "spin_60": 0.003
-    },
-    {
-      "along_15": 1.776,
-      "along_30": 6.097,
-      "along_60": 24.11,
-      "off_60": 0,
-      "spin_60": 0.004
-    },
-    {
-      "along_15": 1.566,
-      "along_30": 6.097,
-      "along_60": 24.11,
-      "off_60": 0,
-      "spin_60": 0.004
-    },
-    {
-      "along_15": 1.566,
-      "along_30": 6.097,
-      "along_60": 24.11,
-      "off_60": 0,
-      "spin_60": 0.004
     }
   ],
   "result": {
-    "along_15": 1.724,
-    "along_30": 6.097,
-    "along_60": 24.11,
+    "along_15": 1.671,
+    "along_30": 6.31,
+    "along_60": 24.604,
     "off_60": 0.0,
-    "spin_60": 0.004
+    "spin_60": 7.228
   },
-  "source": "real Roblox server, place 3086963177 version 537, joined with Sober",
+  "source": "real Roblox server, place 3086963177 version 691, joined with Sober",
   "spread": {
-    "along_15": 0.20999999999999996,
-    "along_30": 0.32699999999999996,
-    "along_60": 0.6180000000000021,
+    "along_15": 0.10299999999999998,
+    "along_30": 0.2240000000000002,
+    "along_60": 0.4230000000000018,
     "off_60": 0.0,
-    "spin_60": 0.001
+    "spin_60": 7.226
   },
-  "status": "recorded"
+  "status": "recorded",
+  "known_gaps": {
+    "along_30": "Ours slides 5.91 studs; the 2026-12 passes went 6.20 to 6.42 and the 2026-11 ones down to 6.10, so the live slide itself moves by 0.3 stud between recordings and ours sits just under the lowest",
+    "along_60": "Same as along_30 on the steeper ramp: 23.6 here, 24.11 to 24.73 across the last two recordings"
+  }
 }

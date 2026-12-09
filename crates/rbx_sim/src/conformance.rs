@@ -824,6 +824,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[("*_land_speed", 0.5)],
     },
     Test {
+        name: "EditableCombine",
+        source: include_str!("../conformance/tests/EditableCombine.luau"),
+        tolerance: &[],
+    },
+    Test {
         name: "ServerAuthority",
         source: include_str!("../conformance/tests/ServerAuthority.luau"),
         tolerance: &[],

@@ -18,6 +18,7 @@ localrun-purchase-avatar-items-two = { $n } elfenn avatar ({ $detail })
 localrun-purchase-avatar-items-few = { $n } elfenn avatar ({ $detail })
 localrun-purchase-avatar-items-many = { $n } a elfennoù avatar ({ $detail })
 localrun-purchase-roblox-subscription = ur c'houmanant Roblox
+localrun-purchase-private-server = ur servijer prevez evit ar c'hoari-mañ
 localrun-transfer-title = Treuzkas Robux (amprou)
 localrun-transfer-text = { $who } a gas { $amount } Robux d'an implijer { $receiver }. Un amprou eo: Robux ebet ne fiñv.
 localrun-cancel-title = Nullañ ar c'houmanant (amprou)

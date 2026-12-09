@@ -16,6 +16,7 @@ localrun-purchase-avatar-items-one = { $n } itens de avatar ({ $detail })
 localrun-purchase-avatar-items-other = { $n } itens de avatar ({ $detail })
 localrun-purchase-avatar-items-many = { $n } de itens de avatar ({ $detail })
 localrun-purchase-roblox-subscription = uma assinatura do Roblox
+localrun-purchase-private-server = um servidor privado para esta experiência
 localrun-transfer-title = Transferência de Robux (teste)
 localrun-transfer-text = { $who } envia { $amount } Robux ao usuário { $receiver }. Isto é um teste: nenhum Robux é movido.
 localrun-cancel-title = Cancelar assinatura (teste)

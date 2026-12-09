@@ -1,6 +1,27 @@
 {
-  "passes": 2,
+  "passes": 4,
   "raw": [
+    {
+      "_frames": 4,
+      "connection_type": "RBXScriptConnection",
+      "data": "1,x",
+      "delivered_within_10s": true,
+      "message_big": "MessagingService:PublishAsync(): Cannot publish, data exceeded 1kb",
+      "message_function": "MessagingService:PublishAsync(): Cannot publish message, can only accept valid UTF-8 characters.",
+      "message_instance": "MessagingService:PublishAsync(): Cannot publish message, can only accept valid UTF-8 characters.",
+      "message_keys": "Data,Sent",
+      "plain": "plain",
+      "publish": "ok",
+      "received": 1,
+      "second_after_disconnect": 1,
+      "second_subscriber": 1,
+      "sent_close": true,
+      "sent_type": "number",
+      "subscribe_not_function": "Unable to cast double to Function",
+      "subscribe_topic_long": "MessagingService: Topic names cannot be more than 80 characters.",
+      "topic_80": "ok",
+      "topic_long": "MessagingService: Topic names cannot be more than 80 characters."
+    },
     {
       "_frames": 0,
       "connection_type": "RBXScriptConnection",
@@ -42,10 +63,31 @@
       "subscribe_topic_long": "MessagingService: Topic names cannot be more than 80 characters.",
       "topic_80": "ok",
       "topic_long": "MessagingService: Topic names cannot be more than 80 characters."
+    },
+    {
+      "_frames": 2,
+      "connection_type": "RBXScriptConnection",
+      "data": "1,x",
+      "delivered_within_10s": true,
+      "message_big": "MessagingService:PublishAsync(): Cannot publish, data exceeded 1kb",
+      "message_function": "MessagingService:PublishAsync(): Cannot publish message, can only accept valid UTF-8 characters.",
+      "message_instance": "MessagingService:PublishAsync(): Cannot publish message, can only accept valid UTF-8 characters.",
+      "message_keys": "Data,Sent",
+      "plain": "plain",
+      "publish": "ok",
+      "received": 1,
+      "second_after_disconnect": 1,
+      "second_subscriber": 1,
+      "sent_close": true,
+      "sent_type": "number",
+      "subscribe_not_function": "Unable to cast double to Function",
+      "subscribe_topic_long": "MessagingService: Topic names cannot be more than 80 characters.",
+      "topic_80": "ok",
+      "topic_long": "MessagingService: Topic names cannot be more than 80 characters."
     }
   ],
   "result": {
-    "_frames": 0.0,
+    "_frames": 2.0,
     "connection_type": "RBXScriptConnection",
     "data": "1,x",
     "delivered_within_10s": true,
@@ -65,9 +107,9 @@
     "topic_80": "ok",
     "topic_long": "MessagingService: Topic names cannot be more than 80 characters."
   },
-  "source": "real Roblox server, place 3086963177 version 582, joined with Sober",
+  "source": "real Roblox server, place 3086963177 version 691, joined with Sober",
   "spread": {
-    "_frames": 0.0,
+    "_frames": 4.0,
     "received": 0.0,
     "second_after_disconnect": 0.0,
     "second_subscriber": 0.0

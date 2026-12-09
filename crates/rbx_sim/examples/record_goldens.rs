@@ -138,7 +138,9 @@ fn main() {
 
     let mut lines = Vec::new();
     let verbose = std::env::var_os("RECORD_VERBOSE").is_some();
-    let deadline = Instant::now() + Duration::from_secs(1800);
+    // A pass of the whole suite takes about eight minutes on a live server.
+    let budget = Duration::from_secs(600 + 600 * u64::from(passes));
+    let deadline = Instant::now() + budget;
     let finished = loop {
         match channel.events().recv_timeout(Duration::from_millis(500)) {
             Ok(Uplink::Log {
@@ -172,7 +174,10 @@ fn main() {
             break false;
         }
         if Instant::now() > deadline {
-            say("30 minutes without the suite finishing");
+            say(&format!(
+                "{} minutes without the suite finishing",
+                budget.as_secs() / 60
+            ));
             break false;
         }
     };

@@ -1699,11 +1699,12 @@ impl Humanoids {
                     v[2] - f[2],
                 ])))
             }
-            // Not switched on in live servers yet (NewApis
-            // `collide_on_death`).
-            "GetCanCollideOnDeath" => {
-                Err("Humanoid:GetCanCollideOnDeath is not yet enabled".into())
-            }
+            // With no AvatarRules in the game a live server answers the
+            // default it's given, for every part (NewApis `collide_on_death`).
+            "GetCanCollideOnDeath" => Ok(CallReply::value(Arg::Bool(matches!(
+                args.get(1),
+                Some(Arg::Bool(true))
+            )))),
             "TakeDamage" => {
                 let amount = match args.first() {
                     Some(Arg::Number(n)) => *n,

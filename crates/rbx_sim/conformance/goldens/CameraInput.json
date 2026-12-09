@@ -1,77 +1,67 @@
 {
-  "passes": 5,
+  "passes": 4,
   "raw": [
     {
       "focus_above_root": 1.500000238418579,
       "start_distance": 12.500000953674316,
       "start_pitch": -15.000001680812602,
-      "turn_per_100px": -55.61998203320951,
-      "wall_margin": -0.09999227523803712,
-      "zoom_back_1": 12.499999046325684,
-      "zoom_in_1": 7.66666841506958,
-      "zoom_out_1": 19.75000381469727
-    },
-    {
-      "focus_above_root": 1.500000238418579,
-      "start_distance": 11.03125,
-      "start_pitch": -14.999999913029553,
-      "turn_per_100px": -55.61998203320951,
+      "turn_per_100px": -55.6199727426266,
       "wall_margin": -0.09999275207519533,
       "zoom_back_1": 12.5,
-      "zoom_in_1": 7.666666507720947,
+      "zoom_in_1": 7.6666669845581055,
       "zoom_out_1": 19.75000381469727
     },
     {
       "focus_above_root": 1.500000238418579,
-      "start_distance": 11.03125,
+      "start_distance": 19.75000381469727,
+      "start_pitch": -15.000001680812602,
+      "turn_per_100px": -55.6199727426266,
+      "wall_margin": -0.0999908447265625,
+      "zoom_back_1": 19.75000381469727,
+      "zoom_in_1": 12.5,
+      "zoom_out_1": 30.625
+    },
+    {
+      "focus_above_root": 1.500000238418579,
+      "start_distance": 19.75,
       "start_pitch": -14.999999913029553,
-      "turn_per_100px": -55.61998203320951,
-      "wall_margin": -0.09999275207519533,
-      "zoom_back_1": 12.5,
-      "zoom_in_1": 7.666667938232422,
-      "zoom_out_1": 19.75000381469727
+      "turn_per_100px": 0,
+      "wall_margin": -8.326889038085938,
+      "zoom_back_1": 19.75,
+      "zoom_in_1": 12.500000953674316,
+      "zoom_out_1": 30.625
     },
     {
       "focus_above_root": 1.500000238418579,
-      "start_distance": 11.031250953674316,
+      "start_distance": 19.75000381469727,
       "start_pitch": -15.000001680812602,
-      "turn_per_100px": -55.61998203320951,
-      "wall_margin": -0.09999275207519533,
-      "zoom_back_1": 12.499998092651367,
-      "zoom_in_1": 7.6666669845581055,
-      "zoom_out_1": 19.75
-    },
-    {
-      "focus_above_root": 1.500000238418579,
-      "start_distance": 11.031250953674316,
-      "start_pitch": -15.000001680812602,
-      "turn_per_100px": -55.61998203320951,
-      "wall_margin": -0.09999275207519533,
-      "zoom_back_1": 12.500000953674316,
-      "zoom_in_1": 7.6666669845581055,
-      "zoom_out_1": 19.749996185302734
+      "turn_per_100px": -55.6199727426266,
+      "wall_margin": -0.0999908447265625,
+      "zoom_back_1": 19.75,
+      "zoom_in_1": 12.500000953674316,
+      "zoom_out_1": 30.625
     }
   ],
   "result": {
     "focus_above_root": 1.500000238418579,
-    "start_distance": 11.031250953674316,
+    "start_distance": 19.75000381469727,
     "start_pitch": -15.000001680812602,
-    "turn_per_100px": -55.61998203320951,
-    "wall_margin": -0.09999275207519533,
-    "zoom_back_1": 12.5,
-    "zoom_in_1": 7.6666669845581055,
-    "zoom_out_1": 19.75000381469727
+    "turn_per_100px": -55.6199727426266,
+    "wall_margin": -0.0999908447265625,
+    "zoom_back_1": 19.75,
+    "zoom_in_1": 12.500000953674316,
+    "zoom_out_1": 30.625
   },
-  "source": "real Roblox server, place 3086963177 version 549, joined with Sober",
+  "source": "real Roblox server, place 3086963177 version 693, joined with Sober",
   "spread": {
     "focus_above_root": 0.0,
-    "start_distance": 1.4687509536743164,
+    "start_distance": 7.250002861022953,
     "start_pitch": 1.7677830488338486e-6,
-    "turn_per_100px": 0.0,
-    "wall_margin": 4.76837158203125e-7,
-    "zoom_back_1": 2.86102294921875e-6,
-    "zoom_in_1": 1.9073486328125e-6,
-    "zoom_out_1": 7.629394534802714e-6
+    "turn_per_100px": 55.6199727426266,
+    "wall_margin": 8.226898193359375,
+    "zoom_back_1": 7.250003814697269,
+    "zoom_in_1": 4.833333969116211,
+    "zoom_out_1": 10.87499618530273
   },
   "status": "recorded"
 }

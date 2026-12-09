@@ -2,7 +2,11 @@
 //! `ImageAlphaType` locks, with the arithmetic the EditableApi and
 //! EditableImageDraw goldens come out of (single precision, mostly
 //! truncating; `Multiply` rounds up; `NormalMapBlend` works on normals
-//! decoded as `(c - 128) / 127`).
+//! decoded as `(c - 128) / 127`). The separable modes (`Darken` to
+//! `Difference`) are the EditableCombine golden's: the usual formulas in
+//! whole bytes, SoftLight the W3C one, the result moved toward by the
+//! paint's alpha and truncated, and the alpha bytes blended the same way
+//! but not faded.
 
 use mlua::{Result, Value};
 
@@ -18,6 +22,51 @@ pub(crate) enum Combine {
     Multiply,
     Subtract,
     NormalMap,
+    Separable(Separable),
+}
+
+/// The blend modes that work channel by channel, alpha included.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Separable {
+    Darken,
+    Lighten,
+    Screen,
+    Overlay,
+    SoftLight,
+    HardLight,
+    Difference,
+}
+
+impl Separable {
+    /// `d` under `s`, both whole bytes.
+    fn blend(self, d: u32, s: u32) -> u32 {
+        let overlay = |b: u32, t: u32| match b < 128 {
+            true => 2 * t * b / 255,
+            false => 255 - 2 * (255 - t) * (255 - b) / 255,
+        };
+        match self {
+            Separable::Darken => d.min(s),
+            Separable::Lighten => d.max(s),
+            Separable::Screen => 255 - (255 - s) * (255 - d) / 255,
+            Separable::Overlay => overlay(d, s),
+            Separable::HardLight => overlay(s, d),
+            Separable::Difference => d.abs_diff(s),
+            Separable::SoftLight => {
+                let (b, t) = (d as f32 / 255.0, s as f32 / 255.0);
+                let v = if t <= 0.5 {
+                    b - (1.0 - 2.0 * t) * b * (1.0 - b)
+                } else {
+                    let g = if b <= 0.25 {
+                        ((16.0 * b - 12.0) * b + 4.0) * b
+                    } else {
+                        b.sqrt()
+                    };
+                    b + (2.0 * t - 1.0) * (g - b)
+                };
+                (v * 255.0) as u32
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -57,6 +106,13 @@ pub(crate) fn combine(value: &Value, default: Combine, method: &str) -> Result<C
         "Multiply" => Combine::Multiply,
         "Subtract" => Combine::Subtract,
         "NormalMapBlend" => Combine::NormalMap,
+        "Darken" => Combine::Separable(Separable::Darken),
+        "Lighten" => Combine::Separable(Separable::Lighten),
+        "Screen" => Combine::Separable(Separable::Screen),
+        "Overlay" => Combine::Separable(Separable::Overlay),
+        "SoftLight" => Combine::Separable(Separable::SoftLight),
+        "HardLight" => Combine::Separable(Separable::HardLight),
+        "Difference" => Combine::Separable(Separable::Difference),
         _ => {
             return Err(mlua::Error::runtime(format!(
                 "EditableImage:{method}: the requested Enum.ImageCombineType is not yet supported"
@@ -168,6 +224,13 @@ impl Paint {
                 });
                 [r, g, b, d_alpha + (s_alpha - d_alpha) * a]
             }
+            Combine::Separable(mode) => {
+                let toward = |d: f32, s: f32, by: f32| {
+                    d + ((mode.blend(d as u32, s.round() as u32) as f32 - d) * by).trunc()
+                };
+                let [r, g, b] = std::array::from_fn(|i| toward(d[i], self.rgb[i], a));
+                [r, g, b, toward(d_alpha, s_alpha, coverage)]
+            }
         };
         let old = [pixel[0], pixel[1], pixel[2], pixel[3]];
         for (byte, value) in pixel.iter_mut().zip(out) {
@@ -189,6 +252,34 @@ mod tests {
         let mut pixel = dest;
         Paint::texel(&src, mode, Lock::None).apply(&mut pixel, 1.0);
         pixel
+    }
+
+    #[test]
+    fn separable_blends_match_roblox() {
+        // EditableCombine's rows for canvas 1 and paint 1 at Transparency
+        // 0.25 (alpha byte 192), and over a half transparent canvas.
+        let (dest, src) = ([100, 150, 200, 255], [200, 100, 50, 192]);
+        let rows = [
+            (Separable::Darken, [100, 113, 88, 192]),
+            (Separable::Lighten, [175, 150, 200, 255]),
+            (Separable::Screen, [191, 181, 208, 255]),
+            (Separable::Overlay, [142, 134, 176, 255]),
+            (Separable::SoftLight, [124, 140, 180, 255]),
+            (Separable::HardLight, [167, 126, 109, 255]),
+            (Separable::Difference, [100, 75, 163, 63]),
+        ];
+        for (mode, want) in rows {
+            assert_eq!(draw(dest, src, Combine::Separable(mode)), want);
+        }
+        let half = [100, 150, 200, 128];
+        assert_eq!(
+            draw(half, src, Combine::Separable(Separable::SoftLight)),
+            [124, 140, 180, 154]
+        );
+        assert_eq!(
+            draw(half, src, Combine::Separable(Separable::Screen)),
+            [191, 181, 208, 224]
+        );
     }
 
     #[test]
