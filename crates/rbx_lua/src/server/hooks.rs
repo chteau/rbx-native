@@ -50,6 +50,8 @@ end
 "#;
 
 const RUN_SERVICE_SIGNALS: &[&str] = &[
+    "Misprediction",
+    "Rollback",
     "PreRender",
     "RenderStepped",
     "PreAnimation",
@@ -280,6 +282,35 @@ fn break_joints(lua: &Lua, physics: &dyn Physics, parts: &[Ref]) -> Result<()> {
     Ok(())
 }
 
+/// An instance argument.
+fn instance_arg(value: &Value) -> Result<Ref> {
+    value
+        .as_userdata()
+        .and_then(|u| u.borrow::<LuaInstance>().ok())
+        .map(|i| i.referent())
+        .ok_or_else(|| mlua::Error::runtime("Argument 1 missing or nil"))
+}
+
+/// An `Enum.<enum_name>` item argument, as its value; anything else is
+/// refused (the ServerAuthority golden's `client_set_bad`: "Unable to cast
+/// double to PredictionMode").
+fn enum_arg(lua: &Lua, value: &Value, enum_name: &str) -> Result<u32> {
+    let refused = |what: &str| mlua::Error::runtime(format!("Unable to cast {what} to {enum_name}"));
+    match arg::from_lua(value) {
+        Arg::Enum { enum_name: e, item } if e == enum_name => crate::engine::engine(lua)
+            .ctx
+            .database()
+            .enum_value(enum_name, &item)
+            .ok_or_else(|| refused("EnumItem")),
+        Arg::Enum { .. } => Err(refused("EnumItem")),
+        _ => Err(refused(match value {
+            Value::Integer(_) | Value::Number(_) => "double",
+            Value::Boolean(_) => "bool",
+            other => other.type_name(),
+        })),
+    }
+}
+
 fn flag(lua: &Lua, on: bool) -> Result<Option<Value>> {
     method(lua, move |_, _: MultiValue| Ok(on))
 }
@@ -380,6 +411,66 @@ impl ServerHooks {
             // Studio's Run and Play: running, in Studio, a server's VM or
             // a client's.
             "IsStudio" | "IsRunning" | "IsRunMode" => flag(lua, true),
+            // Locked to Roblox's own tests (the ServerAuthority golden).
+            "FrameNumber" => Err(mlua::Error::runtime(
+                "The current thread cannot read 'FrameNumber' (lacking capability InternalTest)",
+            )),
+            "IsResimulating" => method(lua, |lua, _: MultiValue| {
+                Ok(crate::engine::simulation::resimulating(lua))
+            }),
+            "BindToSimulation" => method(lua, |lua, args: MultiValue| {
+                let mut args = args.into_iter().skip(1);
+                let Some(Value::Function(callback)) = args.next() else {
+                    return Err(mlua::Error::runtime("Argument 1 missing or nil"));
+                };
+                let frequency = match args.next() {
+                    None | Some(Value::Nil) => None,
+                    Some(value) => Some(enum_arg(lua, &value, "StepFrequency")?),
+                };
+                let priority = match args.next() {
+                    None | Some(Value::Nil) => 2000,
+                    Some(Value::Integer(n)) => n as i64,
+                    Some(Value::Number(n)) => n as i64,
+                    Some(other) => {
+                        return Err(mlua::Error::runtime(format!(
+                            "Unable to cast {} to int",
+                            other.type_name()
+                        )))
+                    }
+                };
+                crate::engine::simulation::bind(lua, callback, frequency, priority)
+            }),
+            "GetPredictionStatus" => {
+                let physics = self.physics.clone();
+                method(lua, move |lua, (_, instance): (Value, Value)| {
+                    let instance = instance_arg(&instance)?;
+                    let status = physics.prediction_status(instance);
+                    let ctx = crate::engine::engine(lua).ctx.clone();
+                    let item = ctx
+                        .database()
+                        .enum_name("PredictionStatus", status)
+                        .unwrap_or("None")
+                        .to_owned();
+                    arg::to_lua(
+                        lua,
+                        &ctx,
+                        &Arg::Enum {
+                            enum_name: "PredictionStatus".into(),
+                            item,
+                        },
+                    )
+                })
+            }
+            "SetPredictionMode" => {
+                let physics = self.physics.clone();
+                method(lua, move |lua, (_, instance, mode): (Value, Value, Value)| {
+                    let instance = instance_arg(&instance)?;
+                    let mode = enum_arg(lua, &mode, "PredictionMode")?;
+                    physics
+                        .set_prediction_mode(instance, mode)
+                        .map_err(mlua::Error::runtime)
+                })
+            }
             "IsServer" => flag(lua, !client),
             "IsClient" => flag(lua, client),
             "IsEdit" => flag(lua, false),
@@ -655,10 +746,9 @@ fn not_scriptable(ctx: &Ctx, referent: Ref, class: &str, key: &str) -> Result<()
     if !hidden {
         return Ok(());
     }
-    let name = ctx
-        .dom()
-        .get(referent)
-        .map_or_else(String::new, |i| i.name().to_owned());
+    // Named by its full name, as for any member it lacks (the
+    // ServerAuthority golden's `client_read_mode`).
+    let name = crate::instance::tree::full_name(&ctx.dom(), referent).unwrap_or_default();
     Err(mlua::Error::runtime(format!(
         "{key} is not a valid member of {class} \"{name}\""
     )))

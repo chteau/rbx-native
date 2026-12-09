@@ -130,6 +130,7 @@ impl UserData for LuaGame {
             instance_list(lua, &this.ctx, found)
         });
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
+            crate::engine::simulation::check_index(lua, this.ctx.database(), "DataModel", &key)?;
             match key.as_str() {
                 "Name" => return "game".into_lua(lua),
                 "ClassName" => return "DataModel".into_lua(lua),

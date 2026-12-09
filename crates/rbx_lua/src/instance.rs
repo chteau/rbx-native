@@ -573,6 +573,12 @@ impl UserData for LuaInstance {
         });
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             crate::engine::parallel::check_method(lua, &key)?;
+            crate::engine::simulation::check_index(
+                lua,
+                this.ctx.database(),
+                &this.class()?,
+                &key,
+            )?;
             match key.as_str() {
                 "Name" => return this.instance_name()?.into_lua(lua),
                 // `className` is the old spelling, still answered.
@@ -643,6 +649,7 @@ impl UserData for LuaInstance {
                     &this.class()?,
                     &key,
                 )?;
+                crate::engine::simulation::check_write(lua, &this.ctx, this.referent, &key)?;
                 match key.as_str() {
                     "Name" => {
                         // A number is written as its text, as for any

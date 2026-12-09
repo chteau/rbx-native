@@ -104,6 +104,30 @@ function M.member(class, id, key)
 	return nil, false
 end
 
+-- Server Authority: the state of every InputAction under `player` (what a
+-- client sends for a frame), and states put back, firing as input would,
+-- or `quiet` for a resimulated frame.
+function M.states(player)
+	local out = {}
+	for _, action in player:GetDescendants() do
+		if action:IsA("InputAction") then
+			table.insert(out, { action, getState(action) })
+		end
+	end
+	return out
+end
+
+function M.restore(list, quiet)
+	for _, entry in list do
+		local action, value = entry[1], entry[2]
+		if quiet then
+			states[host.id(action)] = value
+		else
+			setState(action, value)
+		end
+	end
+end
+
 function M.set(_, id, key)
 	if key == "Type" then
 		states[id] = nil
