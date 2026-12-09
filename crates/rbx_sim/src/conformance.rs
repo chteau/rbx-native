@@ -829,6 +829,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[],
     },
     Test {
+        name: "PathfindingCosts",
+        source: include_str!("../conformance/tests/PathfindingCosts.luau"),
+        tolerance: &[("*", 2.0), ("*_length", 6.0)],
+    },
+    Test {
         name: "ServerAuthority",
         source: include_str!("../conformance/tests/ServerAuthority.luau"),
         tolerance: &[],

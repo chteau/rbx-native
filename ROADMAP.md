@@ -3801,8 +3801,9 @@ and written down as goldens. Plan and status in
   not Roblox's, so a game that's slow here shrinks it at its own pace;
   the stitch id is ours (class, source, frame and call order per script),
   Roblox's isn't documented.
-- [ ] 📋 **Still open**: the off conformance rows (buoyancy, pathfinding,
-  terrain edges, BallSocket drift, jump apex), plugins inside a run,
+- [ ] 📋 **Still open**: the off conformance rows (buoyancy, terrain
+  edges, BallSocket drift, jump apex; pathfinding is down to one cost that
+  depends on where Roblox's navmesh tiles fall), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
   controllers, `FieldOfViewMode` keeping its angle when the window resizes
   (not measured), and see-through
