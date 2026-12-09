@@ -828,6 +828,11 @@ pub const TESTS: &[Test] = &[
         source: include_str!("../conformance/tests/EditableCombine.luau"),
         tolerance: &[],
     },
+    Test {
+        name: "PathfindingCosts",
+        source: include_str!("../conformance/tests/PathfindingCosts.luau"),
+        tolerance: &[("*", 2.0), ("*_length", 6.0)],
+    },
 ];
 
 /// The folder in `ReplicatedStorage` holding the client halves of the

@@ -3741,8 +3741,9 @@ and written down as goldens. Plan and status in
   textured MeshPart shows its image's own colour where the image is clear
   (only an R15 body part shows its Color there), and a see-through Neon part
   draws at Studio's brightness with no glow, both measured in Studio 0.748.
-- [ ] 📋 **Still open**: the off conformance rows (buoyancy, pathfinding,
-  terrain edges, BallSocket drift, jump apex), plugins inside a run,
+- [ ] 📋 **Still open**: the off conformance rows (buoyancy, terrain
+  edges, BallSocket drift, jump apex; pathfinding is down to one cost that
+  depends on where Roblox's navmesh tiles fall), plugins inside a run,
   `CollectionService:CreateCollection`, `ControllerManager` character
   controllers, `FieldOfViewMode` keeping its angle when the window resizes
   (not measured), opening a `.rbxnrec` in the repro viewer, and see-through
