@@ -3613,7 +3613,7 @@ and written down as goldens. Plan and status in
   room. The MCP tools (start_stop_play, execute_luau on Client and
   Server, the tree tools, character_navigation and the keyboard and
   mouse tools) work on it too.
-- [x] **Runtime**: a server VM and a client VM per player on Luau 0.748
+- [x] **Runtime**: a server VM and a client VM per player on Luau 0.749
   with Roblox's flags, Deferred signals, Roblox's wait and timeout rules,
   our own replication (FilteringEnabled, ordering, network ownership,
   RemoteEvent/RemoteFunction argument rules), StreamingEnabled.
