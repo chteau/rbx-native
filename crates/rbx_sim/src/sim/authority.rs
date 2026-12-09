@@ -131,7 +131,8 @@ impl Simulation {
                 continue;
             };
             let v = |name| {
-                let [x, y, z] = crate::humanoid::vector(&dom, self.db, part, name).map(|c| c as f32);
+                let [x, y, z] =
+                    crate::humanoid::vector(&dom, self.db, part, name).map(|c| c as f32);
                 rbx_dom::Vector3Data { x, y, z }
             };
             snapshot.poses.insert(
@@ -189,9 +190,7 @@ impl Simulation {
             } else if modes.contains(&ON) {
                 true
             } else {
-                let own = character.is_some_and(|c| {
-                    assembly.iter().any(|p| descends(&dom, *p, c))
-                });
+                let own = character.is_some_and(|c| assembly.iter().any(|p| descends(&dom, *p, c)));
                 own || root.is_some_and(|(_, at)| {
                     part_position(&dom, assembly[0]).is_some_and(|p| {
                         let d: f64 = (0..3).map(|i| (p[i] - at[i]).powi(2)).sum();

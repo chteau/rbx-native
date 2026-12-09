@@ -98,7 +98,12 @@ impl UserData for LuaGame {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("GetService", |lua, this, class: String| {
-            crate::engine::simulation::check_index(lua, this.ctx.database(), "DataModel", "GetService")?;
+            crate::engine::simulation::check_index(
+                lua,
+                this.ctx.database(),
+                "DataModel",
+                "GetService",
+            )?;
             this.get_service(lua, &class)
         });
         either(
@@ -221,7 +226,12 @@ impl UserData for LuaGame {
             },
         );
         methods.add_method("FindService", |lua, this, class: String| {
-            crate::engine::simulation::check_index(lua, this.ctx.database(), "DataModel", "FindService")?;
+            crate::engine::simulation::check_index(
+                lua,
+                this.ctx.database(),
+                "DataModel",
+                "FindService",
+            )?;
             if this.ctx.database().class(&class).is_none() {
                 return Err(not_a_service(&class));
             }

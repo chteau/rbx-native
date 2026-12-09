@@ -1019,9 +1019,10 @@ impl Session {
             client.down.reliable(sent, &network.down, rtt, rest);
             if authority {
                 let snapshot = server.authoritative(&client.predicts);
-                let _ = client
-                    .down
-                    .unreliable(sent, &network.down, Down::Authority(sent, snapshot));
+                let _ =
+                    client
+                        .down
+                        .unreliable(sent, &network.down, Down::Authority(sent, snapshot));
             }
 
             let client_started = std::time::Instant::now();

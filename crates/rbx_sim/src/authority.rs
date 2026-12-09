@@ -114,8 +114,11 @@ pub(crate) fn mispredicted(
         .filter(|(p, _)| roots.contains(p))
         .any(|(part, server)| {
             predicted.poses.get(part).is_some_and(|mine| {
-                far(mine.cframe.position, server.cframe.position, POSITION_TOLERANCE)
-                    || turned(&mine.cframe, &server.cframe)
+                far(
+                    mine.cframe.position,
+                    server.cframe.position,
+                    POSITION_TOLERANCE,
+                ) || turned(&mine.cframe, &server.cframe)
                     || far(mine.linear, server.linear, VELOCITY_TOLERANCE)
                     || far(mine.angular, server.angular, VELOCITY_TOLERANCE)
             })

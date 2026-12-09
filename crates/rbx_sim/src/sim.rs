@@ -129,7 +129,6 @@ pub struct Simulation {
     /// A Server Authority client's inputs as its simulation phase left
     /// them this frame: what the server runs the frame with.
     ran: crate::authority::Inputs,
-
 }
 
 /// The most frames the world catches up after a frame that overran.
@@ -190,7 +189,6 @@ impl Simulation {
             resimulating: false,
             predictor: Default::default(),
             ran: Default::default(),
-
         })
     }
 
@@ -1766,7 +1764,9 @@ impl Simulation {
             shared.humanoids.sync(&mut dom, self.db);
             shared.humanoids.camera_relative = match (self.role, shared.players.local) {
                 (Role::Client, Some(player)) if shared.humanoids.rotation_camera_relative => {
-                    crate::input::camera_facing(&dom, player).into_iter().collect()
+                    crate::input::camera_facing(&dom, player)
+                        .into_iter()
+                        .collect()
                 }
                 _ => std::mem::take(&mut self.facing),
             };

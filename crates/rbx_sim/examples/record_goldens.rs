@@ -133,8 +133,8 @@ fn main() {
         say(&format!("client behind {ms} ms each way"));
         shaper
     });
-    let game = ClientProcess::spawn_with(launcher, &join_uri(place, &session), &options)
-        .expect("launch");
+    let game =
+        ClientProcess::spawn_with(launcher, &join_uri(place, &session), &options).expect("launch");
 
     let mut lines = Vec::new();
     let verbose = std::env::var_os("RECORD_VERBOSE").is_some();

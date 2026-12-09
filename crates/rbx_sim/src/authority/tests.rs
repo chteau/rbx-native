@@ -29,15 +29,27 @@ fn at(parts: &[(Ref, f32)]) -> Snapshot {
 #[test]
 fn a_pose_within_tolerance_is_no_misprediction() {
     let part = Ref::new(7);
-    assert!(!mispredicted(&at(&[(part, 1.0)]), &at(&[(part, 1.005)]), &[part].into()));
-    assert!(mispredicted(&at(&[(part, 1.0)]), &at(&[(part, 1.5)]), &[part].into()));
+    assert!(!mispredicted(
+        &at(&[(part, 1.0)]),
+        &at(&[(part, 1.005)]),
+        &[part].into()
+    ));
+    assert!(mispredicted(
+        &at(&[(part, 1.0)]),
+        &at(&[(part, 1.5)]),
+        &[part].into()
+    ));
 }
 
 #[test]
 fn only_what_the_server_reported_is_checked() {
     let (a, b) = (Ref::new(1), Ref::new(2));
     // `b` is predicted but the server said nothing of it this frame.
-    assert!(!mispredicted(&at(&[(a, 0.0), (b, 9.0)]), &at(&[(a, 0.0)]), &[a, b].into()));
+    assert!(!mispredicted(
+        &at(&[(a, 0.0), (b, 9.0)]),
+        &at(&[(a, 0.0)]),
+        &[a, b].into()
+    ));
 }
 
 #[test]

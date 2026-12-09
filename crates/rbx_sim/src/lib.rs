@@ -7,9 +7,9 @@
 
 pub mod animation;
 pub mod audio;
-mod authority;
 mod audio_api;
 pub mod audio_graph;
+mod authority;
 pub mod bots;
 
 /// What a script asked of a `ParticleEmitter` beyond its properties.

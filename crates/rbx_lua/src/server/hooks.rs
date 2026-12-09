@@ -295,7 +295,8 @@ fn instance_arg(value: &Value) -> Result<Ref> {
 /// refused (the ServerAuthority golden's `client_set_bad`: "Unable to cast
 /// double to PredictionMode").
 fn enum_arg(lua: &Lua, value: &Value, enum_name: &str) -> Result<u32> {
-    let refused = |what: &str| mlua::Error::runtime(format!("Unable to cast {what} to {enum_name}"));
+    let refused =
+        |what: &str| mlua::Error::runtime(format!("Unable to cast {what} to {enum_name}"));
     match arg::from_lua(value) {
         Arg::Enum { enum_name: e, item } if e == enum_name => crate::engine::engine(lua)
             .ctx
@@ -429,7 +430,7 @@ impl ServerHooks {
                 };
                 let priority = match args.next() {
                     None | Some(Value::Nil) => 2000,
-                    Some(Value::Integer(n)) => n as i64,
+                    Some(Value::Integer(n)) => n,
                     Some(Value::Number(n)) => n as i64,
                     Some(other) => {
                         return Err(mlua::Error::runtime(format!(
@@ -463,13 +464,16 @@ impl ServerHooks {
             }
             "SetPredictionMode" => {
                 let physics = self.physics.clone();
-                method(lua, move |lua, (_, instance, mode): (Value, Value, Value)| {
-                    let instance = instance_arg(&instance)?;
-                    let mode = enum_arg(lua, &mode, "PredictionMode")?;
-                    physics
-                        .set_prediction_mode(instance, mode)
-                        .map_err(mlua::Error::runtime)
-                })
+                method(
+                    lua,
+                    move |lua, (_, instance, mode): (Value, Value, Value)| {
+                        let instance = instance_arg(&instance)?;
+                        let mode = enum_arg(lua, &mode, "PredictionMode")?;
+                        physics
+                            .set_prediction_mode(instance, mode)
+                            .map_err(mlua::Error::runtime)
+                    },
+                )
             }
             "IsServer" => flag(lua, !client),
             "IsClient" => flag(lua, client),

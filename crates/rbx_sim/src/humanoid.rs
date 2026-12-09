@@ -1006,7 +1006,13 @@ impl Humanoids {
 
     /// A Server Authority input's move for `id`: `Humanoid:Move` as the
     /// client's controls left it, in world space.
-    pub(crate) fn steer_input(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref, dir: [f64; 3]) {
+    pub(crate) fn steer_input(
+        &mut self,
+        dom: &mut WeakDom,
+        db: &ReflectionDatabase,
+        id: Ref,
+        dir: [f64; 3],
+    ) {
         if self.register(dom, db, id) {
             if let Some(c) = self.characters.get_mut(&id) {
                 c.walk_to = None;

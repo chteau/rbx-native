@@ -94,7 +94,7 @@ pub(crate) fn run(lua: &Lua, frame: u64, dt: f64) -> Result<()> {
         bindings.retain(|b| live(b).is_some());
         bindings
             .iter()
-            .filter(|b| frame % b.every == 0)
+            .filter(|b| frame.is_multiple_of(b.every))
             .filter_map(|b| Some((live(b)?, b.every)))
             .collect()
     };
@@ -125,7 +125,12 @@ pub(crate) fn active(lua: &Lua) -> bool {
 /// Indexing `key` of a `class` instance from a bound function: reading
 /// is free, but `ServiceProvider`'s methods (`game:GetService`) without
 /// Simulation Access are refused.
-pub(crate) fn check_index(lua: &Lua, db: &ReflectionDatabase, class: &str, key: &str) -> Result<()> {
+pub(crate) fn check_index(
+    lua: &Lua,
+    db: &ReflectionDatabase,
+    class: &str,
+    key: &str,
+) -> Result<()> {
     if !active(lua) {
         return Ok(());
     }

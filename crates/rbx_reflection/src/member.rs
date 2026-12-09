@@ -83,7 +83,10 @@ mod tests {
 
     #[test]
     fn simulation_access_follows_the_dump_up_the_class_chain() {
-        let dump = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/API-Dump.json"));
+        let dump = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/API-Dump.json"
+        ));
         let db = ReflectionDatabase::from_json_str(dump).expect("bundled dump must parse");
         // A property, an inherited property, a method, an inherited method.
         assert!(db.simulation_access("Part", "CFrame"));
@@ -93,8 +96,17 @@ mod tests {
         assert!(!db.simulation_access("Part", "Color"));
         assert!(!db.simulation_access("Part", "Destroy"));
         assert!(!db.simulation_access("Part", "NoSuchMember"));
-        assert_eq!(db.property_owner("Part", "Color"), Some(("BasePart", false)));
-        assert_eq!(db.property_owner("Folder", "Parent"), Some(("Instance", false)));
-        assert_eq!(db.property_owner("Part", "CFrame"), Some(("BasePart", true)));
+        assert_eq!(
+            db.property_owner("Part", "Color"),
+            Some(("BasePart", false))
+        );
+        assert_eq!(
+            db.property_owner("Folder", "Parent"),
+            Some(("Instance", false))
+        );
+        assert_eq!(
+            db.property_owner("Part", "CFrame"),
+            Some(("BasePart", true))
+        );
     }
 }

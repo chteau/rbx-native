@@ -117,10 +117,7 @@ fn prediction_status_follows_the_authority_mode() {
         run.printed(Peer::Server, "status"),
         ["Authoritative Authoritative"]
     );
-    assert_eq!(
-        run.printed(Peer::Client(0), "status"),
-        ["Predicted None"]
-    );
+    assert_eq!(run.printed(Peer::Client(0), "status"), ["Predicted None"]);
 
     let mut run = Run::new(place(STATUS, STATUS, true), Network::default());
     run.frames(180);
@@ -190,7 +187,11 @@ fn lands_unseen(server: &str) {
     run.frames(60);
     let before = run.root_z(Peer::Client(0));
     run.frames(90);
-    assert!(run.printed(Peer::Client(0), "seen").is_empty(), "{:?}", run.lines);
+    assert!(
+        run.printed(Peer::Client(0), "seen").is_empty(),
+        "{:?}",
+        run.lines
+    );
     let after = run.root_z(Peer::Client(0));
     assert!((after - before - 20.0).abs() < 1.0, "{before} -> {after}");
 }
@@ -199,7 +200,9 @@ fn lands_unseen(server: &str) {
 fn a_server_script_teleport_lands_unseen() {
     // The golden's `teleport.*`: the character moves, no Rollback, no
     // Misprediction, nothing resimulated.
-    lands_unseen(&format!("{CHARACTER}\nroot.CFrame += Vector3.new(0, 0, 20)"));
+    lands_unseen(&format!(
+        "{CHARACTER}\nroot.CFrame += Vector3.new(0, 0, 20)"
+    ));
 }
 
 #[test]
@@ -259,7 +262,12 @@ fn off(golden: &serde_json::Value, ours: &serde_json::Value) -> Vec<String> {
             let spread = golden["spread"][field].as_f64().unwrap_or(0.0);
             !matches!((roblox, mine), (Some(r), Some(m)) if (r - m).abs() <= spread)
         })
-        .map(|field| format!("{field}: roblox {} ours {}", golden["result"][field], ours[field]))
+        .map(|field| {
+            format!(
+                "{field}: roblox {} ours {}",
+                golden["result"][field], ours[field]
+            )
+        })
         .collect();
     let test = conformance::TESTS
         .iter()
@@ -292,8 +300,9 @@ fn matches_the_recording_behind_the_network_simulator() {
     // same link here (half a frame each way on top) gives the same.
     let only = vec!["ServerAuthority".to_owned()];
     let ours = conformance::run_on_network(600.0, &only, even(0.05 + 1.0 / 120.0)).expect("runs");
-    let golden: serde_json::Value = serde_json::from_str(include_str!("data/server_authority_latency50.json"))
-        .expect("recording");
+    let golden: serde_json::Value =
+        serde_json::from_str(include_str!("data/server_authority_latency50.json"))
+            .expect("recording");
     let off = off(&golden, &ours["ServerAuthority"]);
     assert!(off.is_empty(), "{off:#?}");
 }
