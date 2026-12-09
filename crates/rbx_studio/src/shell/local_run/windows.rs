@@ -176,6 +176,7 @@ pub(super) struct Shown {
     pub(super) paused: bool,
     /// Performance Stats' reading, while it shows.
     pub(super) perf: Option<crate::workspace_view::core_gui::PerfSample>,
+    pub(super) authority: Option<Option<rbx_sim::AuthorityStats>>,
 }
 
 /// What `peer` printed, taken out of `output`.
@@ -754,6 +755,12 @@ impl Shell {
             bursts.extend(server_bursts.iter().copied());
             let perf = (input && crate::game_settings::get().performance_stats)
                 .then(|| super::perf_sample(&run.session, peer));
+            let authority = if input {
+                let viewport = shell.read(cx).viewport.clone();
+                viewport.update(cx, |v, _| super::authority_viz(v, &mut run.session, peer))
+            } else {
+                None
+            };
             let Some(sim) = run.session.sim_mut(peer) else {
                 continue;
             };
@@ -796,6 +803,7 @@ impl Shell {
                 player_gui,
                 core: input.then(|| sim.core_gui()),
                 perf,
+                authority,
                 chat,
                 notices,
                 dialog,
@@ -900,6 +908,7 @@ impl Shell {
             editables,
             paused,
             perf,
+            authority,
         } = shown;
         let mut repaint = !rows.is_empty() || input;
         if let Some(peer) = self.play.live.local.peer.as_mut() {
@@ -942,6 +951,9 @@ impl Shell {
             }
             if let Some(perf) = perf {
                 viewport.core_gui.push_perf(perf);
+            }
+            if let Some(stats) = authority {
+                viewport.core_gui.authority.push(stats);
             }
             viewport.translate_gui(&dom.borrow());
             if let Some(play) = viewport.play.as_mut() {

@@ -46,7 +46,7 @@ misc6-loren-methods-many = { $n } de métodos Client
 # File › Open
 misc6-open-prompt = Abrir
 misc6-open-no-dialog = Abrir: no hay diálogo de archivos: { $error }
-misc6-open-not-place = Abrir: { $path } no es un archivo .rbxl, .rbxlx, .rbxm, .rbxmx ni .rbxrepro
+misc6-open-not-place = Abrir: { $path } no es un archivo .rbxl, .rbxlx, .rbxm, .rbxmx, .rbxrepro ni .rbxnrec
 
 # Permisos
 misc6-permissions-save-failed = No se pudieron guardar los permisos: { $error }

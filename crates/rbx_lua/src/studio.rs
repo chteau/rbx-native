@@ -4,6 +4,7 @@
 
 mod devices;
 mod diagnostics;
+pub(crate) mod local_user;
 mod palette;
 mod services;
 mod settings;

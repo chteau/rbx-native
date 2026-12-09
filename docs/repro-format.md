@@ -42,9 +42,11 @@ A plain zip archive (Deflate), so any unzip tool can look inside:
 - `version` is this layout's number. A reader refuses a higher one and says
   which RbxNative made it. New optional fields don't bump it: readers ignore
   fields they don't know.
-- `kind` names the recording inside. `"rbxrec"` is the only one so far.
-  Local Run's deterministic `.rbxnrec` will get its own kind; a reader that
-  doesn't know a kind says so rather than guessing.
+- `kind` names the recording inside. `"rbxrec"` is the only one so far; a
+  reader that doesn't know a kind says so rather than guessing. Local Run's
+  deterministic `.rbxnrec` needs no archive around it: it carries the place
+  as the run started, and the editor opens it directly, read-only, in a
+  window that replays it.
 - `created` is Unix seconds. `note` is the sender's own words (may be empty).
 - `place.sha256` and `place.size` are always set, from the place's binary
   bytes, whether or not they are embedded. `place.file` is `null` when the

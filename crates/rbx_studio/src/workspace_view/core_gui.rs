@@ -9,6 +9,7 @@
 //! nothing here copies Roblox's CoreScripts or images. Each part shows only
 //! while the game leaves its `CoreGuiType` (and `TopbarEnabled`) on.
 
+mod authority;
 mod emotes;
 mod icons;
 pub(crate) mod loading;
@@ -238,6 +239,8 @@ pub(crate) struct CoreGuiView {
     wheel: emotes::Wheel,
     /// The top bar's menu button dropdown.
     top: topbar_menu::TopMenu,
+    /// The Server Authority visualizer (Ctrl+Shift+F6).
+    pub(crate) authority: authority::AuthorityViz,
 }
 
 impl Default for CoreGuiView {
@@ -271,6 +274,7 @@ impl Default for CoreGuiView {
             loading: None,
             wheel: emotes::Wheel::default(),
             top: topbar_menu::TopMenu::default(),
+            authority: Default::default(),
         }
     }
 }
@@ -515,6 +519,9 @@ impl CoreGuiView {
             if pressed {
                 self.menu_key(key, keystroke.modifiers.shift);
             }
+            return true;
+        }
+        if pressed && self.authority.key(keystroke) {
             return true;
         }
         if self.top.open && key == "escape" {
@@ -1965,6 +1972,7 @@ impl WorkspaceView {
             if settings.performance_stats {
                 root = root.child(self.perf_strip(cx)).children(self.perf_detail());
             }
+            root = root.children(self.authority_viz(scale));
         }
         if let Some(wheel) = core.emote_wheel(cx) {
             root = root.child(wheel);

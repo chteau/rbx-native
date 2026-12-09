@@ -565,14 +565,29 @@ impl UserData for LuaInstance {
             Ok(None)
         });
         methods.add_method("Clone", |lua, this, ()| {
-            let copy = tree::deep_clone(&mut this.ctx.dom_mut(), this.referent, None)
+            let (copy, copies) = tree::deep_clone(&mut this.ctx.dom_mut(), this.referent, None)
                 .ok_or_else(property::missing_instance)?;
             this.ctx.dom_mut().unparent(copy);
             crate::leaks::created(lua, copy, &this.class()?);
+            if let Some(making) = crate::engine::simulation::making(lua) {
+                let dom = this.ctx.dom();
+                let ids: Vec<(Ref, u64)> = copies
+                    .iter()
+                    .filter_map(|(source, copy)| {
+                        let class = dom.get(*copy)?.class().to_owned();
+                        Some((*copy, making.id(&class, Some(*source))))
+                    })
+                    .collect();
+                drop(dom);
+                for (copy, id) in ids {
+                    crate::engine::simulation::made(lua, copy, id);
+                }
+            }
             Ok(LuaInstance::new(copy, this.ctx.clone()))
         });
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             crate::engine::parallel::check_method(lua, &key)?;
+            crate::engine::simulation::check_index(lua, this.ctx.database(), &this.class()?, &key)?;
             match key.as_str() {
                 "Name" => return this.instance_name()?.into_lua(lua),
                 // `className` is the old spelling, still answered.
@@ -643,6 +658,7 @@ impl UserData for LuaInstance {
                     &this.class()?,
                     &key,
                 )?;
+                crate::engine::simulation::check_write(lua, &this.ctx, this.referent, &key)?;
                 match key.as_str() {
                     "Name" => {
                         // A number is written as its text, as for any
@@ -732,6 +748,7 @@ impl UserData for LuaInstance {
 
 pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
     let table = lua.create_table()?;
+    let ctx_for_existing = ctx.clone();
     table.set(
         "new",
         lua.create_function(
@@ -766,9 +783,36 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
                 }
                 defaults::apply(&ctx, &class, referent);
                 crate::leaks::created(lua, referent, &class);
+                if let Some(making) = crate::engine::simulation::making(lua) {
+                    crate::engine::simulation::made(lua, referent, making.id(&class, None));
+                }
                 Ok(LuaInstance::new(referent, ctx.clone()))
             },
         )?,
+    )?;
+    let ctx = ctx_for_existing;
+    table.set(
+        "fromExisting",
+        lua.create_function(move |lua, existing: mlua::UserDataRef<LuaInstance>| {
+            let source = existing.referent;
+            let class = existing.class()?;
+            let db = ctx.database();
+            if not_creatable::is_blocked(&class)
+                || !db.is_creatable(&class)
+                || db.is_service(&class)
+            {
+                return Err(mlua::Error::runtime(format!(
+                    "Unable to create an Instance of type \"{class}\""
+                )));
+            }
+            let copy = tree::copy_one(&mut ctx.dom_mut(), source)
+                .ok_or_else(property::missing_instance)?;
+            crate::leaks::created(lua, copy, &class);
+            if let Some(making) = crate::engine::simulation::making(lua) {
+                crate::engine::simulation::made(lua, copy, making.id(&class, Some(source)));
+            }
+            Ok(LuaInstance::new(copy, ctx.clone()))
+        })?,
     )?;
     Ok(table)
 }

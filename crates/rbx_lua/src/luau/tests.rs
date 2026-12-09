@@ -77,6 +77,15 @@ fn inlined_calls_keep_captured_values() {
     );
 }
 
+/// Luau 0.749's `@noinline` attribute, on in live Roblox.
+#[test]
+fn noinline_attribute_parses() {
+    assert_eq!(
+        run("@noinline local function f(x) return x * 2 end print(f(21))"),
+        ["42"]
+    );
+}
+
 #[test]
 fn coroutine_finally_under_coroutine_resume() {
     let source = r##"

@@ -1363,5 +1363,10 @@
     "wall_last_z": 0.0,
     "wall_length": 0.0
   },
-  "status": "recorded"
+  "status": "recorded",
+  "known_gaps": {
+    "neon_cost10_count": "Live crosses the 6 stud Neon strip at cost 10 here, but the same strip, same walk, same cost recorded somewhere else in the world (PathfindingCosts w6_c10) goes around, and a cost per stud of Neon (ours) fits every PathfindingCosts row. Roblox's navmesh is built in world-aligned tiles, so where a strip sits against them changes what a cost does; ours has no tiles",
+    "neon_cost10_labels": "Live crosses the 6 stud Neon strip at cost 10 here, but the same strip, same walk, same cost recorded somewhere else in the world (PathfindingCosts w6_c10) goes around, and a cost per stud of Neon (ours) fits every PathfindingCosts row. Roblox's navmesh is built in world-aligned tiles, so where a strip sits against them changes what a cost does; ours has no tiles",
+    "neon_cost10_length": "Live crosses the 6 stud Neon strip at cost 10 here, but the same strip, same walk, same cost recorded somewhere else in the world (PathfindingCosts w6_c10) goes around, and a cost per stud of Neon (ours) fits every PathfindingCosts row. Roblox's navmesh is built in world-aligned tiles, so where a strip sits against them changes what a cost does; ours has no tiles"
+  }
 }

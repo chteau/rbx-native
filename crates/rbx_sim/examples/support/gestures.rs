@@ -63,6 +63,13 @@ pub fn perform(gesture: &str) -> Result<(), String> {
             sleep(STEP * 4);
             input.key(key, false).map_err(fail)?;
         }
+        Some("hold") => {
+            let key = rbx_play::keycode::find(words.get(1).copied().unwrap_or_default())
+                .ok_or("no such key")?;
+            input.key(key, true).map_err(fail)?;
+            sleep(Duration::from_millis(number(2).max(0) as u64));
+            input.key(key, false).map_err(fail)?;
+        }
         _ => return Err("unknown gesture".into()),
     }
     Ok(())

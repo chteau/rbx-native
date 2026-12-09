@@ -48,7 +48,7 @@ misc6-loren-methods-many = { $n } a hentennoù Client
 # Restr › Digeriñ
 misc6-open-prompt = Digeriñ
 misc6-open-no-dialog = Digeriñ: boest restroù ebet: { $error }
-misc6-open-not-place = Digeriñ: n'eo ket { $path } ur restr .rbxl, .rbxlx, .rbxm, .rbxmx pe .rbxrepro
+misc6-open-not-place = Digeriñ: n'eo ket { $path } ur restr .rbxl, .rbxlx, .rbxm, .rbxmx, .rbxrepro pe .rbxnrec
 
 # Aotreoù
 misc6-permissions-save-failed = N'haller ket enrollañ an aotreoù: { $error }

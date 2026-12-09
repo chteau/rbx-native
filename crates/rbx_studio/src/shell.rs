@@ -1622,7 +1622,7 @@ impl Shell {
 
         // Home's Settings host and a repro's temporary copy have no place
         // worth recovering or merging.
-        let scratch = launch.settings_only || launch.repro.is_some();
+        let scratch = launch.settings_only || launch.repro.is_some() || launch.replay.is_some();
         if !scratch {
             shell.offer_merge_sidecar(cx);
         }
@@ -1632,6 +1632,9 @@ impl Shell {
         }
         if let Some(repro) = launch.repro {
             shell.playtests_open_repro(repro, cx);
+        }
+        if let Some(replay) = launch.replay {
+            shell.local_run_open_recording(replay, cx);
         }
         shell.watch_script_templates(cx);
 

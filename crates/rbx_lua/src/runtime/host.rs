@@ -210,6 +210,9 @@ impl Hooks for CommandBarHooks {
         if let Some(value) = events::index(lua, ctx, referent, class, key)? {
             return Ok(Some(value));
         }
+        if let Some(value) = crate::studio::local_user::member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = edit::member(lua, class, key)? {
             return Ok(Some(value));
         }
@@ -253,8 +256,9 @@ impl Hooks for CommandBarHooks {
         events::new_index(lua, ctx, referent, class, key, value)
     }
 
-    fn service(&self, _lua: &Lua, _ctx: &Ctx, _name: &str) -> Result<Option<Value>> {
-        Ok(None)
+    /// Studio's edit DataModel has no `IXPService`: `GetService` gives nil.
+    fn service(&self, _lua: &Lua, _ctx: &Ctx, name: &str) -> Result<Option<Value>> {
+        Ok((name == "IXPService").then_some(Value::Nil))
     }
 
     fn implicit_service(&self, name: &str) -> bool {
@@ -263,6 +267,9 @@ impl Hooks for CommandBarHooks {
 
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
         if let Some(value) = crate::studio::game_member(lua, key)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = crate::studio::local_user::game_member(lua, key)? {
             return Ok(Some(value));
         }
         if let Some(value) = crate::plugin::world::asset_game_member(lua, key)? {

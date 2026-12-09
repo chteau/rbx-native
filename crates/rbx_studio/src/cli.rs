@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use rbx_viewer::QualityLevel;
 
 pub(crate) const USAGE: &str = "\
-usage: rbxnative [options] [file.rbxl|.rbxm|.rbxlx|.rbxmx|.rbxrepro]
+usage: rbxnative [options] [file.rbxl|.rbxm|.rbxlx|.rbxmx|.rbxrepro|.rbxnrec]
        rbxnative loren <command> [options]
 
 Without a file, opens the setup wizard (Roblox sign-in, API key) on first
@@ -149,6 +149,8 @@ pub(crate) struct Launch {
     pub(crate) test_peer: bool,
     /// A shared `.rbxrepro` this window replays, read-only.
     pub(crate) repro: Option<crate::playtests::repro::Opened>,
+    /// A Local Run `.rbxnrec` this window replays, read-only.
+    pub(crate) replay: Option<crate::playtests::repro::OpenedRun>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
