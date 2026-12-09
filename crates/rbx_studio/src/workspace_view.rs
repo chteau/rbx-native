@@ -39,6 +39,7 @@ mod stats;
 mod summon;
 mod sun;
 mod terrain;
+mod touch;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -279,6 +280,9 @@ pub(crate) struct WorkspaceView {
     /// doc). What hover resolution gates on instead of `PointerLock::holds`
     /// (see `hover::suppressed`).
     looking: bool,
+    /// Whether that look is a finger pan rather than the right button (see
+    /// `touch`).
+    touch_look: bool,
     /// Where a pan started and the window scale then, while one is going.
     pan_start: Option<(Point<Pixels>, f32)>,
     /// The latest un-resolved cursor position from an ordinary move,
@@ -607,6 +611,7 @@ impl WorkspaceView {
             cursor: None,
             lock: PointerLock::new(),
             looking: false,
+            touch_look: false,
             pan_start: None,
             hover_pending: None,
             hover_part: None,
@@ -1985,9 +1990,16 @@ impl Render for WorkspaceView {
                 }
             }))
             // Not straight to the camera: a `ScrollingFrame` under the
-            // cursor takes the notch first (see `scroll`).
+            // cursor takes the notch first (see `scroll`), and a finger pan
+            // turns the camera instead (see `touch`).
             .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
                 view.note_input();
+                if cfg!(target_os = "android")
+                    && view.play.is_none()
+                    && view.touch_scroll(event, window, cx)
+                {
+                    return;
+                }
                 if view.terrain_wheel(event.delta, event.modifiers, cx) {
                     return;
                 }
@@ -2014,6 +2026,10 @@ impl Render for WorkspaceView {
                     }
                 }),
             )
+            .on_pinch(cx.listener(|view, event: &PinchEvent, _, _| {
+                view.note_input();
+                view.pinch(event);
+            }))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 view.note_input();
                 // Typed into the measurement box: its, not the view's,
