@@ -220,39 +220,41 @@ impl Shell {
                 .h_full()
                 .justify_end()
                 .children(strip)
-                .child(window_button(
-                    &self.tab_order.claim(cx),
-                    "window-minimize",
-                    IconName::Minus,
-                    t!("misc4-window-minimize"),
-                    false,
-                    |window| window.minimize_window(),
-                ))
-                .child(window_button(
-                    &self.tab_order.claim(cx),
-                    "window-maximize",
-                    IconName::Square,
-                    t!("misc4-window-maximize"),
-                    false,
-                    |window| window.zoom_window(),
-                ))
-                .child(titlebar_button(
-                    Some(&self.tab_order.claim(cx)),
-                    "window-close",
-                    IconName::X,
-                    t!("misc4-close"),
-                    true,
-                    cx.listener(|shell, _, window, cx| {
-                        // Server & Clients' window closes with the session;
-                        // a peer popped out of it closes as its tab does.
-                        if shell.local_run_close_apart(cx) {
-                        } else if shell.play.live.local.peer.is_some() {
-                            shell.local_run_stop(cx);
-                        } else if shell.request_quit(cx) {
-                            window.remove_window();
-                        }
-                    }),
-                )),
+                .when(WINDOW_BUTTONS, |this| {
+                    this.child(window_button(
+                        &self.tab_order.claim(cx),
+                        "window-minimize",
+                        IconName::Minus,
+                        t!("misc4-window-minimize"),
+                        false,
+                        |window| window.minimize_window(),
+                    ))
+                    .child(window_button(
+                        &self.tab_order.claim(cx),
+                        "window-maximize",
+                        IconName::Square,
+                        t!("misc4-window-maximize"),
+                        false,
+                        |window| window.zoom_window(),
+                    ))
+                    .child(titlebar_button(
+                        Some(&self.tab_order.claim(cx)),
+                        "window-close",
+                        IconName::X,
+                        t!("misc4-close"),
+                        true,
+                        cx.listener(|shell, _, window, cx| {
+                            // Server & Clients' window closes with the session;
+                            // a peer popped out of it closes as its tab does.
+                            if shell.local_run_close_apart(cx) {
+                            } else if shell.play.live.local.peer.is_some() {
+                                shell.local_run_stop(cx);
+                            } else if shell.request_quit(cx) {
+                                window.remove_window();
+                            }
+                        }),
+                    ))
+                }),
         )
     }
 }
@@ -719,15 +721,17 @@ pub(crate) fn window_topbar_with(
                     .items_center()
                     .child(status)
             }))
-            .child(titlebar_button(
-                None,
-                "window-minimize",
-                IconName::Minus,
-                t!("misc4-window-minimize"),
-                false,
-                |_, window, _| window.minimize_window(),
-            ))
-            .when(resizable, |this| {
+            .when(WINDOW_BUTTONS, |this| {
+                this.child(titlebar_button(
+                    None,
+                    "window-minimize",
+                    IconName::Minus,
+                    t!("misc4-window-minimize"),
+                    false,
+                    |_, window, _| window.minimize_window(),
+                ))
+            })
+            .when(WINDOW_BUTTONS && resizable, |this| {
                 this.child(titlebar_button(
                     None,
                     "window-maximize",
@@ -737,16 +741,23 @@ pub(crate) fn window_topbar_with(
                     |_, window, _| window.zoom_window(),
                 ))
             })
-            .child(titlebar_button(
-                None,
-                "window-close",
-                IconName::X,
-                t!("misc4-close"),
-                true,
-                move |_, window, cx| on_close(window, cx),
-            )),
+            .when(WINDOW_BUTTONS, |this| {
+                this.child(titlebar_button(
+                    None,
+                    "window-close",
+                    IconName::X,
+                    t!("misc4-close"),
+                    true,
+                    move |_, window, cx| on_close(window, cx),
+                ))
+            }),
     )
 }
+
+/// Whether windows draw their minimize, maximize and close buttons: not on
+/// Android, where the app is the one full-screen window and the system's own
+/// navigation leaves it.
+const WINDOW_BUTTONS: bool = !cfg!(target_os = "android");
 
 /// One window button. Three of these fill the block the title is centred
 /// against, so each is exactly a third of it.
