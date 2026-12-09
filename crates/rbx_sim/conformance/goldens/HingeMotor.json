@@ -1,31 +1,7 @@
 {
-  "passes": 5,
+  "passes": 4,
   "raw": [
     {
-      "angle_10": 30.72,
-      "angle_30": 88.02,
-      "drop_10": 0,
-      "drop_30": 0,
-      "spin_10": 3,
-      "spin_30": 3
-    },
-    {
-      "angle_10": 30.72,
-      "angle_30": 88.02,
-      "drop_10": 0,
-      "drop_30": 0,
-      "spin_10": 3,
-      "spin_30": 3
-    },
-    {
-      "angle_10": 30.72,
-      "angle_30": 88.02,
-      "drop_10": 0,
-      "drop_30": 0,
-      "spin_10": 3,
-      "spin_30": 3
-    },
-    {
       "angle_10": 28.57,
       "angle_30": 85.87,
       "drop_10": 0,
@@ -34,8 +10,24 @@
       "spin_30": 3
     },
     {
-      "angle_10": 28.57,
-      "angle_30": 85.87,
+      "angle_10": 29.28,
+      "angle_30": 86.58,
+      "drop_10": 0,
+      "drop_30": 0,
+      "spin_10": 3,
+      "spin_30": 3
+    },
+    {
+      "angle_10": 29.28,
+      "angle_30": 86.58,
+      "drop_10": 0,
+      "drop_30": 0,
+      "spin_10": 3,
+      "spin_30": 3
+    },
+    {
+      "angle_10": 30,
+      "angle_30": 87.3,
       "drop_10": 0,
       "drop_30": 0,
       "spin_10": 3,
@@ -43,17 +35,17 @@
     }
   ],
   "result": {
-    "angle_10": 30.72,
-    "angle_30": 88.02,
+    "angle_10": 29.28,
+    "angle_30": 86.58,
     "drop_10": 0.0,
     "drop_30": 0.0,
     "spin_10": 3.0,
     "spin_30": 3.0
   },
-  "source": "real Roblox server, place 3086963177 version 537, joined with Sober",
+  "source": "real Roblox server, place 3086963177 version 691, joined with Sober",
   "spread": {
-    "angle_10": 2.1499999999999986,
-    "angle_30": 2.1499999999999915,
+    "angle_10": 1.4299999999999997,
+    "angle_30": 1.4299999999999926,
     "drop_10": 0.0,
     "drop_30": 0.0,
     "spin_10": 0.0,
