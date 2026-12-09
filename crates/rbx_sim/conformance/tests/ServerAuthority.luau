@@ -257,8 +257,10 @@ return function(h)
 	end
 	-- Its clock against the server's: the server's time() now, read on
 	-- arrival.
+	-- Both depend on the link, so they stay out of the plain comparison
+	-- (leading underscore); the tests check them against their link.
 	for key, value in h.client("ServerAuthority", "clock", time()) do
-		r["client_" .. key] = value
+		r["_client_" .. key] = value
 	end
 
 	-- A server-only change to the predicted character: an attribute, then
@@ -292,8 +294,10 @@ return function(h)
 	-- does, so the client predicted wrong.
 	h.client("ServerAuthority", "phase", "push")
 	local push_time = time()
-	h.client("ServerAuthority", "push")
-	h.beats(60)
+	for key, value in h.client("ServerAuthority", "push") do
+		r["push_client_" .. key] = value
+	end
+	h.beats(20)
 	for key, value in h.client("ServerAuthority", "log", attribute_time, teleport_time, impulse_time, push_time) do
 		r[key] = value
 	end

@@ -106,6 +106,9 @@ function steps.clock(_, server_time)
 end
 
 function steps.watch(_)
+	-- Each pass logs afresh.
+	table.clear(log)
+	table.clear(phases)
 	if watching then
 		return {}
 	end
@@ -170,20 +173,30 @@ function steps.where(_)
 	return { x = root.Position.X }
 end
 
-function steps.push(_)
+function steps.push(ch)
 	local _, root = character()
+	local start = root.Position.Z
 	local done = false
+	local runs = 0
 	local connection
 	connection = RunService:BindToSimulation(function()
+		runs += 1
 		if not done and not RunService:IsResimulating() then
 			done = true
 			root.CFrame += Vector3.new(0, 0, 3)
-			task.defer(function()
-				connection:Disconnect()
-			end)
 		end
 	end, Enum.StepFrequency.Hz60)
-	return {}
+	ch.beats(2)
+	local soon = root.Position.Z - start
+	ch.beats(40)
+	connection:Disconnect()
+	-- Whether a client binding runs at all, and where the push left the
+	-- character right after and once the server had answered.
+	return {
+		runs = runs > 0,
+		dz_soon = math.floor(soon * 10 + 0.5) / 10,
+		dz_later = math.floor((root.Position.Z - start) * 10 + 0.5) / 10,
+	}
 end
 
 function steps.log(_, attribute_time, teleport_time, impulse_time, push_time)
