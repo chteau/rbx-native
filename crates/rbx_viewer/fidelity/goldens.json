@@ -25,10 +25,10 @@
   },
   "bloom_colour_correction": {
     "about": "Bloom (threshold 0.8) on neon, ColorCorrection tint, contrast and saturation",
-    "delta_e": 3.593,
-    "delta_e_p90": 4.294,
-    "ssim": 0.952,
-    "tolerance_delta_e": 0.5389582514762878,
+    "delta_e": 3.428,
+    "delta_e_p90": 4.097,
+    "ssim": 0.954,
+    "tolerance_delta_e": 0.514258861541748,
     "tolerance_ssim": 0.019999999552965164
   },
   "blur": {
@@ -49,10 +49,10 @@
   },
   "decals_textures": {
     "about": "A stretched Decal, a Texture tiled at 2 studs with an offset, a tinted half transparent Texture",
-    "delta_e": 1.694,
+    "delta_e": 1.611,
     "delta_e_p90": 3.101,
-    "ssim": 0.988,
-    "tolerance_delta_e": 0.2541460394859314,
+    "ssim": 0.989,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "default_lighting": {
@@ -297,10 +297,10 @@
   },
   "material_variants": {
     "about": "MaterialVariants with a colour map: StudsPerTile 4, Organic at 8, tinted, and on Metal with a metalness map",
-    "delta_e": 2.717,
-    "delta_e_p90": 5.66,
-    "ssim": 0.957,
-    "tolerance_delta_e": 0.4075917303562164,
+    "delta_e": 2.542,
+    "delta_e_p90": 5.591,
+    "ssim": 0.969,
+    "tolerance_delta_e": 0.3813232481479645,
     "tolerance_ssim": 0.019999999552965164
   },
   "materials_a": {
@@ -351,6 +351,14 @@
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
+  "see_through": {
+    "about": "SmoothPlastic orange and blue at Transparency 0 to 0.8 over a black wall and a grey one",
+    "delta_e": 1.78,
+    "delta_e_p90": 3.229,
+    "ssim": 0.965,
+    "tolerance_delta_e": 0.2670578062534332,
+    "tolerance_ssim": 0.019999999552965164
+  },
   "shadows_half": {
     "about": "ShadowSoftness 0.5: poles and a floating slab",
     "delta_e": 1.961,
@@ -377,10 +385,10 @@
   },
   "special_materials": {
     "about": "Glass, Neon, ForceField, Reflectance, Metal, Foil and overlapping transparency",
-    "delta_e": 2.082,
-    "delta_e_p90": 3.301,
+    "delta_e": 1.943,
+    "delta_e_p90": 3.169,
     "ssim": 0.961,
-    "tolerance_delta_e": 0.3123437762260437,
+    "tolerance_delta_e": 0.2914687693119049,
     "tolerance_ssim": 0.019999999552965164
   },
   "studio_baseplate": {
@@ -497,10 +505,10 @@
   },
   "tone_exposure": {
     "about": "The ramp under an overhead sun, Brightness 1, ExposureCompensation 2",
-    "delta_e": 3.548,
-    "delta_e_p90": 5.061,
-    "ssim": 0.983,
-    "tolerance_delta_e": 0.5321887731552124,
+    "delta_e": 2.241,
+    "delta_e_p90": 3.736,
+    "ssim": 0.985,
+    "tolerance_delta_e": 0.3361034095287323,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sky": {
