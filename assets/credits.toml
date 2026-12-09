@@ -126,6 +126,22 @@ use = "Autocomplete, hover, Go to Definition and Script Analysis. Carried inside
 required = true
 
 [[group.entry]]
+name = "gpui-mobile"
+owner = "Longbridge"
+url = "https://github.com/longbridge/gpui-mobile"
+license = "Apache-2.0"
+use = "The Android app's GPUI back end (the window, touch, keyboard and clipboard on Android), vendored with changes in vendor/gpui-mobile."
+required = true
+
+[[group.entry]]
+name = "RbxNative for Android"
+owner = "TouseefX"
+url = "https://github.com/TouseefX/rbx-native-android"
+license = "Contributed to RbxNative"
+use = "The Android app: the GameActivity host, its JNI bridge and Kotlin activity, the editor split into a library, and the Android CI build."
+required = false
+
+[[group.entry]]
 name = "Luau"
 owner = "Roblox Corporation and Lua.org, PUC-Rio"
 url = "https://github.com/luau-lang/luau"
