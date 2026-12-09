@@ -11,6 +11,7 @@ properties2-tag-name-empty = a tag needs a name, matey
 properties2-tag-nul = a tag cannot hold a NUL character, arr
 properties2-tag-missing = { $name } ain’t one o’ this instance's tags
 # Server Authority replication limits
-properties2-replication-count = Past the first 64 attributes: not replicated on predicted instances, arr
-properties2-replication-name = Name over 50 characters: not replicated on predicted instances, arr
-properties2-replication-value = Value over 50 characters: not replicated on predicted instances, arr
+properties2-replication-count = Before the last 63 attributes: thrown overboard when a Server Authority game sets sail, arr
+properties2-replication-payload = Past 1024 bytes o' attributes: thrown overboard when a Server Authority game sets sail, arr
+properties2-replication-name = Name over 50 characters: thrown overboard when a Server Authority game sets sail, arr
+properties2-replication-value = Value over 50 characters: thrown overboard when a Server Authority game sets sail, arr

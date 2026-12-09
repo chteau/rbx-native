@@ -72,4 +72,4 @@ core-month-dec = Dez.
 core-step-new-icon = Neues Symbol
 
 # Attribute
-core-attributes-limits-help = Server Authority: Eine vorhergesagte Instanz repliziert nur ihre ersten 64 Attribute, mit Namen und Zeichenfolgenwerten von höchstens 50 Zeichen.
+core-attributes-limits-help = Server Authority: Beim Spielstart behält eine Instanz nur die letzten 63 ihrer eigenen Attribute, insgesamt 1024 Bytes, mit Namen und Zeichenfolgenwerten von höchstens 50 Zeichen. Skripte können danach bis zu 64 setzen.
