@@ -59,6 +59,8 @@ struct RawMember {
     // `Full-API-Dump.json` only: a property's value on a fresh instance.
     #[serde(rename = "Default", default)]
     default: Option<String>,
+    #[serde(rename = "SimulationAccess", default)]
+    simulation: bool,
 }
 
 #[derive(Deserialize)]
@@ -131,6 +133,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 single => single["Name"].as_str().unwrap_or("void").to_owned(),
             },
             scriptable: member.scriptable(),
+            simulation: member.simulation,
         })
         .collect();
     let members_of = |kind: &str| {
@@ -140,6 +143,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
             .map(|member| MemberDescriptor {
                 name: member.name.clone(),
                 scriptable: member.scriptable(),
+                simulation: member.simulation,
             })
             .collect()
     };
@@ -163,6 +167,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 roblox_write: member.security["Write"] == "RobloxScriptSecurity",
                 roblox_read: member.security["Read"] == "RobloxScriptSecurity",
                 dump_default: member.default,
+                simulation: member.simulation,
             })
         })
         .collect();
