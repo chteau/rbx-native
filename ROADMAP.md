@@ -3971,8 +3971,11 @@ and written down as goldens. Plan and status in
   `crates/rbx_presence/README.md` for what was and was not verified.
 - [x] **Native Team Create keeps up with Studio releases (`rbx_tc`)**: the
   join picks the live Studio release's handshake values (clientsettings) or
-  the newest it has, a refused handshake on a newer release says RbxNative
-  needs an update, an eviction by the same account elsewhere (`0x114`)
+  the newest it has, the values come from `crates/rbx_tc/builds.json`
+  fetched from `dev` at join time (cached, compiled-in fallback) so a new
+  release needs a JSON entry instead of an app release, a refused handshake
+  retries once with the newest values and on a newer release says Roblox
+  updated the handshake, an eviction by the same account elsewhere (`0x114`)
   opens Studio's "Multiple Sessions Detected" box (Studio's wording, our
   dialog) with Rejoin and Close, and the daily watchdog keeps a `team-create-watchdog`
   issue open while live Studio has no values. Checked with real Studio on
