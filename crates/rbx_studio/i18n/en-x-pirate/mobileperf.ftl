@@ -1,10 +1,5 @@
 # Settings › Viewport › Performance, the frame-time overlay, the Android updater
 mobileperf-section = Performance
-mobileperf-preset = Leaky-dinghy preset
-mobileperf-preset-describe = Graphics quality 1, a 75% render, 30 fps, 256 px textures an’ no UI trinkets. What Android sets sail with.
-mobileperf-preset-on = Aye
-mobileperf-preset-off = Nay
-mobileperf-preset-apply = Hoist it
 mobileperf-render-scale = Render scale
 mobileperf-render-scale-describe = Draws the 3D view at fewer pixels an’ stretches it back over the panel.
 mobileperf-fps-cap = Frame rate cap
@@ -16,7 +11,6 @@ mobileperf-texture-full = Full
 mobileperf-ui-effects = UI trinkets
 mobileperf-ui-effects-describe = Blur, glow, soft shadows an’ see-through windows. Off keeps every colour an’ draws faster.
 mobileperf-overlay = Frame-time overlay
-mobileperf-overlay-describe = Shows what each frame costs, the GPU an’ the memory in a corner, to send with a bug report.
 mobileperf-thermal = Reef sails when hot
 mobileperf-thermal-describe = Lowers the render scale an’ the frame rate while the phone reports it be gettin’ hot.
 mobileperf-api = Graphics API

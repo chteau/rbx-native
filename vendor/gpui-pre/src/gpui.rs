@@ -103,7 +103,7 @@ pub use color::*;
 pub use ctor::ctor;
 #[cfg(feature = "profiler")]
 pub use debug_overlay::*;
-pub use frame_timing::{FrameTiming, take_frame_timing};
+pub use frame_timing::{FrameTiming, frame_timing_totals, take_frame_timing};
 pub use element::*;
 pub use elements::*;
 pub use executor::*;

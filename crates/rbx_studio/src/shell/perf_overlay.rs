@@ -14,6 +14,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::v_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::tokens;
@@ -224,6 +225,35 @@ impl Shell {
                 .line_height(px(14.))
                 .text_color(rgb(0xe8e8e8))
                 .children(self.perf_overlay.lines.iter().cloned())
+                // Touch: nothing to select the text with, so a button copies
+                // it, with the device it came from, for a bug report.
+                .when(crate::mobile::layout::enabled(), |this| {
+                    let report = self.perf_overlay.lines.join("\n");
+                    this.top(px(64.)).child(
+                        div()
+                            .id("perf-copy")
+                            .mt(px(6.))
+                            .h(px(40.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.))
+                            .bg(rgba(0xffffff22))
+                            .font_family(tokens::font_ui())
+                            .text_size(px(13.))
+                            .child(t!("mobileui-copy-report"))
+                            .on_click(cx.listener(move |shell, _, _, cx| {
+                                let full = format!(
+                                    "{report}\nrbx-native {}\n{}",
+                                    env!("CARGO_PKG_VERSION"),
+                                    std::env::consts::ARCH
+                                );
+                                cx.write_to_clipboard(ClipboardItem::new_string(full));
+                                shell.mobile_say(t!("mobileui-copied"), cx);
+                            })),
+                    )
+                })
                 .into_any_element(),
         )
     }

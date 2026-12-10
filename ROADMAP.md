@@ -4188,15 +4188,15 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
 
 ### Platform
 - [ ] 📋 **Android port, the rest**: the editor runs on Android (see
-  Implemented › Platform), with the desktop layout as it is. Still to do: a
-  touch-first layout (bigger hit targets, the docks as sheets and tabs, a
-  gizmo you can drag with a finger, an on-screen modifier row for
-  shortcuts), the Android Keystore in place of the file store the key sits
+  Implemented › Platform). Still to do: the Android Keystore in place of the file store the key sits
   in now, a check of the system file picker on real places and models, Play
   through Local Run since the Linux clients can't be embedded there, and a
   check of plugins, luau-lsp and File Sync. The arm64 APK CI builds hasn't
   run on a real phone or tablet yet, only the x86_64 one on the emulator.
-  Done since: a frame-time overlay, Vulkan or GLES for the UI picked per
+  Done since: the touch layout (bottom tabs on a phone, rail and panes on
+  a tablet, finger gizmo, swipe and long-press Explorer, touch Properties
+  editors, symbol row and snippets for scripts, a first-run tour, Settings
+  inside the window), a frame-time overlay, Vulkan or GLES for the UI picked per
   phone (a known-bad driver list plus a first-launch probe, overridable in
   Settings),
   a low-end preset Android starts with (render scale, 30 fps, quality 1,
@@ -4206,8 +4206,8 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   Mali-G52 / Adreno 610 phone (the overlay shows them), the thermal
   step-down seen on a phone that heats up, an update installed over a
   release-signed APK, the 3D view's renderer on GLES (storage buffers),
-  and secondary windows on Android: Settings and the menus' popups don't
-  open there yet, so the Performance rows only change from settings.json.
+  and the other secondary windows on Android (Settings opens inside the
+  window now, the Script Editor's own windows and the Diff window don't).
 
 ### Play / Test workflow
 - [x] **Shareable bug repros**: the Playtests dock's Export repro… writes

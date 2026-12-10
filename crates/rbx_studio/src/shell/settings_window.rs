@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::tokens;
@@ -97,6 +98,8 @@ pub(crate) struct SettingsWindow {
     offline: bool,
     /// Viewport › Advanced's disclosure.
     advanced_open: bool,
+    /// Performance › Advanced's disclosure: the knobs under the slider.
+    perf_advanced: bool,
     page_scroll: ScrollHandle,
     /// The window's own focus, so its keys (`Ctrl F`, `Esc`) reach it
     /// before anything inside it has been clicked.
@@ -106,8 +109,26 @@ pub(crate) struct SettingsWindow {
     pending_scroll: Option<f32>,
     /// The language the window title and placeholders were set in.
     lang: usize,
+    /// Touch builds: shown inside the editor's (or Home's) own window, as a
+    /// full-screen sheet, rather than in a window of its own (Android has
+    /// only the one).
+    inline: Option<Inline>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// What closes the inline Settings: drops it from its host.
+type CloseInline = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// An in-window Settings: what closes it, and on a narrow screen whether a
+/// page is open over the list of pages.
+pub(crate) struct Inline {
+    close: CloseInline,
+    drilled: bool,
+}
+
+/// Under this width the in-window Settings shows the list of pages or one
+/// page, not both.
+const INLINE_SPLIT: f32 = 720.;
 
 /// Where the Settings window last was, so the next one opens there rather
 /// than centred again.
@@ -168,6 +189,93 @@ impl SettingsWindow {
             true
         });
         view
+    }
+
+    /// Settings as a sheet inside the current window; `close` takes it down.
+    pub(crate) fn inline(
+        shell: Entity<Shell>,
+        close: impl Fn(&mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let mut this = SettingsWindow::new(shell, window, cx);
+            this.inline = Some(Inline {
+                close: Box::new(close),
+                drilled: false,
+            });
+            this
+        })
+    }
+
+    /// Closes it however it is shown, after committing typed fields.
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_typed(cx);
+        match &self.inline {
+            Some(inline) => (inline.close)(window, cx),
+            // After the commits: they write the field back, which needs the
+            // window still open.
+            None => window.defer(cx, |window, _| window.remove_window()),
+        }
+    }
+
+    pub(super) fn is_inline(&self) -> bool {
+        self.inline.is_some()
+    }
+
+    /// A page was picked from the list: on a narrow screen it covers it.
+    pub(super) fn drill_in(&mut self) {
+        if let Some(inline) = &mut self.inline {
+            inline.drilled = true;
+        }
+    }
+
+    /// The in-window header: back (to the list on a narrow screen, else
+    /// out) and the title.
+    fn inline_header(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let drilled = narrow && self.inline.as_ref().is_some_and(|inline| inline.drilled);
+        let title = if drilled {
+            self.page.label()
+        } else {
+            t!("settingswindow-title")
+        };
+        h_flex()
+            .h(px(56.))
+            .flex_none()
+            .px(px(4.))
+            .gap(px(4.))
+            .items_center()
+            .border_b_1()
+            .border_color(tokens::border())
+            .child(
+                div()
+                    .id("settings-back")
+                    .size(px(48.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(tokens::radius_container())
+                    .active(|this| this.bg(tokens::hover()))
+                    .child(
+                        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::ArrowLeft)
+                            .size(px(20.))
+                            .text_color(tokens::text()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        match this.inline.as_mut() {
+                            Some(inline) if drilled => inline.drilled = false,
+                            _ => this.close(window, cx),
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .text_size(px(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens::text_strong())
+                    .child(title),
+            )
     }
 
     /// The number fields with their settings' values.
@@ -320,7 +428,9 @@ impl SettingsWindow {
                 .and_then(|hex| crate::accent::parse_hex(&hex)),
             key: None,
             offline: rbx_net::is_offline(),
+            inline: None,
             advanced_open: std::env::var(ADVANCED_VARIABLE).is_ok(),
+            perf_advanced: std::env::var(ADVANCED_VARIABLE).is_ok(),
             page_scroll: ScrollHandle::new(),
             focus: {
                 let focus = cx.focus_handle();
@@ -436,31 +546,44 @@ impl Render for SettingsWindow {
                     && !keystroke.modifiers.shift
                 {
                     // Cmd+W (Ctrl+W) closes Settings like its close button.
-                    this.commit_typed(cx);
-                    window.defer(cx, |window, _| window.remove_window());
+                    this.close(window, cx);
                     cx.stop_propagation();
                 }
             }))
             .font_family(tokens::font_ui())
             .text_size(px(13.))
             .text_color(tokens::text())
-            .child(super::chrome::window_topbar(
-                t!("settingswindow-title").into(),
-                true,
-                move |window, cx| {
-                    closing.update(cx, |this, cx| this.commit_typed(cx)).ok();
-                    // After the commits: they write the field back, which
-                    // needs the window still open.
-                    window.defer(cx, |window, _| window.remove_window());
+            .map(
+                |this| match self.inline.as_ref().map(|inline| inline.drilled) {
+                    None => this
+                        .child(super::chrome::window_topbar(
+                            t!("settingswindow-title").into(),
+                            true,
+                            move |window, cx| {
+                                closing.update(cx, |this, cx| this.close(window, cx)).ok();
+                            },
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .items_stretch()
+                                .child(self.nav(false, cx))
+                                .child(page),
+                        ),
+                    Some(drilled) => {
+                        let narrow = window.viewport_size().width < px(INLINE_SPLIT);
+                        this.text_size(px(14.))
+                            .child(self.inline_header(narrow, cx))
+                            .child(h_flex().flex_1().min_h_0().items_stretch().map(|row| {
+                                match (narrow, drilled) {
+                                    (false, _) => row.child(self.nav(false, cx)).child(page),
+                                    (true, true) => row.child(page),
+                                    (true, false) => row.child(self.nav(true, cx)),
+                                }
+                            }))
+                    }
                 },
-            ))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_stretch()
-                    .child(self.nav(cx))
-                    .child(page),
             )
             .children(picker)
     }

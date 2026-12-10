@@ -20,11 +20,26 @@ use jni::objects::{JObject, JPrimitiveArray};
 use jni::sys::{jboolean, jfloat, jint, jlong, jobject};
 use jni::Env;
 
-use crate::pinch::{Finger, Pinch, Step, ACTION_CANCEL};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
+use std::time::Instant;
 
-/// The pinch in progress, across `nativeMotion` calls (all on the Java UI
-/// thread; the lock only makes the static sound).
-static PINCH: std::sync::Mutex<Pinch> = std::sync::Mutex::new(Pinch::new());
+use rbx_studio::mobile::touch::{self, Gesture};
+
+use crate::gestures::{Finger, Gestures, Step, ACTION_CANCEL};
+
+/// The multi-finger gesture in progress, across `nativeMotion` calls (all on
+/// the Java UI thread; the lock only makes the static sound).
+static GESTURES: std::sync::Mutex<Gestures> = std::sync::Mutex::new(Gestures::new());
+
+/// The surface's density as last handed over (`f32` bits), for the gesture
+/// slop in physical pixels.
+static DENSITY: AtomicU32 = AtomicU32::new(0);
+
+fn now_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+}
 
 /// Hand a `Surface` to the render thread, with the density its logical
 /// pixels scale by. Call from both `surfaceCreated` and `surfaceChanged`:
@@ -55,6 +70,7 @@ pub unsafe extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativ
 }
 
 fn surface_arrived(env: *mut jni::sys::JNIEnv, surface: jobject, density: jfloat) {
+    DENSITY.store(density.to_bits(), Ordering::Relaxed);
     if surface.is_null() {
         log::warn!("rbx_android: null surface handed to the host");
         return;
@@ -128,9 +144,21 @@ pub unsafe extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativ
                 y: p.y,
             })
             .collect();
-        let step = match PINCH.lock() {
-            Ok(mut pinch) => pinch.step(action, index, &fingers),
+        let density = f32::from_bits(DENSITY.load(Ordering::Relaxed));
+        let step = match GESTURES.lock() {
+            Ok(mut gestures) => gestures.step(action, index, &fingers, density, now_ms()),
             Err(_) => Step::Forward,
+        };
+        // The editor works in logical pixels, the touches come in physical.
+        let scale = density.max(f32::EPSILON);
+        let pan = |x: f32, y: f32, dx: f32, dy: f32, phase: u32| {
+            touch::gesture(Gesture::Pan {
+                x: x / scale,
+                y: y / scale,
+                dx: dx / scale,
+                dy: dy / scale,
+                phase,
+            })
         };
         Ok(match step {
             Step::Forward => host::motion_event(action, index, &pointers),
@@ -144,15 +172,25 @@ pub unsafe extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativ
                     host::motion_event(ACTION_CANCEL, 0, &[pointer]);
                 }
                 host::pinch(x, y, 0., 0);
+                pan(x, y, 0., 0., 0);
                 true
             }
-            Step::Zoom { x, y, delta } => {
-                host::pinch(x, y, delta, 2);
+            Step::Move { x, y, zoom, dx, dy } => {
+                host::pinch(x, y, zoom, 2);
+                pan(x, y, dx, dy, 2);
                 true
             }
-            Step::End => {
+            Step::End { taps } => {
                 let (x, y) = fingers.first().map_or((0., 0.), |f| (f.x, f.y));
                 host::pinch(x, y, 0., 1);
+                pan(x, y, 0., 0., 1);
+                if let Some(fingers) = taps {
+                    touch::gesture(Gesture::Tap { fingers });
+                }
+                true
+            }
+            Step::LongPress { fingers } => {
+                touch::gesture(Gesture::LongPress { fingers });
                 true
             }
             Step::Drop => true,
@@ -194,6 +232,27 @@ pub extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativeTherma
     status: jint,
 ) {
     rbx_studio::mobile::set_thermal_status(status);
+}
+
+/// How the app's previous process ended (`ApplicationExitInfo.getReason()`,
+/// -1 unknown), from `onCreate` before the native side starts.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativeLastExit(
+    _env: *mut jni::sys::JNIEnv,
+    _thiz: jobject,
+    reason: jint,
+) {
+    rbx_studio::mobile::set_last_exit(reason);
+}
+
+/// Whether the active network is unmetered, from `onCreate`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativeNetwork(
+    _env: *mut jni::sys::JNIEnv,
+    _thiz: jobject,
+    unmetered: jboolean,
+) {
+    rbx_studio::mobile::set_network(unmetered);
 }
 
 /// Hands a downloaded, checked APK to `MainActivity.gpuiInstallApk`, which

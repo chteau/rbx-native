@@ -26,6 +26,11 @@ impl Shell {
     }
 
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
+        // One window on a touch build: Settings is a sheet in it.
+        if crate::mobile::layout::enabled() {
+            self.open_inline_settings(cx);
+            return;
+        }
         if self.settings_opening {
             return;
         }
@@ -58,6 +63,17 @@ impl Shell {
             });
         });
     }
+}
+
+/// Settings as a sheet in the current window (touch builds), over `shell`;
+/// `close` takes it down.
+pub(crate) fn inline(
+    shell: Entity<Shell>,
+    close: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    SettingsWindow::inline(shell, close, window, cx).into()
 }
 
 /// Activates `window`; false once it has closed. A key typed in that very

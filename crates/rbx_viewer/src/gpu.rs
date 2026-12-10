@@ -75,9 +75,6 @@ fn new_instance(backends: wgpu::Backends) -> wgpu::Instance {
 /// dedicated memory ran out of memory on Vulkan opening any place, while
 /// DX12 spills into shared memory like every other D3D app does.
 pub(crate) fn backend_order() -> Vec<wgpu::Backends> {
-    if let Some(forced) = FORCED.with(std::cell::Cell::get) {
-        return vec![forced];
-    }
     if let Some(forced) = wgpu::Backends::from_env() {
         return vec![forced];
     }
@@ -89,18 +86,6 @@ pub(crate) fn backend_order() -> Vec<wgpu::Backends> {
     } else {
         vec![wgpu::Backends::default()]
     }
-}
-
-thread_local! {
-    /// A backend this thread's renderers must use, whatever the process
-    /// otherwise would: how the backend probe measures each API in turn
-    /// while the editor's own view keeps its own.
-    static FORCED: std::cell::Cell<Option<wgpu::Backends>> = const { std::cell::Cell::new(None) };
-}
-
-/// Pins the renderers this thread builds from here on to `backends`.
-pub(crate) fn force_on_this_thread(backends: Option<wgpu::Backends>) {
-    FORCED.with(|forced| forced.set(backends));
 }
 
 /// How hard material textures are cut down to fit the GPU, each step halving

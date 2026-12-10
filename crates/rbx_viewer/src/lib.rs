@@ -26,7 +26,6 @@ mod app;
 mod assets;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
-pub mod backend_probe;
 mod batch;
 mod camera;
 #[cfg(not(target_arch = "wasm32"))]

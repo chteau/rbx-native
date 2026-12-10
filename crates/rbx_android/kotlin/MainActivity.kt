@@ -65,15 +65,14 @@ class MainActivity : GameActivity() {
     private var input: InputProxy? = null
 
     /**
-     * How much of a desktop the screen shows, emulator-style: the window's
-     * logical size is the physical surface divided by the scale passed with
-     * it, so dividing the density by this zoom widens the logical viewport
-     * from the phone-native ~411px to ~720px — most of the desktop layout
-     * fits on screen at once while touch targets stay large enough to hit.
-     * Touches divide by the same scale, so input stays aligned. 1f restores
-     * phone-native sizing; larger values zoom out further.
+     * How much the logical viewport is zoomed out from Android's own dp:
+     * the window's logical size is the physical surface divided by the
+     * scale passed with it. The editor has a touch layout sized in dp now
+     * (48dp targets, bottom tabs on a phone), so it runs at 1f; larger
+     * values would fit more but shrink every target. Touches divide by the
+     * same scale, so input stays aligned.
      */
-    private val desktopZoom = 1.75f
+    private val desktopZoom = 1f
 
     /** Hands surfaces to the editor's render thread, beside GameActivity's
      *  own callback (whose Rust side is inert). */
@@ -106,6 +105,15 @@ class MainActivity : GameActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before GameActivity starts the native side, which decides the
+        // graphics API from (among other things) how the last run ended:
+        // a crash while measuring an API rules it out, a force-stop doesn't.
+        // Loading the library here first is harmless; GameActivity's own
+        // load is then a no-op.
+        System.loadLibrary("rbx_android")
+        nativeLastExit(lastExitReason())
+        // The updater checks over Wi-Fi only unless told otherwise.
+        nativeNetwork(onUnmeteredNetwork())
         super.onCreate(savedInstanceState)
         // GameActivity's onCreate has loaded the library, run
         // initializeNativeCode (the render thread is starting), and built
@@ -225,6 +233,30 @@ class MainActivity : GameActivity() {
                 "rbxstudio",
                 "update install: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
             )
+        }
+    }
+
+    /// Whether the active network is unmetered (Wi-Fi, Ethernet).
+    private fun onUnmeteredNetwork(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        return try {
+            manager.getNetworkCapabilities(manager.activeNetwork)
+                ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    /// `ApplicationExitInfo.getReason()` of this app's previous process,
+    /// or -1 where the system keeps no record (before Android 11).
+    private fun lastExitReason(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return -1
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        return try {
+            manager.getHistoricalProcessExitReasons(packageName, 0, 1)
+                .firstOrNull()?.reason ?: -1
+        } catch (error: Exception) {
+            -1
         }
     }
 
@@ -614,6 +646,8 @@ class MainActivity : GameActivity() {
         composeEnd: Int
     )
     private external fun nativeThermal(status: Int)
+    private external fun nativeLastExit(reason: Int)
+    private external fun nativeNetwork(unmetered: Boolean)
     private external fun nativeResumed()
     private external fun nativePaused()
 

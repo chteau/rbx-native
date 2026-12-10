@@ -31,30 +31,51 @@ fn link(id: impl Into<ElementId>, label: &'static str, url: &'static str) -> imp
 
 impl SettingsWindow {
     pub(super) fn about_page(&self) -> Vec<Section> {
+        let mut help = Vec::new();
+        // Touch builds: the first-run walkthrough, again.
+        if crate::mobile::layout::enabled() {
+            let shell = self.shell.clone();
+            help.push(
+                Row::new(
+                    t!("mobileui-walk-again"),
+                    ghost_icon(
+                        "about-walkthrough",
+                        "graduation-cap",
+                        t!("mobileui-walk-start"),
+                    )
+                    .on_click(move |_, _, cx| {
+                        shell.update(cx, |shell, cx| shell.start_walkthrough(cx));
+                    }),
+                )
+                .describe(t!("mobileui-walk-again-describe")),
+            );
+        }
         let app = Section::new(
             "RbxNative",
-            vec![
-                Row::new(
-                    t!("settingswindow-about-version"),
-                    link(
-                        "about-releases",
-                        t!("settingswindow-about-releases"),
-                        RELEASES,
-                    ),
-                )
-                .describe(version()),
-                Row::new(
-                    t!("settingswindow-about-source"),
-                    link(
-                        "about-source",
-                        t!("settingswindow-about-repository"),
-                        REPOSITORY,
-                    ),
-                )
-                .describe(t!("settingswindow-about-source-describe")),
-                Row::new(t!("settingswindow-about-licences"), div())
-                    .describe(t!("settingswindow-about-licences-describe")),
-            ],
+            help.into_iter()
+                .chain([
+                    Row::new(
+                        t!("settingswindow-about-version"),
+                        link(
+                            "about-releases",
+                            t!("settingswindow-about-releases"),
+                            RELEASES,
+                        ),
+                    )
+                    .describe(version()),
+                    Row::new(
+                        t!("settingswindow-about-source"),
+                        link(
+                            "about-source",
+                            t!("settingswindow-about-repository"),
+                            REPOSITORY,
+                        ),
+                    )
+                    .describe(t!("settingswindow-about-source-describe")),
+                    Row::new(t!("settingswindow-about-licences"), div())
+                        .describe(t!("settingswindow-about-licences-describe")),
+                ])
+                .collect(),
         );
         let groups = credits::groups().iter().enumerate().map(|(g, group)| {
             let rows = group

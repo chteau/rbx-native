@@ -102,7 +102,7 @@ impl GpuBackend {
 /// Always 0 elsewhere.
 pub(crate) type Thermal = i32;
 
-const THERMAL_MODERATE: Thermal = 2;
+pub(crate) const THERMAL_MODERATE: Thermal = 2;
 const THERMAL_SEVERE: Thermal = 3;
 
 pub(crate) const RENDER_SCALE_RANGE: (f32, f32) = (0.5, 1.0);
@@ -127,7 +127,7 @@ pub(crate) struct Performance {
 impl Default for Performance {
     fn default() -> Self {
         if cfg!(target_os = "android") {
-            Performance::low_end()
+            Tier::first_run(device_ram()).apply(Performance::low_end())
         } else {
             Performance {
                 overlay: false,
@@ -182,7 +182,8 @@ impl Performance {
         }
     }
 
-    pub(crate) fn is_low_end(&self) -> bool {
+    #[cfg(test)]
+    fn is_low_end(&self) -> bool {
         *self == self.with_low_end()
     }
 
@@ -247,6 +248,81 @@ impl Performance {
             "gpu_backend": self.gpu_backend.key(),
         })
     }
+}
+
+/// Settings › Performance's one slider: three stops, each setting the
+/// render scale, the frame rate cap, the texture size, the UI effects and
+/// the graphics quality (which is what turns shadows and the rest on)
+/// together. The individual knobs stay below it; moving one off a stop
+/// leaves the slider reading Custom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tier {
+    Battery,
+    Balanced,
+    Pretty,
+}
+
+/// A phone with this much memory or less starts on Battery saver.
+const SMALL_PHONE_RAM: u64 = 4 << 30;
+
+impl Tier {
+    pub(crate) const ALL: [Tier; 3] = [Tier::Battery, Tier::Balanced, Tier::Pretty];
+
+    /// The tier's knobs over `now`, keeping the overlay, the thermal
+    /// step-down and the graphics API, which are not about how much the
+    /// view draws.
+    pub(crate) fn apply(self, now: Performance) -> Performance {
+        let (render_scale, fps_cap, texture_cap, ui_effects) = match self {
+            Tier::Battery => return now.with_low_end(),
+            Tier::Balanced => (0.9, FpsCap::Fps60, TextureCap::Px512, false),
+            Tier::Pretty => (1., FpsCap::Display, TextureCap::Full, true),
+        };
+        Performance {
+            render_scale,
+            fps_cap,
+            texture_cap,
+            ui_effects,
+            ..now
+        }
+    }
+
+    /// The graphics quality the tier pins.
+    pub(crate) fn quality(self) -> rbx_viewer::QualityLevel {
+        use rbx_viewer::QualityLevel;
+        match self {
+            Tier::Battery => QualityLevel::Level(QualityLevel::MIN),
+            Tier::Balanced => QualityLevel::Level(8),
+            Tier::Pretty => QualityLevel::Automatic,
+        }
+    }
+
+    /// The stop `performance` and `quality` sit on, `None` for Custom.
+    pub(crate) fn of(performance: Performance, quality: rbx_viewer::QualityLevel) -> Option<Tier> {
+        Tier::ALL
+            .into_iter()
+            .find(|tier| tier.apply(performance) == performance && tier.quality() == quality)
+    }
+
+    /// Where a fresh install starts: Battery saver on a phone with 4 GB or
+    /// less (or one that would not say), Balanced on a bigger one.
+    pub(crate) fn first_run(ram: Option<u64>) -> Tier {
+        match ram {
+            Some(bytes) if bytes > SMALL_PHONE_RAM => Tier::Balanced,
+            _ => Tier::Battery,
+        }
+    }
+}
+
+/// `MemTotal` from `/proc/meminfo`'s text, in bytes.
+pub(crate) fn mem_total(meminfo: &str) -> Option<u64> {
+    let line = meminfo.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+/// This device's memory, where the system says.
+pub(crate) fn device_ram() -> Option<u64> {
+    mem_total(&std::fs::read_to_string("/proc/meminfo").ok()?)
 }
 
 /// Rounded to the slider's 5% step and kept in range: a hand-edited 0.1
@@ -349,6 +425,49 @@ mod tests {
             ..low
         };
         assert_eq!(off.effective(4), off.effective(0));
+    }
+
+    #[test]
+    fn each_tier_is_its_own_stop_and_a_moved_knob_is_custom() {
+        let base = desktop();
+        for tier in Tier::ALL {
+            let applied = tier.apply(base);
+            assert_eq!(Tier::of(applied, tier.quality()), Some(tier));
+            // The overlay and the API are not the slider's to change.
+            assert_eq!(applied.overlay, base.overlay);
+            assert_eq!(applied.gpu_backend, base.gpu_backend);
+        }
+        let battery = Tier::Battery.apply(base);
+        assert_eq!(battery, base.with_low_end());
+        let nudged = Performance {
+            render_scale: 0.8,
+            ..battery
+        };
+        assert_eq!(Tier::of(nudged, Tier::Battery.quality()), None);
+        // The right knobs at the wrong quality are Custom too.
+        assert_eq!(Tier::of(battery, Tier::Pretty.quality()), None);
+        let pretty = Tier::Pretty.apply(battery);
+        assert_eq!(
+            (
+                pretty.render_scale,
+                pretty.fps_cap,
+                pretty.texture_cap,
+                pretty.ui_effects
+            ),
+            (1., FpsCap::Display, TextureCap::Full, true)
+        );
+    }
+
+    #[test]
+    fn small_phones_start_on_battery_saver() {
+        let gib = 1u64 << 30;
+        assert_eq!(Tier::first_run(Some(3 * gib)), Tier::Battery);
+        assert_eq!(Tier::first_run(Some(4 * gib)), Tier::Battery);
+        assert_eq!(Tier::first_run(Some(6 * gib)), Tier::Balanced);
+        assert_eq!(Tier::first_run(None), Tier::Battery);
+        let meminfo = "MemTotal:        3887412 kB\nMemFree:          112000 kB\n";
+        assert_eq!(mem_total(meminfo), Some(3887412 * 1024));
+        assert_eq!(mem_total("nothing here"), None);
     }
 
     #[test]

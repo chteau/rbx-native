@@ -206,6 +206,8 @@ pub(crate) enum ViewportAction {
     /// let go after moving something: Join Surfaces welds what it now
     /// rests against.
     MoveEnded,
+    /// Touch: a double tap on the view frames the selection.
+    FocusSelection,
     /// `M`, `H` or `R` with the Attachment, Constraint or Weld tool on: its
     /// Multiple Constraint Mode, its key help, a quarter turn of the next
     /// attachment about the surface's normal.
@@ -285,6 +287,11 @@ pub(crate) struct WorkspaceView {
     /// Whether that look is a finger pan rather than the right button (see
     /// `touch`).
     touch_look: bool,
+    /// A finger dragging a gizmo handle: how far the grab point sits from it.
+    touch_grab: Option<Point<Pixels>>,
+    /// How many times the camera was turned, panned or zoomed by hand (the
+    /// touch walkthrough's first step waits for one).
+    camera_moves: u32,
     /// Where a pan started and the window scale then, while one is going.
     pan_start: Option<(Point<Pixels>, f32)>,
     /// The latest un-resolved cursor position from an ordinary move,
@@ -616,6 +623,8 @@ impl WorkspaceView {
             lock: PointerLock::new(),
             looking: false,
             touch_look: false,
+            touch_grab: None,
+            camera_moves: 0,
             pan_start: None,
             hover_pending: None,
             hover_part: None,
@@ -951,7 +960,12 @@ impl WorkspaceView {
         }
     }
 
+    pub(crate) fn camera_moves(&self) -> u32 {
+        self.camera_moves
+    }
+
     fn begin_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.camera_moves = self.camera_moves.wrapping_add(1);
         window.focus(&self.focus, cx);
         self.cursor = None;
         self.looking = true;
@@ -986,6 +1000,7 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.camera_moves = self.camera_moves.wrapping_add(1);
         window.focus(&self.focus, cx);
         self.cursor = None;
         self.looking = true;
@@ -1846,6 +1861,9 @@ impl Render for WorkspaceView {
                         return;
                     }
                     view.press(event.position, event.modifiers, scale, cx);
+                    if event.click_count >= 2 && crate::mobile::layout::enabled() {
+                        cx.emit(ViewportAction::FocusSelection);
+                    }
                 }),
             )
             .on_mouse_up(
@@ -2037,6 +2055,7 @@ impl Render for WorkspaceView {
                 view.note_input();
                 view.pinch(event);
             }))
+            .child(self.touch_layer(cx))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 view.note_input();
                 // Typed into the measurement box: its, not the view's,

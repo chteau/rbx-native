@@ -171,7 +171,10 @@ this crate's own tests need fonts from outside it and do not build here.
 `take_frame_timing()` reads and resets. Upstream only paints draw times in a
 `profiler` build; the editor's frame-time overlay
 (`rbx_studio::shell::perf_overlay`) needs them in every build, on Android
-most of all.
+most of all. `frame_timing_totals()` reads the same counters since launch
+without resetting them, for the Android backend probe
+(`rbx_studio::mobile::gpu_choice`), which must not take the overlay's
+numbers away from it.
 
 To upgrade GPUI: re-copy the matching `gpui-pre` from
 `~/.cargo/registry/src/*/`, drop the example and test targets from its

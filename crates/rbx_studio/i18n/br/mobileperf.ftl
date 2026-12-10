@@ -1,10 +1,5 @@
 # Arventennoù › Viewport › Barregezh, ar gwiskad amzer-skeudenn, an hizivaer Android
 mobileperf-section = Barregezh
-mobileperf-preset = Rakarventenn evit an trevnadoù gwan
-mobileperf-preset-describe = Perzhded grafek 1, ur rentadur 75%, 30 fps, gweadurioù 256 px ha netra a efedoù etrefas. Gant se e krog Android.
-mobileperf-preset-on = Enaouet
-mobileperf-preset-off = Lazhet
-mobileperf-preset-apply = Arloañ
 mobileperf-render-scale = Skeul ar rentadur
 mobileperf-render-scale-describe = A dresa ar gwel 3D gant nebeutoc’h a bikselioù hag a astenn anezhañ war ar banell.
 mobileperf-fps-cap = Bevenn ar skeudennoù
@@ -16,7 +11,6 @@ mobileperf-texture-full = Leun
 mobileperf-ui-effects = Efedoù etrefas
 mobileperf-ui-effects-describe = Displanaat, gouloù, skeudoù dous ha prenestroù treuzwelus. Lazhet e chom an holl livioù hag e tresa buanoc’h.
 mobileperf-overlay = Gwiskad amzer-skeudenn
-mobileperf-overlay-describe = A ziskouez en ur c’horn ar pezh a goust pep skeudenn, ar GPU hag ar memor, da gas gant un danevell bug.
 mobileperf-thermal = Gorrekaat pa domm
 mobileperf-thermal-describe = A zigresk skeul ar rentadur hag ar fps keit ha ma lavar ar pellgomz emañ o tommañ.
 mobileperf-api = API grafek

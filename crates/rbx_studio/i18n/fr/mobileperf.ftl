@@ -1,10 +1,5 @@
 # Réglages › Viewport › Performances, l’overlay des temps de frame, la mise à jour Android
 mobileperf-section = Performances
-mobileperf-preset = Préréglage petite config
-mobileperf-preset-describe = Qualité graphique 1, rendu à 75 %, 30 fps, textures de 256 px et pas d’effets d’interface. Ce qu’Android utilise au départ.
-mobileperf-preset-on = Activé
-mobileperf-preset-off = Désactivé
-mobileperf-preset-apply = Appliquer
 mobileperf-render-scale = Échelle de rendu
 mobileperf-render-scale-describe = Dessine la vue 3D avec moins de pixels et l’étire sur le panneau.
 mobileperf-fps-cap = Limite d’images par seconde
@@ -16,7 +11,6 @@ mobileperf-texture-full = Complète
 mobileperf-ui-effects = Effets d’interface
 mobileperf-ui-effects-describe = Flou, lueur, ombres douces et fenêtres translucides. Désactivé, toutes les couleurs restent et le dessin est plus rapide.
 mobileperf-overlay = Overlay des temps de frame
-mobileperf-overlay-describe = Affiche dans un coin ce que coûte chaque frame, le GPU et la mémoire, à joindre à un rapport de bug.
 mobileperf-thermal = Ralentir quand ça chauffe
 mobileperf-thermal-describe = Baisse l’échelle de rendu et les fps tant que le téléphone signale qu’il chauffe.
 mobileperf-api = API graphique
