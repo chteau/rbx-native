@@ -49,6 +49,14 @@ pub fn start(internal_data_path: Option<&str>, cache_path: Option<&str>) {
         );
     }
 
+    // The UI's graphics API, before anything opens a GPU (the vendored
+    // gpui-mobile's `create_renderer` reads it). The 3D view keeps its own
+    // order, Vulkan first: its renderer needs storage buffers and compute
+    // that GLES can't give it, so on GLES it would only say so.
+    let choice = rbx_studio::mobile::gpu_choice::for_launch();
+    std::env::set_var("GPUI_WGPU_BACKEND", choice.api.wgpu_name());
+    rbx_studio::mobile::set_apk_installer(crate::bridge::install_apk);
+
     host::start_with_assets(gpui_kit::assets::AllAssets, |cx| {
         rbx_studio::boot_mobile(cx);
         // The host loop presents only the frames GPUI asks for, and the

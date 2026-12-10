@@ -1,0 +1,36 @@
+# The Android build's size profile. Cargo reads this when it runs from this
+# directory, which is where `x build` runs (see ../manifest.yaml and
+# .github/workflows/android.yml); desktop builds from the workspace root
+# never see it.
+#
+# A phone downloads, installs and maps the whole `.so`, so the release build
+# here is optimised for size, stripped of its symbol table (the JNI entry
+# points are dynamic symbols and stay), and only the crates a frame spends
+# its time in keep opt-level 3.
+[profile.release]
+opt-level = "s"
+strip = "symbols"
+codegen-units = 4
+
+# What a frame runs: the renderer and its GPU stack, GPUI's layout, text
+# shaping and rasterising, and the math under all of it.
+[profile.release.package.rbx_viewer]
+opt-level = 3
+[profile.release.package.gpui-pre]
+opt-level = 3
+[profile.release.package.gpui-pre-wgpu]
+opt-level = 3
+[profile.release.package.wgpu-core]
+opt-level = 3
+[profile.release.package.wgpu-hal]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.glam]
+opt-level = 3
+[profile.release.package.rustybuzz]
+opt-level = 3
+[profile.release.package.swash]
+opt-level = 3
+[profile.release.package.cosmic-text]
+opt-level = 3

@@ -66,6 +66,7 @@ mod palette;
 mod panel_window;
 mod panels;
 mod part_view;
+mod perf_overlay;
 mod perf_view;
 mod permissions;
 mod pivot;
@@ -288,6 +289,9 @@ pub(crate) struct Shell {
     /// `pacing::FocusPacing`). Persisted (see `settings`); every write goes
     /// through [`Shell::save_settings`].
     unfocused_fps: UnfocusedFps,
+    /// Viewport › Performance (see `settings::Performance`). Persisted.
+    performance: crate::settings::Performance,
+    perf_overlay: perf_overlay::Overlay,
     /// The dragger guides' switches (see `shell::guides`). Persisted.
     dragger: DraggerSettings,
     /// The free camera's feel (see `settings::Controls`). Persisted, with
@@ -812,6 +816,7 @@ impl Shell {
             closed_documents,
             recent_icons: _,
             game,
+            performance,
         } = settings;
         crate::game_settings::set(game);
         // Before anything renders: every size token is read through these,
@@ -991,6 +996,7 @@ impl Shell {
             view.set_transform(transform);
             view.set_camera_feel(controls.camera);
             view.set_calibration(calibration);
+            view.set_performance(performance);
             view
         });
         let camera_synced = cx.subscribe(&viewport, |shell, _, event: &PoseSynced, cx| {
@@ -1092,6 +1098,8 @@ impl Shell {
             reimports: reimport::Reimports::default(),
             theme: user.theme,
             unfocused_fps,
+            performance,
+            perf_overlay: perf_overlay::Overlay::default(),
             dragger,
             camera_feel: controls.camera,
             calibration,
@@ -2405,6 +2413,31 @@ impl Shell {
         cx.notify();
     }
 
+    /// Viewport › Performance changed: the view's pacing and render scale,
+    /// the theme's effects and the material size all follow at once.
+    pub(super) fn set_performance(
+        &mut self,
+        performance: crate::settings::Performance,
+        cx: &mut Context<Self>,
+    ) {
+        if performance == self.performance {
+            return;
+        }
+        if performance.ui_effects != self.performance.ui_effects {
+            crate::theme::effects::set(performance.ui_effects, cx);
+        }
+        rbx_viewer::set_texture_cap(performance.texture_cap.side());
+        self.performance = performance;
+        self.viewport
+            .update(cx, |viewport, _| viewport.set_performance(performance));
+        self.save_settings();
+        cx.notify();
+    }
+
+    pub(super) fn performance(&self) -> crate::settings::Performance {
+        self.performance
+    }
+
     /// Writes the current quality pick, Explorer visibility, projection mode,
     /// orientation indicator toggle, icon pack, and unfocused frame rate
     /// preset to disk. Also saves the current dock layout. A settings file
@@ -2473,6 +2506,7 @@ impl Shell {
             // Home's choice, which the editor never changes: keep the file's.
             recent_icons: Settings::load().recent_icons,
             game: crate::game_settings::get(),
+            performance: self.performance,
         };
         if let Err(err) = settings.save() {
             self.output
@@ -2762,6 +2796,7 @@ impl Render for Shell {
                     .children(crate::crash_log::notice(cx))
             })
             .children(self.theme_background(true))
+            .children(self.perf_overlay(window, cx))
     }
 }
 

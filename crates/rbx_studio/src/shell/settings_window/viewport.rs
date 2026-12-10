@@ -9,7 +9,7 @@ use gpui_kit::*;
 use rbx_viewer::{CameraFeel, QualityLevel};
 
 use crate::pacing::UnfocusedFps;
-use crate::settings::FEEL_SCALE_RANGE;
+use crate::settings::{clamp_render_scale, Performance, FEEL_SCALE_RANGE, RENDER_SCALE_RANGE};
 use crate::tokens;
 
 use super::super::toolbar::snap::NumberField;
@@ -31,6 +31,8 @@ pub(super) struct Sliders {
     sensitivity: Entity<SliderState>,
     speed: Entity<SliderState>,
     smoothing: Entity<SliderState>,
+    /// Performance › Render scale, in percent.
+    pub(super) render_scale: Entity<SliderState>,
 }
 
 /// One camera feel value: which field of [`CameraFeel`] a slider moves.
@@ -42,9 +44,13 @@ impl Sliders {
         window: &mut Window,
         cx: &mut Context<SettingsWindow>,
     ) -> (Self, Vec<Subscription>) {
-        let (mode, feel) = {
+        let (mode, feel, scale) = {
             let shell = shell.read(cx);
-            (shell.quality_choice, shell.camera_feel)
+            (
+                shell.quality_choice,
+                shell.camera_feel,
+                shell.performance().render_scale,
+            )
         };
         let level = match mode {
             QualityLevel::Level(level) => level,
@@ -82,6 +88,13 @@ impl Sliders {
             sensitivity: rail(cx, low, high, 0.1, feel.sensitivity),
             speed: rail(cx, low, high, 0.1, feel.speed),
             smoothing: rail(cx, 0., 1., 0.05, feel.smoothing),
+            render_scale: rail(
+                cx,
+                RENDER_SCALE_RANGE.0 * 100.,
+                RENDER_SCALE_RANGE.1 * 100.,
+                5.,
+                scale * 100.,
+            ),
         };
         let mut subscriptions = vec![
             quality_typed,
@@ -93,6 +106,20 @@ impl Sliders {
                 }
             }),
         ];
+        subscriptions.push(cx.subscribe(
+            &sliders.render_scale,
+            |this, _, event: &SliderEvent, cx| {
+                if let SliderEvent::Change(SliderValue::Single(value)) = event {
+                    this.shell.update(cx, |shell, cx| {
+                        let performance = Performance {
+                            render_scale: clamp_render_scale(value / 100.),
+                            ..shell.performance()
+                        };
+                        shell.set_performance(performance, cx);
+                    });
+                }
+            },
+        ));
         let feel_fields: [(&Entity<SliderState>, Field); 3] = [
             (&sliders.sensitivity, |feel| &mut feel.sensitivity),
             (&sliders.speed, |feel| &mut feel.speed),
@@ -122,7 +149,14 @@ impl Sliders {
     }
 
     /// Puts each setting's current value back on its slider.
-    fn sync(&self, mode: QualityLevel, feel: CameraFeel, window: &mut Window, cx: &mut App) {
+    fn sync(
+        &self,
+        mode: QualityLevel,
+        feel: CameraFeel,
+        render_scale: f32,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let mut put = |state: &Entity<SliderState>, value: f32| {
             if (state.read(cx).value().end() - value).abs() > 1e-4 {
                 state.update(cx, |state, cx| state.set_value(value, window, cx));
@@ -134,12 +168,13 @@ impl Sliders {
         put(&self.sensitivity, feel.sensitivity);
         put(&self.speed, feel.speed);
         put(&self.smoothing, feel.smoothing);
+        put(&self.render_scale, render_scale * 100.);
     }
 }
 
 impl SettingsWindow {
     pub(super) fn viewport(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Section> {
-        let (mode, fps, axis, occluded, guides, ortho, feel) = {
+        let (mode, fps, axis, occluded, guides, ortho, feel, performance) = {
             let shell = self.shell.read(cx);
             (
                 shell.quality_choice,
@@ -149,9 +184,11 @@ impl SettingsWindow {
                 shell.light_guides_shown(),
                 shell.orthographic,
                 shell.camera_feel,
+                shell.performance(),
             )
         };
-        self.sliders.sync(mode, feel, window, cx);
+        self.sliders
+            .sync(mode, feel, performance.render_scale, window, cx);
         let defaults = CameraFeel::default();
 
         let manual_level = self.sliders.manual_level(cx) as u8;
@@ -319,7 +356,13 @@ impl SettingsWindow {
             ],
         );
 
-        vec![rendering, overlays, camera, self.advanced(window, cx)]
+        vec![
+            rendering,
+            self.performance(performance, cx),
+            overlays,
+            camera,
+            self.advanced(window, cx),
+        ]
     }
 
     /// Advanced › Renderer calibration: the renderer's three tuned constants

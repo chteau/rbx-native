@@ -165,6 +165,14 @@ exactly as upstream's does. `rbx_studio` sets it in `scale::install`
 (`tokens::DURATION_HOVER`) and tests it in `scale/hover_tests.rs`, since
 this crate's own tests need fonts from outside it and do not build here.
 
+**Frame timing** (`src/frame_timing.rs`, marked "rbx-native addition"):
+`Window::draw` (layout and paint) and the platform renderer's draw in
+`Window::present` are timed into process-wide counters that
+`take_frame_timing()` reads and resets. Upstream only paints draw times in a
+`profiler` build; the editor's frame-time overlay
+(`rbx_studio::shell::perf_overlay`) needs them in every build, on Android
+most of all.
+
 To upgrade GPUI: re-copy the matching `gpui-pre` from
 `~/.cargo/registry/src/*/`, drop the example and test targets from its
 `Cargo.toml`, re-apply the marked pieces, and bump the version.
@@ -246,6 +254,21 @@ gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
 
+## `gpui-pre-wgpu` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_wgpu` as published)
+
+GPUI's wgpu renderer, which the Android app draws its UI with. Three marked
+"rbx-native change"s in `src/wgpu_context.rs`, all so OpenGL ES works
+natively and not only as WebGL: a GL adapter asks for WebGL2's downlevel
+limits (an ES 3.0 phone has no compute, and the default limits refuse it),
+its image atlas is RGBA (images came out blank on emulated BGRA), and every
+GL backend uses the texture instance transport, since native GLES
+can't bind the storage-buffer transport's 104-byte path vertex. Found on the
+Android emulator's ES 3.0 and ANGLE ES 3.1 drivers.
+
+To upgrade: re-copy the matching `gpui-pre-wgpu` from
+`~/.cargo/registry/src/*/`, drop the bench target, re-apply the marked
+changes.
+
 ## `gpui-pre-platform` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_platform` as published)
 
 Unmodified crates.io 0.3.4 source (its `Cargo.lock` and `.cargo-ok` dropped)
@@ -293,6 +316,22 @@ each marked in the source:
   `host::pinch` and `AndroidWindow::on_pinch`/`handle_pinch` turn a pinch the
   app recognized (`crates/rbx_android/src/pinch.rs`) into GPUI's
   `PlatformInput::Pinch`, which gpui-pre 0.3.4's touch recognizer never makes.
+- The keyboard's mirror, marked "rbx-native addition"
+  (`src/android/ime_mirror.rs`, hooked into `text_input.rs`, `jni.rs`'s
+  show/hide and `sync_keyboard`, `host::ime_state`): the software keyboard
+  edits a copy of the focused field's text, selection and composing region,
+  GameTextInput style, instead of an always-empty proxy, so it can
+  autocorrect and resume composing words. The app's `MainActivity` holds the
+  copy (`gpuiSyncInput`/`nativeImeState`).
+- The UI's graphics API, marked "rbx-native change" in
+  `AndroidWindow::create_renderer`: with `GPUI_WGPU_BACKEND` set (the app
+  picks Vulkan or GLES per phone), the GPU context is made on that backend alone
+  instead of gpui-pre-wgpu's fixed Vulkan-and-GL instance, which always
+  lands on Vulkan.
+- Enter and Tab are keys, marked "rbx-native change" in `on_input`'s key
+  bridge: a key whose character is a control character no longer sets
+  `prefer_character_input`, so Enter confirms a field instead of typing a
+  line feed into it.
 
 To upgrade: take the revision that pins the gpui-pre `vendor/gpui-pre` is
 on, re-apply the above, and check `crates/rbx_android` still builds

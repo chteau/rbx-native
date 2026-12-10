@@ -4,6 +4,12 @@
 //! GPUI application on its render thread and already holds the one surface
 //! every window draws on.
 
+pub mod gpu_choice;
+mod hooks;
+
+pub(crate) use hooks::{install_apk, thermal_status};
+pub use hooks::{set_apk_installer, set_thermal_status, unknown_sources_hint};
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -22,7 +28,11 @@ pub fn boot(cx: &mut App) {
     rbx_net::set_forced(settings.offline);
     live_dump::startup();
     crash_log::start_session();
+    crate::updater::startup();
     rbx_viewer::prefer_level(settings.quality);
+    rbx_viewer::set_texture_cap(settings.performance.texture_cap.side());
+    theme::effects::init(settings.performance.ui_effects);
+    gpu_choice::start_probe(settings.performance.gpu_backend);
     std::thread::spawn(|| {
         if let Ok(cache) = rbx_assets::AssetCache::new(None) {
             cache.trim_to_default();
@@ -41,6 +51,17 @@ pub fn boot(cx: &mut App) {
     let settings = themed(settings, theme.palette.mode);
 
     gpui_kit::init(cx);
+    // The launch's update check ends on its own thread: redraw once it has,
+    // so a downloaded APK's Install prompt shows without waiting for a tap.
+    cx.spawn(async move |cx| {
+        while crate::updater::running() {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+        }
+        cx.refresh();
+    })
+    .detach();
     crate::install_fonts(cx);
     theme::startup(&theme, &overrides, cx);
     scale::install(cx);

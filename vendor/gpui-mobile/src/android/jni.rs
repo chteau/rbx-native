@@ -1309,6 +1309,8 @@ pub(crate) fn restore_keyboard() {
 /// supports composing text, commits and Unicode surrounding-text deletion.
 pub fn show_keyboard_android(keyboard_type: crate::KeyboardType) {
     *SHOWN_KEYBOARD.lock().expect("poisoned") = Some(keyboard_type);
+    // rbx-native addition: see `ime_mirror`.
+    super::ime_mirror::set_active(true);
     let kind = match keyboard_type {
         crate::KeyboardType::Default => 0,
         crate::KeyboardType::EmailAddress => 1,
@@ -1342,6 +1344,7 @@ pub fn show_keyboard_android(keyboard_type: crate::KeyboardType) {
 /// Invalidates queued IME callbacks and clears the native composition buffer.
 pub fn hide_keyboard_android() {
     *SHOWN_KEYBOARD.lock().expect("poisoned") = None;
+    super::ime_mirror::set_active(false);
     let session = super::text_input::new_session();
     let _ = with_env(|env| {
         let activity = activity(env)?;
@@ -1369,6 +1372,45 @@ pub(super) fn reset_keyboard_composition() {
             jni::jni_str!("gpuiResetComposition"),
             jni::jni_sig!("(J)V"),
             &[JValue::Long(session as i64)],
+        );
+        env.exception_clear();
+        result.map_err(|e| e.to_string())?;
+        Ok(())
+    });
+}
+
+/// rbx-native addition: hands the keyboard's mirror the editor's state
+/// (see `ime_mirror`), `gpuiSyncInput(session, generation, text, selStart,
+/// selEnd, composeStart, composeEnd, textChanged)`; -1 for no composing
+/// region.
+pub(super) fn sync_keyboard(
+    session: u64,
+    generation: i32,
+    mirror: &super::ime_mirror::Mirror,
+    text_changed: bool,
+) {
+    let text = String::from_utf16_lossy(&mirror.text);
+    let (compose_start, compose_end) = mirror
+        .composing
+        .as_ref()
+        .map_or((-1, -1), |range| (range.start as i32, range.end as i32));
+    let _ = with_env(|env| {
+        let activity = activity(env)?;
+        let text = env.new_string(&text).map_err(|e| e.to_string())?;
+        let result = env.call_method(
+            &activity,
+            jni::jni_str!("gpuiSyncInput"),
+            jni::jni_sig!("(JILjava/lang/String;IIIIZ)V"),
+            &[
+                JValue::Long(session as i64),
+                JValue::Int(generation),
+                JValue::Object(&text),
+                JValue::Int(mirror.selection.start as i32),
+                JValue::Int(mirror.selection.end as i32),
+                JValue::Int(compose_start),
+                JValue::Int(compose_end),
+                JValue::Bool(text_changed),
+            ],
         );
         env.exception_clear();
         result.map_err(|e| e.to_string())?;

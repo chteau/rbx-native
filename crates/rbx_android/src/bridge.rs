@@ -185,10 +185,80 @@ pub unsafe extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativ
     host::key(key_code, action, meta_state);
 }
 
-/// Forward an IME update from the `InputConnection` of the EditText proxy
-/// Kotlin keeps for the software keyboard. `kind` matches the Java side:
-/// `0` composing, `1` commit, `2` delete-surrounding, `3`
-/// delete-in-code-points, `4` done/dismiss.
+/// `PowerManager`'s thermal status, at start and on every change, which
+/// the editor's low-end settings step the 3D view down by.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativeThermal(
+    _env: *mut jni::sys::JNIEnv,
+    _thiz: jobject,
+    status: jint,
+) {
+    rbx_studio::mobile::set_thermal_status(status);
+}
+
+/// Hands a downloaded, checked APK to `MainActivity.gpuiInstallApk`, which
+/// opens a PackageInstaller session (or first the "install unknown apps"
+/// screen). Any thread.
+pub(crate) fn install_apk(path: &std::path::Path) -> Result<(), String> {
+    let path = path.to_string_lossy().into_owned();
+    let refused = with_env(|env| {
+        let activity = gpui_mobile::android::jni::activity(env)?;
+        let path = env.new_string(&path).map_err(|e| e.to_string())?;
+        let answer = env
+            .call_method(
+                &activity,
+                jni::jni_str!("gpuiInstallApk"),
+                jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[jni::objects::JValue::Object(&path)],
+            )
+            .and_then(|value| value.l());
+        if answer.is_err() {
+            env.exception_clear();
+        }
+        let answer = answer.map_err(|e| e.to_string())?;
+        Ok((!answer.is_null()).then(|| get_string(env, &answer)))
+    })?;
+    match refused.as_deref() {
+        None => Ok(()),
+        Some("unknown-sources") => Err(rbx_studio::mobile::unknown_sources_hint()),
+        Some(other) => Err(other.to_owned()),
+    }
+}
+
+/// The keyboard's copy of the focused field after a batch of edits (the
+/// vendored GPUI's `ime_mirror`).
+///
+/// # Safety
+/// Called by JNI with a valid Java `String`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_io_github_chteau_rbxnative_MainActivity_nativeImeState(
+    _env: *mut jni::sys::JNIEnv,
+    _thiz: jobject,
+    session: jlong,
+    generation: jint,
+    text: jni::sys::jstring,
+    selection_start: jint,
+    selection_end: jint,
+    compose_start: jint,
+    compose_end: jint,
+) {
+    let _ = with_env(|env| {
+        let text = unsafe { JObject::from_raw(env, text as jobject) };
+        let text = get_string(env, &text);
+        host::ime_state(
+            session as u64,
+            generation,
+            text,
+            (selection_start, selection_end),
+            (compose_start, compose_end),
+        );
+        Ok(())
+    });
+}
+
+/// The keyboard was dismissed (Back, or the Done action): `kind` 4, the
+/// only one the mirror above leaves to this call.
 ///
 /// # Safety
 /// Called by JNI with a valid Java `String`.

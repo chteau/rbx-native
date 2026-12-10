@@ -1184,7 +1184,61 @@ impl AndroidWindow {
             preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
         };
 
+        // rbx-native change: the API the app chose (`GPUI_WGPU_BACKEND`,
+        // set by the host before launch, `WGPU_BACKEND`'s syntax) rather
+        // than gpui-pre-wgpu's fixed Vulkan-and-GL instance, whose adapter
+        // sort always lands on Vulkan, broken drivers included.
+        if gpu_context.borrow().is_none() {
+            let chosen = std::env::var("GPUI_WGPU_BACKEND")
+                .ok()
+                .map(|list| wgpu::Backends::from_comma_list(&list))
+                .filter(|backends| !backends.is_empty());
+            if let Some(backends) = chosen {
+                // A backend that can't draw here falls back to the fixed
+                // instance rather than leaving a black screen.
+                match Self::context_for(&raw, backends) {
+                    Ok(context) => *gpu_context.borrow_mut() = Some(context),
+                    Err(error) => log::warn!("no UI on {backends:?}, falling back: {error:#}"),
+                }
+            }
+        }
         WgpuRenderer::new(gpu_context, &raw, config, None)
+    }
+
+    /// rbx-native addition: a GPU context on `backends` only. Its probe
+    /// surface goes before the renderer makes its own: EGL allows one
+    /// surface per window.
+    fn context_for(
+        raw: &(impl raw_window_handle::HasWindowHandle
+              + raw_window_handle::HasDisplayHandle
+              + std::fmt::Debug
+              + Clone
+              + Send
+              + Sync
+              + 'static),
+        backends: wgpu::Backends,
+    ) -> Result<gpui_wgpu::WgpuContext> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            flags: wgpu::InstanceFlags::default(),
+            backend_options: wgpu::BackendOptions::default(),
+            memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+            display: Some(Box::new(raw.clone())),
+        });
+        let handle = raw
+            .window_handle()
+            .map_err(|error| anyhow::anyhow!("no window handle: {error}"))?;
+        // Safety: the native window outlives this function, and the surface
+        // is dropped before it returns.
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                raw_display_handle: None,
+                raw_window_handle: handle.as_raw(),
+            })
+        }
+        .map_err(|error| anyhow::anyhow!("no {backends:?} surface: {error}"))?;
+        log::info!("drawing the UI with {backends:?} (GPUI_WGPU_BACKEND)");
+        gpui_wgpu::WgpuContext::new(instance, &surface, None)
     }
 }
 
@@ -1584,7 +1638,11 @@ impl PlatformWindow for AndroidPlatformWindow {
                     gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
                         keystroke,
                         is_held: false,
-                        prefer_character_input: key_event.unicode_char != 0,
+                        // rbx-native change: a control character (Enter's
+                        // '\n', Tab's '\t') is a key, not text: preferring
+                        // it as text typed a line feed into a single-line
+                        // field instead of confirming it.
+                        prefer_character_input: key_event.unicode_char >= 0x20,
                     })
                 } else if key_event.action == AKEY_EVENT_ACTION_UP {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })

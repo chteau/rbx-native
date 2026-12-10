@@ -27,6 +27,8 @@ pub(super) fn new_session() -> u64 {
     let session = SESSION.fetch_add(1, Ordering::AcqRel) + 1;
     EVENTS.lock().clear();
     COMPOSING.store(false, Ordering::Release);
+    // rbx-native addition: the keyboard's mirror restarts with the session.
+    super::ime_mirror::forget();
     session
 }
 
@@ -41,6 +43,15 @@ pub(super) fn drain(
     slot: &Rc<RefCell<Option<PlatformInputHandler>>>,
     input: &mut dyn FnMut(PlatformInput) -> DispatchEventResult,
 ) {
+    // rbx-native addition: the keyboard's mirror (see `ime_mirror`).
+    let handler = slot.borrow_mut().take();
+    if let Some(mut handler) = handler {
+        super::ime_mirror::drain(&mut handler, SESSION.load(Ordering::Acquire));
+        let mut current = slot.borrow_mut();
+        if current.is_none() {
+            *current = Some(handler);
+        }
+    }
     let events = std::mem::take(&mut *EVENTS.lock());
     for event in events {
         if event.session != SESSION.load(Ordering::Acquire) {

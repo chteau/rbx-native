@@ -1,13 +1,16 @@
 //! "Updated to vX.Y.Z": the first launch of an update says so once, in the
 //! bottom-right corner of whichever window opens first (Home or the editor),
 //! with a link to the release notes. It goes away by itself.
+//!
+//! On Android the same corner offers the APK the updater downloaded and
+//! checked, with an Install button that hands it to the system installer.
 
 use std::time::Duration;
 
 use gpui_kit::component::h_flex;
 use gpui_kit::*;
 
-use super::Installed;
+use super::{Installed, Status};
 use crate::launcher::ui::icon_exists;
 use crate::tokens;
 
@@ -25,6 +28,9 @@ impl Global for Shared {}
 /// The toast, for a window's root to add; `None` when there was no update or
 /// it has gone.
 pub(crate) fn toast(cx: &mut App) -> Option<AnyView> {
+    if let Some(prompt) = apk_prompt(cx) {
+        return Some(prompt);
+    }
     if !cx.has_global::<Shared>() {
         let notice = super::take_notice()?;
         let toast = cx.new(|cx| {
@@ -118,6 +124,93 @@ impl Render for UpdateToast {
                                 crate::shell::tooltip::text(t!("updater-toast-dismiss"), window, cx)
                             })
                             .on_click(cx.listener(|toast, _, _, cx| toast.dismiss(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+/// Android: "vX is downloaded and checked" with an Install button, while
+/// the updater holds a checked APK. Keeps what the last Install said (the
+/// "install unknown apps" screen opening, the first time).
+struct ApkPrompt {
+    said: Option<String>,
+}
+
+struct SharedPrompt(Entity<ApkPrompt>);
+
+impl Global for SharedPrompt {}
+
+fn apk_prompt(cx: &mut App) -> Option<AnyView> {
+    if !matches!(super::status(), Status::Downloaded(..)) {
+        return None;
+    }
+    if !cx.has_global::<SharedPrompt>() {
+        let prompt = cx.new(|_| ApkPrompt { said: None });
+        cx.set_global(SharedPrompt(prompt));
+    }
+    Some(cx.global::<SharedPrompt>().0.clone().into())
+}
+
+impl Render for ApkPrompt {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Status::Downloaded(version, apk) = super::status() else {
+            return div().into_any_element();
+        };
+        div()
+            .absolute()
+            .bottom(px(52.))
+            .right(px(16.))
+            .max_w(px(420.))
+            .child(
+                div()
+                    .id("apk-prompt")
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(12.))
+                    .rounded(tokens::radius_container())
+                    .bg(tokens::field_select())
+                    .shadow(tokens::elevation())
+                    .font_family(tokens::font_ui())
+                    .text_size(px(12.5))
+                    .line_height(px(17.))
+                    .text_color(tokens::text())
+                    .child(
+                        h_flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_color(tokens::check_on())
+                                    .child(glyph("download", 16.)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(t!("mobileperf-update-ready", version = version)),
+                            )
+                            .child(
+                                div()
+                                    .id("apk-install")
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .rounded(px(4.))
+                                    .cursor_pointer()
+                                    .bg(tokens::check_on())
+                                    .text_color(rgb(0xffffff))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t!("mobileperf-update-install"))
+                                    .on_click(cx.listener(move |prompt, _, _, cx| {
+                                        prompt.said = crate::mobile::install_apk(&apk).err();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .children(
+                        self.said
+                            .clone()
+                            .map(|said| div().text_color(tokens::text2()).child(said)),
                     ),
             )
             .into_any_element()

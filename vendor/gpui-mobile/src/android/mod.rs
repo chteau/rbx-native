@@ -158,6 +158,8 @@ pub mod jni;
 pub mod keyboard;
 pub mod platform;
 pub mod platform_view;
+// rbx-native addition: see `ime_mirror`.
+pub mod ime_mirror;
 mod text_input;
 pub mod window;
 

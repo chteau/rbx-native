@@ -161,7 +161,7 @@ mod login_flow;
 mod luau_lsp;
 mod mcp;
 mod menu_bar;
-mod mobile;
+pub mod mobile;
 mod notes;
 mod offline;
 mod pacing;
@@ -368,6 +368,8 @@ pub fn run_desktop() {
     // Before any place is built: the first build starts at this level
     // instead of the top, which a small GPU may not even fit.
     rbx_viewer::prefer_level(quality);
+    rbx_viewer::set_texture_cap(settings.performance.texture_cap.side());
+    theme::effects::init(settings.performance.ui_effects);
 
     // A flag wins over the variable it supersedes: a wrapper script that
     // exports one and then passes the other meant the one it spelled out on

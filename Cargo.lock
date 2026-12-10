@@ -3641,8 +3641,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "567f1fb79e72c80001d9e358e9f552e2696d79ad71af76aab60da5684848fd98"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -7441,6 +7439,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "libc",
+ "log",
  "lsp-types",
  "minisign-verify",
  "notify",
@@ -7488,6 +7487,7 @@ dependencies = [
  "stylua",
  "symphonia",
  "sys-locale",
+ "sysinfo",
  "tar",
  "toml 0.9.12+spec-1.1.0",
  "ureq",

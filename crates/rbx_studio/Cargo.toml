@@ -28,6 +28,11 @@ gpui-kit = "0.6"
 # The OS language the UI follows until the user picks one (`i18n`). Already
 # in the tree at this version through cosmic-text.
 sys-locale = "0.3"
+# What the Android launch logs (`mobile::gpu_choice`): logcat only sees `log`.
+log = "0.4"
+# The frame-time overlay's device memory (`shell::perf_overlay`). Already in
+# the tree at this version through `rbx_lua`.
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 # Already in the tree under gpui-kit, and patched to `vendor/gpui-base`; named
 # directly only for the script editor's gutter slot, which gpui-kit's own
 # re-exports do not list (see `vendor/README.md`).

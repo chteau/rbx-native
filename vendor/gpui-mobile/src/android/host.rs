@@ -462,6 +462,25 @@ pub fn ime_event(session: u64, kind: i32, text: String, start: usize, end: usize
     });
 }
 
+/// rbx-native addition: the keyboard's mirror after a batch of edits (see
+/// `ime_mirror`); a negative composing start means none.
+pub fn ime_state(
+    session: u64,
+    generation: i32,
+    text: String,
+    selection: (i32, i32),
+    composing: (i32, i32),
+) {
+    let span = |(start, end): (i32, i32)| start.max(0) as usize..end.max(start).max(0) as usize;
+    super::ime_mirror::enqueue(super::ime_mirror::Reported {
+        session,
+        generation,
+        text,
+        selection: span(selection),
+        composing: (composing.0 >= 0 && composing.1 > composing.0).then(|| span(composing)),
+    });
+}
+
 pub fn resumed() {
     post(Command::Resumed);
 }

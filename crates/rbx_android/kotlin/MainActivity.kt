@@ -16,10 +16,10 @@
 //  * Touch and key events, parsed here and passed as plain values; the
 //    base class's own `onTouchEventNative`/`onKeyDownNative` are never
 //    reached (and inert if they were).
-//  * The IME: a 1x1 [EditText] proxy with a real [InputConnection] — the
-//    pattern gpui-pre-mobile's example uses (GpuiInputActivity) — because
-//    the software keyboard needs composing text, commits and surrounding
-//    deletion, which only an InputConnection provides. Rust asks for it by
+//  * The IME: a 1x1 [EditText] with a real [InputConnection] that mirrors
+//    the focused field (text around the caret, selection, composing
+//    region), the way GameTextInput does, so the keyboard can compose,
+//    autocorrect and suggest as in any text field. Rust asks for it by
 //    calling back into this Activity's `gpuiShowKeyboard` & co.
 //
 // The native methods live in the rbx_android crate: `src/bridge.rs`
@@ -31,8 +31,16 @@ package io.github.chteau.rbxnative
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import java.io.File
 import android.text.Editable
 import android.text.InputType
 import android.text.Selection
@@ -121,9 +129,103 @@ class MainActivity : GameActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The device's heat, which the editor's low-end settings step the
+        // 3D view down by (API 29+; older phones report nothing).
+        if (Build.VERSION.SDK_INT >= 29) {
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            nativeThermal(power.currentThermalStatus)
+            power.addThermalStatusListener(
+                thermalListener as PowerManager.OnThermalStatusChangedListener
+            )
+        }
+    }
+
+    override fun onStop() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            (getSystemService(POWER_SERVICE) as PowerManager)
+                .removeThermalStatusListener(
+                    thermalListener as PowerManager.OnThermalStatusChangedListener
+                )
+        }
+        super.onStop()
+    }
+
+    private val thermalListener: Any? = if (Build.VERSION.SDK_INT >= 29) {
+        PowerManager.OnThermalStatusChangedListener { nativeThermal(it) }
+    } else null
+
     override fun onDestroy() {
         mSurfaceView?.holder?.removeCallback(surfaceCallback)
         super.onDestroy()
+    }
+
+    // ── the in-app updater's install (rbx_studio's updater) ─────────────
+
+    /**
+     * Installs the APK the updater downloaded and checked, through a
+     * PackageInstaller session; Android then shows its own confirmation.
+     * Called from Rust on any thread. Returns null once the session is
+     * committed, "unknown-sources" after opening the screen where the user
+     * allows installs from this app (the first time), or an error.
+     */
+    fun gpuiInstallApk(path: String): String? {
+        if (!packageManager.canRequestPackageInstalls()) {
+            runOnUiThread {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            return "unknown-sources"
+        }
+        return try {
+            val apk = File(path)
+            val installer = packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL
+            )
+            params.setAppPackageName(packageName)
+            params.setSize(apk.length())
+            val id = installer.createSession(params)
+            installer.openSession(id).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("rbxnative.apk", 0, apk.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                // The session's result comes back to this (singleTask)
+                // Activity's onNewIntent, which shows Android's
+                // confirmation when the installer asks for it.
+                val status = Intent(this, MainActivity::class.java).setAction(INSTALL_STATUS)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                session.commit(PendingIntent.getActivity(this, id, status, flags).intentSender)
+            }
+            null
+        } catch (error: Exception) {
+            error.toString()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != INSTALL_STATUS) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (status != PackageInstaller.STATUS_SUCCESS) {
+            android.util.Log.w(
+                "rbxstudio",
+                "update install: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+            )
+        }
     }
 
     // ── input ────────────────────────────────────────────────────────────
@@ -234,18 +336,43 @@ class MainActivity : GameActivity() {
         }
     }
 
+    /** The editor's text around the caret, its selection and composing
+     *  region (-1 for none), for the keyboard's mirror. */
+    fun gpuiSyncInput(
+        session: Long,
+        generation: Int,
+        text: String,
+        selectionStart: Int,
+        selectionEnd: Int,
+        composeStart: Int,
+        composeEnd: Int,
+        textChanged: Boolean
+    ) {
+        runOnUiThread {
+            input?.sync(
+                session, generation, text, selectionStart, selectionEnd,
+                composeStart, composeEnd, textChanged
+            )
+        }
+    }
+
     /**
-     * The software keyboard's stand-in: an invisible EditText whose
-     * InputConnection batches the IME's edits (composing text, commits,
-     * surrounding deletion) and reports each batch to Rust through
-     * [nativeIme], with the session it was started under. Hardware
-     * keyboards editing the widget directly are caught by the text
-     * watcher.
+     * The software keyboard's stand-in: an invisible EditText that holds a
+     * mirror of the focused field (the text around the caret, the
+     * selection, the composing region; see the vendored GPUI's
+     * `ime_mirror`), so the keyboard can autocorrect, suggest and resume
+     * composing a word, as with a real text field. After each batch of
+     * keyboard edits the whole mirror goes back to Rust through
+     * [nativeImeState], with the generation of the state it was edited
+     * from: Rust turns the difference into edits of the field and drops a
+     * report made against a state the editor has since moved on from.
      */
     private inner class InputProxy : EditText(this@MainActivity) {
         private var session: Long = 0
+        private var generation: Int = -1
         private var depth: Int = 0
-        private var marked: Boolean = false
+        private var syncing: Boolean = false
+        private var connection: InputConnection? = null
 
         init {
             addTextChangedListener(object : TextWatcher {
@@ -258,54 +385,95 @@ class MainActivity : GameActivity() {
                 ) {}
 
                 override fun afterTextChanged(text: Editable) {
-                    // Hardware keyboards edit the widget directly, outside
-                    // its InputConnection. IME mutations are batched by the
-                    // depth below.
-                    if (depth == 0) {
-                        depth++
-                        endEdit()
-                    }
+                    // Edits outside a keyboard batch (a hardware keyboard
+                    // typing into the widget) report on their own.
+                    if (depth == 0) report()
                 }
             })
         }
 
-        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-            if (keyCode == KeyEvent.KEYCODE_DEL && text.isNotEmpty() && !marked) {
-                // A delete with nothing in the proxy: the editor's own
-                // selection is what it must delete, in code points.
-                nativeIme(session, 3, "", 1, 0)
-                return true
-            }
-            return super.onKeyDown(keyCode, event)
+        override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+            super.onSelectionChanged(selStart, selEnd)
+            @Suppress("SENSELESS_COMPARISON")
+            if (depth == 0 && text != null) report()
         }
 
         fun reset(nextSession: Long) {
-            depth++
+            syncing = true
             text.clear()
-            marked = false
+            syncing = false
             session = nextSession
-            depth--
+            generation = -1
+        }
+
+        fun sync(
+            forSession: Long,
+            nextGeneration: Int,
+            mirrored: String,
+            selectionStart: Int,
+            selectionEnd: Int,
+            composeStart: Int,
+            composeEnd: Int,
+            textChanged: Boolean
+        ) {
+            if (forSession != session) return
+            syncing = true
+            generation = nextGeneration
+            val editable = text
+            if (editable.toString() != mirrored) editable.replace(0, editable.length, mirrored)
+            val clamp = { at: Int -> at.coerceIn(0, editable.length) }
+            Selection.setSelection(editable, clamp(selectionStart), clamp(selectionEnd))
+            BaseInputConnection.removeComposingSpans(editable)
+            if (composeStart >= 0) connection?.setComposingRegion(clamp(composeStart), clamp(composeEnd))
+            syncing = false
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            if (textChanged) {
+                imm.restartInput(this)
+            } else {
+                imm.updateSelection(this, selectionStart, selectionEnd, composeStart, composeEnd)
+            }
+        }
+
+        private fun report() {
+            if (syncing || generation < 0) return
+            val editable = text
+            nativeImeState(
+                session,
+                generation,
+                editable.toString(),
+                maxOf(0, Selection.getSelectionStart(editable)),
+                maxOf(0, Selection.getSelectionEnd(editable)),
+                BaseInputConnection.getComposingSpanStart(editable),
+                BaseInputConnection.getComposingSpanEnd(editable)
+            )
+        }
+
+        private fun pressEnter() {
+            nativeKey(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_DOWN, 0)
+            nativeKey(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_UP, 0)
         }
 
         private fun endEdit() {
-            if (--depth != 0) return
-            val text = text
-            val composing = BaseInputConnection.getComposingSpanStart(text) >= 0
-            if (composing || marked || text.isNotEmpty()) {
-                nativeIme(
-                    session,
-                    if (composing) 0 else 1,
-                    text.toString(),
-                    maxOf(0, Selection.getSelectionStart(text)),
-                    maxOf(0, Selection.getSelectionEnd(text))
-                )
-                marked = composing
-                if (!composing) {
-                    depth++
-                    text.clear()
-                    depth--
-                }
-            }
+            if (--depth == 0) report()
+        }
+
+        // A hardware Enter is the editor's Enter too, not a line feed in
+        // the mirror, and a shortcut (Ctrl, Alt or Meta held) is the
+        // editor's, not a character for the mirror (Alt+S typed "ß").
+        private fun isEditorKey(keyCode: Int, event: KeyEvent): Boolean =
+            keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
+
+        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+            if (!isEditorKey(keyCode, event)) return super.onKeyDown(keyCode, event)
+            nativeKey(keyCode, KeyEvent.ACTION_DOWN, event.metaState)
+            return true
+        }
+
+        override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+            if (!isEditorKey(keyCode, event)) return super.onKeyUp(keyCode, event)
+            nativeKey(keyCode, KeyEvent.ACTION_UP, event.metaState)
+            return true
         }
 
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
@@ -320,9 +488,19 @@ class MainActivity : GameActivity() {
         }
 
         override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
-            val connection = super.onCreateInputConnection(info) ?: return null
+            val base = super.onCreateInputConnection(info) ?: return null
             val connectionSession = session
-            return object : InputConnectionWrapper(connection, false) {
+            // Everything the keyboard does is one batch: whatever it
+            // changed is reported once, when the outermost call returns.
+            fun <T> batch(edit: () -> T): T {
+                depth++
+                try {
+                    return edit()
+                } finally {
+                    endEdit()
+                }
+            }
+            val wrapper = object : InputConnectionWrapper(base, false) {
                 override fun beginBatchEdit(): Boolean {
                     if (connectionSession != session) return false
                     depth++
@@ -336,99 +514,56 @@ class MainActivity : GameActivity() {
                     return result
                 }
 
-                override fun setComposingText(text: CharSequence, cursor: Int): Boolean {
-                    if (connectionSession != session) return false
-                    depth++
-                    try {
-                        return super.setComposingText(text, cursor)
-                    } finally {
-                        endEdit()
-                    }
-                }
+                override fun setComposingText(text: CharSequence, cursor: Int): Boolean =
+                    connectionSession == session && batch { super.setComposingText(text, cursor) }
 
-                override fun setComposingRegion(start: Int, end: Int): Boolean {
-                    if (connectionSession != session) return false
-                    depth++
-                    try {
-                        return super.setComposingRegion(start, end)
-                    } finally {
-                        endEdit()
-                    }
-                }
+                override fun setComposingRegion(start: Int, end: Int): Boolean =
+                    connectionSession == session && batch { super.setComposingRegion(start, end) }
 
-                override fun finishComposingText(): Boolean {
-                    if (connectionSession != session) return false
-                    depth++
-                    try {
-                        return super.finishComposingText()
-                    } finally {
-                        endEdit()
-                    }
-                }
+                override fun finishComposingText(): Boolean =
+                    connectionSession == session && batch { super.finishComposingText() }
 
                 override fun commitText(text: CharSequence, cursor: Int): Boolean {
                     if (connectionSession != session) return false
-                    depth++
-                    try {
-                        return super.commitText(text, cursor)
-                    } finally {
-                        endEdit()
-                    }
-                }
-
-                override fun setSelection(start: Int, end: Int): Boolean {
-                    if (connectionSession != session) return false
-                    depth++
-                    try {
-                        return super.setSelection(start, end)
-                    } finally {
-                        endEdit()
-                    }
-                }
-
-                override fun deleteSurroundingText(before: Int, after: Int): Boolean {
-                    if (connectionSession != session) return false
-                    if (text.isEmpty() && !marked) {
-                        // Nothing of the proxy's own to delete: the
-                        // editor's selection around the cursor is what the
-                        // IME meant.
-                        nativeIme(session, 2, "", before, after)
+                    // The keyboard's Enter is the editor's Enter key, not a
+                    // line feed in the text: a single-line field commits on
+                    // it, the Script Editor indents the new line.
+                    if (text.toString() == "\n") {
+                        pressEnter()
                         return true
                     }
-                    depth++
-                    try {
-                        return super.deleteSurroundingText(before, after)
-                    } finally {
-                        endEdit()
-                    }
+                    return batch { super.commitText(text, cursor) }
                 }
 
-                override fun deleteSurroundingTextInCodePoints(
-                    before: Int,
-                    after: Int
-                ): Boolean {
-                    if (connectionSession != session) return false
-                    if (text.isEmpty() && !marked) {
-                        nativeIme(session, 3, "", before, after)
-                        return true
-                    }
-                    depth++
-                    try {
-                        return super.deleteSurroundingTextInCodePoints(before, after)
-                    } finally {
-                        endEdit()
-                    }
-                }
+                override fun setSelection(start: Int, end: Int): Boolean =
+                    connectionSession == session && batch { super.setSelection(start, end) }
+
+                override fun deleteSurroundingText(before: Int, after: Int): Boolean =
+                    connectionSession == session &&
+                        batch { super.deleteSurroundingText(before, after) }
+
+                override fun deleteSurroundingTextInCodePoints(before: Int, after: Int): Boolean =
+                    connectionSession == session &&
+                        batch { super.deleteSurroundingTextInCodePoints(before, after) }
 
                 override fun sendKeyEvent(event: KeyEvent): Boolean {
                     if (connectionSession != session) return false
-                    if (event.keyCode == KeyEvent.KEYCODE_DEL) {
-                        if (event.action == KeyEvent.ACTION_DOWN) deleteSurroundingText(1, 0)
-                        return true
-                    }
-                    if (event.keyCode == KeyEvent.KEYCODE_ENTER) {
-                        if (event.action == KeyEvent.ACTION_DOWN) commitText("\n", 1)
-                        return true
+                    val down = event.action == KeyEvent.ACTION_DOWN
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DEL -> {
+                            if (down) batch {
+                                val editable = this@InputProxy.text
+                                val start = Selection.getSelectionStart(editable)
+                                val end = Selection.getSelectionEnd(editable)
+                                if (start != end) super.commitText("", 1)
+                                else super.deleteSurroundingTextInCodePoints(1, 0)
+                            }
+                            return true
+                        }
+                        KeyEvent.KEYCODE_ENTER -> {
+                            if (down) pressEnter()
+                            return true
+                        }
                     }
                     return super.sendKeyEvent(event)
                 }
@@ -440,9 +575,12 @@ class MainActivity : GameActivity() {
                         nativeIme(session, 4, "", 0, 0)
                         return true
                     }
-                    return commitText("\n", 1)
+                    pressEnter()
+                    return true
                 }
             }
+            connection = wrapper
+            return wrapper
         }
     }
 
@@ -466,10 +604,22 @@ class MainActivity : GameActivity() {
         start: Int,
         end: Int
     )
+    private external fun nativeImeState(
+        session: Long,
+        generation: Int,
+        text: String,
+        selectionStart: Int,
+        selectionEnd: Int,
+        composeStart: Int,
+        composeEnd: Int
+    )
+    private external fun nativeThermal(status: Int)
     private external fun nativeResumed()
     private external fun nativePaused()
 
     companion object {
+        private const val INSTALL_STATUS = "io.github.chteau.rbxnative.INSTALL_STATUS"
+
         init {
             // GameActivity loads the library itself in onCreate (from the
             // android.app.lib_name meta-data xbuild writes); loading it here
