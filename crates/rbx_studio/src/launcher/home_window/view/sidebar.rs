@@ -11,7 +11,8 @@ use crate::launcher::ui::{self};
 use crate::tokens;
 
 impl HomeWindow {
-    pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `compact` on a phone: icons only, the cards left to the page.
+    pub(super) fn sidebar(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let nav = |id: &'static str,
                    glyph: &'static str,
                    label: &'static str,
@@ -40,19 +41,20 @@ impl HomeWindow {
                         })
                     }
                 })
+                .when(compact, |this| this.h(px(48.)).justify_center())
                 .child(ui::icon(glyph, 16.))
-                .child(label)
+                .when(!compact, |this| this.child(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.page = page;
                     cx.notify();
                 }))
         };
         v_flex()
-            .w(px(SIDEBAR))
+            .w(px(if compact { SIDEBAR_COMPACT } else { SIDEBAR }))
             .flex_none()
             .gap(px(4.))
             .pt(px(18.))
-            .px(px(12.))
+            .px(px(if compact { 8. } else { 12. }))
             .pb(px(12.))
             .bg(ui::bg())
             .border_r_1()
@@ -69,12 +71,15 @@ impl HomeWindow {
                             .flex_none()
                             .text_color(ui::accent()),
                     )
-                    .child(
-                        ui::text(14., 20.)
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(tokens::text())
-                            .child("RbxNative"),
-                    ),
+                    .when(compact, |this| this.justify_center())
+                    .when(!compact, |this| {
+                        this.child(
+                            ui::text(14., 20.)
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens::text())
+                                .child("RbxNative"),
+                        )
+                    }),
             )
             .child(
                 h_flex()
@@ -101,7 +106,8 @@ impl HomeWindow {
                             .justify_center()
                             .child(ui::icon("plus", 13.)),
                     )
-                    .child(t!("launcher3-new-place"))
+                    .when(compact, |this| this.h(px(48.)).justify_center())
+                    .when(!compact, |this| this.child(t!("launcher3-new-place")))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.new_place(crate::home::Template::Baseplate, cx)
                     })),
@@ -124,8 +130,9 @@ impl HomeWindow {
                             .bg(tokens::hover_subtle())
                             .text_color(tokens::text())
                     })
+                    .when(compact, |this| this.h(px(48.)).justify_center())
                     .child(ui::icon("folder-open", 16.))
-                    .child(t!("launcher3-open-file"))
+                    .when(!compact, |this| this.child(t!("launcher3-open-file")))
                     .on_click(cx.listener(|this, _, _, cx| this.open_file(cx))),
             )
             .child(nav(
@@ -150,8 +157,9 @@ impl HomeWindow {
                 cx,
             ))
             .child(div().flex_1())
-            .child(self.discord_card())
-            .child(self.account_card(cx))
+            .when(!compact, |this| {
+                this.child(self.discord_card()).child(self.account_card(cx))
+            })
     }
 
     /// "Join the Discord": help, feedback and release news, one click out.

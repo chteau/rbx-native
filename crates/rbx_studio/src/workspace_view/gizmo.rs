@@ -624,7 +624,7 @@ impl WorkspaceView {
     /// What this ray grabs on the gizmo itself, if anything: a Move arrow, a
     /// Scale face, a Rotate ring, never a part's body, which is
     /// [`WorkspaceView::grab_body`]'s own question.
-    fn grab_handle(&self, ray: Ray, lock_shape: bool, centred: bool) -> Option<Drag> {
+    pub(super) fn grab_handle(&self, ray: Ray, lock_shape: bool, centred: bool) -> Option<Drag> {
         let handles = self.handles()?;
         let anchor = self.targets.anchor()?;
         match self.transform.tool {

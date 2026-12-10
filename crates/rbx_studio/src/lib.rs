@@ -797,6 +797,12 @@ impl Global for HomeSettingsPage {}
 /// and its pages fill in once that place has loaded off the UI thread.
 /// `page` names the page to show (as `Page::from_key` reads it).
 pub(crate) fn open_settings_from_home(page: Option<&'static str>, cx: &mut App) {
+    // One window on a touch build: no hidden host window, no Settings
+    // window; the host lives in Home's window and Settings is a sheet there.
+    if crate::mobile::layout::enabled() {
+        open_home_settings_inline(page, cx);
+        return;
+    }
     match cx.try_global::<SettingsHost>() {
         Some(SettingsHost::Ready { shell, .. }) => {
             if let Some(shell) = shell.upgrade() {
@@ -840,6 +846,69 @@ pub(crate) fn open_settings_from_home(page: Option<&'static str>, cx: &mut App) 
         cx.update(|cx| host_settings(window, loaded, cx));
     })
     .detach();
+}
+
+/// Touch builds: Home's Settings sheet (which holds its host editor), once
+/// loaded; `None` while the place loads.
+struct HomeInlineSettings(Option<AnyView>);
+
+impl Global for HomeInlineSettings {}
+
+/// Home's Settings sheet, for Home's root to show over itself.
+pub(crate) fn home_inline_settings(cx: &App) -> Option<AnyElement> {
+    let view = cx.try_global::<HomeInlineSettings>()?.0.clone()?;
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(view)
+            .into_any_element(),
+    )
+}
+
+fn open_home_settings_inline(page: Option<&'static str>, cx: &mut App) {
+    if cx.has_global::<HomeInlineSettings>() {
+        return;
+    }
+    cx.set_global(HomeInlineSettings(None));
+    cx.spawn(async move |cx| {
+        let loaded = cx.background_spawn(async { settings_place() }).await;
+        cx.update(|cx| fill_home_settings_inline(page, loaded, cx));
+    })
+    .detach();
+}
+
+fn fill_home_settings_inline(
+    page: Option<&'static str>,
+    loaded: Result<(PathBuf, Headless), String>,
+    cx: &mut App,
+) {
+    let EditorBoot { settings, user, .. } = fresh_boot();
+    let launch = Launch {
+        settings_only: true,
+        ..Launch::default()
+    };
+    let place =
+        loaded.and_then(|(path, viewer)| load_viewed(&path, viewer, &launch, settings.icon_pack));
+    let (Ok(place), Some(home)) = (place, cx.windows().into_iter().next()) else {
+        cx.remove_global::<HomeInlineSettings>();
+        return;
+    };
+    let _ = home.update(cx, |_, window, cx| {
+        let shell = cx.new(|cx| {
+            let mut shell = Shell::new("Settings", place, settings, launch, user, window, cx);
+            shell.settings_open_on = page;
+            shell
+        });
+        let close = |_: &mut Window, cx: &mut App| {
+            cx.remove_global::<HomeInlineSettings>();
+            cx.refresh_windows();
+        };
+        let view = shell::inline_settings(shell, close, window, cx);
+        cx.set_global(HomeInlineSettings(Some(view)));
+    });
+    cx.refresh_windows();
 }
 
 /// The temporary place Home's Settings host edits, and its viewer. The

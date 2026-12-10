@@ -29,6 +29,8 @@ use crate::launcher::ui::{self};
 use crate::tokens;
 
 pub(super) const SIDEBAR: f32 = 232.;
+/// The sidebar on a phone, icons only.
+pub(super) const SIDEBAR_COMPACT: f32 = 64.;
 pub(super) const GAP: f32 = 16.;
 /// The `…` button that opens a Recent place's menu.
 pub(super) const MORE: f32 = 24.;
@@ -120,7 +122,14 @@ impl HomeWindow {
         }
         self.sync_creator_select(window, cx);
         let picker = self.pick.is_some();
-        let grid = Grid::new(window, if picker { 0. } else { SIDEBAR });
+        let compact =
+            crate::mobile::layout::enabled() && f32::from(window.viewport_size().width) < 600.;
+        let sidebar = match () {
+            _ if picker => 0.,
+            _ if compact => SIDEBAR_COMPACT,
+            _ => SIDEBAR,
+        };
+        let grid = Grid::new(window, sidebar);
         let crumb = match self.page {
             _ if picker => t!("launcher-link-title"),
             Page::Home => t!("launcher-page-home"),
@@ -162,7 +171,7 @@ impl HomeWindow {
                     .flex_1()
                     .min_h_0()
                     .items_stretch()
-                    .when(!picker, |this| this.child(self.sidebar(cx)))
+                    .when(!picker, |this| this.child(self.sidebar(compact, cx)))
                     .child(
                         div()
                             .id("home-main")
@@ -184,6 +193,7 @@ impl HomeWindow {
             .children(dialog)
             .children(crate::updater::toast(cx))
             .children(crate::crash_log::notice(cx))
+            .children(crate::home_inline_settings(cx))
     }
 }
 

@@ -129,8 +129,13 @@ is not for store distribution.
 
 ## Touch
 
-A tap is a click and a one-finger drag scrolls (GPUI's own recognizer). On
-the 3D viewport a one-finger drag turns the camera, as Roblox's touch camera
-does, and two fingers pinching zoom it; the pinch is recognized in
-`src/pinch.rs`, since GPUI 0.3.4 only knows one finger, and reaches GPUI as
-its `PinchEvent` through `gpui_mobile::android::host::pinch`.
+A tap is a click and a one-finger drag scrolls (GPUI's own recognizer).
+The editor wears its touch layout on Android (`rbx_studio::mobile::layout`;
+`RBXN_MOBILE_UI=phone|wide|1` forces it on the desktop for testing): bottom
+tabs on a phone held upright, a rail and side panes on a tablet or in
+landscape. GPUI 0.3.4 only knows one finger, so `src/gestures.rs` reads
+the rest from the raw motion events: two fingers pan and pinch (reaching
+GPUI as its `PinchEvent` through `gpui_mobile::android::host::pinch` and
+the editor as `rbx_studio::mobile::touch::Gesture::Pan`), two and three
+finger taps undo and redo, and a three-finger long press toggles the
+frame-time overlay.

@@ -62,7 +62,9 @@ impl HomeWindow {
         v_flex()
             .gap(px(20.))
             .child(self.page_head(t!("launcher3-home"), grid, false, cx))
-            .when(!self.has_key(), |this| this.child(self.no_key_banner(cx)))
+            .when(!self.has_key(), |this| {
+                this.child(self.no_key_banner(grid.content, cx))
+            })
             .child(
                 v_flex()
                     .gap(px(12.))
@@ -105,7 +107,9 @@ impl HomeWindow {
             .into_any_element()
     }
 
-    pub(super) fn no_key_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn no_key_banner(&self, content: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        // A phone has no room for the art next to the text.
+        let art = !crate::mobile::layout::enabled() || content >= 760.;
         // A keychain that never answered at startup may still hold a key,
         // so the banner says that rather than "no key yet".
         let stalled = crate::key_store::stalled();
@@ -179,45 +183,55 @@ impl HomeWindow {
                         ),
                     ),
             )
-            .child(
-                div()
-                    .w(px(380.))
-                    .h_full()
-                    .flex_none()
-                    .relative()
-                    .border_l_1()
-                    .border_color(tokens::border())
-                    .overflow_hidden()
-                    .child(dot_grid(380., 240.))
-                    .child(
-                        h_flex()
-                            .absolute()
-                            .size_full()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(18.))
-                            .child(crate::shell::chrome::logo(40.).text_color(ui::accent()))
-                            .child(h_flex().w(px(64.)).gap(px(5.)).children(
-                                (0..6).map(|_| div().w(px(6.)).h(px(2.)).bg(tokens::accent_line())),
-                            ))
-                            .child(
-                                h_flex()
-                                    .size(px(72.))
-                                    .rounded(px(16.))
-                                    .bg(tokens::accent_soft())
-                                    .border_1()
-                                    .border_color(tokens::accent_line())
-                                    .text_color(ui::accent())
-                                    .items_center()
-                                    .justify_center()
-                                    .child(ui::icon("cloud-upload", 30.)),
-                            ),
-                    ),
-            )
+            .when(art, |this| {
+                this.child(
+                    div()
+                        .w(px(380.))
+                        .h_full()
+                        .flex_none()
+                        .relative()
+                        .border_l_1()
+                        .border_color(tokens::border())
+                        .overflow_hidden()
+                        .child(dot_grid(380., 240.))
+                        .child(
+                            h_flex()
+                                .absolute()
+                                .size_full()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(18.))
+                                .child(crate::shell::chrome::logo(40.).text_color(ui::accent()))
+                                .child(h_flex().w(px(64.)).gap(px(5.)).children(
+                                    (0..6).map(|_| {
+                                        div().w(px(6.)).h(px(2.)).bg(tokens::accent_line())
+                                    }),
+                                ))
+                                .child(
+                                    h_flex()
+                                        .size(px(72.))
+                                        .rounded(px(16.))
+                                        .bg(tokens::accent_soft())
+                                        .border_1()
+                                        .border_color(tokens::accent_line())
+                                        .text_color(ui::accent())
+                                        .items_center()
+                                        .justify_center()
+                                        .child(ui::icon("cloud-upload", 30.)),
+                                ),
+                        ),
+                )
+            })
     }
 
     pub(super) fn new_tiles(&self, grid: &Grid, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = (grid.content - GAP * 3.) / 4.;
+        // One to a row on a phone, where a tile's name needs the width.
+        let per_row = if crate::mobile::layout::enabled() && grid.content < 520. {
+            1.
+        } else {
+            4.
+        };
+        let width = (grid.content - GAP * (per_row - 1.)) / per_row;
         let tile = |id: ElementId, dashed: bool| {
             h_flex()
                 .id(id)

@@ -139,6 +139,13 @@ struct Prefs {
     api_dump: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installed: Option<Installed>,
+    /// Android: check only on Wi-Fi (or another unmetered network).
+    #[serde(default = "yes")]
+    wifi_only: bool,
+    /// Android: when the last check went through, Unix seconds; checks
+    /// come at most once a day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_check: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -151,6 +158,8 @@ impl Default for Prefs {
             automatic: true,
             api_dump: true,
             installed: None,
+            wifi_only: true,
+            last_check: None,
         }
     }
 }
@@ -203,6 +212,31 @@ pub(crate) fn set_automatic(on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the Android check waits for Wi-Fi.
+pub(crate) fn wifi_only() -> bool {
+    Prefs::load().wifi_only
+}
+
+pub(crate) fn set_wifi_only(on: bool) -> Result<(), String> {
+    Prefs::update(|prefs| prefs.wifi_only = on)
+}
+
+/// Android checks once a day.
+const CHECK_EVERY: u64 = 24 * 60 * 60;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// Whether an Android launch checks: a day since the last check, and on
+/// Wi-Fi unless that's switched off.
+pub(crate) fn due(last_check: Option<u64>, now: u64, wifi_only: bool, unmetered: bool) -> bool {
+    last_check.is_none_or(|last| now.saturating_sub(last) >= CHECK_EVERY)
+        && (unmetered || !wifi_only)
+}
+
 static API_DUMP: Mutex<Option<bool>> = Mutex::new(None);
 
 /// Whether the newer Roblox API dump is fetched and laid over the bundled
@@ -227,6 +261,8 @@ pub(crate) enum Status {
     Checking,
     UpToDate(Version),
     Installed(Version),
+    /// Android: a newer release, offered, not downloaded yet.
+    Available(Offer),
     /// Android: the checked APK, waiting for the system installer.
     Downloaded(Version, PathBuf),
     Failed(String),
@@ -241,6 +277,18 @@ pub(crate) fn progress() -> Option<(u64, u64)> {
     let received = RECEIVED.load(Ordering::Relaxed);
     (running() && received > 0).then(|| (received, EXPECTED.load(Ordering::Relaxed)))
 }
+
+/// What Android's banner and sheet show of a newer release.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Offer {
+    pub(crate) version: Version,
+    /// The APK's size, 0 unknown.
+    pub(crate) bytes: u64,
+    pub(crate) notes: String,
+}
+
+/// The release an offer came from, for the download it leads to.
+static OFFERED: Mutex<Option<release::Release>> = Mutex::new(None);
 
 static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -286,7 +334,16 @@ pub(crate) fn startup() {
             eprintln!("rbxstudio: could not save updates.json: {error}");
         }
     }
-    if prefs.automatic && blocked().is_none() && begin() {
+    let checks = match cfg!(target_os = "android") {
+        true => due(
+            prefs.last_check,
+            now_secs(),
+            prefs.wifi_only,
+            crate::mobile::on_unmetered(),
+        ),
+        false => true,
+    };
+    if prefs.automatic && checks && blocked().is_none() && begin() {
         let spawned = std::thread::Builder::new()
             .name("update check".to_owned())
             .spawn(|| {
@@ -346,7 +403,19 @@ fn run() -> Result<Status, String> {
     }
     let target = release::TARGET.ok_or(t!("updater-error-no-platform"))?;
     if cfg!(target_os = "android") {
-        return download_apk(&agent, &latest, &version, target);
+        // Offered, not fetched: the APK is a hundred megabytes, and the
+        // user says when (`download_offer`).
+        let bytes = latest
+            .asset(&release::apk_name(&version, target))
+            .map_or(0, |asset| asset.size);
+        let offer = Offer {
+            version,
+            bytes,
+            notes: latest.body.clone(),
+        };
+        let _ = Prefs::update(|prefs| prefs.last_check = Some(now_secs()));
+        *OFFERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(latest);
+        return Ok(Status::Available(offer));
     }
     let location = install::Location::current()?;
     let package = latest.asset(&location.package_name(&version, target))?;
@@ -369,6 +438,36 @@ fn run() -> Result<Status, String> {
     })?;
     eprintln!("rbxstudio: v{version} is installed and runs from the next launch");
     Ok(Status::Installed(version))
+}
+
+/// Android: fetches and checks the offered APK, on a thread of its own.
+/// `false` when nothing is offered or a check or download is running.
+pub(crate) fn download_offer() -> bool {
+    let Status::Available(offer) = status() else {
+        return false;
+    };
+    let Some(latest) = OFFERED.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        return false;
+    };
+    if !begin() {
+        *OFFERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(latest);
+        return false;
+    }
+    EXPECTED.store(offer.bytes, Ordering::Relaxed);
+    let spawned = std::thread::Builder::new()
+        .name("update download".to_owned())
+        .spawn(move || {
+            let status = release::TARGET
+                .ok_or_else(|| t!("updater-error-no-platform").to_owned())
+                .and_then(|target| download_apk(&agent(), &latest, &offer.version, target))
+                .unwrap_or_else(Status::Failed);
+            set_status(status);
+            RUNNING.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        RUNNING.store(false, Ordering::SeqCst);
+    }
+    spawned.is_ok()
 }
 
 /// Android: the release's APK for this ABI, checked against the signed
@@ -478,4 +577,20 @@ fn download(agent: &ureq::Agent, url: &str, path: &Path) -> Result<String, Strin
     }
     file.sync_all().map_err(|e| failed(&e))?;
     Ok(verify::hex(&hasher.finalize()))
+}
+
+#[cfg(test)]
+mod due_tests {
+    use super::{due, CHECK_EVERY};
+
+    #[test]
+    fn android_checks_once_a_day_and_on_wifi_unless_told_otherwise() {
+        let now = 10 * CHECK_EVERY;
+        assert!(due(None, now, true, true));
+        assert!(!due(Some(now - 60), now, true, true));
+        assert!(due(Some(now - CHECK_EVERY), now, true, true));
+        // Mobile data: only when Wi-Fi-only is off.
+        assert!(!due(None, now, true, false));
+        assert!(due(None, now, false, false));
+    }
 }

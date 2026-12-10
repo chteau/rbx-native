@@ -1162,7 +1162,7 @@ fn kicked(message: &str) -> Div {
 
 impl WorkspaceView {
     /// `point` on the view in logical pixels, or `None` behind the camera.
-    fn project_world(&self, point: glam::Vec3, scale: f32) -> Option<Point<Pixels>> {
+    pub(super) fn project_world(&self, point: glam::Vec3, scale: f32) -> Option<Point<Pixels>> {
         let pose = self.view?;
         let viewport = self.viewport.get();
         let size = Vec2::new(viewport.size.0 as f32, viewport.size.1 as f32);

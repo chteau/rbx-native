@@ -714,11 +714,19 @@ pub(crate) fn window_topbar_with(
             .justify_end()
             .children(status.map(|status| {
                 h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right(WINDOW_ACTIONS_WIDTH + px(8.))
                     .items_center()
+                    // With no window buttons (Android) the status takes
+                    // their place, clear of the title on a narrow screen.
+                    .map(|this| {
+                        if WINDOW_BUTTONS {
+                            this.absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right(WINDOW_ACTIONS_WIDTH + px(8.))
+                        } else {
+                            this.pr(px(8.))
+                        }
+                    })
                     .child(status)
             }))
             .when(WINDOW_BUTTONS, |this| {

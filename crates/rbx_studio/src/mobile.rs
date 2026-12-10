@@ -6,9 +6,13 @@
 
 pub mod gpu_choice;
 mod hooks;
+pub(crate) mod layout;
+pub mod touch;
 
-pub(crate) use hooks::{install_apk, thermal_status};
-pub use hooks::{set_apk_installer, set_thermal_status, unknown_sources_hint};
+pub(crate) use hooks::{install_apk, last_exit, on_unmetered, thermal_status};
+pub use hooks::{
+    set_apk_installer, set_last_exit, set_network, set_thermal_status, unknown_sources_hint,
+};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -32,7 +36,6 @@ pub fn boot(cx: &mut App) {
     rbx_viewer::prefer_level(settings.quality);
     rbx_viewer::set_texture_cap(settings.performance.texture_cap.side());
     theme::effects::init(settings.performance.ui_effects);
-    gpu_choice::start_probe(settings.performance.gpu_backend);
     std::thread::spawn(|| {
         if let Ok(cache) = rbx_assets::AssetCache::new(None) {
             cache.trim_to_default();
@@ -51,6 +54,8 @@ pub fn boot(cx: &mut App) {
     let settings = themed(settings, theme.palette.mode);
 
     gpui_kit::init(cx);
+    gpu_choice::start_probe(cx);
+    touch::install(crate::shell::deliver_gesture, cx);
     // The launch's update check ends on its own thread: redraw once it has,
     // so a downloaded APK's Install prompt shows without waiting for a tap.
     cx.spawn(async move |cx| {
@@ -83,4 +88,10 @@ pub fn boot(cx: &mut App) {
         cx.update(|cx| launcher::open_home(Rc::new(RefCell::new(Some(boot))), cx));
     })
     .detach();
+}
+
+/// Whether Android's exit reason for the last run says it ended on purpose
+/// rather than crashed (see [`gpu_choice::Exit`]).
+pub(crate) fn exit_was_clean(reason: i32) -> bool {
+    gpu_choice::Exit::from_reason(reason) == gpu_choice::Exit::Clean
 }

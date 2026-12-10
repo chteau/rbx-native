@@ -61,12 +61,17 @@ pub(super) struct Release {
     pub(super) draft: bool,
     #[serde(default)]
     pub(super) assets: Vec<Asset>,
+    /// The release notes, Markdown.
+    #[serde(default)]
+    pub(super) body: String,
 }
 
 #[derive(Debug, Deserialize)]
 pub(super) struct Asset {
     pub(super) name: String,
     pub(super) browser_download_url: String,
+    #[serde(default)]
+    pub(super) size: u64,
 }
 
 impl Release {

@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::launcher::ui::icon;
@@ -51,7 +52,12 @@ pub(crate) fn init() {
         return;
     };
     let _ = fs::create_dir_all(&folder);
-    *lock(&PREVIOUS) = unseen_crash(&folder);
+    // Android ending the process on purpose (a force-stop, a swipe away,
+    // low memory) leaves no clean-quit mark either; only its own word that
+    // it was a crash counts there.
+    let ended_on_purpose =
+        cfg!(target_os = "android") && crate::mobile::exit_was_clean(crate::mobile::last_exit());
+    *lock(&PREVIOUS) = unseen_crash(&folder).filter(|_| !ended_on_purpose);
     for prefix in ["crash-", "panic-", "session-"] {
         prune(&folder, prefix);
     }
@@ -330,9 +336,13 @@ impl Render for CrashNotice {
             // Above the update toast, which sits clear of the Command Bar.
             .bottom(px(100.))
             .right(px(16.))
+            // A phone is narrower than the notice: it wraps between the
+            // screen's edges instead.
+            .when(crate::mobile::layout::enabled(), |this| this.left(px(16.)))
             .child(
                 h_flex()
                     .id("crash-notice")
+                    .when(crate::mobile::layout::enabled(), |this| this.flex_wrap())
                     .debug_selector(|| "crash-notice".into())
                     .gap(px(10.))
                     .py(px(10.))

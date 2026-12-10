@@ -1,16 +1,18 @@
-//! Viewport › Performance: the low-end preset and what it is made of, the
-//! frame-time overlay and, on Android, the graphics API and the thermal
-//! step-down (see `settings::Performance`).
+//! Viewport › Performance: one slider from Battery saver to Pretty, the
+//! frame-time overlay, and under Advanced what the slider is made of (and,
+//! on Android, the graphics API and the thermal step-down). See
+//! `settings::Performance` and `settings::Tier`.
 
-use gpui_kit::component::h_flex;
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_viewer::QualityLevel;
 
-use crate::settings::{FpsCap, GpuBackend, Performance, TextureCap};
+use crate::settings::{FpsCap, GpuBackend, Performance, TextureCap, Tier};
 
 use super::super::Shell;
-use super::kit::{readout, secondary_button, segmented, slider, toggle, Row, Section};
+use super::kit::{readout, segmented, slider, toggle, Row, Section};
 use super::SettingsWindow;
+use crate::tokens;
 
 /// Every row sets one field over the shell's current settings.
 fn update(shell: &mut Shell, cx: &mut Context<Shell>, change: impl FnOnce(&mut Performance)) {
@@ -46,27 +48,8 @@ fn backend_label(backend: GpuBackend) -> &'static str {
 impl SettingsWindow {
     pub(super) fn performance(&mut self, now: Performance, cx: &mut Context<Self>) -> Section {
         let defaults = Performance::default();
-        let low_end = now.is_low_end()
-            && self.shell.read(cx).quality_choice == QualityLevel::Level(QualityLevel::MIN);
-        let preset = h_flex()
-            .gap(px(10.))
-            .items_center()
-            .child(readout(
-                if low_end {
-                    t!("mobileperf-preset-on")
-                } else {
-                    t!("mobileperf-preset-off")
-                }
-                .to_owned(),
-            ))
-            .child(
-                secondary_button("low-end-preset", "gauge", t!("mobileperf-preset-apply"))
-                    .on_click(self.set(|shell, cx| {
-                        let preset = shell.performance().with_low_end();
-                        shell.set_performance(preset, cx);
-                        shell.set_quality(QualityLevel::Level(QualityLevel::MIN), cx);
-                    })),
-            );
+        let quality = self.shell.read(cx).quality_choice;
+        let tier = Tier::of(now, quality);
         let scale = h_flex()
             .gap(px(10.))
             .items_center()
@@ -108,8 +91,35 @@ impl SettingsWindow {
                 self.set(move |shell, cx| update(shell, cx, |p| *field(p) = !on)),
             )
         };
+        let advanced = self.perf_advanced;
         let mut rows = vec![
-            Row::new(t!("mobileperf-preset"), preset).describe(t!("mobileperf-preset-describe")),
+            Row::new(t!("mobileui-perf-tier"), self.tier_slider(tier))
+                .describe(t!("mobileui-perf-tier-describe")),
+            Row::new(
+                t!("mobileperf-overlay"),
+                flag("perf-overlay", now.overlay, |p| &mut p.overlay),
+            )
+            .describe(t!("mobileui-perf-overlay-describe"))
+            .changed(now.overlay, |shell, cx| {
+                update(shell, cx, |p| p.overlay = false)
+            }),
+            Row::new(
+                t!("mobileui-perf-advanced"),
+                toggle(
+                    "perf-advanced",
+                    advanced,
+                    cx.listener(move |this, _, _, cx| {
+                        this.perf_advanced = !advanced;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .describe(t!("mobileui-perf-advanced-describe")),
+        ];
+        if !advanced {
+            return Section::new(t!("mobileperf-section"), rows);
+        }
+        rows.extend([
             Row::new(t!("mobileperf-render-scale"), scale)
                 .describe(t!("mobileperf-render-scale-describe"))
                 .changed(
@@ -134,15 +144,7 @@ impl SettingsWindow {
             .changed(now.ui_effects != defaults.ui_effects, move |shell, cx| {
                 update(shell, cx, |p| p.ui_effects = defaults.ui_effects)
             }),
-            Row::new(
-                t!("mobileperf-overlay"),
-                flag("perf-overlay", now.overlay, |p| &mut p.overlay),
-            )
-            .describe(t!("mobileperf-overlay-describe"))
-            .changed(now.overlay, |shell, cx| {
-                update(shell, cx, |p| p.overlay = false)
-            }),
-        ];
+        ]);
         if cfg!(target_os = "android") {
             rows.push(
                 Row::new(
@@ -178,5 +180,77 @@ impl SettingsWindow {
             );
         }
         Section::new(t!("mobileperf-section"), rows)
+    }
+
+    /// Three stops on a rail, Battery saver, Balanced, Pretty; off every
+    /// stop (a knob moved under Advanced) it reads Custom.
+    fn tier_slider(&self, tier: Option<Tier>) -> impl IntoElement {
+        let at = tier.and_then(|tier| Tier::ALL.iter().position(|t| *t == tier));
+        let stops = Tier::ALL.into_iter().enumerate().map(|(index, stop)| {
+            let on = at == Some(index);
+            v_flex()
+                .id(("perf-tier", index))
+                .flex_1()
+                .items_center()
+                .gap(px(6.))
+                .py(px(6.))
+                .rounded(tokens::radius_container())
+                .cursor_pointer()
+                .hover(|this| this.bg(tokens::hover_subtle()))
+                .child(
+                    div()
+                        .size(px(if on { 18. } else { 10. }))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(if on {
+                            tokens::check_on()
+                        } else {
+                            tokens::border2()
+                        })
+                        .bg(if on { tokens::knob() } else { tokens::dock() }),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .when(on, |this| {
+                            this.text_color(tokens::check_on())
+                                .font_weight(FontWeight::SEMIBOLD)
+                        })
+                        .child(tier_label(stop)),
+                )
+                .on_click(self.set(move |shell, cx| {
+                    shell.set_performance(stop.apply(shell.performance()), cx);
+                    shell.set_quality(stop.quality(), cx);
+                }))
+        });
+        v_flex()
+            .w(px(300.))
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .top(px(14.))
+                    .left(px(50.))
+                    .right(px(50.))
+                    .h(px(2.))
+                    .bg(tokens::border2()),
+            )
+            .child(h_flex().children(stops))
+            .when(tier.is_none(), |this| {
+                this.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(tokens::text3())
+                        .child(t!("mobileui-perf-custom")),
+                )
+            })
+    }
+}
+
+fn tier_label(tier: Tier) -> &'static str {
+    match tier {
+        Tier::Battery => t!("mobileui-perf-battery"),
+        Tier::Balanced => t!("mobileui-perf-balanced"),
+        Tier::Pretty => t!("mobileui-perf-pretty"),
     }
 }

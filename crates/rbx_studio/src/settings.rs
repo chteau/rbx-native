@@ -34,8 +34,8 @@ pub(crate) use dragger::DraggerSettings;
 pub(crate) use network_presets::SavedNetworkPreset;
 pub(crate) use output_display::OutputDisplay;
 pub(crate) use performance::{
-    clamp_render_scale, Effective, FpsCap, GpuBackend, Performance, TextureCap, Thermal,
-    RENDER_SCALE_RANGE,
+    clamp_render_scale, Effective, FpsCap, GpuBackend, Performance, TextureCap, Thermal, Tier,
+    RENDER_SCALE_RANGE, THERMAL_MODERATE,
 };
 pub(crate) use team_presence::TeamPresenceSettings;
 

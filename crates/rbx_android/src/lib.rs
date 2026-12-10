@@ -40,4 +40,4 @@ mod bridge;
 #[cfg(target_os = "android")]
 mod game_activity;
 #[cfg(any(target_os = "android", test))]
-mod pinch;
+mod gestures;

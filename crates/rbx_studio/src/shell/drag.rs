@@ -20,6 +20,8 @@ use crate::settle::{self, Settle};
 use crate::transform;
 use crate::workspace_view::ViewportAction;
 
+use super::mobile_ui;
+
 use super::{ribbon, selection, Shell};
 
 /// `RBX_STUDIO_DRAG` / `RBX_STUDIO_RESIZE`: one drag step, applied at startup
@@ -58,7 +60,11 @@ impl Shell {
                 self.constraint_hover(*ray, cx)
             }
             ViewportAction::Hover { ray, alt } => self.hover_in_viewport(*ray, *alt, cx),
-            ViewportAction::MoveEnded => self.join_surfaces(cx),
+            ViewportAction::MoveEnded => {
+                self.join_surfaces(cx);
+                self.mobile_walk_event(mobile_ui::WalkEvent::Moved, cx);
+            }
+            ViewportAction::FocusSelection => self.focus_selection(cx),
             ViewportAction::ConstraintKey(key) => self.constraint_key(*key, cx),
             ViewportAction::PanStart(ray) => self.pan_from(*ray, cx),
             ViewportAction::Scrolled(scroll) => self.scroll_canvas(scroll, cx),
@@ -259,6 +265,14 @@ impl Shell {
                 (locked || !ribbon::is_locked(&self.dom, hit)) && !self.layer_locked(hit)
             })
             .collect();
+        // Touch: a press is a tap, never the start of a body drag (a drag
+        // on a part turns the camera; the gizmo's handles move it).
+        let touch = crate::mobile::layout::enabled();
+        if touch && held {
+            self.viewport
+                .update(cx, |viewport, _| viewport.refuse_grab());
+        }
+        let held = held && !touch;
         let carries = held && self.viewport.read(cx).picks_up();
         if held {
             let posed = self.pose_in();
@@ -282,8 +296,15 @@ impl Shell {
                 return;
             }
         }
-        let picked = self.joint_pick(&hits, cycling).or_else(|| {
-            selection::from_click(&self.dom, &self.database, &hits, self.selected(), cycling)
+        let picked = self.joint_pick(&hits, cycling).or_else(|| match touch {
+            // The part itself first, then each tap on it one model up.
+            true => hits.first().map(|&hit| {
+                let models = crate::mobile::touch::models_above(&self.dom, hit);
+                crate::mobile::touch::tap_target(hit, self.selected(), &models)
+            }),
+            false => {
+                selection::from_click(&self.dom, &self.database, &hits, self.selected(), cycling)
+            }
         });
 
         match (picked, extend) {
