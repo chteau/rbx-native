@@ -5,13 +5,16 @@
 //! every window draws on.
 
 pub mod gpu_choice;
-mod hooks;
 pub(crate) mod layout;
+pub mod orientation;
+mod platform;
 pub mod touch;
 
-pub(crate) use hooks::{install_apk, last_exit, on_unmetered, thermal_status};
-pub use hooks::{
-    set_apk_installer, set_last_exit, set_network, set_thermal_status, unknown_sources_hint,
+pub use orientation::Orientation;
+pub(crate) use platform::{install_apk, last_exit, on_unmetered, request_orientation, thermal_status};
+pub use platform::{
+    reapply_orientation, set_apk_installer, set_last_exit, set_network, set_orienter,
+    set_thermal_status, unknown_sources_hint,
 };
 
 use std::cell::RefCell;
@@ -28,7 +31,13 @@ use crate::{
 pub fn boot(cx: &mut App) {
     crash_log::init();
     beta::init();
+    // Before Home opens: the manifest starts the app sideways, and a saved
+    // Portrait or Auto turns it now rather than after the first screen.
+    request_orientation(layout::Prefs::load().orientation);
     let settings = Settings::load();
+    // Finger-sized targets everywhere the desktop's controls show (Home,
+    // Settings, the editor's own), unless turned off in Settings.
+    crate::tokens::set_large_targets(settings.large_targets);
     rbx_net::set_forced(settings.offline);
     live_dump::startup();
     crash_log::start_session();

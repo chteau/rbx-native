@@ -16,13 +16,14 @@ use crate::mobile::layout::{Form, Pane, Prefs, Tab};
 use crate::tokens;
 
 use super::super::Shell;
+use super::kit;
 
 /// A control a step points at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::shell) enum Spot {
     Scene,
     Tab(Tab),
-    /// A tool on the pill, by `Tool as usize`.
+    /// A tool in the tools group, by `Tool as usize`.
     Tool(usize),
     ColorRow,
     PlayButton,
@@ -78,23 +79,18 @@ impl Step {
 
     /// The control to spotlight, given what the layout shows.
     fn spot(self, form: Form, prefs: &Prefs) -> Spot {
-        let showing = |pane: Pane| match form {
-            Form::Phone => prefs.tab == pane.tab(),
-            Form::Wide => !prefs.is_folded() && prefs.open_on(pane.side()) == Some(pane),
-        };
+        // An upright phone shows the 3D view only on its own tab.
+        let scene_hidden = form == Form::Portrait && prefs.tab != Tab::Scene;
         match self {
-            Step::Camera | Step::TapPart => match form {
-                Form::Phone if prefs.tab != Tab::Scene => Spot::Tab(Tab::Scene),
-                _ => Spot::Scene,
-            },
-            Step::Gizmo => match form {
-                Form::Phone if prefs.tab != Tab::Scene => Spot::Tab(Tab::Scene),
-                _ => Spot::Tool(crate::transform::Tool::Move as usize),
-            },
-            Step::Color if showing(Pane::Properties) => Spot::ColorRow,
+            Step::Camera | Step::TapPart if scene_hidden => Spot::Tab(Tab::Scene),
+            Step::Camera | Step::TapPart => Spot::Scene,
+            Step::Gizmo if scene_hidden => Spot::Tab(Tab::Scene),
+            Step::Gizmo => Spot::Tool(crate::transform::Tool::Move as usize),
+            Step::Color if prefs.showing(form, Pane::Properties) => Spot::ColorRow,
             Step::Color => Spot::Tab(Tab::Properties),
-            Step::Play if showing(Pane::Play) => Spot::PlayButton,
-            Step::Play => Spot::Tab(Tab::Play),
+            // Play is always on screen: the title bar upright, the view's
+            // corner otherwise.
+            Step::Play => Spot::PlayButton,
         }
     }
 }
@@ -237,6 +233,8 @@ impl Shell {
         let form = self.mobile.form?;
         let spot = step.spot(form, self.mobile.prefs());
         let target = self.mobile.walk.spots.borrow().get(&spot).copied();
+        // Beside docks, the card keeps over the 3D view, clear of them.
+        let view = self.mobile.walk.spots.borrow().get(&Spot::Scene).copied();
         // Laid out again next frame (a pane just opened, a rotation).
         self.mobile.walk.spots.borrow_mut().clear();
         if target.is_none() {
@@ -245,7 +243,7 @@ impl Shell {
         let (title, hint) = step.text();
         let screen = window.viewport_size();
         // Clear of the control: above it when it sits low, and above the
-        // tool pill when it is the 3D view itself.
+        // tools when it is the 3D view itself.
         let card_top =
             spot == Spot::Scene || target.is_some_and(|b| b.center().y > screen.height / 2.);
         Some(
@@ -256,11 +254,19 @@ impl Shell {
                 .child(
                     div()
                         .absolute()
-                        .left(px(12.))
-                        .right(px(12.))
-                        .map(|this| match card_top {
-                            true => this.top(px(super::HEADER + 8.)),
-                            false => this.bottom(px(super::TAB_BAR + 12.)),
+                        .map(|this| match view.filter(|_| form != Form::Portrait) {
+                            Some(view) => this
+                                .left(view.left() + px(12.))
+                                .right(screen.width - view.right() + px(12.)),
+                            None => this.left(px(12.)).right(px(12.)),
+                        })
+                        .map(|this| match (card_top, form) {
+                            (true, Form::Portrait) => this.top(kit::target() + px(8.)),
+                            // Under the view's Undo, Redo and Play.
+                            (true, _) => this.top(kit::target() + px(28.)),
+                            // Over the tab strip upright, over the tools
+                            // otherwise.
+                            (false, _) => this.bottom(kit::target() + px(32.)),
                         })
                         .flex()
                         .justify_center()
@@ -270,15 +276,17 @@ impl Shell {
                                 .occlude()
                                 .max_w(px(420.))
                                 .w_full()
-                                .p(px(16.))
-                                .gap(px(6.))
+                                .p(px(14.))
+                                .gap(px(4.))
                                 .rounded(tokens::radius_container())
+                                .border_1()
+                                .border_color(tokens::border2())
                                 .bg(tokens::field_select())
                                 .shadow(tokens::elevation())
                                 .child(
                                     div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(kit::label())
+                                        .font_weight(tokens::WEIGHT_BOLD)
                                         .text_color(tokens::check_on())
                                         .child(t!(
                                             "mobileui-walk-step",
@@ -288,14 +296,13 @@ impl Shell {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(16.))
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(tokens::WEIGHT_BOLD)
                                         .text_color(tokens::text_strong())
                                         .child(title),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(14.))
+                                        .text_size(kit::text_small())
                                         .text_color(tokens::text2())
                                         .child(hint),
                                 )
@@ -303,13 +310,17 @@ impl Shell {
                                     h_flex().justify_end().child(
                                         div()
                                             .id("walk-skip")
-                                            .h(px(super::TARGET))
-                                            .px(px(16.))
+                                            .h(kit::target())
+                                            .px(px(14.))
                                             .flex()
                                             .items_center()
-                                            .rounded(tokens::radius_container())
-                                            .text_color(tokens::text2())
-                                            .active(|this| this.bg(tokens::hover()))
+                                            .rounded(tokens::radius())
+                                            .text_size(kit::text_small())
+                                            .text_color(tokens::text_label())
+                                            .active(|this| {
+                                                this.bg(tokens::ribbon_tab_active())
+                                                    .text_color(tokens::text_full())
+                                            })
                                             .child(t!("mobileui-walk-skip"))
                                             .on_click(cx.listener(|shell, _, _, cx| {
                                                 shell.finish_walkthrough(cx)
@@ -336,7 +347,7 @@ fn ring(bounds: Bounds<Pixels>) -> impl IntoElement {
         .top(bounds.top())
         .w(bounds.size.width)
         .h(bounds.size.height)
-        .rounded(tokens::radius_container())
+        .rounded(tokens::radius())
         .border_2()
         .border_color(tokens::check_on())
         .bg(tokens::accent_soft())
@@ -393,23 +404,31 @@ mod tests {
             ..Prefs::default()
         };
         assert_eq!(
-            Step::Color.spot(Form::Phone, &prefs),
+            Step::Color.spot(Form::Portrait, &prefs),
             Spot::Tab(Tab::Properties)
         );
         prefs.tab = Tab::Properties;
-        assert_eq!(Step::Color.spot(Form::Phone, &prefs), Spot::ColorRow);
+        assert_eq!(Step::Color.spot(Form::Portrait, &prefs), Spot::ColorRow);
         assert_eq!(
-            Step::Camera.spot(Form::Phone, &prefs),
+            Step::Camera.spot(Form::Portrait, &prefs),
             Spot::Tab(Tab::Scene)
         );
-        // Wide: Properties is open on the right by default.
+        // A tablet has Properties open on the right by default.
         assert_eq!(
-            Step::Color.spot(Form::Wide, &Prefs::default()),
+            Step::Color.spot(Form::Tablet, &Prefs::default()),
             Spot::ColorRow
         );
+        // A phone on its side shows Explorer first: the rail's Properties
+        // tile is where to go.
+        let landscape = Prefs::default();
         assert_eq!(
-            Step::Play.spot(Form::Wide, &Prefs::default()),
-            Spot::Tab(Tab::Play)
+            Step::Color.spot(Form::Landscape, &landscape),
+            Spot::Tab(Tab::Properties)
         );
+        assert_eq!(Step::Camera.spot(Form::Landscape, &landscape), Spot::Scene);
+        // Play is on screen in every layout.
+        for form in [Form::Portrait, Form::Landscape, Form::Tablet] {
+            assert_eq!(Step::Play.spot(form, &prefs), Spot::PlayButton);
+        }
     }
 }

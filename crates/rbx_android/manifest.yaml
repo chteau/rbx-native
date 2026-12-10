@@ -92,6 +92,9 @@ android:
           # surface re-attaches to it, so nothing needs recreating here.
           config_changes: "orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|locale|layoutDirection|fontScale|density|uiMode"
           launch_mode: "singleTask"
+          # Landscape first, either side up; Settings › Layout ›
+          # Orientation switches it at run time (`gpuiSetOrientation`).
+          orientation: "sensorLandscape"
           # The IME proxy is resized through GameActivity's own
           # SOFT_INPUT_ADJUST_RESIZE; adjustNothing keeps the surface from
           # being relaid out under the keyboard.

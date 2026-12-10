@@ -1,13 +1,7 @@
 # L'éditeur tactile (Android) : onglets, panneaux, feuilles, la visite guidée
 mobileui-tab-scene = Scène
-mobileui-tab-explorer = Explorateur
 mobileui-tab-properties = Propriétés
 mobileui-tab-scripts = Scripts
-mobileui-tab-play = Jouer
-mobileui-play = Jouer
-mobileui-stop = Arrêter
-mobileui-play-hint = Lance la place ici même. Arrêter te ramène à l'édition.
-mobileui-output = Sortie
 mobileui-undone = Annulé
 mobileui-redone = Rétabli
 mobileui-hot = 🌡 Le téléphone chauffe, la vue 3D baisse un peu le temps qu'il refroidisse
@@ -20,7 +14,6 @@ mobileui-snap-move = Aligner les déplacements sur la grille
 mobileui-snap-rotate = Tourner par paliers
 mobileui-world = Monde
 mobileui-local = Local
-mobileui-more = Plus
 mobileui-insert-object = Insérer un objet…
 mobileui-focus = Cadrer
 mobileui-group = Grouper
@@ -59,7 +52,16 @@ mobileui-walk-gizmo-hint = Choisis Déplacer dans la barre d'outils, puis tire u
 mobileui-walk-color = Change sa couleur
 mobileui-walk-color-hint = Ouvre Propriétés, touche la ligne Color et choisis une couleur.
 mobileui-walk-play = Appuie sur Jouer
-mobileui-walk-play-hint = Ouvre l'onglet Jouer et appuie sur Jouer pour essayer ta place.
+mobileui-walk-play-hint = Appuie sur Jouer pour essayer ta place. Arrêter te ramène à l'édition.
 mobileui-walk-again = Visite guidée
 mobileui-walk-again-describe = Les cinq premières étapes à nouveau : caméra, sélection, déplacement, couleur, Jouer.
 mobileui-walk-start = Lancer
+
+# Settings › Layout › Screen
+mobileui-layout-subtitle = Dans quel sens l'éditeur s'affiche. Il tourne dès que tu choisis.
+mobileui-orientation-section = Écran
+mobileui-orientation = Orientation
+mobileui-orientation-describe = Le sens dans lequel l'écran tourne. Le paysage laisse le plus de place à la vue 3D.
+mobileui-orientation-landscape = Paysage
+mobileui-orientation-portrait = Portrait
+mobileui-orientation-auto = Rotation auto

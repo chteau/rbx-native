@@ -55,7 +55,7 @@ fn dock_tip(panel: Panel) -> Option<&'static str> {
 
 impl Shell {
     /// Lit while `on`, the look every toggle tile wears.
-    pub(super) fn lit(tile: Stateful<Div>, on: bool) -> Stateful<Div> {
+    pub(in crate::shell) fn lit(tile: Stateful<Div>, on: bool) -> Stateful<Div> {
         tile.when(on, |this| {
             this.bg(tokens::accent_soft())
                 .text_color(tokens::check_on())

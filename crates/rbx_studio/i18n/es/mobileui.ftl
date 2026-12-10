@@ -1,13 +1,7 @@
 # El editor táctil (Android): pestañas, paneles, hojas, el recorrido
 mobileui-tab-scene = Escena
-mobileui-tab-explorer = Explorador
 mobileui-tab-properties = Propiedades
 mobileui-tab-scripts = Scripts
-mobileui-tab-play = Jugar
-mobileui-play = Jugar
-mobileui-stop = Detener
-mobileui-play-hint = Ejecuta el lugar aquí mismo. Detener te devuelve a la edición.
-mobileui-output = Salida
 mobileui-undone = Deshecho
 mobileui-redone = Rehecho
 mobileui-hot = 🌡 El teléfono está caliente, la vista 3D baja un poco por ahora
@@ -20,7 +14,6 @@ mobileui-snap-move = Ajustar movimientos a la cuadrícula
 mobileui-snap-rotate = Girar por pasos
 mobileui-world = Mundo
 mobileui-local = Local
-mobileui-more = Más
 mobileui-insert-object = Insertar objeto…
 mobileui-focus = Enfocar
 mobileui-group = Agrupar
@@ -59,7 +52,16 @@ mobileui-walk-gizmo-hint = Elige Mover en la barra de herramientas y arrastra un
 mobileui-walk-color = Cambia su color
 mobileui-walk-color-hint = Abre Propiedades, toca la fila Color y elige un color.
 mobileui-walk-play = Pulsa Jugar
-mobileui-walk-play-hint = Abre la pestaña Jugar y pulsa Jugar para probar tu lugar.
+mobileui-walk-play-hint = Pulsa Jugar para probar tu lugar. Detener te devuelve a la edición.
 mobileui-walk-again = Recorrido
 mobileui-walk-again-describe = Los cinco primeros pasos otra vez: cámara, selección, mover, color, Jugar.
 mobileui-walk-start = Empezar
+
+# Settings › Layout › Screen
+mobileui-layout-subtitle = En qué sentido se muestra el editor. Gira en cuanto eliges.
+mobileui-orientation-section = Pantalla
+mobileui-orientation = Orientación
+mobileui-orientation-describe = Hacia dónde gira la pantalla. En horizontal la vista 3D tiene más espacio.
+mobileui-orientation-landscape = Horizontal
+mobileui-orientation-portrait = Vertical
+mobileui-orientation-auto = Girar automáticamente

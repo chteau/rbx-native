@@ -83,6 +83,7 @@ pub unsafe extern "system" fn Java_com_google_androidgamesdk_GameActivity_initia
             // the entry.
             let activity = unsafe { JObject::from_raw(env, thiz as jobject) };
             registered = set_host_activity(env, &activity);
+            init_ndk_context(env, &activity)?;
             // The system cache dir the editor's downloads land in. Android
             // sets no HOME or XDG_* for the process, and GameActivity's
             // fixed signature has no slot for it, so ask the Activity —
@@ -126,6 +127,9 @@ pub unsafe extern "system" fn Java_com_google_androidgamesdk_GameActivity_initia
             Some(cache_path.as_str())
         },
     );
+    // A later Activity (the app reopened after Back, say) starts the way the
+    // manifest says: turn it to the saved orientation again.
+    rbx_studio::mobile::reapply_orientation();
     1
 }
 
@@ -475,3 +479,35 @@ pub unsafe extern "system" fn Java_com_google_androidgamesdk_GameActivity_onEdit
 /// [`super::bridge`] — so it returns immediately.
 #[unsafe(no_mangle)]
 fn android_main(_app: android_activity::AndroidApp) {}
+
+/// `ndk-context`'s JavaVM and Context, which cpal's AAudio/Oboe back end
+/// (the game's sound) and anything else on the `ndk_context` contract look
+/// up: GameActivity, unlike NativeActivity's glue, never sets them, and
+/// the first sound at Play start then panicked. The Application's context,
+/// held by a global reference for the process's life, so a recreated
+/// Activity can't leave it dangling; once, as `ndk-context` requires.
+fn init_ndk_context(
+    env: &mut jni::Env<'_>,
+    activity: &JObject<'_>,
+) -> Result<(), jni::errors::Error> {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if ONCE.is_completed() {
+        return Ok(());
+    }
+    let context = env
+        .call_method(
+            activity,
+            jni::jni_str!("getApplicationContext"),
+            jni::jni_sig!("()Landroid/content/Context;"),
+            &[],
+        )?
+        .l()?;
+    let context = env.new_global_ref(context)?.into_raw();
+    let vm = env.get_java_vm()?.get_raw();
+    ONCE.call_once(|| {
+        // SAFETY: a live JavaVM and a global reference that is never
+        // deleted, set once per process.
+        unsafe { ndk_context::initialize_android_context(vm.cast(), context.cast()) };
+    });
+    Ok(())
+}

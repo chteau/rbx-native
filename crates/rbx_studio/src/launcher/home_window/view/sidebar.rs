@@ -50,8 +50,11 @@ impl HomeWindow {
                 }))
         };
         v_flex()
+            .id("home-sidebar")
             .w(px(if compact { SIDEBAR_COMPACT } else { SIDEBAR }))
             .flex_none()
+            // A phone on its side is shorter than the cards: they scroll.
+            .overflow_y_scroll()
             .gap(px(4.))
             .pt(px(18.))
             .px(px(if compact { 8. } else { 12. }))

@@ -88,6 +88,8 @@ const WIDTH: f32 = 240.;
 /// Wider for Change Class, whose footer has property names to fit.
 const CHANGE_WIDTH: f32 = 300.;
 const LIST_HEIGHT: f32 = 260.;
+/// The touch editor's picker: its panels' width.
+const TOUCH_WIDTH: f32 = 380.;
 /// How many matches the list paints at once. Every class the dump names is
 /// a candidate, so an empty query matches several hundred; painting them all
 /// costs a frame to say nothing the search field cannot say faster.
@@ -226,6 +228,9 @@ impl Shell {
         let hidden = total.saturating_sub(MAX_ROWS);
         let highlight = picker.highlight.min(total.saturating_sub(1));
         let changing = matches!(picker.purpose, Purpose::ChangeClass(_));
+        // The touch editor opens the same picker as one of its panels: a
+        // dock-styled column down the right edge, rows a finger tall.
+        let touch = crate::mobile::layout::enabled();
 
         // One lookup per painted row, not per class in the dump: the kit's
         // rasterizer memoizes (see `class_icons::icon_tile`), so this is a
@@ -241,7 +246,7 @@ impl Shell {
             }
             let icon = resolve_icon(&choice.class, pack);
             let refusal = (!choice.legal).then(|| self.refusal(picker, &choice.class));
-            painted.push(class_row(choice, icon, index == highlight, refusal, cx));
+            painted.push(class_row(choice, icon, index == highlight, refusal, touch, cx));
         }
 
         // The pointer's row, else the highlighted one, whichever is being
@@ -260,11 +265,23 @@ impl Shell {
         let surface = v_flex()
             .id("insert-picker")
             .occlude()
-            .w(px(if changing { CHANGE_WIDTH } else { WIDTH }))
-            .p(px(4.))
+            .map(|this| match touch {
+                true => this
+                    .w(px(TOUCH_WIDTH))
+                    .max_w(relative(0.9))
+                    .h_full()
+                    .p(px(6.))
+                    .bg(tokens::dock())
+                    .border_1()
+                    .border_color(tokens::border2())
+                    .rounded(tokens::radius_container()),
+                false => this
+                    .w(px(if changing { CHANGE_WIDTH } else { WIDTH }))
+                    .p(px(4.))
+                    .bg(tokens::chrome())
+                    .rounded(tokens::radius()),
+            })
             .gap(px(4.))
-            .bg(tokens::chrome())
-            .rounded(tokens::radius())
             .shadow(tokens::elevation())
             .on_mouse_down_out(cx.listener(|shell, _: &MouseDownEvent, window, cx| {
                 if let Some(picker) = shell.explorer_edit.picker.take() {
@@ -291,7 +308,11 @@ impl Shell {
                     .child(
                         h_flex()
                             .flex_1()
-                            .h(tokens::input_height())
+                            .h(if touch {
+                                tokens::primary_target()
+                            } else {
+                                tokens::input_height()
+                            })
                             .items_center()
                             .px(px(8.))
                             .rounded(tokens::radius())
@@ -300,6 +321,7 @@ impl Shell {
                                 Input::new(&picker.query)
                                     .appearance(false)
                                     .with_size(tokens::field_size())
+                                    .when(touch, |this| this.text_size(tokens::text_md() * 1.25))
                                     .h_full(),
                             ),
                     )
@@ -308,7 +330,10 @@ impl Shell {
             .child(
                 div()
                     .id("insert-picker-list")
-                    .max_h(px(LIST_HEIGHT))
+                    .map(|this| match touch {
+                        true => this.flex_1().min_h_0(),
+                        false => this.max_h(px(LIST_HEIGHT)),
+                    })
                     .overflow_y_scroll()
                     .track_scroll(&picker.scroll)
                     // The rows are the scroll container's own children, so
@@ -326,6 +351,24 @@ impl Shell {
             .relative()
             .child(gpui_base::occlusion::probe());
 
+        if touch {
+            // Over a veil that leaves the window; the surface's own
+            // mouse-down-out closes it, as on the desktop.
+            return Some(
+                deferred(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .p(px(6.))
+                        .flex()
+                        .justify_end()
+                        .occlude()
+                        .bg(tokens::veil())
+                        .child(surface),
+                )
+                .into_any_element(),
+            );
+        }
         Some(
             deferred(
                 anchored()

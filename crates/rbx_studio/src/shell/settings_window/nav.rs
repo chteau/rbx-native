@@ -114,6 +114,7 @@ impl Page {
         let subtitle = match self {
             Page::Appearance => t!("settingswindow4-appearance-subtitle"),
             Page::Accessibility => t!("settingswindow4-accessibility-subtitle"),
+            Page::Layout if crate::mobile::layout::enabled() => t!("mobileui-layout-subtitle"),
             Page::Layout => t!("settingswindow4-layout-subtitle"),
             Page::Viewport => t!("settingswindow4-viewport-subtitle"),
             Page::Dragger => t!("settingswindow4-dragger-subtitle"),

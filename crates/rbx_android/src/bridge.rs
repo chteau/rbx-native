@@ -284,6 +284,29 @@ pub(crate) fn install_apk(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Turns the screen as Settings › Layout › Orientation says, through
+/// `MainActivity.gpuiSetOrientation` (`Activity.setRequestedOrientation`).
+/// Any thread.
+pub(crate) fn set_orientation(orientation: rbx_studio::mobile::Orientation) {
+    let code = orientation.android_request();
+    let failed = with_env(|env| {
+        let activity = gpui_mobile::android::jni::activity(env)?;
+        let call = env.call_method(
+            &activity,
+            jni::jni_str!("gpuiSetOrientation"),
+            jni::jni_sig!("(I)V"),
+            &[jni::objects::JValue::Int(code)],
+        );
+        if call.is_err() {
+            env.exception_clear();
+        }
+        call.map(|_| ()).map_err(|e| e.to_string())
+    });
+    if let Err(error) = failed {
+        log::warn!("rbx_android: could not turn the screen: {error}");
+    }
+}
+
 /// The keyboard's copy of the focused field after a batch of edits (the
 /// vendored GPUI's `ime_mirror`).
 ///

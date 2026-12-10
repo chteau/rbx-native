@@ -1,13 +1,7 @@
 # An embanner stekiñ (Android): ivinelloù, panelloù, follennoù, ar weladenn
 mobileui-tab-scene = Leurenn
-mobileui-tab-explorer = Furcher
 mobileui-tab-properties = Perzhioù
 mobileui-tab-scripts = Skriptoù
-mobileui-tab-play = C'hoari
-mobileui-play = C'hoari
-mobileui-stop = Paouez
-mobileui-play-hint = Lañsañ al lec'h amañ. Paouez a gas ac'hanout en-dro d'an embann.
-mobileui-output = Ec'hankad
 mobileui-undone = Dizober graet
 mobileui-redone = Adober graet
 mobileui-hot = 🌡 Tomm eo ar pellgomz, ar gwel 3D a ziskenn ur pennadig
@@ -20,7 +14,6 @@ mobileui-snap-move = Lakaat ar fiñvoù war ar gael
 mobileui-snap-rotate = Treiñ dre bazennoù
 mobileui-world = Bed
 mobileui-local = Lec'hel
-mobileui-more = Muioc'h
 mobileui-insert-object = Ensoc'hañ un objed…
 mobileui-focus = Fokusañ
 mobileui-group = Strollañ
@@ -59,7 +52,16 @@ mobileui-walk-gizmo-hint = Dibab Fiñval er varrenn benvegoù, ha rikl unan eus 
 mobileui-walk-color = Cheñch e liv
 mobileui-walk-color-hint = Digor Perzhioù, stok al linenn Color ha dibab ul liv.
 mobileui-walk-play = Pouez war C'hoari
-mobileui-walk-play-hint = Digor an ivinell C'hoari ha pouez war C'hoari evit esaeañ da lec'h.
+mobileui-walk-play-hint = Pouez war C'hoari evit esaeañ da lec'h. Paouez a gas ac'hanout en-dro d'an embann.
 mobileui-walk-again = Gweladenn
 mobileui-walk-again-describe = Ar pemp pazenn gentañ adarre: kamera, diuzañ, fiñval, liv, C'hoari.
 mobileui-walk-start = Kregiñ
+
+# Settings › Layout › Screen
+mobileui-layout-subtitle = Penaos e vez diskouezet an embanner. Treiñ a ra kerkent ha ma tibabez.
+mobileui-orientation-section = Skramm
+mobileui-orientation = Tuadur
+mobileui-orientation-describe = Penaos e tro ar skramm. A-led e vez muioc'h a blas evit ar gwel 3D.
+mobileui-orientation-landscape = A-led
+mobileui-orientation-portrait = A-serzh
+mobileui-orientation-auto = Treiñ emgefre

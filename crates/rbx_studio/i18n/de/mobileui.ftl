@@ -1,13 +1,7 @@
 # Der Touch-Editor (Android): Tabs, Bereiche, Blätter, die Einführung
 mobileui-tab-scene = Szene
-mobileui-tab-explorer = Explorer
 mobileui-tab-properties = Eigenschaften
 mobileui-tab-scripts = Skripte
-mobileui-tab-play = Spielen
-mobileui-play = Spielen
-mobileui-stop = Stopp
-mobileui-play-hint = Startet den Ort direkt hier. Stopp bringt dich zurück zum Bearbeiten.
-mobileui-output = Ausgabe
 mobileui-undone = Rückgängig gemacht
 mobileui-redone = Wiederhergestellt
 mobileui-hot = 🌡 Das Handy ist heiß, die 3D-Ansicht schaltet kurz einen Gang zurück
@@ -20,7 +14,6 @@ mobileui-snap-move = Verschieben am Raster einrasten
 mobileui-snap-rotate = Drehen in Schritten
 mobileui-world = Welt
 mobileui-local = Lokal
-mobileui-more = Mehr
 mobileui-insert-object = Objekt einfügen…
 mobileui-focus = Fokussieren
 mobileui-group = Gruppieren
@@ -59,7 +52,16 @@ mobileui-walk-gizmo-hint = Wähle Verschieben in der Werkzeugleiste und zieh an 
 mobileui-walk-color = Ändere seine Farbe
 mobileui-walk-color-hint = Öffne Eigenschaften, tippe die Zeile Color an und wähle eine Farbe.
 mobileui-walk-play = Drück auf Spielen
-mobileui-walk-play-hint = Öffne den Tab Spielen und drück Spielen, um deinen Ort auszuprobieren.
+mobileui-walk-play-hint = Drück Spielen, um deinen Ort auszuprobieren. Stopp bringt dich zurück zum Bearbeiten.
 mobileui-walk-again = Einführung
 mobileui-walk-again-describe = Die fünf ersten Schritte noch einmal: Kamera, Auswählen, Verschieben, Farbe, Spielen.
 mobileui-walk-start = Starten
+
+# Settings › Layout › Screen
+mobileui-layout-subtitle = Wie herum der Editor läuft. Er dreht sich, sobald du wählst.
+mobileui-orientation-section = Bildschirm
+mobileui-orientation = Ausrichtung
+mobileui-orientation-describe = Wie der Bildschirm sich dreht. Querformat lässt der 3D-Ansicht den meisten Platz.
+mobileui-orientation-landscape = Querformat
+mobileui-orientation-portrait = Hochformat
+mobileui-orientation-auto = Automatisch drehen

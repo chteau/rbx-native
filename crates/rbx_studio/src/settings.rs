@@ -269,7 +269,8 @@ impl Default for Settings {
             recovery_minutes: crate::recovery::INTERVAL_DEFAULT,
             script_font_size: SCRIPT_FONT_SIZE,
             viewport_font_size: VIEWPORT_FONT_SIZE,
-            large_targets: false,
+            // A finger needs the 44 px targets; a mouse doesn't.
+            large_targets: crate::mobile::layout::enabled(),
             reduce_motion: None,
             argon_address: String::new(),
             argon: argon::ArgonSettings::default(),
@@ -501,7 +502,7 @@ fn load_from(path: &Path) -> Settings {
         large_targets: value
             .get("large_targets")
             .and_then(|v| v.as_bool())
-            .unwrap_or(false),
+            .unwrap_or_else(crate::mobile::layout::enabled),
         reduce_motion: value.get("reduce_motion").and_then(|v| v.as_bool()),
         docks: read_docks(&value),
         named_layouts: read_named_layouts(&value),

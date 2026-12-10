@@ -1,13 +1,7 @@
 # The touch editor (Android): tabs, panes, sheets, the tour o' the ship
 mobileui-tab-scene = Deck
-mobileui-tab-explorer = Spyglass
 mobileui-tab-properties = Riggin'
 mobileui-tab-scripts = Scrolls
-mobileui-tab-play = Sail
-mobileui-play = Set sail
-mobileui-stop = Drop anchor
-mobileui-play-hint = Sails yer place right here. Drop anchor brings ye back to buildin'.
-mobileui-output = Ship's log
 mobileui-undone = Undone, arr
 mobileui-redone = Redone, arr
 mobileui-hot = 🌡 The ship be runnin' hot, so the 3D view takes it easy a while
@@ -20,7 +14,6 @@ mobileui-snap-move = Snap moves to the chart grid
 mobileui-snap-rotate = Snap turns in steps
 mobileui-world = The Seven Seas
 mobileui-local = Ship's own
-mobileui-more = More booty
 mobileui-insert-object = Stow somethin' aboard…
 mobileui-focus = Train the spyglass
 mobileui-group = Lash together
@@ -59,7 +52,16 @@ mobileui-walk-gizmo-hint = Pick Move on the tool bar, then drag one o' the arrow
 mobileui-walk-color = Paint it
 mobileui-walk-color-hint = Open the Riggin', tap the Color row an' pick a colour.
 mobileui-walk-play = Set sail
-mobileui-walk-play-hint = Open the Sail tab an' set sail to try yer place.
+mobileui-walk-play-hint = Set sail to try yer place. Drop anchor brings ye back to buildin'.
 mobileui-walk-again = Tour o' the ship
 mobileui-walk-again-describe = The five first steps again: spyglass, pickin', haulin', paint, sailin'.
 mobileui-walk-start = Begin
+
+# Settings › Layout › Screen
+mobileui-layout-subtitle = Which way up the ship sails. She turns the moment ye choose.
+mobileui-orientation-section = Spyglass
+mobileui-orientation = Which way up
+mobileui-orientation-describe = Which way the screen turns. Lyin' on 'er side gives the 3D sea the most room.
+mobileui-orientation-landscape = On 'er side
+mobileui-orientation-portrait = Upright
+mobileui-orientation-auto = Turn with the tide

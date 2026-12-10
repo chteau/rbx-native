@@ -19,15 +19,21 @@ use crate::tokens;
 use super::super::reparent::DraggedInstances;
 use super::super::rows::class_icon;
 use super::super::Shell;
-use super::{icon, TARGET};
+use super::kit;
 
 /// Where each row was laid out last frame: its instance, label and box.
 type RowBounds = Rc<RefCell<Vec<(Ref, SharedString, Bounds<Pixels>)>>>;
 
-const INDENT: f32 = 16.;
-/// How far a row slides left to show its actions, and how far a swipe
-/// must travel to get there.
-const ACTIONS: f32 = 2. * TARGET + 16.;
+/// One level of nesting: the desktop tree's indent.
+fn indent() -> f32 {
+    tokens::tree_indent()
+}
+
+/// How far a row slides left to show its two action tiles, and how far a
+/// swipe must travel to get there.
+fn actions() -> f32 {
+    2. * (f32::from(kit::target()) + 12.) + 12.
+}
 const SWIPE: f32 = 40.;
 
 #[derive(Default)]
@@ -104,32 +110,44 @@ impl Shell {
         v_flex()
             .size_full()
             .relative()
-            .child(div().p(px(12.)).child(
-                Input::new(&search).h(px(44.)).cleanable(true).prefix(icon(
-                    IconName::Search,
-                    16.,
-                    tokens::text3(),
-                )),
-            ))
+            .child(
+                div().p(px(8.)).child(
+                    kit::field().child(
+                        Input::new(&search)
+                            .appearance(false)
+                            .cleanable(true)
+                            .text_size(kit::text())
+                            .prefix(
+                                div()
+                                    .text_color(tokens::text3())
+                                    .child(kit::icon(IconName::Search, kit::label())),
+                            ),
+                    ),
+                ),
+            )
             .child(list)
             .child(self.m_carry_listener(cx))
             .children(carrying.map(|(_, name, at)| {
                 // The picked-up row, under the finger.
                 div()
                     .absolute()
-                    .left(px(16.))
-                    .right(px(16.))
-                    .top(at.y - px(TARGET))
+                    .left(px(12.))
+                    .right(px(12.))
+                    .top(at.y - kit::target())
                     .child(
                         h_flex()
-                            .h(px(TARGET))
-                            .px(px(16.))
+                            .h(kit::target())
+                            .px(px(12.))
                             .gap(px(10.))
                             .items_center()
-                            .rounded(tokens::radius_container())
+                            .rounded(tokens::radius())
                             .bg(tokens::field_select())
                             .shadow(tokens::elevation())
-                            .child(icon(IconName::GripVertical, 16., tokens::text3()))
+                            .child(
+                                div()
+                                    .text_color(tokens::text3())
+                                    .child(kit::icon(IconName::GripVertical, kit::label())),
+                            )
                             .child(name),
                     )
             }))
@@ -146,7 +164,7 @@ impl Shell {
         let revealed = self.mobile.explorer.revealed == Some(reference);
         let swipe = match self.mobile.explorer.swiping {
             Some((r, dx)) if r == reference => dx,
-            _ if revealed => -ACTIONS,
+            _ if revealed => -actions(),
             _ => 0.,
         };
         let target = self
@@ -170,51 +188,54 @@ impl Shell {
         let folder = !item.children.is_empty();
         let expanded = item.is_expanded();
         let class_icon = class_icon(self.explorer.icon(&item.id));
+        // The row's two actions, the ribbon's tiles on the chrome surface
+        // the row slides back from; Delete in the desktop's danger colours.
         let actions = h_flex()
             .absolute()
             .top_0()
             .bottom_0()
             .right_0()
-            .w(px(ACTIONS))
+            .w(px(actions()))
             .gap(px(4.))
-            .pr(px(8.))
+            .px(px(4.))
             .items_center()
             .justify_end()
+            .bg(tokens::chrome())
             .child(
-                div()
-                    .id(row_id("m-row-dup", reference))
-                    .size(px(TARGET - 4.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(tokens::radius_container())
-                    .bg(tokens::check_on())
-                    .child(icon(IconName::CopyPlus, 18., rgb(0xffffff)))
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.select(reference, cx);
-                        shell.duplicate_selected(cx);
-                        shell.mobile.explorer.revealed = None;
-                    })),
+                kit::tile(
+                    row_id("m-row-dup", reference),
+                    IconName::CopyPlus,
+                    t!("menubar-duplicate"),
+                )
+                .w(kit::target() + px(12.))
+                .min_h(kit::target())
+                .py(px(2.))
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.select(reference, cx);
+                    shell.duplicate_selected(cx);
+                    shell.mobile.explorer.revealed = None;
+                })),
             )
             .child(
-                div()
-                    .id(row_id("m-row-del", reference))
-                    .size(px(TARGET - 4.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(tokens::radius_container())
-                    .bg(tokens::text_error())
-                    .child(icon(IconName::Trash, 18., rgb(0xffffff)))
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.select(reference, cx);
-                        shell.delete_selected(cx);
-                        shell.mobile.explorer.revealed = None;
-                    })),
+                kit::tile(
+                    row_id("m-row-del", reference),
+                    IconName::Trash,
+                    t!("menubar-delete"),
+                )
+                .w(kit::target() + px(12.))
+                .min_h(kit::target())
+                .py(px(2.))
+                .bg(tokens::diff_remove_pill())
+                .text_color(tokens::text_error())
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.select(reference, cx);
+                    shell.delete_selected(cx);
+                    shell.mobile.explorer.revealed = None;
+                })),
             );
         div()
             .relative()
-            .h(px(TARGET))
+            .h(kit::target())
             .flex_none()
             .overflow_hidden()
             .when(swipe < 0., |this| this.child(actions))
@@ -226,12 +247,28 @@ impl Shell {
                     .bottom_0()
                     .left(px(swipe))
                     .w_full()
-                    .pl(px(8. + INDENT * depth as f32))
+                    .pl(px(4. + indent() * depth as f32))
                     .pr(px(12.))
-                    .gap(px(8.))
+                    .gap(px(6.))
                     .items_center()
                     .bg(tokens::dock())
-                    .when(on, |this| this.bg(tokens::accent_soft()))
+                    .text_color(tokens::tree_text())
+                    // The desktop tree's selection: the accent's wash, a bar
+                    // down the left edge, the label in text colour.
+                    .when(on, |this| {
+                        this.bg(tokens::accent_soft())
+                            .text_color(tokens::text())
+                            .font_weight(tokens::WEIGHT_SEMIBOLD)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top_0()
+                                    .bottom_0()
+                                    .w(px(2.))
+                                    .bg(tokens::check_on()),
+                            )
+                    })
                     .when(target, |this| {
                         this.border_2().border_color(tokens::check_on())
                     })
@@ -239,20 +276,21 @@ impl Shell {
                     .child(
                         div()
                             .id(row_id("m-row-fold", reference))
-                            .size(px(32.))
+                            .flex_none()
+                            .w(px(28.))
+                            .h_full()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(tokens::radius_container())
+                            .text_color(tokens::text3())
                             .when(folder, |this| {
-                                this.child(icon(
+                                this.child(kit::icon(
                                     if expanded {
                                         IconName::ChevronDown
                                     } else {
                                         IconName::ChevronRight
                                     },
-                                    16.,
-                                    tokens::text3(),
+                                    kit::label(),
                                 ))
                                 .on_click(cx.listener({
                                     let item = item.clone();
@@ -270,8 +308,6 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(15.))
-                            .when(on, |this| this.text_color(tokens::text_strong()))
                             .child(label),
                     )
                     .child(
@@ -316,7 +352,7 @@ impl Shell {
             TouchPhase::Started => {
                 if dx.abs() > dy.abs() {
                     let from = if pane.revealed == Some(reference) {
-                        -ACTIONS
+                        -actions()
                     } else {
                         0.
                     };
@@ -328,7 +364,7 @@ impl Shell {
             }
             TouchPhase::Moved => match &mut pane.swiping {
                 Some((r, offset)) if *r == reference => {
-                    *offset = (*offset + dx).clamp(-ACTIONS - 24., 0.);
+                    *offset = (*offset + dx).clamp(-actions() - 24., 0.);
                     cx.notify();
                     true
                 }

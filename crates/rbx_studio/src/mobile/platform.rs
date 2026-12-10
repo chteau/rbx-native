@@ -1,11 +1,17 @@
-//! What only the Android host can tell the editor, or do for it: the
-//! device's heat and installing an APK. The host
-//! (`crates/rbx_android`) fills these in at boot; elsewhere they stay empty.
+//! The platform layer: what only the OS host can tell the touch editor, or
+//! do for it. The device's heat, the network, how the last run ended,
+//! installing an update and turning the screen. The host fills these in at
+//! boot (`crates/rbx_android` today; an iOS host would fill in the same
+//! ones) and the UI above never asks the OS directly, so it carries over
+//! unchanged. System bars and the keyboard's inset stay on the host's side
+//! entirely: it shrinks the surface to what is left, which the editor sees
+//! as a window resize. Off a phone they stay empty.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::OnceLock;
 
+use super::orientation::Orientation;
 use crate::settings::Thermal;
 
 static THERMAL: AtomicI32 = AtomicI32::new(0);
@@ -17,6 +23,7 @@ static UNMETERED: AtomicI32 = AtomicI32::new(-1);
 type Installer = fn(&Path) -> Result<(), String>;
 
 static INSTALLER: OnceLock<Installer> = OnceLock::new();
+static ORIENTER: OnceLock<fn(Orientation)> = OnceLock::new();
 
 /// `PowerManager.getCurrentThermalStatus()`, pushed by the host whenever
 /// the system reports a change.
@@ -65,4 +72,23 @@ pub(crate) fn install_apk(path: &Path) -> Result<(), String> {
 /// turned on for RbxNative.
 pub fn unknown_sources_hint() -> String {
     t!("mobileperf-update-allow").to_owned()
+}
+
+/// How the host turns the screen: Android's `setRequestedOrientation`.
+pub fn set_orienter(orienter: fn(Orientation)) {
+    let _ = ORIENTER.set(orienter);
+}
+
+/// Asks the host to hold the screen `orientation`'s way up; nothing where
+/// there is no host (the desktop's `RBXN_MOBILE_UI`).
+pub(crate) fn request_orientation(orientation: Orientation) {
+    if let Some(orient) = ORIENTER.get() {
+        orient(orientation);
+    }
+}
+
+/// The saved orientation again, for an Activity the system made anew in a
+/// process that already booted (it starts as the manifest says).
+pub fn reapply_orientation() {
+    request_orientation(super::layout::Prefs::load().orientation);
 }

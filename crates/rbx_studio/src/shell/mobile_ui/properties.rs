@@ -20,7 +20,7 @@ use crate::tokens;
 use super::super::Shell;
 use super::sheets::Sheet;
 use super::walkthrough::{self, Spot};
-use super::{icon, TARGET};
+use super::kit;
 
 /// Properties that run from 0 to 1, which get a slider.
 const UNIT: [&str; 4] = [
@@ -81,20 +81,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.selected_all().is_empty() {
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .p(px(24.))
-                .child(icon(IconName::MousePointerClick, 32., tokens::text3()))
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .text_color(tokens::text3())
-                        .child(t!("mobileui-properties-empty")),
-                )
-                .into_any_element();
+            return kit::empty(IconName::MousePointerClick, t!("mobileui-properties-empty"));
         }
         let folder_color = self.selected().and_then(|r| self.folder_color(r));
         let rows = self
@@ -144,35 +131,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = group.to_owned();
-        h_flex()
-            .id(SharedString::from(format!("m-group-{group}")))
-            .h(px(TARGET))
-            .px(px(16.))
-            .gap(px(8.))
-            .items_center()
-            .bg(tokens::chrome())
-            .border_b_1()
-            .border_color(tokens::border())
-            .active(|this| this.bg(tokens::hover()))
-            .child(icon(
-                if folded {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                },
-                16.,
-                tokens::text3(),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens::text2())
-                    .child(group.to_owned()),
-            )
+        kit::section_header(SharedString::from(format!("m-group-{group}")), group, !folded)
             .when(pinned, |this| {
-                this.child(icon(IconName::Clock, 14., tokens::text3()))
+                this.child(kit::icon(IconName::Clock, kit::label()))
             })
             .on_click(cx.listener(move |shell, _, _, cx| {
                 let folded = &mut shell.mobile.properties.folded;
@@ -205,20 +166,19 @@ impl Shell {
             _ => false,
         };
         h_flex()
-            .min_h(px(TARGET + 4.))
-            .px(px(16.))
-            .py(px(4.))
+            .min_h(kit::target() + px(4.))
+            .px(px(12.))
+            .py(px(2.))
             .gap(px(12.))
             .items_center()
             .border_b_1()
             .border_color(tokens::border())
             .child(
                 div()
-                    .w(if wide { px(110.) } else { px(130.) })
+                    .w(if wide { px(96.) } else { px(110.) })
                     .flex_none()
                     .truncate()
-                    .text_size(px(14.))
-                    .text_color(tokens::text2())
+                    .text_color(tokens::text_label())
                     .child(row.label().to_owned()),
             )
             .child(h_flex().flex_1().min_w_0().justify_end().child(editor))
@@ -239,10 +199,10 @@ impl Shell {
                 let on = *on;
                 div()
                     .id(SharedString::from(format!("m-bool-{name}")))
-                    .h(px(TARGET))
+                    .h(kit::target())
                     .flex()
                     .items_center()
-                    .child(super::sheets_switch(on))
+                    .child(kit::switch(on))
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.commit_row(&name, if on { "false" } else { "true" }, cx);
                         shell.mobile_note_group(&group);
@@ -251,22 +211,20 @@ impl Shell {
                     .into_any_element()
             }
             Some(EditKind::Color { r, g, b }) => {
-                let fill = rgb(u32::from(*r) << 16 | u32::from(*g) << 8 | u32::from(*b));
-                h_flex()
+                let fill = super::sheets::swatch((*r, *g, *b));
+                kit::field()
                     .id(SharedString::from(format!("m-color-{name}")))
-                    .h(px(TARGET))
                     .gap(px(10.))
-                    .items_center()
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .text_color(tokens::text3())
+                            .text_size(kit::text_small())
+                            .text_color(tokens::text2())
                             .child(format!("{r}, {g}, {b}")),
                     )
                     .child(
                         div()
-                            .size(px(32.))
-                            .rounded(tokens::radius_container())
+                            .size(kit::target() * 0.55)
+                            .rounded(tokens::radius_row())
                             .border_1()
                             .border_color(tokens::border2())
                             .bg(fill),
@@ -279,17 +237,16 @@ impl Shell {
             }
             Some(EditKind::Enum { current, items }) => {
                 let (current, items) = (current.clone(), items.clone());
-                h_flex()
+                kit::field()
                     .id(SharedString::from(format!("m-enum-{name}")))
-                    .h(px(TARGET))
-                    .px(px(12.))
                     .gap(px(6.))
-                    .items_center()
-                    .rounded(tokens::radius_container())
-                    .bg(tokens::field_select())
                     .active(|this| this.bg(tokens::hover()))
-                    .child(div().truncate().text_size(px(14.)).child(current.clone()))
-                    .child(icon(IconName::ChevronsUpDown, 14., tokens::text3()))
+                    .child(div().truncate().child(current.clone()))
+                    .child(
+                        div()
+                            .text_color(tokens::text3())
+                            .child(kit::icon(IconName::ChevronDown, kit::label())),
+                    )
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.m_open_sheet(
                             Sheet::Enum {
@@ -313,7 +270,6 @@ impl Shell {
                 Some(NumberEditor::Stepper(value)) => self.m_stepper(name, group, value, cx),
                 None => div()
                     .truncate()
-                    .text_size(px(14.))
                     .text_color(tokens::text3())
                     .child(unquoted(&row.value).to_owned())
                     .into_any_element(),
@@ -326,7 +282,6 @@ impl Shell {
             // those (sequences, flags, references).
             Some(_) => div()
                 .truncate()
-                .text_size(px(14.))
                 .text_color(tokens::text3())
                 .child(row.value.clone())
                 .into_any_element(),
@@ -345,40 +300,16 @@ impl Shell {
         let (pressed, scrolled) = (name.clone(), name.clone());
         let (group_pressed, group_scrolled) = (group.clone(), group);
         h_flex()
+            .flex_1()
             .gap(px(10.))
             .items_center()
             .child(
                 div()
                     .id(SharedString::from(format!("m-slider-{name}")))
-                    .w(px(140.))
-                    .h(px(TARGET))
+                    .flex_1()
+                    .min_w(px(60.))
                     .relative()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(6.))
-                            .rounded_full()
-                            .bg(tokens::track())
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(relative(value))
-                                    .rounded_full()
-                                    .bg(tokens::check_on()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(relative(value))
-                            .ml(px(-12.))
-                            .size(px(24.))
-                            .rounded_full()
-                            .bg(tokens::knob())
-                            .shadow(tokens::elevation()),
-                    )
+                    .child(kit::slider_rail(value))
                     .child(super::measure_into(measured))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -407,7 +338,8 @@ impl Shell {
             .child(
                 div()
                     .w(px(40.))
-                    .text_size(px(13.))
+                    .font_family(tokens::font_mono())
+                    .text_size(kit::text_small())
                     .text_color(tokens::text2())
                     .child(number_text(value)),
             )
@@ -427,34 +359,32 @@ impl Shell {
             let (name, group) = (name.clone(), group.clone());
             div()
                 .id(SharedString::from(id))
-                .size(px(TARGET))
+                .size(kit::target())
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(tokens::radius_container())
-                .active(|this| this.bg(tokens::hover()))
-                .child(icon(glyph, 18., tokens::text()))
+                .rounded(tokens::radius())
+                .text_color(tokens::text_label())
+                .active(|this| this.bg(tokens::ribbon_tab_active()))
+                .child(kit::icon(glyph, kit::label()))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.commit_row(&name, &number_text(value + delta), cx);
                     shell.mobile_note_group(&group);
                 }))
         };
         let dragged = name.clone();
-        h_flex()
-            .items_center()
-            .rounded(tokens::radius_container())
-            .bg(tokens::field_select())
+        kit::field()
+            .px_0()
             .child(button(format!("m-dec-{name}"), IconName::Minus, -step, cx))
             .child(
                 div()
                     .id(SharedString::from(format!("m-num-{name}")))
                     .min_w(px(56.))
-                    .h(px(TARGET))
+                    .h(kit::target())
                     .flex()
                     .items_center()
                     .justify_center()
                     .font_family(tokens::font_mono())
-                    .text_size(px(14.))
                     .child(number_text(value))
                     .on_scroll_wheel(cx.listener(move |shell, event: &ScrollWheelEvent, _, cx| {
                         let dx = f32::from(event.delta.pixel_delta(px(1.)).x);
@@ -534,15 +464,13 @@ impl Shell {
                     .child(
                         div()
                             .w(px(16.))
-                            .text_size(px(12.))
+                            .text_size(kit::label())
                             .text_color(tokens::text3())
                             .child(*label),
                     )
                     .child(
-                        h_flex()
-                            .items_center()
-                            .rounded(tokens::radius_container())
-                            .bg(tokens::field_select())
+                        kit::field()
+                            .px_0()
                             .child(
                                 small_step(format!("m-f-{name}-{index}-dec"), IconName::Minus)
                                     .on_click(cx.listener(commit(-step))),
@@ -552,7 +480,7 @@ impl Shell {
                                     .min_w(px(52.))
                                     .text_center()
                                     .font_family(tokens::font_mono())
-                                    .text_size(px(13.))
+                                    .text_size(kit::text_small())
                                     .child(number_text(value)),
                             )
                             .child(
@@ -600,7 +528,10 @@ impl Shell {
             let value = value.to_owned();
             input.update(cx, |state, cx| state.set_value(value, window, cx));
         }
-        Input::new(&input).h(px(44.)).w(px(180.)).into_any_element()
+        kit::field()
+            .w(px(180.))
+            .child(Input::new(&input).appearance(false).text_size(kit::text()))
+            .into_any_element()
     }
 }
 
@@ -615,13 +546,14 @@ fn unquoted(value: &str) -> &str {
 fn small_step(id: String, glyph: IconName) -> Stateful<Div> {
     div()
         .id(SharedString::from(id))
-        .size(px(40.))
+        .size(kit::target())
         .flex()
         .items_center()
         .justify_center()
-        .rounded(tokens::radius_container())
-        .active(|this| this.bg(tokens::hover()))
-        .child(icon(glyph, 16., tokens::text()))
+        .rounded(tokens::radius())
+        .text_color(tokens::text_label())
+        .active(|this| this.bg(tokens::ribbon_tab_active()))
+        .child(kit::icon(glyph, kit::label()))
 }
 
 #[cfg(test)]

@@ -56,6 +56,7 @@ pub fn start(internal_data_path: Option<&str>, cache_path: Option<&str>) {
     let choice = rbx_studio::mobile::gpu_choice::for_launch();
     std::env::set_var("GPUI_WGPU_BACKEND", choice.api.wgpu_name());
     rbx_studio::mobile::set_apk_installer(crate::bridge::install_apk);
+    rbx_studio::mobile::set_orienter(crate::bridge::set_orientation);
 
     host::start_with_assets(gpui_kit::assets::AllAssets, |cx| {
         rbx_studio::boot_mobile(cx);

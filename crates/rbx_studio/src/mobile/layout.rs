@@ -1,46 +1,49 @@
 //! Which touch layout the editor wears, and what it remembers between runs.
 //!
-//! A phone held upright gets bottom tabs, each one a full-height pane over
-//! the 3D view (Scene, Explorer, Properties, Scripts, Play). Anything wider,
-//! a tablet or a phone turned sideways, gets a rail down the left edge and
-//! panes beside the view that fold back into the rail, so the view keeps as
-//! much of the screen as the user lets it. The choice follows the window's
-//! size every frame, so turning the device switches it live.
+//! Landscape comes first: the app starts sideways (`mobile::orientation`),
+//! so a phone on its side is the layout most people see. It gets the
+//! ribbon's tiles down the left edge and one dock beside the 3D view. A
+//! tablet, either way up, gets the same rail with a dock on each side. A
+//! phone held upright, for whoever picks Portrait, gets a tile strip along
+//! the bottom with one full-height pane at a time (Scene, Explorer,
+//! Properties, Scripts, Output). The choice follows the window's size every
+//! frame, so turning the device switches it live.
 //!
 //! On the desktop none of this runs unless `RBXN_MOBILE_UI` asks for it
-//! (`phone`, `wide`, or anything else for the automatic choice), which is
-//! how the touch layout is worked on without an emulator.
+//! (`phone`, `landscape`, `tablet`, or anything else for the automatic
+//! choice), which is how the touch layout is worked on without an emulator.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::orientation::Orientation;
+
 /// The variable that turns the touch layout on off Android.
 pub(crate) const VARIABLE: &str = "RBXN_MOBILE_UI";
 
-/// Narrower than this is a phone held upright, whatever its height.
-const WIDE_MIN_WIDTH: f32 = 600.;
-/// From this width on a window is wide even when it is short (a phone on
-/// its side); between the two it also takes a tall one (a tablet upright).
-const LANDSCAPE_MIN_WIDTH: f32 = 720.;
-const TABLET_MIN_HEIGHT: f32 = 600.;
+/// A window whose shorter side reaches this is a tablet, whichever way up;
+/// under it, it is a phone, on its side or upright.
+const TABLET_MIN_SIDE: f32 = 600.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Form {
-    /// Bottom tabs, one full-height pane at a time.
-    Phone,
-    /// The rail and its collapsible panes beside the view.
-    Wide,
+    /// A phone upright: the bottom tile strip, one full-height pane.
+    Portrait,
+    /// A phone on its side: the rail and one dock beside the view.
+    Landscape,
+    /// A tablet: the rail and a dock on each side of the view.
+    Tablet,
 }
 
 /// The layout for a window this many logical pixels (dp) across and down.
 pub(crate) fn form_for(width: f32, height: f32) -> Form {
-    let wide =
-        width >= LANDSCAPE_MIN_WIDTH || (width >= WIDE_MIN_WIDTH && height >= TABLET_MIN_HEIGHT);
-    if wide {
-        Form::Wide
+    if width.min(height) >= TABLET_MIN_SIDE {
+        Form::Tablet
+    } else if width > height {
+        Form::Landscape
     } else {
-        Form::Phone
+        Form::Portrait
     }
 }
 
@@ -57,8 +60,9 @@ pub(crate) fn parse_forced(value: Option<&str>) -> Option<Forced> {
         return None;
     }
     Some(match value.to_ascii_lowercase().as_str() {
-        "phone" => Forced::Form(Form::Phone),
-        "wide" | "tablet" => Forced::Form(Form::Wide),
+        "phone" | "portrait" => Forced::Form(Form::Portrait),
+        "landscape" => Forced::Form(Form::Landscape),
+        "wide" | "tablet" => Forced::Form(Form::Tablet),
         _ => Forced::Auto,
     })
 }
@@ -81,7 +85,7 @@ pub(crate) fn form(width: f32, height: f32) -> Form {
     }
 }
 
-/// A phone's bottom tabs.
+/// A phone's bottom tiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Tab {
@@ -90,7 +94,8 @@ pub(crate) enum Tab {
     Explorer,
     Properties,
     Scripts,
-    Play,
+    #[serde(alias = "play")]
+    Output,
 }
 
 impl Tab {
@@ -99,22 +104,22 @@ impl Tab {
         Tab::Explorer,
         Tab::Properties,
         Tab::Scripts,
-        Tab::Play,
+        Tab::Output,
     ];
 
-    /// The pane a tab shows on a wide screen, `None` for Scene, which is
-    /// the view itself there.
+    /// The pane this tab shows; the Scene tab is the 3D view itself.
     pub(crate) fn pane(self) -> Option<Pane> {
         match self {
             Tab::Scene => None,
             Tab::Explorer => Some(Pane::Explorer),
             Tab::Properties => Some(Pane::Properties),
             Tab::Scripts => Some(Pane::Scripts),
-            Tab::Play => Some(Pane::Play),
+            Tab::Output => Some(Pane::Output),
         }
     }
 
-    /// The tab beside this one, for an edge swipe; `None` past either end.
+    /// The tab beside this one, `forward` to the right; `None` past either
+    /// end, so an edge swipe stops rather than wrapping.
     pub(crate) fn step(self, forward: bool) -> Option<Tab> {
         let index = Tab::ALL.iter().position(|tab| *tab == self)?;
         let next = if forward {
@@ -126,14 +131,15 @@ impl Tab {
     }
 }
 
-/// A pane on a wide screen, and the side it opens on.
+/// What a dock shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Pane {
     Explorer,
     Properties,
     Scripts,
-    Play,
+    #[serde(alias = "play")]
+    Output,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,14 +149,20 @@ pub(crate) enum Side {
 }
 
 impl Pane {
-    pub(crate) const ALL: [Pane; 4] = [Pane::Explorer, Pane::Properties, Pane::Scripts, Pane::Play];
+    pub(crate) const ALL: [Pane; 4] = [
+        Pane::Explorer,
+        Pane::Properties,
+        Pane::Scripts,
+        Pane::Output,
+    ];
 
-    /// Explorer and Scripts open beside the rail, Properties and Play on
-    /// the far side, so the two a user works between most sit apart.
+    /// Which side of a tablet's view it docks on: the tree and the code on
+    /// the left, what the selection is and what the game printed on the
+    /// right.
     pub(crate) fn side(self) -> Side {
         match self {
             Pane::Explorer | Pane::Scripts => Side::Left,
-            Pane::Properties | Pane::Play => Side::Right,
+            Pane::Properties | Pane::Output => Side::Right,
         }
     }
 
@@ -159,7 +171,7 @@ impl Pane {
             Pane::Explorer => Tab::Explorer,
             Pane::Properties => Tab::Properties,
             Pane::Scripts => Tab::Scripts,
-            Pane::Play => Tab::Play,
+            Pane::Output => Tab::Output,
         }
     }
 }
@@ -170,12 +182,11 @@ impl Pane {
 pub(crate) struct Prefs {
     /// The phone tab last shown.
     pub(crate) tab: Tab,
-    /// The wide layout's open panes, one a side.
+    /// A tablet's open docks, one a side.
     pub(crate) left: Option<Pane>,
     pub(crate) right: Option<Pane>,
-    /// The panes folded away with the quick toggle; tapping it again brings
-    /// back exactly these.
-    pub(crate) folded: Option<(Option<Pane>, Option<Pane>)>,
+    /// A phone on its side has room for one dock: which, if any.
+    pub(crate) dock: Option<Pane>,
     /// The rail itself put away.
     pub(crate) rail_hidden: bool,
     /// The first-run walkthrough was finished or skipped.
@@ -183,6 +194,8 @@ pub(crate) struct Prefs {
     /// Property groups last edited, most recent first: Properties shows
     /// them above the rest.
     pub(crate) pinned: Vec<String>,
+    /// Which way up the app runs (Settings › Layout).
+    pub(crate) orientation: Orientation,
 }
 
 /// How many recently used property groups stay on top.
@@ -194,10 +207,11 @@ impl Default for Prefs {
             tab: Tab::Scene,
             left: Some(Pane::Explorer),
             right: Some(Pane::Properties),
-            folded: None,
+            dock: Some(Pane::Explorer),
             rail_hidden: false,
             walkthrough_done: false,
             pinned: Vec::new(),
+            orientation: Orientation::default(),
         }
     }
 }
@@ -207,6 +221,8 @@ impl Prefs {
         crate::settings::default_config_dir().map(|dir| dir.join("mobile.json"))
     }
 
+    /// The saved prefs, or the defaults when there are none or they don't
+    /// read.
     pub(crate) fn load() -> Prefs {
         Self::path()
             .and_then(|path| std::fs::read_to_string(path).ok())
@@ -228,7 +244,16 @@ impl Prefs {
         }
     }
 
-    /// The pane open on `side`.
+    /// Whether `pane` shows in `form`'s docks (or as the phone's tab).
+    pub(crate) fn showing(&self, form: Form, pane: Pane) -> bool {
+        match form {
+            Form::Portrait => self.tab == pane.tab(),
+            Form::Landscape => self.dock == Some(pane),
+            Form::Tablet => self.open_on(pane.side()) == Some(pane),
+        }
+    }
+
+    /// The tablet dock open on `side`.
     pub(crate) fn open_on(&self, side: Side) -> Option<Pane> {
         match side {
             Side::Left => self.left,
@@ -236,14 +261,23 @@ impl Prefs {
         }
     }
 
-    /// A rail button: opens `pane` on its side, or closes it when it is
-    /// the one already open there. Unfolds first, so the tap is never lost
-    /// to a fold the user forgot about.
-    pub(crate) fn toggle(&mut self, pane: Pane) {
-        self.folded = None;
-        let slot = match pane.side() {
-            Side::Left => &mut self.left,
-            Side::Right => &mut self.right,
+    /// A rail tile: shows `pane` in `form`'s dock for it, or closes that
+    /// dock when it already shows `pane`.
+    pub(crate) fn toggle(&mut self, form: Form, pane: Pane) {
+        let slot = match form {
+            Form::Portrait => {
+                self.tab = if self.tab == pane.tab() {
+                    Tab::Scene
+                } else {
+                    pane.tab()
+                };
+                return;
+            }
+            Form::Landscape => &mut self.dock,
+            Form::Tablet => match pane.side() {
+                Side::Left => &mut self.left,
+                Side::Right => &mut self.right,
+            },
         };
         *slot = if *slot == Some(pane) {
             None
@@ -252,57 +286,37 @@ impl Prefs {
         };
     }
 
-    /// Opens `pane` whatever was there (a phone tab's choice carried over
-    /// when the device turns).
+    /// Opens `pane` wherever each layout shows it, so a rotation finds it
+    /// still open.
     pub(crate) fn show(&mut self, pane: Pane) {
-        self.folded = None;
+        self.tab = pane.tab();
+        self.dock = Some(pane);
         match pane.side() {
             Side::Left => self.left = Some(pane),
             Side::Right => self.right = Some(pane),
         }
     }
 
-    /// The quick toggle: folds every pane away, remembering which were
-    /// open, or brings exactly those back.
-    pub(crate) fn toggle_fold(&mut self) {
-        match self.folded.take() {
-            Some((left, right)) => {
-                self.left = left;
-                self.right = right;
-            }
-            None if self.left.is_some() || self.right.is_some() => {
-                self.folded = Some((self.left.take(), self.right.take()));
-            }
-            // Nothing open and nothing folded: the toggle opens the usual two.
-            None => {
-                self.left = Some(Pane::Explorer);
-                self.right = Some(Pane::Properties);
-            }
-        }
-    }
-
-    /// A property in `group` was just edited: the group moves to the top.
+    /// `group` was just edited: it moves to the top of the pinned ones.
     pub(crate) fn note_group(&mut self, group: &str) {
         self.pinned.retain(|g| g != group);
         self.pinned.insert(0, group.to_owned());
         self.pinned.truncate(PINNED);
     }
 
-    /// `groups` in the order Properties lists them: the pinned ones first,
-    /// most recent first, then the rest as they came.
+    /// `groups` with the pinned ones first, most recent first, and the rest
+    /// in their own order after them.
     pub(crate) fn order_groups<T>(&self, mut groups: Vec<(String, T)>) -> Vec<(String, T)> {
         let rank = |name: &str| self.pinned.iter().position(|g| g == name).unwrap_or(PINNED);
         groups.sort_by_key(|(name, _)| rank(name));
         groups
     }
-
-    pub(crate) fn is_folded(&self) -> bool {
-        self.folded.is_some()
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn the_last_used_groups_stay_on_top() {
         let mut prefs = Prefs::default();
@@ -324,18 +338,18 @@ mod tests {
         );
     }
 
-    use super::*;
-
     #[test]
-    fn an_upright_phone_gets_tabs_and_anything_wider_the_rail() {
-        // Pixel 7 upright and on its side, a small phone on its side, a
-        // tablet both ways.
-        assert_eq!(form_for(412., 915.), Form::Phone);
-        assert_eq!(form_for(915., 412.), Form::Wide);
-        assert_eq!(form_for(640., 360.), Form::Phone);
-        assert_eq!(form_for(800., 1280.), Form::Wide);
-        assert_eq!(form_for(1280., 800.), Form::Wide);
-        assert_eq!(form_for(599., 1000.), Form::Phone);
+    fn a_phone_on_its_side_gets_the_rail_and_upright_the_strip() {
+        // 2400x1080 at 420 dpi, 1600x720 at 320 dpi, both ways up; a small
+        // 640x360 phone on its side; tablets both ways.
+        assert_eq!(form_for(914., 411.), Form::Landscape);
+        assert_eq!(form_for(411., 914.), Form::Portrait);
+        assert_eq!(form_for(800., 360.), Form::Landscape);
+        assert_eq!(form_for(360., 800.), Form::Portrait);
+        assert_eq!(form_for(640., 360.), Form::Landscape);
+        assert_eq!(form_for(1280., 800.), Form::Tablet);
+        assert_eq!(form_for(800., 1280.), Form::Tablet);
+        assert_eq!(form_for(599., 1000.), Form::Portrait);
     }
 
     #[test]
@@ -343,60 +357,81 @@ mod tests {
         assert_eq!(parse_forced(None), None);
         assert_eq!(parse_forced(Some("")), None);
         assert_eq!(parse_forced(Some("0")), None);
-        assert_eq!(parse_forced(Some("phone")), Some(Forced::Form(Form::Phone)));
-        assert_eq!(parse_forced(Some("Wide")), Some(Forced::Form(Form::Wide)));
+        assert_eq!(
+            parse_forced(Some("phone")),
+            Some(Forced::Form(Form::Portrait))
+        );
+        assert_eq!(
+            parse_forced(Some("Landscape")),
+            Some(Forced::Form(Form::Landscape))
+        );
+        assert_eq!(parse_forced(Some("Wide")), Some(Forced::Form(Form::Tablet)));
         assert_eq!(parse_forced(Some("1")), Some(Forced::Auto));
     }
 
     #[test]
-    fn a_rail_button_opens_and_closes_its_own_side_only() {
+    fn a_rail_tile_opens_and_closes_its_own_dock_only() {
         let mut prefs = Prefs::default();
-        prefs.toggle(Pane::Scripts);
+        prefs.toggle(Form::Tablet, Pane::Scripts);
         assert_eq!(
             (prefs.left, prefs.right),
             (Some(Pane::Scripts), Some(Pane::Properties))
         );
-        prefs.toggle(Pane::Scripts);
+        prefs.toggle(Form::Tablet, Pane::Scripts);
         assert_eq!(prefs.left, None);
-        prefs.toggle(Pane::Play);
-        assert_eq!(prefs.right, Some(Pane::Play));
+        prefs.toggle(Form::Tablet, Pane::Output);
+        assert_eq!(prefs.right, Some(Pane::Output));
+        // A phone on its side swaps its one dock, and the tablet's are
+        // left as they were.
+        prefs.toggle(Form::Landscape, Pane::Properties);
+        assert_eq!(prefs.dock, Some(Pane::Properties));
+        prefs.toggle(Form::Landscape, Pane::Properties);
+        assert_eq!(prefs.dock, None);
+        assert_eq!(prefs.right, Some(Pane::Output));
+        assert!(!prefs.showing(Form::Landscape, Pane::Properties));
+        assert!(prefs.showing(Form::Tablet, Pane::Output));
     }
 
     #[test]
-    fn the_fold_remembers_what_was_open() {
-        let mut prefs = Prefs::default();
-        prefs.toggle_fold();
-        assert_eq!((prefs.left, prefs.right), (None, None));
-        assert!(prefs.is_folded());
-        prefs.toggle_fold();
-        assert_eq!(
-            (prefs.left, prefs.right),
-            (Some(Pane::Explorer), Some(Pane::Properties))
-        );
-        // A rail tap while folded unfolds into just that pane.
-        prefs.toggle_fold();
-        prefs.toggle(Pane::Play);
-        assert!(!prefs.is_folded());
-        assert_eq!((prefs.left, prefs.right), (None, Some(Pane::Play)));
+    fn showing_a_pane_opens_it_in_every_layout() {
+        let mut prefs = Prefs {
+            dock: None,
+            left: None,
+            right: None,
+            ..Prefs::default()
+        };
+        prefs.show(Pane::Properties);
+        for form in [Form::Portrait, Form::Landscape, Form::Tablet] {
+            assert!(prefs.showing(form, Pane::Properties), "{form:?}");
+        }
     }
 
     #[test]
     fn edge_swipes_step_through_the_tabs_and_stop_at_the_ends() {
         assert_eq!(Tab::Scene.step(true), Some(Tab::Explorer));
         assert_eq!(Tab::Scene.step(false), None);
-        assert_eq!(Tab::Play.step(true), None);
-        assert_eq!(Tab::Play.step(false), Some(Tab::Scripts));
+        assert_eq!(Tab::Output.step(true), None);
+        assert_eq!(Tab::Output.step(false), Some(Tab::Scripts));
     }
 
     #[test]
     fn prefs_round_trip_and_survive_a_missing_field() {
-        let mut prefs = Prefs::default();
-        prefs.toggle_fold();
-        prefs.walkthrough_done = true;
+        let prefs = Prefs {
+            dock: Some(Pane::Scripts),
+            walkthrough_done: true,
+            orientation: Orientation::Portrait,
+            ..Prefs::default()
+        };
         let text = serde_json::to_string(&prefs).unwrap();
         assert_eq!(serde_json::from_str::<Prefs>(&text).unwrap(), prefs);
         let partial: Prefs = serde_json::from_str(r#"{"tab":"scripts"}"#).unwrap();
         assert_eq!(partial.tab, Tab::Scripts);
         assert_eq!(partial.left, Some(Pane::Explorer));
+        assert_eq!(partial.orientation, Orientation::Landscape);
+        // A file from before: its Play tab and pane are Output now, and the
+        // fold it kept is dropped.
+        let old: Prefs =
+            serde_json::from_str(r#"{"tab":"play","right":"play","folded":[null,null]}"#).unwrap();
+        assert_eq!((old.tab, old.right), (Tab::Output, Some(Pane::Output)));
     }
 }

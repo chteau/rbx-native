@@ -15,7 +15,7 @@ use crate::tokens;
 
 use super::super::Shell;
 use super::sheets::Sheet;
-use super::{icon, TARGET};
+use super::kit;
 
 /// A snippet: what it inserts, and where in it the cursor lands.
 pub(super) struct Snippet {
@@ -172,19 +172,7 @@ impl Shell {
             stack.extend(instance.children().iter().rev());
         }
         if scripts.is_empty() {
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .child(icon(IconName::FileCode, 32., tokens::text3()))
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .text_color(tokens::text3())
-                        .child(t!("mobileui-no-scripts")),
-                )
-                .into_any_element();
+            return kit::empty(IconName::FileCode, t!("mobileui-no-scripts"));
         }
         v_flex()
             .id("m-script-list")
@@ -197,9 +185,9 @@ impl Shell {
                     .map(|(index, (reference, name, class))| {
                         h_flex()
                             .id(("m-script", index))
-                            .h(px(56.))
-                            .px(px(16.))
-                            .gap(px(12.))
+                            .h(kit::target() + px(12.))
+                            .px(px(12.))
+                            .gap(px(10.))
                             .items_center()
                             .border_b_1()
                             .border_color(tokens::border())
@@ -208,9 +196,9 @@ impl Shell {
                                 crate::explorer::resolve_icon(&class, self.icon_pack()),
                             ))
                             .child(
-                                v_flex().child(div().text_size(px(15.)).child(name)).child(
+                                v_flex().child(div().child(name)).child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(kit::label())
                                         .text_color(tokens::text3())
                                         .child(class),
                                 ),
@@ -291,17 +279,24 @@ impl Shell {
         let key = |id: usize, label: &'static str| {
             div()
                 .id(("m-sym", id))
-                .min_w(px(40.))
-                .h(px(TARGET))
+                .min_w(kit::target() * 0.9)
+                .h(kit::target())
                 .px(px(6.))
                 .flex()
+                .flex_none()
                 .items_center()
                 .justify_center()
-                .rounded(tokens::radius_container())
-                .bg(tokens::field_select())
-                .active(|this| this.bg(tokens::hover()))
+                .rounded(tokens::radius())
+                .when_some(tokens::on_surface(tokens::tile(), tokens::chrome()), |this, bg| {
+                    this.bg(bg)
+                })
+                .text_color(tokens::text_label())
+                .active(|this| {
+                    this.bg(tokens::ribbon_tab_active())
+                        .text_color(tokens::text_full())
+                })
                 .font_family(tokens::font_mono())
-                .text_size(px(17.))
+                .text_size(kit::text())
                 .child(label)
         };
         v_flex()
@@ -313,25 +308,27 @@ impl Shell {
                 this.child(
                     h_flex()
                         .id("m-chips")
-                        .h(px(44.))
+                        .h(kit::target())
                         .px(px(6.))
-                        .gap(px(6.))
+                        .gap(px(4.))
                         .items_center()
                         .overflow_x_scroll()
                         .children(chips.into_iter().enumerate().map(|(index, chip)| {
                             div()
                                 .id(("m-chip", index))
-                                .h(px(36.))
-                                .px(px(12.))
+                                .h(kit::target() - px(8.))
+                                .px(px(10.))
                                 .flex()
                                 .items_center()
                                 .flex_none()
-                                .rounded_full()
-                                .bg(tokens::accent_soft())
-                                .text_color(tokens::check_on())
+                                .rounded(tokens::radius())
+                                .border_1()
+                                .border_color(tokens::border())
+                                .bg(tokens::field_select())
+                                .text_color(tokens::text())
                                 .font_family(tokens::font_mono())
-                                .text_size(px(14.))
-                                .active(|this| this.opacity(0.8))
+                                .text_size(kit::text_small())
+                                .active(|this| this.bg(tokens::accent_soft()))
                                 .child(chip.clone())
                                 .on_click(cx.listener(move |shell, _, window, cx| {
                                     shell.m_apply_chip(&chip, window, cx)
@@ -342,22 +339,15 @@ impl Shell {
             .child(
                 h_flex()
                     .id("m-symbols")
-                    .h(px(TARGET + 8.))
+                    .h(kit::target() + px(8.))
                     .px(px(4.))
                     .gap(px(4.))
                     .items_center()
                     .overflow_x_scroll()
                     .child(
-                        div()
-                            .id("m-snippets")
-                            .size(px(TARGET))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(tokens::radius_container())
-                            .bg(tokens::check_on())
-                            .child(icon(IconName::Plus, 20., rgb(0xffffff)))
+                        kit::icon_button("m-snippets", IconName::Plus)
+                            .bg(tokens::accent_soft())
+                            .text_color(tokens::check_on())
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.m_open_sheet(Sheet::Snippets, cx)
                             })),

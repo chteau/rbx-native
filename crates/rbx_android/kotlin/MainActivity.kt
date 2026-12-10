@@ -169,6 +169,17 @@ class MainActivity : GameActivity() {
         super.onDestroy()
     }
 
+    // ── Settings › Layout › Orientation ─────────────────────────────────
+
+    /**
+     * Landscape (6, either side), portrait (7, either way up) or the
+     * system's own rotation (13): the editor's setting, from Rust on any
+     * thread. The manifest starts the app in landscape.
+     */
+    fun gpuiSetOrientation(code: Int) {
+        runOnUiThread { requestedOrientation = code }
+    }
+
     // ── the in-app updater's install (rbx_studio's updater) ─────────────
 
     /**

@@ -1,13 +1,7 @@
 # The touch editor (Android): tabs, panes, sheets, the walkthrough
 mobileui-tab-scene = Scene
-mobileui-tab-explorer = Explorer
 mobileui-tab-properties = Properties
 mobileui-tab-scripts = Scripts
-mobileui-tab-play = Play
-mobileui-play = Play
-mobileui-stop = Stop
-mobileui-play-hint = Runs the place right here. Stop brings you back to editing.
-mobileui-output = Output
 mobileui-undone = Undone
 mobileui-redone = Redone
 mobileui-hot = 🌡 The phone is hot, so the 3D view steps down for a bit
@@ -20,7 +14,6 @@ mobileui-snap-move = Snap moves to the grid
 mobileui-snap-rotate = Snap turns to steps
 mobileui-world = World
 mobileui-local = Local
-mobileui-more = More
 mobileui-insert-object = Insert object…
 mobileui-focus = Focus
 mobileui-group = Group
@@ -62,7 +55,16 @@ mobileui-walk-gizmo-hint = Pick Move on the tool bar, then drag one of the arrow
 mobileui-walk-color = Change its Color
 mobileui-walk-color-hint = Open Properties and tap the Color row, then pick a colour.
 mobileui-walk-play = Press Play
-mobileui-walk-play-hint = Open the Play tab and press Play to try your place.
+mobileui-walk-play-hint = Press Play to try your place. Stop brings you back to editing.
 mobileui-walk-again = Walkthrough
 mobileui-walk-again-describe = The five first steps again: camera, selecting, moving, colour, Play.
 mobileui-walk-start = Start
+
+# Settings › Layout › Screen
+mobileui-layout-subtitle = Which way up the editor runs. It turns as soon as you pick.
+mobileui-orientation-section = Screen
+mobileui-orientation = Orientation
+mobileui-orientation-describe = Which way the screen turns. Landscape gives the 3D view the most room.
+mobileui-orientation-landscape = Landscape
+mobileui-orientation-portrait = Portrait
+mobileui-orientation-auto = Auto rotate

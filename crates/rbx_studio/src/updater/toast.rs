@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{Installed, Status};
-use crate::launcher::ui::icon_exists;
+use crate::launcher::ui::{button, icon_exists, Weight};
 use crate::tokens;
 
 /// Long enough to notice and click "What's new".
@@ -131,14 +131,13 @@ impl Render for UpdateToast {
     }
 }
 
-/// Android: "vX is downloaded and checked" with an Install button, while
-/// the updater holds a checked APK. Keeps what the last Install said (the
-/// "install unknown apps" screen opening, the first time).
-/// Android's update banner ("vX is out · N MB [Update]") and the sheet it
-/// opens: the release notes, the download's progress, the checksum's
-/// verdict, then Install, which saves the open place and hands the APK to
-/// the system's installer. Never in the way: the banner can be dismissed,
-/// and nothing happens until Update is tapped.
+/// Android's update notice ("vX is out · N MB [Update]", the desktop's
+/// update toast at touch size) and the panel it opens: the release notes,
+/// the download's progress, the checksum's verdict, then Install, which
+/// saves the open place and hands the APK to the system's installer. Never
+/// in the way: the notice can be dismissed, and nothing happens until
+/// Update is tapped. Keeps what the last Install said (the "install
+/// unknown apps" screen opening, the first time).
 struct ApkPrompt {
     sheet: bool,
     dismissed: bool,
@@ -189,56 +188,51 @@ impl ApkPrompt {
                 size = megabytes(bytes)
             ),
         };
+        let target = tokens::primary_target();
         h_flex()
             .id("update-banner")
             .occlude()
             .absolute()
-            .top(px(8.))
-            .left(px(8.))
-            .right(px(8.))
-            .h(px(56.))
-            .pl(px(14.))
-            .pr(px(6.))
+            .bottom(px(12.))
+            .right(px(12.))
+            .max_w(px(520.))
+            .py(px(6.))
+            .pl(px(12.))
+            .pr(px(4.))
             .gap(px(10.))
             .items_center()
             .rounded(tokens::radius_container())
+            .border_1()
+            .border_color(tokens::border2())
             .bg(tokens::field_select())
             .shadow(tokens::elevation())
             .font_family(tokens::font_ui())
-            .text_size(px(14.))
+            .text_size(tokens::text_md() * 1.2)
             .text_color(tokens::text())
             .child(
                 div()
-                    .text_color(tokens::check_on())
-                    .child(glyph("circle-arrow-up", 20.)),
+                    .text_color(tokens::diff_add())
+                    .child(glyph("circle-arrow-up", 18.)),
             )
-            .child(div().flex_1().truncate().child(line))
+            .child(div().flex_1().min_w_0().truncate().child(line))
             .child(
-                div()
-                    .id("update-open")
-                    .h(px(44.))
-                    .px(px(16.))
-                    .flex()
-                    .items_center()
-                    .rounded(tokens::radius_container())
-                    .bg(tokens::check_on())
-                    .text_color(rgb(0xffffff))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t!("mobileui-update"))
-                    .on_click(cx.listener(|prompt, _, _, cx| {
+                button("update-open", t!("mobileui-update"), Weight::Primary, true).on_click(
+                    cx.listener(|prompt, _, _, cx| {
                         prompt.sheet = true;
                         cx.notify();
-                    })),
+                    }),
+                ),
             )
             .child(
                 div()
                     .id("update-dismiss")
-                    .size(px(44.))
+                    .size(target)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(tokens::radius_container())
+                    .rounded(tokens::radius())
                     .text_color(tokens::text2())
+                    .active(|this| this.bg(tokens::hover()).text_color(tokens::text()))
                     .child(glyph("x", 16.))
                     .on_click(cx.listener(|prompt, _, _, cx| {
                         prompt.dismissed = true;
@@ -248,7 +242,7 @@ impl ApkPrompt {
             .with_animation(
                 "update-banner-in",
                 Animation::new(Duration::from_millis(220)).with_easing(tokens::easing_soft),
-                |this, delta| this.opacity(delta).mt(px(-12. * (1. - delta))),
+                |this, delta| this.opacity(delta).mb(px(-12. * (1. - delta))),
             )
             .into_any_element()
     }
@@ -286,21 +280,20 @@ impl ApkPrompt {
                 .gap(px(6.))
                 .child(
                     div()
-                        .h(px(6.))
+                        .h(tokens::slider_rail())
                         .w_full()
-                        .rounded_full()
+                        .rounded(tokens::radius_row())
                         .bg(tokens::track())
                         .child(
                             div()
                                 .h_full()
                                 .w(relative(fraction.min(1.)))
-                                .rounded_full()
+                                .rounded(tokens::radius_row())
                                 .bg(tokens::check_on()),
                         ),
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
                         .text_color(tokens::text2())
                         .child(t!(
                             "mobileperf-update-downloading",
@@ -337,6 +330,8 @@ impl ApkPrompt {
             Status::Failed(error) => Some(error.clone()),
             _ => None,
         };
+        let size = window.viewport_size();
+        let upright = size.height > size.width;
         div()
             .absolute()
             .inset_0()
@@ -352,34 +347,47 @@ impl ApkPrompt {
                     })),
             )
             .child(
+                // A dock on the ground, as the touch editor's panels are:
+                // down the right edge, along the bottom when upright.
                 div()
                     .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
+                    .inset_0()
+                    .p(px(6.))
                     .flex()
-                    .justify_center()
+                    .map(|this| match upright {
+                        true => this.flex_col().justify_end(),
+                        false => this.justify_end(),
+                    })
                     .child(
                         v_flex()
                             .id("update-sheet")
                             .occlude()
-                            .w_full()
-                            .max_w(px(560.))
-                            .max_h(window.viewport_size().height * 0.8)
-                            .p(px(20.))
-                            .gap(px(12.))
-                            .rounded_t(tokens::radius_container())
-                            .bg(tokens::field_select())
+                            .map(|this| match upright {
+                                true => this.w_full().max_h(size.height * 0.8),
+                                false => this.w(px(380.)).max_w(relative(0.6)).h_full(),
+                            })
+                            .rounded(tokens::radius_container())
+                            .border_1()
+                            .border_color(tokens::border2())
+                            .bg(tokens::dock())
                             .shadow(tokens::elevation())
                             .font_family(tokens::font_ui())
+                            .text_size(tokens::text_md() * 1.2)
                             .text_color(tokens::text())
                             .child(
-                                div()
-                                    .text_size(px(18.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                h_flex()
+                                    .h(tokens::primary_target() + px(4.))
+                                    .flex_none()
+                                    .px(px(14.))
+                                    .items_center()
+                                    .border_b_1()
+                                    .border_color(tokens::border())
+                                    .text_size(tokens::text_sm() * 1.25)
+                                    .font_weight(tokens::WEIGHT_BOLD)
                                     .text_color(tokens::text_strong())
-                                    .child(title),
+                                    .child(div().truncate().child(title)),
                             )
+                            .child(v_flex().flex_1().min_h_0().p(px(14.)).gap(px(12.))
                             .when(!notes.trim().is_empty(), |this| {
                                 this.child(
                                     div()
@@ -387,8 +395,6 @@ impl ApkPrompt {
                                         .flex_1()
                                         .min_h(px(80.))
                                         .overflow_y_scroll()
-                                        .text_size(px(14.))
-                                        .line_height(px(20.))
                                         .text_color(tokens::text2())
                                         .child(notes.replace("**", "").replace("## ", "")),
                                 )
@@ -399,7 +405,6 @@ impl ApkPrompt {
                                     h_flex()
                                         .gap(px(8.))
                                         .items_center()
-                                        .text_size(px(14.))
                                         .text_color(tokens::diff_add())
                                         .child(glyph("circle-check", 16.))
                                         .child(t!("mobileui-update-verified")),
@@ -407,36 +412,24 @@ impl ApkPrompt {
                             })
                             .children(failed.map(|error| {
                                 div()
-                                    .text_size(px(13.))
                                     .text_color(tokens::text_error())
                                     .child(t!("settingswindow3-updates-failed", error = error))
                             }))
                             .children(action)
                             .children(self.said.clone().map(|said| {
                                 div()
-                                    .text_size(px(13.))
                                     .text_color(tokens::text2())
                                     .child(said)
-                            })),
+                            }))),
                     ),
             )
             .into_any_element()
     }
 }
 
+/// The panel's one action: the desktop's primary button, full width.
 fn big_button(id: &'static str, label: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(52.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(tokens::radius_container())
-        .bg(tokens::check_on())
-        .text_color(rgb(0xffffff))
-        .text_size(px(15.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(label)
+    button(id, label, Weight::Primary, false).w_full().justify_center()
 }
 
 impl Render for ApkPrompt {

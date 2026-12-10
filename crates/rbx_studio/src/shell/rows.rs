@@ -674,13 +674,20 @@ pub(super) fn checkbox(
 /// `None`. [`checkbox`] wraps it in its click target; a row that is its
 /// own target draws just this.
 pub(super) fn toggle_pill(checked: Option<bool>) -> Div {
+    toggle_pill_at(checked, 1.)
+}
+
+/// [`toggle_pill`] `scale` times its size: the touch editor's, the same
+/// control drawn for a finger.
+pub(super) fn toggle_pill_at(checked: Option<bool>, scale: f32) -> Div {
     let on = checked != Some(false);
-    let inset = (tokens::toggle_height() - tokens::toggle_thumb()) / 2.;
+    let thumb = tokens::toggle_thumb() * scale;
+    let inset = (tokens::toggle_height() * scale - thumb) / 2.;
     div()
         .relative()
         .flex_none()
-        .w(tokens::toggle_width())
-        .h(tokens::toggle_height())
+        .w(tokens::toggle_width() * scale)
+        .h(tokens::toggle_height() * scale)
         .rounded_full()
         .map(|this| {
             if on {
@@ -700,13 +707,10 @@ pub(super) fn toggle_pill(checked: Option<bool>) -> Div {
                 .map(|this| match checked {
                     Some(false) => this.top(inset - px(1.)).left(inset - px(1.)),
                     Some(true) => this.top(inset).right(inset),
-                    None => this
-                        .top(inset)
-                        .left(relative(0.5))
-                        .ml(-(tokens::toggle_thumb() / 2.)),
+                    None => this.top(inset).left(relative(0.5)).ml(-(thumb / 2.)),
                 })
                 .flex_none()
-                .size(tokens::toggle_thumb())
+                .size(thumb)
                 .rounded_full()
                 .bg(if on {
                     tokens::knob()

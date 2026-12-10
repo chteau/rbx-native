@@ -225,9 +225,10 @@ impl HomeWindow {
     }
 
     pub(super) fn new_tiles(&self, grid: &Grid, cx: &mut Context<Self>) -> impl IntoElement {
-        // One to a row on a phone, where a tile's name needs the width.
-        let per_row = if crate::mobile::layout::enabled() && grid.content < 520. {
-            1.
+        // On a phone, as many to a row as keep a tile's name on its line:
+        // one upright, two on its side.
+        let per_row = if crate::mobile::layout::enabled() {
+            ((grid.content + GAP) / 240.).floor().clamp(1., 4.)
         } else {
             4.
         };

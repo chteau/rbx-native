@@ -83,6 +83,7 @@ pub(super) fn class_row(
     icon: ClassIcon,
     highlighted: bool,
     refusal: Option<String>,
+    touch: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let class = SharedString::from(choice.class.clone());
@@ -92,14 +93,22 @@ pub(super) fn class_row(
     h_flex()
         .id(SharedString::from(format!("picker-{class}")))
         .w_full()
-        .h(tokens::hit_target())
         .flex_none()
         .items_center()
-        .gap(px(6.))
-        .px(px(8.))
         .rounded(tokens::radius())
-        .text_size(tokens::text_sm())
-        .line_height(tokens::line_sm())
+        .map(|this| match touch {
+            true => this
+                .h(tokens::primary_target())
+                .gap(px(10.))
+                .px(px(10.))
+                .text_size(tokens::text_md() * 1.25),
+            false => this
+                .h(tokens::hit_target())
+                .gap(px(6.))
+                .px(px(8.))
+                .text_size(tokens::text_sm())
+                .line_height(tokens::line_sm()),
+        })
         .when(highlighted, |this| this.bg(tokens::hover()))
         .on_hover(cx.listener(move |shell, hovering: &bool, _, cx| {
             shell.hover_picked(&hovered, *hovering, cx);

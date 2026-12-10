@@ -4193,8 +4193,11 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   through Local Run since the Linux clients can't be embedded there, and a
   check of plugins, luau-lsp and File Sync. The arm64 APK CI builds hasn't
   run on a real phone or tablet yet, only the x86_64 one on the emulator.
-  Done since: the touch layout (bottom tabs on a phone, rail and panes on
-  a tablet, finger gizmo, swipe and long-press Explorer, touch Properties
+  Done since: the touch layout in the desktop's own design (theme-driven
+  tiles, dock headers and panels, nothing platform-specific outside
+  `mobile::platform`, so iOS can reuse it), landscape first with a
+  Settings orientation choice (rail and one dock on a phone on its side,
+  bottom tabs upright, rail and two docks on a tablet), finger gizmo, swipe and long-press Explorer, touch Properties
   editors, symbol row and snippets for scripts, a first-run tour, Settings
   inside the window), a frame-time overlay, Vulkan or GLES for the UI picked per
   phone (a known-bad driver list plus a first-launch probe, overridable in

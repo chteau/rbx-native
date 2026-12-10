@@ -170,6 +170,10 @@ impl SettingsWindow {
     }
 
     pub(super) fn layout_page(&mut self, cx: &mut Context<Self>) -> Vec<Section> {
+        // The touch editor has no docks to arrange, only a screen to turn.
+        if crate::mobile::layout::enabled() {
+            return vec![self.orientation_section(cx)];
+        }
         let (collapsed, saved) = {
             let shell = self.shell.read(cx);
             let active = shell.active_named_layout();
