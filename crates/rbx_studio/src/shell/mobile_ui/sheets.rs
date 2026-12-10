@@ -120,7 +120,12 @@ impl Shell {
     }
 
     /// Writes a colour to `name` on the selection.
-    pub(super) fn m_set_color(&mut self, name: &str, (r, g, b): (u8, u8, u8), cx: &mut Context<Self>) {
+    pub(super) fn m_set_color(
+        &mut self,
+        name: &str,
+        (r, g, b): (u8, u8, u8),
+        cx: &mut Context<Self>,
+    ) {
         self.commit_row(name, &format!("{r}, {g}, {b}"), cx);
         if name == "Color" {
             self.mobile_walk_event(super::walkthrough::Event::ColorChanged, cx);
@@ -178,7 +183,9 @@ impl Shell {
                     })
                     .active(|this| this.bg(tokens::hover()))
                     .child(div().flex_1().truncate().child(item.clone()))
-                    .when(on, |this| this.child(kit::icon(IconName::Check, kit::glyph())))
+                    .when(on, |this| {
+                        this.child(kit::icon(IconName::Check, kit::glyph()))
+                    })
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.commit_row(&name, &item, cx);
                         shell.mobile_note_group(&group);
@@ -242,12 +249,15 @@ impl Shell {
         v_flex()
             .gap(px(2.))
             .child(
-                row("m-more-insert", IconName::Plus, t!("mobileui-insert-object")).on_click(
-                    cx.listener(|shell, _, _, cx| {
-                        shell.m_close_sheet(cx);
-                        shell.insert_object_from_menu(cx);
-                    }),
-                ),
+                row(
+                    "m-more-insert",
+                    IconName::Plus,
+                    t!("mobileui-insert-object"),
+                )
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.m_close_sheet(cx);
+                    shell.insert_object_from_menu(cx);
+                })),
             )
             .child(
                 row("m-more-focus", IconName::Focus, t!("mobileui-focus")).on_click(cx.listener(

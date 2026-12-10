@@ -292,15 +292,11 @@ impl ApkPrompt {
                                 .bg(tokens::check_on()),
                         ),
                 )
-                .child(
-                    div()
-                        .text_color(tokens::text2())
-                        .child(t!(
-                            "mobileperf-update-downloading",
-                            received = got >> 20,
-                            expected = all >> 20
-                        )),
-                )
+                .child(div().text_color(tokens::text2()).child(t!(
+                    "mobileperf-update-downloading",
+                    received = got >> 20,
+                    expected = all >> 20
+                )))
         });
         let action = match &status {
             Status::Available(_) if !downloading => Some(
@@ -387,40 +383,47 @@ impl ApkPrompt {
                                     .text_color(tokens::text_strong())
                                     .child(div().truncate().child(title)),
                             )
-                            .child(v_flex().flex_1().min_h_0().p(px(14.)).gap(px(12.))
-                            .when(!notes.trim().is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .id("update-notes")
-                                        .flex_1()
-                                        .min_h(px(80.))
-                                        .overflow_y_scroll()
-                                        .text_color(tokens::text2())
-                                        .child(notes.replace("**", "").replace("## ", "")),
-                                )
-                            })
-                            .children(progress)
-                            .when(matches!(status, Status::Downloaded(..)), |this| {
-                                this.child(
-                                    h_flex()
-                                        .gap(px(8.))
-                                        .items_center()
-                                        .text_color(tokens::diff_add())
-                                        .child(glyph("circle-check", 16.))
-                                        .child(t!("mobileui-update-verified")),
-                                )
-                            })
-                            .children(failed.map(|error| {
-                                div()
-                                    .text_color(tokens::text_error())
-                                    .child(t!("settingswindow3-updates-failed", error = error))
-                            }))
-                            .children(action)
-                            .children(self.said.clone().map(|said| {
-                                div()
-                                    .text_color(tokens::text2())
-                                    .child(said)
-                            }))),
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .p(px(14.))
+                                    .gap(px(12.))
+                                    .when(!notes.trim().is_empty(), |this| {
+                                        this.child(
+                                            div()
+                                                .id("update-notes")
+                                                .flex_1()
+                                                .min_h(px(80.))
+                                                .overflow_y_scroll()
+                                                .text_color(tokens::text2())
+                                                .child(notes.replace("**", "").replace("## ", "")),
+                                        )
+                                    })
+                                    .children(progress)
+                                    .when(matches!(status, Status::Downloaded(..)), |this| {
+                                        this.child(
+                                            h_flex()
+                                                .gap(px(8.))
+                                                .items_center()
+                                                .text_color(tokens::diff_add())
+                                                .child(glyph("circle-check", 16.))
+                                                .child(t!("mobileui-update-verified")),
+                                        )
+                                    })
+                                    .children(failed.map(|error| {
+                                        div().text_color(tokens::text_error()).child(t!(
+                                            "settingswindow3-updates-failed",
+                                            error = error
+                                        ))
+                                    }))
+                                    .children(action)
+                                    .children(
+                                        self.said.clone().map(|said| {
+                                            div().text_color(tokens::text2()).child(said)
+                                        }),
+                                    ),
+                            ),
                     ),
             )
             .into_any_element()
@@ -429,7 +432,9 @@ impl ApkPrompt {
 
 /// The panel's one action: the desktop's primary button, full width.
 fn big_button(id: &'static str, label: &'static str) -> Stateful<Div> {
-    button(id, label, Weight::Primary, false).w_full().justify_center()
+    button(id, label, Weight::Primary, false)
+        .w_full()
+        .justify_center()
 }
 
 impl Render for ApkPrompt {

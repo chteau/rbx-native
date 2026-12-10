@@ -18,9 +18,9 @@ use crate::properties::{group_by_category, EditKind, PropertyRow};
 use crate::tokens;
 
 use super::super::Shell;
+use super::kit;
 use super::sheets::Sheet;
 use super::walkthrough::{self, Spot};
-use super::kit;
 
 /// Properties that run from 0 to 1, which get a slider.
 const UNIT: [&str; 4] = [
@@ -131,18 +131,22 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = group.to_owned();
-        kit::section_header(SharedString::from(format!("m-group-{group}")), group, !folded)
-            .when(pinned, |this| {
-                this.child(kit::icon(IconName::Clock, kit::label()))
-            })
-            .on_click(cx.listener(move |shell, _, _, cx| {
-                let folded = &mut shell.mobile.properties.folded;
-                if !folded.remove(&name) {
-                    folded.insert(name.clone());
-                }
-                cx.notify();
-            }))
-            .into_any_element()
+        kit::section_header(
+            SharedString::from(format!("m-group-{group}")),
+            group,
+            !folded,
+        )
+        .when(pinned, |this| {
+            this.child(kit::icon(IconName::Clock, kit::label()))
+        })
+        .on_click(cx.listener(move |shell, _, _, cx| {
+            let folded = &mut shell.mobile.properties.folded;
+            if !folded.remove(&name) {
+                folded.insert(name.clone());
+            }
+            cx.notify();
+        }))
+        .into_any_element()
     }
 
     fn m_property_row(

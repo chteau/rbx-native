@@ -18,7 +18,12 @@ use super::{kit, pane_face, DOCK_LANDSCAPE, DOCK_TABLET, RAIL, SLIDE};
 impl Shell {
     /// A phone on its side or a tablet: the rail, the docks the layout has
     /// room for, and the 3D view between them.
-    pub(super) fn m_wide(&mut self, form: Form, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn m_wide(
+        &mut self,
+        form: Form,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let prefs = self.mobile.prefs().clone();
         let (left, right) = match form {
             Form::Tablet => (prefs.left, prefs.right),
@@ -66,19 +71,23 @@ impl Shell {
     /// Undo, Redo and Play over the 3D view's top left corner (the axis
     /// indicator keeps the right), behind the button that brings the rail
     /// back when it is put away; only Stop while a game runs.
-    pub(super) fn m_view_bar(&mut self, rail_hidden: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn m_view_bar(
+        &mut self,
+        rail_hidden: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         kit::bar()
             .id("m-view-bar")
             .occlude()
             .when(rail_hidden, |this| {
                 this.child(
-                    kit::icon_button("m-rail-show", IconName::PanelLeftOpen).on_click(
-                        cx.listener(|shell, _, _, cx| {
+                    kit::icon_button("m-rail-show", IconName::PanelLeftOpen).on_click(cx.listener(
+                        |shell, _, _, cx| {
                             shell.mobile.prefs().rail_hidden = false;
                             shell.mobile.save();
                             cx.notify();
-                        }),
-                    ),
+                        },
+                    )),
                 )
                 .child(kit::bar_divider())
             })
@@ -90,7 +99,12 @@ impl Shell {
 
     /// The ribbon's tiles on their side: a tile per pane, lit while its dock
     /// shows, then Settings and the button that puts the rail away.
-    pub(super) fn m_rail(&mut self, form: Form, prefs: &Prefs, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn m_rail(
+        &mut self,
+        form: Form,
+        prefs: &Prefs,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let spots = self.mobile.walk.spots();
         v_flex()
             .id("m-rail")
@@ -135,17 +149,15 @@ impl Shell {
                 .py(px(3.))
                 .on_click(cx.listener(|shell, _, _, cx| shell.open_settings(cx))),
             )
-            .child(
-                h_flex().justify_center().child(
-                    kit::icon_button("m-rail-hide", IconName::PanelLeftClose).on_click(
-                        cx.listener(|shell, _, _, cx| {
-                            shell.mobile.prefs().rail_hidden = true;
-                            shell.mobile.save();
-                            cx.notify();
-                        }),
-                    ),
-                ),
-            )
+            .child(h_flex().justify_center().child(
+                kit::icon_button("m-rail-hide", IconName::PanelLeftClose).on_click(cx.listener(
+                    |shell, _, _, cx| {
+                        shell.mobile.prefs().rail_hidden = true;
+                        shell.mobile.save();
+                        cx.notify();
+                    },
+                )),
+            ))
     }
 
     /// A dock beside the view: the pane's title strip and its body, with a

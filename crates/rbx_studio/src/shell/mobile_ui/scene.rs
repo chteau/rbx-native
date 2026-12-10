@@ -120,11 +120,9 @@ impl Shell {
                     }))
                 }))
                 .child(
-                    tile("m-color", IconName::Palette, t!("ribbon3-color")).on_click(
-                        cx.listener(|shell, _, _, cx| {
-                            shell.m_open_sheet(Sheet::Color("Color".into()), cx)
-                        }),
-                    ),
+                    tile("m-color", IconName::Palette, t!("ribbon3-color")).on_click(cx.listener(
+                        |shell, _, _, cx| shell.m_open_sheet(Sheet::Color("Color".into()), cx),
+                    )),
                 )
                 .child(
                     tile("m-more", IconName::Ellipsis, t!("ribbon3-more")).on_click(
@@ -187,12 +185,17 @@ impl Shell {
                     .relative()
                     .children(TOOLS.into_iter().map(|tool| {
                         let accent = (current == tool).then(|| tool_accent(tool));
-                        kit::tool_tile(("m-tool", tool as usize), tool_icon(tool), tool.label(), accent)
-                            .min_w(kit::target() + px(12.))
-                            .child(walkthrough::measure(&spots, Spot::Tool(tool as usize)))
-                            .on_click(cx.listener(move |shell, _, _, cx| {
-                                shell.transform_action(Action::Use(tool), cx);
-                            }))
+                        kit::tool_tile(
+                            ("m-tool", tool as usize),
+                            tool_icon(tool),
+                            tool.label(),
+                            accent,
+                        )
+                        .min_w(kit::target() + px(12.))
+                        .child(walkthrough::measure(&spots, Spot::Tool(tool as usize)))
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            shell.transform_action(Action::Use(tool), cx);
+                        }))
                     }))
                     .child(kit::bar_divider())
                     .child(

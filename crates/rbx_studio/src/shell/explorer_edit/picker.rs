@@ -251,7 +251,14 @@ impl Shell {
             }
             let icon = resolve_icon(&choice.class, pack);
             let refusal = (!choice.legal).then(|| self.refusal(picker, &choice.class));
-            painted.push(class_row(choice, icon, index == highlight, refusal, touch, cx));
+            painted.push(class_row(
+                choice,
+                icon,
+                index == highlight,
+                refusal,
+                touch,
+                cx,
+            ));
         }
 
         // The pointer's row, else the highlighted one, whichever is being

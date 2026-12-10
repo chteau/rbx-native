@@ -320,11 +320,6 @@ pub(super) fn empty(name: IconName, line: &'static str) -> AnyElement {
         .p(px(24.))
         .text_color(tokens::text3())
         .child(icon(name, tokens::ribbon_icon() * 1.4))
-        .child(
-            div()
-                .text_center()
-                .text_size(text_small())
-                .child(line),
-        )
+        .child(div().text_center().text_size(text_small()).child(line))
         .into_any_element()
 }

@@ -14,8 +14,8 @@ use rbx_dom::Ref;
 use crate::tokens;
 
 use super::super::Shell;
-use super::sheets::Sheet;
 use super::kit;
+use super::sheets::Sheet;
 
 /// A snippet: what it inserts, and where in it the cursor lands.
 pub(super) struct Snippet {
@@ -287,9 +287,10 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded(tokens::radius())
-                .when_some(tokens::on_surface(tokens::tile(), tokens::chrome()), |this, bg| {
-                    this.bg(bg)
-                })
+                .when_some(
+                    tokens::on_surface(tokens::tile(), tokens::chrome()),
+                    |this, bg| this.bg(bg),
+                )
                 .text_color(tokens::text_label())
                 .active(|this| {
                     this.bg(tokens::ribbon_tab_active())

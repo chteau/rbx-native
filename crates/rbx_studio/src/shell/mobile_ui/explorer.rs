@@ -303,13 +303,7 @@ impl Shell {
                             }),
                     )
                     .child(class_icon)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(label),
-                    )
+                    .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(
                         canvas(
                             move |bounds, _, _| {

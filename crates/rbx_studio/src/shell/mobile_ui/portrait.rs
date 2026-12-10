@@ -114,7 +114,8 @@ impl Shell {
             .font_weight(tokens::WEIGHT_SEMIBOLD)
             .text_color(tokens::text_label())
             .when(playing, |this| {
-                this.bg(tokens::accent_soft()).text_color(tokens::check_on())
+                this.bg(tokens::accent_soft())
+                    .text_color(tokens::check_on())
             })
             .active(|this| {
                 this.bg(tokens::ribbon_tab_active())

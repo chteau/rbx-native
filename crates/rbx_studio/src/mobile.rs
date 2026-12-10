@@ -11,7 +11,9 @@ mod platform;
 pub mod touch;
 
 pub use orientation::Orientation;
-pub(crate) use platform::{install_apk, last_exit, on_unmetered, request_orientation, thermal_status};
+pub(crate) use platform::{
+    install_apk, last_exit, on_unmetered, request_orientation, thermal_status,
+};
 pub use platform::{
     reapply_orientation, set_apk_installer, set_last_exit, set_network, set_orienter,
     set_thermal_status, unknown_sources_hint,

@@ -123,6 +123,10 @@ pub(super) fn row(
         .rounded(tokens::radius())
         .text_color(tokens::text())
         .active(|this| this.bg(tokens::hover()))
-        .child(div().text_color(tokens::text_label()).child(icon(name, glyph())))
+        .child(
+            div()
+                .text_color(tokens::text_label())
+                .child(icon(name, glyph())),
+        )
         .child(div().flex_1().truncate().child(label_text.into()))
 }
