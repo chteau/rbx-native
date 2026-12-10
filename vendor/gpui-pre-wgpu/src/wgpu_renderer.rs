@@ -2017,9 +2017,12 @@ impl WgpuRenderer {
         self.surface_config.width = width;
         self.surface_config.height = height;
         self.surface_config.alpha_mode = alpha_mode;
-        if let Some(mode) = config.preferred_present_mode {
-            self.surface_config.present_mode = mode;
-        }
+        // rbx-native change: the present mode stays the one `new` checked
+        // against the surface's capabilities. Taking the caller's preferred
+        // mode unchecked asked an Android emulator for Mailbox (it only has
+        // Fifo) when the app came back from the background, the configure
+        // failed and the next frame panicked, a black screen for good.
+        let _ = config.preferred_present_mode;
 
         {
             let res = self

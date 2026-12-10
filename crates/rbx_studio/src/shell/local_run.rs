@@ -1886,6 +1886,7 @@ impl Shell {
                 return;
             };
             let mouse = viewed.mouse_behavior();
+            let text_box = viewed.text_box_focused();
             let camera = viewed.camera();
             let projection = play_projection(&viewed.dom());
             let player_gui = viewed.local_player().and_then(|(player, _)| {
@@ -1924,6 +1925,7 @@ impl Shell {
                 }
                 if let Some(play) = viewport.play.as_mut() {
                     play.mouse = mouse;
+                    play.text_box = text_box;
                 }
                 if let Some((cframe, fov)) = camera {
                     let (eye, target) = eye_and_target(&cframe);

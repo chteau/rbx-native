@@ -123,11 +123,33 @@ impl InputHandler for GameText {
         None
     }
 
+    /// A touch screen's keyboard comes up only for typing (see
+    /// [`wants_keyboard`]), not over the game the moment it runs.
+    fn accepts_text_input(&mut self, _window: &mut Window, cx: &mut App) -> bool {
+        let Some(view) = self.0.upgrade() else {
+            return false;
+        };
+        let view = view.read(cx);
+        wants_keyboard(
+            crate::mobile::layout::enabled(),
+            view.play.as_ref().is_some_and(|play| play.text_box),
+            view.core_gui.has_keys(),
+        )
+    }
+
     /// A held key repeats, as it does in Roblox, instead of opening
     /// macOS's accent picker over the game (holding `a` or `e` to walk).
     fn apple_press_and_hold_enabled(&mut self) -> bool {
         false
     }
+}
+
+/// Whether the game takes the platform's text input. A hardware keyboard
+/// always types (a key is a key, and an input method may compose it); on a
+/// touch screen, where taking text input brings the on-screen keyboard
+/// up, only while a TextBox or the chat bar is the one typing.
+pub(super) fn wants_keyboard(touch: bool, text_box: bool, chat: bool) -> bool {
+    !touch || text_box || chat
 }
 
 /// What of `text` goes into a TextBox or the chat bar: Return, Tab and
@@ -171,6 +193,18 @@ mod tests {
         composing.mark("\u{3042}");
         assert_eq!(composing.before_key("escape"), None);
         assert_eq!(composing.range(), None);
+    }
+
+    #[test]
+    fn a_touch_keyboard_only_comes_up_for_typing() {
+        use super::wants_keyboard;
+        // Playing on a phone: no keyboard over the game.
+        assert!(!wants_keyboard(true, false, false));
+        // A TextBox focused, or the chat bar open: the keyboard.
+        assert!(wants_keyboard(true, true, false));
+        assert!(wants_keyboard(true, false, true));
+        // A desktop takes its keyboard's text whatever has the focus.
+        assert!(wants_keyboard(false, false, false));
     }
 
     #[test]

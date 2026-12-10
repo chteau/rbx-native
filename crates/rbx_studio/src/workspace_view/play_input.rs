@@ -18,6 +18,9 @@ pub(crate) struct PlayInput {
     buttons: HashSet<u8>,
     /// What the game asked of the mouse on the last frame.
     pub(crate) mouse: MouseBehavior,
+    /// Whether one of the game's TextBoxes had the keyboard on the last
+    /// frame.
+    pub(crate) text_box: bool,
 }
 
 /// The `Enum.KeyCode` of a GPUI key name. A `KeyCode` names a key by where

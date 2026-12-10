@@ -45,6 +45,10 @@ jni = "0.22"
 # links in requires of the application. Same version and feature set it pins,
 # so cargo unifies the two into one crate.
 android-activity = { version = "0.6", features = ["native-activity"] }
+# The JavaVM and Context the audio back end (cpal over AAudio/Oboe) finds
+# through `ndk_context`; GameActivity doesn't set them, so `game_activity`
+# does. Same version `gpui-pre-mobile` pins.
+ndk-context = "0.1"
 # Rust `log` → logcat, so the host's render thread is observable.
 android_logger = "0.15"
 log = "0.4"

@@ -7070,6 +7070,7 @@ dependencies = [
  "jni 0.22.4",
  "log",
  "ndk 0.9.0",
+ "ndk-context",
  "rbx_studio",
 ]
 

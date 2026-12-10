@@ -316,6 +316,11 @@ impl Simulation {
         crate::input::mouse_behavior(&self.dom.borrow())
     }
 
+    /// Whether a TextBox has the keyboard (`CaptureFocus`, or a tap on it).
+    pub fn text_box_focused(&self) -> bool {
+        self.shared.borrow().gui.focus.is_some()
+    }
+
     /// Where the client's camera is (`Workspace.CurrentCamera`'s `CFrame`)
     /// and its field of view in degrees.
     pub fn camera(&self) -> Option<(rbx_dom::CFrameData, f32)> {

@@ -259,8 +259,12 @@ index, and without them the caret at a tab was drawn after it.
 
 ## `gpui-pre-wgpu` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_wgpu` as published)
 
-GPUI's wgpu renderer, which the Android app draws its UI with. Three marked
-"rbx-native change"s in `src/wgpu_context.rs`, all so OpenGL ES works
+GPUI's wgpu renderer, which the Android app draws its UI with. One marked
+"rbx-native change" in `src/wgpu_renderer.rs`: `replace_surface` keeps the
+present mode `new` checked against the surface instead of the caller's
+unchecked one, which asked for Mailbox where only Fifo exists and left the
+app black after coming back from the background. Three more in
+`src/wgpu_context.rs`, all so OpenGL ES works
 natively and not only as WebGL: a GL adapter asks for WebGL2's downlevel
 limits (an ES 3.0 phone has no compute, and the default limits refuse it),
 its image atlas is RGBA (images came out blank on emulated BGRA), and every
