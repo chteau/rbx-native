@@ -69,6 +69,13 @@ impl Shell {
         let tiles = 4 + usize::from(anchored.is_some());
         let width = tiles as f32 * (f32::from(kit::target()) + 20.) + 10.;
         let height = f32::from(view.size.height);
+        // Wide layouts float Undo, Redo and Play over the view's top: the
+        // bar keeps under them.
+        let floor = if self.mobile_upright() {
+            8.
+        } else {
+            bar_height() + 16.
+        };
         let (x, y) = match top {
             // A gizmo's handles stand above the selection: the bar waits
             // over the tools instead, where the thumb already is.
@@ -77,12 +84,13 @@ impl Shell {
                 height - 12. - bar_height() - BAR_GAP - bar_height(),
             ),
             Some(at) => (f32::from(at.x), f32::from(at.y) - bar_height() - BAR_GAP),
-            // Off screen or behind the camera: along the top.
-            None => (f32::from(view.size.width) / 2., 12.),
+            // Off screen, behind the camera or nothing in space (a
+            // script, a folder): along the top.
+            None => (f32::from(view.size.width) / 2., floor),
         };
         let view_width = f32::from(view.size.width);
         let left = (x - width / 2.).clamp(8., (view_width - width - 8.).max(8.));
-        let top = y.clamp(8., (height - bar_height() * 2. - 24.).max(8.));
+        let top = y.clamp(floor, (height - bar_height() * 2. - 24.).max(floor));
         let tile = |id: &'static str, name: IconName, label: &'static str| {
             kit::tile(id, name, label).min_w(kit::target() + px(12.))
         };

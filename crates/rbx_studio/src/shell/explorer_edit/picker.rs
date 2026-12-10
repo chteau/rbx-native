@@ -168,7 +168,12 @@ impl Shell {
                 _ => {}
             },
         );
-        self.explorer_edit.focus_next = Some(query.clone());
+        // Typing filters at once with a keyboard. On a touch screen the
+        // soft keyboard would cover most of the list, so it waits for a tap
+        // on the search field.
+        if !crate::mobile::layout::enabled() {
+            self.explorer_edit.focus_next = Some(query.clone());
+        }
 
         // A picker reopened over another keeps what the first one took
         // focus from, as the row menu does.

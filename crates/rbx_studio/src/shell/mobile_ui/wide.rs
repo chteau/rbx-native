@@ -41,15 +41,20 @@ impl Shell {
                     .relative()
                     .child(scene)
                     .child(
-                        // A running game keeps its own buttons in the
-                        // corners (Roblox's menu and chat on the left): the
-                        // bar waits at the top's middle meanwhile.
+                        // A running game keeps its own buttons along the top
+                        // and in the bottom corners (the menu and chat, the
+                        // thumbstick and Jump): Stop waits at the bottom's
+                        // middle, where the tools were.
                         div()
                             .absolute()
-                            .top(px(8.))
                             .map(|this| match self.mobile_playing() {
-                                true => this.left_0().right_0().flex().justify_center(),
-                                false => this.left(px(8.)),
+                                true => this
+                                    .bottom(px(12.))
+                                    .left_0()
+                                    .right_0()
+                                    .flex()
+                                    .justify_center(),
+                                false => this.top(px(8.)).left(px(8.)),
                             })
                             .child(self.m_view_bar(prefs.rail_hidden, cx)),
                     ),
@@ -60,7 +65,7 @@ impl Shell {
 
     /// Undo, Redo and Play over the 3D view's top left corner (the axis
     /// indicator keeps the right), behind the button that brings the rail
-    /// back when it is put away.
+    /// back when it is put away; only Stop while a game runs.
     pub(super) fn m_view_bar(&mut self, rail_hidden: bool, cx: &mut Context<Self>) -> impl IntoElement {
         kit::bar()
             .id("m-view-bar")
@@ -77,8 +82,9 @@ impl Shell {
                 )
                 .child(kit::bar_divider())
             })
-            .child(self.m_undo_redo(cx))
-            .child(kit::bar_divider())
+            .when(!self.mobile_playing(), |this| {
+                this.child(self.m_undo_redo(cx)).child(kit::bar_divider())
+            })
             .child(self.m_play_button(cx))
     }
 
@@ -105,7 +111,11 @@ impl Shell {
                     label,
                     prefs.showing(form, pane),
                 )
+                // A phone on its side is short: the rail's tiles keep to
+                // the finger target so all of it fits.
                 .w_full()
+                .min_h(kit::target())
+                .py(px(3.))
                 .child(walkthrough::measure(&spots, Spot::Tab(pane.tab())))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.mobile.prefs().toggle(form, pane);
@@ -121,6 +131,8 @@ impl Shell {
                     t!("ribbon3-settings"),
                 )
                 .w_full()
+                .min_h(kit::target())
+                .py(px(3.))
                 .on_click(cx.listener(|shell, _, _, cx| shell.open_settings(cx))),
             )
             .child(
