@@ -4,7 +4,7 @@
 //! | id | what |
 //! |---|---|
 //! | `0xa8` | session-crypto hello, from the `ClientTicket` |
-//! | `0x90` | protocol sync: synced flag names, the player JSON, a 20-byte digest |
+//! | `0x90` | protocol sync: synced flag names, the player JSON, a per-build digest |
 //! | `0x92` | place verification nonce |
 //! | `0x8a` | submit ticket |
 //! | `0x8f` | preferred spawn name (empty) |
@@ -200,73 +200,33 @@ mod tests {
             v => v.clone(),
         };
         let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
-        let msg = |id: u8| -> Vec<u8> {
-            log.lines()
-                .filter(|l| l.contains("C>S MSG 4 [0, 0, 0, 1]"))
-                .filter_map(|l| {
-                    let h = l.rsplit(' ').next()?;
-                    let b: Vec<u8> = (0..h.len() / 2)
-                        .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
-                        .collect();
-                    (b[0] == id).then_some(b)
-                })
-                .next()
-                .unwrap()
-        };
+        let msg = |id: u8| crate::capture::client_message(&log, id).unwrap();
         assert_eq!(
             hello(s["ClientTicket"].as_str().unwrap()).unwrap(),
             msg(0xa8)
         );
-        // A JSON object's start, the varint just before it, and where the
-        // length that varint gives ends the JSON.
-        let json = |m: &[u8], key: &[u8]| -> (usize, usize) {
-            let j = m.windows(key.len()).position(|w| w == key).unwrap();
-            let found: Vec<_> = (1..=3)
-                .filter_map(|k| {
-                    let mut p = j - k;
-                    let n = get_varint(m, &mut p)? as usize;
-                    let end = j + n;
-                    (p == j
-                        && end <= m.len()
-                        && serde_json::from_slice::<Value>(&m[j..end]).is_ok())
-                    .then_some((j - k, end))
-                })
-                .collect();
-            assert_eq!(found.len(), 1, "length prefix");
-            found[0]
-        };
-        let sync = msg(0x90);
-        let (head_end, json_end) = json(&sync, b"{\"AccountAge");
-        let (head, tail) = (&sync[..head_end], &sync[json_end..]);
-        assert_eq!(protocol_sync(head, &s, tail), sync, "0x90 differs");
-        let t = msg(0x8a);
-        let ticket_end = {
-            let mut p = 1;
-            get_varint(&t, &mut p).unwrap();
-            let n = get_varint(&t, &mut p).unwrap() as usize;
-            p + n
-        };
-        let (mid_end, sid_end) = json(&t, b"{\"SessionId");
-        let mid = &t[ticket_end..mid_end];
-        let ticket_tail: [u8; 4] = t[sid_end..].try_into().unwrap();
+        // The capture's build is one `builds.json` has, value for value, and
+        // that entry rebuilds both messages byte for byte.
+        let (sync, ticket) = (msg(0x90), msg(0x8a));
+        let known = crate::builds::Builds::compiled();
+        let b = known
+            .all()
+            .iter()
+            .find(|k| {
+                crate::builds::Build::from_messages(&k.version, &sync, &ticket, &msg(0x92), k.hello)
+                    .as_ref()
+                    == Ok(k)
+            })
+            .expect("no Build matches this capture");
         assert_eq!(
-            submit_ticket(&s, mid, &ticket_tail).unwrap(),
-            t,
-            "0x8a differs"
+            protocol_sync(&b.sync_head(), &s, &b.sync_tail),
+            sync,
+            "0x90 differs"
         );
-        let mask = {
-            let z = get_varint(&msg(0x92), &mut 1).unwrap();
-            let v = (z >> 1) ^ (z & 1).wrapping_neg();
-            ((v >> 32) ^ v) as u32
-        };
-        // The capture's build is one we have, value for value.
-        assert!(
-            crate::session::BUILDS.iter().any(|b| b.sync_head == head
-                && b.sync_tail == tail
-                && b.ticket_mid == mid
-                && b.ticket_tail == ticket_tail
-                && b.mask == mask),
-            "no Build matches this capture"
+        assert_eq!(
+            submit_ticket(&s, &b.ticket_mid(), &crate::builds::TICKET_TAIL).unwrap(),
+            ticket,
+            "0x8a differs"
         );
     }
 }

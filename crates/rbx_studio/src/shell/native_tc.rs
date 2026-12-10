@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use rbx_tc::{
+    builds::Builds,
     replica::Replica,
     session::{self, Close},
 };
@@ -31,6 +32,8 @@ pub(super) struct NativeTc {
     place: u64,
     /// Live Studio's release number when the join started, if it could be read.
     live: Option<String>,
+    /// The handshake values known when the join started.
+    builds: Builds,
     told_loaded: bool,
     /// Whether the account was already in the session elsewhere when the
     /// join started, so the join closed that one.
@@ -58,15 +61,15 @@ pub(super) enum TcStatus {
 
 /// Why a session ended, in words for the user, and whether to offer a rejoin.
 /// `live` is Studio's current release number.
-pub(super) fn explain_close(close: &Close, live: Option<&str>) -> (String, bool) {
+pub(super) fn explain_close(close: &Close, live: Option<&str>, builds: &Builds) -> (String, bool) {
     match close.code {
         Some(session::CLOSE_OTHER_STUDIO) => (t!("nativetc-close-other-studio").into(), true),
         Some(session::CLOSE_EARLIER_SESSION) => (t!("nativetc-close-earlier-session").into(), true),
-        _ if close.during_handshake && live.is_some_and(session::newer_than_known) => (
+        _ if close.during_handshake && live.is_some_and(|v| builds.newer_than_known(v)) => (
             t!(
                 "nativetc-close-newer-handshake",
                 live = live.unwrap_or_default(),
-                known = session::BUILDS[session::BUILDS.len() - 1].version
+                known = builds.newest().version
             ),
             false,
         ),
@@ -84,6 +87,13 @@ fn already_in(own: Option<u64>, members: &[rbx_cloud::SessionMember]) -> bool {
 /// Studio answers with its "Multiple Sessions Detected" box.
 fn kicked_out(close: &Close) -> bool {
     close.code == Some(session::CLOSE_OTHER_STUDIO)
+}
+
+/// The Team Create handshake values: the compiled ones plus the published
+/// manifest's, cached for offline joins.
+fn handshake_builds() -> Builds {
+    let cache = rbx_assets::cache_root().map(|root| root.join("team-create"));
+    Builds::load(cache.as_deref(), !rbx_net::is_offline())
 }
 
 /// Live Studio's release number, from the same reply the newer-API check
@@ -330,18 +340,18 @@ impl Shell {
         self.native_tc_status = Some(TcStatus::Joining);
         cx.spawn(async move |this, cx| {
             let asked = cookie.clone();
-            let (live, members) = cx
+            let (live, members, builds) = cx
                 .background_spawn(async move {
                     // Unreadable members only cost the note, never the join.
                     let members = rbx_cloud::team_create_members(&asked, place).unwrap_or_default();
-                    (live_studio_release(), members)
+                    (live_studio_release(), members, handshake_builds())
                 })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 // Left (or failed) while the release was asked for.
                 if shell.native_tc_status == Some(TcStatus::Joining) {
                     let took_over = already_in(shell.presence_user_id(), &members);
-                    shell.connect_native_tc(place, cookie, live, took_over, cx);
+                    shell.connect_native_tc(place, cookie, live, builds, took_over, cx);
                 }
             });
         })
@@ -354,15 +364,17 @@ impl Shell {
         place: u64,
         cookie: rbx_cloud::heartbeats::SessionCookie,
         live: Option<String>,
+        builds: Builds,
         took_over: bool,
         cx: &mut Context<Self>,
     ) {
-        let build = session::build_for(live.as_deref());
-        let replica = Replica::connect(cookie.expose_secret().to_string(), place, build);
+        let attempts = builds.attempts(live.as_deref());
+        let replica = Replica::connect(cookie.expose_secret().to_string(), place, attempts);
         self.native_tc = Some(NativeTc {
             replica,
             place,
             live,
+            builds,
             told_loaded: false,
             took_over,
             announced: Vec::new(),
@@ -519,7 +531,7 @@ impl Shell {
             cx.notify();
         }
         if let Some(close) = poll.closed {
-            let (text, rejoin) = explain_close(&close, tc.live.as_deref());
+            let (text, rejoin) = explain_close(&close, tc.live.as_deref(), &tc.builds);
             self.output
                 .push_warning(&t!("nativetc-message", message = text));
             self.native_tc_status = Some(TcStatus::Ended {
@@ -565,6 +577,7 @@ fn saved_terrain(
 mod tests {
     use super::{already_in, explain_close, kicked_out};
     use rbx_cloud::SessionMember;
+    use rbx_tc::builds::Builds;
     use rbx_tc::session::{Close, CLOSE_EARLIER_SESSION, CLOSE_HANDSHAKE, CLOSE_OTHER_STUDIO};
 
     fn close(code: Option<u64>, during_handshake: bool) -> Close {
@@ -577,8 +590,11 @@ mod tests {
 
     #[test]
     fn a_failed_handshake_on_a_newer_studio_asks_for_an_update() {
-        let (text, rejoin) =
-            explain_close(&close(Some(CLOSE_HANDSHAKE), true), Some("0.751.0.7511234"));
+        let (text, rejoin) = explain_close(
+            &close(Some(CLOSE_HANDSHAKE), true),
+            Some("0.751.0.7511234"),
+            &Builds::compiled(),
+        );
         assert!(
             text.starts_with(
                 "Roblox updated Team Create's handshake, this RbxNative needs an update."
@@ -591,7 +607,7 @@ mod tests {
         );
         assert!(!rejoin);
         // Any failure before the schema counts, not only the handshake code.
-        let (text, _) = explain_close(&close(None, true), Some("0.751.0.1"));
+        let (text, _) = explain_close(&close(None, true), Some("0.751.0.1"), &Builds::compiled());
         assert!(text.contains("needs an update"), "{text}");
     }
 
@@ -603,7 +619,11 @@ mod tests {
             (None, true),
             (Some("0.751.0.1"), false),
         ] {
-            let (text, rejoin) = explain_close(&close(Some(CLOSE_HANDSHAKE), during), live);
+            let (text, rejoin) = explain_close(
+                &close(Some(CLOSE_HANDSHAKE), during),
+                live,
+                &Builds::compiled(),
+            );
             assert_eq!(text, "disconnected: raw reason.");
             assert!(rejoin);
         }
@@ -613,7 +633,11 @@ mod tests {
     fn the_same_account_elsewhere_is_explained_and_offers_a_rejoin() {
         for code in [CLOSE_OTHER_STUDIO, CLOSE_EARLIER_SESSION] {
             // Even on a newer Studio: this is not the handshake.
-            let (text, rejoin) = explain_close(&close(Some(code), true), Some("0.751.0.1"));
+            let (text, rejoin) = explain_close(
+                &close(Some(code), true),
+                Some("0.751.0.1"),
+                &Builds::compiled(),
+            );
             assert!(text.contains("one session per place"), "{text}");
             assert!(rejoin);
         }

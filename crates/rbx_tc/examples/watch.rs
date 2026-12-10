@@ -7,7 +7,7 @@
 
 use rbx_tc::{
     items::Item,
-    session::{Event, Session, BUILD_0_749},
+    session::{Event, Session},
 };
 use std::time::{Duration, Instant};
 
@@ -31,7 +31,13 @@ async fn main() {
     let end = start + Duration::from_secs_f64(hours * 3600.0);
     let mut noisy = 0u64;
     while Instant::now() < end {
-        let mut s = match Session::join(cookie.expose_secret(), place, &BUILD_0_749).await {
+        let mut s = match Session::join(
+            cookie.expose_secret(),
+            place,
+            rbx_tc::builds::Builds::compiled().newest(),
+        )
+        .await
+        {
             Ok(s) => s,
             Err(e) => {
                 println!("{} join failed: {e}", stamp(start));

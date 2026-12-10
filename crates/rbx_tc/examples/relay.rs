@@ -139,14 +139,18 @@ async fn main() {
                 v => v.to_string(),
             };
             let target = rbx_tc::joinscript::QuicTarget::parse(&s).unwrap();
-            let (_ep, real) =
-                match rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749).await {
-                    Ok(x) => x,
-                    Err(e) => {
-                        println!("real server: {e}");
-                        return;
-                    }
-                };
+            let (_ep, real) = match rbx_tc::transport::connect(
+                &target,
+                &rbx_tc::builds::Builds::compiled().newest().hello,
+            )
+            .await
+            {
+                Ok(x) => x,
+                Err(e) => {
+                    println!("real server: {e}");
+                    return;
+                }
+            };
             println!(
                 "relaying studio {} <-> real server",
                 studio.remote_address()

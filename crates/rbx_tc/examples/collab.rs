@@ -1,5 +1,5 @@
 //! `collab <place id>`: prints the Collaborator instances the server holds.
-use rbx_tc::{replica::Replica, session::BUILD_0_749};
+use rbx_tc::replica::Replica;
 use std::time::{Duration, Instant};
 
 fn main() {
@@ -8,7 +8,11 @@ fn main() {
         .and_then(|p| p.parse().ok())
         .expect("usage: collab <place id>");
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
-    let mut r = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
+    let mut r = Replica::connect(
+        cookie.expose_secret().to_string(),
+        place,
+        rbx_tc::builds::Builds::compiled().attempts(None),
+    );
     let mut dom = rbx_dom::WeakDom::new();
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(12) {

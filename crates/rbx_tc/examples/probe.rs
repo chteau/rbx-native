@@ -40,9 +40,10 @@ async fn main() {
         target.rcc.0,
         target.rcc.1
     );
-    let (_ep, conn) = rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749)
-        .await
-        .unwrap_or_else(|e| panic!("{e}"));
+    let (_ep, conn) =
+        rbx_tc::transport::connect(&target, &rbx_tc::builds::Builds::compiled().newest().hello)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
     println!("QUIC up, rtt {:?}", conn.rtt());
     let end = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {

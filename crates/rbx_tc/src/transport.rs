@@ -80,41 +80,12 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
-/// What this client says it supports in the two private ClientHello
-/// extensions. These change with the Roblox client build; see [`BUILD_0_750`].
-#[derive(Clone, Debug)]
-pub struct Profile {
-    pub caps: [u8; 8],
-    /// The 0xff02 block: the capabilities again, then 50 bytes. Bytes 26..29
-    /// change from one connection to the next, even on one build.
-    pub block: [u8; 58],
-}
-
-/// Values Studio 0.749 sends (read from its ClientHello).
-pub const BUILD_0_749: Profile = Profile {
-    caps: [0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10],
-    block: [
-        0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0,
-        0, 0, 0, 0, 0x1f, 0x73, 0x58, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ],
-};
-
-/// Values Studio 0.750 sends.
-pub const BUILD_0_750: Profile = Profile {
-    caps: [0x8c, 0x08, 0xf0, 0x50, 0xc7, 0xd9, 0x6d, 0x10],
-    block: [
-        0x8c, 0x08, 0xf0, 0x50, 0xc7, 0xd9, 0x6d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0,
-        0, 0, 0, 0, 0x66, 0x28, 0x57, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ],
-};
-
 /// Dial the first relay that answers. Keep the endpoint alive as long as the
-/// connection. Must run inside a tokio runtime.
+/// connection. `hello` is the build's `0xff02` block (see
+/// [`crate::builds::Build::hello`]). Must run inside a tokio runtime.
 pub async fn connect(
     t: &QuicTarget,
-    profile: &Profile,
+    hello: &[u8; 58],
 ) -> Result<(quinn::Endpoint, quinn::Connection)> {
     let mut provider = rustls::crypto::ring::default_provider();
     let algs = provider.signature_verification_algorithms;
@@ -132,7 +103,7 @@ pub async fn connect(
         }))
         .with_no_client_auth();
     tls.alpn_protocols = vec![ALPN.to_vec()];
-    tls.rbx_hello_extensions = Some((profile.caps.to_vec(), profile.block.to_vec()));
+    tls.rbx_hello_extensions = Some((hello[..8].to_vec(), hello.to_vec()));
     // Studio offers only the two TLS 1.3 suites 0x1302/0x1303, but QUIC Initial
     // packets are always AES-128-GCM protected.
     let initial = rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256

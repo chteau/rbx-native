@@ -4,12 +4,13 @@
 //! network work happens on the connection's own thread.
 
 use crate::{
+    builds::Build,
     diff,
     encode::{self, SharedSent},
     items::Item,
     model::Model,
     schema::Schema,
-    session::{Build, Close, Event, Session},
+    session::{Close, Event, Session},
 };
 use rbx_dom::{Change, Ref, WeakDom};
 use std::sync::{mpsc, Arc};
@@ -47,8 +48,10 @@ pub struct Replica {
 }
 
 impl Replica {
-    /// Starts joining `place_id`'s Team Create session on a background thread.
-    pub fn connect(cookie: String, place_id: u64, build: &'static Build) -> Replica {
+    /// Starts joining `place_id`'s Team Create session on a background thread
+    /// with the first of `attempts` (see [`crate::builds::Builds::attempts`]);
+    /// if the server refuses its handshake values, once more with the next.
+    pub fn connect(cookie: String, place_id: u64, attempts: Vec<Build>) -> Replica {
         let (tx, events) = mpsc::channel();
         let (outbox, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         std::thread::Builder::new()
@@ -56,13 +59,35 @@ impl Replica {
             .spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
                 rt.block_on(async move {
-                    let mut s = match Session::join(&cookie, place_id, build).await {
-                        Ok(s) => s,
-                        Err(e) => {
-                            let _ = tx.send(Event::Closed(e));
-                            return;
+                    let mut attempts = attempts.into_iter().peekable();
+                    let (mut s, first) = loop {
+                        let Some(build) = attempts.next() else { return };
+                        let mut s = match Session::join(&cookie, place_id, &build).await {
+                            Ok(s) => s,
+                            Err(e) => {
+                                let _ = tx.send(Event::Closed(e));
+                                return;
+                            }
+                        };
+                        // The handshake went through once the schema arrives.
+                        match s.events.recv().await {
+                            Some(Event::Closed(e)) if e.refused_handshake() && attempts.peek().is_some() => {
+                                eprintln!("team create: {} values refused ({e}), retrying with the next", build.version);
+                                s.close();
+                            }
+                            first => break (s, first),
                         }
                     };
+                    match first {
+                        Some(ev) => {
+                            let end = matches!(ev, Event::Closed(_));
+                            if tx.send(ev).is_err() || end {
+                                s.close();
+                                return;
+                            }
+                        }
+                        None => return,
+                    }
                     loop {
                         tokio::select! {
                             ev = s.events.recv() => match ev {

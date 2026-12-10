@@ -2,85 +2,20 @@
 //! reader task that turns the server's stream into decoded items.
 
 use crate::{
+    builds::Build,
     handshake as h,
     items::{Decoder, Item},
     joinscript::QuicTarget,
-    matchmaker, rtcio,
-    transport::{self, Profile},
-    Result,
+    matchmaker, rtcio, transport, Result,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{mpsc, Mutex};
 
-/// Everything the server checks that changes with the Roblox client build.
-/// Re-capture from a real Studio session when a new build breaks the join
-/// (see `docs/research/team-create/README.md`).
-pub struct Build {
-    /// The Studio release these were captured from, `0.<minor>`.
-    pub version: &'static str,
-    pub profile: Profile,
-    /// `0x90` before the player JSON: header and flag names.
-    pub sync_head: &'static [u8],
-    /// `0x90` after the player JSON (20 bytes in 0.749, 24 in 0.750).
-    pub sync_tail: &'static [u8],
-    /// `0x8a` between the ticket and the session JSON.
-    pub ticket_mid: &'static [u8],
-    pub ticket_tail: [u8; 4],
-    /// `0x92` mask.
-    pub mask: u32,
-}
-
-pub static BUILD_0_749: Build = Build {
-    version: "0.749",
-    profile: transport::BUILD_0_749,
-    sync_head: include_bytes!("builds/0.749/sync_head.bin"),
-    sync_tail: include_bytes!("builds/0.749/sync_tail.bin"),
-    ticket_mid: include_bytes!("builds/0.749/ticket_mid.bin"),
-    ticket_tail: [0, 0, 0, 0x40],
-    mask: 0x263d_fb6f,
-};
-
-pub static BUILD_0_750: Build = Build {
-    version: "0.750",
-    profile: transport::BUILD_0_750,
-    sync_head: include_bytes!("builds/0.750/sync_head.bin"),
-    sync_tail: include_bytes!("builds/0.750/sync_tail.bin"),
-    ticket_mid: include_bytes!("builds/0.750/ticket_mid.bin"),
-    ticket_tail: [0, 0, 0, 0x40],
-    mask: 0x0b6c_0838,
-};
-
-/// Every build we have values for, oldest first.
-pub static BUILDS: &[&Build] = &[&BUILD_0_749, &BUILD_0_750];
-
-/// The values to join with while live Studio is `live` (its release number,
-/// `0.749.0.7491426`, from clientsettings): that release's if we have them,
-/// else the newest we have (a newer release often still takes them).
-pub fn build_for(live: Option<&str>) -> &'static Build {
-    live.and_then(|v| {
-        BUILDS
-            .iter()
-            .copied()
-            .find(|b| release(b.version) == release(v))
-    })
-    .unwrap_or_else(|| BUILDS[BUILDS.len() - 1])
-}
-
-/// Whether Studio release `live` is newer than every build we have values for.
-pub fn newer_than_known(live: &str) -> bool {
-    let newest = release(BUILDS[BUILDS.len() - 1].version);
-    release(live).is_some_and(|v| Some(v) > newest)
-}
-
-/// `0.749.0.7491426` (or `0.749`) as `(0, 749)`.
-fn release(version: &str) -> Option<(u32, u32)> {
-    let mut parts = version.split('.');
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
-}
-
 /// The server's close codes (low 16 bits of the application close code).
 pub const CLOSE_EARLIER_SESSION: u64 = 0x101;
 pub const CLOSE_HANDSHAKE: u64 = 0x106;
+/// The server refused the ticket block in `0x8a`.
+pub const CLOSE_TICKET: u64 = 0x110;
 pub const CLOSE_OTHER_STUDIO: u64 = 0x114;
 
 /// Why a session ended.
@@ -107,6 +42,11 @@ impl Close {
     /// in the place: real Studio, or this client's previous join.
     pub fn same_account(&self) -> bool {
         matches!(self.code, Some(CLOSE_EARLIER_SESSION | CLOSE_OTHER_STUDIO))
+    }
+
+    /// The server turned down this build's handshake values.
+    pub fn refused_handshake(&self) -> bool {
+        self.during_handshake && matches!(self.code, Some(CLOSE_HANDSHAKE | CLOSE_TICKET))
     }
 }
 
@@ -177,7 +117,7 @@ impl Session {
     pub async fn join(
         cookie: &str,
         place_id: u64,
-        build: &'static Build,
+        build: &Build,
     ) -> std::result::Result<Session, Close> {
         let (cookie, attempt) = (cookie.to_string(), attempt_id());
         let settings = tokio::task::spawn_blocking(move || {
@@ -193,10 +133,10 @@ impl Session {
     }
 
     /// The QUIC connection and opening handshake for a join script.
-    async fn open(settings: &str, build: &'static Build) -> Result<Session> {
+    async fn open(settings: &str, build: &Build) -> Result<Session> {
         let s: serde_json::Value = serde_json::from_str(settings).map_err(|e| e.to_string())?;
         let target = QuicTarget::parse(settings)?;
-        let (endpoint, conn) = transport::connect(&target, &build.profile).await?;
+        let (endpoint, conn) = transport::connect(&target, &build.hello).await?;
 
         let ctrl = |c: u8| [0x02, c];
         let _ = ctrl;
@@ -204,7 +144,7 @@ impl Session {
         let _ = &mut main;
         let mut lane = rtcio::open_lane(&conn, rtcio::CH_REPLICATION, [0, 0, 0, 1]).await?;
         let exp = std::env::var("RBX_TC_EXP").unwrap_or_default();
-        let mut mid = build.ticket_mid.to_vec();
+        let mut mid = build.ticket_mid();
         if exp.contains('t') {
             for (i, b) in mid.iter_mut().enumerate().skip(5).take(74) {
                 if *b != b'!' && *b != b'.' {
@@ -216,9 +156,9 @@ impl Session {
         let mask = if exp.contains('m') { 0 } else { build.mask };
         for m in [
             h::hello(s["ClientTicket"].as_str().ok_or("no ClientTicket")?)?,
-            h::protocol_sync(build.sync_head, &s, build.sync_tail),
+            h::protocol_sync(&build.sync_head(), &s, &build.sync_tail),
             h::place_verification(random, mask),
-            h::submit_ticket(&s, &mid, &build.ticket_tail)?,
+            h::submit_ticket(&s, &mid, &crate::builds::TICKET_TAIL)?,
             h::PREFERRED_SPAWN.to_vec(),
         ] {
             rtcio::send(&mut lane, &m).await?;
@@ -364,37 +304,5 @@ impl Session {
 
     pub fn close(&self) {
         self.conn.close(0u32.into(), b"bye");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_known_release_gets_its_own_values_and_others_the_newest() {
-        assert!(std::ptr::eq(
-            build_for(Some("0.749.0.7491426")),
-            &BUILD_0_749
-        ));
-        assert!(std::ptr::eq(
-            build_for(Some("0.750.0.7502041")),
-            &BUILD_0_750
-        ));
-        assert!(std::ptr::eq(
-            build_for(Some("0.751.0.1")),
-            *BUILDS.last().unwrap()
-        ));
-        assert!(std::ptr::eq(build_for(None), *BUILDS.last().unwrap()));
-    }
-
-    #[test]
-    fn only_a_release_past_the_newest_build_is_newer() {
-        assert!(newer_than_known("0.751.0.7511234"));
-        assert!(newer_than_known("1.0.0.0"));
-        assert!(!newer_than_known("0.750.0.7502041"));
-        assert!(!newer_than_known("0.749.0.7491426"));
-        assert!(!newer_than_known("0.748.1.2"));
-        assert!(!newer_than_known("garbage"));
     }
 }

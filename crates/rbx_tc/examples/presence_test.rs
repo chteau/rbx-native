@@ -2,7 +2,7 @@
 //! instance, writes its CFrame and IsIdle, and watches whether the server
 //! keeps the session.
 use rbx_dom::{CFrameData, Variant, Vector3Data, WeakDom};
-use rbx_tc::{replica::Replica, session::BUILD_0_749};
+use rbx_tc::replica::Replica;
 use std::time::{Duration, Instant};
 
 fn pump(r: &mut Replica, dom: &mut WeakDom, secs: u64) {
@@ -29,7 +29,11 @@ fn main() {
         .and_then(|p| p.parse().ok())
         .expect("place id");
     let cookie = rbx_cloud::keyring::stored_session().expect("no sign-in");
-    let mut r = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
+    let mut r = Replica::connect(
+        cookie.expose_secret().to_string(),
+        place,
+        rbx_tc::builds::Builds::compiled().attempts(None),
+    );
     let mut dom = WeakDom::new();
     let t = Instant::now();
     while !r.is_ready() {
