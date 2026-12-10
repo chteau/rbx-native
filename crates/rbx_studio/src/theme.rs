@@ -26,6 +26,7 @@ use gpui_kit::{BoxShadow, ObjectFit, Rgba, WindowBackgroundAppearance};
 
 mod apply;
 mod blur;
+pub(crate) mod effects;
 mod github;
 mod overrides;
 mod pack;
@@ -142,7 +143,7 @@ pub(crate) fn active() -> Arc<Palette> {
 }
 
 fn set_active(palette: Palette) {
-    let palette = Arc::new(palette);
+    let palette = Arc::new(effects::applied(palette));
     match ACTIVE.write() {
         Ok(mut active) => *active = palette,
         Err(poisoned) => *poisoned.into_inner() = palette,

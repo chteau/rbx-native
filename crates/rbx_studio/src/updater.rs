@@ -27,7 +27,7 @@ pub(crate) use toast::toast;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -109,6 +109,10 @@ fn find_blocked() -> Option<Blocked> {
     }
     if release::TARGET.is_none() {
         return Some(Blocked::Platform);
+    }
+    // The system installs an APK; the app only downloads it.
+    if cfg!(target_os = "android") {
+        return None;
     }
     match install::Location::current() {
         Ok(location) if install::writable(location.dir()) => None,
@@ -223,7 +227,19 @@ pub(crate) enum Status {
     Checking,
     UpToDate(Version),
     Installed(Version),
+    /// Android: the checked APK, waiting for the system installer.
+    Downloaded(Version, PathBuf),
     Failed(String),
+}
+
+/// Bytes of the package so far, and how many there are (0 unknown).
+static RECEIVED: AtomicU64 = AtomicU64::new(0);
+static EXPECTED: AtomicU64 = AtomicU64::new(0);
+
+/// How far the package download is, while one runs.
+pub(crate) fn progress() -> Option<(u64, u64)> {
+    let received = RECEIVED.load(Ordering::Relaxed);
+    (running() && received > 0).then(|| (received, EXPECTED.load(Ordering::Relaxed)))
 }
 
 static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
@@ -250,7 +266,9 @@ pub(crate) fn startup() {
     let Some(current) = current() else {
         return;
     };
-    if let Ok(location) = install::Location::current() {
+    // An Android app is installed by the system: there's no folder of ours
+    // to tidy, and the executable is the system's app_process.
+    if let (false, Ok(location)) = (cfg!(target_os = "android"), install::Location::current()) {
         location.clear_leftovers();
         #[cfg(unix)]
         if let (install::Location::Binary(exe), None) = (&location, blocked()) {
@@ -327,15 +345,12 @@ fn run() -> Result<Status, String> {
         return Ok(Status::Installed(version));
     }
     let target = release::TARGET.ok_or(t!("updater-error-no-platform"))?;
+    if cfg!(target_os = "android") {
+        return download_apk(&agent, &latest, &version, target);
+    }
     let location = install::Location::current()?;
     let package = latest.asset(&location.package_name(&version, target))?;
-    let sums = get_text(&agent, &latest.asset(release::SUMS)?.browser_download_url)?;
-    let signature = get_text(
-        &agent,
-        &latest.asset(release::SIGNATURE)?.browser_download_url,
-    )?;
-    verify::signature(verify::PUBLIC_KEY, sums.as_bytes(), &signature)?;
-    let expected = verify::sum_for(&sums, &package.name)?;
+    let expected = signed_sum(&agent, &latest, &package.name)?;
 
     let staging = install::Staging::new(location.dir())?;
     let archive = staging.path().join(&package.name);
@@ -354,6 +369,47 @@ fn run() -> Result<Status, String> {
     })?;
     eprintln!("rbxstudio: v{version} is installed and runs from the next launch");
     Ok(Status::Installed(version))
+}
+
+/// Android: the release's APK for this ABI, checked against the signed
+/// `SHA256SUMS` like every package, into `<config>/updates/`. Installing
+/// it is the system's, through the host's PackageInstaller session, once
+/// the user asks (`Status::Downloaded`).
+fn download_apk(
+    agent: &ureq::Agent,
+    latest: &release::Release,
+    version: &Version,
+    target: &str,
+) -> Result<Status, String> {
+    let package = latest.asset(&release::apk_name(version, target))?;
+    let expected = signed_sum(agent, latest, &package.name)?;
+    let dir = crate::settings::default_config_dir()
+        .ok_or(t!("updater-error-not-release"))?
+        .join("updates");
+    // Older downloads go: an APK is a hundred megabytes.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let apk = dir.join(&package.name);
+    if download(agent, &package.browser_download_url, &apk)? != expected {
+        let _ = std::fs::remove_file(&apk);
+        return Err(t!("updater-error-checksum", name = package.name));
+    }
+    Ok(Status::Downloaded(version.clone(), apk))
+}
+
+/// What the release's signed `SHA256SUMS` lists for `name`.
+fn signed_sum(
+    agent: &ureq::Agent,
+    latest: &release::Release,
+    name: &str,
+) -> Result<String, String> {
+    let sums = get_text(agent, &latest.asset(release::SUMS)?.browser_download_url)?;
+    let signature = get_text(
+        agent,
+        &latest.asset(release::SIGNATURE)?.browser_download_url,
+    )?;
+    verify::signature(verify::PUBLIC_KEY, sums.as_bytes(), &signature)?;
+    verify::sum_for(&sums, name)
 }
 
 /// A package bigger than this is not ours, whatever the server says.
@@ -390,6 +446,15 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
 fn download(agent: &ureq::Agent, url: &str, path: &Path) -> Result<String, String> {
     let failed = |error: &dyn std::fmt::Display| format!("{url}: {error}");
     let mut response = agent.get(url).call().map_err(|e| failed(&e))?;
+    EXPECTED.store(
+        response
+            .headers()
+            .get("content-length")
+            .and_then(|length| length.to_str().ok()?.parse().ok())
+            .unwrap_or(0),
+        Ordering::Relaxed,
+    );
+    RECEIVED.store(0, Ordering::Relaxed);
     let mut reader = response.body_mut().as_reader();
     let mut file = std::fs::File::create(path).map_err(|e| failed(&e))?;
     let mut hasher = Sha256::new();
@@ -401,6 +466,7 @@ fn download(agent: &ureq::Agent, url: &str, path: &Path) -> Result<String, Strin
             break;
         }
         total += read as u64;
+        RECEIVED.store(total, Ordering::Relaxed);
         if total > MAX_PACKAGE {
             return Err(failed(&t!(
                 "updater-error-too-big",

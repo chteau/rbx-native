@@ -34,6 +34,7 @@ mod nav;
 pub(super) mod open;
 mod page;
 mod panels;
+mod performance;
 mod permissions;
 mod search;
 mod setters;

@@ -67,6 +67,9 @@ android:
       # The editor's asset downloads and its Roblox Open Cloud calls.
       - name: "android.permission.INTERNET"
       - name: "android.permission.ACCESS_NETWORK_STATE"
+      # The in-app updater hands its checked APK to a PackageInstaller
+      # session; Android still asks the user to allow it and to confirm.
+      - name: "android.permission.REQUEST_INSTALL_PACKAGES"
 
     application:
       label: "RbxNative"

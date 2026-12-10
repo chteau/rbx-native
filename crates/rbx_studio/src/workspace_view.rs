@@ -25,7 +25,9 @@ mod label;
 mod measure;
 mod notes;
 mod orientation;
+mod performance;
 pub(crate) use orientation::snapped_forward;
+pub(crate) use performance::ViewNumbers;
 mod pivot;
 mod play_input;
 mod plugin_handles;
@@ -384,6 +386,8 @@ pub(crate) struct WorkspaceView {
     /// A game's Maximum Frame Rate, as a frame time the render loop never
     /// goes under while it plays.
     play_cap: Option<Duration>,
+    /// Viewport › Performance and the device's heat, see `performance`.
+    performance: performance::Paced,
     /// The Game Language and the place's locales the GUI was last
     /// translated for.
     translated: Option<(Option<String>, Vec<String>)>,
@@ -659,6 +663,7 @@ impl WorkspaceView {
             quality,
             play_quality: None,
             play_cap: None,
+            performance: performance::Paced::default(),
             translated: None,
             level: QualityLevel::MAX,
             orthographic,
@@ -751,6 +756,7 @@ impl WorkspaceView {
     /// long the loop should wait before looking again.
     fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Duration {
         let now = Instant::now();
+        self.follow_thermal();
 
         // `render` not having run since the last tick may mean the dock
         // switched away to another tab: `viewport`'s size would otherwise sit
@@ -1745,9 +1751,10 @@ impl WorkspaceView {
     /// by `advance`'s own poll delay and the hover/drag gates) and the render
     /// thread itself (the actual throttle, see `Pump::set_interval`).
     fn retarget_pacing(&mut self) {
-        let full = self
-            .play_cap
-            .map_or(self.full_interval, |cap| self.full_interval.max(cap));
+        let full = [self.play_cap, self.performance.cap()]
+            .into_iter()
+            .flatten()
+            .fold(self.full_interval, Duration::max);
         let next = self.pacing.interval(full);
         if next != self.interval {
             self.interval = next;

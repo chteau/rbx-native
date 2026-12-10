@@ -71,6 +71,9 @@ enum Command {
         camera: f32,
     },
     Size((u32, u32)),
+    /// The share of the panel's pixels per side the scene renders at, see
+    /// [`Scale`].
+    RenderScale(f32),
     /// A new frame budget to pace the loop to, see `crate::pacing::FocusPacing`.
     /// Sent whenever the window's focus state (or the unfocused rate setting)
     /// changes, never on a plain tick.
@@ -284,6 +287,10 @@ impl Pump {
 
     pub(super) fn resize(&self, size: (u32, u32)) {
         let _ = self.commands.send(Command::Size(size));
+    }
+
+    pub(super) fn render_scale(&self, scale: f32) {
+        let _ = self.commands.send(Command::RenderScale(scale));
     }
 
     /// Retargets the render thread's own pacing, the actual throttle: unlike
@@ -527,6 +534,7 @@ fn run(
     // the way `Command::Quality` already reaches `quality.set`.
     let mut quality = Quality::new(quality, interval, &mut viewer);
     let mut size = (0, 0);
+    let mut scale = Scale::default();
     let mut visible = true;
     let mut in_flight = false;
     // Owed from the start: nothing has been drawn yet.
@@ -567,6 +575,7 @@ fn run(
                 joints: &mut joints,
                 quality: &mut quality,
                 size: &mut size,
+                scale: &mut scale,
                 visible: &mut visible,
                 rebuilt: &mut rebuilt,
                 scrolls: &mut scrolls,
@@ -623,7 +632,8 @@ fn run(
 
         // Not `||`: `animating` is only worth asking once nothing else asked.
         let draw = visible && (std::mem::take(&mut owed) | changed || viewer.animating());
-        let frame = next_frame(&mut viewer, size, draw, &mut in_flight, stats);
+        let drawn_size = scale.of(size);
+        let frame = next_frame(&mut viewer, drawn_size, draw, &mut in_flight, stats);
         // Nothing to draw, and the last frame queued already collected: wait
         // for an event rather than for the clock, for no longer than a frame
         // while visible, since the camera and the asset pool are only ever
@@ -678,7 +688,7 @@ fn run(
             && frames
                 .send(Ready {
                     pixels: frame.map(|frame| frame.pixels),
-                    size,
+                    size: drawn_size,
                     speed,
                     multiplier,
                     level: shown,
@@ -712,6 +722,46 @@ fn run(
         } else if let Some(rest) = due.checked_duration_since(now) {
             thread::sleep(rest);
         }
+    }
+}
+
+/// The render scale (Viewport › Performance): the scene renders at
+/// `render` of the panel's pixels per side and the UI thread stretches the
+/// frame over the panel. Picking unprojects in the panel's own pixels
+/// against the camera, which a uniform scale leaves alone; what the render
+/// thread hit-tests in frame pixels (the overlay's wheel targets) and the
+/// overlay's own point size are scaled here, so a `ScreenGui` keeps its
+/// layout at any scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Scale {
+    render: f32,
+    /// The display's scale factor, see [`Command::GuiScale`].
+    display: f32,
+}
+
+impl Default for Scale {
+    fn default() -> Self {
+        Scale {
+            render: 1.,
+            display: 1.,
+        }
+    }
+}
+
+impl Scale {
+    fn of(self, (width, height): (u32, u32)) -> (u32, u32) {
+        let side = |pixels: u32| {
+            if pixels == 0 {
+                0
+            } else {
+                ((pixels as f32 * self.render).round() as u32).max(1)
+            }
+        };
+        (side(width), side(height))
+    }
+
+    fn gui(self) -> f32 {
+        self.display * self.render
     }
 }
 
@@ -823,6 +873,7 @@ struct Rendering<'a> {
     joints: &'a mut JointSolver,
     quality: &'a mut Quality,
     size: &'a mut (u32, u32),
+    scale: &'a mut Scale,
     visible: &'a mut bool,
     /// Set by any command that rebuilt the scene, so the tick that follows
     /// reports the geometry the UI thread now has to pick against, see
@@ -993,6 +1044,7 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
     match command {
         Command::Input(event) => rendering.viewer.input(event),
         Command::Wheel { at, scroll, camera } => {
+            let at = at.map(|axis| axis * rendering.scale.render);
             match rendering.viewer.gui_scroll_target(at, scroll.axis) {
                 Some(target) => rendering.scrolls.push(Scroll::of(target, scroll)),
                 None => {
@@ -1004,6 +1056,10 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
             }
         }
         Command::Size(new) => *rendering.size = new,
+        Command::RenderScale(render) => {
+            rendering.scale.render = render;
+            rendering.viewer.set_gui_scale(rendering.scale.gui());
+        }
         Command::Interval(new) => *rendering.interval = new,
         Command::Quality(mode) => rendering.quality.set(mode, rendering.viewer),
         Command::Orthographic(orthographic) => rendering.viewer.set_orthographic(orthographic),
@@ -1037,7 +1093,10 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::TerrainPreview(chunks) => rendering.viewer.preview_terrain(chunks),
         Command::Gizmo(gizmo) => rendering.viewer.set_gizmo(gizmo),
         Command::GuiScreen(screen) => rendering.viewer.set_gui_screen(screen),
-        Command::GuiScale(scale) => rendering.viewer.set_gui_scale(scale),
+        Command::GuiScale(scale) => {
+            rendering.scale.display = scale;
+            rendering.viewer.set_gui_scale(rendering.scale.gui());
+        }
         Command::ScreenGuiShown(shown) => rendering.viewer.set_screen_gui_shown(shown),
         Command::PseudoLocale(locale) => {
             *rendering.pseudo = locale;

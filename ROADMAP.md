@@ -4196,6 +4196,18 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   through Local Run since the Linux clients can't be embedded there, and a
   check of plugins, luau-lsp and File Sync. The arm64 APK CI builds hasn't
   run on a real phone or tablet yet, only the x86_64 one on the emulator.
+  Done since: a frame-time overlay, Vulkan or GLES for the UI picked per
+  phone (a known-bad driver list plus a first-launch probe, overridable in
+  Settings),
+  a low-end preset Android starts with (render scale, 30 fps, quality 1,
+  texture cap, UI effects off, thermal step-down), a keyboard that edits a
+  mirror of the field, an in-app APK updater signed with one release key,
+  and per-ABI, size-optimised APKs. Still owed there: numbers from a real
+  Mali-G52 / Adreno 610 phone (the overlay shows them), the thermal
+  step-down seen on a phone that heats up, an update installed over a
+  release-signed APK, the 3D view's renderer on GLES (storage buffers),
+  and secondary windows on Android: Settings and the menus' popups don't
+  open there yet, so the Performance rows only change from settings.json.
 
 ### Play / Test workflow
 - [x] **Shareable bug repros**: the Playtests dock's Export repro… writes

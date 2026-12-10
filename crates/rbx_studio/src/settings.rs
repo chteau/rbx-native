@@ -26,12 +26,17 @@ mod controls;
 mod dragger;
 mod network_presets;
 mod output_display;
+mod performance;
 mod team_presence;
 
 pub(crate) use controls::{Controls, FEEL_SCALE_RANGE};
 pub(crate) use dragger::DraggerSettings;
 pub(crate) use network_presets::SavedNetworkPreset;
 pub(crate) use output_display::OutputDisplay;
+pub(crate) use performance::{
+    clamp_render_scale, Effective, FpsCap, GpuBackend, Performance, TextureCap, Thermal,
+    RENDER_SCALE_RANGE,
+};
 pub(crate) use team_presence::TeamPresenceSettings;
 
 /// What persists across a relaunch.
@@ -192,6 +197,8 @@ pub(crate) struct Settings {
     pub(crate) recent_icons: bool,
     /// The in-game Escape menu's Settings (Local Run's `UserGameSettings`).
     pub(crate) game: crate::game_settings::GameSettings,
+    /// Viewport › Performance, see [`Performance`].
+    pub(crate) performance: Performance,
 }
 
 /// A dock layout saved under a name.
@@ -246,7 +253,7 @@ impl Default for Settings {
     /// missing settings file changes nothing about a first run.
     fn default() -> Self {
         Settings {
-            quality: QualityLevel::Automatic,
+            quality: default_quality(),
             show_all_services: false,
             service_overrides: Default::default(),
             orthographic: false,
@@ -302,7 +309,18 @@ impl Default for Settings {
             closed_documents: Vec::new(),
             recent_icons: false,
             game: crate::game_settings::GameSettings::default(),
+            performance: Performance::default(),
         }
+    }
+}
+
+/// Android starts at the lowest level, part of the low-end preset
+/// ([`Performance::low_end`]); the desktop's Automatic measures its way up.
+fn default_quality() -> QualityLevel {
+    if cfg!(target_os = "android") {
+        QualityLevel::Level(QualityLevel::MIN)
+    } else {
+        QualityLevel::Automatic
     }
 }
 
@@ -394,7 +412,7 @@ fn load_from(path: &Path) -> Settings {
         .get("quality")
         .and_then(|v| v.as_str())
         .and_then(|s| s.parse::<QualityLevel>().ok())
-        .unwrap_or(QualityLevel::Automatic);
+        .unwrap_or_else(default_quality);
     let show_all_services = value
         .get("show_all_services")
         .and_then(|v| v.as_bool())
@@ -559,6 +577,7 @@ fn load_from(path: &Path) -> Settings {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         team_presence: TeamPresenceSettings::read(&value),
+        performance: Performance::read(&value),
         play_sandbox: PlaySandbox::read(&value),
         play_copy_name: value
             .get("play_copy_name")
@@ -867,6 +886,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
     });
     // Outside the literal: `json!` hits the macro recursion limit at this size.
     value["play_copy_name"] = settings.play_copy_name.clone().into();
+    value["performance"] = settings.performance.json();
     value["play_client"] = settings.play_client.key().into();
     value["icon_pack_picked"] = settings.icon_pack_picked.unwrap_or(false).into();
     value["insert_anchored"] = settings.insert_anchored.into();

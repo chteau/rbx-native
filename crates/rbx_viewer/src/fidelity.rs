@@ -48,7 +48,7 @@ pub struct Scene {
     /// Named points of the world (a face's centre, a patch of floor, a far
     /// point for the sky) whose colours the report lists side by side.
     pub probes: Vec<(&'static str, [f32; 3])>,
-    build: fn(&mut Builder),
+    pub(crate) build: fn(&mut Builder),
 }
 
 impl Scene {

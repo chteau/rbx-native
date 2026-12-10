@@ -404,12 +404,39 @@ impl SettingsWindow {
         let status = updater::status();
         let description: SharedString = match &status {
             Status::Idle => t!("settingswindow3-updates-idle", version = version).into(),
-            Status::Checking => t!("settingswindow3-updates-checking-describe").into(),
+            Status::Checking => match updater::progress() {
+                Some((received, expected)) => t!(
+                    "mobileperf-update-downloading",
+                    received = received >> 20,
+                    expected = expected >> 20
+                )
+                .into(),
+                None => t!("settingswindow3-updates-checking-describe").into(),
+            },
+            Status::Downloaded(v, _) => t!("mobileperf-update-ready", version = v).into(),
             Status::UpToDate(v) => t!("settingswindow3-updates-latest", version = v).into(),
             Status::Installed(v) => t!("settingswindow3-updates-installed", version = v).into(),
             Status::Failed(e) => t!("settingswindow3-updates-failed", error = e).into(),
         };
-        let control = if blocked.is_none() {
+        let control = if let Status::Downloaded(_, apk) = &status {
+            let apk = apk.clone();
+            let shell = self.shell.clone();
+            secondary_button(
+                "update-install",
+                "download",
+                t!("mobileperf-update-install"),
+            )
+            .on_click(move |_, _, cx| {
+                if let Err(error) = crate::mobile::install_apk(&apk) {
+                    shell.update(cx, |shell, _| {
+                        shell
+                            .output
+                            .push_warning(&t!("mobileperf-update-install-failed", error = error));
+                    });
+                }
+            })
+            .into_any_element()
+        } else if blocked.is_none() {
             let label = if status == Status::Checking {
                 t!("settingswindow3-updates-checking")
             } else {
@@ -426,6 +453,10 @@ impl SettingsWindow {
                                 cx.background_executor()
                                     .timer(std::time::Duration::from_millis(250))
                                     .await;
+                                // The download's progress, in the row.
+                                if updater::progress().is_some() {
+                                    let _ = this.update(cx, |_, cx| cx.notify());
+                                }
                             }
                             let _ = this.update(cx, |_, cx| cx.notify());
                         })
