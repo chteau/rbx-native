@@ -1,0 +1,277 @@
+name: Android
+
+# The Android app: the `rbx_android` crate cross-compiled against the NDK
+# and packaged by xbuild into an APK (GameActivity + Kotlin host, Gradle for
+# the AAR dependencies — see crates/rbx_android/manifest.yaml).
+# crates/rbx_android/README.md has the same build done locally.
+#
+# One APK per ABI (arm64 for phones, x86_64 for emulators and Chromebooks),
+# each built with crates/rbx_android/.cargo/config.toml's size profile.
+#
+# Signing secrets (the release keystore; without them, a pull request from a
+# fork for one, the APKs are signed with a throwaway key instead, fine for
+# testing and refused as an update by an installed release):
+#   ANDROID_KEYSTORE_BASE64    the PKCS12 keystore, base64 on one line
+#   ANDROID_KEYSTORE_PASSWORD  its password (the key's too: PKCS12 has one)
+#   ANDROID_KEY_ALIAS          the key's alias in it
+#
+# release.yml calls this with the tag's version: the APKs then update
+# themselves (RBX_NATIVE_RELEASE) and are named the way the updater looks
+# for them, RbxNative-<version>-android-<arm64|x86_64>.apk.
+#
+# Gated on the Android side of the tree (the host crate, the mobile GPUI
+# vendors, this file), plus a manual run for anything else: a full
+# cross-compile is too heavy to repeat on every desktop change.
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "crates/rbx_android/**"
+      - "vendor/gpui-mobile/**"
+      - "vendor/gpui-pre-platform/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "crates/rbx_android/**"
+      - "vendor/gpui-mobile/**"
+      - "vendor/gpui-pre-platform/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: The release's version, for a self-updating release build
+        type: string
+        required: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # ── xbuild's Gradle project ──────────────────────────────────────────────
+  # xbuild's template hardcodes AGP 7.3.0 / Kotlin 1.7.20, which cannot
+  # build against compileSdk 34 or consume modern AndroidX AARs; the job
+  # below rewrites those plugin requests through a Gradle init script.
+  GRADLE_VERSION: "8.11.1"
+  AGP_VERSION: "8.7.3"
+  KOTLIN_PLUGIN_VERSION: "2.1.21"
+  # Pinned xbuild revision so builds are reproducible.
+  XBUILD_REV: e67b501cbe0e9ca5436c223aa7ec0fe5e27544d1
+  # ── the NDK xbuild compiles against ─────────────────────────────────────
+  # Must expose usr/lib/aarch64-linux-android/<target_sdk_version> (34);
+  # r27c does. xbuild's own sysroot download is a 2022-era one without
+  # API-34 stubs, so the job points ~/.cache/x/Android.ndk at this instead.
+  NDK_VERSION: r27c
+
+jobs:
+  build-android:
+    name: Build Android APK (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - abi: arm64
+            target: aarch64-linux-android
+          - abi: x86_64
+            arch: x64
+            target: x86_64-linux-android
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Set up Gradle ${{ env.GRADLE_VERSION }}
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Set up Android NDK ${{ env.NDK_VERSION }}
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: false
+
+      # xbuild always compiles against $XDG_CACHE_HOME/x/Android.ndk. By
+      # default it downloads a 2022-era sysroot from its own GitHub release,
+      # which has no API-34 stubs (`x` then fails with "ndk doesn't support
+      # sdk version 34"). Point it at the real NDK sysroot instead and put
+      # the NDK's clang/llvm-ar/lld first on PATH, since that is what xbuild
+      # invokes.
+      - name: Wire xbuild up to the real NDK
+        run: |
+          set -euo pipefail
+          NDK="${{ steps.setup-ndk.outputs.ndk-path }}"
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -d "$SYSROOT/usr/lib/aarch64-linux-android/34"
+          mkdir -p "$HOME/.cache/x"
+          rm -rf "$HOME/.cache/x/Android.ndk"
+          ln -s "$SYSROOT" "$HOME/.cache/x/Android.ndk"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+          echo "$TOOLCHAIN" >> "$GITHUB_PATH"
+
+      # xbuild's generated Gradle project hardcodes AGP 7.3.0 / Kotlin
+      # 1.7.20. An init script rewrites those plugin requests to current
+      # versions so the build can use compileSdk 34 and modern AndroidX
+      # artifacts (GameActivity 4.4.0 needs them).
+      - name: Configure Gradle (AGP/Kotlin overrides)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/xbuild-overrides.gradle" <<EOF
+          settingsEvaluated { settings ->
+              settings.pluginManagement.resolutionStrategy.eachPlugin { details ->
+                  def id = details.requested.id.id
+                  if (id == 'com.android.application' || id == 'com.android.library') {
+                      details.useModule("com.android.tools.build:gradle:${{ env.AGP_VERSION }}")
+                  } else if (id == 'org.jetbrains.kotlin.android') {
+                      details.useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${{ env.KOTLIN_PLUGIN_VERSION }}")
+                  }
+              }
+          }
+          EOF
+          cat > "$HOME/.gradle/gradle.properties" <<'EOF'
+          org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8
+          org.gradle.daemon=false
+          android.useAndroidX=true
+          # xbuild's template targets AGP 7.3; keep the compileSdk sanity check
+          # from turning into a hard error after we upgrade the plugin.
+          android.suppressUnsupportedCompileSdk=34
+          # Java/Kotlin target mismatch is not fatal here — no Java sources.
+          kotlin.jvm.target.validation.mode=warning
+          EOF
+          cat "$HOME/.gradle/init.d/xbuild-overrides.gradle"
+
+      - name: Install Rust stable and the Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Cache xbuild binary
+        id: cache-x
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/x
+          key: xbuild-${{ env.XBUILD_REV }}-${{ runner.os }}
+
+      - name: Install xbuild
+        if: steps.cache-x.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cargo install --locked --git https://github.com/rust-mobile/xbuild \
+            --rev "$XBUILD_REV" xbuild
+
+      - name: x doctor
+        run: x doctor || true
+
+      - name: Build APK with xbuild
+        working-directory: crates/rbx_android
+        run: |
+          set -euo pipefail
+          # rbx_bytecode's build script runs `cargo metadata --offline` for
+          # the target, so every crate in the android graph has to be on disk.
+          cargo fetch --locked --target ${{ matrix.target }}
+          # A release: the version Android compares updates by, from the
+          # tag (0.3.5 is 305), and the self-updating build.
+          if [ -n "$VERSION" ]; then
+            IFS=. read -r major minor patch <<< "${VERSION%%-*}"
+            sed -i "s/^    version_name: .*/    version_name: \"$VERSION\"/; s/^    version_code: .*/    version_code: $((major * 10000 + minor * 100 + patch))/" manifest.yaml
+            export RBX_NATIVE_RELEASE="$VERSION"
+          fi
+          # --release: a debug-profile APK of this tree is enormous, and the
+          # workspace's [profile.dev.package] optimizations make it slow to
+          # link on top.
+          x build --release --platform android --arch ${{ matrix.arch || matrix.abi }} --format apk --verbose
+
+      # xbuild builds into the workspace root's target/x (it resolves the
+      # workspace's target dir however deep the package it builds sits).
+      - name: Zipalign + sign the APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          UNSIGNED="target/x/release/android/rbx_android.apk"
+          test -f "$UNSIGNED" || { echo "xbuild produced no APK"; find target/x -maxdepth 3 -name '*.apk'; exit 1; }
+
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          KEYSTORE="$RUNNER_TEMP/rbx-release.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE")
+            export KS_PASS="$ANDROID_KEYSTORE_PASSWORD" KS_ALIAS="$ANDROID_KEY_ALIAS"
+          elif [ -n "$VERSION" ]; then
+            echo "a release needs the ANDROID_KEYSTORE_* secrets"; exit 1
+          else
+            echo "no ANDROID_KEYSTORE_* secrets: signing with a throwaway key"
+            export KS_PASS=android KS_ALIAS=rbx
+            keytool -genkeypair \
+              -keystore "$KEYSTORE" -storetype PKCS12 \
+              -storepass "$KS_PASS" \
+              -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=rbx, O=rbx, C=US" >/dev/null 2>&1
+          fi
+          NAME="RbxNative-${VERSION:-dev}-android-${{ matrix.abi }}.apk"
+
+          mkdir -p dist
+          # -P 16: 16 KB page alignment, required for Android 15+ devices.
+          "$BUILD_TOOLS/zipalign" -f -P 16 4 "$UNSIGNED" dist/aligned.apk \
+            || "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" dist/aligned.apk
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+            --ks-key-alias "$KS_ALIAS" \
+            --out "dist/$NAME" dist/aligned.apk
+          rm -f dist/aligned.apk dist/aligned.apk.idsig
+          "$BUILD_TOOLS/apksigner" verify --verbose "dist/$NAME"
+          ls -lh "dist/$NAME"
+
+      - name: Dump generated Gradle project on failure
+        if: failure()
+        run: |
+          GRADLE_DIR="target/x/release/android/gradle"
+          if [ -d "$GRADLE_DIR" ]; then
+            echo "--- AndroidManifest.xml"
+            cat "$GRADLE_DIR/app/src/main/AndroidManifest.xml" || true
+            echo "--- app/build.gradle"
+            cat "$GRADLE_DIR/app/build.gradle" || true
+            echo "--- sources"
+            ls -R "$GRADLE_DIR/app/src/main" || true
+          fi
+
+      # `package-*`, the name release.yml gathers its release files by. (The
+      # library is stripped by the size profile, so there's no symbols
+      # artifact any more: a panic's message and location still reach
+      # logcat.)
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-android-${{ matrix.abi }}
+          path: dist/*.apk
+          if-no-files-found: error
+

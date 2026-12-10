@@ -10,6 +10,9 @@ name: Release
 # come back as the `release-dry-run` workflow artifact instead, so the
 # pipeline can be proven before a real tag.
 #
+# The Android APKs come from android.yml (its ANDROID_KEYSTORE_* secrets are
+# documented there), checksummed and signed with the rest.
+#
 # Secret: MINISIGN_SECRET_KEY, the whole minisign secret key file (rsign2,
 # unencrypted). Its public half is compiled into the updater
 # (`updater/verify.rs`); a release signed with any other key is refused.
@@ -154,9 +157,17 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  android:
+    name: Android
+    needs: prepare
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+    secrets: inherit
+
   publish:
     name: Sign and publish
-    needs: [prepare, build]
+    needs: [prepare, build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

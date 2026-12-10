@@ -165,6 +165,17 @@ exactly as upstream's does. `rbx_studio` sets it in `scale::install`
 (`tokens::DURATION_HOVER`) and tests it in `scale/hover_tests.rs`, since
 this crate's own tests need fonts from outside it and do not build here.
 
+**Frame timing** (`src/frame_timing.rs`, marked "rbx-native addition"):
+`Window::draw` (layout and paint) and the platform renderer's draw in
+`Window::present` are timed into process-wide counters that
+`take_frame_timing()` reads and resets. Upstream only paints draw times in a
+`profiler` build; the editor's frame-time overlay
+(`rbx_studio::shell::perf_overlay`) needs them in every build, on Android
+most of all. `frame_timing_totals()` reads the same counters since launch
+without resetting them, for the Android backend probe
+(`rbx_studio::mobile::gpu_choice`), which must not take the overlay's
+numbers away from it.
+
 To upgrade GPUI: re-copy the matching `gpui-pre` from
 `~/.cargo/registry/src/*/`, drop the example and test targets from its
 `Cargo.toml`, re-apply the marked pieces, and bump the version.
@@ -245,6 +256,89 @@ invisible one (the font's space) for each character it skipped across the
 gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
+
+## `gpui-pre-wgpu` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_wgpu` as published)
+
+GPUI's wgpu renderer, which the Android app draws its UI with. Three marked
+"rbx-native change"s in `src/wgpu_context.rs`, all so OpenGL ES works
+natively and not only as WebGL: a GL adapter asks for WebGL2's downlevel
+limits (an ES 3.0 phone has no compute, and the default limits refuse it),
+its image atlas is RGBA (images came out blank on emulated BGRA), and every
+GL backend uses the texture instance transport, since native GLES
+can't bind the storage-buffer transport's 104-byte path vertex. Found on the
+Android emulator's ES 3.0 and ANGLE ES 3.1 drivers.
+
+To upgrade: re-copy the matching `gpui-pre-wgpu` from
+`~/.cargo/registry/src/*/`, drop the bench target, re-apply the marked
+changes.
+
+## `gpui-pre-platform` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_platform` as published)
+
+Unmodified crates.io 0.3.4 source (its `Cargo.lock` and `.cargo-ok` dropped)
+but for an Android arm in `current_platform`, marked "rbx-native addition".
+GPUI Kit names this crate on every target, and with no arm for Android the
+function has no body there and the crate does not compile. The arm is never
+reached: the Android app's `Application` comes from `gpui-mobile`'s host,
+with its own platform. Upstream's 0.3.5 has the same gap; drop this once
+GPUI Kit builds for Android without it.
+
+## `gpui-mobile` (`gpui-pre-mobile` f706039, Apache-2.0 of its GPL/AGPL/Apache choice, `longbridge/gpui-mobile`)
+
+The Android platform `crates/rbx_android` hosts the editor on (its
+host-driven entry point, the wgpu renderer over the app's surface, touch and
+IME plumbing). Brought in by TouseefX's Android port. Upstream's
+`.github`, `.cargo`, `screenshots/`, example app and to-do files are
+dropped, and so is its `[dev-dependencies]` and `[profile]` sections. Changes,
+each marked in the source:
+
+- Built on gpui-pre 0.3.4 (the snapshot `vendor/gpui-pre` carries) rather
+  than 0.3.5: the `gpui-pre` and `gpui-pre-wgpu` pins say `=0.3.4`, and the
+  0.3.5-only trait methods (`Platform::on_system_sleep` and
+  `prevent_idle_sleep`, `PlatformWindow::visibility` and
+  `on_visibility_change`) are left out of `src/android/platform.rs` and
+  `src/android/window.rs`, marked "rbx-native change".
+- `AndroidPlatform::flush_main_thread_tasks` and `tick` in
+  `src/android/platform.rs` clone the dispatcher out of the platform's state
+  lock before running anything, marked "rbx-native fix". Upstream runs the
+  host's main-thread tasks with that (non-reentrant) lock held, so the first
+  task that asked the platform for its display or a window hung the render
+  thread for good: a black screen.
+- `crate-type` is only `rlib`, marked "rbx-native addition": the app's own
+  crate is the `cdylib`, and building this one as a static and dynamic
+  library too only cost time.
+- The clipboard talks to Android's real `ClipboardManager` (upstream's was
+  an in-process stub, so Paste never saw what another app copied), from TouseefX's port: `AndroidClipboard` in
+  `src/android/platform.rs` calls `readClipboardText`/`writeClipboardText` on
+  the app's `io.github.chteau.rbxnative.MainActivity`. Upstream has its own
+  since f9fe5a76.
+- `AndroidCredentialStore` in the same file keeps entries in a file in the
+  app's private storage instead of an in-memory map that forgot them at exit,
+  also from TouseefX's port. The editor itself keeps its key through
+  `rbx_cloud::keyring`'s file store there.
+- Pinch, marked "rbx-native addition": `android::PinchPoint`,
+  `host::pinch` and `AndroidWindow::on_pinch`/`handle_pinch` turn a pinch the
+  app recognized (`crates/rbx_android/src/pinch.rs`) into GPUI's
+  `PlatformInput::Pinch`, which gpui-pre 0.3.4's touch recognizer never makes.
+- The keyboard's mirror, marked "rbx-native addition"
+  (`src/android/ime_mirror.rs`, hooked into `text_input.rs`, `jni.rs`'s
+  show/hide and `sync_keyboard`, `host::ime_state`): the software keyboard
+  edits a copy of the focused field's text, selection and composing region,
+  GameTextInput style, instead of an always-empty proxy, so it can
+  autocorrect and resume composing words. The app's `MainActivity` holds the
+  copy (`gpuiSyncInput`/`nativeImeState`).
+- The UI's graphics API, marked "rbx-native change" in
+  `AndroidWindow::create_renderer`: with `GPUI_WGPU_BACKEND` set (the app
+  picks Vulkan or GLES per phone), the GPU context is made on that backend alone
+  instead of gpui-pre-wgpu's fixed Vulkan-and-GL instance, which always
+  lands on Vulkan.
+- Enter and Tab are keys, marked "rbx-native change" in `on_input`'s key
+  bridge: a key whose character is a control character no longer sets
+  `prefer_character_input`, so Enter confirms a field instead of typing a
+  line feed into it.
+
+To upgrade: take the revision that pins the gpui-pre `vendor/gpui-pre` is
+on, re-apply the above, and check `crates/rbx_android` still builds
+(`.github/workflows/android.yml`).
 
 ## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
 

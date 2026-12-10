@@ -25,7 +25,9 @@ mod label;
 mod measure;
 mod notes;
 mod orientation;
+mod performance;
 pub(crate) use orientation::snapped_forward;
+pub(crate) use performance::ViewNumbers;
 mod pivot;
 mod play_input;
 mod plugin_handles;
@@ -39,6 +41,7 @@ mod stats;
 mod summon;
 mod sun;
 mod terrain;
+mod touch;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -203,6 +206,8 @@ pub(crate) enum ViewportAction {
     /// let go after moving something: Join Surfaces welds what it now
     /// rests against.
     MoveEnded,
+    /// Touch: a double tap on the view frames the selection.
+    FocusSelection,
     /// `M`, `H` or `R` with the Attachment, Constraint or Weld tool on: its
     /// Multiple Constraint Mode, its key help, a quarter turn of the next
     /// attachment about the surface's normal.
@@ -279,6 +284,14 @@ pub(crate) struct WorkspaceView {
     /// doc). What hover resolution gates on instead of `PointerLock::holds`
     /// (see `hover::suppressed`).
     looking: bool,
+    /// Whether that look is a finger pan rather than the right button (see
+    /// `touch`).
+    touch_look: bool,
+    /// A finger dragging a gizmo handle: how far the grab point sits from it.
+    touch_grab: Option<Point<Pixels>>,
+    /// How many times the camera was turned, panned or zoomed by hand (the
+    /// touch walkthrough's first step waits for one).
+    camera_moves: u32,
     /// Where a pan started and the window scale then, while one is going.
     pan_start: Option<(Point<Pixels>, f32)>,
     /// The latest un-resolved cursor position from an ordinary move,
@@ -380,6 +393,8 @@ pub(crate) struct WorkspaceView {
     /// A game's Maximum Frame Rate, as a frame time the render loop never
     /// goes under while it plays.
     play_cap: Option<Duration>,
+    /// Viewport › Performance and the device's heat, see `performance`.
+    performance: performance::Paced,
     /// The Game Language and the place's locales the GUI was last
     /// translated for.
     translated: Option<(Option<String>, Vec<String>)>,
@@ -607,6 +622,9 @@ impl WorkspaceView {
             cursor: None,
             lock: PointerLock::new(),
             looking: false,
+            touch_look: false,
+            touch_grab: None,
+            camera_moves: 0,
             pan_start: None,
             hover_pending: None,
             hover_part: None,
@@ -654,6 +672,7 @@ impl WorkspaceView {
             quality,
             play_quality: None,
             play_cap: None,
+            performance: performance::Paced::default(),
             translated: None,
             level: QualityLevel::MAX,
             orthographic,
@@ -746,6 +765,7 @@ impl WorkspaceView {
     /// long the loop should wait before looking again.
     fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Duration {
         let now = Instant::now();
+        self.follow_thermal();
 
         // `render` not having run since the last tick may mean the dock
         // switched away to another tab: `viewport`'s size would otherwise sit
@@ -940,7 +960,12 @@ impl WorkspaceView {
         }
     }
 
+    pub(crate) fn camera_moves(&self) -> u32 {
+        self.camera_moves
+    }
+
     fn begin_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.camera_moves = self.camera_moves.wrapping_add(1);
         window.focus(&self.focus, cx);
         self.cursor = None;
         self.looking = true;
@@ -975,6 +1000,7 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.camera_moves = self.camera_moves.wrapping_add(1);
         window.focus(&self.focus, cx);
         self.cursor = None;
         self.looking = true;
@@ -1740,9 +1766,10 @@ impl WorkspaceView {
     /// by `advance`'s own poll delay and the hover/drag gates) and the render
     /// thread itself (the actual throttle, see `Pump::set_interval`).
     fn retarget_pacing(&mut self) {
-        let full = self
-            .play_cap
-            .map_or(self.full_interval, |cap| self.full_interval.max(cap));
+        let full = [self.play_cap, self.performance.cap()]
+            .into_iter()
+            .flatten()
+            .fold(self.full_interval, Duration::max);
         let next = self.pacing.interval(full);
         if next != self.interval {
             self.interval = next;
@@ -1834,6 +1861,9 @@ impl Render for WorkspaceView {
                         return;
                     }
                     view.press(event.position, event.modifiers, scale, cx);
+                    if event.click_count >= 2 && crate::mobile::layout::enabled() {
+                        cx.emit(ViewportAction::FocusSelection);
+                    }
                 }),
             )
             .on_mouse_up(
@@ -1985,9 +2015,16 @@ impl Render for WorkspaceView {
                 }
             }))
             // Not straight to the camera: a `ScrollingFrame` under the
-            // cursor takes the notch first (see `scroll`).
+            // cursor takes the notch first (see `scroll`), and a finger pan
+            // turns the camera instead (see `touch`).
             .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
                 view.note_input();
+                if cfg!(target_os = "android")
+                    && view.play.is_none()
+                    && view.touch_scroll(event, window, cx)
+                {
+                    return;
+                }
                 if view.terrain_wheel(event.delta, event.modifiers, cx) {
                     return;
                 }
@@ -2014,6 +2051,11 @@ impl Render for WorkspaceView {
                     }
                 }),
             )
+            .on_pinch(cx.listener(|view, event: &PinchEvent, _, _| {
+                view.note_input();
+                view.pinch(event);
+            }))
+            .child(self.touch_layer(cx))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 view.note_input();
                 // Typed into the measurement box: its, not the view's,

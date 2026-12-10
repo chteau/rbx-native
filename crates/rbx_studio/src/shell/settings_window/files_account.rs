@@ -404,12 +404,55 @@ impl SettingsWindow {
         let status = updater::status();
         let description: SharedString = match &status {
             Status::Idle => t!("settingswindow3-updates-idle", version = version).into(),
-            Status::Checking => t!("settingswindow3-updates-checking-describe").into(),
+            Status::Checking => match updater::progress() {
+                Some((received, expected)) => t!(
+                    "mobileperf-update-downloading",
+                    received = received >> 20,
+                    expected = expected >> 20
+                )
+                .into(),
+                None => t!("settingswindow3-updates-checking-describe").into(),
+            },
+            Status::Available(offer) => t!(
+                "mobileui-update-out-size",
+                version = offer.version.to_string(),
+                size = offer.bytes >> 20
+            )
+            .into(),
+            Status::Downloaded(v, _) => t!("mobileperf-update-ready", version = v).into(),
             Status::UpToDate(v) => t!("settingswindow3-updates-latest", version = v).into(),
             Status::Installed(v) => t!("settingswindow3-updates-installed", version = v).into(),
             Status::Failed(e) => t!("settingswindow3-updates-failed", error = e).into(),
         };
-        let control = if blocked.is_none() {
+        let control = if let Status::Available(_) = &status {
+            secondary_button(
+                "update-download",
+                "download",
+                t!("mobileui-update-download"),
+            )
+            .on_click(|_, _, _| {
+                updater::download_offer();
+            })
+            .into_any_element()
+        } else if let Status::Downloaded(_, apk) = &status {
+            let apk = apk.clone();
+            let shell = self.shell.clone();
+            secondary_button(
+                "update-install",
+                "download",
+                t!("mobileperf-update-install"),
+            )
+            .on_click(move |_, _, cx| {
+                if let Err(error) = crate::mobile::install_apk(&apk) {
+                    shell.update(cx, |shell, _| {
+                        shell
+                            .output
+                            .push_warning(&t!("mobileperf-update-install-failed", error = error));
+                    });
+                }
+            })
+            .into_any_element()
+        } else if blocked.is_none() {
             let label = if status == Status::Checking {
                 t!("settingswindow3-updates-checking")
             } else {
@@ -426,6 +469,10 @@ impl SettingsWindow {
                                 cx.background_executor()
                                     .timer(std::time::Duration::from_millis(250))
                                     .await;
+                                // The download's progress, in the row.
+                                if updater::progress().is_some() {
+                                    let _ = this.update(cx, |_, cx| cx.notify());
+                                }
                             }
                             let _ = this.update(cx, |_, cx| cx.notify());
                         })
@@ -469,14 +516,25 @@ impl SettingsWindow {
         .changed(!api_on, |_, _| {
             let _ = updater::set_api_dump(true);
         });
-        Section::new(
-            t!("settingswindow3-updates-section"),
-            vec![
-                automatic,
-                Row::new(t!("settingswindow3-updates-check-row"), control).describe(description),
-                api,
-            ],
-        )
+        let mut rows = vec![automatic];
+        // Android checks once a day; over mobile data only when asked to.
+        if cfg!(target_os = "android") || crate::mobile::layout::enabled() {
+            let wifi = updater::wifi_only();
+            let weak = cx.entity().downgrade();
+            rows.push(
+                Row::new(
+                    t!("mobileui-update-wifi-only"),
+                    toggle("update-wifi-only", wifi, move |_, _, cx| {
+                        let _ = updater::set_wifi_only(!wifi);
+                        let _ = weak.update(cx, |_, cx| cx.notify());
+                    }),
+                )
+                .describe(t!("mobileui-update-wifi-only-describe")),
+            );
+        }
+        rows.push(Row::new(t!("settingswindow3-updates-check-row"), control).describe(description));
+        rows.push(api);
+        Section::new(t!("settingswindow3-updates-section"), rows)
     }
 
     pub(super) fn files_page(

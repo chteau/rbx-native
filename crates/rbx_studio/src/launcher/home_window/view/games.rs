@@ -22,7 +22,7 @@ impl HomeWindow {
             return v_flex()
                 .gap(px(20.))
                 .child(self.page_head(title, grid, false, cx))
-                .child(self.no_key_banner(cx))
+                .child(self.no_key_banner(grid.content, cx))
                 .into_any_element();
         }
         let head = self.page_head(title, grid, true, cx);

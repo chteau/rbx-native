@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use std::time::Instant;
 
-use super::{coalesce, deadline, due_pose, step, Command};
+use super::{coalesce, deadline, due_pose, step, Command, Scale};
 
 const INTERVAL: Duration = Duration::from_millis(13);
 
@@ -154,4 +154,18 @@ fn each_line_layer_keeps_its_own_latest_list() {
 #[test]
 fn nothing_queued_folds_to_nothing() {
     assert!(coalesce(Vec::new()).is_empty());
+}
+
+#[test]
+fn a_render_scale_shrinks_each_side_and_the_overlay_with_it() {
+    let half = Scale {
+        render: 0.5,
+        display: 2.,
+    };
+    assert_eq!(half.of((1001, 600)), (501, 300));
+    // An empty panel stays empty; a sliver never rounds away to nothing.
+    assert_eq!(half.of((0, 600)), (0, 300));
+    assert_eq!(half.of((1, 1)), (1, 1));
+    assert_eq!(half.gui(), 1.);
+    assert_eq!(Scale::default().of((800, 600)), (800, 600));
 }

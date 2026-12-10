@@ -1380,7 +1380,8 @@ pub(crate) fn floating_shadow() -> BoxShadow {
     BoxShadow {
         color: theme::color("shadow").into(),
         offset: gpui_kit::point(px(0.), px(4.)),
-        blur_radius: px(14.),
+        // A hard edge with the UI effects off: the blur is what costs.
+        blur_radius: px(if theme::effects::enabled() { 14. } else { 0. }),
         spread_radius: px(0.),
         inset: false,
     }

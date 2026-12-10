@@ -39,6 +39,9 @@ pub(super) struct Stats {
     /// kept regardless of [`enabled`], which only gates the stderr dump.
     /// `0.0` until the first full second since sampling started is in.
     latest_fps: AtomicU32,
+    /// The last second's average render, readback and upload, in
+    /// nanoseconds, for the frame-time overlay.
+    latest_costs: [AtomicU64; 3],
     /// Whether the render thread rested at any point in the current window,
     /// see [`Stats::rested`].
     rested: AtomicBool,
@@ -142,6 +145,14 @@ impl Stats {
             self.latest_fps
                 .store(fps(frames, elapsed).to_bits(), Ordering::Relaxed);
         }
+        let per = |total: u64, count: u64| total.checked_div(count).unwrap_or(0);
+        for (latest, cost) in self.latest_costs.iter().zip([
+            per(render, frames),
+            per(readback, frames),
+            per(upload, uploads),
+        ]) {
+            latest.store(cost, Ordering::Relaxed);
+        }
         if !enabled() {
             return;
         }
@@ -178,6 +189,13 @@ impl Stats {
     /// see the field.
     pub(super) fn latest_fps(&self) -> f32 {
         f32::from_bits(self.latest_fps.load(Ordering::Relaxed))
+    }
+
+    /// The last second's average render, readback and upload.
+    pub(super) fn latest_costs(&self) -> [Duration; 3] {
+        self.latest_costs
+            .each_ref()
+            .map(|cost| Duration::from_nanos(cost.load(Ordering::Relaxed)))
     }
 }
 

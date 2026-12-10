@@ -3957,6 +3957,17 @@ and written down as goldens. Plan and status in
   Promise's MIT, csg.js and rbx-dom's MIT). Free kits model cards name
   each model's own artists.
 
+- [x] **Android app** (`crates/rbx_android`, started by TouseefX): the
+  whole editor as an APK, the same `rbx_studio` library the desktop binary
+  runs, on GPUI's Android back end (`vendor/gpui-mobile`) inside a
+  GameActivity surface. Checked on an Android 15 tablet emulator
+  (2560×1600, x86_64) on 2026-12-09: Home opens, New › Baseplate opens the
+  editor with the scene rendered, taps work as clicks in the Explorer
+  (expand, select) and Properties (a toggle flips), one finger turns the
+  viewport camera and two fingers pinch it closer. The window sits inside
+  the status and navigation bars, and the desktop window buttons are
+  gone. CI builds the arm64 APK when the Android side changes.
+
 ### Collaboration (`rbx_presence`)
 - [x] **Live co-editing between rbx-native editors, and with Studio
   through the Team Presence plugin (beta)**: edits travel as operations
@@ -4176,16 +4187,27 @@ shipped or built and what can't be: `docs/research/devforum-requests/README.md`)
   Parts and CSG can't do.
 
 ### Platform
-- [ ] 📋 **Android port of the whole app**: most of the people asking
-  about RbxNative are on phones and tablets, so the full editor should run
-  there too, not just a viewer. The renderer (wgpu on Vulkan/GLES) and the
-  file formats port as they are; the big pieces are a GPUI back end for
-  Android (or a touch shell around the same views), a touch-first layout
-  (bigger hit targets, the docks as sheets and tabs, a gizmo you can drag
-  with a finger, an on-screen modifier row for shortcuts), the Android
-  Keystore in place of the OS keyring, the system file picker for places
-  and models, and Play through Local Run since the Linux clients can't be
-  embedded there. Plugins, luau-lsp and File Sync need their own check.
+- [ ] 📋 **Android port, the rest**: the editor runs on Android (see
+  Implemented › Platform). Still to do: the Android Keystore in place of the file store the key sits
+  in now, a check of the system file picker on real places and models, Play
+  through Local Run since the Linux clients can't be embedded there, and a
+  check of plugins, luau-lsp and File Sync. The arm64 APK CI builds hasn't
+  run on a real phone or tablet yet, only the x86_64 one on the emulator.
+  Done since: the touch layout (bottom tabs on a phone, rail and panes on
+  a tablet, finger gizmo, swipe and long-press Explorer, touch Properties
+  editors, symbol row and snippets for scripts, a first-run tour, Settings
+  inside the window), a frame-time overlay, Vulkan or GLES for the UI picked per
+  phone (a known-bad driver list plus a first-launch probe, overridable in
+  Settings),
+  a low-end preset Android starts with (render scale, 30 fps, quality 1,
+  texture cap, UI effects off, thermal step-down), a keyboard that edits a
+  mirror of the field, an in-app APK updater signed with one release key,
+  and per-ABI, size-optimised APKs. Still owed there: numbers from a real
+  Mali-G52 / Adreno 610 phone (the overlay shows them), the thermal
+  step-down seen on a phone that heats up, an update installed over a
+  release-signed APK, the 3D view's renderer on GLES (storage buffers),
+  and the other secondary windows on Android (Settings opens inside the
+  window now, the Script Editor's own windows and the Diff window don't).
 
 ### Play / Test workflow
 - [x] **Shareable bug repros**: the Playtests dock's Export repro… writes

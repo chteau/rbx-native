@@ -138,7 +138,15 @@ impl Page {
 }
 
 impl SettingsWindow {
-    pub(super) fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The list of pages; `full` fills the width (a phone's Settings, where
+    /// it is a screen of its own).
+    pub(super) fn nav(&self, full: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let inline = self.is_inline();
+        let (item_h, item_text, item_line) = if inline {
+            (48., 14., 20.)
+        } else {
+            (32., 12.5, 17.)
+        };
         let search = self.search_field(cx);
         let searching = !self.query(cx).is_empty();
         let counts = self.search_counts.clone();
@@ -152,9 +160,9 @@ impl SettingsWindow {
                 page.glyph(),
                 15.,
                 page.label(),
-                32.,
-                12.5,
-                17.,
+                item_h,
+                item_text,
+                item_line,
             )
             .map(|this| {
                 if current {
@@ -177,6 +185,7 @@ impl SettingsWindow {
             }))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.page = page;
+                this.drill_in();
                 cx.notify();
             }))
         });
@@ -209,8 +218,15 @@ impl SettingsWindow {
         let folder = crate::settings::default_config_dir();
         let shown = folder.as_ref().map(|path| tilde(path)).unwrap_or_default();
         v_flex()
-            .w(px(232.))
-            .flex_none()
+            .map(|this| {
+                if full {
+                    this.flex_1().min_w_0()
+                } else {
+                    this.w(px(232.)).flex_none()
+                }
+            })
+            .id("settings-nav")
+            .overflow_y_scroll()
             .bg(tokens::black())
             .border_r_1()
             .border_color(tokens::border())
@@ -219,23 +235,27 @@ impl SettingsWindow {
             .pb(px(12.))
             .child(search)
             .child(v_flex().gap(px(2.)).mt(px(14.)).children(pages))
-            .child(
-                div()
-                    .h(px(1.))
-                    .bg(tokens::border())
-                    .mt(px(14.))
-                    .mb(px(10.))
-                    .mx(px(4.)),
-            )
-            .child(
-                text(10.5, 14.)
-                    .px(px(10.))
-                    .pb(px(6.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(tokens::text3())
-                    .child(t!("settingswindow4-own-windows")),
-            )
-            .child(v_flex().gap(px(2.)).children(own_windows))
+            // Shortcuts and Game Settings are windows of their own, which a
+            // touch build (one window) can't open.
+            .when(!inline, |this| {
+                this.child(
+                    div()
+                        .h(px(1.))
+                        .bg(tokens::border())
+                        .mt(px(14.))
+                        .mb(px(10.))
+                        .mx(px(4.)),
+                )
+                .child(
+                    text(10.5, 14.)
+                        .px(px(10.))
+                        .pb(px(6.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens::text3())
+                        .child(t!("settingswindow4-own-windows")),
+                )
+                .child(v_flex().gap(px(2.)).children(own_windows))
+            })
             .child(div().flex_1())
             .child(
                 nav_item(

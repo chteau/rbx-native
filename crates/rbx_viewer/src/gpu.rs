@@ -109,7 +109,36 @@ fn pinned_lean() -> Option<u8> {
 }
 
 pub(crate) fn lean() -> u8 {
-    LEAN.load(Ordering::Relaxed).max(pinned_lean().unwrap_or(0))
+    LEAN.load(Ordering::Relaxed)
+        .max(pinned_lean().unwrap_or(0))
+        .max(CAPPED.load(Ordering::Relaxed))
+}
+
+/// The [`LEAN`] floor the user's texture size cap sets, see
+/// [`set_texture_cap`]. Unlike `LEAN` it goes back down.
+static CAPPED: AtomicU8 = AtomicU8::new(0);
+
+/// Caps material layers and uploaded images at `side` pixels (rounded down
+/// to a power of two, 64 at the least), or lifts the cap. Applies to what is
+/// built from here on: a place opened before keeps its textures until it
+/// is reopened.
+pub fn set_texture_cap(side: Option<u32>) {
+    CAPPED.store(lean_for(side), Ordering::Relaxed);
+}
+
+fn lean_for(side: Option<u32>) -> u8 {
+    let Some(side) = side else {
+        return 0;
+    };
+    (0..=MAX_LEAN)
+        .find(|&lean| resolution_at(lean) <= side)
+        .unwrap_or(MAX_LEAN)
+}
+
+/// The largest side an image is uploaded at: the quality table's ceiling,
+/// or the user's cap below it.
+pub(crate) fn texture_side() -> u32 {
+    crate::quality::MAX_TEXTURE_SIZE.min(resolution_at(CAPPED.load(Ordering::Relaxed)))
 }
 
 fn lean_at_least(level: u8) {
@@ -569,6 +598,36 @@ pub fn adapters_report() -> String {
     report
 }
 
+/// One adapter as the Android backend choice reads it: what its
+/// known-bad-driver list matches against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdapterSummary {
+    pub name: String,
+    pub driver: String,
+    pub driver_info: String,
+}
+
+/// The adapters Vulkan (or GL, `gl`) offers, without opening any of them.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn adapter_summaries(gl: bool) -> Vec<AdapterSummary> {
+    let backends = if gl {
+        wgpu::Backends::GL
+    } else {
+        wgpu::Backends::VULKAN
+    };
+    pollster::block_on(instance_for(backends).enumerate_adapters(backends))
+        .iter()
+        .map(|adapter| {
+            let info = adapter.get_info();
+            AdapterSummary {
+                name: info.name,
+                driver: info.driver,
+                driver_info: info.driver_info,
+            }
+        })
+        .collect()
+}
+
 /// Names the adapter [`adapter`] would pick, for a report that has to say which
 /// GPU produced a number.
 ///
@@ -670,7 +729,9 @@ pub(crate) fn for_tests() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cut_side, reduced_at, shadow_side_cap, small_memory, Rung, MAX_LEAN, SHADOW_OFF};
+    use super::{
+        cut_side, lean_for, reduced_at, shadow_side_cap, small_memory, Rung, MAX_LEAN, SHADOW_OFF,
+    };
     use crate::quality::QualityLevel;
 
     fn ladder(from: Rung) -> Vec<Rung> {
@@ -820,5 +881,15 @@ mod tests {
         assert!(!reduced_at(1024, shadow_side_cap(false, 16384)));
         assert!(reduced_at(256, shadow_side_cap(false, 16384)));
         assert!(reduced_at(1024, shadow_side_cap(true, 16384)));
+    }
+
+    #[test]
+    fn a_texture_cap_is_the_lean_whose_side_fits_under_it() {
+        assert_eq!(lean_for(None), 0);
+        assert_eq!(lean_for(Some(1024)), 0);
+        assert_eq!(lean_for(Some(512)), 1);
+        assert_eq!(lean_for(Some(300)), 2);
+        assert_eq!(lean_for(Some(256)), 2);
+        assert_eq!(lean_for(Some(1)), MAX_LEAN);
     }
 }

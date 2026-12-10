@@ -25,6 +25,7 @@
 mod app;
 mod assets;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
 mod batch;
 mod camera;
 #[cfg(not(target_arch = "wasm32"))]
@@ -72,7 +73,11 @@ pub use gizmo::Gizmo;
 pub use renderer::submitted::{Drawn, Submitted};
 // Only so a report (`examples/bench`) can label its numbers with the GPU that
 // produced them; nothing in the render path itself asks for this.
-pub use gpu::{adapters_report, chosen_adapter, describe_adapter, prefer_level, Unavailable};
+#[cfg(not(target_arch = "wasm32"))]
+pub use gpu::{adapter_summaries, AdapterSummary};
+pub use gpu::{
+    adapters_report, chosen_adapter, describe_adapter, prefer_level, set_texture_cap, Unavailable,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use headless::{GuiCanvas, Headless, Parked};
 pub use input::{CameraInput, CameraKey};

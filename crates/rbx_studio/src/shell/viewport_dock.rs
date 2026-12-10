@@ -112,8 +112,9 @@ impl Shell {
     /// that no way of moving a dock can forget to; when nothing changed it
     /// is one atomic swap.
     pub(super) fn sync_stats(&self, cx: &App) {
-        let wanted =
-            self.layout.is_showing(Panel::Viewport) || crate::workspace_view::stats_requested();
+        let wanted = self.layout.is_showing(Panel::Viewport)
+            || crate::workspace_view::stats_requested()
+            || self.performance().overlay;
         self.viewport.read(cx).set_stats_sampling(wanted);
     }
 

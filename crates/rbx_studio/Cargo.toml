@@ -5,6 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+# The editor is the library: the `rbxstudio` binary is its desktop launch, and
+# `crates/rbx_android` builds it into the Android app.
+[lib]
+name = "rbx_studio"
+path = "src/lib.rs"
+
 [[bin]]
 name = "rbxstudio"
 path = "src/main.rs"
@@ -22,6 +28,11 @@ gpui-kit = "0.6"
 # The OS language the UI follows until the user picks one (`i18n`). Already
 # in the tree at this version through cosmic-text.
 sys-locale = "0.3"
+# What the Android launch logs (`mobile::gpu_choice`): logcat only sees `log`.
+log = "0.4"
+# The frame-time overlay's device memory (`shell::perf_overlay`). Already in
+# the tree at this version through `rbx_lua`.
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 # Already in the tree under gpui-kit, and patched to `vendor/gpui-base`; named
 # directly only for the script editor's gutter slot, which gpui-kit's own
 # re-exports do not list (see `vendor/README.md`).
@@ -190,6 +201,10 @@ x11rb = { version = "0.13", features = ["damage", "randr", "render", "resource_m
 # The sound preview's output: the PulseAudio protocol in pure Rust (PipeWire
 # speaks it too), so nothing links against libasound or libpulse.
 pulseaudio = "0.3"
+
+# The session log's stderr redirect (`crash_log::session`), as on Linux.
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
 
 # The sound preview's output elsewhere: WASAPI and Core Audio.
 [target.'cfg(not(target_os = "linux"))'.dependencies]

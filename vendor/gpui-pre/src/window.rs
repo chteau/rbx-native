@@ -3033,6 +3033,8 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        // rbx-native addition: timed for `frame_timing`.
+        let draw_started = std::time::Instant::now();
         // Drain every draw in profiler builds so a previous frame's
         // first-invalidation timestamp can't be attributed to this one.
         #[cfg(feature = "profiler")]
@@ -3181,6 +3183,8 @@ impl Window {
             self.debug_frame_overlay.record_frame(draw_duration);
         }
 
+        crate::frame_timing::drew(draw_started.elapsed());
+
         // Exit the scope to obtain the arena-clear token this draw owes; the
         // scope's teardown itself happens in `ElementArenaScope::drop`.
         arena_scope.exit(&cx.element_arena)
@@ -3215,7 +3219,10 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
+        // rbx-native addition: timed for `frame_timing`.
+        let present_started = std::time::Instant::now();
         self.platform_window.draw(&self.rendered_frame.scene);
+        crate::frame_timing::presented(present_started.elapsed());
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
             present_start,

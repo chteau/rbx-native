@@ -16,6 +16,10 @@ pub(super) const TARGET: Option<&str> = if cfg!(all(target_os = "linux", target_
     Some("aarch64-apple-darwin")
 } else if cfg!(all(windows, target_arch = "x86_64")) {
     Some("x86_64-pc-windows-msvc")
+} else if cfg!(all(target_os = "android", target_arch = "aarch64")) {
+    Some("aarch64-linux-android")
+} else if cfg!(all(target_os = "android", target_arch = "x86_64")) {
+    Some("x86_64-linux-android")
 } else {
     None
 };
@@ -57,12 +61,17 @@ pub(super) struct Release {
     pub(super) draft: bool,
     #[serde(default)]
     pub(super) assets: Vec<Asset>,
+    /// The release notes, Markdown.
+    #[serde(default)]
+    pub(super) body: String,
 }
 
 #[derive(Debug, Deserialize)]
 pub(super) struct Asset {
     pub(super) name: String,
     pub(super) browser_download_url: String,
+    #[serde(default)]
+    pub(super) size: u64,
 }
 
 impl Release {
@@ -104,6 +113,17 @@ pub(super) fn appimage_name(version: &Version) -> String {
 }
 
 /// `v0.2.0` or `0.2.0`.
+/// The Android release asset for an app built for `target`, signed with
+/// the release keystore (`.github/workflows/android.yml`).
+pub(super) fn apk_name(version: &Version, target: &str) -> String {
+    let abi = if target.starts_with("aarch64") {
+        "arm64"
+    } else {
+        "x86_64"
+    };
+    format!("RbxNative-{version}-android-{abi}.apk")
+}
+
 pub(super) fn parse_tag(tag: &str) -> Result<Version, String> {
     Version::parse(tag.strip_prefix('v').unwrap_or(tag))
         .map_err(|error| t!("updater-error-tag", tag = tag, error = error))
