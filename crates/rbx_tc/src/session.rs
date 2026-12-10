@@ -21,8 +21,8 @@ pub struct Build {
     pub profile: Profile,
     /// `0x90` before the player JSON: header and flag names.
     pub sync_head: &'static [u8],
-    /// `0x90` after the player JSON.
-    pub sync_tail: [u8; 20],
+    /// `0x90` after the player JSON (20 bytes in 0.749, 24 in 0.750).
+    pub sync_tail: &'static [u8],
     /// `0x8a` between the ticket and the session JSON.
     pub ticket_mid: &'static [u8],
     pub ticket_tail: [u8; 4],
@@ -34,14 +34,24 @@ pub static BUILD_0_749: Build = Build {
     version: "0.749",
     profile: transport::BUILD_0_749,
     sync_head: include_bytes!("builds/0.749/sync_head.bin"),
-    sync_tail: *include_bytes!("builds/0.749/sync_tail.bin"),
+    sync_tail: include_bytes!("builds/0.749/sync_tail.bin"),
     ticket_mid: include_bytes!("builds/0.749/ticket_mid.bin"),
     ticket_tail: [0, 0, 0, 0x40],
     mask: 0x263d_fb6f,
 };
 
+pub static BUILD_0_750: Build = Build {
+    version: "0.750",
+    profile: transport::BUILD_0_750,
+    sync_head: include_bytes!("builds/0.750/sync_head.bin"),
+    sync_tail: include_bytes!("builds/0.750/sync_tail.bin"),
+    ticket_mid: include_bytes!("builds/0.750/ticket_mid.bin"),
+    ticket_tail: [0, 0, 0, 0x40],
+    mask: 0x0b6c_0838,
+};
+
 /// Every build we have values for, oldest first.
-pub static BUILDS: &[&Build] = &[&BUILD_0_749];
+pub static BUILDS: &[&Build] = &[&BUILD_0_749, &BUILD_0_750];
 
 /// The values to join with while live Studio is `live` (its release number,
 /// `0.749.0.7491426`, from clientsettings): that release's if we have them,
@@ -206,7 +216,7 @@ impl Session {
         let mask = if exp.contains('m') { 0 } else { build.mask };
         for m in [
             h::hello(s["ClientTicket"].as_str().ok_or("no ClientTicket")?)?,
-            h::protocol_sync(build.sync_head, &s, &build.sync_tail),
+            h::protocol_sync(build.sync_head, &s, build.sync_tail),
             h::place_verification(random, mask),
             h::submit_ticket(&s, &mid, &build.ticket_tail)?,
             h::PREFERRED_SPAWN.to_vec(),
@@ -368,7 +378,11 @@ mod tests {
             &BUILD_0_749
         ));
         assert!(std::ptr::eq(
-            build_for(Some("0.750.0.1")),
+            build_for(Some("0.750.0.7502041")),
+            &BUILD_0_750
+        ));
+        assert!(std::ptr::eq(
+            build_for(Some("0.751.0.1")),
             *BUILDS.last().unwrap()
         ));
         assert!(std::ptr::eq(build_for(None), *BUILDS.last().unwrap()));
@@ -376,8 +390,9 @@ mod tests {
 
     #[test]
     fn only_a_release_past_the_newest_build_is_newer() {
-        assert!(newer_than_known("0.750.0.7501234"));
+        assert!(newer_than_known("0.751.0.7511234"));
         assert!(newer_than_known("1.0.0.0"));
+        assert!(!newer_than_known("0.750.0.7502041"));
         assert!(!newer_than_known("0.749.0.7491426"));
         assert!(!newer_than_known("0.748.1.2"));
         assert!(!newer_than_known("garbage"));

@@ -81,11 +81,12 @@ impl ServerCertVerifier for Pinned {
 }
 
 /// What this client says it supports in the two private ClientHello
-/// extensions. These change with the Roblox client build; see [`BUILD_0_749`].
+/// extensions. These change with the Roblox client build; see [`BUILD_0_750`].
 #[derive(Clone, Debug)]
 pub struct Profile {
     pub caps: [u8; 8],
-    /// The 0xff02 block: the capabilities again, then 50 bytes.
+    /// The 0xff02 block: the capabilities again, then 50 bytes. Bytes 26..29
+    /// change from one connection to the next, even on one build.
     pub block: [u8; 58],
 }
 
@@ -95,6 +96,16 @@ pub const BUILD_0_749: Profile = Profile {
     block: [
         0x9e, 0x08, 0xf3, 0x50, 0xc7, 0xdb, 0x4d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0,
         0, 0, 0, 0, 0x1f, 0x73, 0x58, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ],
+};
+
+/// Values Studio 0.750 sends.
+pub const BUILD_0_750: Profile = Profile {
+    caps: [0x8c, 0x08, 0xf0, 0x50, 0xc7, 0xd9, 0x6d, 0x10],
+    block: [
+        0x8c, 0x08, 0xf0, 0x50, 0xc7, 0xd9, 0x6d, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0,
+        0, 0, 0, 0, 0x66, 0x28, 0x57, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0,
     ],
 };

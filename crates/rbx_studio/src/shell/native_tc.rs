@@ -578,7 +578,7 @@ mod tests {
     #[test]
     fn a_failed_handshake_on_a_newer_studio_asks_for_an_update() {
         let (text, rejoin) =
-            explain_close(&close(Some(CLOSE_HANDSHAKE), true), Some("0.750.0.7501234"));
+            explain_close(&close(Some(CLOSE_HANDSHAKE), true), Some("0.751.0.7511234"));
         assert!(
             text.starts_with(
                 "Roblox updated Team Create's handshake, this RbxNative needs an update."
@@ -586,12 +586,12 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("0.750.0.7501234") && text.contains("0.749"),
+            text.contains("0.751.0.7511234") && text.contains("0.750"),
             "{text}"
         );
         assert!(!rejoin);
         // Any failure before the schema counts, not only the handshake code.
-        let (text, _) = explain_close(&close(None, true), Some("0.750.0.1"));
+        let (text, _) = explain_close(&close(None, true), Some("0.751.0.1"));
         assert!(text.contains("needs an update"), "{text}");
     }
 
@@ -599,8 +599,9 @@ mod tests {
     fn known_builds_and_late_failures_keep_the_plain_reason() {
         for (live, during) in [
             (Some("0.749.0.7491426"), true),
+            (Some("0.750.0.7502041"), true),
             (None, true),
-            (Some("0.750.0.1"), false),
+            (Some("0.751.0.1"), false),
         ] {
             let (text, rejoin) = explain_close(&close(Some(CLOSE_HANDSHAKE), during), live);
             assert_eq!(text, "disconnected: raw reason.");
@@ -612,7 +613,7 @@ mod tests {
     fn the_same_account_elsewhere_is_explained_and_offers_a_rejoin() {
         for code in [CLOSE_OTHER_STUDIO, CLOSE_EARLIER_SESSION] {
             // Even on a newer Studio: this is not the handshake.
-            let (text, rejoin) = explain_close(&close(Some(code), true), Some("0.750.0.1"));
+            let (text, rejoin) = explain_close(&close(Some(code), true), Some("0.751.0.1"));
             assert!(text.contains("one session per place"), "{text}");
             assert!(rejoin);
         }

@@ -130,8 +130,8 @@ pub fn player_json(s: &Value) -> String {
 }
 
 /// `0x90` from its three parts: everything before the JSON (header and flag
-/// names), the player JSON, and the 20 bytes after it.
-pub fn protocol_sync(head: &[u8], s: &Value, tail: &[u8; 20]) -> Vec<u8> {
+/// names), the player JSON, and the per-build bytes after it.
+pub fn protocol_sync(head: &[u8], s: &Value, tail: &[u8]) -> Vec<u8> {
     let mut m = head.to_vec();
     put_varstr(&mut m, player_json(s).as_bytes());
     m.extend_from_slice(tail);
@@ -217,28 +217,28 @@ mod tests {
             hello(s["ClientTicket"].as_str().unwrap()).unwrap(),
             msg(0xa8)
         );
+        // A JSON object's start, the varint just before it, and where the
+        // length that varint gives ends the JSON.
+        let json = |m: &[u8], key: &[u8]| -> (usize, usize) {
+            let j = m.windows(key.len()).position(|w| w == key).unwrap();
+            let found: Vec<_> = (1..=3)
+                .filter_map(|k| {
+                    let mut p = j - k;
+                    let n = get_varint(m, &mut p)? as usize;
+                    let end = j + n;
+                    (p == j
+                        && end <= m.len()
+                        && serde_json::from_slice::<Value>(&m[j..end]).is_ok())
+                    .then_some((j - k, end))
+                })
+                .collect();
+            assert_eq!(found.len(), 1, "length prefix");
+            found[0]
+        };
         let sync = msg(0x90);
-        let j = sync
-            .windows(12)
-            .position(|w| w == b"{\"AccountAge")
-            .unwrap();
-        let (mut head_end, mut found) = (0, false);
-        for k in 1..=3 {
-            let mut p = j - k;
-            if let Some(n) = get_varint(&sync, &mut p) {
-                if p == j && j + n as usize + 20 == sync.len() {
-                    head_end = j - k;
-                    found = true;
-                }
-            }
-        }
-        assert!(found);
-        let tail: [u8; 20] = sync[sync.len() - 20..].try_into().unwrap();
-        assert_eq!(
-            protocol_sync(&sync[..head_end], &s, &tail),
-            sync,
-            "0x90 differs"
-        );
+        let (head_end, json_end) = json(&sync, b"{\"AccountAge");
+        let (head, tail) = (&sync[..head_end], &sync[json_end..]);
+        assert_eq!(protocol_sync(head, &s, tail), sync, "0x90 differs");
         let t = msg(0x8a);
         let ticket_end = {
             let mut p = 1;
@@ -246,20 +246,27 @@ mod tests {
             let n = get_varint(&t, &mut p).unwrap() as usize;
             p + n
         };
-        let sj = t.windows(11).position(|w| w == b"{\"SessionId").unwrap();
-        let mid_end = (1..=3)
-            .find(|k| {
-                let mut p = sj - k;
-                get_varint(&t, &mut p).is_some()
-                    && p == sj
-                    && sj + (get_varint(&t, &mut (sj - k)).unwrap() as usize) + 4 == t.len()
-            })
-            .unwrap();
-        let tail: [u8; 4] = t[t.len() - 4..].try_into().unwrap();
+        let (mid_end, sid_end) = json(&t, b"{\"SessionId");
+        let mid = &t[ticket_end..mid_end];
+        let ticket_tail: [u8; 4] = t[sid_end..].try_into().unwrap();
         assert_eq!(
-            submit_ticket(&s, &t[ticket_end..sj - mid_end], &tail).unwrap(),
+            submit_ticket(&s, mid, &ticket_tail).unwrap(),
             t,
             "0x8a differs"
+        );
+        let mask = {
+            let z = get_varint(&msg(0x92), &mut 1).unwrap();
+            let v = (z >> 1) ^ (z & 1).wrapping_neg();
+            ((v >> 32) ^ v) as u32
+        };
+        // The capture's build is one we have, value for value.
+        assert!(
+            crate::session::BUILDS.iter().any(|b| b.sync_head == head
+                && b.sync_tail == tail
+                && b.ticket_mid == mid
+                && b.ticket_tail == ticket_tail
+                && b.mask == mask),
+            "no Build matches this capture"
         );
     }
 }

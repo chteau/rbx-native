@@ -76,7 +76,9 @@ extension values, the flag list and digest in `90`, the block in `8a`, the
 `92` mask. They were identical across two sessions of one build. For a new
 build, capture a Studio join with `tools/tc-capture`, split `90` and `8a` at
 the length prefix of their JSON (take the prefix's own bytes out of the
-constant; it is a varint of one to three bytes) and add a `Build`.
+constant; it is a varint of one to three bytes) and add a `Build`. What
+comes after the JSON isn't a fixed size either: `90` ends in 20 bytes on
+0.749 and 24 on 0.750.
 
 The editor asks clientsettings for the live Studio release before joining
 and uses that release's values when it has them, else the newest. A newer
