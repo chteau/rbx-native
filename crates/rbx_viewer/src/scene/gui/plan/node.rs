@@ -269,11 +269,12 @@ pub(in crate::scene::gui) fn collect_assets(node: &Node, into: &mut Vec<AssetRef
             into.push(fill.asset.clone());
         }
     }
-    for texture in node
-        .particles
-        .iter()
-        .filter_map(|emitter| emitter.texture.as_ref())
-    {
+    for texture in node.particles.iter().flat_map(|emitter| {
+        emitter
+            .texture
+            .iter()
+            .chain(emitter.layers.iter().flat_map(|layers| layers.textures()))
+    }) {
         if !into.contains(texture) {
             into.push(texture.clone());
         }

@@ -148,3 +148,38 @@ fn a_part_origin_spawns_across_the_whole_part() {
     let centre = origin.centre().transform_point3(Vec3::new(-0.5, 0.0, 0.0));
     assert!(centre.length() < 1e-5);
 }
+
+// Studio 0.750 draws a Size 2 particle 4 studs across, measured against the
+// spacing of its neighbours: `Size` is the half side.
+#[test]
+fn size_is_the_half_side() {
+    let mut budget = TOTAL_CAP;
+    let size = Variant::NumberSequence(NumberSequence {
+        keypoints: vec![
+            rbx_dom::NumberSequenceKeypoint {
+                time: 0.0,
+                value: 2.0,
+                envelope: 0.5,
+            },
+            rbx_dom::NumberSequenceKeypoint {
+                time: 1.0,
+                value: 1.0,
+                envelope: 0.0,
+            },
+        ],
+    });
+    let emitter = build(
+        &props(vec![("Size", size)]),
+        at_origin(),
+        Ref::new(1),
+        &mut budget,
+    )
+    .unwrap();
+    let sides: Vec<(f32, f32)> = emitter
+        .size
+        .keypoints
+        .iter()
+        .map(|k| (k.value, k.envelope))
+        .collect();
+    assert_eq!(sides, vec![(4.0, 1.0), (2.0, 0.0)]);
+}

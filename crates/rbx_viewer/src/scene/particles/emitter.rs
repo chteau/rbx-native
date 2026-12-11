@@ -15,6 +15,7 @@ use crate::scene::beam::{world_cframe, ParentMap};
 use crate::scene::{self, Placement};
 use crate::textures::{asset_uri, NormalId};
 
+use super::layers::Layers;
 use super::legacy;
 use crate::scene::props::{
     bool_or, color_sequence_or, float_or, normal_id_or, number_range_or, number_sequence_or,
@@ -139,6 +140,9 @@ pub(crate) struct Emitter {
     /// The parent's placement, unit-cube-to-world: sampling a spawn point
     /// only needs `volume.transform_point3` on a `[-0.5, 0.5]^3` local point.
     pub(crate) volume: Mat4,
+    /// The detail, warp and alpha erosion layers, see [`super::layers`];
+    /// `None` for the plain path (and every `Fire`, `Smoke` or `Sparkles`).
+    pub(crate) layers: Option<Box<Layers>>,
 }
 
 impl Emitter {
@@ -238,7 +242,13 @@ fn build(
         direction: world_axis(origin.frame, direction_id.axis()),
         acceleration: vector3_or(properties, "Acceleration", Vec3::ZERO),
         drag: float_or(properties, "Drag", 0.0),
-        size: number_sequence_or(properties, "Size", &[(0.0, 1.0), (1.0, 1.0)]),
+        // `Size` is half the side Studio draws, a Size 2 particle is 4 studs
+        // across; `Emitter::size` is the whole side.
+        size: doubled(number_sequence_or(
+            properties,
+            "Size",
+            &[(0.0, 1.0), (1.0, 1.0)],
+        )),
         transparency: number_sequence_or(properties, "Transparency", &[(0.0, 0.0), (1.0, 0.0)]),
         color: color_sequence_or(properties, "Color", [1.0, 1.0, 1.0]),
         texture: texture_ref(properties),
@@ -253,6 +263,7 @@ fn build(
         referent,
         slot: 0,
         volume: origin.volume,
+        layers: Layers::read(properties),
     })
 }
 
@@ -297,6 +308,15 @@ pub(super) fn seed_of(referent: u32, slot: u8) -> u64 {
 
 /// `Texture` (a `Content` or, in older files, a plain string), falling back to
 /// Roblox's own default image when absent, empty, or unparsable.
+/// Every keypoint of `sequence`, value and envelope, twice over.
+fn doubled(mut sequence: NumberSequence) -> NumberSequence {
+    for keypoint in &mut sequence.keypoints {
+        keypoint.value *= 2.0;
+        keypoint.envelope *= 2.0;
+    }
+    sequence
+}
+
 fn texture_ref(properties: &Properties) -> AssetRef {
     properties
         .get("Texture")

@@ -94,15 +94,15 @@ impl Painter {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         sims: &mut Sims,
-        slot_of: &HashMap<AssetRef, Slot>,
+        atlas: &super::atlas::Atlas,
     ) {
         let slots: Vec<_> = self
             .runs
             .iter()
             .filter_map(|run| run.particles.as_deref().cloned())
             .collect();
-        let built = sims.build(&slots, slot_of);
-        self.particles.upload(device, queue, built);
+        let built = sims.build(&slots, atlas.slot_of(), atlas.upload_of());
+        self.particles.upload(device, queue, built, atlas);
     }
 
     /// Turns `elements` into the quads a target of `size` pixels wants, and

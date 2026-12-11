@@ -60,6 +60,9 @@ pub(super) struct Atlas {
     /// A script's `EditableImage`s: the pixel version each slot shows and
     /// the index of its upload in `uploads`.
     editables: HashMap<AssetRef, (u64, usize)>,
+    /// Each decoded image's index in `uploads`, which a particle's detail
+    /// and warp layers bind directly (see [`Atlas::layer_group`]).
+    upload_of: HashMap<AssetRef, usize>,
 }
 
 impl Atlas {
@@ -117,6 +120,7 @@ impl Atlas {
             slot_of: HashMap::new(),
             tried: HashMap::new(),
             editables: HashMap::new(),
+            upload_of: HashMap::new(),
         };
         // The white texel is only ever sampled by an untextured quad
         // (`quads::WHITE`), addressed by that fixed index directly rather
@@ -238,6 +242,8 @@ impl Atlas {
                 continue;
             };
             let slot = self.push(device, queue, image, quality);
+            self.upload_of
+                .insert(reference.clone(), self.uploads.len() - 1);
             self.slot_of.insert(reference, slot);
         }
     }
@@ -271,6 +277,8 @@ impl Atlas {
             self.slot_of.insert(reference.clone(), slot);
             self.editables
                 .insert(reference.clone(), (version, self.uploads.len() - 1));
+            self.upload_of
+                .insert(reference.clone(), self.uploads.len() - 1);
             return;
         };
         let uploaded = texture::Uploaded::color(device, queue, &image);
@@ -375,6 +383,45 @@ impl Atlas {
 
     pub(super) fn slot_of(&self) -> &HashMap<AssetRef, Slot> {
         &self.slot_of
+    }
+
+    pub(super) fn upload_of(&self) -> &HashMap<AssetRef, usize> {
+        &self.upload_of
+    }
+
+    /// A particle's detail and warp images (`uploads` indices, the white
+    /// texel where it has none) on the repeating sampler they scroll
+    /// through, laid out as `layout`.
+    pub(super) fn layer_group(
+        &self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        (detail, warp): (Option<usize>, Option<usize>),
+    ) -> wgpu::BindGroup {
+        // Without anisotropy, like the 3D layers (`renderer::particles`).
+        let layer_sampler = texture::sampler(device, wgpu::AddressMode::Repeat, 1);
+        let view = |upload: Option<usize>| {
+            // `uploads` starts with the white texel, see `Atlas::new`.
+            self.uploads[upload.unwrap_or(0)].view(u32::MAX)
+        };
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rbxview gui particle layers"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view(detail)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view(warp)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&layer_sampler),
+                },
+            ],
+        })
     }
 }
 

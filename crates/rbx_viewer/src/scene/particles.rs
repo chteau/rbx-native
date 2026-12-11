@@ -7,6 +7,7 @@
 //! and steps it every frame with its own `dt`, see `renderer::particles`.
 
 mod emitter;
+pub(crate) mod layers;
 mod legacy;
 mod rng;
 // `pub(crate)`: `scene::beam` samples the same ColorSequence/NumberSequence
@@ -16,4 +17,5 @@ pub(crate) mod sequence;
 mod sim;
 
 pub(crate) use emitter::{plan, Emitter};
+pub use layers::set_particle_layers;
 pub(crate) use sim::Simulation;

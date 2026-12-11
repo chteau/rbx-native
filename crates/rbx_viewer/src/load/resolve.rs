@@ -178,6 +178,9 @@ impl Loaded {
         };
         for emitter in self.scene.particle_emitters() {
             push(&emitter.texture);
+            for layer in emitter.layers.iter().flat_map(|layers| layers.textures()) {
+                push(layer);
+            }
         }
         for beam in self.scene.beams() {
             push(&beam.texture);

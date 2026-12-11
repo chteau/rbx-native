@@ -533,7 +533,7 @@ impl Gui {
                 self.sims.tick();
             }
             self.screen
-                .animate(device, queue, &mut self.sims, self.atlas.slot_of());
+                .animate(device, queue, &mut self.sims, &self.atlas);
         }
     }
 

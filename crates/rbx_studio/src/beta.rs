@@ -86,6 +86,11 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: key!("beta-alpha-mode-describe"),
     },
     Feature {
+        id: crate::properties::PARTICLE_LAYERS_BETA_ID,
+        name: key!("beta-particle-layers-name"),
+        description: key!("beta-particle-layers-describe"),
+    },
+    Feature {
         id: crate::shell::VIDEO_UPLOADS_BETA_ID,
         name: key!("beta-video-uploads-name"),
         description: key!("beta-video-uploads-describe"),
@@ -234,6 +239,7 @@ pub(crate) fn init() {
     rbx_viewer::set_variant_alpha_modes(
         choices.is_on(crate::properties::MATERIAL_VARIANT_ALPHA_MODE_BETA_ID),
     );
+    rbx_viewer::set_particle_layers(choices.is_on(crate::properties::PARTICLE_LAYERS_BETA_ID));
     let _ = LAUNCH.set(choices);
 }
 
