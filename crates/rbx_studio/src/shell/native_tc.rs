@@ -369,7 +369,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let attempts = builds.attempts(live.as_deref());
-        let replica = Replica::connect(cookie.expose_secret().to_string(), place, attempts);
+        let replica = Replica::connect(cookie.clone(), place, attempts);
         self.native_tc = Some(NativeTc {
             replica,
             place,
@@ -554,9 +554,8 @@ fn saved_terrain(
     cookie: rbx_cloud::heartbeats::SessionCookie,
     place: u64,
 ) -> Result<Option<Vec<u8>>, String> {
-    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
-    let bytes = client
-        .download_place_as(&cookie, place)
+    let bytes = rbx_cloud::Client::with_session(cookie)
+        .download_place_signed(place)
         .map_err(|e| e.to_string())?;
     let dom = rbx_viewer::parse_place(&bytes, std::path::Path::new(t!("nativetc-saved-place")))?;
     let mut stack = dom.root_refs().to_vec();

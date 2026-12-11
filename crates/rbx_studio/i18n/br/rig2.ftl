@@ -1,16 +1,11 @@
 # Enporzhiañ tudenn › marilh ar pellgargañ
-rig2-route-keyed = Pellgargañ an danvezioù: dizanv da gentañ, goude alc'hwez Open Cloud { $source } pa nac'h Roblox
-rig2-route-anonymous = Pellgargañ an danvezioù: dizanv da gentañ, netra goude (alc'hwez Open Cloud ebet enrollet)
-rig2-served-keyed = Danvez { $id }: roet gant an alc'hwez enrollet
+rig2-route-anonymous = Pellgargañ an danvezioù: dizanv da gentañ, netra goude (digevreet)
 rig2-served-anonymous = Danvez { $id }: roet dizanv
 rig2-asset-failed = Danvez { $id }: { $why }
 # Fazioù pellgargañ
-rig2-download-auth = HTTP 401: Roblox na ro an dra-se nemet d'ur gont kevreet, ha n'eus alc'hwez Open Cloud ebet enrollet (Home › Manage key; { $scope } a zo ezhomm)
-rig2-download-missing-scope = HTTP { $status }: n'en deus ket an alc'hwez enrollet an aotre { $scope }: ouzhpennit { $scope } war { $page } (kemmit an alc'hwez, ouzhpennit ar sistem legacy-asset, oberiadenn Manage)
-rig2-download-limited-scope = HTTP { $status }: an alc'hwez enrollet a ro { $scope } evit c'hoarioù resis hepken, ha n'eo ket an danvez-mañ en o zouez: kemmit an alc'hwez war { $page } evit e aotren evit an holl c'hoarioù
-rig2-download-invalid-key = HTTP { $status }: Roblox en deus nac'het an alc'hwez enrollet ({ $detail }); marteze eo bet nullet, aet d'e dermen pe strishaet d'ur chomlec'h IP all: gwiriit anezhañ war { $page }
-rig2-download-no-access = HTTP { $status }: n'haller ket e bellgargañ dre foran, ha marteze n'hall ket kont an alc'hwez enrollet e lenn: Roblox na ro an dilhad hag an elfennoù nemet d'ar c'hontoù o deus anezho pe o deus krouet anezho ({ $detail })
-rig2-download-forbidden = HTTP { $status }: n'haller ket e bellgargañ dre foran, ha n'hall ket kont an alc'hwez Open Cloud enrollet e lenn kennebeut
+rig2-download-auth = HTTP 401: Roblox na ro an dra-se nemet d'ur gont kevreet. Kevreit en Arventennoù › Kont
+rig2-download-no-access = HTTP { $status }: n'haller ket e bellgargañ ent foran, ha ne c'hall ket ar gont kevreet e lenn: Roblox na ro an dilhad hag an traezoù nemet d'ar c'hontoù a zo dezho pe o deus o krouet ({ $detail })
+rig2-download-forbidden = HTTP { $status }: n'haller ket e bellgargañ ent foran, ha ne c'hall ket ar gont kevreet e lenn kennebeut
 rig2-download-gone = HTTP 404: dilamet pe habaskaet
 rig2-download-rate-limited = HTTP 429: Roblox a vevenn feur ar pellgargadennoù
 # Fazioù goulenn tudenn

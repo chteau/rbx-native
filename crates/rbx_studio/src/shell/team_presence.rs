@@ -785,16 +785,16 @@ impl Shell {
             .unwrap_or_else(|| format!("User {id}"))
     }
 
-    /// Asks Open Cloud who owns the key, then connects (or, without a key or
-    /// network, lands on "sign in").
+    /// Asks Roblox who is signed in, then connects (or, signed out or
+    /// offline, lands on "sign in").
     fn look_up_key_user(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let owner = cx
                 .background_executor()
                 .spawn(async move {
-                    rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
-                        .introspect()
-                        .map(|info| info.authorized_user_id)
+                    rbx_cloud::Client::signed_in()
+                        .whoami()
+                        .map(|account| account.id)
                 })
                 .await
                 .ok()
@@ -820,8 +820,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let name = cx
                 .background_spawn(async move {
-                    rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
-                        .user_display_name(user_id)
+                    rbx_cloud::Client::signed_in().user_display_name(user_id)
                 })
                 .await;
             if let Ok(name) = name {
@@ -1018,7 +1017,7 @@ impl Shell {
             let fetched = cx
                 .background_executor()
                 .spawn(async move {
-                    let client = rbx_cloud::Client::new(None);
+                    let client = rbx_cloud::Client::anonymous();
                     let Ok(urls) = client.user_headshot_urls(&missing) else {
                         return Vec::new();
                     };

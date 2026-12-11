@@ -340,7 +340,7 @@ fn fixture_bytes() -> Vec<u8> {
     if let Ok(path) = std::env::var("RBX_UNION_FIXTURE") {
         return std::fs::read(&path).expect("RBX_UNION_FIXTURE must be readable");
     }
-    rbx_cloud::Client::new(None)
+    rbx_cloud::Client::anonymous()
         .asset_anonymous(394314025)
         .expect("asset 394314025 must download")
         .bytes

@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use gpui_kit::RenderImage;
-use rbx_cloud::{ApiKey, Client};
+use rbx_cloud::Client;
 
 /// Creator Store asset type id of a plugin.
 const PLUGIN_TYPE: u32 = 38;
 
 pub(in crate::shell) fn client() -> Client {
-    Client::new(ApiKey::from_env_or_config())
+    Client::signed_in()
 }
 
 /// Downloads `id` and checks it is a plugin; the bytes are the model file

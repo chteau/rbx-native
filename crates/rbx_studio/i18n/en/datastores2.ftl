@@ -22,12 +22,11 @@ datastores2-working = Working…
 datastores2-empty-title = No experience to browse
 datastores2-empty-body = This place isn’t linked to Roblox and no Play sandbox is set (Settings › Account). Choose one of your experiences to browse its data.
 datastores2-choose-experience = Choose an experience…
-datastores2-manage-key = Manage key
 # Failure panels and lists
 datastores2-problem-scope-title = The API key can’t do this yet
 datastores2-problem-scope-detail = Add the permission on the Creator Dashboard, or grant this experience to the key.
 datastores2-problem-no-key-title = No Open Cloud key
-datastores2-problem-no-key-detail = Add an API key to browse and edit data stores.
+datastores2-problem-no-key-detail = Roblox has no signed-in route for data stores yet. Set RBX_API_KEY to an Open Cloud key to browse and edit them.
 datastores2-problem-rate-title = Roblox is rate limiting this experience
 datastores2-problem-rate-detail = Wait a moment, then try again.
 datastores2-problem-other-title = Couldn’t load this

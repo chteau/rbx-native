@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rbx_cloud::{ApiKey, Client};
+use rbx_cloud::Client;
 use rbx_figma::api::Session;
 use rbx_figma::browse::{self, Item, Outline, Recent, RecentFile};
 use rbx_figma::import::{self, Cache};
@@ -220,20 +220,19 @@ impl Source {
         )
     }
 
-    /// Renders and uploads the reviewed tree's pictures through the Open
-    /// Cloud key.
+    /// Renders and uploads the reviewed tree's pictures as the signed-in
+    /// user.
     pub fn finish(self, file_key: String, tree: Node, progress: Arc<Mutex<String>>) -> Reply<Node> {
         let Source::Live(tokens) = self else {
             return (Ok(tree), None);
         };
         let describe = crate::shell::freeze::describe;
-        let key = match ApiKey::from_env_or_config() {
-            Some(key) => key,
-            None => return (Err(t!("uieditor-figma-no-key").into()), None),
-        };
-        let client = Client::new(Some(key));
-        let user = match client.introspect() {
-            Ok(answer) => answer.authorized_user_id,
+        let client = Client::signed_in();
+        if !client.is_signed_in() {
+            return (Err(t!("uieditor-figma-signed-out").into()), None);
+        }
+        let user = match client.whoami() {
+            Ok(account) => account.id,
             Err(e) => return (Err(describe(&e)), None),
         };
         let dir = figma_dir();

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
 /// One worn asset; `asset_type_id` is Roblox's `AssetType` number (8 Hat,
@@ -105,7 +105,7 @@ impl Client {
 
     fn avatar_at(&self, url: &str) -> Result<Avatar, CloudError> {
         let url = url.to_owned();
-        let response = self.get_raw(&url, false, true)?;
+        let response = self.get_raw(&url, Auth::Anonymous, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 &url,

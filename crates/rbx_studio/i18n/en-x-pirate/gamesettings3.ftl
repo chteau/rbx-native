@@ -2,9 +2,6 @@
 gamesettings3-saved-before = Stowed afore that: { $parts }.
 gamesettings3-part-experience = the experience settin’s
 gamesettings3-part-root-place = the root place, arr
-gamesettings3-no-key = No Open Cloud API key be rigged. Add one from Home › Manage key.
-gamesettings3-key-cant-read = This API key can’t read this experience. Check it be granted passage to it in Home › Manage key. ({ $err })
-gamesettings3-key-needs-scope = This key needs { $scope } on this experience, matey — Home › Manage key.
 gamesettings3-not-found = There be no such experience or place.
 gamesettings3-open-in-team-create = The place be open in Team Create; close it there first.
 # Input validation
@@ -35,7 +32,7 @@ gamesettings3-title = Game Articles
 gamesettings3-on-roblox = Over on Roblox
 gamesettings3-open-cloud-line = Stowed to the live experience through Open Cloud.
 gamesettings3-roblox-sign-in = Roblox sign-in, arr
-gamesettings3-sign-in-line = Stowed to the live experience with yer Roblox sign-in, not the API key.
+gamesettings3-sign-in-line = Stowed in the live experience with yer Roblox sign-in.
 gamesettings3-listing = Listin’
 gamesettings3-in-place-file = In this here place file
 gamesettings3-place-file = Place file, arr
@@ -43,7 +40,6 @@ gamesettings3-place-file-line = Stowed with this file; Roblox sees it when the p
 gamesettings3-unreachable = Out o’ reach from here
 gamesettings3-save = Stow it
 gamesettings3-cancel = Belay
-gamesettings3-key-needs = Key needs { $scopes }, arr
 # Playability
 gamesettings3-playability = Who can play
 gamesettings3-playability-describe = Secret experiences only let in ye an’ folk who can edit it. Goin’ secret throws everyone in its servers overboard.

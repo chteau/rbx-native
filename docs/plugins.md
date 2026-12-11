@@ -44,8 +44,8 @@ finds any other free plugin on the store (no badge: those weren't tested).
   `shell/plugins/catalog/list.rs` is ids, names and our own one-line
   descriptions; the plugin itself comes from Roblox at install time.
 - The store data (details, search, icons) uses Roblox's anonymous public
-  routes. The download needs your Open Cloud key (Home › Manage key), as
-  Roblox refuses anonymous plugin downloads.
+  routes. The download needs you signed in with Roblox (Settings ›
+  Account), as Roblox refuses anonymous plugin downloads.
 - Installed plugins land in the plugins folder as `<name>.rbxm`;
   `<config dir>/plugin-catalog.json` remembers which file is which store id
   and the store's update time it was downloaded at.

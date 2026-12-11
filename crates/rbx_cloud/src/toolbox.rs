@@ -5,7 +5,7 @@
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 use crate::parallel::fan_out;
 
@@ -240,7 +240,7 @@ impl Client {
         if let Some(token) = &search.page_token {
             params.push(("pageToken", token.clone()));
         }
-        let response = self.get_with(&url, true, true, |req| {
+        let response = self.get_with(&url, Auth::Session, true, |req| {
             params.iter().fold(req, |req, (k, v)| req.query(k, v))
         })?;
         if !(200..300).contains(&response.status) {
@@ -256,7 +256,7 @@ impl Client {
     /// `GET /toolbox-service/v2/assets/{id}`.
     pub fn creator_store_asset(&self, id: u64) -> Result<StoreAsset, CloudError> {
         let url = self.apis_url(&format!("/toolbox-service/v2/assets/{id}"));
-        let response = self.get_raw(&url, true, true)?;
+        let response = self.get_raw(&url, Auth::Session, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 &url,

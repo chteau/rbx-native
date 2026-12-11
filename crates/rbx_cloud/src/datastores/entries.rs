@@ -6,7 +6,7 @@ use super::{
     answer, parse_entry, parse_refs, parse_revisions, parse_stores, segment, DataStoreInfo, Entry,
     EntryRef, EntryWrite, Page, Revision, StoreRef,
 };
-use crate::client::Method;
+use crate::client::{Auth, Method};
 use crate::{Client, CloudError};
 
 const LIST_STORES: &str = "universe-datastores.control:list";
@@ -48,7 +48,7 @@ impl Client {
         page_token: Option<&str>,
         extra: Option<(&str, &str)>,
     ) -> Result<Value, CloudError> {
-        let response = self.get_with(url, true, true, |req| {
+        let response = self.get_with(url, Auth::Key, true, |req| {
             let mut req = req.query("maxPageSize", max.to_string());
             if let Some(t) = page_token {
                 req = req.query("pageToken", t);
@@ -103,7 +103,7 @@ impl Client {
     }
 
     fn fetch_entry(&self, at: &StoreRef, key: &str, url: String) -> Result<Entry, CloudError> {
-        let response = self.get_with(&url, true, true, |req| req)?;
+        let response = self.get_with(&url, Auth::Key, true, |req| req)?;
         parse_entry(answer(&url, response, READ)?, &at.scope, key)
     }
 

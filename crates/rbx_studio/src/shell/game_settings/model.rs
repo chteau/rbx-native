@@ -191,17 +191,6 @@ impl CloudDraft {
         }
         out
     }
-
-    /// The scopes the pending edits need, deduplicated, in `CloudField::ALL` order.
-    pub(super) fn scopes(&self) -> Vec<&'static str> {
-        let mut scopes: Vec<&'static str> = Vec::new();
-        for field in CloudField::ALL {
-            if self.is_edited(field) && !scopes.contains(&field.scope()) {
-                scopes.push(field.scope());
-            }
-        }
-        scopes
-    }
 }
 
 /// A switch read and saved with the Roblox sign-in rather than the API key

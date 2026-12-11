@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rbx_cloud::{ApiKey, Avatar, AvatarAsset, Client, CloudError, Grant, KeyedRefusal};
+use rbx_cloud::{AssetRefusal, Avatar, AvatarAsset, Client, CloudError};
 use rbx_dom::{BrickColor, Content, Ref, Variant, WeakDom, DEFAULT_BRICK_COLOR};
 
 use crate::shell::clipboard;
@@ -166,26 +166,16 @@ pub(crate) fn fetch(user: Option<u64>) -> Result<Fetched, String> {
         return mock_fetch(&mock, user);
     }
     // The avatar and most assets are public, but an asset the anonymous
-    // route refuses (HTTP 401) is tried through the stored Open Cloud key
-    // ([`Client::asset`] falls back to it), for Player as for My Avatar.
-    let (client, id, keyed) = match user {
-        Some(id) => {
-            let key = ApiKey::from_env_or_config();
-            let keyed = key.is_some();
-            (Client::new(key), id, keyed)
-        }
-        None => {
-            let (client, id) = authorize()?;
-            (client, id, true)
-        }
+    // route refuses (HTTP 401) is tried signed in ([`Client::asset`] falls
+    // back to it), for Player as for My Avatar.
+    let (client, id) = match user {
+        Some(id) => (Client::signed_in(), id),
+        None => authorize()?,
     };
+    let signed = client.is_signed_in();
     let avatar = client.avatar(id).map_err(|err| user_error(&err, id))?;
-    // Asked once, and only after a keyed refusal: what the key grants.
-    let grant = std::cell::OnceCell::new();
-    let log = std::cell::RefCell::new(vec![route_header(keyed, ApiKey::source())]);
-    let fetched = ready(avatar, id, |asset| {
-        download(&client, asset, keyed, &grant, &log)
-    })?;
+    let log = std::cell::RefCell::new(vec![route_header(signed)]);
+    let fetched = ready(avatar, id, |asset| download(&client, asset, signed, &log))?;
     Ok(Fetched {
         log: log.into_inner(),
         ..fetched
@@ -193,18 +183,18 @@ pub(crate) fn fetch(user: Option<u64>) -> Result<Fetched, String> {
 }
 
 /// The Output line that opens an import's download log.
-pub(crate) fn route_header(keyed: bool, source: impl std::fmt::Display) -> String {
-    if keyed {
-        t!("rig2-route-keyed", source = source)
+pub(crate) fn route_header(signed: bool) -> String {
+    if signed {
+        t!("rig2-route-signed").to_string()
     } else {
         t!("rig2-route-anonymous").to_string()
     }
 }
 
 /// The Output line for one asset that downloaded.
-pub(crate) fn served_line(id: u64, keyed: bool) -> String {
-    if keyed {
-        t!("rig2-served-keyed", id = id)
+pub(crate) fn served_line(id: u64, signed: bool) -> String {
+    if signed {
+        t!("rig2-served-signed", id = id)
     } else {
         t!("rig2-served-anonymous", id = id)
     }
@@ -217,15 +207,14 @@ const DOWNLOAD_ATTEMPTS: u32 = 3;
 fn download(
     client: &Client,
     id: u64,
-    keyed: bool,
-    grant: &std::cell::OnceCell<Option<Grant>>,
+    signed: bool,
     log: &std::cell::RefCell<Vec<String>>,
 ) -> Result<Vec<u8>, String> {
     let mut attempt = 1;
     loop {
         match client.asset(id) {
             Ok(content) => {
-                log.borrow_mut().push(served_line(id, content.keyed));
+                log.borrow_mut().push(served_line(id, content.signed));
                 return Ok(content.bytes);
             }
             Err(err) if attempt < DOWNLOAD_ATTEMPTS && is_transient(&err) => {
@@ -233,18 +222,7 @@ fn download(
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             Err(err) => {
-                let legacy = matches!(err, CloudError::KeyedAssetRefused { .. }).then(|| {
-                    grant.get_or_init(|| {
-                        let info = client.introspect().ok()?;
-                        let report = rbx_cloud::check_scopes(&info);
-                        report
-                            .checks
-                            .into_iter()
-                            .find(|c| c.permission.scope == LEGACY_ASSET)
-                            .map(|c| c.grant)
-                    })
-                });
-                let why = download_error(&err, keyed, legacy.and_then(Option::as_ref));
+                let why = download_error(&err, signed);
                 log.borrow_mut()
                     .push(t!("rig2-asset-failed", id = id, why = &why));
                 return Err(why);
@@ -262,44 +240,21 @@ fn is_transient(err: &CloudError) -> bool {
     )
 }
 
-const LEGACY_ASSET: &str = "legacy-asset:manage";
-const KEY_PAGE: &str = "Creator Hub \u{203a} Open Cloud \u{203a} API Keys";
-
-/// Why `err` ended a download, in words that say what to change. `legacy` is
-/// what the stored key grants for [`LEGACY_ASSET`] when that is known.
-fn download_error(err: &CloudError, keyed: bool, legacy: Option<&Grant>) -> String {
+/// Why `err` ended a download, in words that say what to change.
+fn download_error(err: &CloudError, signed: bool) -> String {
     match err {
-        CloudError::AuthRequired { .. } => t!("rig2-download-auth", scope = LEGACY_ASSET),
-        CloudError::KeyedAssetRefused {
-            status,
-            why,
-            detail,
+        CloudError::AuthRequired { .. } => t!("rig2-download-auth").to_string(),
+        CloudError::AssetRefused {
+            why: AssetRefusal::SignedOut,
             ..
-        } => match (legacy, why) {
-            (Some(Grant::Missing), _) | (None, KeyedRefusal::Scope) => t!(
-                "rig2-download-missing-scope",
-                status = status,
-                scope = LEGACY_ASSET,
-                page = KEY_PAGE
-            ),
-            (Some(Grant::Universes(_)), KeyedRefusal::Scope | KeyedRefusal::NoAccess) => t!(
-                "rig2-download-limited-scope",
-                status = status,
-                scope = LEGACY_ASSET,
-                page = KEY_PAGE
-            ),
-            (_, KeyedRefusal::InvalidKey) => t!(
-                "rig2-download-invalid-key",
-                status = status,
-                detail = detail,
-                page = KEY_PAGE
-            ),
-            _ => t!("rig2-download-no-access", status = status, detail = detail),
-        },
+        } => t!("rig2-download-signed-out").to_string(),
+        CloudError::AssetRefused { status, detail, .. } => {
+            t!("rig2-download-no-access", status = status, detail = detail)
+        }
         CloudError::Http {
             status: status @ (401 | 403),
             ..
-        } if keyed => t!("rig2-download-forbidden", status = status),
+        } if signed => t!("rig2-download-forbidden", status = status),
         CloudError::Http { status: 404, .. } => t!("rig2-download-gone").into(),
         CloudError::RateLimited { .. } => t!("rig2-download-rate-limited").into(),
         other => other.to_string(),
@@ -334,7 +289,7 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
                 "401" => CloudError::AuthRequired { asset_id: asset },
                 other => simulated(other),
             };
-            return Err(download_error(&failure, false, None));
+            return Err(download_error(&failure, false));
         }
         let local = ["rbxm", "rbxmx"]
             .iter()
@@ -342,15 +297,9 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
         match local {
             Some(bytes) => Ok(bytes),
             None if std::env::var_os(MOCK_LIVE_VARIABLE).is_some() => {
-                let key = ApiKey::from_env_or_config();
-                let keyed = key.is_some();
-                download(
-                    &Client::new(key),
-                    asset,
-                    keyed,
-                    &std::cell::OnceCell::new(),
-                    &std::cell::RefCell::new(Vec::new()),
-                )
+                let client = Client::signed_in();
+                let signed = client.is_signed_in();
+                download(&client, asset, signed, &std::cell::RefCell::new(Vec::new()))
             }
             None => Err(format!("asset {asset}: no {asset}.rbxm beside {mock}")),
         }

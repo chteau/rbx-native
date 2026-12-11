@@ -1,9 +1,7 @@
 # Local Run › avatar ar c'hoarier
-localrun2-noob-no-key = Digevreet (alc'hwez Open Cloud ebet): o c'hoari evel an noob
 localrun2-playing-as = O c'hoari evel { $name }
 localrun2-fetch-failed-cached = N’eus ket bet gallet tapout hoc'h avatar ({ $why }): o c'hoari evel { $name } eus ar grubuilh
 localrun2-fetch-failed-noob = N’eus ket bet gallet tapout hoc'h avatar ({ $why }) ha n’eus hini ebet er grubuilh: o c'hoari evel an noob
-localrun2-key-refused = Nac'het eo bet an alc'hwez Open Cloud ({ $err }): o c'hoari evel an noob
 localrun2-offline-cached = Ezlinenn: o c'hoari evel { $name } eus ar grubuilh
 localrun2-offline-noob = Ezlinenn hep avatar er grubuilh: o c'hoari evel an noob
 # Pakad ezlinenn

@@ -50,11 +50,10 @@ impl HomeWindow {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let add_by_link = self.page == Page::MyGames
-            && self.has_key()
-            && !self.note_visible()
+            && self.signed_in()
             && matches!(self.games, Games::Loaded(ref g) if !g.experiences.is_empty());
-        let new_experience = self.offer_new && self.has_key();
-        let owners = self.page == Page::MyGames && self.has_key() && self.owner_options.len() > 1;
+        let new_experience = self.offer_new && self.signed_in();
+        let owners = self.page == Page::MyGames && self.signed_in() && self.owner_options.len() > 1;
         let (search_left, search_width) =
             search_slot(grid.content, owners, add_by_link, new_experience);
         div()

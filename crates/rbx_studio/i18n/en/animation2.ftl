@@ -15,6 +15,6 @@ animation2-joints-other = { $n } joints
 # Import from asset ID dialog
 animation2-id-placeholder = rbxassetid://… or the number
 animation2-id-title = Import from asset ID
-animation2-id-describe = Downloads a published animation and opens it here, unsaved. Your own private animations download through the stored Open Cloud key.
+animation2-id-describe = Downloads a published animation and opens it here, unsaved. Your own private animations download through your Roblox sign-in.
 animation2-cancel = Cancel
 animation2-import = Import

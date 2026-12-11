@@ -98,9 +98,10 @@ fn main() {
     );
     let dom = rbx_sim::load::read_place(&place).expect("read place");
     let mut session = Session::new(dom).expect("session");
-    session.set_fetcher(Arc::new(Fetcher(rbx_cloud::Client::new(
-        rbx_cloud::ApiKey::from_env_or_config().or_else(rbx_cloud::keyring::stored_api_key),
-    ))));
+    session.set_fetcher(Arc::new(Fetcher({
+        rbx_cloud::session::install_stored();
+        rbx_cloud::Client::signed_in()
+    })));
     let mut services = rbx_lua::server::Services {
         place_id,
         game_id,

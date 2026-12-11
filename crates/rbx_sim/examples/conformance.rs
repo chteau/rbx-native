@@ -57,12 +57,15 @@ fn main() {
     if let Some(dir) = drift {
         return print_drift(Path::new(&dir), &only);
     }
-    let ours =
-        conformance::run_some_in_sim(2400.0, &only, Some(Arc::new(Anonymous(Client::new(None)))))
-            .unwrap_or_else(|err| {
-                eprintln!("{err}");
-                std::process::exit(1);
-            });
+    let ours = conformance::run_some_in_sim(
+        2400.0,
+        &only,
+        Some(Arc::new(Anonymous(Client::anonymous()))),
+    )
+    .unwrap_or_else(|err| {
+        eprintln!("{err}");
+        std::process::exit(1);
+    });
     // `CONFORMANCE_DUMP=<dir>` keeps what we measured, one JSON per test
     // (the easing plots are drawn from it).
     if let Some(dir) = std::env::var_os("CONFORMANCE_DUMP") {

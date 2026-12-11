@@ -22,7 +22,7 @@ updateplanning-cancelled-status = Nullet: an arlun a-vremañ a chom evel m’ema
 # Arlunioù hag amzerierien
 updateplanning-new-icon = Arlun nevez
 updateplanning-fetching = O kerc'hat an arlun a-vremañ…
-updateplanning-no-key = Ouzhpennit un alc'hwez API evit kerc'hat an arlun
+updateplanning-no-key = Kevreit gant Roblox evit kerc'hat an arlun
 updateplanning-no-approved-icon = N’en deus Roblox arlun aprouet ebet evit ar c'hoari-mañ c'hoazh
 updateplanning-fetch-failed = N’eus ket bet gallet kerc'hat an arlun: { $error }
 updateplanning-choose-image = Dibab ur skeudenn

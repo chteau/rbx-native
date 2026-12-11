@@ -13,7 +13,7 @@ use rbx_assets::{decode_image, AssetError, AssetKind, AssetRef, AssetResolver, F
 #[cfg(not(target_arch = "wasm32"))]
 use rbx_assets::{AssetCache, AssetFetcher, NativeContent};
 #[cfg(not(target_arch = "wasm32"))]
-use rbx_cloud::{ApiKey, Client, CloudError};
+use rbx_cloud::{Client, CloudError};
 
 use crate::load::Source;
 
@@ -57,8 +57,8 @@ impl AssetFetcher for CloudFetcher {
         self.0
             .asset(id)
             .map(|content| {
-                if content.keyed {
-                    eprintln!("rbxview: asset {id} served through the Open Cloud key");
+                if content.signed {
+                    eprintln!("rbxview: asset {id} served signed in");
                 }
                 content.bytes
             })
@@ -327,7 +327,7 @@ pub(crate) fn resolver() -> Result<AssetResolver, String> {
     {
         let cache = AssetCache::new(None).map_err(|err| err.to_string())?;
         let native = NativeContent::new(cache.native_packages_dir());
-        let client = Client::new(ApiKey::from_env_or_config());
+        let client = Client::signed_in();
 
         Ok(AssetResolver::new(
             cache,

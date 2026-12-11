@@ -2,7 +2,6 @@
 misc7-sandbox-setting = Configurações › Account › Play
 misc7-sandbox-origin = O Jogar publica cópias de teste na sua experiência sandbox (lugar { $place }): { $url }. Você pode mudar isso em { $setting }.
 misc7-sandbox-list-failed = Não foi possível verificar se já existe uma sandbox ({ $err }). Em vez disso, cole o link de um lugar em { $setting }.
-misc7-sandbox-no-key = O Jogar precisa de uma chave de API para criar a sandbox. Adicione uma em Configurações › Account ou cole o link de um lugar em { $setting }.
 misc7-sandbox-no-sign-in = Criar a sandbox exige o seu login do Roblox. Entre em Configurações › Account ou cole o link de um lugar em { $setting }.
 misc7-sandbox-sign-in-expired = Seu login do Roblox expirou: entre novamente em Configurações › Account.
 misc7-sandbox-refused = O Roblox se recusou a criar a sandbox ({ $err }). Em vez disso, cole o link de um lugar em { $setting }.

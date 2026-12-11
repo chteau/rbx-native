@@ -19,7 +19,7 @@ updateplanning-cancelled-status = Abgebrochen: Das aktuelle Symbol bleibt unver�
 # Icons and timers
 updateplanning-new-icon = Neues Symbol
 updateplanning-fetching = Aktuelles Symbol wird abgerufen…
-updateplanning-no-key = API-Schlüssel hinzufügen, um das Symbol abzurufen
+updateplanning-no-key = Melden Sie sich mit Roblox an, um das Symbol zu laden
 updateplanning-no-approved-icon = Roblox hat für dieses Erlebnis noch kein genehmigtes Symbol
 updateplanning-fetch-failed = Symbol konnte nicht abgerufen werden: { $error }
 updateplanning-choose-image = Bild auswählen

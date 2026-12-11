@@ -1,12 +1,11 @@
 # Kemennoù diwall ha nac'hadennoù pellgas
 robloxpublish2-not-updated = Notenn: Roblox na hiziva ket ar skouerioù { $classes } dre ar pellgas-mañ — ne vez lakaet war wel o c'hemmoù nemet pa vezont embannet eus Roblox Studio.
 robloxpublish2-rejected-file = Roblox en deus nac'het restr al lec'h.
-robloxpublish2-key-invalid = N'eo ket talvoudek an alc'hwez API evit al lec'h-mañ: universe-places:write a zo ezhomm war ar c'hoari-mañ, pe marteze eo aet d'e dermen pe bet nullet — Home › Manage key.
 robloxpublish2-not-allowed = N'eo ket aotreet embann war al lec'h-mañ.
 robloxpublish2-not-found = N'eus ket eus al lec'h pe eus e c'hoari.
 robloxpublish2-busy = Ac'hubet eo Roblox gant al lec'h-mañ, peurliesañ un dalc'h Team Create digor. Klaskit en-dro a-benn un nebeut munutennoù.
 robloxpublish2-wrong-experience = N'emañ ket al lec'h er c'hoari-se.
-robloxpublish2-no-key = Alc'hwez API Open Cloud ebet kefluniet. Ouzhpennit unan eus Home › Manage key.
+robloxpublish2-no-key = Ezhomm ez eus c'hoazh eus un alc'hwez API Open Cloud evit embann war-eeun: n'en deus ket Roblox un hent kevreet evit se c'hoazh. Lakait RBX_API_KEY, pe enrollit kentoc'h.
 robloxpublish2-saving = Oc'h enrollañ war Roblox
 robloxpublish2-saved = Enrollet war Roblox
 robloxpublish2-publishing = Oc'h embann war Roblox

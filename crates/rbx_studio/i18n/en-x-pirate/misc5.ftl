@@ -26,12 +26,8 @@ misc5-controller-right-stick-down = Starboard stick Down
 misc5-controller-right-stick-left = Starboard stick Left
 misc5-controller-right-stick-right = Starboard stick Right
 # Expired credentials
-misc5-credential-sign-in-remove-failed = Couldn’t scuttle the Roblox sign-in: { $error }
-misc5-credential-key-remove-failed = Couldn’t scuttle the API key: { $error }
 misc5-credential-dismiss = Begone
 misc5-credential-sign-in-again = Sign aboard again
-misc5-credential-set-up-key = Rig up key
-misc5-credential-set-up-again = Rig up again
 # Discord Rich Presence
 misc5-discord-viewport = Viewport
 misc5-discord-ui-editor = UI Editor, arr

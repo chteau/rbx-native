@@ -7,15 +7,15 @@
 //! query). The Creator Hub's Shared experiences filter sends the same
 //! query with `creatorType=Team` instead of `User`, and that is the list
 //! Studio's Shared with me shows (checked against it on a real account).
-//! Pages follow `nextResultIndex`, as the Creator Hub's do. It takes the
-//! web sign-in's cookie: Open Cloud has no listing of other people's
-//! experiences. Whether each one can be edited or only played comes from
+//! Pages follow `nextResultIndex`, as the Creator Hub's do. It needs the
+//! sign-in: Roblox lists shares only to the account itself. Whether each one can be edited or only played comes from
 //! `GET develop.roblox.com/v1/universes/multiget/permissions`.
 
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::client::Client;
 use crate::error::CloudError;
 use crate::experiences::Experience;
 use crate::heartbeats::SessionCookie;
@@ -43,13 +43,12 @@ pub struct SharedExperience {
     pub can_edit: bool,
 }
 
-/// Every experience shared with `user_id`, whose sign-in `cookie` is, most
-/// recently edited first.
-pub fn shared_experiences(
-    cookie: &SessionCookie,
-    user_id: u64,
-) -> Result<Vec<SharedExperience>, CloudError> {
-    shared_at(SEARCH, DEVELOP, cookie, user_id)
+impl Client {
+    /// Every experience shared with `user_id`, the signed-in account, most
+    /// recently edited first.
+    pub fn shared_experiences(&self, user_id: u64) -> Result<Vec<SharedExperience>, CloudError> {
+        shared_at(SEARCH, DEVELOP, &self.require_session()?, user_id)
+    }
 }
 
 #[derive(Deserialize)]
@@ -128,7 +127,7 @@ fn shared_at(
                 universe_id: row.id,
                 root_place_id: row.root_place_id,
                 name: row.name,
-                visibility: parse_visibility(&row.privacy_type.to_uppercase()),
+                visibility: parse_visibility(&row.privacy_type),
                 owner: match row.creator_type.as_str() {
                     "Group" => Owner::Group(row.creator_target_id),
                     _ => Owner::User(row.creator_target_id),
@@ -207,7 +206,7 @@ mod tests {
                 r#"{"data":[{"universeId":7,"canManage":false,"canCloudEdit":true}]}"#,
             ),
         ]);
-        let cookie = SessionCookie::new("test-cookie");
+        let cookie = SessionCookie::mock();
         let shared = shared_at(&format!("{root}/v1/search"), &root, &cookie, 5).unwrap();
         assert_eq!(
             shared,
@@ -238,7 +237,7 @@ mod tests {
         }
         assert!(search
             .to_lowercase()
-            .contains("cookie: .roblosecurity=test-cookie"));
+            .contains("cookie: .roblosecurity=rbx-native-mock-session"));
         assert!(requests[1].starts_with("GET /v1/universes/multiget/permissions?ids=7 "));
     }
 
@@ -263,7 +262,7 @@ mod tests {
                 r#"{"data":[{"universeId":1,"canManage":false,"canCloudEdit":false}]}"#,
             ),
         ]);
-        let cookie = SessionCookie::new("c");
+        let cookie = SessionCookie::mock();
         let shared = shared_at(&format!("{root}/v1/search"), &root, &cookie, 5).unwrap();
         assert_eq!(shared.len(), PAGE);
         assert!(!shared[0].can_edit);
@@ -273,18 +272,24 @@ mod tests {
     }
 
     #[test]
-    fn a_signed_out_cookie_is_refused() {
+    fn a_refused_session_is_an_error() {
         let (root, served) = serve(vec![(
             401,
             "",
             r#"{"errors":[{"code":0,"message":"Authorization has been denied for this request."}]}"#,
         )]);
-        let cookie = SessionCookie::new("stale");
+        let cookie = SessionCookie::mock();
         let err = shared_at(&format!("{root}/v1/search"), &root, &cookie, 5).unwrap_err();
         assert_eq!(served.join().unwrap().len(), 1);
         assert!(
             matches!(err, CloudError::Refused { status: 401, .. }),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn signed_out_asks_nothing() {
+        let err = Client::anonymous().shared_experiences(5).unwrap_err();
+        assert!(matches!(err, CloudError::NotSignedIn), "{err:?}");
     }
 }

@@ -1,14 +1,13 @@
 //! Where "Shared with me" comes from: the experiences other creators gave
-//! the signed-in account access to (`rbx_cloud::shared_experiences`), read
-//! with the editor's Roblox web sign-in rather than the API key. The last
-//! list shows at once from disk, offline too, while Roblox is asked again.
+//! the signed-in account access to (`Client::shared_experiences`), asked
+//! once the sign-in check knows the account. The last list shows at once
+//! from disk, offline too, while Roblox is asked again.
 
-use rbx_cloud::heartbeats::SessionCookie;
-use rbx_cloud::{Experience, Owner, SharedExperience, Visibility};
+use rbx_cloud::{Client, Experience, Owner, SharedExperience, Visibility};
 
 use gpui_kit::*;
 
-use super::HomeWindow;
+use super::{HomeWindow, SignIn};
 use crate::launcher::cache::SharedCache;
 
 /// `RBX_STUDIO_LAUNCHER_SHARED=list|loading|empty|signedout|failed`
@@ -17,7 +16,7 @@ use crate::launcher::cache::SharedCache;
 pub(super) const SHARED_VARIABLE: &str = "RBX_STUDIO_LAUNCHER_SHARED";
 
 pub(in crate::launcher) enum Shared {
-    /// No web sign-in: Roblox only lists shares to a signed-in account.
+    /// Signed out: Roblox only lists shares to a signed-in account.
     SignedOut,
     Loading,
     Loaded(Vec<SharedExperience>),
@@ -25,22 +24,26 @@ pub(in crate::launcher) enum Shared {
 }
 
 impl HomeWindow {
-    /// The cached list first, then Roblox's; called whenever the sign-in
-    /// read from the keyring changes.
+    /// Follows the sign-in check ([`HomeWindow::reload`]): signed out says
+    /// so, while checking the cached list shows, and once the account is
+    /// known Roblox is asked for the fresh one. Try again after a check
+    /// that failed runs the check again.
     pub(super) fn reload_shared(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
         if let Ok(which) = std::env::var(SHARED_VARIABLE) {
             self.shared = fixture(&which);
-            cx.notify();
             return;
         }
-        let Some(cookie) = self.session.clone() else {
+        if matches!(self.account, SignIn::Missing) {
             self.shared = Shared::SignedOut;
             self.shared_refreshing = false;
-            cx.notify();
             return;
-        };
+        }
         if !matches!(self.shared, Shared::Loaded(_)) {
-            self.shared = match SharedCache::load() {
+            let user_id = self.user_id;
+            self.shared = match SharedCache::load()
+                .filter(|cached| user_id.is_none_or(|id| id == cached.user_id))
+            {
                 Some(cached) => {
                     self.load_icons_of(shared_ids(&cached.experiences), cx);
                     Shared::Loaded(cached.experiences)
@@ -48,14 +51,25 @@ impl HomeWindow {
                 None => Shared::Loading,
             };
         }
+        let user_id = match (&self.account, self.user_id) {
+            (SignIn::Ready { .. }, Some(user_id)) => user_id,
+            (SignIn::Unchecked, _) => return self.reload(cx),
+            // Still checking: called again with the answer.
+            _ => {
+                self.shared_refreshing = true;
+                return;
+            }
+        };
         self.shared_refreshing = true;
-        cx.notify();
+        let client = Client::signed_in();
         cx.spawn(async move |this, cx| {
-            let listed = cx.background_spawn(async move { list(&cookie) }).await;
+            let listed = cx
+                .background_spawn(async move { client.shared_experiences(user_id) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.shared_refreshing = false;
                 match listed {
-                    Ok((user_id, experiences)) => {
+                    Ok(experiences) => {
                         let ids = shared_ids(&experiences);
                         SharedCache {
                             user_id,
@@ -67,9 +81,9 @@ impl HomeWindow {
                         this.refresh_icons(ids, cx);
                     }
                     // A failed refresh keeps what the cache showed.
-                    Err(reason) => {
+                    Err(err) => {
                         if !matches!(this.shared, Shared::Loaded(_)) {
-                            this.shared = Shared::Failed(reason);
+                            this.shared = Shared::Failed(err.to_string());
                         }
                     }
                 }
@@ -79,8 +93,16 @@ impl HomeWindow {
         .detach();
     }
 
-    /// The shared experience with this universe, when it is one: opening it
-    /// goes through the sign-in, and a play-only one doesn't open at all.
+    /// The sign-in check couldn't reach Roblox: a cached list stays.
+    pub(super) fn shared_unchecked(&mut self) {
+        self.shared_refreshing = false;
+        if !matches!(self.shared, Shared::Loaded(_)) {
+            self.shared = Shared::Failed(t!("launcher3-sign-in-unchecked").to_string());
+        }
+    }
+
+    /// The shared experience with this universe, when it is one: a
+    /// play-only one doesn't open at all.
     pub(super) fn shared_entry(&self, universe_id: u64) -> Option<&SharedExperience> {
         match &self.shared {
             Shared::Loaded(list) => list
@@ -93,17 +115,6 @@ impl HomeWindow {
 
 fn shared_ids(list: &[SharedExperience]) -> Vec<u64> {
     list.iter().map(|s| s.experience.universe_id).collect()
-}
-
-/// The signed-in account and what is shared with it.
-fn list(cookie: &SessionCookie) -> Result<(u64, Vec<SharedExperience>), String> {
-    let user_id =
-        rbx_cloud::heartbeats::authenticated_user_id(cookie).map_err(|err| match err {
-            rbx_cloud::heartbeats::PulseError::Other(reason) => reason,
-            _ => t!("launcher3-shared-expired").to_string(),
-        })?;
-    let list = rbx_cloud::shared_experiences(cookie, user_id).map_err(|err| err.to_string())?;
-    Ok((user_id, list))
 }
 
 fn fixture(which: &str) -> Shared {

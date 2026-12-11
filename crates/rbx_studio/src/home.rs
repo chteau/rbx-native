@@ -2,12 +2,12 @@
 //! starts at, the Recent list, the New templates, and turning an experience
 //! from the My Games list into a local place file the editor can open.
 //!
-//! The order is fixed: a launch that needs setup (no or expired key or
-//! sign-in, or `--setup`) → the setup wizard → Home; otherwise Home; a
-//! place picked or created on Home → the editor. A place path on the
-//! command line skips both, as it always has. "Skip for now" in the wizard
-//! is remembered ([`skip_key`]): a launch with no key then goes straight to
-//! Home, which offers Manage key; `--setup` still forces the wizard.
+//! The order is fixed: a launch that needs signing in (none yet, an
+//! expired one, or `--setup`) → "Sign in with Roblox" → Home; otherwise
+//! Home; a place picked or created on Home → the editor. A place path on
+//! the command line skips both, as it always has. "Skip for now" is
+//! remembered ([`skip_sign_in`]): a launch signed out then goes straight to
+//! Home, which offers signing in; `--setup` still forces the window.
 
 use std::path::{Path, PathBuf};
 
@@ -34,19 +34,19 @@ pub(crate) fn route(path: Option<PathBuf>, setup: Option<SetupPlan>) -> Route {
     }
 }
 
-/// Whether the user skipped the key steps of the setup wizard.
-pub(crate) fn key_skipped() -> bool {
-    key_skipped_path().is_some_and(|path| path.exists())
+/// Whether the user skipped "Sign in with Roblox".
+pub(crate) fn sign_in_skipped() -> bool {
+    sign_in_skipped_path().is_some_and(|path| path.exists())
 }
 
-/// Remembers that the key steps were skipped, so the wizard stops coming back.
-pub(crate) fn skip_key() -> Result<(), SettingsError> {
-    let path = key_skipped_path().ok_or(SettingsError::NoConfigDir)?;
+/// Remembers that signing in was skipped, so the window stops coming back.
+pub(crate) fn skip_sign_in() -> Result<(), SettingsError> {
+    let path = sign_in_skipped_path().ok_or(SettingsError::NoConfigDir)?;
     write_atomic(&path, b"")
 }
 
-fn key_skipped_path() -> Option<PathBuf> {
-    default_config_dir().map(|dir| dir.join("key_skipped"))
+fn sign_in_skipped_path() -> Option<PathBuf> {
+    default_config_dir().map(|dir| dir.join("sign_in_skipped"))
 }
 
 /// How many places Recent keeps.
@@ -299,24 +299,8 @@ impl From<String> for OpenError {
 /// Downloads `experience`'s root place into [`places_dir`] and records it in
 /// Recent with its ids, so the editor can Save/Publish back to it.
 /// Blocking: call it off the UI thread.
-/// A place's saved file: through the web sign-in when `session` is given,
-/// for an experience shared with the user that the API key doesn't reach,
-/// else through the key.
-pub(crate) fn place_file(
-    client: &Client,
-    session: Option<&rbx_cloud::heartbeats::SessionCookie>,
-    place_id: u64,
-) -> Result<Vec<u8>, OpenError> {
-    match session {
-        Some(cookie) => client.download_place_as(cookie, place_id),
-        None => client.download_place(place_id),
-    }
-    .map_err(OpenError::from_cloud)
-}
-
 pub(crate) fn open_experience(
     client: &Client,
-    session: Option<&rbx_cloud::heartbeats::SessionCookie>,
     experience: &Experience,
     replace: bool,
 ) -> Result<Opened, OpenError> {
@@ -326,7 +310,9 @@ pub(crate) fn open_experience(
     let path = match existing.clone() {
         Some(path) if !replace => Opened::LocalCopy(path),
         _ => {
-            let bytes = place_file(client, session, experience.root_place_id)?;
+            let bytes = client
+                .download_place(experience.root_place_id)
+                .map_err(OpenError::from_cloud)?;
             let ext = match Format::sniff(&bytes) {
                 Format::Binary => "rbxl",
                 Format::Xml => "rbxlx",
@@ -370,7 +356,7 @@ mod tests {
 
     #[test]
     fn a_launch_routes_wizard_then_home_then_editor() {
-        let plan = SetupPlan::KEY_ONLY;
+        let plan = SetupPlan::SIGN_IN;
         assert_eq!(route(None, Some(plan)), Route::Wizard(plan));
         assert_eq!(route(None, None), Route::Home);
         let path = PathBuf::from("a.rbxl");

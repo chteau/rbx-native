@@ -98,12 +98,6 @@ impl DataStoresWindow {
         }
     }
 
-    pub(in super::super) fn manage_key(&mut self, cx: &mut Context<Self>) {
-        cx.defer(|cx| {
-            crate::launcher::open_publishing(|_cx| {}, cx);
-        });
-    }
-
     pub(in super::super) fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         self.active_list = match section {

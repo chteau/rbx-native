@@ -60,9 +60,9 @@ datastores-discarded-other = Heaved { $n } items overboard.
 
 # Open Cloud problems
 datastores-not-found = Not found, arr.
-datastores-key-refused = Roblox turned away the API key. Check it in Home › Manage key.
-datastores-missing-scope = The API key lacks the { $scope } permission, or passage to this experience. Add it in Home › Manage key.
-datastores-no-key = No Open Cloud API key be rigged. Add one from Home › Manage key.
+datastores-key-refused = Roblox turned away the Open Cloud API key (RBX_API_KEY, or the one an older voyage stowed).
+datastores-missing-scope = The API key lacks the { $scope } permission, or passage to this experience. Add it on the Creator Hub.
+datastores-no-key = No Open Cloud API key: Roblox has no signed-in route fer data stores yet. Set RBX_API_KEY to a key afore ye start RbxNative.
 datastores-rate-limited = Roblox be rate limitin’ this experience; wait a moment and try again.
 datastores-changed-detail = It changed since it were read. { $message }
 

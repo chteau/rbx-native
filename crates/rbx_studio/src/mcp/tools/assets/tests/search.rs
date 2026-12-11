@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
 use super::super::super::tests::{place, run};
-use super::{json_body, mock, INTROSPECT};
+use super::{json_body, mock, WHOAMI};
 
 /// Runs `search_asset` and reads its compact JSON answer.
 fn search(arguments: Value) -> Value {
@@ -29,7 +29,7 @@ fn store_page() -> (u16, Vec<u8>) {
 #[test]
 fn a_creator_store_search_sends_the_filters_and_answers_studios_rows() {
     let seen = mock(|target, _| match target {
-        t if t.contains("/api-keys/v1/introspect") => (200, INTROSPECT.as_bytes().to_vec()),
+        t if t.contains("/users/v1/users/authenticated") => (200, WHOAMI.as_bytes().to_vec()),
         t if t.contains("assets:search") => store_page(),
         _ => (404, Vec::new()),
     });
@@ -91,23 +91,23 @@ fn a_creator_store_search_sends_the_filters_and_answers_studios_rows() {
 #[test]
 fn an_inventory_search_names_items_and_matches_the_query() {
     mock(|target, _| match target {
-        t if t.contains("/api-keys/v1/introspect") => (200, INTROSPECT.as_bytes().to_vec()),
-        t if t.contains("/cloud/v2/users/5/inventory-items") => json_body(json!({
-            "inventoryItems": [
-                { "assetDetails": { "assetId": "11", "inventoryItemAssetType": "MODEL" } },
-                { "assetDetails": { "assetId": "12", "inventoryItemAssetType": "PACKAGE" } },
-                { "assetDetails": { "assetId": "13", "inventoryItemAssetType": "MODEL" } },
+        t if t.contains("/users/v1/users/authenticated") => (200, WHOAMI.as_bytes().to_vec()),
+        t if t.contains("/inventory/v2/users/5/inventory") => json_body(json!({
+            "data": [
+                { "assetId": 11, "assetType": "Model" },
+                { "assetId": 12, "assetType": "Package" },
+                { "assetId": 13, "assetType": "Model" },
             ],
         })),
         t if t.contains("/toolbox-service/v2/assets/11") => json_body(json!({
             "asset": { "id": 11, "name": "Red Car", "assetTypeId": 10 },
             "creator": { "name": "Builder", "userId": 8 },
         })),
-        t if t.contains("/assets/v1/assets/12") => json_body(json!({
+        t if t.contains("/assets/user-auth/v1/assets/12") => json_body(json!({
             "assetId": "12", "assetType": "Model", "displayName": "Blue car",
             "creationContext": { "creator": { "userId": "5" } },
         })),
-        t if t.contains("/assets/v1/assets/13") => {
+        t if t.contains("/assets/user-auth/v1/assets/13") => {
             json_body(json!({ "assetId": "13", "assetType": "Model", "displayName": "Tree" }))
         }
         _ => (404, Vec::new()),
@@ -131,8 +131,8 @@ fn an_inventory_search_names_items_and_matches_the_query() {
 #[test]
 fn a_group_search_finds_what_the_group_published_and_says_so() {
     let seen = mock(|target, _| match target {
-        t if t.contains("/api-keys/v1/introspect") => (200, INTROSPECT.as_bytes().to_vec()),
-        t if t.contains("/legacy-develop/v1/user/groups/canmanage") => {
+        t if t.contains("/users/v1/users/authenticated") => (200, WHOAMI.as_bytes().to_vec()),
+        t if t.contains("/develop/v1/user/groups/canmanage") => {
             json_body(json!({ "data": [{ "id": 7, "name": "Seven Studios" }] }))
         }
         t if t.contains("assets:search") => store_page(),
@@ -166,10 +166,8 @@ fn a_group_search_finds_what_the_group_published_and_says_so() {
 #[test]
 fn auto_skips_what_an_unpublished_place_has_not_got() {
     mock(|target, _| match target {
-        t if t.contains("/api-keys/v1/introspect") => (200, INTROSPECT.as_bytes().to_vec()),
-        t if t.contains("/cloud/v2/users/5/inventory-items") => {
-            json_body(json!({ "inventoryItems": [] }))
-        }
+        t if t.contains("/users/v1/users/authenticated") => (200, WHOAMI.as_bytes().to_vec()),
+        t if t.contains("/inventory/v2/users/5/inventory") => json_body(json!({ "data": [] })),
         t if t.contains("assets:search") => store_page(),
         _ => (404, Vec::new()),
     });

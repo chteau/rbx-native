@@ -2,7 +2,6 @@
 misc7-sandbox-setting = Configuración › Cuenta › Jugar
 misc7-sandbox-origin = Jugar publica copias de prueba en tu experiencia de pruebas (lugar { $place }): { $url }. Puedes cambiarlo en { $setting }.
 misc7-sandbox-list-failed = No se pudo comprobar si ya existe una experiencia de pruebas ({ $err }). Mejor pega un enlace de lugar en { $setting }.
-misc7-sandbox-no-key = Jugar necesita una clave de API para crear su experiencia de pruebas. Agrega una en Configuración › Cuenta o pega un enlace de lugar en { $setting }.
 misc7-sandbox-no-sign-in = Crear la experiencia de pruebas requiere tu sesión de Roblox. Inicia sesión en Configuración › Cuenta o pega un enlace de lugar en { $setting }.
 misc7-sandbox-sign-in-expired = Tu sesión de Roblox expiró: vuelve a iniciar sesión en Configuración › Cuenta.
 misc7-sandbox-refused = Roblox se negó a crear la experiencia de pruebas ({ $err }). Mejor pega un enlace de lugar en { $setting }.

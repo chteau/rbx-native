@@ -1,9 +1,7 @@
 # Local Run › player avatar
-localrun2-noob-no-key = Non connecté (aucune clé Open Cloud) : vous jouez avec le noob
 localrun2-playing-as = Vous jouez en tant que { $name }
 localrun2-fetch-failed-cached = Impossible de récupérer votre avatar ({ $why }) : vous jouez en tant que { $name } depuis le cache
 localrun2-fetch-failed-noob = Impossible de récupérer votre avatar ({ $why }) et aucun n’est en cache : vous jouez avec le noob
-localrun2-key-refused = La clé Open Cloud a été refusée ({ $err }) : vous jouez avec le noob
 localrun2-offline-cached = Hors ligne : vous jouez en tant que { $name } depuis le cache
 localrun2-offline-noob = Hors ligne et aucun avatar en cache : vous jouez avec le noob
 # Offline pack

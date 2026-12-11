@@ -2,9 +2,6 @@
 gamesettings3-saved-before = Enregistré avant cela : { $parts }.
 gamesettings3-part-experience = les paramètres de l’expérience
 gamesettings3-part-root-place = l’emplacement racine
-gamesettings3-no-key = Aucune clé API Open Cloud n’est configurée. Ajoutez-en une depuis Accueil › Gérer la clé.
-gamesettings3-key-cant-read = Cette clé API ne peut pas lire cette expérience. Vérifiez qu’elle y a accès dans Accueil › Gérer la clé. ({ $err })
-gamesettings3-key-needs-scope = Cette clé a besoin de { $scope } sur cette expérience — Accueil › Gérer la clé.
 gamesettings3-not-found = Cette expérience ou cet emplacement n’existe pas.
 gamesettings3-open-in-team-create = L’emplacement est ouvert dans Team Create ; fermez-le d’abord là-bas.
 # Input validation
@@ -35,7 +32,7 @@ gamesettings3-title = Paramètres du jeu
 gamesettings3-on-roblox = Sur Roblox
 gamesettings3-open-cloud-line = Enregistré dans l’expérience en ligne via Open Cloud.
 gamesettings3-roblox-sign-in = Connexion Roblox
-gamesettings3-sign-in-line = Enregistré dans l’expérience en ligne avec votre connexion Roblox, et non la clé API.
+gamesettings3-sign-in-line = Enregistré dans l’expérience en ligne avec votre connexion Roblox.
 gamesettings3-listing = Fiche
 gamesettings3-in-place-file = Dans ce fichier d’emplacement
 gamesettings3-place-file = Fichier de l’emplacement
@@ -43,7 +40,6 @@ gamesettings3-place-file-line = Enregistré avec ce fichier ; Roblox le voit à
 gamesettings3-unreachable = Inaccessible depuis ici
 gamesettings3-save = Enregistrer
 gamesettings3-cancel = Annuler
-gamesettings3-key-needs = La clé requiert { $scopes }
 # Playability
 gamesettings3-playability = Jouabilité
 gamesettings3-playability-describe = Une expérience privée n’admet que vous et les personnes qui peuvent la modifier. La rendre privée déconnecte tous les joueurs de ses serveurs.

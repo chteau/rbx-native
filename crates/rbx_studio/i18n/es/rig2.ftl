@@ -1,16 +1,11 @@
 # Avatar import › download log
-rig2-route-keyed = Descargas de activos: primero anónimas y luego con la clave de Open Cloud de { $source } cuando Roblox las rechaza
-rig2-route-anonymous = Descargas de activos: primero anónimas y luego nada (no hay ninguna clave de Open Cloud guardada)
-rig2-served-keyed = Activo { $id }: entregado con la clave guardada
+rig2-route-anonymous = Descargas de activos: primero anónimas, luego nada (sin iniciar sesión)
 rig2-served-anonymous = Activo { $id }: entregado de forma anónima
 rig2-asset-failed = Activo { $id }: { $why }
 # Download errors
-rig2-download-auth = HTTP 401: Roblox solo entrega esto a una cuenta con sesión iniciada, y no hay ninguna clave de Open Cloud guardada (Inicio › Administrar clave; necesita { $scope })
-rig2-download-missing-scope = HTTP { $status }: la clave guardada no tiene el permiso { $scope }: agrega { $scope } en { $page } (edita la clave, agrega el sistema legacy-asset, operación Manage)
-rig2-download-limited-scope = HTTP { $status }: la clave guardada concede { $scope } solo para experiencias específicas, que no cubren este activo: edita la clave en { $page } para permitirlo en todas las experiencias
-rig2-download-invalid-key = HTTP { $status }: Roblox rechazó la clave guardada ({ $detail }); puede estar revocada, vencida o limitada a otra dirección IP: revísala en { $page }
-rig2-download-no-access = HTTP { $status }: no se puede descargar públicamente, y es posible que la cuenta de la clave guardada no pueda leerlo: Roblox solo entrega ropa y objetos a las cuentas que los poseen o los crearon ({ $detail })
-rig2-download-forbidden = HTTP { $status }: no se puede descargar públicamente, y la cuenta de la clave de Open Cloud guardada tampoco puede leerlo
+rig2-download-auth = HTTP 401: Roblox solo sirve esto a una cuenta con sesión iniciada. Inicia sesión en Configuración › Cuenta
+rig2-download-no-access = HTTP { $status }: no se puede descargar públicamente, y la cuenta con sesión iniciada no puede leerlo: Roblox solo entrega ropa y objetos a las cuentas que los poseen o los crearon ({ $detail })
+rig2-download-forbidden = HTTP { $status }: no se puede descargar públicamente, y la cuenta con sesión iniciada tampoco puede leerlo
 rig2-download-gone = HTTP 404: eliminado o moderado
 rig2-download-rate-limited = HTTP 429: Roblox está limitando la frecuencia de las descargas
 # Avatar request errors

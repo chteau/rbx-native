@@ -184,7 +184,7 @@ mod tests {
     use crate::web::serve::serve;
 
     fn cookie() -> SessionCookie {
-        SessionCookie::new("test-cookie")
+        SessionCookie::mock()
     }
 
     #[test]

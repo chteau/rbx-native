@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::{answer, list_of, next_token, segment, Page, StoreRef};
-use crate::client::Method;
+use crate::client::{Auth, Method};
 use crate::{Client, CloudError};
 
 const READ: &str = "universe.ordered-data-store.scope.entry:read";
@@ -71,7 +71,7 @@ impl Client {
     ) -> Result<Page<OrderedEntry>, CloudError> {
         let url = self.ordered_url(at);
         let filter = filter_for(query);
-        let response = self.get_with(&url, true, true, |req| {
+        let response = self.get_with(&url, Auth::Key, true, |req| {
             let mut req = req.query("maxPageSize", "100");
             if let Some(t) = page_token {
                 req = req.query("pageToken", t);
@@ -97,7 +97,7 @@ impl Client {
 
     pub fn get_ordered(&self, at: &StoreRef, key: &str) -> Result<OrderedEntry, CloudError> {
         let url = format!("{}/{}", self.ordered_url(at), segment(key));
-        let response = self.get_with(&url, true, true, |req| req)?;
+        let response = self.get_with(&url, Auth::Key, true, |req| req)?;
         Ok(parse_ordered(&answer(&url, response, READ)?, key))
     }
 

@@ -1294,7 +1294,9 @@ both the plain fetch failure and the silent fall back to a default
   never written into the place or the Argon project. Nodes, pins and the
   toolbar carry screen-reader labels, Tab and the arrows walk the nodes in
   run order, Enter edits a field, Shift+F10 opens a node's menu.
-- [x] **A launcher: API key setup wizard, Home, Roblox publishing.** A
+- [x] **A launcher: API key setup wizard, Home, Roblox publishing.**
+  (The key wizard is gone since v0.3.5: first run signs in with Roblox
+  instead, see Platform.) A
   bare `rbxstudio` opens the wizard on first launch (no key stored) and
   Home after that; `rbxstudio <file>` still opens the editor directly.
   - **Setup wizard**: walks the Creator Dashboard's real steps (deep
@@ -3816,6 +3818,26 @@ and written down as goldens. Plan and status in
   `ControllerManager` character controllers.
 
 ### Platform
+- [x] **Sign in with Roblox, no API key** (`rbx_cloud::session`): the
+  first run is one Quick Log In step (code, link, QR) and every feature
+  that used the Open Cloud key goes through the signed-in session now:
+  Home's games and groups, opening, saving, version history, game and
+  place settings, voice, server restarts, inventory, Toolbox search and
+  insert, uploads (decals, meshes, Freeze, Figma, UGC), avatars, Local
+  Run's web reads, Team Create joins. One auth layer does CSRF and its
+  retry, surfaces Roblox's challenge and 2-step answers, notices expiry
+  and brings sign-in back, and only ever attaches the session to https
+  `roblox.com` hosts. The session lives in the OS keyring only, per
+  account, and sign-out wipes it everywhere. A key an older version
+  stored is offered for removal, not deleted, while the routes below
+  still need it.
+- [ ] **Key-only routes left**: publishing a place live (Published),
+  Open Cloud data stores, ordered data stores, memory stores, messaging
+  and Luau execution have no signed-in route I could find (tried
+  Upload.ashx, universes/v1 with the cookie, the gamepersistence v2
+  routes need Studio API access). They still read `RBX_API_KEY` or the
+  old stored key, with no key UI. Studio's own formats for them need a
+  look before they can move.
 - [x] **Offline mode** (`rbx_net`): every outside request goes through
   one gate, which refuses at once while offline (no network detected,
   Settings › Account's switch, or `RBX_NATIVE_OFFLINE=1`) and re-probes

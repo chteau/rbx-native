@@ -341,7 +341,7 @@ fn run(
         .filter(|id| !known.contains_key(id))
         .collect();
     let answers = if ask && !unknown.is_empty() {
-        rbx_cloud::Client::new(None).asset_presences(&unknown)
+        rbx_cloud::Client::anonymous().asset_presences(&unknown)
     } else {
         Vec::new()
     };

@@ -39,7 +39,6 @@ robloxpublish-place-unknown = Marteze eo bet lakaet ar pellgas d'al lec'h { $pla
 robloxpublish-try-again = Klask en-dro
 robloxpublish-cancel = Nullañ
 # Fazioù
-robloxpublish-key-cannot-read = N'hall ket an alc'hwez API lenn al lec'h-mañ: { $scope } a zo ezhomm war ar c'hoari-mañ — Home › Manage key. ({ $error })
 robloxpublish-no-such-version = N'eus ket eus al lec'h pe an handelv-se war Roblox. ({ $error })
 robloxpublish-no-download-dir = teuliad kefluniañ ebet da bellgargañ ennañ
 robloxpublish-editor-not-started = n'eus ket bet gallet loc'hañ an aozer: { $message }

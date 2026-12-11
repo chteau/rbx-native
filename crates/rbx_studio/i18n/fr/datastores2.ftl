@@ -22,12 +22,11 @@ datastores2-working = Traitement…
 datastores2-empty-title = Aucune expérience à parcourir
 datastores2-empty-body = Cet emplacement n’est pas lié à Roblox et aucun bac à sable Play n’est défini (Paramètres › Compte). Choisissez une de vos expériences pour parcourir ses données.
 datastores2-choose-experience = Choisir une expérience…
-datastores2-manage-key = Gérer la clé
 # Failure panels and lists
 datastores2-problem-scope-title = La clé API ne permet pas encore cette action
 datastores2-problem-scope-detail = Ajoutez l’autorisation sur le Creator Dashboard, ou donnez à la clé accès à cette expérience.
 datastores2-problem-no-key-title = Aucune clé Open Cloud
-datastores2-problem-no-key-detail = Ajoutez une clé API pour parcourir et modifier les magasins de données.
+datastores2-problem-no-key-detail = Roblox n’a pas encore de route connectée pour les magasins de données. Définissez RBX_API_KEY avec une clé Open Cloud pour les parcourir et les modifier.
 datastores2-problem-rate-title = Roblox limite les requêtes de cette expérience
 datastores2-problem-rate-detail = Patientez un instant, puis réessayez.
 datastores2-problem-other-title = Chargement impossible

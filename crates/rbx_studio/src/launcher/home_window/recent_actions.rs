@@ -4,9 +4,7 @@
 
 use gpui_kit::*;
 
-use rbx_cloud::heartbeats::SessionCookie;
-
-use super::{Dialog, HomeWindow, Shared};
+use super::{Dialog, HomeWindow};
 use crate::cli::Configure;
 use crate::home::{self, RecentPlace};
 use crate::settings::Settings;
@@ -141,14 +139,7 @@ impl HomeWindow {
         cx.spawn(async move |this, cx| {
             let session = crate::key_store::read_session(cx).await.ok().flatten();
             let _ = this.update(cx, |this, cx| {
-                let changed = this.session.as_ref().map(SessionCookie::expose_secret)
-                    != session.as_ref().map(SessionCookie::expose_secret);
                 this.session = session;
-                // The first read too, which "Shared with me" waits on.
-                let waiting = matches!(this.shared, Shared::SignedOut | Shared::Loading);
-                if changed || (waiting && !this.shared_refreshing) {
-                    this.reload_shared(cx);
-                }
                 cx.notify();
             });
         })

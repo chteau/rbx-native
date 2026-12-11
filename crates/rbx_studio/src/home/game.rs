@@ -11,17 +11,13 @@ use std::path::PathBuf;
 
 use rbx_cloud::{Client, Experience};
 
-use super::{
-    link_key, links_path, place_file, places_dir, read_links, write_atomic, Format, Link, OpenError,
-};
+use super::{link_key, links_path, places_dir, read_links, write_atomic, Format, Link, OpenError};
 use crate::shell::game::manifest::{self, Manifest, PlaceEntry};
 
 /// Downloads what is missing, links every place, writes the manifest and
-/// returns its path. The experience's start place comes first. `session`
-/// downloads through the web sign-in, as [`super::place_file`] does.
+/// returns its path. The experience's start place comes first.
 pub(crate) fn open_whole_game(
     client: &Client,
-    session: Option<&rbx_cloud::heartbeats::SessionCookie>,
     experience: &Experience,
 ) -> Result<PathBuf, OpenError> {
     let dir = places_dir().ok_or(t!("home-no-download-dir").to_string())?;
@@ -42,7 +38,9 @@ pub(crate) fn open_whole_game(
         let path = match existing {
             Some(path) => path,
             None => {
-                let bytes = place_file(client, session, place.id)?;
+                let bytes = client
+                    .download_place(place.id)
+                    .map_err(OpenError::from_cloud)?;
                 let ext = match Format::sniff(&bytes) {
                     Format::Binary => "rbxl",
                     Format::Xml => "rbxlx",

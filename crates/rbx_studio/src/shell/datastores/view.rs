@@ -346,26 +346,15 @@ impl DataStoresWindow {
                             .child(t!("datastores2-empty-body")),
                     )
                     .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .child(
-                                ui::button(
-                                    "ds-choose-experience",
-                                    t!("datastores2-choose-experience"),
-                                    Weight::Primary,
-                                    false,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.pick_experience(cx))),
+                        h_flex().gap(px(8.)).child(
+                            ui::button(
+                                "ds-choose-experience",
+                                t!("datastores2-choose-experience"),
+                                Weight::Primary,
+                                false,
                             )
-                            .child(
-                                ui::button(
-                                    "ds-manage-key-empty",
-                                    t!("datastores2-manage-key"),
-                                    Weight::Secondary,
-                                    false,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
-                            ),
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_experience(cx))),
+                        ),
                     ),
             )
             .into_any_element()

@@ -27,15 +27,15 @@ pub(crate) fn mock_enabled() -> bool {
     std::env::var_os(MOCK_VARIABLE).is_some_and(|v| !v.is_empty())
 }
 
-/// The mock when it is on, else the stored key's client; `None` without
-/// a key.
+/// The mock when it is on, else the signed-in client; `None` signed out.
 pub(crate) fn connect() -> Option<Box<dyn IconApi>> {
     if mock_enabled() {
         return Some(Box::new(Mock {
             applied: super::store::root()?.join("mock-applied"),
         }));
     }
-    rbx_cloud::ApiKey::from_env_or_config().map(|key| Box::new(Cloud(Client::new(Some(key)))) as _)
+    let client = Client::signed_in();
+    client.is_signed_in().then(|| Box::new(Cloud(client)) as _)
 }
 
 struct Cloud(Client);

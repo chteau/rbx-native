@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
-use rbx_cloud::{ApiKey, Client, Owner};
+use rbx_cloud::{Client, Owner};
 
 /// Who gets a badge in this run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub(super) fn store<T: serde::Serialize>(name: &str, value: &T) {
 /// noobs with no account) in the experience `universe` (0 when the place isn't published): asked of
 /// Roblox, the cache standing in for what it can't answer.
 pub(crate) fn resolve(universe: u64, player: i64) -> Badges {
-    let client = Client::new(ApiKey::from_env_or_config());
+    let client = Client::signed_in();
     let mut owners: HashMap<u64, HashSet<i64>> = load("owners.json");
     if universe != 0 {
         let creator = client

@@ -2,7 +2,6 @@
 misc7-sandbox-setting = Einstellungen › Konto › Spielen
 misc7-sandbox-origin = „Spielen“ veröffentlicht Testkopien in Ihrem Sandbox-Erlebnis (Ort { $place }): { $url }. Sie können das unter { $setting } ändern.
 misc7-sandbox-list-failed = Es konnte nicht nach einer vorhandenen Sandbox gesucht werden ({ $err }). Fügen Sie stattdessen unter { $setting } einen Ortslink ein.
-misc7-sandbox-no-key = „Spielen“ benötigt einen API-Schlüssel, um die Sandbox zu erstellen. Fügen Sie unter Einstellungen › Konto einen hinzu oder unter { $setting } einen Ortslink ein.
 misc7-sandbox-no-sign-in = Zum Erstellen der Sandbox ist Ihre Roblox-Anmeldung erforderlich. Melden Sie sich unter Einstellungen › Konto an oder fügen Sie unter { $setting } einen Ortslink ein.
 misc7-sandbox-sign-in-expired = Ihre Roblox-Anmeldung ist abgelaufen: Melden Sie sich unter Einstellungen › Konto erneut an.
 misc7-sandbox-refused = Roblox hat das Erstellen der Sandbox abgelehnt ({ $err }). Fügen Sie stattdessen unter { $setting } einen Ortslink ein.

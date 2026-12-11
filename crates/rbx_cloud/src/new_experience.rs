@@ -79,10 +79,25 @@ pub fn own_experiences(cookie: &SessionCookie) -> Result<Vec<OwnExperience>, Clo
     own_experiences_at(DEVELOP, cookie)
 }
 
+/// Every experience group `group_id` owns, private ones included
+/// (`develop` `GET /v1/groups/{id}/universes`), for a member who can manage
+/// the group's games.
+pub(crate) fn group_universes(
+    cookie: &SessionCookie,
+    group_id: u64,
+) -> Result<Vec<OwnExperience>, CloudError> {
+    universe_pages(&format!("{DEVELOP}/v1/groups/{group_id}/universes"), cookie)
+}
+
 fn own_experiences_at(
     root: &str,
     cookie: &SessionCookie,
 ) -> Result<Vec<OwnExperience>, CloudError> {
+    universe_pages(&format!("{root}/v1/user/universes"), cookie)
+}
+
+/// Every page of a develop universe listing at `url`.
+fn universe_pages(url: &str, cookie: &SessionCookie) -> Result<Vec<OwnExperience>, CloudError> {
     #[derive(Deserialize)]
     struct Item {
         id: u64,
@@ -104,7 +119,6 @@ fn own_experiences_at(
         #[serde(rename = "nextPageCursor")]
         next: Option<String>,
     }
-    let url = format!("{root}/v1/user/universes");
     let mut found = Vec::new();
     let mut cursor = String::new();
     for _ in 0..PAGES {
@@ -112,7 +126,7 @@ fn own_experiences_at(
         if !cursor.is_empty() {
             query.push(("cursor", cursor.as_str()));
         }
-        let page: Page = serde_json::from_slice(&web::send(cookie, Method::Get, &url, &query)?)?;
+        let page: Page = serde_json::from_slice(&web::send(cookie, Method::Get, url, &query)?)?;
         found.extend(page.data.into_iter().filter_map(|item| {
             let experience = Experience {
                 universe_id: item.id,
@@ -226,7 +240,7 @@ mod tests {
     use crate::web::serve::serve;
 
     fn cookie() -> SessionCookie {
-        SessionCookie::new("test-cookie")
+        SessionCookie::mock()
     }
 
     fn json(request: &str) -> serde_json::Value {

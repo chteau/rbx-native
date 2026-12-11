@@ -24,7 +24,7 @@ fn main() {
     let place: u64 = a[1].parse().unwrap();
     let cookie = rbx_cloud::keyring::stored_session().expect("no sign-in");
     let mut r = Replica::connect(
-        cookie.expose_secret().to_string(),
+        cookie.clone(),
         place,
         rbx_tc::builds::Builds::compiled().attempts(None),
     );

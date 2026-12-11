@@ -47,7 +47,7 @@ pub(super) fn fetch_clip_with(
 pub(in crate::shell) fn fetch_clip(id: u64) -> Result<Clip, String> {
     let cache = AssetCache::new(None).ok();
     fetch_clip_with(cache.as_ref(), id, |id| {
-        let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+        let client = rbx_cloud::Client::signed_in();
         client
             .asset(id)
             .map(|content| content.bytes)

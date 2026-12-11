@@ -5,7 +5,7 @@
 //! (saves echo the edits back) and `=<HTTP status>` fails the load with it,
 //! for scripted captures; neither touches the network.
 
-use rbx_cloud::{ApiKey, Client, CloudError};
+use rbx_cloud::{Client, CloudError};
 
 use super::model::{Remote, Updates};
 use crate::home::Link;
@@ -42,9 +42,9 @@ pub(super) fn load(link: &Link) -> Result<Remote, String> {
 
 /// Sends each non-empty update in `updates` (experience, then root place,
 /// then place) and returns the settings Roblox holds afterwards. The first
-/// refusal stops the rest: it comes back as a sentence naming the scope
-/// it needed for a 401/403 (`universe:write` or `universe.place:write`),
-/// and saying the place is open in Team Create for a 409, together with
+/// refusal stops the rest: it comes back as a sentence saying the account
+/// can't edit the experience for a 403, signed out for a 401, and that the
+/// place is open in Team Create for a 409, together with
 /// the settings as the earlier requests left them (boxed: large), so the caller can tell
 /// what did land. The sentence lists those parts when there are any.
 pub(super) fn save(
@@ -60,11 +60,8 @@ pub(super) fn save(
     let root_id = remote.experience.root_place_id;
     let mut next = remote.clone();
     let mut saved: Vec<&str> = Vec::new();
-    let refused = |next: &Remote, saved: &[&str], e: &CloudError, scope: &str| {
-        let mut text = client
-            .refusal_reason(e, universe, scope)
-            .map(|why| format!("{why} ({e})"))
-            .unwrap_or_else(|| describe(e, scope));
+    let refused = |next: &Remote, saved: &[&str], e: &CloudError| {
+        let mut text = describe(e);
         if !saved.is_empty() {
             text.push(' ');
             text.push_str(&t!("gamesettings3-saved-before", parts = saved.join(", ")));
@@ -74,14 +71,14 @@ pub(super) fn save(
     if !updates.experience.is_empty() {
         match client.update_experience_settings(universe, &updates.experience) {
             Ok(fresh) => next.experience = fresh,
-            Err(e) => return Err(refused(&next, &saved, &e, "universe:write")),
+            Err(e) => return Err(refused(&next, &saved, &e)),
         }
         saved.push(t!("gamesettings3-part-experience"));
     }
     if !updates.root_place.is_empty() {
         match client.update_place_settings(universe, root_id, &updates.root_place) {
             Ok(fresh) => next.root_place = fresh,
-            Err(e) => return Err(refused(&next, &saved, &e, "universe.place:write")),
+            Err(e) => return Err(refused(&next, &saved, &e)),
         }
         next.experience.display_name = next.root_place.display_name.clone();
         next.experience.description = next.root_place.description.clone();
@@ -90,7 +87,7 @@ pub(super) fn save(
     if !updates.place.is_empty() {
         match client.update_place_settings(universe, link.place_id, &updates.place) {
             Ok(fresh) => next.place = fresh,
-            Err(e) => return Err(refused(&next, &saved, &e, "universe.place:write")),
+            Err(e) => return Err(refused(&next, &saved, &e)),
         }
     }
     if link.place_id == root_id {
@@ -100,34 +97,32 @@ pub(super) fn save(
 }
 
 fn client() -> Result<Client, String> {
-    ApiKey::from_env_or_config()
-        .map(|key| Client::new(Some(key)))
-        .ok_or_else(|| t!("gamesettings3-no-key").to_string())
-}
-
-/// A failed read: the GETs list no write scope, so a 401/403 means the key
-/// lacks access to this experience rather than a scope.
-fn describe_read(err: &CloudError) -> String {
-    match err {
-        CloudError::Http {
-            status: 401 | 403, ..
-        }
-        | CloudError::Refused {
-            status: 401 | 403, ..
-        } => {
-            t!("gamesettings3-key-cant-read", err = err)
-        }
-        _ => describe(err, ""),
+    let client = Client::signed_in();
+    if client.is_signed_in() {
+        Ok(client)
+    } else {
+        Err(t!("gamesettings3-signed-out").to_string())
     }
 }
 
-fn describe(err: &CloudError, scope: &str) -> String {
+/// A failed read: a 403 means the account can't reach this experience.
+fn describe_read(err: &CloudError) -> String {
+    match err {
+        CloudError::Http { status: 403, .. } | CloudError::Refused { status: 403, .. } => {
+            t!("gamesettings3-cant-read", err = err)
+        }
+        _ => describe(err),
+    }
+}
+
+fn describe(err: &CloudError) -> String {
     let status = match err {
         CloudError::Http { status, .. } | CloudError::Refused { status, .. } => Some(*status),
         _ => None,
     };
     let base = match (status, err) {
-        (Some(401 | 403), _) => t!("gamesettings3-key-needs-scope", scope = scope),
+        (Some(401), _) | (_, CloudError::NotSignedIn) => t!("gamesettings3-signed-out").to_string(),
+        (Some(403), _) => t!("gamesettings3-cant-edit").to_string(),
         (Some(404), _) => t!("gamesettings3-not-found").to_string(),
         (Some(409), _) => t!("gamesettings3-open-in-team-create").to_string(),
         (_, CloudError::Refused { message, .. }) => message.clone(),
@@ -203,13 +198,10 @@ fn apply_place(place: &mut rbx_cloud::PlaceSettings, update: &rbx_cloud::PlaceUp
 }
 
 fn mock_failure(status: u16) -> String {
-    describe(
-        &CloudError::Http {
-            status,
-            url: "mock://game-settings".to_string(),
-        },
-        "universe:write",
-    )
+    describe(&CloudError::Http {
+        status,
+        url: "mock://game-settings".to_string(),
+    })
 }
 
 fn mock_remote() -> Remote {
@@ -278,11 +270,11 @@ mod tests {
         assert!(mock_save("403", &mock_remote(), &Updates::default())
             .unwrap_err()
             .1
-            .contains("universe:write"));
+            .contains("can’t edit"));
         let read = describe_read(&CloudError::Http {
             status: 403,
             url: String::new(),
         });
-        assert!(read.contains("granted access") && !read.contains(":write"));
+        assert!(read.contains("can’t read") && !read.contains(":write"));
     }
 }

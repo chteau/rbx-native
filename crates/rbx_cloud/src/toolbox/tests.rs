@@ -89,7 +89,8 @@ fn search_sends_the_documented_query() {
         );
         String::from_utf8_lossy(&request).to_string()
     });
-    let client = Client::new(Some(crate::ApiKey::new("k"))).with_apis_root(root);
+    let client =
+        Client::with_session(crate::heartbeats::SessionCookie::mock()).with_apis_root(root);
     let page = client
         .search_creator_store(&StoreSearch {
             query: "tree".into(),
@@ -113,19 +114,22 @@ fn search_sends_the_documented_query() {
     );
     assert!(line.contains("includeOnlyVerifiedCreators=false"), "{line}");
     assert!(line.contains("maxPageSize=100"), "{line}");
-    assert!(head.to_lowercase().contains("x-api-key: k"), "{head}");
+    assert!(
+        head.to_lowercase()
+            .contains("cookie: .roblosecurity=rbx-native-mock-session"),
+        "{head}"
+    );
 }
 
 /// The calls `search_asset` and `insert_asset` make, against Roblox:
-/// `RBX_API_KEY=… cargo test -p rbx_cloud live_asset_tools -- --ignored`.
-/// The key needs `creator-store-product:read` and `user.inventory-item:read`.
+/// `cargo test -p rbx_cloud live_asset_tools -- --ignored`, signed in.
 #[test]
 #[ignore]
 fn live_asset_tools() {
-    let Some(key) = crate::ApiKey::from_env_or_config() else {
-        return eprintln!("RBX_API_KEY is not set; skipped");
-    };
-    let client = Client::new(Some(key));
+    let client = Client::signed_in();
+    if !client.is_signed_in() {
+        return eprintln!("not signed in; skipped");
+    }
     let search = StoreSearch {
         query: "crate".to_owned(),
         page_size: 3,
@@ -139,7 +143,7 @@ fn live_asset_tools() {
         first.name
     );
 
-    let owner = client.introspect().unwrap().authorized_user_id;
+    let owner = client.whoami().unwrap().id;
     let inventory = client.inventory_assets(owner, &["MODEL"], 3, None).unwrap();
     eprintln!(
         "{} inventory models on the first page",

@@ -1,5 +1,4 @@
-//! My Games' notes and the add-by-link row: the partial-listing warning,
-//! the group-off note, the empty state.
+//! My Games' add-by-link row and its empty state.
 
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{h_flex, v_flex};
@@ -11,63 +10,6 @@ use crate::launcher::ui::{self, Weight};
 use crate::tokens;
 
 impl HomeWindow {
-    pub(super) fn partial_note(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .items_start()
-            .gap(px(12.))
-            .pt(px(12.))
-            .px(px(14.))
-            .pb(px(14.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(tokens::border())
-            .bg(ui::panel2())
-            .child(
-                div()
-                    .pt(px(1.))
-                    .text_color(tokens::warning())
-                    .child(ui::icon("triangle-alert", 16.)),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(10.))
-                    .child(
-                        h_flex()
-                            .items_start()
-                            .gap(px(12.))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap(px(1.))
-                                    .child(
-                                        ui::text(12.5, 17.)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(tokens::text())
-                                            .child(t!("launcher2-private-hidden-title")),
-                                    )
-                                    .child(
-                                        ui::text(12., 17.)
-                                            .text_color(tokens::text2())
-                                            .child(t!("launcher2-private-hidden-body")),
-                                    ),
-                            )
-                            .child(
-                                ui::button(
-                                    "note-manage",
-                                    t!("launcher2-manage-key"),
-                                    Weight::Secondary,
-                                    true,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
-                            ),
-                    )
-                    .child(self.link_row(cx)),
-            )
-    }
-
     /// The 420 px link field, Add, and the error line under them.
     pub(super) fn link_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.link_state.clone();
@@ -188,65 +130,11 @@ impl HomeWindow {
                                 .text_color(ui::accent())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .cursor_pointer()
-                                .child(t!("launcher2-manage-key"))
-                                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
+                                .child(t!("launcher2-account"))
+                                .on_click(cx.listener(|this, _, _, cx| this.account_settings(cx))),
                         )
                     })
             }))
-    }
-
-    pub(super) fn groups_off_note(
-        &self,
-        width: Option<f32>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        h_flex()
-            .when_some(width, |this, w| this.w(px(w)))
-            .items_center()
-            .gap(px(12.))
-            .py(px(12.))
-            .px(px(14.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(tokens::border())
-            .bg(ui::panel2())
-            .child(div().text_color(ui::accent()).child(ui::icon("users", 16.)))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(1.))
-                    .child(
-                        ui::text(12.5, 17.)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tokens::text())
-                            .child(t!("launcher2-groups-off-title")),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap(px(4.))
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(tokens::text2())
-                            .child(t!("launcher2-groups-off-before-scope"))
-                            .child(
-                                ui::mono(11., 17.)
-                                    .text_color(tokens::text())
-                                    .child("legacy-group:manage"),
-                            )
-                            .child(t!("launcher2-groups-off-after-scope")),
-                    ),
-            )
-            .child(
-                ui::button(
-                    "groups-manage",
-                    t!("launcher2-manage-key"),
-                    Weight::Secondary,
-                    true,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
-            )
     }
 
     pub(super) fn empty_state(
@@ -256,76 +144,55 @@ impl HomeWindow {
         with_link: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        v_flex()
-            .gap(px(20.))
-            .child(
-                v_flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(12.))
-                    .pt(px(64.))
-                    .pb(px(8.))
-                    .child(
-                        h_flex()
-                            .size(px(56.))
-                            .rounded(px(14.))
-                            .bg(ui::panel2())
-                            .border_1()
-                            .border_color(tokens::border())
-                            .items_center()
-                            .justify_center()
-                            .text_color(tokens::text2())
-                            .child(ui::icon("folder", 22.)),
-                    )
-                    .child(
-                        ui::text(16., 22.)
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(tokens::text())
-                            .child(title),
-                    )
-                    .child(
-                        ui::text(12.5, 19.)
-                            .max_w(px(480.))
-                            .text_center()
-                            .text_color(tokens::text2())
-                            .child(text),
-                    )
-                    .when(with_link, |this| {
-                        this.child(div().mt(px(6.)).child(self.link_row(cx)))
-                    })
-                    .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .mt(px(4.))
-                            .child(
-                                ui::icon_button(
-                                    "empty-manage",
-                                    "key-round",
-                                    t!("launcher2-manage-key"),
-                                    Weight::Secondary,
-                                    false,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
-                            )
-                            .child(
-                                ui::external_button(
-                                    "empty-dashboard",
-                                    t!("launcher2-open-dashboard"),
-                                    Weight::Secondary,
-                                    false,
-                                )
-                                .on_click(|_, _, cx| {
-                                    cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL)
-                                }),
-                            ),
-                    ),
-            )
-            .when(self.groups_off(), |this| {
-                this.child(
+        v_flex().gap(px(20.)).child(
+            v_flex()
+                .flex_none()
+                .items_center()
+                .gap(px(12.))
+                .pt(px(64.))
+                .pb(px(8.))
+                .child(
                     h_flex()
+                        .size(px(56.))
+                        .rounded(px(14.))
+                        .bg(ui::panel2())
+                        .border_1()
+                        .border_color(tokens::border())
+                        .items_center()
                         .justify_center()
-                        .child(self.groups_off_note(Some(640.), cx)),
+                        .text_color(tokens::text2())
+                        .child(ui::icon("folder", 22.)),
                 )
-            })
+                .child(
+                    ui::text(16., 22.)
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens::text())
+                        .child(title),
+                )
+                .child(
+                    ui::text(12.5, 19.)
+                        .max_w(px(480.))
+                        .text_center()
+                        .text_color(tokens::text2())
+                        .child(text),
+                )
+                .when(with_link, |this| {
+                    this.child(div().mt(px(6.)).child(self.link_row(cx)))
+                })
+                .child(
+                    h_flex().gap(px(8.)).mt(px(4.)).child(
+                        ui::external_button(
+                            "empty-dashboard",
+                            t!("launcher2-open-creator-hub"),
+                            Weight::Secondary,
+                            false,
+                        )
+                        .on_click(|_, _, cx| cx.open_url(CREATIONS_URL)),
+                    ),
+                ),
+        )
     }
 }
+
+/// Creator Hub's list of the signed-in account's experiences.
+const CREATIONS_URL: &str = "https://create.roblox.com/dashboard/creations";

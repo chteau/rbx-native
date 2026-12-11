@@ -18,7 +18,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use rbx_cloud::{ApiKey, AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client};
+use rbx_cloud::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client};
 use rbx_dom::{Ref, Variant, WeakDom};
 use serde::{Deserialize, Serialize};
 
@@ -90,19 +90,20 @@ fn rig_builder_noob() -> Option<WeakDom> {
 /// The avatar lookups for a run that restarts (a teleport), its player
 /// already resolved.
 pub(super) fn lookups() -> StudioAvatars {
-    StudioAvatars::new(Client::new(ApiKey::from_env_or_config()))
+    StudioAvatars::new(Client::signed_in())
 }
 
 pub(super) fn resolve() -> (Player, StudioAvatars) {
-    let key = ApiKey::from_env_or_config();
-    let avatars = StudioAvatars::new(Client::new(key.clone()));
-    if key.is_none() || std::env::var("RBX_STUDIO_LOCAL_PLAYER").is_ok_and(|v| v == "noob") {
-        let note = t!("localrun2-noob-no-key").to_owned();
+    let avatars = StudioAvatars::new(Client::signed_in());
+    if !avatars.client.is_signed_in()
+        || std::env::var("RBX_STUDIO_LOCAL_PLAYER").is_ok_and(|v| v == "noob")
+    {
+        let note = t!("localrun2-noob-signed-out").to_owned();
         return (noob(note), avatars);
     }
-    let player = match avatars.client.introspect() {
-        Ok(info) => {
-            let user = info.authorized_user_id;
+    let player = match avatars.client.whoami() {
+        Ok(account) => {
+            let user = account.id;
             match avatars.online(user) {
                 Ok(fetched) => {
                     avatars.player(user, &fetched, &t!("localrun2-playing-as", name = "{name}"))
@@ -118,7 +119,7 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
             }
         }
         Err(err @ (rbx_cloud::CloudError::Http { .. } | rbx_cloud::CloudError::Refused { .. })) => {
-            noob(t!("localrun2-key-refused", err = err))
+            noob(t!("localrun2-sign-in-refused", err = err))
         }
         Err(_) => match last_user().and_then(|user| Some((user, avatars.cached(user)?))) {
             Some((user, fetched)) => avatars.player(
@@ -138,13 +139,12 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
 /// wears. Blocking (network). The note says whose avatar it is.
 pub(super) fn pack_seeds() -> (Vec<u64>, String) {
     let mut ids = RigOptions::rig_builder_block().asset_ids();
-    let key = ApiKey::from_env_or_config();
-    if key.is_none() {
+    let avatars = StudioAvatars::new(Client::signed_in());
+    if !avatars.client.is_signed_in() {
         return (ids, t!("localrun2-pack-not-signed-in").to_owned());
     }
-    let avatars = StudioAvatars::new(Client::new(key));
-    let user = match avatars.client.introspect() {
-        Ok(info) => info.authorized_user_id,
+    let user = match avatars.client.whoami() {
+        Ok(account) => account.id,
         Err(err) => return (ids, t!("localrun2-pack-failed", why = err)),
     };
     if let Err(why) = avatars.online(user) {

@@ -19,7 +19,7 @@ updateplanning-cancelled-status = Annulée : l’icône actuelle reste telle qu
 # Icons and timers
 updateplanning-new-icon = Nouvelle icône
 updateplanning-fetching = Récupération de l’icône actuelle…
-updateplanning-no-key = Ajoutez une clé API pour récupérer l’icône
+updateplanning-no-key = Connectez-vous avec Roblox pour récupérer l’icône
 updateplanning-no-approved-icon = Roblox n’a pas encore d’icône approuvée pour cette expérience
 updateplanning-fetch-failed = Impossible de récupérer l’icône : { $error }
 updateplanning-choose-image = Choisir une image

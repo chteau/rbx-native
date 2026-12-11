@@ -16,7 +16,6 @@ launcher2-downloading = O pellgargañ…
 launcher2-opening-title = O tigeriñ { $name }
 launcher2-downloading-body = O pellgargañ al lec'h embannet. Digeriñ a raio en aozer pa vo echu.
 launcher2-opening-body = O kargañ al lec'h en aozer.
-launcher2-manage-key = Merañ an alc'hwez
 launcher2-close = Serriñ
 launcher2-try-again = Klask en-dro
 launcher2-error-download-body = Roblox en deus nac'het ar pellgargañ. N’eo ket bet cheñchet hoc'h eilenn lec'hel, ma’z eus unan.
@@ -32,7 +31,7 @@ launcher2-group-fallback = Strollad { $id }
 launcher2-group-empty = N’en deus ar strollad-mañ c'hoari foran ebet.
 launcher2-no-match = C'hoari ebet a glot.
 launcher2-empty-title = C'hoari ebet da ziskouez
-launcher2-empty-body = Gwelet a ra hoc'h alc'hwez an holl c'hoarioù a zo deoc'h, foran ha prevez. Embannit ul lec'h nevez, pe ouzhpennit unan a c'hallit kemmañ dre e ID pe e liamm.
+launcher2-empty-body = Ho kont a wel an holl esperiañsoù a zo deoc'h, foran ha prevez. Embannit ul lec'h nevez, pe ouzhpennit unan a c'hallit kemmañ dre e ID lec'h pe e liamm.
 launcher2-updating = O hizivaat…
 launcher2-open-all-places = Digeriñ an holl lec'hioù evel ur c'hoari
 launcher2-open-dashboard-tooltip = Digeriñ war ar Creator Dashboard
@@ -56,16 +55,9 @@ launcher2-create-title = Krouiñ ur c'hoari nevez
 launcher2-create-body = Roblox a groui ur c'hoari prevez gant ul lec'h loc'hañ, ha goude e vez embannet ar restr-mañ ennañ.
 
 # Ma c'hoarioù › notennoù hag ouzhpennañ dre liamm
-launcher2-private-hidden-title = Kuzhet eo ar c'hoarioù prevez
-launcher2-private-hidden-body = N’hall ket hoc'h alc'hwez lenn ho rollad, setu ne ziskouez Roblox nemet ho c'hoarioù foran. Ouzhpennit Inventory → Read d’an alc'hwez war ar Creator Dashboard, ha gwiriit en-dro. Pe ouzhpennit ur c'hoari dre ID e lec'h pe e liamm.
 launcher2-link-invalid = N’eo ket un ID lec'h pe ul liamm c'hoari Roblox.
 launcher2-link-no-place = Lec'h ebet gant an ID { $id }.
-launcher2-link-no-access = N’hall ket hoc'h alc'hwez digeriñ al lec'h-mañ. N’eo ket deoc'h, pe bevennet eo an alc'hwez da c'hoarioù all.
+launcher2-link-no-access = Ne c'hall ket ho kont digeriñ al lec'h-mañ. N'eo ket deoc'h, ha den n'en deus e rannet ganeoc'h.
 launcher2-link-unreachable = N’eus ket bet gallet tizhout Roblox. Gwiriit ho kevreadur ha klaskit en-dro.
 launcher2-resolving = O klask…
 launcher2-add = Ouzhpennañ
-launcher2-groups-off-title = Lazhet eo c'hoarioù ar strolladoù
-# Diskouezet en-dro d’anv ar skop: "Ouzhpennañ <scope> d’hoc'h alc'hwez…"
-launcher2-groups-off-before-scope = Ouzhpennit
-launcher2-groups-off-after-scope = d’hoc'h alc'hwez evit rollañ c'hoarioù ar strolladoù a verit.
-launcher2-open-dashboard = Digeriñ ar Creator Dashboard

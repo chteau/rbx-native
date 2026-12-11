@@ -180,18 +180,6 @@ impl CloudField {
     pub(super) fn read_only(self) -> bool {
         matches!(self, CloudField::AgeRating | CloudField::Visibility)
     }
-
-    /// The API key scope a save of this field needs.
-    pub(super) fn scope(self) -> &'static str {
-        match self {
-            CloudField::Name
-            | CloudField::Description
-            | CloudField::PlaceName
-            | CloudField::PlaceDescription
-            | CloudField::ServerSize => "universe.place:write",
-            _ => "universe:write",
-        }
-    }
 }
 
 mod place;

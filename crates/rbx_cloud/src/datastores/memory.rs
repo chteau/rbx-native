@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::{answer, list_of, next_token, segment, Page};
-use crate::client::Method;
+use crate::client::{Auth, Method};
 use crate::{Client, CloudError};
 
 const MAP_READ: &str = "memory-store.sorted-map:read";
@@ -128,7 +128,7 @@ impl Client {
                 a.replace('\\', "\\\\").replace('"', "\\\"")
             )
         });
-        let response = self.get_with(&url, true, true, |req| {
+        let response = self.get_with(&url, Auth::Key, true, |req| {
             let mut req = req.query("maxPageSize", "100");
             if let Some(t) = page_token {
                 req = req.query("pageToken", t);
@@ -159,7 +159,7 @@ impl Client {
         key: &str,
     ) -> Result<MapItem, CloudError> {
         let url = format!("{}/{}", self.map_items_url(universe_id, map), segment(key));
-        let response = self.get_with(&url, true, true, |req| req)?;
+        let response = self.get_with(&url, Auth::Key, true, |req| req)?;
         Ok(parse_map_item(&answer(&url, response, MAP_READ)?, key))
     }
 
@@ -210,7 +210,7 @@ impl Client {
         invisibility_seconds: u32,
     ) -> Result<QueueRead, CloudError> {
         let url = format!("{}:read", self.queue_items_url(universe_id, queue));
-        let response = self.get_with(&url, true, true, |req| {
+        let response = self.get_with(&url, Auth::Key, true, |req| {
             req.query("count", count.to_string())
                 .query("allOrNothing", "false")
                 .query("invisibilityWindow", format!("{invisibility_seconds}s"))

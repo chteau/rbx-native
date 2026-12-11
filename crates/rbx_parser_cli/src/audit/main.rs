@@ -99,7 +99,7 @@ fn prepublish_check(dom: &WeakDom, offline: bool) -> Vec<Finding> {
     let answers = if offline {
         Vec::new()
     } else {
-        rbx_cloud::Client::new(None).asset_presences(&ids)
+        rbx_cloud::Client::anonymous().asset_presences(&ids)
     };
     // No answer at all is offline: every id not checked.
     let presence: Option<HashMap<u64, Presence>> = answers.iter().any(Option::is_some).then(|| {

@@ -1,10 +1,10 @@
-//! `GET /assets/v1/assets/{id}`: an asset's type, name and description
-//! through the Assets API, so callers can tell what an id is before fetching
-//! its bytes. Needs the `asset:read` scope.
+//! `GET /assets/user-auth/v1/assets/{id}`: an asset's type, name and
+//! description through the Assets API as the signed-in user, so callers
+//! can tell what an id is before fetching its bytes.
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 use crate::parallel::fan_out;
 
@@ -51,8 +51,8 @@ struct CreatorRaw {
 
 impl Client {
     pub fn asset_metadata(&self, asset_id: u64) -> Result<AssetMetadata, CloudError> {
-        let url = self.apis_url(&format!("/assets/v1/assets/{asset_id}"));
-        let response = self.get_raw(&url, true, true)?;
+        let url = self.apis_url(&format!("/assets/user-auth/v1/assets/{asset_id}"));
+        let response = self.get_raw(&url, Auth::Session, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 &url,
@@ -155,7 +155,8 @@ mod tests {
             );
             String::from_utf8_lossy(&request).to_string()
         });
-        let client = Client::new(Some(crate::ApiKey::new("k"))).with_apis_root(root);
+        let client =
+            Client::with_session(crate::heartbeats::SessionCookie::mock()).with_apis_root(root);
         let meta = client.asset_metadata(42).unwrap();
         assert_eq!(
             meta,
@@ -168,7 +169,14 @@ mod tests {
             }
         );
         let head = seen.join().unwrap();
-        assert!(head.starts_with("GET /assets/v1/assets/42 "), "{head}");
-        assert!(head.to_lowercase().contains("x-api-key: k"), "{head}");
+        assert!(
+            head.starts_with("GET /assets/user-auth/v1/assets/42 "),
+            "{head}"
+        );
+        assert!(
+            head.to_lowercase()
+                .contains("cookie: .roblosecurity=rbx-native-mock-session"),
+            "{head}"
+        );
     }
 }

@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::*;
-use crate::launcher::home_window::{HomeWindow, KeyState, Page};
+use crate::launcher::home_window::{HomeWindow, Page, SignIn};
 use crate::launcher::ui::{self};
 use crate::tokens;
 
@@ -214,7 +214,7 @@ impl HomeWindow {
     }
 
     pub(super) fn account_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.has_key() {
+        if !self.signed_in() {
             return v_flex()
                 .gap(px(6.))
                 .p(px(12.))
@@ -226,47 +226,42 @@ impl HomeWindow {
                     h_flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(ui::icon("key-round", 14.).text_color(tokens::text2()))
+                        .child(ui::icon("user-round", 14.).text_color(tokens::text2()))
                         .child(
                             ui::text(12., 16.)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::text())
-                                .child(t!("launcher3-no-api-key")),
+                                .child(t!("launcher3-signed-out")),
                         ),
                 )
                 .child(
                     ui::text(11., 15.)
                         .text_color(tokens::text2())
-                        .child(t!("launcher3-no-api-key-body")),
+                        .child(t!("launcher3-signed-out-body")),
                 )
                 .child(
                     ui::text(11.5, 16.)
-                        .id("sidebar-set-up")
+                        .id("sidebar-sign-in")
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ui::accent())
                         .cursor_pointer()
                         .hover(|this| tokens::hover_fx(this).text_color(tokens::text()))
-                        .child(t!("launcher3-set-up-key"))
-                        .on_click(cx.listener(|this, _, window, cx| this.set_up_key(window, cx))),
+                        .child(t!("launcher3-sign-in"))
+                        .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
                 )
                 .into_any_element();
         }
-        let (name, status, dot) = match &self.key {
-            KeyState::Ready { owner, report } if report.ready() => {
-                (owner.clone(), t!("launcher3-key-ready"), ui::green())
-            }
-            KeyState::Ready { owner, .. } => {
-                (owner.clone(), t!("launcher3-key-attention"), ui::red())
-            }
+        let (name, status, dot) = match &self.account {
+            SignIn::Ready { owner } => (owner.clone(), t!("launcher3-signed-in"), ui::green()),
             other => {
                 let status = match other {
-                    KeyState::Checking => t!("launcher3-key-checking"),
-                    _ if rbx_net::is_offline() => t!("launcher3-key-offline"),
-                    _ => t!("launcher3-key-failed"),
+                    SignIn::Checking => t!("launcher3-sign-in-checking"),
+                    _ if rbx_net::is_offline() => t!("launcher3-sign-in-offline"),
+                    _ => t!("launcher3-sign-in-unchecked"),
                 };
                 let name = self.known_owner.clone();
                 (
-                    name.unwrap_or_else(|| t!("launcher3-your-key").to_string()),
+                    name.unwrap_or_else(|| t!("launcher3-your-account").to_string()),
                     status,
                     tokens::text3(),
                 )
@@ -328,8 +323,7 @@ impl HomeWindow {
                     ),
             )
             .child(ui::icon("chevron-right", 14.).text_color(tokens::text3()))
-            // The account is Settings › Account's, as in the editor; Roblox
-            // publishing (the key alone) is a button there.
+            // The account is Settings › Account's, as in the editor.
             .on_click(|_, _, cx| crate::open_settings_from_home(Some("account"), cx))
             .into_any_element()
     }

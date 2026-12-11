@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
 const USER_GAMES_URL: &str = "https://games.roblox.com/v2/users";
@@ -71,7 +71,7 @@ impl Client {
         let mut cursor: Option<String> = None;
 
         loop {
-            let response = self.get_with(base_url, false, true, |req| {
+            let response = self.get_with(base_url, Auth::Anonymous, true, |req| {
                 let req = req.query("accessFilter", "Public").query("limit", "50");
                 match &cursor {
                     Some(c) => req.query("cursor", c),

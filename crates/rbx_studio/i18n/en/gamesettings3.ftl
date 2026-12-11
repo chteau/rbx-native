@@ -2,9 +2,6 @@
 gamesettings3-saved-before = Saved before that: { $parts }.
 gamesettings3-part-experience = the experience settings
 gamesettings3-part-root-place = the root place
-gamesettings3-no-key = No Open Cloud API key is set up. Add one from Home › Manage key.
-gamesettings3-key-cant-read = This API key can’t read this experience. Check it is granted access to it in Home › Manage key. ({ $err })
-gamesettings3-key-needs-scope = This key needs { $scope } on this experience — Home › Manage key.
 gamesettings3-not-found = There is no such experience or place.
 gamesettings3-open-in-team-create = The place is open in Team Create; close it there first.
 # Input validation
@@ -35,7 +32,7 @@ gamesettings3-title = Game Settings
 gamesettings3-on-roblox = On Roblox
 gamesettings3-open-cloud-line = Saved to the live experience through Open Cloud.
 gamesettings3-roblox-sign-in = Roblox sign-in
-gamesettings3-sign-in-line = Saved to the live experience with your Roblox sign-in, not the API key.
+gamesettings3-sign-in-line = Saved to the live experience with your Roblox sign-in.
 gamesettings3-listing = Listing
 gamesettings3-in-place-file = In this place file
 gamesettings3-place-file = Place file
@@ -43,7 +40,6 @@ gamesettings3-place-file-line = Saved with this file; Roblox sees it when the pl
 gamesettings3-unreachable = Not reachable from here
 gamesettings3-save = Save
 gamesettings3-cancel = Cancel
-gamesettings3-key-needs = Key needs { $scopes }
 # Playability
 gamesettings3-playability = Playability
 gamesettings3-playability-describe = Private experiences only let in you and people who can edit it. Going private drops everyone in its servers.

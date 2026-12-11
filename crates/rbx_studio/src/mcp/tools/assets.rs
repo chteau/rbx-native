@@ -17,7 +17,8 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-use rbx_cloud::{ApiKey, Client, CloudError};
+use rbx_cloud::heartbeats::SessionCookie;
+use rbx_cloud::{Client, CloudError};
 use serde_json::Value;
 
 use super::Outcome;
@@ -46,21 +47,27 @@ pub(super) fn run(name: &str, arguments: &Value, session: &mut Session) -> Optio
     })
 }
 
-/// A client for the editor's key, or for the mock root.
+/// The editor's signed-in client, or one for the mock root. The MCP client
+/// only ever sees answers: the sign-in stays in this process.
 fn client() -> Result<Client, String> {
     if let Some(root) = mock_root() {
-        return Ok(Client::new(Some(ApiKey::new("mock")))
+        return Ok(Client::with_session(SessionCookie::mock())
             .with_apis_root(root.clone())
+            .with_web_root(root.clone())
             .with_asset_delivery_roots(
                 format!("{root}/asset-delivery/v1/asset"),
                 format!("{root}/asset-delivery-api/v1/assetId"),
             ));
     }
-    let key = ApiKey::from_env_or_config().ok_or(
-        "No Open Cloud API key is set up, and every asset tool calls Roblox with one: add it \
-         from Home \u{203a} Manage key.",
-    )?;
-    Ok(Client::new(Some(key)))
+    let client = Client::signed_in();
+    if !client.is_signed_in() {
+        return Err(
+            "Not signed in to Roblox, and every asset tool calls Roblox as you: sign in \
+             from Settings \u{203a} Account."
+                .to_owned(),
+        );
+    }
+    Ok(client)
 }
 
 fn mock_root() -> Option<String> {
@@ -71,38 +78,29 @@ fn mock_root() -> Option<String> {
     std::env::var(MOCK_VARIABLE).ok()
 }
 
-/// The key owner, whom an upload belongs to and whose inventory is "mine".
+/// The signed-in user, whom an upload belongs to and whose inventory is
+/// "mine".
 fn key_owner(client: &Client) -> Result<u64, String> {
     client
-        .introspect()
-        .map(|info| info.authorized_user_id)
-        .map_err(|err| describe(&err, "asset:read"))
+        .whoami()
+        .map(|account| account.id)
+        .map_err(|err| describe(&err))
 }
 
-/// A cloud failure in words that say what to change; `scope` is the
-/// permission the call needed.
-fn describe(err: &CloudError, scope: &str) -> String {
+/// A cloud failure in words that say what to change.
+fn describe(err: &CloudError) -> String {
     match err {
-        CloudError::Refused {
-            status: 401,
-            message,
-        } if message.contains("Invalid API Key") => {
-            format!(
-                "Roblox doesn\u{2019}t accept the stored API key: it has expired, been revoked \
-                 or was mistyped. Create a new one and add it from Home \u{203a} Manage key. \
-                 ({err})"
-            )
-        }
-        CloudError::Http {
-            status: 401 | 403, ..
-        }
-        | CloudError::Refused {
-            status: 401 | 403, ..
-        }
-        | CloudError::MissingScope { .. }
-        | CloudError::KeyedAssetRefused { .. } => format!(
-            "Roblox refused the API key: it needs the {scope} permission (Home \u{203a} Manage \
-             key). ({err})"
+        CloudError::NotSignedIn
+        | CloudError::Http { status: 401, .. }
+        | CloudError::Refused { status: 401, .. } => format!(
+            "Roblox didn\u{2019}t accept the sign-in: it expired or was signed out. Sign in \
+             again from Settings \u{203a} Account. ({err})"
+        ),
+        CloudError::Http { status: 403, .. }
+        | CloudError::Refused { status: 403, .. }
+        | CloudError::AssetRefused { .. } => format!(
+            "Roblox refused the signed-in account: it can\u{2019}t use this asset or \
+             experience. ({err})"
         ),
         _ => err.to_string(),
     }

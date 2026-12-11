@@ -16,7 +16,7 @@ Kenney publishes hundreds of 3D kits for free under CC0 at https://kenney.nl/ass
 
 ## Importing with `import_model`
 
-`import_model` imports a model and makes it a kit piece in one call: it uploads the file through Open Cloud with the editor's API key (as Model > Import 3D Model does, so the result is a real asset usable in-game), then gathers it into one `Model` named after the asset, anchors every part, scales it to studs, puts its pivot on its base centre at `position`, and tags it `Assistant:<guid>`. The answer names the new Model's `fullPath`.
+`import_model` imports a model and makes it a kit piece in one call: it uploads the file as the editor's signed-in Roblox user (as Model > Import 3D Model does, so the result is a real asset usable in-game), then gathers it into one `Model` named after the asset, anchors every part, scales it to studs, puts its pivot on its base centre at `position`, and tags it `Assistant:<guid>`. The answer names the new Model's `fullPath`.
 
 - A free kit model: `provider` and `id`.
   - `provider: "polyhaven"` with a Poly Haven model slug, the end of its page's address (https://polyhaven.com/a/ArmChair_01 is `id: "ArmChair_01"`). Every Poly Haven asset is CC0. A wrong id answers with close matches.
@@ -25,7 +25,7 @@ Kenney publishes hundreds of 3D kits for free under CC0 at https://kenney.nl/ass
 - `position: [x, y, z]` is where the base centre lands; `parentPath` (for example `ServerStorage.Kit`) is where it goes, Workspace by default.
 - `scale` replaces the default studs per file unit. Defaults: Poly Haven and glTF files are in metres and become studs at 1 stud = 28 cm (x3.57); a Kenney kit is 4.5 studs per unit (its characters stand 1.1 units, so they come out a Roblox character's 5 studs), and 24 for Kenney's city kits (one tile, a road or a small house, becomes 24 studs); OBJ and FBX stay one unit to the stud.
 - A kit model carries `Source` (its page), `License` (CC0) and `Author` attributes; a file from disk carries only `Source`, its file name, because its licence is unknown.
-- Each call is one upload. Without a key it fails, and the user adds one from Home > Manage key.
+- Each call is one upload. Signed out it fails, and the user signs in from Settings > Account.
 
 Kenney's own site can't be downloaded from automatically, so for a Kenney kit the user downloads the zip from its page (for example https://kenney.nl/assets/platformer-kit) and adds it with Toolbox > Free kits > Add pack, or unzips it and you import files with `path`.
 

@@ -22,12 +22,11 @@ datastores2-working = Processando…
 datastores2-empty-title = Nenhuma experiência para explorar
 datastores2-empty-body = Este lugar não está vinculado ao Roblox e nenhum sandbox do Play está definido (Configurações › Conta). Escolha uma das suas experiências para ver os dados dela.
 datastores2-choose-experience = Escolher experiência…
-datastores2-manage-key = Gerenciar chave
 # Failure panels and lists
 datastores2-problem-scope-title = A chave de API ainda não pode fazer isso
 datastores2-problem-scope-detail = Adicione a permissão no Creator Dashboard ou conceda esta experiência à chave.
 datastores2-problem-no-key-title = Sem chave do Open Cloud
-datastores2-problem-no-key-detail = Adicione uma chave de API para explorar e editar data stores.
+datastores2-problem-no-key-detail = O Roblox ainda não tem uma rota com conexão para data stores. Defina RBX_API_KEY com uma chave do Open Cloud para navegar e editá-los.
 datastores2-problem-rate-title = O Roblox está limitando as requisições desta experiência
 datastores2-problem-rate-detail = Aguarde um momento e tente de novo.
 datastores2-problem-other-title = Não foi possível carregar

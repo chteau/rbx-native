@@ -1,6 +1,6 @@
 //! The Files & recovery and Account pages: Auto-Recovery, the name Play
-//! gives test copies, the stored Roblox accounts with their switcher,
-//! and Discord Rich Presence.
+//! gives test copies, the Roblox sign-in with its account switcher, and
+//! Discord Rich Presence.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
@@ -8,7 +8,8 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::key_store;
-use crate::launcher::{self, ui, KeyTag};
+use crate::launcher::old_key::{self, OldKey};
+use crate::launcher::ui;
 use crate::recovery::{self, INTERVAL_DEFAULT, INTERVAL_MINUTES};
 use crate::shell::play::copy_name;
 use crate::shell::play_sandbox;
@@ -35,10 +36,9 @@ pub(super) struct RecoveryControls {
     /// The setting as the field last showed it, to notice a reset elsewhere.
     copy_name_seen: String,
     accounts_error: Option<SharedString>,
-    pub(super) key_removal: super::key_remove::KeyRemoval,
-    /// The owner and key name last written to the accounts index, so a
-    /// check is recorded once.
-    labelled: Option<(SharedString, SharedString, SharedString)>,
+    /// An older build's API key, looked for once the page shows.
+    old_key: Option<OldKey>,
+    old_key_asked: bool,
     lang: usize,
     window: AnyWindowHandle,
 }
@@ -92,27 +92,14 @@ impl RecoveryControls {
                 copy_name,
                 copy_name_seen,
                 accounts_error: None,
-                key_removal: Default::default(),
-                labelled: None,
+                old_key: None,
+                old_key_asked: false,
                 lang: crate::i18n::generation(),
                 window: window.window_handle(),
             },
             Subscription::join(subscription, commit),
         )
     }
-}
-
-/// Opens Roblox's publishing page; a replaced or removed key is checked again.
-fn open_publishing(window: WeakEntity<SettingsWindow>, cx: &mut App) {
-    launcher::open_publishing(
-        move |cx| {
-            let _ = window.update(cx, |this, cx| {
-                this.key = None;
-                cx.notify();
-            });
-        },
-        cx,
-    );
 }
 
 impl SettingsWindow {
@@ -126,9 +113,7 @@ impl SettingsWindow {
         let session = self.shell.read(cx).roblox_session();
         cx.spawn(async move |this, cx| {
             let made = cx
-                .background_spawn(async move {
-                    play_sandbox::provision(rbx_cloud::ApiKey::from_env_or_config(), session)
-                })
+                .background_spawn(async move { play_sandbox::provision(session) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.recovery.sandbox_busy = false;
@@ -157,7 +142,7 @@ impl SettingsWindow {
         cx.spawn(async move |this, cx| {
             let name = cx
                 .background_spawn(async move {
-                    rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
+                    rbx_cloud::Client::signed_in()
                         .universe(universe_id)
                         .map(|universe| universe.display_name)
                 })
@@ -184,7 +169,7 @@ impl SettingsWindow {
         cx.spawn(async move |this, cx| {
             let resolved = cx
                 .background_spawn(async move {
-                    rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
+                    rbx_cloud::Client::signed_in()
                         .universe_of_place(place_id)
                         .map_err(|error| error.to_string())
                 })
@@ -604,235 +589,174 @@ impl SettingsWindow {
         ]
     }
 
-    pub(super) fn account_page(&mut self, cx: &mut Context<Self>) -> Vec<Section> {
-        // Checked when the page is first shown, not when the window opens:
-        // the check is a round trip to Roblox.
-        // A search reads this page's rows too, and shouldn't start one.
-        let summary = if self.key.is_none() && !self.query(cx).is_empty() {
-            launcher::KeySummary {
-                name: t!("settingswindow3-key-yours").into(),
-                tag: None,
-                meta: SharedString::default(),
-                owner: None,
-            }
-        } else {
-            let check = self.key.get_or_insert_with(|| {
-                let check = launcher::check_stored_key(cx);
-                cx.observe(&check, |_, _, cx| cx.notify()).detach();
-                check
+    /// Looks for an older build's key the first time the page shows.
+    fn ask_old_key(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.recovery.old_key_asked, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let found = old_key::find(cx).await;
+            let _ = this.update(cx, |this, cx| {
+                this.recovery.old_key = found;
+                cx.notify();
             });
-            let check = check.read(cx);
-            let tail = t!("settingswindow3-key-tail");
-            let summary = launcher::key_summary(check, tail);
-            // The last check's card stands in while this one runs, which
-            // only replaces it if Roblox now says something else. Names are
-            // only stored once a check found the key ready, so an account
-            // with them was ready last time, also one saved before its line
-            // was kept (that one says what it can until the check is back).
-            let index = key_store::accounts();
-            let cached = index
-                .active
-                .and_then(|id| index.get(id))
-                .filter(|account| !account.owner.is_empty() && !account.key_name.is_empty());
-            match cached {
-                Some(account) if launcher::key_checking(check) => launcher::KeySummary {
-                    name: account.key_name.clone().into(),
-                    tag: Some(KeyTag::Ready),
-                    meta: if account.ready_meta.is_empty() {
-                        format!("{} \u{b7} {tail}", account.owner).into()
-                    } else {
-                        account.ready_meta.clone().into()
-                    },
-                    owner: Some(account.owner.clone().into()),
-                },
-                // Offline, or Roblox out of reach: still this account's
-                // card, saying why it wasn't checked, not a nameless one.
-                Some(account) if launcher::key_unreachable(check) => launcher::KeySummary {
-                    name: account.key_name.clone().into(),
-                    tag: None,
-                    meta: format!("{} \u{b7} {}", account.owner, summary.meta).into(),
-                    owner: Some(account.owner.clone().into()),
-                },
-                _ => summary,
-            }
-        };
-        let name: SharedString = match &summary.owner {
-            Some(_) => t!("settingswindow3-key-open-cloud", name = summary.name).into(),
-            None => summary.name.clone(),
-        };
-        let tag = summary.tag.map(|tag| {
-            let (label, color) = match tag {
-                KeyTag::Ready => (t!("settingswindow3-key-ready"), tokens::diff_add()),
-                KeyTag::NeedsAttention => {
-                    (t!("settingswindow3-key-attention"), tokens::text_error())
+        })
+        .detach();
+    }
+
+    fn remove_old_key(&mut self, cx: &mut Context<Self>) {
+        self.recovery.old_key = Some(OldKey::Removing);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let state = old_key::remove(cx).await;
+            let _ = this.update(cx, |this, cx| {
+                this.recovery.old_key = Some(state);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Runs a `key_store` account change, then has the shell follow the
+    /// new sign-in (presence, Home, open windows).
+    fn change_account<F>(&mut self, change: F, cx: &mut Context<Self>)
+    where
+        F: AsyncFnOnce(&mut AsyncApp) -> anyhow::Result<()> + 'static,
+    {
+        self.recovery.accounts_error = None;
+        let shell = self.shell.downgrade();
+        cx.spawn(async move |this, cx| {
+            let result = change(cx).await;
+            let _ = shell.update(cx, |shell, cx| shell.restore_roblox_session(cx));
+            cx.update(crate::launcher::reload_home);
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = result {
+                    this.recovery.accounts_error = Some(error.to_string().into());
                 }
-                KeyTag::Refused => (t!("settingswindow3-key-refused"), tokens::text_error()),
-            };
-            h_flex()
-                .h(px(18.))
-                .px(px(6.))
-                .items_center()
-                .rounded(px(4.))
-                .bg(Rgba { a: 0.12, ..color })
-                .text_color(color)
-                .text_size(px(10.5))
-                .line_height(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(label)
-        });
-        let window = cx.entity().downgrade();
-        let key_card = h_flex()
-            .gap(px(12.))
-            .py(px(14.))
-            .px(px(16.))
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The signed-in account's card: who, and Sign in or Sign out.
+    fn account_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let studio_presence = &self.shell.read(cx).studio_presence;
+        let signed_in = studio_presence.session.is_some();
+        let index = key_store::accounts();
+        let active = index.active_account();
+        let name: SharedString = match (&studio_presence.user_names, active) {
+            _ if !signed_in => t!("settingswindow3-signed-out").into(),
+            (Some((name, display)), _) => key_store::accounts::label(name, display).into(),
+            (None, Some(account)) => account.label().into(),
+            (None, None) => t!("settingswindow3-signin-done").into(),
+        };
+        let meta: SharedString = if signed_in {
+            t!("settingswindow3-signed-in-meta").into()
+        } else {
+            t!("settingswindow3-signed-out-meta").into()
+        };
+        let initial: SharedString = if signed_in {
+            name.chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .collect::<String>()
+                .into()
+        } else {
+            SharedString::default()
+        };
+        let action = if signed_in {
+            ui::button(
+                "roblox-sign-out",
+                t!("settingswindow3-signin-out"),
+                ui::Weight::Secondary,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.shell.update(cx, |shell, cx| shell.roblox_sign_out(cx));
+            }))
+        } else {
+            ui::button(
+                "roblox-sign-in",
+                t!("settingswindow3-signin-in"),
+                ui::Weight::Primary,
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.shell
+                    .update(cx, |shell, cx| shell.open_roblox_login(cx));
+            }))
+        };
+        let avatar = h_flex()
+            .flex_none()
+            .size(px(34.))
+            .rounded_full()
             .items_center()
+            .justify_center()
+            .bg(tokens::accent_soft())
+            .text_color(tokens::check_on())
+            .text_size(px(14.))
+            .font_weight(FontWeight::BOLD);
+        let avatar = if signed_in {
+            avatar.child(initial)
+        } else {
+            avatar.child(icon("user-round", 17.))
+        };
+        let old_key = self.recovery.old_key.as_ref().map(|state| {
+            div().px(px(16.)).pb(px(12.)).child(old_key::note(
+                state,
+                cx.listener(|this, _, _, cx| this.remove_old_key(cx)),
+            ))
+        });
+        v_flex()
             .child(
                 h_flex()
-                    .flex_none()
-                    .size(px(34.))
-                    .rounded(px(8.))
+                    .gap(px(12.))
+                    .py(px(14.))
+                    .px(px(16.))
                     .items_center()
-                    .justify_center()
-                    .bg(tokens::accent_soft())
-                    .text_color(tokens::check_on())
-                    .child(icon("key-round", 18.)),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
+                    .child(avatar)
                     .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap(px(8.))
-                            .items_center()
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
                             .child(
                                 text(12.5, 17.)
-                                    .min_w_0()
+                                    .truncate()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(name),
                             )
-                            .children(tag),
+                            .child(
+                                text(11.5, 16.)
+                                    .truncate()
+                                    .text_color(tokens::text2())
+                                    .child(meta),
+                            ),
                     )
-                    .child(
-                        text(11.5, 16.)
-                            .truncate()
-                            .text_color(tokens::text2())
-                            .child(summary.meta.clone()),
-                    ),
+                    .child(action),
             )
-            .children(self.remove_key_button(cx))
-            .child(
-                h_flex()
-                    .id("open-publishing")
-                    .flex_none()
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(6.))
-                    .items_center()
-                    .border_1()
-                    .border_color(tokens::border2())
-                    .rounded(px(5.))
-                    .bg(tokens::field_select())
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .hover(|this| this.bg(tokens::secondary_hover()))
-                    .child(t!("settingswindow3-key-open-publishing"))
-                    .child(icon("external-link", 12.))
-                    .on_click({
-                        let window = window.clone();
-                        move |_, _, cx| open_publishing(window.clone(), cx)
-                    }),
-            );
-        let owner = summary
-            .owner
-            .clone()
-            .unwrap_or_else(|| t!("settingswindow3-account-you").into());
-        let initial: SharedString = owner
-            .chars()
-            .next()
-            .unwrap_or('?')
-            .to_uppercase()
-            .collect::<String>()
-            .into();
-        if let (Some(owner), Some(KeyTag::Ready)) = (&summary.owner, summary.tag) {
-            let labels = (owner.clone(), summary.name.clone(), summary.meta.clone());
-            if self.recovery.labelled.as_ref() != Some(&labels) {
-                key_store::label_active(&labels.0, &labels.1, &labels.2);
-                self.recovery.labelled = Some(labels);
-            }
-        }
+            .children(old_key)
+            .into_any_element()
+    }
+
+    /// The other accounts signed in on this computer, each a switch away,
+    /// and Add account.
+    fn other_accounts(&mut self, cx: &mut Context<Self>) -> Div {
         let index = key_store::accounts();
-        let others: Vec<_> = index
-            .accounts
-            .iter()
-            .filter(|account| Some(account.id) != index.active)
-            .cloned()
-            .collect();
-        let mut accounts = v_flex().gap(px(6.));
-        accounts = accounts.child(
-            h_flex()
-                .h(px(40.))
-                .px(px(12.))
-                .gap(px(10.))
-                .items_center()
-                .border_1()
-                .border_color(tokens::accent_line())
-                .rounded(px(6.))
-                .bg(tokens::accent_soft())
-                .child(
-                    h_flex()
-                        .size(px(22.))
-                        .rounded_full()
-                        .items_center()
-                        .justify_center()
-                        .bg(tokens::avatar_on_accent())
-                        .text_color(tokens::check_on())
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::BOLD)
-                        .child(initial),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(owner),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(11.5))
-                        .text_color(tokens::text2())
-                        .child(t!("settingswindow3-account-key", name = summary.name)),
-                )
-                .child(
-                    text(10.5, 14.)
-                        .px(px(6.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::check_on())
-                        .child(t!("settingswindow3-account-active")),
-                ),
-        );
-        for account in others {
+        let mut list = v_flex().gap(px(6.));
+        for account in index.accounts.iter().filter(|a| Some(a.id) != index.active) {
             let id = account.id;
-            let owner: SharedString = if account.owner.is_empty() {
-                t!("settingswindow3-account-unnamed").into()
-            } else {
-                account.owner.clone().into()
-            };
-            let initial: SharedString = owner
+            let label: SharedString = account.label().into();
+            let initial: SharedString = label
                 .chars()
                 .next()
                 .unwrap_or('?')
                 .to_uppercase()
                 .collect::<String>()
                 .into();
-            accounts = accounts.child(
+            list = list.child(
                 h_flex()
                     .h(px(40.))
                     .px(px(12.))
@@ -855,22 +779,12 @@ impl SettingsWindow {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(owner),
-                    )
-                    .child(
-                        div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
-                            .text_color(tokens::text2())
-                            .child(if account.key_name.is_empty() {
-                                String::new()
-                            } else {
-                                t!("settingswindow3-account-key", name = account.key_name)
-                            }),
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label),
                     )
                     .child(
                         secondary_button(
@@ -879,21 +793,10 @@ impl SettingsWindow {
                             t!("settingswindow3-account-switch"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.recovery.accounts_error = None;
-                            cx.spawn(async move |this, cx| {
-                                let result = key_store::switch(id, cx).await;
-                                let _ = this.update(cx, |this, cx| {
-                                    match result {
-                                        Ok(()) => this.key = None,
-                                        Err(error) => {
-                                            this.recovery.accounts_error =
-                                                Some(error.to_string().into())
-                                        }
-                                    }
-                                    cx.notify();
-                                });
-                            })
-                            .detach();
+                            this.change_account(
+                                async move |cx| key_store::switch(id, cx).await.map(|_| ()),
+                                cx,
+                            );
                         })),
                     )
                     .child(
@@ -905,24 +808,15 @@ impl SettingsWindow {
                             .hover(|this| this.text_color(tokens::text_error()))
                             .child(icon("trash", 14.))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.recovery.accounts_error = None;
-                                cx.spawn(async move |this, cx| {
-                                    let result = key_store::remove(id, cx).await;
-                                    let _ = this.update(cx, |this, cx| {
-                                        if let Err(error) = result {
-                                            this.recovery.accounts_error =
-                                                Some(error.to_string().into());
-                                        }
-                                        this.key = None;
-                                        cx.notify();
-                                    });
-                                })
-                                .detach();
+                                this.change_account(
+                                    async move |cx| key_store::remove(id, cx).await,
+                                    cx,
+                                );
                             })),
                     ),
             );
         }
-        accounts = accounts.child(
+        list = list.child(
             h_flex()
                 .id("account-add")
                 .h(px(40.))
@@ -939,82 +833,36 @@ impl SettingsWindow {
                 .hover(|this| this.bg(tokens::secondary_hover()))
                 .child(icon("plus", 13.))
                 .child(t!("settingswindow3-account-add"))
-                .on_click({
-                    let window = window.clone();
-                    move |_, _, cx| open_publishing(window.clone(), cx)
-                }),
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.shell
+                        .update(cx, |shell, cx| shell.open_roblox_login(cx));
+                })),
         );
         if let Some(error) = &self.recovery.accounts_error {
-            accounts = accounts.child(
+            list = list.child(
                 text(11.5, 16.)
                     .text_color(tokens::text_error())
                     .child(error.clone()),
             );
         }
-        let studio_presence = &self.shell.read(cx).studio_presence;
-        let signed_in = studio_presence.session.is_some();
-        let presence = studio_presence.enabled;
-        let status = match (signed_in, &studio_presence.user_names) {
-            (false, _) => String::new(),
-            (true, Some((name, display))) if name.is_empty() || name == display => {
-                t!("settingswindow3-signin-as", display = display)
-            }
-            (true, Some((name, display))) => {
-                t!(
-                    "settingswindow3-signin-as-user",
-                    display = display,
-                    name = name
-                )
-            }
-            (true, None) => t!("settingswindow3-signin-done").to_string(),
-        };
-        let sign_in_control = if signed_in {
-            h_flex()
-                .gap(px(10.))
-                .items_center()
-                .child(text(12., 16.).text_color(tokens::text2()).child(status))
-                .child(
-                    ui::button(
-                        "roblox-sign-out",
-                        t!("settingswindow3-signin-out"),
-                        ui::Weight::Secondary,
-                        true,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.shell.update(cx, |shell, cx| shell.roblox_sign_out(cx));
-                    })),
-                )
-        } else {
-            h_flex().child(
-                ui::button(
-                    "roblox-sign-in",
-                    t!("settingswindow3-signin-in"),
-                    ui::Weight::Primary,
-                    true,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.shell
-                        .update(cx, |shell, cx| shell.open_roblox_login(cx));
-                })),
-            )
-        };
+        list
+    }
+
+    pub(super) fn account_page(&mut self, cx: &mut Context<Self>) -> Vec<Section> {
+        self.ask_old_key(cx);
+        let presence = self.shell.read(cx).studio_presence.enabled;
+        let card = self.account_card(cx);
+        let accounts = self.other_accounts(cx);
         let play = self.play_sandbox_section(cx);
         vec![
             Section {
-                head: Some(
-                    v_flex()
-                        .child(key_card)
-                        .children(self.remove_key_strip(cx))
-                        .into_any_element(),
-                ),
+                head: Some(card),
                 ..Section::new(
                     "Roblox",
                     vec![
                         Row::new(t!("settingswindow3-accounts"), div())
                             .describe(t!("settingswindow3-accounts-describe"))
                             .below(accounts),
-                        Row::new(t!("settingswindow3-signin-row"), sign_in_control)
-                            .describe(t!("settingswindow3-signin-describe")),
                         Row::new(
                             t!("settingswindow3-studio-presence"),
                             toggle(

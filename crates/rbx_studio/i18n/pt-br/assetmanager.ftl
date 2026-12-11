@@ -12,8 +12,6 @@ assetmanager-kind-package = Pacote
 assetmanager-kind-decal = Decalque
 assetmanager-kind-plugin = Plugin
 # Erros
-assetmanager-no-key = Nenhuma chave de API do Open Cloud configurada: adicione uma em Início › Gerenciar chave.
-assetmanager-key-scope = { $error } (a chave precisa de user.inventory-item:read)
 assetmanager-offline = Você está offline
 assetmanager-unnamed = Ativo { $id }
 # Painel

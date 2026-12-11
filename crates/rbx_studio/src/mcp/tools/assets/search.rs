@@ -1,12 +1,11 @@
-//! `search_asset`, with Studio's arguments and answer. What Open Cloud
-//! reaches with the editor's key:
+//! `search_asset`, with Studio's arguments and answer. What the editor's
+//! Roblox sign-in reaches:
 //!
-//! - the Creator Store, through the Creator Store API
-//!   (`toolbox-service/v2/assets:search`, scope `creator-store-product:read`);
-//! - the key owner's inventory, through `cloud/v2/users/{id}/inventory-items`
-//!   (scope `user.inventory-item:read`).
+//! - the Creator Store, through `toolbox-service/v2/assets:search`;
+//! - the signed-in user's inventory, through
+//!   `inventory.roblox.com/v2/users/{id}/inventory`.
 //!
-//! Open Cloud lists neither a group's nor a universe's inventory. A group
+//! Roblox lists neither a group's nor a universe's inventory this way. A group
 //! search therefore finds what the group published on the Creator Store, and
 //! says so in its `nextSteps`; a universe search is refused with the reason.
 //! In `auto`, the universe is skipped with that reason in `skippedSources`.
@@ -284,7 +283,7 @@ impl Request {
         };
         match client.search_creator_store(&search) {
             Ok(page) => answer.add_store(source, page, TYPES[self.kind].0),
-            Err(err) => answer.source_failed(source, &err, "creator-store-product:read"),
+            Err(err) => answer.source_failed(source, &err),
         }
     }
 
@@ -304,9 +303,7 @@ impl Request {
             let page =
                 match client.inventory_assets(owner, TYPES[self.kind].2, 100, token.as_deref()) {
                     Ok(page) => page,
-                    Err(err) => {
-                        return answer.source_failed("user", &err, "user.inventory-item:read")
-                    }
+                    Err(err) => return answer.source_failed("user", &err),
                 };
             // With no query to match, only the rows that will be shown are
             // worth naming: each name is a request of its own.

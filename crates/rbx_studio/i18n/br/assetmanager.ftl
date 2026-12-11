@@ -12,8 +12,6 @@ assetmanager-kind-package = Pakad
 assetmanager-kind-decal = Skritell
 assetmanager-kind-plugin = Lugant
 # Fazioù
-assetmanager-no-key = Alc'hwez API Open Cloud ebet: ouzhpennit unan diwar Degemer › Merañ an alc'hwez.
-assetmanager-key-scope = { $error } (ezhomm en deus an alc'hwez eus user.inventory-item:read)
 assetmanager-offline = Ezlinenn emaoc’h
 assetmanager-unnamed = Danvez { $id }
 # Dock

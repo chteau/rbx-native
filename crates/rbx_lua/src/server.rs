@@ -57,8 +57,8 @@ pub use remote::{decode_all, encode_args, Caller, Outgoing, Packet, To, Wire};
 pub(crate) use services::product_info;
 pub use services::{
     set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators, Device,
-    LiveData, Notice, PurchasePrompt, Services, StreamRequest, TeleportRequest, TextMeasure,
-    UserSettings, WebSession,
+    LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,
+    TextMeasure, UserSettings, WebSession,
 };
 pub use terrain::{TerrainOp, TerrainReply};
 

@@ -15,6 +15,6 @@ animation2-joints-other = { $n } joints
 # Import from asset ID dialog
 animation2-id-placeholder = rbxassetid://… or th’ number
 animation2-id-title = Haul in from asset ID
-animation2-id-describe = Hauls down a published animation an’ opens it here, unsaved. Yer own private animations come aboard through the stowed Open Cloud key.
+animation2-id-describe = Hauls down a published animation an’ opens it here, unsaved. Yer own private animations come down through yer Roblox sign-in.
 animation2-cancel = Belay
 animation2-import = Haul in

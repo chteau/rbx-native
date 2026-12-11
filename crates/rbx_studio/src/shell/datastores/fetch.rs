@@ -51,16 +51,22 @@ fn mock_spec() -> Option<MockSpec> {
     parse_mock(&std::env::var(MOCK_VARIABLE).ok()?)
 }
 
-/// A client for the mock or for the stored API key.
+/// A client for the mock, or one with an Open Cloud key: data stores are a
+/// key-only route (`RBX_API_KEY`, or a key an older build stored).
 pub(super) fn client() -> Result<Client, Problem> {
     static ROOT: OnceLock<String> = OnceLock::new();
     if let Some(spec) = mock_spec() {
         let root = ROOT.get_or_init(|| datastore_mock::start(spec.options));
-        return Ok(Client::new(Some(ApiKey::new("mock"))).with_apis_root(root.clone()));
+        return Ok(Client::anonymous()
+            .with_api_key(ApiKey::new("mock"))
+            .with_apis_root(root.clone()));
     }
-    ApiKey::from_env_or_config()
-        .map(|key| Client::new(Some(key)))
-        .ok_or(Problem::NoKey)
+    let client = Client::signed_in();
+    if client.has_api_key() {
+        Ok(client)
+    } else {
+        Err(Problem::NoKey)
+    }
 }
 
 pub(super) fn mock_universe() -> Option<Universe> {

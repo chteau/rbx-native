@@ -13,7 +13,7 @@ misc2-presence-idle = Inactivo
 misc2-presence-editing-app = Editando en RbxNative
 misc2-presence-editing = Editando { $place }
 # Almacén de credenciales
-misc2-key-account-missing = La clave de esa cuenta ya no está en el llavero del sistema.
+misc2-key-account-missing = La sesión de esa cuenta ya no está en el llavero del sistema.
 misc2-keychain-find-failed = no se pudo encontrar la entrada del llavero: { $status }
 misc2-keychain-delete-failed = no se pudo eliminar la contraseña: { $status }
 # Capas y notas

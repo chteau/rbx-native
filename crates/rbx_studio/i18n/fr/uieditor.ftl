@@ -26,7 +26,6 @@ uieditor-figma-no-cache = Aucun dossier de cache
 uieditor-figma-fixture-no-node = Aucun nœud { $id } dans le jeu de test
 uieditor-figma-no-picture = Figma n’a pas d’image de ce nœud
 uieditor-figma-no-reference = Aucun rendu de référence hors ligne
-uieditor-figma-no-key = Aucune clé API Open Cloud n’est configurée. Ajoutez-en une depuis Accueil › Gérer la clé.
 
 # Figma window
 uieditor-figma-title = Importer depuis Figma

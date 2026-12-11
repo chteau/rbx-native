@@ -42,7 +42,6 @@ impl GameSettingsWindow {
             return vec![row(
                 LABEL,
                 crate::i18n::text(DESCRIPTION),
-                None,
                 false,
                 off.into_any_element(),
                 None,
@@ -75,7 +74,6 @@ impl GameSettingsWindow {
             row(
                 LABEL,
                 crate::i18n::text(DESCRIPTION),
-                None,
                 tc.draft.pending().is_some(),
                 control,
                 error,
@@ -128,7 +126,6 @@ impl GameSettingsWindow {
             return vec![row(
                 crate::i18n::text(MESH_LABEL),
                 description(true),
-                None,
                 false,
                 off,
                 None,
@@ -161,7 +158,6 @@ impl GameSettingsWindow {
         vec![row(
             crate::i18n::text(MESH_LABEL),
             description(tc.mesh_apis_editable),
-            None,
             tc.mesh_apis.pending().is_some(),
             control,
             error,

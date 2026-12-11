@@ -1,12 +1,11 @@
 # Upload warnings and refusals
 robloxpublish2-not-updated = Nota: Roblox no actualiza las instancias de { $classes } con esta subida; sus cambios solo se aplican al publicar desde Roblox Studio.
 robloxpublish2-rejected-file = Roblox rechazó el archivo del lugar.
-robloxpublish2-key-invalid = La clave de API no es válida para este lugar: necesita universe-places:write en esta experiencia, o puede haber vencido o sido revocada — Inicio › Administrar clave.
 robloxpublish2-not-allowed = No se permite publicar en este lugar.
 robloxpublish2-not-found = El lugar o su experiencia no existe.
 robloxpublish2-busy = Roblox está ocupado con este lugar, normalmente por una sesión de Team Create abierta. Vuelve a intentarlo en un par de minutos.
 robloxpublish2-wrong-experience = El lugar no forma parte de esa experiencia.
-robloxpublish2-no-key = No hay ninguna clave de API de Open Cloud configurada. Agrega una en Inicio › Administrar clave.
+robloxpublish2-no-key = Publicar en vivo todavía necesita una clave de API de Open Cloud: Roblox aún no tiene una ruta con sesión para eso. Define RBX_API_KEY, o guarda en su lugar.
 robloxpublish2-saving = Guardando en Roblox
 robloxpublish2-saved = Guardado en Roblox
 robloxpublish2-publishing = Publicando en Roblox

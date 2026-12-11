@@ -39,7 +39,6 @@ robloxpublish-place-unknown = The upload to place { $place } may or may not have
 robloxpublish-try-again = Have another go
 robloxpublish-cancel = Belay
 # Errors
-robloxpublish-key-cannot-read = The API key can’t read this place: it needs { $scope } on this experience — Home › Manage key. ({ $error })
 robloxpublish-no-such-version = Roblox has no such place or version, matey. ({ $error })
 robloxpublish-no-download-dir = no config directory to plunder into
 robloxpublish-editor-not-started = the editor couldn’t be started, blimey: { $message }

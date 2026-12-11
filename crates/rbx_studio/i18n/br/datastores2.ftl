@@ -22,12 +22,11 @@ datastores2-working = O labourat…
 datastores2-empty-title = C'hoari ebet da ergerzhout
 datastores2-empty-body = N’eo ket liammet al lec’h-mañ ouzh Roblox ha n’eus sandbox Play ebet (Arventennoù › Kont). Dibabit unan eus ho c’hoarioù evit ergerzhout e roadennoù.
 datastores2-choose-experience = Dibab ur c'hoari…
-datastores2-manage-key = Merañ an alc'hwez
 # Panelloù fazi ha rolloù
 datastores2-problem-scope-title = N’hall ket an alc’hwez API ober kement-se c’hoazh
 datastores2-problem-scope-detail = Ouzhpennit an aotre war ar Creator Dashboard, pe roit ar c'hoari-mañ d'an alc'hwez.
 datastores2-problem-no-key-title = Alc'hwez Open Cloud ebet
-datastores2-problem-no-key-detail = Ouzhpennit un alc'hwez API evit ergerzhout hag aozañ an data stores.
+datastores2-problem-no-key-detail = N'en deus ket Roblox un hent kevreet evit an data stores c'hoazh. Lakait RBX_API_KEY gant un alc'hwez Open Cloud evit o furchal hag o c'hemmañ.
 datastores2-problem-rate-title = Roblox a vevenn feur ar c'hoari-mañ
 datastores2-problem-rate-detail = Gortozit ur pennadig, ha neuze adklaskit.
 datastores2-problem-other-title = N’eus ket bet gallet kargañ an dra-se

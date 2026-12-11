@@ -2,7 +2,6 @@
 misc7-sandbox-setting = Settings › Account › Play
 misc7-sandbox-origin = Play publishes test copies to yer sandbox experience (place { $place }): { $url }. Ye can change it in { $setting }.
 misc7-sandbox-list-failed = Couldn’t check for a sandbox already afloat ({ $err }). Paste a place link in { $setting } instead.
-misc7-sandbox-no-key = Play needs an API key to build its sandbox. Add one in Settings › Account, or paste a place link in { $setting }.
 misc7-sandbox-no-sign-in = Buildin’ the sandbox needs yer Roblox sign-in. Sign in under Settings › Account, or paste a place link in { $setting }.
 misc7-sandbox-sign-in-expired = Yer Roblox sign-in has gone stale: sign in again in Settings › Account.
 misc7-sandbox-refused = Roblox refused to build the sandbox ({ $err }). Paste a place link in { $setting } instead.

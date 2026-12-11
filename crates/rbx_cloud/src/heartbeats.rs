@@ -16,28 +16,35 @@ pub const PULSE_URL: &str = "https://apis.roblox.com/user-heartbeats-api/pulse";
 /// Studio's own interval (`FIntUserHeartbeatsPulseIntervalSeconds`).
 pub const PULSE_INTERVAL: Duration = Duration::from_secs(60);
 
-/// The `.ROBLOSECURITY` value. `Debug` never prints it.
+/// The `.ROBLOSECURITY` value, and the CSRF token Roblox last handed this
+/// session (shared by its clones, see [`crate::session`]). `Debug` never
+/// prints either.
 #[derive(Clone)]
-pub struct SessionCookie(String);
+pub struct SessionCookie {
+    value: String,
+    pub(crate) csrf: std::sync::Arc<std::sync::Mutex<String>>,
+}
 
 impl SessionCookie {
     /// Accepts the bare value or `.ROBLOSECURITY=<value>`; trims whitespace.
     pub fn new(raw: &str) -> Self {
         let raw = raw.trim();
-        SessionCookie(
-            raw.strip_prefix(".ROBLOSECURITY=")
+        SessionCookie {
+            value: raw
+                .strip_prefix(".ROBLOSECURITY=")
                 .unwrap_or(raw)
                 .to_owned(),
-        )
+            csrf: Default::default(),
+        }
     }
 
     /// The raw value, for storing it in the keyring. Never log it.
     pub fn expose_secret(&self) -> &str {
-        &self.0
+        &self.value
     }
 
     pub(crate) fn value(&self) -> &str {
-        &self.0
+        &self.value
     }
 }
 
@@ -53,19 +60,11 @@ pub const AUTHENTICATED_URL: &str = "https://users.roblox.com/v1/users/authentic
 /// The user id behind `cookie` (a session restored from the keyring carries
 /// none). `Unauthorized` when Roblox no longer accepts the cookie.
 pub fn authenticated_user_id(cookie: &SessionCookie) -> Result<u64, PulseError> {
-    let agent: ureq::Agent = rbx_net::config()
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(15)))
-        .build()
-        .into();
-    let mut resp = agent
-        .get(AUTHENTICATED_URL)
-        .header("Cookie", &format!(".ROBLOSECURITY={}", cookie.value()))
-        .call()
+    let client = crate::Client::with_session(cookie.clone());
+    let response = client
+        .get_raw(AUTHENTICATED_URL, crate::client::Auth::Session, true)
         .map_err(|e| PulseError::Other(e.to_string()))?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().unwrap_or_default();
-    parse_authenticated(status, &body)
+    parse_authenticated(response.status, &String::from_utf8_lossy(&response.body))
 }
 
 /// `{"id": N, ...}` on 200; 401/403 is a dead session.
@@ -233,32 +232,22 @@ pub struct Pulser {
 }
 
 impl Pulser {
-    /// Starts the thread with a real HTTP transport (ureq, `Cookie:
-    /// .ROBLOSECURITY=…`, `Content-Type: application/json`).
+    /// Starts the thread pulsing as `cookie` (signed and CSRF-retried by
+    /// [`crate::session`]).
     pub fn start(
         cookie: SessionCookie,
         location: StudioLocation,
     ) -> (Self, mpsc::Receiver<PulserEvent>) {
-        let agent: ureq::Agent = rbx_net::config()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(15)))
-            .build()
-            .into();
-        let cookie_header = format!(".ROBLOSECURITY={}", cookie.value());
-        let post = move |body: &serde_json::Value, token: &str| -> Result<Reply, String> {
-            let mut req = agent.post(PULSE_URL).header("Cookie", &cookie_header);
-            if !token.is_empty() {
-                req = req.header("x-csrf-token", token);
-            }
-            let mut resp = req.send_json(body).map_err(|e| e.to_string())?;
-            let status = resp.status().as_u16();
-            let csrf = resp
-                .headers()
-                .get("x-csrf-token")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            let body = resp.body_mut().read_to_string().unwrap_or_default();
-            Ok(Reply { status, csrf, body })
+        let client = crate::Client::with_session(cookie);
+        let post = move |body: &serde_json::Value, _token: &str| -> Result<Reply, String> {
+            let response = client
+                .post_json_raw(PULSE_URL, crate::client::Auth::Session, body)
+                .map_err(|e| e.to_string())?;
+            Ok(Reply {
+                status: response.status,
+                csrf: None,
+                body: String::from_utf8_lossy(&response.body).into_owned(),
+            })
         };
         Self::start_with(location, PULSE_INTERVAL, Box::new(post))
     }

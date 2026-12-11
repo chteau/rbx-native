@@ -32,13 +32,8 @@ async fn main() {
         &attempt[16..20],
         &attempt[20..]
     );
-    let settings = rbx_tc::matchmaker::join(
-        cookie.expose_secret(),
-        place,
-        &attempt,
-        Duration::from_secs(60),
-    )
-    .unwrap();
+    let settings =
+        rbx_tc::matchmaker::join(&cookie, place, &attempt, Duration::from_secs(60)).unwrap();
     let s: serde_json::Value = serde_json::from_str(&settings).unwrap();
     let target = rbx_tc::joinscript::QuicTarget::parse(&settings).unwrap();
     let (_ep, conn) =

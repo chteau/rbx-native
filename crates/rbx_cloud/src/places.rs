@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 use crate::experiences::Experience;
 use crate::universes::Owner;
@@ -188,7 +188,7 @@ impl Client {
 
     fn fetch_universe_of_place(&self, place_id: u64) -> Result<Option<u64>, CloudError> {
         let url = self.apis_url(&format!("/universes/v1/places/{place_id}/universe"));
-        let response = self.get_raw(&url, false, true)?;
+        let response = self.get_raw(&url, Auth::Anonymous, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 &url,
@@ -232,7 +232,7 @@ impl Client {
             if let Some(cursor) = &cursor {
                 url.push_str(&format!("&cursor={cursor}"));
             }
-            let response = self.get_raw(&url, false, true)?;
+            let response = self.get_raw(&url, Auth::Anonymous, true)?;
             if !(200..300).contains(&response.status) {
                 return Err(error::error_for_status(
                     &url,
@@ -298,7 +298,7 @@ impl Client {
     /// Cloud (the key must reach it) and its owner's profile.
     pub fn experience_card(&self, universe_id: u64) -> Result<ExperienceCard, CloudError> {
         let url = format!("https://games.roblox.com/v1/games?universeIds={universe_id}");
-        let response = self.get_raw(&url, false, true)?;
+        let response = self.get_raw(&url, Auth::Anonymous, true)?;
         if (200..300).contains(&response.status) {
             if let Some(card) = parse_card(&response.body)? {
                 return Ok(card);
@@ -332,7 +332,7 @@ impl Client {
     }
 
     fn anonymous_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<T, CloudError> {
-        let response = self.get_raw(url, false, true)?;
+        let response = self.get_raw(url, Auth::Anonymous, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 url,
@@ -354,7 +354,7 @@ impl Client {
                 user_ids: chunk,
                 exclude_banned_users: false,
             };
-            let response = self.post_json_raw(url, false, &body)?;
+            let response = self.post_json_raw(url, Auth::Anonymous, &body)?;
             if !(200..300).contains(&response.status) {
                 return Err(error::error_for_status(
                     url,

@@ -6,7 +6,7 @@
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
 /// Ids per details request; the route answered 47 at once in testing.
@@ -103,7 +103,9 @@ impl Client {
                 .map(u64::to_string)
                 .collect::<Vec<_>>()
                 .join(",");
-            let response = self.get_with(&url, false, true, |req| req.query("assetIds", &ids))?;
+            let response = self.get_with(&url, Auth::Anonymous, true, |req| {
+                req.query("assetIds", &ids)
+            })?;
             if !(200..300).contains(&response.status) {
                 return Err(error::error_for_status(
                     &url,
@@ -133,7 +135,7 @@ impl Client {
     ) -> Result<Vec<u64>, CloudError> {
         let url = self.apis_url("/toolbox-service/v2/assets:search");
         let limit = limit.to_string();
-        let response = self.get_with(&url, false, true, |req| {
+        let response = self.get_with(&url, Auth::Anonymous, true, |req| {
             req.query("searchCategoryType", category)
                 .query("sortCategory", "Relevance")
                 .query("query", query)

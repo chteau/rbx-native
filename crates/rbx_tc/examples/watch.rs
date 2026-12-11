@@ -31,12 +31,8 @@ async fn main() {
     let end = start + Duration::from_secs_f64(hours * 3600.0);
     let mut noisy = 0u64;
     while Instant::now() < end {
-        let mut s = match Session::join(
-            cookie.expose_secret(),
-            place,
-            rbx_tc::builds::Builds::compiled().newest(),
-        )
-        .await
+        let mut s = match Session::join(&cookie, place, rbx_tc::builds::Builds::compiled().newest())
+            .await
         {
             Ok(s) => s,
             Err(e) => {

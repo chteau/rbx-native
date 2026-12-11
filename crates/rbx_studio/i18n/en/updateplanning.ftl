@@ -19,7 +19,7 @@ updateplanning-cancelled-status = Cancelled: the current icon stays as it is
 # Icons and timers
 updateplanning-new-icon = New icon
 updateplanning-fetching = Fetching the current icon…
-updateplanning-no-key = Add an API key to fetch the icon
+updateplanning-no-key = Sign in with Roblox to fetch the icon
 updateplanning-no-approved-icon = Roblox has no approved icon for this experience yet
 updateplanning-fetch-failed = Couldn’t fetch the icon: { $error }
 updateplanning-choose-image = Choose an image

@@ -8,7 +8,7 @@ fn main() {
     let cookie = rbx_cloud::keyring::stored_session().expect("sign-in");
     let place = rbx_cloud::universe_root_place(&cookie, u).unwrap();
     let mut rep = Replica::connect(
-        cookie.expose_secret().to_string(),
+        cookie.clone(),
         place,
         rbx_tc::builds::Builds::compiled().attempts(None),
     );

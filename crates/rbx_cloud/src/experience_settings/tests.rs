@@ -1,32 +1,31 @@
-//! Parsing and update-mask tests over canned Open Cloud payloads.
+//! Parsing and request tests over payloads seen live on the Play sandbox
+//! (2026-12-11).
 
 use super::*;
+use crate::heartbeats::SessionCookie;
 use serde_json::json;
 
-fn parse(text: &str) -> Result<ExperienceSettings, CloudError> {
-    parse_experience(serde_json::from_str(text).unwrap())
+fn universe() -> crate::Universe {
+    crate::Universe {
+        display_name: "Obby".into(),
+        description: "Jump around".into(),
+        visibility: Visibility::Public,
+        owner: crate::Owner::Group(5),
+        root_place_id: 34,
+    }
 }
 
-const FULL: &str = r#"{
-  "path": "universes/12",
-  "displayName": "Obby",
-  "description": "Jump around",
-  "visibility": "PUBLIC",
-  "ageRating": "AGE_RATING_9_PLUS",
-  "voiceChatEnabled": true,
-  "privateServerPriceRobux": 25,
-  "desktopEnabled": true,
-  "mobileEnabled": false,
-  "tabletEnabled": true,
-  "consoleEnabled": false,
-  "vrEnabled": true,
-  "rootPlace": "universes/12/places/34",
-  "group": "groups/5"
-}"#;
+fn config(text: &str) -> ConfigurationRaw {
+    serde_json::from_str(text).unwrap()
+}
+
+const CONFIG: &str = r#"{"allowPrivateServers":true,"privateServerPrice":25,"id":12,"name":"Obby","playableDevices":["Computer","Tablet","VR"],"isStudioAccessToApisAllowed":true,"privacyType":"Public"}"#;
 
 #[test]
 fn parses_every_field() {
-    let s = parse(FULL).unwrap();
+    let voice = json!({"isUniverseEnabledForVoice": true});
+    let rated = json!({"ageRecommendationDetails":{"summary":{"ageRecommendation":{"minimumAge":9,"contentMaturity":"mild"}}}});
+    let s = parse_experience(universe(), config(CONFIG), &voice, &rated);
     assert_eq!(s.display_name, "Obby");
     assert_eq!(s.description, "Jump around");
     assert_eq!(s.visibility, Visibility::Public);
@@ -39,56 +38,31 @@ fn parses_every_field() {
 }
 
 #[test]
-fn private_servers_absent_and_user_owner() {
-    let s = parse(
-        r#"{"displayName":"A","visibility":"PRIVATE","user":"users/9",
-            "rootPlace":"universes/1/places/2"}"#,
-    )
-    .unwrap();
+fn private_servers_off_keep_no_price() {
+    let off =
+        config(r#"{"allowPrivateServers":false,"privateServerPrice":100,"playableDevices":[]}"#);
+    let s = parse_experience(universe(), off, &Value::Null, &Value::Null);
     assert_eq!(s.private_server_price_robux, None);
-    assert_eq!(s.visibility, Visibility::Private);
-    assert_eq!(s.description, "");
     assert!(!s.voice_chat_enabled);
-}
-
-#[test]
-fn null_private_server_price_is_off() {
-    let s =
-        parse(r#"{"privateServerPriceRobux":null,"rootPlace":"universes/1/places/2"}"#).unwrap();
-    assert_eq!(s.private_server_price_robux, None);
+    assert_eq!(s.age_rating, None);
 }
 
 #[test]
 fn age_rating_mapping() {
-    for (raw, want) in [
-        ("AGE_RATING_ALL", Some("ALL")),
-        ("AGE_RATING_13_PLUS", Some("13_PLUS")),
-        ("AGE_RATING_17_PLUS", Some("17_PLUS")),
-        ("AGE_RATING_UNSPECIFIED", None),
-    ] {
-        let v = json!({"ageRating": raw, "rootPlace": "universes/1/places/2"});
-        assert_eq!(parse_experience(v).unwrap().age_rating.as_deref(), want);
-    }
-    let missing = parse(r#"{"rootPlace":"universes/1/places/2"}"#).unwrap();
-    assert_eq!(missing.age_rating, None);
-}
-
-#[test]
-fn unparseable_root_place_is_unexpected_shape() {
-    let err = parse(r#"{"rootPlace":"nonsense"}"#).unwrap_err();
-    assert!(matches!(err, CloudError::UnexpectedShape(_)));
+    let rating = |age: u64, maturity: &str| {
+        age_rating(
+            &json!({"ageRecommendationDetails":{"summary":{"ageRecommendation":{"minimumAge":age,"contentMaturity":maturity}}}}),
+        )
+    };
+    assert_eq!(rating(13, "unrated"), None);
+    assert_eq!(rating(5, "minimal").as_deref(), Some("ALL"));
+    assert_eq!(rating(13, "moderate").as_deref(), Some("13_PLUS"));
+    assert_eq!(rating(17, "restricted").as_deref(), Some("17_PLUS"));
 }
 
 #[test]
 fn parses_place() {
-    let p = parse_place(json!({
-        "path": "universes/1/places/2",
-        "displayName": "Lobby",
-        "description": "Start here",
-        "serverSize": 50,
-        "root": true
-    }))
-    .unwrap();
+    let p = parse_place(json!({"maxPlayerCount":50,"id":91999266447328_u64,"universeId":10776694308_u64,"name":"Lobby","description":"Start here","isRootPlace":true})).unwrap();
     assert_eq!(p.display_name, "Lobby");
     assert_eq!(p.description, "Start here");
     assert_eq!(p.server_size, 50);
@@ -97,80 +71,86 @@ fn parses_place() {
 
 #[test]
 fn place_defaults_missing_fields() {
-    let p = parse_place(json!({"path": "universes/1/places/2"})).unwrap();
+    let p = parse_place(json!({"description": null})).unwrap();
     assert_eq!(p.display_name, "");
     assert_eq!(p.server_size, 0);
     assert!(!p.root);
 }
 
 #[test]
-fn single_field_request() {
-    let u = ExperienceUpdate {
-        voice_chat_enabled: Some(true),
+fn a_device_change_sends_the_whole_list() {
+    let current = parse_experience(universe(), config(CONFIG), &Value::Null, &Value::Null);
+    let update = ExperienceUpdate {
+        mobile_enabled: Some(true),
+        vr_enabled: Some(false),
         ..Default::default()
     };
-    let (mask, body) = u.request();
-    assert_eq!(mask, "voiceChatEnabled");
-    assert_eq!(Value::Object(body), json!({"voiceChatEnabled": true}));
+    let body = update.configuration(&current).unwrap();
+    assert_eq!(
+        Value::Object(body),
+        json!({"playableDevices": ["Computer", "Phone", "Tablet"]})
+    );
 }
 
 #[test]
-fn several_fields_follow_struct_order() {
-    let u = ExperienceUpdate {
-        vr_enabled: Some(false),
-        desktop_enabled: Some(true),
+fn private_servers_on_and_off() {
+    let current = parse_experience(universe(), config(CONFIG), &Value::Null, &Value::Null);
+    let on = ExperienceUpdate {
         private_server_price_robux: Some(Some(10)),
         ..Default::default()
     };
-    let (mask, body) = u.request();
-    assert_eq!(mask, "privateServerPriceRobux,desktopEnabled,vrEnabled");
     assert_eq!(
-        Value::Object(body),
-        json!({"privateServerPriceRobux": 10, "desktopEnabled": true, "vrEnabled": false})
+        Value::Object(on.configuration(&current).unwrap()),
+        json!({"allowPrivateServers": true, "privateServerPrice": 10})
     );
-}
-
-#[test]
-fn clearing_private_servers_sends_null() {
-    let u = ExperienceUpdate {
+    let off = ExperienceUpdate {
         private_server_price_robux: Some(None),
         ..Default::default()
     };
-    let (mask, body) = u.request();
-    assert_eq!(mask, "privateServerPriceRobux");
     assert_eq!(
-        Value::Object(body),
-        json!({"privateServerPriceRobux": null})
+        Value::Object(off.configuration(&current).unwrap()),
+        json!({"allowPrivateServers": false})
     );
+    let voice_only = ExperienceUpdate {
+        voice_chat_enabled: Some(true),
+        ..Default::default()
+    };
+    assert!(voice_only.configuration(&current).is_none());
+    assert!(!voice_only.is_empty());
 }
 
 #[test]
-fn place_request() {
-    let u = PlaceUpdate {
-        display_name: Some("New".into()),
+fn a_place_update_names_develop_fields() {
+    let update = PlaceUpdate {
+        display_name: Some("Lobby".into()),
         server_size: Some(30),
         ..Default::default()
     };
-    let (mask, body) = u.request();
-    assert_eq!(mask, "displayName,serverSize");
     assert_eq!(
-        Value::Object(body),
-        json!({"displayName": "New", "serverSize": 30})
+        Value::Object(update.body()),
+        json!({"name": "Lobby", "maxPlayerCount": 30})
     );
+    assert!(PlaceUpdate::default().is_empty());
 }
 
 #[test]
-fn is_empty() {
-    assert!(ExperienceUpdate::default().is_empty());
-    assert!(PlaceUpdate::default().is_empty());
-    assert!(!ExperienceUpdate {
-        private_server_price_robux: Some(None),
+fn a_place_update_patches_develop_and_reads_the_answer() {
+    let (root, served) = crate::web::serve::serve(vec![(
+        200,
+        "",
+        r#"{"maxPlayerCount":30,"name":"Lobby","description":"","isRootPlace":false}"#,
+    )]);
+    let client = Client::with_session(SessionCookie::mock()).with_web_root(&root);
+    let update = PlaceUpdate {
+        server_size: Some(30),
         ..Default::default()
-    }
-    .is_empty());
-    assert!(!PlaceUpdate {
-        description: Some(String::new()),
-        ..Default::default()
-    }
-    .is_empty());
+    };
+    let place = client.update_place_settings(1, 2, &update).unwrap();
+    assert_eq!(place.server_size, 30);
+    let request = served.join().unwrap().remove(0);
+    assert!(
+        request.starts_with("PATCH /develop/v2/places/2 "),
+        "{request}"
+    );
+    assert!(request.ends_with(r#"{"maxPlayerCount":30}"#), "{request}");
 }

@@ -1,8 +1,3 @@
-# Settings › Account › Remove key
-settingswindow4-remove-key = Scuttle key
-settingswindow4-remove-key-question = Scuttle this key from RbxNative? It be deleted from yer system keychain, and Home asks fer a key again. It keeps workin’ on Roblox till ye revoke it on the Creator Dashboard.
-settingswindow4-cancel = Belay
-settingswindow4-remove-key-failed = Blimey, the key couldn’t be scuttled from yer system keychain: { $error }
 # Rows
 settingswindow4-reset-default = Back to default, arr
 # Navigation: page names

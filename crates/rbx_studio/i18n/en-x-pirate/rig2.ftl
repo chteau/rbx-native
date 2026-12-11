@@ -1,16 +1,11 @@
 # Avatar import › download log
-rig2-route-keyed = Asset plunderin’: nameless first, then the Open Cloud key from { $source } when Roblox says nay
-rig2-route-anonymous = Asset plunderin’: nameless first, then nothin’ (no Open Cloud key be stowed)
-rig2-served-keyed = Asset { $id }: served the stowed key
+rig2-route-anonymous = Asset downloads: nameless first, then nothin’ (not signed aboard)
 rig2-served-anonymous = Asset { $id }: served nameless
 rig2-asset-failed = Asset { $id }: { $why }
 # Download errors
-rig2-download-auth = HTTP 401: Roblox serves this only to a signed-in account, and no Open Cloud key be stowed (Home › Manage key; it needs { $scope })
-rig2-download-missing-scope = HTTP { $status }: the stowed key lacks the { $scope } permission: add { $scope } at { $page } (edit the key, add the legacy-asset system, operation Manage)
-rig2-download-limited-scope = HTTP { $status }: the stowed key grants { $scope } only fer certain experiences, which don’t cover this asset: edit the key at { $page } to allow it fer every experience
-rig2-download-invalid-key = HTTP { $status }: Roblox turned away the stowed key ({ $detail }); it may be revoked, expired or tied to another IP address: check it at { $page }
-rig2-download-no-access = HTTP { $status }: not free fer all to plunder, and the stowed key’s account may not read it: Roblox hands clothin’ and items only to accounts that own or made ’em ({ $detail })
-rig2-download-forbidden = HTTP { $status }: not free fer all to plunder, and the stowed Open Cloud key’s account may not read it neither
+rig2-download-auth = HTTP 401: Roblox serves this only to a signed-in account. Sign in from Settings › Account
+rig2-download-no-access = HTTP { $status }: not for public haulin’, an’ the signed-in account may not read it: Roblox hands out clothin’ an’ items only to accounts that own or made ’em ({ $detail })
+rig2-download-forbidden = HTTP { $status }: not for public haulin’, an’ the signed-in account may not read it neither
 rig2-download-gone = HTTP 404: scuttled or moderated
 rig2-download-rate-limited = HTTP 429: Roblox be rate limitin’ downloads
 # Avatar request errors

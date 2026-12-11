@@ -56,7 +56,8 @@ fn serve(
 }
 
 fn client(root: String) -> rbx_cloud::Client {
-    rbx_cloud::Client::new(Some(rbx_cloud::ApiKey::new("k"))).with_apis_root(root)
+    rbx_cloud::Client::with_session(rbx_cloud::heartbeats::SessionCookie::mock())
+        .with_apis_root(root)
 }
 
 #[test]
@@ -70,6 +71,8 @@ fn the_creator_hub_url_names_the_asset() {
 #[test]
 fn a_group_upload_posts_the_model_and_returns_the_new_id() {
     let (root, handle) = serve(vec![
+        // The CSRF primer.
+        ("200 OK", "{}"),
         ("200 OK", r#"{"path":"operations/u1","done":false}"#),
         ("200 OK", r#"{"done":true,"response":{"assetId":"901"}}"#),
     ]);
@@ -86,25 +89,28 @@ fn a_group_upload_posts_the_model_and_returns_the_new_id() {
     assert_eq!(id, 901);
     let seen = handle.join().unwrap();
     assert!(
-        seen[0].starts_with("POST /assets/v1/assets "),
-        "{}",
-        seen[0]
-    );
-    assert!(seen[0].contains("\"assetType\":\"Model\""), "{}", seen[0]);
-    assert!(seen[0].contains("\"groupId\":\"7\""), "{}", seen[0]);
-    assert!(seen[0].contains("model/x-rbxm"), "{}", seen[0]);
-    assert!(
-        seen[1].starts_with("GET /assets/v1/operations/u1 "),
+        seen[1].starts_with("POST /assets/user-auth/v1/assets "),
         "{}",
         seen[1]
+    );
+    assert!(seen[1].contains("\"assetType\":\"Model\""), "{}", seen[1]);
+    assert!(seen[1].contains("\"groupId\":\"7\""), "{}", seen[1]);
+    assert!(seen[1].contains("model/x-rbxm"), "{}", seen[1]);
+    assert!(
+        seen[2].starts_with("GET /assets/user-auth/v1/operations/u1 "),
+        "{}",
+        seen[2]
     );
 }
 
 #[test]
-fn a_refused_key_says_which_permission_is_missing() {
-    let (root, handle) = serve(vec![("403 Forbidden", r#"{"message":"Forbidden"}"#)]);
+fn a_refused_upload_says_roblox_refused_it() {
+    let (root, handle) = serve(vec![
+        ("200 OK", "{}"),
+        ("403 Forbidden", r#"{"message":"Forbidden"}"#),
+    ]);
     let payload = Payload::Rbxm(vec![1, 2, 3]);
     let err = send_with(&client(root), 5, &payload, "Hat", "", Creator::Me).unwrap_err();
-    assert!(err.contains("asset:write"), "{err}");
+    assert!(err.contains("refused"), "{err}");
     handle.join().unwrap();
 }

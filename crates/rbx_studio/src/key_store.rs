@@ -1,19 +1,23 @@
-//! The Open Cloud API key at rest: the OS credential store, the macOS
+//! The Roblox sign-in at rest: the OS credential store, the macOS
 //! Keychain, Windows' Credential Manager, or the Secret Service (GNOME
 //! Keyring, KWallet) on Linux, through GPUI's own credentials API, never a
 //! plaintext file.
 //!
-//! What that buys, honestly: the key is encrypted on disk under the user's
-//! login, so a copied disk, a backup, a synced dotfile folder or another
-//! user account cannot read it. What it does not: a program already
+//! What that buys, honestly: the session is encrypted on disk under the
+//! user's login, so a copied disk, a backup, a synced dotfile folder or
+//! another user account cannot read it. What it does not: a program already
 //! running as this same user in an unlocked session can generally ask the
 //! store for it (the Secret Service has no per-app access control; the
-//! Keychain prompts). The wizard's IP restriction and expiration steps are
-//! what make a stolen key useless elsewhere.
+//! Keychain prompts). Signing out, or "Log out of all sessions" on
+//! roblox.com, ends it everywhere.
 //!
-//! The key found here is handed to `rbx_cloud::ApiKey::install`, so every
-//! `Client` built afterwards, the viewer's asset fetches included, uses
-//! it. `RBX_API_KEY` still wins over it, for scripted launches.
+//! The session found here is handed to `rbx_cloud::session::install`, so
+//! every `Client::signed_in` afterwards, the viewer's asset fetches
+//! included, signs with it. Nothing else in the process reads the store.
+//!
+//! An Open Cloud key an older build stored is still loaded for the few
+//! routes no sign-in reaches yet (`rbx_cloud::Client`'s key-only list), but
+//! nothing asks for one any more; [`forget_old_key`] removes it.
 
 pub(crate) mod accounts;
 #[cfg(target_os = "macos")]
@@ -23,6 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_kit::{AsyncApp, BackgroundExecutor, FutureExt as _};
+use rbx_cloud::heartbeats::SessionCookie;
 use rbx_cloud::keyring::{self, Backend};
 use rbx_cloud::ApiKey;
 
@@ -83,10 +88,6 @@ pub(crate) async fn delete_credentials(url: &str, cx: &mut AsyncApp) -> anyhow::
     }
 }
 
-/// The store's lookup key: one entry for this editor.
-const URL: &str = keyring::API_KEY_URL;
-const ACCOUNT: &str = "open-cloud-api-key";
-
 /// How long startup waits on the credential store. A Secret Service that
 /// never answers (a locked collection whose prompt cannot show, a bus with
 /// no keyring behind it) would otherwise keep the splash up forever.
@@ -97,14 +98,14 @@ const RESTORE_TIMEOUT: Duration = Duration::from_secs(5);
 const DELAY_VARIABLE: &str = "RBX_NATIVE_KEYRING_DELAY_MS";
 
 /// Set when [`restore_at_startup`] gave up on the store, so Home can say
-/// why no key was loaded instead of claiming there is none.
+/// why nobody is signed in instead of claiming nobody is.
 static STALLED: AtomicBool = AtomicBool::new(false);
 
 /// [`restore`] with [`RESTORE_TIMEOUT`]: `None` when the store did not
-/// answer in time, and the launch goes on without a key. The read itself
+/// answer in time, and the launch goes on signed out. The read itself
 /// keeps going: a macOS Keychain prompt the user answers later (every new
-/// build of an app without an Apple team asks once) still loads the key,
-/// and Home picks it up then, no restart needed.
+/// build of an app without an Apple team asks once) still signs in, and
+/// Home picks it up then, no restart needed.
 pub(crate) async fn restore_at_startup(cx: &mut AsyncApp) -> Option<bool> {
     let executor = cx.background_executor().clone();
     let (tx, rx) = futures::channel::oneshot::channel();
@@ -117,12 +118,12 @@ pub(crate) async fn restore_at_startup(cx: &mut AsyncApp) -> Option<bool> {
                 .timer(Duration::from_millis(ms))
                 .await;
         }
-        let has_key = restore(cx).await;
-        if let Err(has_key) = tx.send(has_key) {
+        let signed_in = restore(cx).await;
+        if let Err(signed_in) = tx.send(signed_in) {
             // Startup stopped waiting: this is the late answer.
             STALLED.store(false, Ordering::Relaxed);
             eprintln!(
-                "rbxstudio: the OS credential store answered after all; key loaded: {has_key}"
+                "rbxstudio: the OS credential store answered after all; signed in: {signed_in}"
             );
             cx.update(|cx| {
                 crate::launcher::reload_home(cx);
@@ -136,7 +137,7 @@ pub(crate) async fn restore_at_startup(cx: &mut AsyncApp) -> Option<bool> {
         .and_then(Result::ok);
     if restored.is_none() {
         eprintln!(
-            "rbxstudio: the OS credential store did not answer within {}s; starting without the saved key",
+            "rbxstudio: the OS credential store did not answer within {}s; starting signed out",
             RESTORE_TIMEOUT.as_secs()
         );
         STALLED.store(true, Ordering::Relaxed);
@@ -157,71 +158,29 @@ pub(crate) fn stalled() -> bool {
     STALLED.load(Ordering::Relaxed)
 }
 
-/// Loads the stored key into `rbx_cloud` at startup, moving a key still in
-/// the old plaintext `api_key` file into the store first. Returns whether
-/// any key is available now, `false` sends a launch to the setup wizard.
+/// Loads the stored session (and an older build's key, see the module
+/// doc) into `rbx_cloud` at startup. Returns whether someone is signed in.
 async fn restore(cx: &mut AsyncApp) -> bool {
-    match read(cx).await {
-        Ok(Some(key)) => {
-            let known = accounts()
-                .find(&accounts::fingerprint(key.expose_secret()))
-                .is_some();
-            if !known {
-                record_active(key.expose_secret(), cx).await;
-            }
-            ApiKey::install(Some(key));
-        }
-        Ok(None) => migrate_plaintext(cx).await,
+    let session = match read_session(cx).await {
+        Ok(session) => session,
         Err(err) => {
             eprintln!("rbxstudio: the OS credential store could not be read: {err}");
-            // Still usable this session, just not moved anywhere safer.
-            ApiKey::install(ApiKey::from_plaintext_file());
+            None
         }
-    }
-    ApiKey::from_env_or_config().is_some()
+    };
+    let signed_in = session.is_some();
+    rbx_cloud::session::install(session);
+    let old_key = read_old_key(cx).await.ok().flatten();
+    ApiKey::install(old_key.or_else(ApiKey::from_plaintext_file));
+    signed_in
 }
 
-/// Stores `key`, replacing any key already there, and makes it the one
-/// every later `Client` uses. The wizard calls this only once
-/// `rbx_cloud::check_scopes` has passed on it.
-pub(crate) async fn save(key: ApiKey, cx: &mut AsyncApp) -> anyhow::Result<()> {
-    let secret = key.expose_secret().as_bytes().to_vec();
-    write_credentials(URL, ACCOUNT, secret, cx).await?;
-    record_active(key.expose_secret(), cx).await;
-    ApiKey::install(Some(key));
-    cx.update(crate::shell::key_arrived);
-    Ok(())
-}
-
-/// Removes the stored key, the active account's slot and any plaintext
-/// `api_key` file the key could otherwise be read back from; the next
-/// launch opens the wizard again.
-pub(crate) async fn forget(cx: &mut AsyncApp) -> anyhow::Result<()> {
-    // macOS and Windows answer deleting an entry that isn't there with an
-    // error: a key that only ever lived in the plaintext file still has to
-    // come out of it.
-    if let Err(err) = delete_credentials(URL, cx).await {
-        if !matches!(read_credentials(URL, cx).await, Ok(None)) {
-            return Err(err);
-        }
-    }
-    if let Some(path) = ApiKey::plaintext_file_path().filter(|path| path.exists()) {
-        std::fs::remove_file(path)?;
-    }
-    let mut index = accounts();
-    if let Some(id) = index.active {
-        if let Err(err) = delete_credentials(&accounts::slot_url(id), cx).await {
-            eprintln!("rbxstudio: the account's keychain entry could not be deleted: {err}");
-        }
-        index.remove(id);
-        save_index(&index);
-    }
-    ApiKey::install(None);
-    Ok(())
-}
+/// The session's own entry, kept beside the old key's.
+const SESSION_URL: &str = keyring::SESSION_URL;
+const SESSION_ACCOUNT: &str = "roblosecurity";
 
 fn index_path() -> Option<std::path::PathBuf> {
-    crate::settings::default_config_dir().map(|dir| dir.join("accounts.json"))
+    crate::settings::default_config_dir().map(|dir| dir.join("roblox_accounts.json"))
 }
 
 fn save_index(index: &accounts::Accounts) {
@@ -233,7 +192,7 @@ fn save_index(index: &accounts::Accounts) {
     }
 }
 
-/// The index of stored accounts; empty when none exists or the config
+/// The accounts signed in on this computer; empty when none or the config
 /// directory is unknown.
 pub(crate) fn accounts() -> accounts::Accounts {
     index_path()
@@ -241,72 +200,95 @@ pub(crate) fn accounts() -> accounts::Accounts {
         .unwrap_or_default()
 }
 
-/// The active account's owner, as the last key check that reached Roblox
-/// read it: what a card shows while the key can't be checked.
+/// The signed-in account's name, as the last sign-in read it: what Home
+/// shows before Roblox answers.
 pub(crate) fn active_owner() -> Option<String> {
-    accounts().active_owner().map(str::to_owned)
+    accounts().active_account().map(accounts::Account::label)
 }
 
-/// Names the active account after a successful key check, writing the
-/// index only when something changed.
-pub(crate) fn label_active(owner: &str, key_name: &str, ready_meta: &str) {
-    let before = accounts();
-    let mut index = before.clone();
-    if index.label_active(owner, key_name, ready_meta) && index != before {
-        save_index(&index);
-    }
+pub(crate) async fn read_session(cx: &mut AsyncApp) -> anyhow::Result<Option<SessionCookie>> {
+    read_session_at(SESSION_URL, cx).await
 }
 
-/// Makes `secret` the active account, adding it (and its credential-store
-/// slot) when new. Failures are logged: the main key must keep working.
-async fn record_active(secret: &str, cx: &mut AsyncApp) {
-    let mut index = accounts();
-    let (id, is_new) = index.add_active(&accounts::fingerprint(secret));
-    if is_new {
-        let bytes = secret.as_bytes().to_vec();
-        let url = accounts::slot_url(id);
-        if let Err(err) = write_credentials(&url, ACCOUNT, bytes, cx).await {
-            eprintln!("rbxstudio: the account's key could not be stored: {err}");
-            return;
-        }
-    }
-    save_index(&index);
-}
-
-/// Makes a stored account's key the one in use.
-pub(crate) async fn switch(id: u32, cx: &mut AsyncApp) -> anyhow::Result<()> {
-    let url = accounts::slot_url(id);
-    let stored = read_credentials(&url, cx).await?;
-    let secret = stored
+async fn read_session_at(url: &str, cx: &mut AsyncApp) -> anyhow::Result<Option<SessionCookie>> {
+    let stored = read_credentials(url, cx).await?;
+    Ok(stored
         .and_then(|(_, secret)| String::from_utf8(secret).ok())
-        .map(|secret| secret.trim().to_string())
-        .filter(|secret| !secret.is_empty())
-        .ok_or_else(|| anyhow::anyhow!(t!("misc2-key-account-missing")))?;
-    save(ApiKey::new(secret), cx).await?;
-    let mut index = accounts();
-    if index.set_active(id) {
-        save_index(&index);
-    }
-    Ok(())
+        .filter(|secret| !secret.trim().is_empty())
+        .map(|secret| SessionCookie::new(&secret)))
 }
 
-/// Deletes an account's stored key; removing the active one also forgets
-/// the main entry.
-pub(crate) async fn remove(id: u32, cx: &mut AsyncApp) -> anyhow::Result<()> {
-    let url = accounts::slot_url(id);
-    delete_credentials(&url, cx).await?;
+/// Signs in as `cookie`: asks Roblox whose it is, stores it (the main entry
+/// and the account's own), and makes it the session every later request
+/// signs with. A session the store can't keep still signs this run in;
+/// the error says it won't survive a restart.
+pub(crate) async fn sign_in(
+    cookie: SessionCookie,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<rbx_cloud::Account> {
+    let probe = cookie.clone();
+    let who = cx
+        .background_executor()
+        .spawn(async move { rbx_cloud::Client::with_session(probe).whoami() })
+        .await?;
+    rbx_cloud::session::install(Some(cookie.clone()));
     let mut index = accounts();
-    let was_active = index.active == Some(id);
+    let id = index.add_active(&who);
+    let secret = cookie.expose_secret().as_bytes().to_vec();
+    let stored = write_credentials(SESSION_URL, SESSION_ACCOUNT, secret.clone(), cx).await;
+    if stored.is_ok() {
+        write_credentials(&accounts::slot_url(id), SESSION_ACCOUNT, secret, cx).await?;
+        save_index(&index);
+    }
+    cx.update(crate::shell::key_arrived);
+    stored.map(|()| who)
+}
+
+/// Signs out everywhere: the process, the main entry and the active
+/// account's own, which leaves the switcher too. Other accounts stay.
+pub(crate) async fn sign_out(cx: &mut AsyncApp) -> anyhow::Result<()> {
+    rbx_cloud::session::install(None);
+    let mut index = accounts();
+    if let Some(id) = index.active {
+        delete_credentials(&accounts::slot_url(id), cx).await?;
+        index.remove(id);
+        save_index(&index);
+    }
+    delete_if_there(SESSION_URL, cx).await
+}
+
+/// Makes a stored account the signed-in one.
+pub(crate) async fn switch(id: u32, cx: &mut AsyncApp) -> anyhow::Result<rbx_cloud::Account> {
+    let cookie = read_session_at(&accounts::slot_url(id), cx)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!(t!("misc2-key-account-missing")))?;
+    sign_in(cookie, cx).await
+}
+
+/// Forgets a stored account that isn't the signed-in one.
+pub(crate) async fn remove(id: u32, cx: &mut AsyncApp) -> anyhow::Result<()> {
+    let mut index = accounts();
+    if index.active == Some(id) {
+        return sign_out(cx).await;
+    }
+    delete_credentials(&accounts::slot_url(id), cx).await?;
     index.remove(id);
     save_index(&index);
-    if was_active {
-        forget(cx).await?;
-    }
     Ok(())
 }
 
-pub(crate) async fn read(cx: &mut AsyncApp) -> anyhow::Result<Option<ApiKey>> {
-    let stored = read_credentials(URL, cx).await?;
+/// Deletes `url`'s entry. macOS and Windows answer deleting an entry that
+/// isn't there with an error, which is no error here.
+async fn delete_if_there(url: &str, cx: &mut AsyncApp) -> anyhow::Result<()> {
+    match delete_credentials(url, cx).await {
+        Err(err) if !matches!(read_credentials(url, cx).await, Ok(None)) => Err(err),
+        _ => Ok(()),
+    }
+}
+
+/// The Open Cloud key an older build stored.
+async fn read_old_key(cx: &mut AsyncApp) -> anyhow::Result<Option<ApiKey>> {
+    let stored = read_credentials(keyring::API_KEY_URL, cx).await?;
     Ok(stored
         .and_then(|(_, secret)| String::from_utf8(secret).ok())
         .map(|secret| secret.trim().to_string())
@@ -314,62 +296,44 @@ pub(crate) async fn read(cx: &mut AsyncApp) -> anyhow::Result<Option<ApiKey>> {
         .map(ApiKey::new))
 }
 
-/// Moves a plaintext `api_key` file into the store, deleting the file only
-/// once the store reads the same key back. Anything short of that leaves
-/// the file in place and uses it as before.
-async fn migrate_plaintext(cx: &mut AsyncApp) {
-    let Some(key) = ApiKey::from_plaintext_file() else {
-        return;
-    };
-    let stored = save(key.clone(), cx).await.is_ok()
-        && read(cx)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|back| back.expose_secret() == key.expose_secret());
-    let Some(path) = ApiKey::plaintext_file_path().filter(|_| stored) else {
-        ApiKey::install(Some(key));
-        return;
-    };
-    match std::fs::remove_file(&path) {
-        Ok(()) => eprintln!(
-            "rbxstudio: moved the API key from {} into the OS credential store",
-            path.display()
-        ),
-        Err(err) => eprintln!(
-            "rbxstudio: the API key is now in the OS credential store, but {} \
-             could not be deleted: {err}",
-            path.display()
-        ),
+/// Whether an older build's key is still stored (the keyring or the old
+/// plaintext file), for the one-line note after signing in.
+pub(crate) async fn has_old_key(cx: &mut AsyncApp) -> bool {
+    matches!(read_old_key(cx).await, Ok(Some(_)))
+        || ApiKey::plaintext_file_path().is_some_and(|path| path.exists())
+}
+
+/// The old key's per-account copies (`accounts.json` named them).
+const OLD_SLOTS: &str = "https://apis.roblox.com/rbx-native/accounts/";
+
+/// Removes every trace of an older build's key: the main entry, each
+/// account's copy, their index and the plaintext file. `RBX_API_KEY` is the
+/// environment's, so it stays.
+pub(crate) async fn forget_old_key(cx: &mut AsyncApp) -> anyhow::Result<()> {
+    delete_if_there(keyring::API_KEY_URL, cx).await?;
+    let old_index = crate::settings::default_config_dir().map(|dir| dir.join("accounts.json"));
+    if let Some(path) = old_index.filter(|path| path.exists()) {
+        for id in old_slot_ids(&std::fs::read_to_string(&path).unwrap_or_default()) {
+            delete_if_there(&format!("{OLD_SLOTS}{id}"), cx).await?;
+        }
+        std::fs::remove_file(path)?;
     }
+    if let Some(path) = ApiKey::plaintext_file_path().filter(|path| path.exists()) {
+        std::fs::remove_file(path)?;
+    }
+    ApiKey::install(None);
+    Ok(())
 }
 
-/// The Roblox web session from the code sign-in (`shell::roblox_login`),
-/// kept beside the API key under its own entry. It is a full account
-/// credential, so it only ever lives in the store and in memory.
-const SESSION_URL: &str = "https://www.roblox.com/rbx-native";
-const SESSION_ACCOUNT: &str = "roblosecurity";
-
-pub(crate) async fn save_session(
-    cookie: &rbx_cloud::heartbeats::SessionCookie,
-    cx: &mut AsyncApp,
-) -> anyhow::Result<()> {
-    let secret = cookie.expose_secret().as_bytes().to_vec();
-    write_credentials(SESSION_URL, SESSION_ACCOUNT, secret, cx).await
-}
-
-pub(crate) async fn read_session(
-    cx: &mut AsyncApp,
-) -> anyhow::Result<Option<rbx_cloud::heartbeats::SessionCookie>> {
-    let stored = read_credentials(SESSION_URL, cx).await?;
-    Ok(stored
-        .and_then(|(_, secret)| String::from_utf8(secret).ok())
-        .filter(|secret| !secret.trim().is_empty())
-        .map(|secret| rbx_cloud::heartbeats::SessionCookie::new(&secret)))
-}
-
-pub(crate) async fn forget_session(cx: &mut AsyncApp) -> anyhow::Result<()> {
-    delete_credentials(SESSION_URL, cx).await
+/// The account ids an old `accounts.json` lists.
+fn old_slot_ids(text: &str) -> Vec<u64> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|index| {
+            let list = index.get("accounts")?.as_array()?.clone();
+            Some(list.iter().filter_map(|a| a.get("id")?.as_u64()).collect())
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -405,15 +369,67 @@ mod tests {
         // SAFETY: serialized by ENV_LOCK with every other env-mutating test.
         unsafe { std::env::set_var("RBX_NATIVE_KEYRING", format!("file:{}", path.display())) };
         let mut async_cx = cx.to_async();
-        write_credentials(URL, ACCOUNT, b"key".to_vec(), &mut async_cx)
+        write_credentials(SESSION_URL, SESSION_ACCOUNT, b"s".to_vec(), &mut async_cx)
             .await
             .unwrap();
-        let stored = read_credentials(URL, &mut async_cx).await.unwrap();
-        assert_eq!(stored, Some((ACCOUNT.to_string(), b"key".to_vec())));
-        delete_credentials(URL, &mut async_cx).await.unwrap();
-        assert_eq!(read_credentials(URL, &mut async_cx).await.unwrap(), None);
+        let stored = read_credentials(SESSION_URL, &mut async_cx).await.unwrap();
+        assert_eq!(stored, Some((SESSION_ACCOUNT.to_string(), b"s".to_vec())));
+        delete_credentials(SESSION_URL, &mut async_cx)
+            .await
+            .unwrap();
+        assert_eq!(
+            read_credentials(SESSION_URL, &mut async_cx).await.unwrap(),
+            None
+        );
         unsafe { std::env::remove_var("RBX_NATIVE_KEYRING") };
         assert_eq!(backend(), Backend::Disabled);
         std::fs::remove_file(path).unwrap();
+    }
+
+    // The env lock spans the awaits, as above.
+    #[allow(clippy::await_holding_lock)]
+    #[gpui_kit::test]
+    async fn an_old_key_and_its_account_copies_are_forgotten_and_the_session_stays(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let _guard = crate::settings::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("rbx_studio_old_key_{}", std::process::id()));
+        let store = dir.join("keys.json");
+        // SAFETY: serialized by ENV_LOCK with every other env-mutating test.
+        unsafe {
+            std::env::set_var("RBX_NATIVE_KEYRING", format!("file:{}", store.display()));
+            std::env::set_var("XDG_CONFIG_HOME", &dir);
+        }
+        let config = crate::settings::default_config_dir().unwrap();
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("accounts.json"),
+            r#"{"accounts":[{"id":3}],"active":3}"#,
+        )
+        .unwrap();
+        let mut async_cx = cx.to_async();
+        for (url, secret) in [
+            (keyring::API_KEY_URL.to_string(), "old-key"),
+            (format!("{OLD_SLOTS}3"), "old-key"),
+            (SESSION_URL.to_string(), "session"),
+        ] {
+            write_credentials(&url, "a", secret.as_bytes().to_vec(), &mut async_cx)
+                .await
+                .unwrap();
+        }
+        assert!(has_old_key(&mut async_cx).await);
+        forget_old_key(&mut async_cx).await.unwrap();
+        assert!(!has_old_key(&mut async_cx).await);
+        let left = keyring::file_read(&store, &format!("{OLD_SLOTS}3")).unwrap();
+        assert_eq!(left, None);
+        assert!(!config.join("accounts.json").exists());
+        assert!(read_session(&mut async_cx).await.unwrap().is_some());
+        unsafe {
+            std::env::remove_var("RBX_NATIVE_KEYRING");
+            std::env::remove_var("XDG_CONFIG_HOME");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

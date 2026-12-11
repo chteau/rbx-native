@@ -1,14 +1,15 @@
-//! Asset bytes, anonymous first: `assetdelivery.roblox.com` works for public
-//! assets and costs nothing, so it's tried before ever touching the Open
-//! Cloud key-based route (`apis.roblox.com/asset-delivery-api`).
+//! Asset bytes, anonymous first: `assetdelivery.roblox.com/v1` works for
+//! public assets and needs no sign-in, so it's tried before the signed-in
+//! route (`assetdelivery.roblox.com/v2/assetId`, the one Studio uses), which
+//! also serves what only the signed-in account may read.
 
 use serde::Deserialize;
 
-use crate::client::{Client, RawResponse};
-use crate::error::{self, CloudError, KeyedRefusal};
+use crate::client::{Auth, Client, RawResponse};
+use crate::error::{self, AssetRefusal, CloudError};
 
 const ANONYMOUS_URL: &str = "https://assetdelivery.roblox.com/v1/asset";
-const KEYED_URL: &str = "https://apis.roblox.com/asset-delivery-api/v1/assetId";
+const SIGNED_URL: &str = "https://assetdelivery.roblox.com/v2/assetId";
 
 /// Enough of an unrecognised body to identify it, short enough to stay on a
 /// warning line next to the asset id.
@@ -17,27 +18,32 @@ const EXCERPT_CHARS: usize = 200;
 pub struct AssetContent {
     pub bytes: Vec<u8>,
     pub asset_type_id: Option<u32>,
-    /// Served through the Open Cloud key rather than anonymously.
-    pub keyed: bool,
+    /// Served to the signed-in account rather than anonymously.
+    pub signed: bool,
 }
 
 #[derive(Deserialize)]
 struct DeliveryResponseRaw {
-    location: String,
+    #[serde(default)]
+    locations: Vec<LocationRaw>,
     #[serde(rename = "assetTypeId")]
     asset_type_id: Option<u32>,
 }
 
+#[derive(Deserialize)]
+struct LocationRaw {
+    location: String,
+}
+
 impl Client {
-    /// Anonymous first (fact 5); on 401/403/409 with a key configured, falls
-    /// back to the Open Cloud route (fact 4). Any other error surfaces
-    /// immediately rather than wasting a key-authenticated request on e.g. a
-    /// plain 404.
+    /// Anonymous first; on 401/403/409 while signed in, the signed-in
+    /// route. Any other error surfaces immediately rather than spending a
+    /// signed request on e.g. a plain 404.
     pub fn asset(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
-        anonymous_then_keyed(
-            self.has_api_key(),
+        anonymous_then_signed(
+            self.is_signed_in(),
             || self.asset_anonymous(asset_id),
-            || self.asset_with_key(asset_id),
+            || self.asset_signed(asset_id),
         )
     }
 
@@ -48,11 +54,11 @@ impl Client {
         ANONYMOUS_URL
     }
 
-    fn keyed_root(&self) -> &str {
-        if let Some((_, keyed)) = &self.asset_roots {
-            return keyed;
+    fn signed_root(&self) -> &str {
+        if let Some((_, signed)) = &self.asset_roots {
+            return signed;
         }
-        KEYED_URL
+        SIGNED_URL
     }
 
     pub fn asset_anonymous(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
@@ -60,7 +66,7 @@ impl Client {
         // Follow the 302 ourselves (rather than let ureq auto-follow) so we
         // can read the `Roblox-AssetTypeId` header off the redirect, which is
         // not guaranteed to survive onto the final CDN response.
-        let first = self.get_raw(&url, false, false)?;
+        let first = self.get_raw(&url, Auth::Anonymous, false)?;
 
         if is_redirect(first.status) {
             let asset_type_id = header_u32(&first.headers, "roblox-assettypeid");
@@ -74,7 +80,7 @@ impl Client {
                     )
                 })?
                 .to_string();
-            let cdn = self.get_raw(&location, false, true)?;
+            let cdn = self.get_raw(&location, Auth::Anonymous, true)?;
             // A CDN that refuses the redirect target is the same "sign in"
             // answer as a 401 from the delivery service: let the key try.
             if is_auth_required(cdn.status) {
@@ -91,20 +97,27 @@ impl Client {
         finish(&url, first, asset_type_id)
     }
 
-    pub fn asset_with_key(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
-        let mut content =
-            self.keyed_delivery(&format!("{}/{asset_id}", self.keyed_root()), Some(asset_id))?;
-        content.keyed = true;
+    pub fn asset_signed(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
+        let mut content = self.signed_delivery(
+            &format!("{}/{asset_id}", self.signed_root()),
+            Some(asset_id),
+        )?;
+        content.signed = true;
         Ok(content)
     }
 
     /// `asset_id` is `Some` for a plain asset, whose 401/403 is classified
-    /// ([`CloudError::KeyedAssetRefused`]); a place version keeps the plain
-    /// `Http` error its callers already describe.
-    fn keyed_delivery(&self, url: &str, asset_id: Option<u64>) -> Result<AssetContent, CloudError> {
-        let response = self.get_raw(url, true, true)?;
+    /// ([`CloudError::AssetRefused`]); a place version keeps the plain
+    /// `Http` error its callers already describe. The CDN download that
+    /// follows is anonymous: the session never leaves Roblox's API hosts.
+    fn signed_delivery(
+        &self,
+        url: &str,
+        asset_id: Option<u64>,
+    ) -> Result<AssetContent, CloudError> {
+        let response = self.get_raw(url, Auth::Session, false)?;
         if let (Some(asset_id), 401 | 403) = (asset_id, response.status) {
-            return Err(keyed_refusal(asset_id, response.status, &response.body));
+            return Err(signed_refusal(asset_id, response.status, &response.body));
         }
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
@@ -115,8 +128,12 @@ impl Client {
         }
         let parsed: DeliveryResponseRaw = serde_json::from_slice(&response.body)
             .map_err(|_| CloudError::UnexpectedShape(delivery_failure(&response.body)))?;
-        let cdn = self.get_raw(&parsed.location, false, true)?;
-        finish(&parsed.location, cdn, parsed.asset_type_id)
+        let location = parsed
+            .locations
+            .first()
+            .ok_or_else(|| CloudError::UnexpectedShape(delivery_failure(&response.body)))?;
+        let cdn = self.get_raw(&location.location, Auth::Anonymous, true)?;
+        finish(&location.location, cdn, parsed.asset_type_id)
     }
 
     pub fn download_place(&self, place_id: u64) -> Result<Vec<u8>, CloudError> {
@@ -124,84 +141,56 @@ impl Client {
     }
 
     /// The place's saved file as the signed-in user: what a Team Create
-    /// collaborator can read of a place the API key doesn't cover.
-    pub fn download_place_as(
-        &self,
-        cookie: &crate::heartbeats::SessionCookie,
-        place_id: u64,
-    ) -> Result<Vec<u8>, CloudError> {
-        #[derive(Deserialize)]
-        struct Delivery {
-            locations: Vec<Location>,
-        }
-        #[derive(Deserialize)]
-        struct Location {
-            location: String,
-        }
-        let url = format!("https://assetdelivery.roblox.com/v2/assetId/{place_id}");
-        let body = crate::web::send(cookie, crate::web::Method::Get, &url, &[])?;
-        let delivery: Delivery = serde_json::from_slice(&body)
-            .map_err(|_| CloudError::UnexpectedShape(delivery_failure(&body)))?;
-        let location = delivery
-            .locations
-            .first()
-            .ok_or_else(|| CloudError::UnexpectedShape(delivery_failure(&body)))?;
-        let cdn = self.get_raw(&location.location, false, true)?;
-        place_bytes(finish(&location.location, cdn, None)?)
+    /// collaborator can read of a place that isn't public.
+    pub fn download_place_signed(&self, place_id: u64) -> Result<Vec<u8>, CloudError> {
+        place_bytes(self.asset_signed(place_id)?)
     }
 
     /// One saved version of a place (see `Client::place_versions`), always
-    /// through the key: a place's older versions are never public, and the
-    /// anonymous route can't name a version for an Open Cloud key anyway.
+    /// signed in: a place's older versions are never public.
     pub fn download_place_version(
         &self,
         place_id: u64,
         version: u64,
     ) -> Result<Vec<u8>, CloudError> {
-        place_bytes(self.keyed_delivery(&versioned_url(place_id, version), None)?)
+        place_bytes(self.signed_delivery(&versioned_url(place_id, version), None)?)
     }
 }
 
 /// The route choice of [`Client::asset`], with both routes passed in so it can
-/// be tried without a network: the keyed one runs only when the anonymous
-/// one answered 401/403/409 and a key is stored.
-fn anonymous_then_keyed(
-    has_key: bool,
+/// be tried without a network: the signed one runs only when the anonymous
+/// one answered 401/403/409 and someone is signed in.
+fn anonymous_then_signed(
+    signed_in: bool,
     anonymous: impl FnOnce() -> Result<AssetContent, CloudError>,
-    keyed: impl FnOnce() -> Result<AssetContent, CloudError>,
+    signed: impl FnOnce() -> Result<AssetContent, CloudError>,
 ) -> Result<AssetContent, CloudError> {
     match anonymous() {
-        Err(CloudError::AuthRequired { .. }) if has_key => keyed(),
+        Err(CloudError::AuthRequired { .. }) if signed_in => signed(),
         other => other,
     }
 }
 
-/// Reads a keyed 401/403 off its body. Wording seen live: an unknown key is
-/// `401 {"errors":[{"message":"Invalid API Key"}]}`; the other cases follow
-/// Open Cloud's usual phrasing (`Insufficient scope`, `not authorized`),
-/// which no key was available to confirm.
-fn keyed_refusal(asset_id: u64, status: u16, body: &[u8]) -> CloudError {
+/// Reads a signed 401/403: a 401 is a sign-in Roblox no longer accepts, a
+/// 403 whose message is about access is an asset this account may not
+/// read (`User is not authorized to access Asset.`, seen live).
+fn signed_refusal(asset_id: u64, status: u16, body: &[u8]) -> CloudError {
     let detail = serde_json::from_slice::<serde_json::Value>(body)
         .ok()
         .and_then(|value| complaint(&value))
         .unwrap_or_else(|| excerpt(body));
     let lower = detail.to_lowercase();
-    let why = if lower.contains("scope") {
-        KeyedRefusal::Scope
-    } else if lower.contains("invalid api key")
-        || lower.contains("expired")
-        || lower.contains("ip ")
-    {
-        KeyedRefusal::InvalidKey
+    let why = if status == 401 {
+        AssetRefusal::SignedOut
     } else if lower.contains("not authorized")
         || lower.contains("permission")
         || lower.contains("access")
     {
-        KeyedRefusal::NoAccess
+        AssetRefusal::NoAccess
     } else {
-        KeyedRefusal::Other
+        AssetRefusal::Other
     };
-    CloudError::KeyedAssetRefused {
+    CloudError::AssetRefused {
         asset_id,
         status,
         why,
@@ -210,7 +199,7 @@ fn keyed_refusal(asset_id: u64, status: u16, body: &[u8]) -> CloudError {
 }
 
 fn versioned_url(place_id: u64, version: u64) -> String {
-    format!("{KEYED_URL}/{place_id}/version/{version}")
+    format!("{SIGNED_URL}/{place_id}/version/{version}")
 }
 
 fn place_bytes(content: AssetContent) -> Result<Vec<u8>, CloudError> {
@@ -238,7 +227,7 @@ fn finish(
     Ok(AssetContent {
         bytes: response.body,
         asset_type_id,
-        keyed: false,
+        signed: false,
     })
 }
 
@@ -335,7 +324,7 @@ impl Client {
     /// that outlasted the retries).
     pub fn asset_presence(&self, asset_id: u64) -> Option<AssetPresence> {
         let url = format!("{}?id={asset_id}", self.anonymous_root());
-        presence(self.get_raw(&url, false, false).ok()?.status)
+        presence(self.get_raw(&url, Auth::Anonymous, false).ok()?.status)
     }
 
     /// [`Self::asset_presence`] of every id, a few at a time, in `ids`
@@ -381,13 +370,13 @@ mod tests {
         assert_eq!(presence(503), None);
     }
 
-    const SAMPLE_DELIVERY: &str = r#"{"location":"https://example.rbxcdn.com/signed?sig=abc","requestId":"req-1","isArchived":false,"assetTypeId":9,"assetMetadatas":[{"metadataType":1,"value":"282701"}],"isRecordable":true}"#;
+    const SAMPLE_DELIVERY: &str = r#"{"locations":[{"assetFormat":"source","location":"https://example.rbxcdn.com/signed?sig=abc"}],"requestId":"req-1","isArchived":false,"assetTypeId":9,"assetMetadatas":[{"metadataType":1,"value":"282701"}],"isRecordable":true}"#;
 
     fn content(bytes: &[u8]) -> Result<AssetContent, CloudError> {
         Ok(AssetContent {
             bytes: bytes.to_vec(),
             asset_type_id: Some(11),
-            keyed: false,
+            signed: false,
         })
     }
 
@@ -397,19 +386,19 @@ mod tests {
 
     #[test]
     fn a_refused_asset_is_fetched_through_the_key() {
-        let got = anonymous_then_keyed(true, refused, || content(b"private shirt")).unwrap();
+        let got = anonymous_then_signed(true, refused, || content(b"private shirt")).unwrap();
         assert_eq!(got.bytes, b"private shirt");
     }
 
     #[test]
     fn a_refused_asset_stays_refused_without_a_key() {
-        let got = anonymous_then_keyed(false, refused, || panic!("no key to try"));
+        let got = anonymous_then_signed(false, refused, || panic!("no key to try"));
         assert!(matches!(got, Err(CloudError::AuthRequired { asset_id: 7 })));
     }
 
     #[test]
     fn a_public_asset_never_spends_the_key() {
-        let got = anonymous_then_keyed(true, || content(b"public"), || panic!("not needed"));
+        let got = anonymous_then_signed(true, || content(b"public"), || panic!("not needed"));
         assert_eq!(got.unwrap().bytes, b"public");
     }
 
@@ -421,69 +410,61 @@ mod tests {
                 url: "x".into(),
             })
         };
-        let got = anonymous_then_keyed(true, missing, || panic!("a 404 will not change"));
+        let got = anonymous_then_signed(true, missing, || panic!("a 404 will not change"));
         assert!(matches!(got, Err(CloudError::Http { status: 404, .. })));
     }
 
     #[test]
-    fn a_keyed_refusal_is_the_final_answer() {
+    fn a_signed_refusal_is_the_final_answer() {
         let denied = || {
             Err(CloudError::Http {
                 status: 403,
                 url: "x".into(),
             })
         };
-        let got = anonymous_then_keyed(true, refused, denied);
+        let got = anonymous_then_signed(true, refused, denied);
         assert!(matches!(got, Err(CloudError::Http { status: 403, .. })));
     }
 
-    fn refusal(status: u16, body: &str) -> (KeyedRefusal, String) {
-        match keyed_refusal(5, status, body.as_bytes()) {
-            CloudError::KeyedAssetRefused { why, detail, .. } => (why, detail),
+    fn refusal(status: u16, body: &str) -> (AssetRefusal, String) {
+        match signed_refusal(5, status, body.as_bytes()) {
+            CloudError::AssetRefused { why, detail, .. } => (why, detail),
             other => panic!("expected KeyedAssetRefused, got {other:?}"),
         }
     }
 
     #[test]
-    fn a_keyed_401_for_an_unknown_key_is_an_invalid_key() {
-        let (why, detail) = refusal(
-            401,
-            r#"{"errors":[{"code":0,"message":"Invalid API Key"}]}"#,
-        );
-        assert_eq!(why, KeyedRefusal::InvalidKey);
-        assert_eq!(detail, "Invalid API Key");
+    fn a_signed_401_is_a_dead_sign_in() {
+        let body = r#"{"errors":[{"code":0,"message":"Authorization has been denied for this request."}]}"#;
+        assert_eq!(refusal(401, body).0, AssetRefusal::SignedOut);
     }
 
     #[test]
-    fn a_keyed_refusal_naming_a_scope_is_a_missing_scope() {
-        let body =
-            r#"{"code":"INSUFFICIENT_SCOPE","message":"Insufficient scope for this request."}"#;
-        assert_eq!(refusal(403, body).0, KeyedRefusal::Scope);
-    }
-
-    #[test]
-    fn a_keyed_refusal_about_the_asset_is_no_access() {
+    fn a_signed_refusal_about_the_asset_is_no_access() {
         let body = r#"{"errors":[{"code":0,"message":"User is not authorized to access Asset."}]}"#;
-        assert_eq!(refusal(403, body).0, KeyedRefusal::NoAccess);
+        assert_eq!(refusal(403, body).0, AssetRefusal::NoAccess);
     }
 
     #[test]
-    fn an_unrecognised_keyed_refusal_quotes_the_body() {
+    fn an_unrecognised_signed_refusal_quotes_the_body() {
         let (why, detail) = refusal(403, "<html>teapot</html>");
-        assert_eq!(why, KeyedRefusal::Other);
+        assert_eq!(why, AssetRefusal::Other);
         assert_eq!(detail, "<html>teapot</html>");
     }
 
     #[test]
-    fn parses_the_real_keyed_delivery_payload() {
+    fn parses_the_real_signed_delivery_payload() {
         let raw: DeliveryResponseRaw = serde_json::from_str(SAMPLE_DELIVERY).unwrap();
-        assert_eq!(raw.location, "https://example.rbxcdn.com/signed?sig=abc");
+        assert_eq!(
+            raw.locations[0].location,
+            "https://example.rbxcdn.com/signed?sig=abc"
+        );
         assert_eq!(raw.asset_type_id, Some(9));
     }
 
     #[test]
     fn delivery_payload_without_asset_type_id_is_still_accepted() {
-        let json = r#"{"location":"https://example.rbxcdn.com/x"}"#;
+        let json = r#"{"locations":[{"location":"https://example.rbxcdn.com/x"}]}"#;
         let raw: DeliveryResponseRaw = serde_json::from_str(json).unwrap();
         assert_eq!(raw.asset_type_id, None);
     }
@@ -541,7 +522,7 @@ mod tests {
     fn a_version_is_fetched_from_the_keyed_route_with_its_number() {
         assert_eq!(
             versioned_url(17675488706, 409),
-            "https://apis.roblox.com/asset-delivery-api/v1/assetId/17675488706/version/409"
+            "https://assetdelivery.roblox.com/v2/assetId/17675488706/version/409"
         );
     }
 
@@ -550,7 +531,7 @@ mod tests {
         let content = |bytes: &[u8]| AssetContent {
             bytes: bytes.to_vec(),
             asset_type_id: Some(9),
-            keyed: false,
+            signed: false,
         };
         assert!(place_bytes(content(b"<roblox!rest")).is_ok());
         assert!(matches!(
@@ -617,7 +598,7 @@ mod tests {
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
                 let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
-                let (status, header, body) = route(&path, head.contains("x-api-key"));
+                let (status, header, body) = route(&path, head.contains("cookie: .roblosecurity="));
                 // Redirect targets must be absolute: `@` stands for this server.
                 let root = format!("http://{}", listener.local_addr().unwrap());
                 let body: Vec<u8> = String::from_utf8_lossy(&body).replace('@', &root).into();
@@ -636,24 +617,28 @@ mod tests {
     }
 
     fn mock_client(root: &str, key: bool) -> Client {
-        let mut client = Client::new(key.then(|| crate::ApiKey::new("k")));
+        let mut client = if key {
+            Client::with_session(crate::heartbeats::SessionCookie::mock())
+        } else {
+            Client::anonymous()
+        };
         client.asset_roots = Some((format!("{root}/anon"), format!("{root}/keyed")));
         client
     }
 
     #[test]
-    fn an_anonymous_download_is_not_marked_keyed() {
+    fn an_anonymous_download_is_not_marked_signed() {
         let root = serve(|path, _| match path {
             p if p.starts_with("/anon") => (200, None, b"hat".to_vec()),
             _ => (500, None, vec![]),
         });
         let got = mock_client(&root, true).asset(1).unwrap();
         assert_eq!(got.bytes, b"hat");
-        assert!(!got.keyed);
+        assert!(!got.signed);
     }
 
     #[test]
-    fn a_cdn_refusal_after_the_redirect_falls_back_to_the_key() {
+    fn a_cdn_refusal_after_the_redirect_falls_back_to_the_session() {
         for refusal in [401, 403, 409] {
             let root = serve(move |path, key| {
                 if path.starts_with("/anon") {
@@ -661,7 +646,7 @@ mod tests {
                 } else if path.starts_with("/cdn/private") {
                     (refusal, None, vec![])
                 } else if path.starts_with("/keyed") && key {
-                    let json = br#"{"location":"@/cdn/signed","assetTypeId":11}"#;
+                    let json = br#"{"locations":[{"location":"@/cdn/signed"}],"assetTypeId":11}"#;
                     (200, None, json.to_vec())
                 } else if path.starts_with("/cdn/signed") {
                     (200, None, b"private shirt".to_vec())
@@ -671,13 +656,13 @@ mod tests {
             });
             let got = mock_client(&root, true).asset(1).unwrap();
             assert_eq!(got.bytes, b"private shirt", "after a CDN {refusal}");
-            assert!(got.keyed);
+            assert!(got.signed);
             assert_eq!(got.asset_type_id, Some(11));
         }
     }
 
     #[test]
-    fn a_cdn_refusal_without_a_key_stays_refused() {
+    fn a_cdn_refusal_signed_out_stays_refused() {
         let root = serve(|path, _| {
             if path.starts_with("/anon") {
                 (302, Some(("location", "@/cdn/private".into())), vec![])

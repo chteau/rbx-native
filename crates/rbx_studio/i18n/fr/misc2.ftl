@@ -13,7 +13,7 @@ misc2-presence-idle = Inactif
 misc2-presence-editing-app = En cours d’édition dans RbxNative
 misc2-presence-editing = Modifie { $place }
 # Credential store
-misc2-key-account-missing = La clé de ce compte n’est plus dans le trousseau du système.
+misc2-key-account-missing = La connexion de ce compte n’est plus dans le trousseau du système.
 misc2-keychain-find-failed = échec de la recherche de l’entrée du trousseau : { $status }
 misc2-keychain-delete-failed = échec de la suppression du mot de passe : { $status }
 # Layers and notes

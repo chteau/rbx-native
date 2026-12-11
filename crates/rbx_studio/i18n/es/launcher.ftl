@@ -1,14 +1,11 @@
 # Títulos de las ventanas del lanzador
-launcher-setup-title = Configurar publicación
 launcher-sign-in-title = Iniciar sesión en Roblox
 launcher-link-title = Vincular a un lugar de Roblox
-launcher-publishing-title = Publicación en Roblox
 
 # Campos de Inicio
 launcher-search-placeholder = Buscar
 launcher-link-placeholder = ID de lugar o enlace roblox.com/games
 launcher-owner-you = Tú
-launcher-user-fallback = Usuario { $id }
 
 # Error de descarga (flujos de captura y apertura)
 launcher-download-failed = No se pudo descargar { $name }
@@ -34,7 +31,6 @@ launcher-picker-failed = No se pudo abrir el selector de archivos
 launcher-create-loren-failed = No se pudo crear el proyecto Loren
 launcher-open-prompt = Abrir
 launcher-download-gone = El lugar ya no existe
-launcher-no-key = no hay ninguna clave de Open Cloud guardada
 
 # Menú de recientes
 launcher-recent-configure-experience = Configurar experiencia

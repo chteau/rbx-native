@@ -20,8 +20,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::ApiKey;
 
-/// Where the editor's Open Cloud key lives in whichever store is in use.
+/// Where an older editor kept its Open Cloud key, in whichever store is in
+/// use. Only the key-only routes still read it.
 pub const API_KEY_URL: &str = "https://apis.roblox.com/rbx-native";
+
+/// Where the editor keeps the Roblox sign-in (`.ROBLOSECURITY`).
+pub const SESSION_URL: &str = "https://www.roblox.com/rbx-native";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Backend {
@@ -129,11 +133,10 @@ pub fn stored_api_key() -> Option<ApiKey> {
 /// The web sign-in `rbxstudio` saved (`.ROBLOSECURITY`), for the same
 /// processes as [`stored_api_key`]. Never log it.
 pub fn stored_session() -> Option<crate::heartbeats::SessionCookie> {
-    const URL: &str = "https://www.roblox.com/rbx-native";
     let secret = match backend() {
         Backend::Disabled => return None,
-        Backend::File(path) => file_read(&path, URL).ok()??.1,
-        Backend::System => system_secret(URL)?,
+        Backend::File(path) => file_read(&path, SESSION_URL).ok()??.1,
+        Backend::System => system_secret(SESSION_URL)?,
     };
     let cookie = std::str::from_utf8(&secret).ok()?.trim();
     (!cookie.is_empty()).then(|| crate::heartbeats::SessionCookie::new(cookie))

@@ -2,7 +2,7 @@
   {
     "name": "upload_image",
     "title": "Upload Image",
-    "description": "Downloads each web image (http or https URL) and uploads it to Roblox as a Decal asset owned by the API key's user, through Open Cloud. Answers a map from each URL to its rbxassetid:// id, which works in any image property. Up to 20 images per call; PNG, JPEG or BMP. The key needs asset:read and asset:write.",
+    "description": "Downloads each web image (http or https URL) and uploads it to Roblox as a Decal asset owned by the signed-in Roblox user. Answers a map from each URL to its rbxassetid:// id, which works in any image property. Up to 20 images per call; PNG, JPEG or BMP.",
     "inputSchema": {
       "properties": {
         "imagePaths": {
@@ -1400,7 +1400,7 @@
   {
     "name": "search_asset",
     "title": "Search Asset",
-    "description": "Looks for assets to insert with insert_asset, through Open Cloud with the editor's API key. Answers each result's id, name, type, source, price and a thumbnailUrl, plus a context field naming the key's user and, for a place linked to Roblox, its universe and owner.\n\nscope:\n- creator_store: the Creator Store. The key needs creator-store-product:read.\n- user: the key owner's inventory. The key needs user.inventory-item:read.\n- group: Open Cloud lists no group inventory, so this finds what the group published on the Creator Store. Pick the group with groupId or groupName; the answer lists the user's groups under groups.\n- universe: refused, since Open Cloud lists no universe inventory.\n- auto (default): tries each source in turn; skipped ones and why are under skippedSources.\n\nPrice, tag, facet and verified filters only apply to the Creator Store. Inventory searches look at one assetType at a time (Model when left out); for packages, set assetType to Package rather than searching the word.\n\nBefore inserting a result owned by someone other than the place's owner, tell the user whose it is and ask first.",
+    "description": "Looks for assets to insert with insert_asset, as the editor's signed-in Roblox user. Answers each result's id, name, type, source, price and a thumbnailUrl, plus a context field naming the signed-in user and, for a place linked to Roblox, its universe and owner.\n\nscope:\n- creator_store: the Creator Store.\n- user: the signed-in user's inventory.\n- group: Open Cloud lists no group inventory, so this finds what the group published on the Creator Store. Pick the group with groupId or groupName; the answer lists the user's groups under groups.\n- universe: refused, since Open Cloud lists no universe inventory.\n- auto (default): tries each source in turn; skipped ones and why are under skippedSources.\n\nPrice, tag, facet and verified filters only apply to the Creator Store. Inventory searches look at one assetType at a time (Model when left out); for packages, set assetType to Package rather than searching the word.\n\nBefore inserting a result owned by someone other than the place's owner, tell the user whose it is and ask first.",
     "inputSchema": {
       "properties": {
         "assetType": {

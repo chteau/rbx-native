@@ -56,7 +56,6 @@ impl GameSettingsWindow {
         vec![row(
             crate::i18n::text(API_LABEL),
             crate::i18n::text(API_DESCRIPTION),
-            None,
             self.extras.api_access.pending().is_some(),
             control,
             self.failure(),
@@ -154,7 +153,6 @@ impl GameSettingsWindow {
         row(
             t!("gamesettings3-icon"),
             crate::i18n::text(ICON_DESCRIPTION),
-            None,
             media.icon.is_some(),
             control,
             None,
@@ -168,7 +166,6 @@ impl GameSettingsWindow {
         let head = row(
             t!("gamesettings3-thumbnails"),
             crate::i18n::text(THUMBNAILS_DESCRIPTION),
-            None,
             edited,
             waiting.unwrap_or_else(|| {
                 kit::text(11.5, 16.)
@@ -271,14 +268,7 @@ impl GameSettingsWindow {
                     t!("gamesettings3-manage-on-hub"),
                     universe_id,
                 ));
-        row(
-            t!("gamesettings3-genre"),
-            description,
-            None,
-            false,
-            control,
-            None,
-        )
+        row(t!("gamesettings3-genre"), description, false, control, None)
     }
 }
 

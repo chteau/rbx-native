@@ -182,14 +182,13 @@ pub(super) fn matching<'a>(rows: &'a [AssetRow], query: &str) -> Vec<&'a AssetRo
         .collect()
 }
 
-/// The key owner's inventory, named: blocking, for a background thread.
+/// The signed-in user's inventory, named: blocking, for a background thread.
 fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
-    let key = rbx_cloud::ApiKey::from_env_or_config().ok_or(t!("assetmanager-no-key"))?;
-    let client = rbx_cloud::Client::new(Some(key));
-    let owner = client
-        .introspect()
-        .map_err(|err| err.to_string())?
-        .authorized_user_id;
+    let client = rbx_cloud::Client::signed_in();
+    if !client.is_signed_in() {
+        return Err(t!("assetmanager-signed-out").to_owned());
+    }
+    let owner = client.whoami().map_err(|err| err.to_string())?.id;
     let types = [
         "MODEL",
         "PACKAGE",
@@ -201,7 +200,7 @@ fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
     ];
     let page = client
         .inventory_assets(owner, &types, 100, None)
-        .map_err(|err| t!("assetmanager-key-scope", error = err))?;
+        .map_err(|err| err.to_string())?;
     let ids: Vec<u64> = page.assets.iter().map(|a| a.asset_id).collect();
     let names = client.asset_metadatas(&ids);
     Ok(page

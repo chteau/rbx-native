@@ -1,23 +1,36 @@
-//! Error type for the whole crate. Never carries an API key or a full signed
-//! CDN URL (query strings are stripped before an error is built).
+//! Error type for the whole crate. Never carries a session, an API key or a
+//! full signed CDN URL (query strings are stripped before an error is built).
 
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CloudError {
-    #[error("no API key configured (set RBX_API_KEY, store one with `rbxstudio --setup`, or write ~/.config/rbx-native/api_key)")]
+    #[error("not signed in to Roblox: sign in with Roblox from Settings › Account")]
+    NotSignedIn,
+
+    /// A key-only route (see `Client`) with no Open Cloud key around.
+    #[error(
+        "this still needs an Open Cloud API key in RBX_API_KEY: no signed-in route does it yet"
+    )]
     NoApiKey,
 
-    #[error("asset {asset_id} requires authentication and no API key is configured")]
+    /// A signed request aimed outside `session::may_carry`'s allowlist,
+    /// refused before anything was sent. Names only the host.
+    #[error("refusing to send the Roblox sign-in to {0}")]
+    NotRoblox(String),
+
+    #[error("asset {asset_id} needs signing in with Roblox")]
     AuthRequired { asset_id: u64 },
 
-    /// The stored key was sent to the keyed asset-delivery route and
-    /// refused (HTTP 401 or 403). `why` is read off the response body.
-    #[error("asset {asset_id}: the stored API key was refused (HTTP {status}, {why:?}): {detail}")]
-    KeyedAssetRefused {
+    /// The signed-in asset-delivery route refused the account (HTTP 401 or
+    /// 403). `why` is read off the status and body.
+    #[error(
+        "asset {asset_id}: Roblox refused the signed-in account (HTTP {status}, {why:?}): {detail}"
+    )]
+    AssetRefused {
         asset_id: u64,
         status: u16,
-        why: KeyedRefusal,
+        why: AssetRefusal,
         detail: String,
     },
 
@@ -51,14 +64,12 @@ pub enum CloudError {
     UnexpectedShape(String),
 }
 
-/// Why the keyed asset-delivery route said no, as far as its body tells.
+/// Why the signed-in asset-delivery route said no.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyedRefusal {
-    /// The key lacks the scope the route needs (`legacy-asset:manage`).
-    Scope,
-    /// Wrong, revoked, expired or IP-restricted key.
-    InvalidKey,
-    /// The key is fine but its account may not read this asset.
+pub enum AssetRefusal {
+    /// Roblox no longer accepts the sign-in.
+    SignedOut,
+    /// The account may not read this asset.
     NoAccess,
     Other,
 }

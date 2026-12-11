@@ -16,7 +16,6 @@ launcher2-downloading = Baixando…
 launcher2-opening-title = Abrindo { $name }
 launcher2-downloading-body = Baixando o lugar publicado. Ele abre no editor quando terminar.
 launcher2-opening-body = Carregando o lugar no editor.
-launcher2-manage-key = Gerenciar chave
 launcher2-close = Fechar
 launcher2-try-again = Tentar de novo
 launcher2-error-download-body = O Roblox recusou o download. Sua cópia local, se houver, não foi alterada.
@@ -32,7 +31,7 @@ launcher2-group-fallback = Grupo { $id }
 launcher2-group-empty = Este grupo não tem experiências públicas.
 launcher2-no-match = Nenhuma experiência corresponde.
 launcher2-empty-title = Nenhuma experiência para mostrar
-launcher2-empty-body = Sua chave vê todas as experiências que você possui, públicas e privadas. Publique um novo lugar ou adicione um que você possa editar pelo ID do lugar ou link.
+launcher2-empty-body = Sua conta vê todas as experiências que são suas, públicas e privadas. Publique um place novo, ou adicione um que você possa editar pelo ID do place ou pelo link.
 launcher2-updating = Atualizando…
 launcher2-open-all-places = Abrir todos os lugares como um jogo
 launcher2-open-dashboard-tooltip = Abrir no Creator Dashboard
@@ -56,16 +55,9 @@ launcher2-create-title = Criar nova experiência
 launcher2-create-body = O Roblox cria uma experiência privada com um lugar inicial e depois este arquivo é publicado nela.
 
 # Meus jogos › notas e adicionar por link
-launcher2-private-hidden-title = Experiências privadas estão ocultas
-launcher2-private-hidden-body = Sua chave não pode ler seu inventário, então o Roblox só lista suas experiências públicas. Adicione Inventory → Read à chave no Creator Dashboard e verifique-a novamente. Ou adicione um jogo pelo ID do lugar ou link.
 launcher2-link-invalid = Isso não é um ID de lugar nem um link de jogo do Roblox.
 launcher2-link-no-place = Nenhum lugar com o ID { $id }.
-launcher2-link-no-access = Sua chave não pode abrir este lugar. Ele não é seu, ou a chave está restrita a outras experiências.
+launcher2-link-no-access = Sua conta não pode abrir este place. Ele não é seu, e ninguém o compartilhou com você.
 launcher2-link-unreachable = Não foi possível acessar o Roblox. Verifique sua conexão e tente de novo.
 launcher2-resolving = Procurando…
 launcher2-add = Adicionar
-launcher2-groups-off-title = Experiências de grupo desativadas
-# Exibido ao redor do nome do escopo: "Adicione <escopo> à sua chave…"
-launcher2-groups-off-before-scope = Adicione
-launcher2-groups-off-after-scope = à sua chave para listar os jogos dos grupos que você gerencia.
-launcher2-open-dashboard = Abrir Creator Dashboard

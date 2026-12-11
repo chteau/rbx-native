@@ -25,7 +25,7 @@ fn fetch(cache: &AssetCache, asset: &AssetRef) -> Option<Vec<u8>> {
     if let Some(bytes) = cache.get_id(*id) {
         return Some(bytes);
     }
-    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+    let client = rbx_cloud::Client::signed_in();
     let bytes = client.asset(*id).ok()?.bytes;
     let _ = cache.put_id(*id, &bytes);
     Some(bytes)

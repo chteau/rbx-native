@@ -26,7 +26,6 @@ uieditor-figma-no-cache = Nenhum diretório de cache
 uieditor-figma-fixture-no-node = Nenhum nó { $id } na fixture
 uieditor-figma-no-picture = O Figma não tem imagem desse nó
 uieditor-figma-no-reference = Sem renderização de referência offline
-uieditor-figma-no-key = Nenhuma chave de API do Open Cloud configurada. Adicione uma em Início › Gerenciar chave.
 
 # Figma window
 uieditor-figma-title = Importar do Figma

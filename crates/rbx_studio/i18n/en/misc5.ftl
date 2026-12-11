@@ -26,12 +26,8 @@ misc5-controller-right-stick-down = Right stick Down
 misc5-controller-right-stick-left = Right stick Left
 misc5-controller-right-stick-right = Right stick Right
 # Expired credentials
-misc5-credential-sign-in-remove-failed = Could not remove the Roblox sign-in: { $error }
-misc5-credential-key-remove-failed = Could not remove the API key: { $error }
 misc5-credential-dismiss = Dismiss
 misc5-credential-sign-in-again = Sign in again
-misc5-credential-set-up-key = Set up key
-misc5-credential-set-up-again = Set up again
 # Discord Rich Presence
 misc5-discord-viewport = Viewport
 misc5-discord-ui-editor = UI Editor

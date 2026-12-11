@@ -126,9 +126,22 @@ pub trait AssetSource: Send + Sync + std::fmt::Debug {
     }
 }
 
-/// A `.ROBLOSECURITY` cookie's value, never printed.
-#[derive(Clone, PartialEq)]
-pub struct WebSession(pub String);
+/// The editor's signed-in reads, done by the editor so a run never holds
+/// the sign-in: the engine, its scripts and plugins only see answers.
+pub trait SignedWeb: Send + Sync {
+    /// `GET url` as the signed-in user: the status and the body.
+    fn get(&self, url: &str) -> std::result::Result<(u16, String), String>;
+}
+
+/// The editor's sign-in as a run may use it, through [`SignedWeb`].
+#[derive(Clone)]
+pub struct WebSession(pub Arc<dyn SignedWeb>);
+
+impl PartialEq for WebSession {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 impl std::fmt::Debug for WebSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1763,16 +1776,19 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
     let signed = lua.create_function(move |lua, (url, what): (String, String)| {
         let session = r.config.borrow().web_session.clone();
         Ok(in_background(lua, &r, move || {
-            let Some(WebSession(cookie)) = session else {
+            let Some(WebSession(web)) = session else {
                 return Err(format!("{what} failed because HTTP 401 (Unauthorized)"));
             };
-            let request = HttpRequest {
-                url,
-                method: "GET".into(),
-                headers: vec![("Cookie".into(), format!(".ROBLOSECURITY={cookie}"))],
-                body: None,
-            };
-            fetch_cached(format!("signed {}", request.url), request, &what, None)
+            fetch_cached_with(format!("signed {url}"), &what, None, || {
+                let (status, body) = web.get(&url)?;
+                Ok(http::HttpResponse {
+                    success: (200..300).contains(&status),
+                    status_code: status,
+                    status_message: reason(status).to_owned(),
+                    headers: Vec::new(),
+                    body,
+                })
+            })
         }))
     })?;
     host.set(
@@ -2339,13 +2355,36 @@ fn fetch_cached(
     what: &str,
     file: Option<PathBuf>,
 ) -> std::result::Result<serde_json::Value, String> {
+    fetch_cached_with(key, what, file, || web::send(&request))
+}
+
+/// A status code's reason phrase, for the messages scripts see.
+fn reason(status: u16) -> &'static str {
+    match status {
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        _ => "",
+    }
+}
+
+fn fetch_cached_with(
+    key: String,
+    what: &str,
+    file: Option<PathBuf>,
+    send: impl FnOnce() -> std::result::Result<http::HttpResponse, String>,
+) -> std::result::Result<serde_json::Value, String> {
     if let Some(found) = PRODUCT_INFO.lock().ok().and_then(|m| m.get(&key).cloned()) {
         return Ok(found);
     }
     if let Some(message) = refused(&key) {
         return Err(message);
     }
-    let fetched = web::send(&request);
+    let fetched = send();
 
     let from_disk = || {
         file.as_ref()

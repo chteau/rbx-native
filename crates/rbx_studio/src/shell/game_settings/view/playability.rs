@@ -46,7 +46,6 @@ impl GameSettingsWindow {
             return vec![row(
                 crate::i18n::text(PLAYABILITY),
                 description,
-                None,
                 false,
                 control.into_any_element(),
                 None,
@@ -73,7 +72,6 @@ impl GameSettingsWindow {
         vec![row(
             crate::i18n::text(PLAYABILITY),
             crate::i18n::text(PLAYABILITY_DESCRIPTION),
-            None,
             self.extras.public.pending().is_some(),
             control,
             self.failure(),

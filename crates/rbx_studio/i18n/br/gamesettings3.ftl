@@ -2,9 +2,6 @@
 gamesettings3-saved-before = Enrollet a-raok: { $parts }.
 gamesettings3-part-experience = arventennoù ar c'hoari
 gamesettings3-part-root-place = al lec'h gwrizienn
-gamesettings3-no-key = N’eus alc’hwez API Open Cloud ebet. Ouzhpennit unan e Degemer › Merañ an alc’hwez.
-gamesettings3-key-cant-read = N’hall ket an alc’hwez API-mañ lenn ar c’hoari-mañ. Gwiriit en deus aotre warnañ e Degemer › Merañ an alc’hwez. ({ $err })
-gamesettings3-key-needs-scope = An alc’hwez-mañ en deus ezhomm eus { $scope } war ar c’hoari-mañ — Degemer › Merañ an alc’hwez.
 gamesettings3-not-found = N’eus ket eus ar c'hoari pe al lec'h-se.
 gamesettings3-open-in-team-create = Digor eo al lec’h e Team Create; serrit anezhañ eno da gentañ.
 # Gwiriañ an enmont
@@ -35,7 +32,7 @@ gamesettings3-title = Arventennoù ar c'hoari
 gamesettings3-on-roblox = War Roblox
 gamesettings3-open-cloud-line = Enrollet er c'hoari war-eeun dre Open Cloud.
 gamesettings3-roblox-sign-in = Kevreañ ouzh Roblox
-gamesettings3-sign-in-line = Enrollet er c'hoari war-eeun gant ho kevreadenn Roblox, ket gant an alc'hwez API.
+gamesettings3-sign-in-line = Enrollet en esperiañs war-eeun gant ho kevreañ Roblox.
 gamesettings3-listing = Fichenn
 gamesettings3-in-place-file = E restr al lec'h-mañ
 gamesettings3-place-file = Restr al lec'h
@@ -43,7 +40,6 @@ gamesettings3-place-file-line = Enrollet gant ar restr-mañ; Roblox a wel anezha
 gamesettings3-unreachable = Dic'hrataer diouzh amañ
 gamesettings3-save = Enrollañ
 gamesettings3-cancel = Nullañ
-gamesettings3-key-needs = Ezhomm en deus an alc'hwez eus { $scopes }
 # C'hoariadusted
 gamesettings3-playability = C'hoariadusted
 gamesettings3-playability-describe = Ar c'hoarioù prevez ne lezont nemedoc'h hag an dud a c'hall o c'hemmañ. Tremen da brevez a gas kuit an holl eus e servijerioù.

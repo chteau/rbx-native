@@ -188,11 +188,6 @@ pub(crate) fn avatar_on_accent() -> Rgba {
     theme::color("avatar_on_accent")
 }
 
-/// The well the key wizard shows its dashboard screenshots in.
-pub(crate) fn slide_backdrop() -> Rgba {
-    theme::color("slide_backdrop")
-}
-
 // ---------------------------------------------------------------- borders
 
 /// Every 1px divider and default control border in the design (white 6%).

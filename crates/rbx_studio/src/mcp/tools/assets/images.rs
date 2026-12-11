@@ -1,8 +1,8 @@
 //! `upload_image` and `store_image`, with Studio's arguments and answers.
 //!
-//! `upload_image` makes each web image a `Decal` asset through Open Cloud's
-//! Assets API (`POST /assets/v1/assets`, scopes `asset:read` and
-//! `asset:write`), owned by the key's user; a decal upload's id is the image
+//! `upload_image` makes each web image a `Decal` asset through the signed-in
+//! Assets API (`POST /assets/user-auth/v1/assets`), owned by the signed-in
+//! user; a decal upload's id is the image
 //! itself, so `rbxassetid://<id>` works in any image property.
 //!
 //! `store_image` uploads nothing: as in Studio, it keeps a local image for
@@ -23,7 +23,6 @@ use crate::mcp::Session;
 pub(super) const UPLOAD: &str = "upload_image";
 pub(super) const STORE: &str = "store_image";
 
-const UPLOAD_SCOPE: &str = "asset:read and asset:write";
 const DESCRIPTION: &str = "Uploaded by rbx-native.";
 /// Every upload runs at once; past this many, Roblox's rate limits would
 /// make the batch outlast the client's wait for an answer.
@@ -151,7 +150,7 @@ fn upload_one(client: &Client, owner: u64, path: &str) -> Result<u64, String> {
             owner,
             rbx_cloud::FileContent::Bytes(&bytes),
         )
-        .map_err(|err| describe(&err, UPLOAD_SCOPE))
+        .map_err(|err| describe(&err))
 }
 
 /// The file name without its extension or query, as the asset's name.

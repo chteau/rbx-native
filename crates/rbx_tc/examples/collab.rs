@@ -9,7 +9,7 @@ fn main() {
         .expect("usage: collab <place id>");
     let cookie = rbx_cloud::keyring::stored_session().expect("no web sign-in in the keyring");
     let mut r = Replica::connect(
-        cookie.expose_secret().to_string(),
+        cookie.clone(),
         place,
         rbx_tc::builds::Builds::compiled().attempts(None),
     );

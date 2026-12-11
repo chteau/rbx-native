@@ -2,7 +2,6 @@
 misc7-sandbox-setting = Arventennoù › Kont › C'hoari
 misc7-sandbox-origin = C'hoari a embann eilskouerioù amprouiñ en ho c'hoari-amprouiñ (lec'h { $place }) : { $url }. Gallout a rit cheñch anezhañ e { $setting }.
 misc7-sandbox-list-failed = N'eus ket bet gallet gwiriañ hag-eñ e oa ur c'hoari-amprouiñ dija ({ $err }). Pegit ul liamm lec'h e { $setting } kentoc'h.
-misc7-sandbox-no-key = Ezhomm en deus C'hoari eus un alc'hwez API evit krouiñ e c'hoari-amprouiñ. Ouzhpennit unan en Arventennoù › Kont, pe pegit ul liamm lec'h e { $setting }.
 misc7-sandbox-no-sign-in = Evit krouiñ ar c'hoari-amprouiñ ez eo ret bezañ kevreet ouzh Roblox. Kevreit en Arventennoù › Kont, pe pegit ul liamm lec'h e { $setting }.
 misc7-sandbox-sign-in-expired = Echu eo ho kevreadenn Roblox : kevreit en-dro en Arventennoù › Kont.
 misc7-sandbox-refused = Nac'het en deus Roblox krouiñ ar c'hoari-amprouiñ ({ $err }). Pegit ul liamm lec'h e { $setting } kentoc'h.

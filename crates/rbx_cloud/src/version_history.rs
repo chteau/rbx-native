@@ -9,7 +9,7 @@
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
 const HISTORY_URL: &str = "https://apis.roblox.com/place-version-history-api/v1";
@@ -141,7 +141,7 @@ impl Client {
     ) -> Result<VersionPage, CloudError> {
         let url = format!("{HISTORY_URL}/{place_id}/history");
         let query = history_query(cursor, contributor);
-        let response = self.get_with(&url, true, true, |mut req| {
+        let response = self.get_with(&url, Auth::Session, true, |mut req| {
             for (name, value) in &query {
                 req = req.query(*name, value);
             }
@@ -163,7 +163,7 @@ impl Client {
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
         loop {
-            let response = self.get_with(&url, true, true, |req| match &cursor {
+            let response = self.get_with(&url, Auth::Session, true, |req| match &cursor {
                 Some(cursor) => req.query("cursor", cursor),
                 None => req,
             })?;

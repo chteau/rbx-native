@@ -1,8 +1,3 @@
-# Settings › Account › Remove key
-settingswindow4-remove-key = Remover chave
-settingswindow4-remove-key-question = Remover esta chave do RbxNative? Ela é apagada do chaveiro do sistema, e o Início pede uma chave novamente. Ela continua funcionando no Roblox até você revogá-la no Creator Dashboard.
-settingswindow4-cancel = Cancelar
-settingswindow4-remove-key-failed = Não foi possível remover a chave do chaveiro do sistema: { $error }
 # Rows
 settingswindow4-reset-default = Restaurar padrão
 # Navigation: page names

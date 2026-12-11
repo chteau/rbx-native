@@ -1,8 +1,3 @@
-# Settings › Account › Remove key
-settingswindow4-remove-key = Remove key
-settingswindow4-remove-key-question = Remove this key from RbxNative? It’s deleted from your system keychain, and Home asks for a key again. It keeps working on Roblox until you revoke it on the Creator Dashboard.
-settingswindow4-cancel = Cancel
-settingswindow4-remove-key-failed = The key couldn’t be removed from your system keychain: { $error }
 # Rows
 settingswindow4-reset-default = Reset to default
 # Navigation: page names

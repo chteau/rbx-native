@@ -26,12 +26,8 @@ misc5-controller-right-stick-down = Stick derecho abajo
 misc5-controller-right-stick-left = Stick derecho izquierda
 misc5-controller-right-stick-right = Stick derecho derecha
 # Credenciales vencidas
-misc5-credential-sign-in-remove-failed = No se pudo quitar el inicio de sesión de Roblox: { $error }
-misc5-credential-key-remove-failed = No se pudo quitar la clave de API: { $error }
 misc5-credential-dismiss = Descartar
 misc5-credential-sign-in-again = Iniciar sesión otra vez
-misc5-credential-set-up-key = Configurar clave
-misc5-credential-set-up-again = Configurar de nuevo
 # Discord Rich Presence
 misc5-discord-viewport = Vista
 misc5-discord-ui-editor = Editor de interfaz

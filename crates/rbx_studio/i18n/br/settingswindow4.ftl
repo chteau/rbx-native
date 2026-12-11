@@ -1,8 +1,3 @@
-# Arventennoù › Kont › Dilemel an alc'hwez
-settingswindow4-remove-key = Dilemel an alc'hwez
-settingswindow4-remove-key-question = Dilemel an alc'hwez-mañ eus RbxNative? Dilamet e vo eus alc'hwezaoueg ho reizhiad, ha Degemer a c'houlenno un alc'hwez en-dro. Kenderc'hel a ra da vont en-dro war Roblox betek ma vo nullet ganeoc'h war ar Creator Dashboard.
-settingswindow4-cancel = Nullañ
-settingswindow4-remove-key-failed = N’eus ket bet gallet dilemel an alc'hwez eus alc'hwezaoueg ho reizhiad: { $error }
 # Linennoù
 settingswindow4-reset-default = Adlakaat an dibab dre ziouer
 # Merdeiñ: anvioù ar pajennoù

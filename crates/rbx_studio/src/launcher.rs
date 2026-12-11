@@ -1,8 +1,7 @@
-//! The launcher: the three windows a bare `rbxstudio` opens before any
-//! place is loaded, the API key setup wizard (first launch), Home (every
-//! launch after), and Roblox publishing (the key, from Home's sidebar card).
-//! What they stand on is
-//! `crate::home` and `crate::key_store`.
+//! The launcher: the windows a bare `rbxstudio` opens before any place is
+//! loaded, "Sign in with Roblox" (first launch, or an expired sign-in) and
+//! Home (every launch after). What they stand on is `crate::home` and
+//! `crate::key_store`.
 //!
 //! Only one launcher window is open at a time and it is the app's only
 //! window, so closing it quits; handing over to the editor closes it
@@ -20,8 +19,7 @@ use crate::tokens;
 pub(crate) mod cache;
 mod fixtures;
 mod home_window;
-mod key_check;
-mod publishing;
+pub(crate) mod old_key;
 pub(crate) mod setup;
 pub(crate) mod startup;
 pub(crate) mod ui;
@@ -30,16 +28,6 @@ mod wizard;
 pub(crate) use cache::{cached_games, read_icon as cached_icon};
 pub(crate) use home_window::reload_all as reload_home;
 pub(crate) use home_window::HomeWindow;
-pub(crate) use key_check::{
-    checking as key_checking, summary as key_summary, unreachable as key_unreachable, KeyCheck,
-    Summary as KeySummary, Tag as KeyTag,
-};
-
-/// A check of the stored key, started now, Settings › Account's card.
-pub(crate) fn check_stored_key(cx: &mut App) -> Entity<KeyCheck> {
-    cx.new(|cx| KeyCheck::with_key(key_check::stored_secret(), cx))
-}
-
 /// What the editor window needs beyond the place, held from `main` until a
 /// place is picked. Taken exactly once.
 pub(crate) type Boot = Rc<RefCell<Option<crate::EditorBoot>>>;
@@ -71,7 +59,6 @@ fn options(
     }
 }
 
-/// First launch: the setup wizard (1040×720, fixed).
 /// The groups the last signed-in account belongs to, as Home last listed
 /// them; empty until Home has loaded once. Used to offer a group as the
 /// creator of an upload without a network call.
@@ -86,10 +73,10 @@ pub(crate) fn cached_groups() -> Vec<rbx_cloud::Group> {
 /// of opening Home.
 pub(crate) type Finish = Rc<dyn Fn(&mut App)>;
 
-/// The setup wizard showing `plan`'s steps. With `on_finish`, it was opened
+/// "Sign in with Roblox" (920×640, fixed). With `on_finish`, it was opened
 /// over the editor: finishing or closing it runs that and only closes.
 /// `from_home`, it replaced Home, which closing it brings back; a first
-/// launch's wizard quits when closed.
+/// launch's window quits when closed.
 pub(crate) fn open_wizard(
     boot: Boot,
     plan: setup::SetupPlan,
@@ -97,12 +84,7 @@ pub(crate) fn open_wizard(
     from_home: bool,
     cx: &mut App,
 ) -> Option<WindowHandle<Root>> {
-    let title = if plan.key {
-        t!("launcher-setup-title")
-    } else {
-        t!("launcher-sign-in-title")
-    };
-    let options = options(title, (1040., 720.), None, cx);
+    let options = options(t!("launcher-sign-in-title"), (920., 640.), None, cx);
     let opened = cx
         .open_window(options, move |window, cx| {
             if on_finish.is_none() {
@@ -231,22 +213,6 @@ pub(crate) fn open_game_picker(
     .ok()
 }
 
-/// Roblox publishing (760×720, height resizable), over Home. `on_change`
-/// runs after the key was replaced or removed, so Home can reload.
-pub(crate) fn open_publishing(on_change: impl Fn(&mut App) + 'static, cx: &mut App) {
-    let options = options(
-        t!("launcher-publishing-title"),
-        (760., 720.),
-        Some((760., 520.)),
-        cx,
-    );
-    let on_change = Rc::new(on_change);
-    let _ = cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| publishing::Publishing::new(on_change, window, cx));
-        cx.new(|cx| Root::new(crate::window_blur::wrap(view, cx), window, cx))
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -289,7 +255,7 @@ mod tests {
                 .unwrap();
             let wizard = open_wizard(
                 Rc::new(RefCell::new(None)),
-                SetupPlan::KEY_ONLY,
+                SetupPlan::SIGN_IN,
                 None,
                 false,
                 cx,

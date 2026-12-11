@@ -1,10 +1,10 @@
-//! Calls to develop.roblox.com that Open Cloud has no equivalent for. They
-//! run as the user's web sign-in (the `.ROBLOSECURITY` cookie), not an API
-//! key, with the usual CSRF dance: a request refused with `403` and a fresh
-//! `x-csrf-token` is sent once more with that token.
+//! Roblox's web APIs (develop, games, groups, ...) called as the signed-in
+//! user, each reply reduced to its body or a `Refused` error. Signing and
+//! the CSRF dance are [`crate::session`]'s.
 
 use crate::error::CloudError;
 use crate::heartbeats::SessionCookie;
+use crate::session::sign;
 
 pub(crate) const DEVELOP: &str = "https://develop.roblox.com";
 
@@ -69,7 +69,8 @@ pub(crate) fn agent() -> ureq::Agent {
 
 /// Sends `method` to `url` (plus `query`, encoded) signed with `cookie` and
 /// hands back a 2xx reply's body. Anything else is `Refused`, with Roblox's
-/// own message when the body has one.
+/// own message when the body has one. The signing, the CSRF retry and the
+/// expiry report are [`crate::session`]'s.
 pub(crate) fn send(
     cookie: &SessionCookie,
     method: Method,
@@ -77,21 +78,31 @@ pub(crate) fn send(
     query: &[(&str, &str)],
 ) -> Result<Vec<u8>, CloudError> {
     let agent = agent();
-    let cookie = format!(".ROBLOSECURITY={}", cookie.value());
-    let mut csrf = String::new();
+    let mut retried = false;
     loop {
         let mut response = match method {
-            Method::Get => signed(agent.get(url), &cookie, &csrf, query).call(),
-            Method::Patch(body) => signed(agent.patch(url), &cookie, &csrf, query).send_json(body),
-            Method::Post(body) => signed(agent.post(url), &cookie, &csrf, query).send_json(body),
-            Method::Touch => signed(agent.post(url), &cookie, &csrf, query).send_empty(),
-            Method::Delete => signed(agent.delete(url), &cookie, &csrf, query).call(),
-            Method::DeleteJson(body) => {
-                signed(agent.delete(url).force_send_body(), &cookie, &csrf, query).send_json(body)
-            }
+            Method::Get => sign(cookie, url, agent.get(url))?
+                .query_pairs(query.iter().copied())
+                .call(),
+            Method::Patch(body) => sign(cookie, url, agent.patch(url))?
+                .query_pairs(query.iter().copied())
+                .send_json(body),
+            Method::Post(body) => sign(cookie, url, agent.post(url))?
+                .query_pairs(query.iter().copied())
+                .send_json(body),
+            Method::Touch => sign(cookie, url, agent.post(url))?
+                .query_pairs(query.iter().copied())
+                .send_empty(),
+            Method::Delete => sign(cookie, url, agent.delete(url))?
+                .query_pairs(query.iter().copied())
+                .call(),
+            Method::DeleteJson(body) => sign(cookie, url, agent.delete(url).force_send_body())?
+                .query_pairs(query.iter().copied())
+                .send_json(body),
             Method::Image(image) => {
                 let boundary = crate::create_asset::boundary(image.bytes);
-                signed(agent.post(url), &cookie, &csrf, query)
+                sign(cookie, url, agent.post(url))?
+                    .query_pairs(query.iter().copied())
                     .header(
                         "Content-Type",
                         format!("multipart/form-data; boundary={boundary}"),
@@ -101,42 +112,23 @@ pub(crate) fn send(
         }
         .map_err(|err| CloudError::Transport(err.to_string()))?;
         let status = response.status().as_u16();
-        let fresh = response
-            .headers()
-            .get("x-csrf-token")
-            .and_then(|value| value.to_str().ok())
-            .filter(|token| *token != csrf)
-            .map(str::to_owned);
+        let again = crate::session::after(cookie, status, response.headers());
         let body = response.body_mut().read_to_vec().unwrap_or_default();
         if (200..300).contains(&status) {
             return Ok(body);
         }
-        if let Some(token) = fresh.filter(|_| status == 403 && csrf.is_empty()) {
-            csrf = token;
+        if again && !retried {
+            retried = true;
             continue;
         }
+        let what = url.split('?').next().unwrap_or(url);
         let message = serde_json::from_slice(&body)
             .ok()
             .as_ref()
             .and_then(crate::assets::complaint)
-            .unwrap_or_else(|| format!("HTTP {status} from {url}"));
+            .unwrap_or_else(|| format!("HTTP {status} from {what}"));
         return Err(CloudError::Refused { status, message });
     }
-}
-
-fn signed<B>(
-    request: ureq::RequestBuilder<B>,
-    cookie: &str,
-    csrf: &str,
-    query: &[(&str, &str)],
-) -> ureq::RequestBuilder<B> {
-    let mut request = request
-        .header("Cookie", cookie)
-        .query_pairs(query.iter().copied());
-    if !csrf.is_empty() {
-        request = request.header("x-csrf-token", csrf);
-    }
-    request
 }
 
 /// A loopback server for the web calls' tests.

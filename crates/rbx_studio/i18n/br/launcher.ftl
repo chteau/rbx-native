@@ -1,14 +1,11 @@
 # Titloù prenestr al loc'her
-launcher-setup-title = Kefluniañ an embann
 launcher-sign-in-title = Kevreañ ouzh Roblox
 launcher-link-title = Liammañ ouzh ul lec'h Roblox
-launcher-publishing-title = Embann war Roblox
 
 # Maeziennoù Degemer
 launcher-search-placeholder = Klask
 launcher-link-placeholder = ID al lec'h pe liamm roblox.com/games
 launcher-owner-you = C'hwi
-launcher-user-fallback = Implijer { $id }
 
 # Fazi pellgargañ
 launcher-download-failed = N’eus ket bet gallet pellgargañ { $name }
@@ -34,7 +31,6 @@ launcher-picker-failed = N’eus ket bet gallet digeriñ an dibaber restroù
 launcher-create-loren-failed = N’eus ket bet gallet krouiñ ar raktres Loren
 launcher-open-prompt = Digeriñ
 launcher-download-gone = N’eus ket ken eus al lec'h
-launcher-no-key = alc'hwez Open Cloud ebet enrollet
 
 # Lañser an traoù nevesañ
 launcher-recent-configure-experience = Kefluniañ ar c'hoari

@@ -7,6 +7,7 @@ description = "Native Team Create client: join script, RUPP relay framing, RbxTr
 [dependencies]
 base64 = "0.22"
 blake2 = "0.10"
+rbx_cloud = { path = "../rbx_cloud" }
 rbx_dom = { path = "../rbx_dom" }
 rbx_terrain = { path = "../rbx_terrain" }
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode"] }
@@ -19,5 +20,4 @@ ureq = { version = "3", features = ["json"] }
 tokio = { version = "1", features = ["rt", "net", "time", "macros"] }
 
 [dev-dependencies]
-rbx_cloud = { path = "../rbx_cloud" }
 rbx_binary = { path = "../rbx_binary" }

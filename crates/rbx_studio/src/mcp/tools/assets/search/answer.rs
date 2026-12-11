@@ -76,7 +76,7 @@ impl Answer {
                 ],
             ),
             true => Answer::error(
-                "scope='universe' is unavailable in rbx-native: Open Cloud has no endpoint listing a universe's assets (its only inventory listing is a user's, cloud/v2/users/{id}/inventory-items).".to_owned(),
+                "scope='universe' is unavailable in rbx-native: Roblox has no endpoint listing a universe's assets (its only inventory listing is a user's).".to_owned(),
                 &["Use scope='auto', 'user' or 'creator_store' instead."],
             ),
         }
@@ -90,8 +90,8 @@ impl Answer {
         self.steps = Some(steps.iter().map(|s| (*s).to_owned()).collect());
     }
 
-    /// The groups the key's user manages, fetched once; none when the key
-    /// may not list them.
+    /// The groups the signed-in user manages, fetched once; none when Roblox
+    /// won't list them.
     pub(super) fn list_groups(&mut self, client: &Client) -> Vec<Group> {
         self.groups
             .get_or_insert_with(|| client.manageable_groups().unwrap_or_default())
@@ -130,8 +130,8 @@ impl Answer {
 
     /// A source that failed is skipped in `auto`, and is the answer when it
     /// was the one asked for.
-    pub(super) fn source_failed(&mut self, source: &str, err: &CloudError, scope: &str) {
-        let why = describe(err, scope);
+    pub(super) fn source_failed(&mut self, source: &str, err: &CloudError) {
+        let why = describe(err);
         if self.fields["scope"] == "auto" {
             self.skip(source, &why);
         } else {

@@ -1,8 +1,3 @@
-# Settings › Account › Remove key
-settingswindow4-remove-key = Key entfernen
-settingswindow4-remove-key-question = Diesen Key aus RbxNative entfernen? Er wird aus Ihrem System-Schlüsselbund gelöscht, und Start fragt erneut nach einem Key. Auf Roblox funktioniert er weiter, bis Sie ihn im Creator Dashboard widerrufen.
-settingswindow4-cancel = Abbrechen
-settingswindow4-remove-key-failed = Der Key konnte nicht aus Ihrem System-Schlüsselbund entfernt werden: { $error }
 # Rows
 settingswindow4-reset-default = Auf Standard setzen
 # Navigation: page names

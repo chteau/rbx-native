@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::*;
-use rbx_cloud::{ApiKey, Client, Experience, Experiences, Owner};
+use rbx_cloud::{Client, Experience, Experiences, Owner};
 
-use super::{decode_icon, fixtures, Games, HomeWindow, KeyState};
+use super::{decode_icon, fixtures, Games, HomeWindow, Shared, SignIn};
 use crate::home;
 use crate::launcher::cache::{self, GamesCache};
 
@@ -17,8 +17,8 @@ use crate::launcher::cache::{self, GamesCache};
 const ICON_DOWNLOADS: usize = 8;
 
 impl HomeWindow {
-    /// (Re)reads the key and My Games, at open, and after the key was
-    /// replaced or removed in Roblox publishing.
+    /// (Re)reads the sign-in and My Games, at open, and after signing in,
+    /// out or switching account.
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
         self.recent = home::recent();
         self.templates = crate::place_templates::dir()
@@ -26,22 +26,25 @@ impl HomeWindow {
             .unwrap_or_default();
         if let Ok(which) = std::env::var(fixtures::GAMES_VARIABLE) {
             self.load_fixture(&which);
+            self.reload_shared(cx);
             return;
         }
         let linked = self.recent.iter().filter_map(|p| p.universe_id).collect();
         self.refresh_facts(linked, cx);
-        let Some(key) = ApiKey::from_env_or_config() else {
-            self.key = KeyState::Missing;
+        let client = Client::signed_in();
+        if !client.is_signed_in() {
+            self.account = SignIn::Missing;
+            self.user_id = None;
             self.games = Games::Loaded(Experiences::default());
             self.set_groups(Vec::new());
-            cx.notify();
+            self.reload_shared(cx);
             return;
-        };
-        self.key = KeyState::Checking;
+        }
+        self.account = SignIn::Checking;
         self.known_owner = crate::key_store::active_owner();
         // The last account's listing, straight from disk: the page fills
-        // before any request, and the key check below confirms it is the
-        // same account (or drops it).
+        // before any request, and the check below confirms it is the same
+        // account (or drops it).
         if self.user_id.is_none() {
             if let Some((user_id, cached)) =
                 GamesCache::last_user().and_then(|id| Some((id, GamesCache::load(id)?)))
@@ -54,40 +57,32 @@ impl HomeWindow {
                 self.load_cached_icons(cx);
             }
         }
-        cx.notify();
-        let client = Client::new(Some(key));
+        self.reload_shared(cx);
         cx.spawn(async move |this, cx| {
             let checked = cx
                 .background_spawn({
                     let client = client.clone();
-                    async move {
-                        let info = client.introspect().ok()?;
-                        let owner = client
-                            .user_display_name(info.authorized_user_id)
-                            .unwrap_or_else(|_| {
-                                t!("launcher-user-fallback", id = info.authorized_user_id)
-                            });
-                        Some((
-                            info.authorized_user_id,
-                            owner,
-                            rbx_cloud::check_scopes(&info),
-                        ))
-                    }
+                    async move { client.whoami().ok() }
                 })
                 .await;
             let Ok(user_id) = this.update(cx, |this, cx| {
-                let Some((user_id, owner, report)) = checked else {
-                    this.key = KeyState::Unchecked;
+                let Some(who) = checked else {
+                    this.account = SignIn::Unchecked;
                     this.refreshing = false;
+                    this.shared_unchecked();
                     cx.notify();
                     return None;
                 };
-                this.key = KeyState::Ready { owner, report };
+                let user_id = who.id;
+                this.account = SignIn::Ready {
+                    owner: who.display_name,
+                };
                 // Another account than the one shown: its own cache, or none.
                 if this.user_id != Some(user_id) {
                     this.icons.clear();
                     this.owner = None;
                     this.user_id = Some(user_id);
+                    this.shared = Shared::Loading;
                     match GamesCache::load(user_id) {
                         Some(cached) => {
                             this.games = Games::Loaded(cached.listing.clone());
@@ -102,7 +97,7 @@ impl HomeWindow {
                     }
                 }
                 this.refreshing = true;
-                cx.notify();
+                this.reload_shared(cx);
                 Some(user_id)
             }) else {
                 return;
@@ -160,17 +155,13 @@ impl HomeWindow {
     }
 
     fn load_fixture(&mut self, which: &str) {
-        let key = std::env::var(super::super::key_check::FIXTURE_VARIABLE)
-            .unwrap_or_else(|_| "ready".to_string());
-        if let super::super::key_check::Status::Done(checked) = fixtures::key_status(&key) {
-            self.key = KeyState::Ready {
-                owner: checked.owner,
-                report: checked.report,
-            };
-        }
-        if which == "nokey" {
-            self.key = KeyState::Missing;
-        }
+        self.account = if which == "signedout" {
+            SignIn::Missing
+        } else {
+            SignIn::Ready {
+                owner: fixtures::OWNER.to_owned(),
+            }
+        };
         self.games = match fixtures::games(which) {
             Some(games) => {
                 self.set_groups(games.groups.clone());
@@ -236,11 +227,11 @@ impl HomeWindow {
         if std::env::var(fixtures::GAMES_VARIABLE).is_ok() {
             return;
         }
-        let (Some(key), Some(user_id)) = (ApiKey::from_env_or_config(), self.user_id) else {
+        let Some(user_id) = self.user_id else {
             return;
         };
         self.group_loading = Some(group);
-        let client = Client::new(Some(key));
+        let client = Client::signed_in();
         cx.spawn(async move |this, cx| {
             let games = cx
                 .background_spawn(async move { client.group_experiences(group) })
@@ -265,8 +256,8 @@ impl HomeWindow {
     /// Asks for the current icon URLs of `ids` and downloads only those not
     /// already cached from the same URL, a few at a time, each batch shows
     /// and is saved as it lands, so a slow download never holds back the rest
-    /// and quitting halfway keeps what arrived. Icons are public, so this
-    /// runs without a key too ("Shared with me" needs only the sign-in).
+    /// and quitting halfway keeps what arrived. Signed out, recent places'
+    /// icons still come: they are public.
     pub(super) fn refresh_icons(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         if ids.is_empty() {
             return;
@@ -274,8 +265,7 @@ impl HomeWindow {
         let user_id = self.user_id;
         let known = self.cache.icon_urls.clone();
         let have: Vec<u64> = self.icons.keys().copied().collect();
-        let client = Client::new(ApiKey::from_env_or_config());
-        let session = self.session.clone();
+        let client = Client::signed_in();
         cx.spawn(async move |this, cx| {
             let stale: Vec<(u64, String)> = cx
                 .background_spawn({
@@ -284,9 +274,10 @@ impl HomeWindow {
                         // Signed in, an experience without its own icon
                         // gets Roblox's generated picture, as in Studio;
                         // otherwise (or if that's refused) the placeholder.
-                        session
-                            .and_then(|cookie| Client::generated_game_icon_urls(&cookie, &ids).ok())
-                            .or_else(|| client.game_icon_urls(&ids).ok())
+                        client
+                            .generated_game_icon_urls(&ids)
+                            .or_else(|_| client.game_icon_urls(&ids))
+                            .ok()
                             .unwrap_or_default()
                             .into_iter()
                             .filter(|(id, url)| known.get(id) != Some(url) || !have.contains(id))

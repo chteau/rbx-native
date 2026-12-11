@@ -353,6 +353,18 @@ pub(crate) const MAX_PLAYERS: usize = 8;
 /// pack downloads through it too.
 pub(in crate::shell) struct Fetcher(pub(in crate::shell) rbx_cloud::Client);
 
+/// Local Run's signed-in reads, made here through `rbx_cloud`'s session
+/// layer: the run asks, the editor signs, the cookie never enters it.
+struct SignedReads;
+
+impl rbx_lua::server::SignedWeb for SignedReads {
+    fn get(&self, url: &str) -> Result<(u16, String), String> {
+        rbx_cloud::Client::signed_in()
+            .signed_get(url)
+            .map_err(|err| err.to_string())
+    }
+}
+
 impl rbx_assets::AssetFetcher for Fetcher {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {
         self.0
@@ -380,17 +392,11 @@ pub(in crate::shell) struct EditFetcher;
 
 impl rbx_assets::AssetFetcher for EditFetcher {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {
-        Fetcher(rbx_cloud::Client::new(
-            rbx_cloud::ApiKey::from_env_or_config(),
-        ))
-        .fetch_id(id)
+        Fetcher(rbx_cloud::Client::signed_in()).fetch_id(id)
     }
 
     fn fetch_thumb(&self, spec: &str) -> Result<Vec<u8>, rbx_assets::FetchError> {
-        Fetcher(rbx_cloud::Client::new(
-            rbx_cloud::ApiKey::from_env_or_config(),
-        ))
-        .fetch_thumb(spec)
+        Fetcher(rbx_cloud::Client::signed_in()).fetch_thumb(spec)
     }
 }
 
@@ -962,16 +968,15 @@ impl Shell {
         // A frame scripts overrun stretches the next one's step, as on a
         // real server.
         session.set_wall_clock(true);
-        session.set_fetcher(Arc::new(Fetcher(rbx_cloud::Client::new(
-            rbx_cloud::ApiKey::from_env_or_config(),
-        ))));
+        session.set_fetcher(Arc::new(Fetcher(rbx_cloud::Client::signed_in())));
         rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
         let mode = data::mode(&self.path);
         let mut services = data::services(&self.path, mode);
         let data_line = data::go_live(&self.path, mode, &mut services);
         services.web_session = self
             .roblox_session()
-            .map(|s| rbx_lua::server::WebSession(s.expose_secret().to_owned()));
+            .is_some()
+            .then(|| rbx_lua::server::WebSession(Arc::new(SignedReads)));
         push_row(&mut self.output, Feedback::Info(data_line));
         if let Some(device) = self.device_sim.device() {
             let touch = matches!(
