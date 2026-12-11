@@ -20,17 +20,17 @@ Skipped it? Sign in later from Settings, Account. That page also shows who you'r
 
 When Roblox stops accepting the sign-in (you signed out everywhere, changed your password, or it expired), RbxNative notices and asks you to sign in again.
 
-## The few things that still need an Open Cloud key
+## Publishing live and data stores
 
-Roblox has no signed-in route yet for these, so they still take an Open Cloud API key:
+Publishing live, data stores, ordered data stores and memory stores all go through the sign-in, on the same routes Studio uses. Like in Studio, the DataStore browser needs **Studio access to API services** turned on for the game: if it's off, the browser says so and offers to turn it on. The memory stores you see signed in are the game's Studio test ones, kept apart from live servers, same as Studio.
+
+## The two things that still need an Open Cloud key
+
+Roblox has no signed-in route for these, outside a live game server:
 
 | Feature | Key scopes |
 |---|---|
-| Publishing a place live (Save works signed in) | `universe-places:write` |
-| The DataStore browser | `universe-datastores` `control`, `objects` and `versions` |
-| Ordered data stores | `universe.ordered-data-store.scope.entry:read`, `:write` |
-| The MemoryStore browser | all five `memory-stores` operations |
-| Publishing to MessagingService | `universe-messaging-service:publish` |
+| Publishing to MessagingService from Local Run | `universe-messaging-service:publish` |
 | Running Luau in the cloud | `universe.place.luau-execution-session:read`, `:write` |
 
 Make one on the [Creator Dashboard](https://create.roblox.com/dashboard/credentials) under Open Cloud, API Keys, with only the scopes you need. Restrict it to your experiences or IP if you can.
