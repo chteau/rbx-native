@@ -275,13 +275,18 @@ impl HomeWindow {
         let known = self.cache.icon_urls.clone();
         let have: Vec<u64> = self.icons.keys().copied().collect();
         let client = Client::new(ApiKey::from_env_or_config());
+        let session = self.session.clone();
         cx.spawn(async move |this, cx| {
             let stale: Vec<(u64, String)> = cx
                 .background_spawn({
                     let client = client.clone();
                     async move {
-                        client
-                            .game_icon_urls(&ids)
+                        // Signed in, an experience without its own icon
+                        // gets Roblox's generated picture, as in Studio;
+                        // otherwise (or if that's refused) the placeholder.
+                        session
+                            .and_then(|cookie| Client::generated_game_icon_urls(&cookie, &ids).ok())
+                            .or_else(|| client.game_icon_urls(&ids).ok())
                             .unwrap_or_default()
                             .into_iter()
                             .filter(|(id, url)| known.get(id) != Some(url) || !have.contains(id))
