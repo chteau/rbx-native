@@ -5,7 +5,6 @@ robloxpublish2-not-allowed = Veröffentlichen ist für diesen Ort nicht erlaubt.
 robloxpublish2-not-found = Der Ort oder sein Erlebnis existiert nicht.
 robloxpublish2-busy = Roblox ist mit diesem Ort beschäftigt, meist wegen einer offenen Team Create-Sitzung. Versuchen Sie es in ein paar Minuten erneut.
 robloxpublish2-wrong-experience = Der Ort gehört nicht zu diesem Erlebnis.
-robloxpublish2-no-key = Live-Veröffentlichen braucht noch einen Open-Cloud-API-Schlüssel: Roblox hat dafür noch keinen Weg mit Anmeldung. Setzen Sie RBX_API_KEY oder speichern Sie stattdessen.
 robloxpublish2-saving = Speichern bei Roblox
 robloxpublish2-saved = Bei Roblox gespeichert
 robloxpublish2-publishing = Veröffentlichen bei Roblox

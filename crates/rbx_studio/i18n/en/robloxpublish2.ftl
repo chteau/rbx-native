@@ -5,7 +5,6 @@ robloxpublish2-not-allowed = Publishing isn’t allowed on this place.
 robloxpublish2-not-found = The place or its experience doesn’t exist.
 robloxpublish2-busy = Roblox is busy with this place, usually an open Team Create session. Try again in a couple of minutes.
 robloxpublish2-wrong-experience = The place isn’t part of that experience.
-robloxpublish2-no-key = Publishing live still needs an Open Cloud API key: Roblox has no signed-in route for it yet. Set RBX_API_KEY, or save instead.
 robloxpublish2-saving = Saving to Roblox
 robloxpublish2-saved = Saved to Roblox
 robloxpublish2-publishing = Publishing to Roblox

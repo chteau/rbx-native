@@ -1,11 +1,9 @@
-//! Uploading a place file as a new saved (signed in) or published (Open
-//! Cloud key) version, and restarting an experience's servers.
+//! Uploading a place file as a new saved or published version, signed in,
+//! and restarting an experience's servers.
 //!
 //! Never call [`Client::publish_place`] from a test or ad-hoc script, it
 //! mutates a real experience. This module is exercised only through
 //! request-construction/response-parsing unit tests.
-
-use serde::Deserialize;
 
 use crate::client::{Auth, Client};
 use crate::create_asset::{answer, boundary, multipart};
@@ -18,34 +16,20 @@ pub enum PublishMode {
     Published,
 }
 
-#[derive(Deserialize)]
-struct PublishResponseRaw {
-    #[serde(rename = "versionNumber")]
-    version_number: u64,
-}
-
 impl Client {
-    /// Uploads `bytes` as `place_id`'s newest version. `Saved` goes as the
-    /// signed-in user through the Assets API's signed-in route (what Studio
-    /// uses; the version is saved, not published, seen live 2026-12-11).
-    /// `Published` has no signed-in route found yet and still needs an Open
-    /// Cloud key (`POST universes/v1/{u}/places/{p}/versions`).
+    /// Uploads `bytes` as `place_id`'s newest version, as the signed-in user,
+    /// through the Assets API's signed-in route, the way Studio's Save to
+    /// Roblox and Publish to Roblox do: one multipart `PATCH`, whose request
+    /// part says `"published": true` for a publish, then the operation it
+    /// starts (seen in Studio 0.750's traffic, 2026-12-11).
     pub fn publish_place(
         &self,
-        universe_id: u64,
         place_id: u64,
         bytes: &[u8],
         mode: PublishMode,
     ) -> Result<u64, CloudError> {
-        match mode {
-            PublishMode::Saved => self.save_place(place_id, bytes),
-            PublishMode::Published => self.publish_place_with_key(universe_id, place_id, bytes),
-        }
-    }
-
-    fn save_place(&self, place_id: u64, bytes: &[u8]) -> Result<u64, CloudError> {
         let url = self.apis_url(&format!("/assets/user-auth/v1/assets/{place_id}"));
-        let request = serde_json::json!({ "assetId": place_id.to_string() });
+        let request = upload_request(place_id, mode);
         let file = ModelFile {
             name: "place",
             content_type: content_type_for(bytes),
@@ -58,25 +42,12 @@ impl Client {
         let response =
             self.upload_stream_raw(&url, Auth::Session, true, &content_type, length, body)?;
         let done = self.wait_operation(answer(&url, response)?)?;
+        if mode == PublishMode::Published && done.get("isPublished") != Some(&true.into()) {
+            return Err(CloudError::UnexpectedShape(
+                "the upload was saved but not published".into(),
+            ));
+        }
         saved_version(&done)
-    }
-
-    fn publish_place_with_key(
-        &self,
-        universe_id: u64,
-        place_id: u64,
-        bytes: &[u8],
-    ) -> Result<u64, CloudError> {
-        let url = format!(
-            "https://apis.roblox.com/universes/v1/{universe_id}/places/{place_id}/versions?versionType=Published"
-        );
-        // A refusal carries Roblox's own reason when the body has one.
-        let body = answer(
-            &url,
-            self.post_bytes_raw(&url, Auth::Key, content_type_for(bytes), bytes)?,
-        )?;
-        let parsed: PublishResponseRaw = serde_json::from_value(body)?;
-        Ok(parsed.version_number)
     }
 
     /// Restarts the experience's running servers so the next join gets the
@@ -94,6 +65,16 @@ impl Client {
         let response = self.post_json_raw(&url, Auth::Session, &body)?;
         answer(&url, response).map(|_| ())
     }
+}
+
+/// The upload's `request` part: Studio names the place as a number, and a
+/// publish adds `"published": true`.
+fn upload_request(place_id: u64, mode: PublishMode) -> serde_json::Value {
+    let mut request = serde_json::json!({ "assetType": "Place", "assetId": place_id });
+    if mode == PublishMode::Published {
+        request["published"] = true.into();
+    }
+    request
 }
 
 const RESTART_PATH: &str = "/matchmaking-api/v1/game-instances/launch-update";
@@ -140,6 +121,17 @@ mod tests {
     }
 
     #[test]
+    fn only_a_publish_asks_for_the_version_to_go_live() {
+        assert_eq!(
+            upload_request(99, PublishMode::Published),
+            serde_json::json!({"assetType":"Place","assetId":99,"published":true})
+        );
+        assert!(upload_request(99, PublishMode::Saved)
+            .get("published")
+            .is_none());
+    }
+
+    #[test]
     fn a_save_reads_the_revision_off_the_finished_operation() {
         // The operation's `response` as seen live on the Play sandbox.
         let done = serde_json::json!({"path":"assets/91999266447328","revisionId":"65","assetType":"Place"});
@@ -165,30 +157,54 @@ mod tests {
         let client =
             Client::with_session(crate::heartbeats::SessionCookie::mock()).with_apis_root(root);
         let version = client
-            .publish_place(1, 99, b"<roblox!bin", PublishMode::Saved)
+            .publish_place(99, b"<roblox!bin", PublishMode::Saved)
             .unwrap();
         assert_eq!(version, 7);
         let requests = served.join().unwrap();
         assert!(requests[0].starts_with("PATCH /assets/user-auth/v1/assets/99 "));
         assert!(requests[1].starts_with("PATCH /assets/user-auth/v1/assets/99 "));
-        assert!(requests[1].contains(r#"{"assetId":"99"}"#));
+        assert!(requests[1].contains(r#""assetId":99"#));
+        assert!(requests[1].contains(r#""assetType":"Place""#));
+        assert!(!requests[1].contains("published"));
         assert!(requests[1].contains("<roblox!bin"));
         assert!(requests[2].starts_with("GET /assets/user-auth/v1/operations/op1 "));
     }
 
     #[test]
-    fn publishing_without_a_key_sends_nothing() {
-        let client = Client::with_session(crate::heartbeats::SessionCookie::mock());
+    fn a_publish_goes_signed_in_and_checks_it_went_live() {
+        let (root, served) = crate::web::serve::serve(vec![
+            (
+                200,
+                "x-csrf-token: t\r\n",
+                r#"{"path":"operations/op2","operationId":"op2","done":true,"response":{"revisionId":"68","isPublished":true}}"#,
+            ),
+            (
+                200,
+                "",
+                r#"{"path":"operations/op3","operationId":"op3","done":true,"response":{"revisionId":"69","isPublished":false}}"#,
+            ),
+        ]);
+        let session = crate::heartbeats::SessionCookie::mock();
+        *session.csrf.lock().unwrap() = "t".into();
+        let client = Client::with_session(session).with_apis_root(root);
+        let version = client.publish_place(99, b"<roblox!bin", PublishMode::Published);
+        assert_eq!(version.unwrap(), 68);
         assert!(matches!(
-            client.publish_place(1, 2, b"<roblox!", PublishMode::Published),
-            Err(CloudError::NoApiKey)
+            client.publish_place(99, b"<roblox!bin", PublishMode::Published),
+            Err(CloudError::UnexpectedShape(_))
         ));
+        let requests = served.join().unwrap();
+        assert!(requests[0].starts_with("PATCH /assets/user-auth/v1/assets/99 "));
+        assert!(requests[0].contains(r#""published":true"#));
     }
 
     #[test]
-    fn parses_the_publish_response() {
-        let raw: PublishResponseRaw = serde_json::from_str(r#"{"versionNumber": 42}"#).unwrap();
-        assert_eq!(raw.version_number, 42);
+    fn publishing_signed_out_sends_nothing() {
+        let client = Client::anonymous();
+        assert!(matches!(
+            client.publish_place(2, b"<roblox!", PublishMode::Published),
+            Err(CloudError::NotSignedIn)
+        ));
     }
 
     #[test]

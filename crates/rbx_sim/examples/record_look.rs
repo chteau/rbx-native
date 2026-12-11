@@ -6,8 +6,8 @@
 //! exits or `seconds` pass; driving and capturing are left to the caller.
 //!
 //! Publishes only to the place given, which must be the sandbox place from
-//! the editor's settings. The API key is read from the keyring (or
-//! `RBX_API_KEY`) and never printed. A place file of `-` publishes nothing:
+//! the editor's settings, signed in with the session rbxstudio stored
+//! (never printed). A place file of `-` publishes nothing:
 //! the client only joins the place as it is live, for comparing against a
 //! game that must stay untouched.
 //!
@@ -56,14 +56,10 @@ fn main() {
             database.stored_default(class, key).cloned()
         })
         .expect("serialize");
-        let key = rbx_cloud::ApiKey::from_env_or_config()
-            .or_else(rbx_cloud::keyring::stored_api_key)
-            .expect("no API key: publishing live still needs RBX_API_KEY");
-        // Publishing live needs the key; restarting the servers signs in.
-        rbx_cloud::session::install_stored();
-        let client = rbx_cloud::Client::signed_in().with_api_key(key);
+        assert!(rbx_cloud::session::install_stored(), "not signed in");
+        let client = rbx_cloud::Client::signed_in();
         let version = client
-            .publish_place(universe, place, &bytes, rbx_cloud::PublishMode::Published)
+            .publish_place(place, &bytes, rbx_cloud::PublishMode::Published)
             .expect("publish");
         println!("published version {version}");
         if let Err(err) = client.restart_servers(universe, true) {
