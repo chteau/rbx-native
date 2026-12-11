@@ -1,155 +1,97 @@
 //! The loading screen over Play (local) while the player joins: the real
-//! client's default one, laid out and timed off screen recordings of it
-//! (Sober, 800 × 600, Text size Medium). The experience's icon on a frosted
-//! card with its name and creator, the icon blurred and drifting behind,
-//! "Joining server" at the bottom, a close button once it has been up a
-//! while. Drawn with our own shapes and the experience's own icon; where
-//! the real client would show Roblox's placeholder icon (or the place has
-//! no icon at all) RbxNative's logo stands in. Nothing here comes from
-//! Roblox's CoreScripts or images.
+//! desktop client's default one, laid out and timed off screen recordings
+//! of it (Roséline, the macOS client, at 1000 × 665, 1280 × 720 and
+//! 1600 × 900, Text size Medium). The experience's icon tilted on a black
+//! screen with a thin frame swinging behind it, the name and creator under
+//! it, the status at the bottom over a strip with a glint running along
+//! it, and a close button once it has been up a while. Drawn with our own
+//! shapes and the experience's own icon; where the real client would show
+//! Roblox's placeholder icon (or the place has no icon at all) RbxNative's
+//! logo stands in. Nothing here comes from Roblox's scripts or images.
+//!
+//! Every part eases in on its own clock after the screen shows (`1 -
+//! e^(-t/τ)`, which the recorded frames follow within a frame), and back
+//! out from wherever it got to once the player is in; then the black lifts
+//! off the game.
 
-use std::sync::{Arc, OnceLock};
+mod card;
+mod strip;
+
+use std::cell::Cell;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+pub(crate) use card::Card;
+use strip::{glint, strip};
+
 use super::icons::{icon, Glyph};
 use super::{tpx, WHITE};
 
-/// The icon and the text under it fade in over this long as the screen
-/// opens, and out once the player is in; then the screen goes at once.
-const FADE: Duration = Duration::from_millis(500);
-/// The close button shows after the screen has been up this long.
-const CLOSE_AFTER: Duration = Duration::from_millis(4700);
-/// The icon's shine crosses it once in this long, then starts over.
-const SHINE_PERIOD: f32 = 2.0;
-/// The blurred icon behind goes once around its path in this long.
-const DRIFT_PERIOD: f32 = 20.0;
+/// The icon's side, its corners' radius and how far it rests turned
+/// clockwise, in degrees.
+const ICON: f32 = 156.;
+const ICON_RADIUS: f32 = 4.;
+const TILT: f32 = 15.;
+/// The icon's middle sits this far above the screen's.
+const ICON_RAISE: f32 = 58.;
+/// The frame behind the icon: as big, turned the other way and swinging
+/// between `FRAME_TILT ± FRAME_SWING` degrees, a half swing taking
+/// `SWING` seconds.
+const FRAME_TILT: f32 = -15.;
+const FRAME_SWING: f32 = 3.5;
+const SWING: f32 = 1.8;
+/// The frame's 1 px line: white over the black at about 3/4.
+const FRAME_LINE: u32 = 0xffffffbf;
 
-const ICON: f32 = 150.;
-const ICON_RADIUS: f32 = 8.;
-/// The card: as wide whatever the name, its top edge through the icon's
-/// middle, centred on the screen.
-const CARD_WIDTH: f32 = 428.;
-const CARD_PAD: f32 = 24.;
-const TITLE_GAP: f32 = 14.;
-const CREATOR_GAP: f32 = 16.;
-const CARD_BOTTOM: f32 = 14.;
-const TITLE: f32 = 16.;
-const CREATOR: f32 = 16.;
-const STATUS: f32 = 11.;
-const STATUS_BOTTOM: f32 = 18.;
+/// The parts' delays after the screen shows, in seconds, and how quickly
+/// they ease in and (from the join) out.
+const FRAME_AFTER: f32 = 0.32;
+const TITLE_AFTER: f32 = 0.57;
+const CREATOR_AFTER: f32 = 0.67;
+const STATUS_AFTER: f32 = 0.12;
+const EASE_IN: f32 = 0.19;
+const EASE_OUT: f32 = 0.1;
+/// The icon and frame grow from half their size as they come in; the
+/// name and creator rise this far.
+const RISE: f32 = 8.;
+/// The black lifts off the game this long after the join, over `LIFT`
+/// more.
+const LIFT_AFTER: f32 = 0.45;
+const LIFT: f32 = 0.4;
+
+/// The name's and creator's text sizes, and the status's.
+const TITLE: f32 = 28.;
+const CREATOR: f32 = 14.5;
+const STATUS: f32 = 12.5;
+/// The name's capitals start this far under the icon's middle, the
+/// creator's this far under the name's; the status's lowest ink (a g's
+/// tail) sits this far over the bottom.
+const TITLE_DROP: f32 = 115.;
+const CREATOR_DROP: f32 = 37.;
+const STATUS_LIFT: f32 = 26.;
+const BADGE: f32 = 14.;
 const BADGE_GAP: f32 = 7.;
 
-const BACKGROUND: u32 = 0x17181f;
-const CARD: u32 = 0x212226c4;
-const SUBTLE: u32 = 0xd6d7dd;
-/// The pale cast on the icon.
-const ICON_CAST: u32 = 0xffffff21;
+/// The close button shows after the screen has been up this long.
+const CLOSE_AFTER: Duration = Duration::from_secs(5);
+const CLOSE: f32 = 48.;
+const CLOSE_INSET: f32 = 20.;
+const CLOSE_FILL: u32 = 0x202226;
 
-/// What the screen says of the experience, and its pictures.
-pub(crate) struct Card {
-    pub(crate) name: String,
-    /// The creator's name and whether they carry the verified badge.
-    pub(crate) creator: Option<(String, bool)>,
-    icon: Option<Arc<RenderImage>>,
-    /// The icon blurred, for behind the card.
-    backdrop: Option<Arc<RenderImage>>,
-}
-
-impl Card {
-    /// `icon` is the experience's own icon, encoded; RbxNative's logo
-    /// stands in when there is none or it doesn't decode.
-    pub(crate) fn new(name: String, creator: Option<(String, bool)>, icon: Option<&[u8]>) -> Self {
-        let own = icon.and_then(|bytes| image::load_from_memory(bytes).ok());
-        let is_logo = own.is_none();
-        let decoded = own.or_else(|| logo().cloned().map(image::DynamicImage::ImageRgba8));
-        let to_image = |image: image::RgbaImage| {
-            let (w, h) = image.dimensions();
-            crate::render_image::to_render_image(image.into_raw(), w, h)
-        };
-        Card {
-            name,
-            creator,
-            backdrop: decoded.as_ref().and_then(|i| {
-                let mut blurred = backdrop(i);
-                if is_logo {
-                    dim_to(&mut blurred, PLACEHOLDER_MEAN);
-                }
-                to_image(blurred)
-            }),
-            icon: decoded.and_then(|i| to_image(i.to_rgba8())),
-        }
-    }
-}
-
-/// The app's logo on its dark tile, as the app icon has it but square to
-/// the edges: the icon's corners are rounded where it's drawn.
-fn logo() -> Option<&'static image::RgbaImage> {
-    const SIDE: u32 = 512;
-    static LOGO: OnceLock<Option<image::RgbaImage>> = OnceLock::new();
-    LOGO.get_or_init(|| {
-        let mark = include_str!("../../../../../assets/icons/brand/rbxnative-logo.svg");
-        let paths = &mark[mark.find("<path")?..mark.rfind("</g>")?];
-        // The app icon's (packaging/flatpak) mark placement, less its 4 px
-        // margin.
-        let svg = format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" fill="#121213"/><g transform="translate(17.16 29.40) scale(3.6)">{paths}</g></svg>"##
-        );
-        let rgba = crate::class_icons::rasterize_rgba(svg.as_bytes(), SIDE)?;
-        image::RgbaImage::from_raw(SIDE, SIDE, rgba)
-    })
-    .as_ref()
-}
-
-/// How bright the client's placeholder icon is on average (0..1). The
-/// white logo behind the card would glow far brighter than the placeholder
-/// the real client blurs there, so its backdrop is dimmed to this.
-const PLACEHOLDER_MEAN: f32 = 0.14;
-
-/// Scales `image`'s colours so the opaque pixels average `mean`.
-fn dim_to(image: &mut image::RgbaImage, mean: f32) {
-    let (sum, weight) = image.pixels().fold((0f32, 0f32), |(sum, weight), p| {
-        let a = f32::from(p[3]) / 255.;
-        let luma =
-            (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.;
-        (sum + luma * a, weight + a)
-    });
-    if weight == 0. || sum / weight <= mean {
-        return;
-    }
-    let scale = mean / (sum / weight);
-    for p in image.pixels_mut() {
-        for c in &mut p.0[..3] {
-            *c = (f32::from(*c) * scale).round() as u8;
-        }
-    }
-}
-
-/// The icon small and blurred, on a clear margin so its edges blur away
-/// too: the icon is drawn about 4.4 times its card size, and the blur of
-/// the recorded screen (edges spread over some 40 px) is this at 96 px.
-const BACKDROP_ICON: u32 = 96;
-const BACKDROP_SIZE: u32 = 128;
-
-fn backdrop(icon: &image::DynamicImage) -> image::RgbaImage {
-    let small = icon.resize_exact(
-        BACKDROP_ICON,
-        BACKDROP_ICON,
-        image::imageops::FilterType::Triangle,
-    );
-    let mut canvas = image::RgbaImage::new(BACKDROP_SIZE, BACKDROP_SIZE);
-    let margin = i64::from((BACKDROP_SIZE - BACKDROP_ICON) / 2);
-    image::imageops::overlay(&mut canvas, &small.to_rgba8(), margin, margin);
-    image::imageops::blur(&canvas, 2.2)
-}
+const BACKGROUND: u32 = 0x090909;
+const SUBTLE: u32 = 0x85868a;
 
 /// The loading screen's state while it shows.
 pub(crate) struct LoadingScreen {
     card: Arc<Card>,
-    shown: Instant,
-    /// When the player got in: the fade out starts.
+    /// When it was first drawn: the parts' clocks start there, not when
+    /// Play made it, since starting the session can hold the first frame
+    /// up for a good part of a second.
+    shown: Cell<Option<Instant>>,
+    /// When the player got in: everything eases out.
     joined: Option<Instant>,
 }
 
@@ -157,7 +99,7 @@ impl LoadingScreen {
     pub(crate) fn new(card: Arc<Card>) -> Self {
         LoadingScreen {
             card,
-            shown: Instant::now(),
+            shown: Cell::new(None),
             joined: None,
         }
     }
@@ -166,76 +108,69 @@ impl LoadingScreen {
         self.joined.get_or_insert(at);
     }
 
-    /// The fade out is over: the game shows.
+    /// The black has lifted: the game shows.
     pub(crate) fn done(&self, now: Instant) -> bool {
-        self.joined.is_some_and(|at| now.duration_since(at) >= FADE)
+        self.since_join(now).is_some_and(|t| t >= LIFT_AFTER + LIFT)
     }
 
-    /// How far into the fade out `now` is, 0 to 1.
-    fn closing(&self, now: Instant) -> f32 {
-        self.joined.map_or(0., |at| {
-            (now.duration_since(at).as_secs_f32() / FADE.as_secs_f32()).min(1.)
+    fn since_join(&self, now: Instant) -> Option<f32> {
+        self.joined
+            .map(|at| now.saturating_duration_since(at).as_secs_f32())
+    }
+
+    fn age(&self, at: Instant) -> f32 {
+        self.shown.get().map_or(0., |shown| {
+            at.saturating_duration_since(shown).as_secs_f32()
         })
     }
 
-    /// The icon and its text's opacity at `now`.
-    fn content_opacity(&self, now: Instant) -> f32 {
-        let opening = now.duration_since(self.shown).as_secs_f32() / FADE.as_secs_f32();
-        (opening.min(1.) - self.closing(now)).clamp(0., 1.)
+    /// 1 until the join, then falling away to 0.
+    fn leaving(&self, now: Instant) -> f32 {
+        self.since_join(now).map_or(1., |t| (-t / EASE_OUT).exp())
     }
 
-    /// The icon and its text shrink as they fade out, each about its own
-    /// middle: to 0.6 of their size by the end (0.65 measured on the last
-    /// frame before the screen went, 0.45 s in).
-    fn content_scale(&self, now: Instant) -> f32 {
-        1. - 0.4 * self.closing(now)
+    /// How far in the part that starts `after` seconds in is at `now`,
+    /// 0 to 1: easing in, then back out from the join.
+    fn progress(&self, now: Instant, after: f32) -> f32 {
+        let until = self.joined.unwrap_or(now).min(now);
+        let t = (self.age(until) - after).max(0.);
+        (1. - (-t / EASE_IN).exp()) * self.leaving(now)
+    }
+
+    /// The black, the status, the strip and the close button's opacity.
+    fn veil(&self, now: Instant) -> f32 {
+        match self.since_join(now) {
+            Some(t) if t >= LIFT_AFTER + LIFT => 0.,
+            Some(t) if t >= LIFT_AFTER => (-(t - LIFT_AFTER) / EASE_OUT).exp(),
+            _ => 1.,
+        }
     }
 
     fn close_shown(&self, now: Instant) -> bool {
-        self.joined.is_none() && now.duration_since(self.shown) >= CLOSE_AFTER
+        self.age(now) >= CLOSE_AFTER.as_secs_f32()
+    }
+
+    /// Starts the clocks at `now` if this is the first frame drawn.
+    fn start(&self, now: Instant) -> Instant {
+        let shown = self.shown.get().unwrap_or(now);
+        self.shown.set(Some(shown));
+        shown
+    }
+
+    /// The frame's turn in degrees at `now`: swinging from its nearest
+    /// point once it starts, wound up and down with its `progress`.
+    fn frame_tilt(&self, now: Instant, progress: f32) -> f32 {
+        let t = (self.age(now) - FRAME_AFTER).max(0.);
+        progress * (FRAME_TILT + FRAME_SWING * (std::f32::consts::PI * t / SWING).cos())
     }
 }
 
-/// Where the blurred icon's centre is, `t` seconds in, on a `size` screen:
-/// a slow loop, right and up first, back along the bottom.
-fn drift(t: f32, size: Size<Pixels>) -> (f32, f32) {
-    let angle = std::f32::consts::TAU * t / DRIFT_PERIOD + 0.31;
-    let (w, h) = (f32::from(size.width), f32::from(size.height));
+/// The middle of the icon on a `size` screen.
+fn icon_middle(size: Size<Pixels>) -> (f32, f32) {
     (
-        w / 2. + 0.30 * w * angle.sin(),
-        0.6 * h - 0.075 * h * angle.cos(),
+        f32::from(size.width) / 2.,
+        f32::from(size.height) / 2. - ICON_RAISE,
     )
-}
-
-/// The shine over the icon: a white band leaning like `/`, 0.65 opaque at
-/// its middle, fading out 90 px either side, crossing left to right at
-/// 160 px a second. One frame per 1/30 s of [`SHINE_PERIOD`], made once.
-const SHINE_FRAMES: usize = 60;
-const SHINE_SIZE: u32 = 96;
-
-fn shine_alpha(x: f32, y: f32, t: f32) -> f32 {
-    let along = x + 0.49 * y - (-46. + 160. * t);
-    0.65 * (1. - along.abs() / 90.).max(0.)
-}
-
-fn shine_frames() -> &'static [Arc<RenderImage>] {
-    static FRAMES: OnceLock<Vec<Arc<RenderImage>>> = OnceLock::new();
-    FRAMES.get_or_init(|| {
-        let scale = ICON / SHINE_SIZE as f32;
-        (0..SHINE_FRAMES)
-            .filter_map(|frame| {
-                let t = frame as f32 * SHINE_PERIOD / SHINE_FRAMES as f32;
-                let mut pixels = Vec::with_capacity((SHINE_SIZE * SHINE_SIZE * 4) as usize);
-                for y in 0..SHINE_SIZE {
-                    for x in 0..SHINE_SIZE {
-                        let a = shine_alpha((x as f32 + 0.5) * scale, (y as f32 + 0.5) * scale, t);
-                        pixels.extend([255, 255, 255, (a * 255.).round() as u8]);
-                    }
-                }
-                crate::render_image::to_render_image(pixels, SHINE_SIZE, SHINE_SIZE)
-            })
-            .collect()
-    })
 }
 
 /// The screen on a `size` view at `now`; `close` is the close button's
@@ -247,169 +182,160 @@ pub(super) fn loading_screen(
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let card = &screen.card;
-    let t = now.duration_since(screen.shown).as_secs_f32();
-    let height = f32::from(size.height);
-    let lines = f32::from(tpx(TITLE))
-        + card
-            .creator
-            .as_ref()
-            .map_or(0., |_| CREATOR_GAP + f32::from(tpx(CREATOR)));
-    let card_height = ICON / 2. + TITLE_GAP + lines + CARD_BOTTOM;
-    let card_top = ((height - card_height) / 2.).ceil();
-    let side = 0.825 * f32::from(size.width.max(size.height)) * BACKDROP_SIZE as f32
-        / BACKDROP_ICON as f32;
-    let (cx, cy) = drift(t, size);
-    let scale = screen.content_scale(now);
-    let (title, creator) = (f32::from(tpx(TITLE)), f32::from(tpx(CREATOR)));
-    let title_middle = card_top + ICON / 2. + TITLE_GAP + title / 2.;
-    let creator_middle = title_middle + title / 2. + CREATOR_GAP + creator / 2.;
-    let shine = shine_frames()
-        .get((t % SHINE_PERIOD / SHINE_PERIOD * SHINE_FRAMES as f32) as usize % SHINE_FRAMES)
-        .cloned();
+    screen.start(now);
+    let age = screen.age(now);
+    let veil = screen.veil(now);
+    let (cx, cy) = icon_middle(size);
+    let (width, height) = (f32::from(size.width), f32::from(size.height));
+    let shown_icon = screen.progress(now, 0.);
+    let shown_frame = screen.progress(now, FRAME_AFTER);
+    let shown_title = screen.progress(now, TITLE_AFTER);
+    let shown_creator = screen.progress(now, CREATOR_AFTER);
+    let grow = |p: f32| 0.5 + 0.5 * p;
+    let (title, creator, status) = (tpx(TITLE), tpx(CREATOR), tpx(STATUS));
+    // A text box is a line tall: Builder Sans' capitals start 0.13 (0.165
+    // in bold) of the size under its top, a g's tail ends 1.1 under it.
+    let title_top = cy + TITLE_DROP - 0.165 * f32::from(title);
+    let creator_top = cy + TITLE_DROP + CREATOR_DROP - 0.13 * f32::from(creator);
+    let text_width = px(width - 2. * (CLOSE_INSET + CLOSE));
     div()
         .absolute()
         .inset_0()
         .overflow_hidden()
-        .bg(rgb(BACKGROUND))
-        .when_some(card.backdrop.clone(), |this, backdrop| {
-            // Its outermost texel left out: stretched this far, sampling
-            // there picks up the atlas's next image as a bright seam.
-            let texel = side / BACKDROP_SIZE as f32;
+        .child(div().absolute().inset_0().bg(rgb(BACKGROUND)).opacity(veil))
+        .when(shown_frame > 0., |this| {
+            this.child(frame(
+                (cx, cy),
+                ICON * grow(shown_frame) + 1.,
+                screen.frame_tilt(now, shown_frame),
+                screen.leaving(now),
+            ))
+        })
+        .when_some(
+            card.tilt(TILT * shown_icon).filter(|_| shown_icon > 0.),
+            |this, image| {
+                let side = card::CANVAS * grow(shown_icon);
+                this.child(
+                    img(image)
+                        .absolute()
+                        .left(px(cx - side / 2.))
+                        .top(px(cy - side / 2.))
+                        .size(px(side))
+                        .opacity(shown_icon),
+                )
+            },
+        )
+        .child(
+            line(title_top + RISE * (1. - shown_title), title)
+                .opacity(shown_title)
+                .child(
+                    div()
+                        .max_w(text_width)
+                        .truncate()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(WHITE))
+                        .child(card.name.clone()),
+                ),
+        )
+        .when_some(card.creator.clone(), |this, (name, verified)| {
             this.child(
-                div()
-                    .absolute()
-                    .left(px(cx - side / 2. + texel))
-                    .top(px(cy - side / 2. + texel))
-                    .size(px(side - 2. * texel))
-                    .overflow_hidden()
+                line(creator_top + RISE * (1. - shown_creator), creator)
+                    .opacity(shown_creator)
                     .child(
-                        img(backdrop)
-                            .absolute()
-                            .left(px(-texel))
-                            .top(px(-texel))
-                            .size(px(side)),
+                        div()
+                            .max_w(text_width)
+                            .flex()
+                            .items_center()
+                            .gap(px(BADGE_GAP))
+                            .text_color(rgb(SUBTLE))
+                            .child(div().truncate().child(name))
+                            // The badge's tile is 3/4 of the glyph's canvas.
+                            .when(verified, |this| {
+                                let glyph = BADGE * 4. / 3.;
+                                this.child(
+                                    div()
+                                        .m(px(-(glyph - BADGE) / 2.))
+                                        .relative()
+                                        .top(px(1.))
+                                        .child(icon(Glyph::LoadingVerified, glyph)),
+                                )
+                            }),
                     ),
             )
         })
-        .child(div().absolute().inset_0().bg(linear_gradient(
-            180.,
-            linear_color_stop(rgba(0x00000000), 0.55),
-            linear_color_stop(rgba(0x00000073), 1.),
-        )))
-        .child(
-            row(card_top, card_height)
-                .opacity(1. - screen.closing(now))
-                .child(
-                    div()
-                        .w(px(CARD_WIDTH))
-                        .h_full()
-                        .rounded(px(8.))
-                        .bg(rgba(CARD)),
-                ),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .opacity(screen.content_opacity(now))
-                .child(
-                    row(card_top - ICON / 2. * scale, ICON * scale).child(experience_icon(
-                        card,
-                        shine,
-                        ICON * scale,
-                    )),
-                )
-                .child(
-                    row(title_middle - title / 2. * scale, title * scale).child(
-                        div()
-                            .max_w(px(CARD_WIDTH - 2. * CARD_PAD))
-                            .truncate()
-                            .line_height(px(title * scale))
-                            .text_size(px(title * scale))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(WHITE))
-                            .child(card.name.clone()),
-                    ),
-                )
-                .when_some(card.creator.clone(), |this, (name, verified)| {
-                    this.child(
-                        row(creator_middle - creator / 2. * scale, creator * scale).child(
-                            div()
-                                .max_w(px(CARD_WIDTH - 2. * CARD_PAD))
-                                .flex()
-                                .items_center()
-                                .gap(px(BADGE_GAP * scale))
-                                .line_height(px(creator * scale))
-                                .text_size(px(creator * scale))
-                                .text_color(rgb(SUBTLE))
-                                .child(div().truncate().child(name))
-                                // The tile is 3/4 of the glyph's canvas: a
-                                // badge as tall as the name's capitals.
-                                .when(verified, |this| {
-                                    this.child(
-                                        div()
-                                            .m(px(-2.7 * scale))
-                                            .child(icon(Glyph::Verified, 21.3 * scale)),
-                                    )
-                                }),
-                        ),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(STATUS_BOTTOM))
-                .flex()
-                .justify_center()
-                .h(tpx(STATUS))
-                .line_height(tpx(STATUS))
-                .text_size(tpx(STATUS))
-                .text_color(rgb(SUBTLE))
-                .child(t!("coregui-joining-server")),
-        )
-        .when(screen.close_shown(now), |this| {
+        .when(age >= STATUS_AFTER, |this| {
+            let status_top = height - STATUS_LIFT - 1.1 * f32::from(status);
             this.child(
-                div()
-                    .id("loading-close")
-                    .absolute()
-                    .left(px(35.))
-                    .top(px(13.))
+                line(status_top, status)
+                    .opacity(veil)
+                    .text_color(rgb(WHITE))
+                    .child(t!("coregui-joining-server")),
+            )
+            .child(strip(width, glint(age)).opacity(veil))
+        })
+        .when(screen.close_shown(now), |this| {
+            let button = div()
+                .id("loading-close")
+                .absolute()
+                .left(px(CLOSE_INSET))
+                .top(px(CLOSE_INSET))
+                .size(px(CLOSE))
+                .rounded_full()
+                .bg(rgb(CLOSE_FILL))
+                .opacity(veil)
+                .flex()
+                .items_center()
+                .justify_center()
+                // The cross spans 16 px of the 48.
+                .child(icon(Glyph::Close, 28.));
+            this.child(if screen.joined.is_none() {
+                button
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, close)
-                    .child(icon(Glyph::Dismiss, 54.)),
-            )
+            } else {
+                button
+            })
         })
 }
 
-/// A full-width strip `height` tall at `top`, its content centred.
-fn row(top: f32, height: f32) -> Div {
+/// A full-width line of `size` text with its box's top at `top`, centred.
+fn line(top: f32, size: Pixels) -> Div {
     div()
         .absolute()
         .left_0()
         .right_0()
         .top(px(top))
-        .h(px(height))
+        .h(size)
+        .line_height(size)
+        .text_size(size)
         .flex()
-        .items_center()
         .justify_center()
 }
 
-fn experience_icon(card: &Card, shine: Option<Arc<RenderImage>>, size: f32) -> Div {
-    let radius = ICON_RADIUS * size / ICON;
-    let tile = || div().absolute().inset_0().rounded(px(radius));
-    let picture =
-        |image: Arc<RenderImage>| img(image).absolute().size(px(size)).rounded(px(radius));
-    div()
-        .relative()
-        .size(px(size))
-        .flex_none()
-        .when_some(card.icon.clone(), |this, image| {
-            this.child(picture(image)).child(tile().bg(rgba(ICON_CAST)))
-        })
-        .when_some(shine, |this, shine| this.child(picture(shine)))
+/// The frame behind the icon: a `side` square's 1 px outline around
+/// `middle`, turned `degrees` clockwise, at `opacity`.
+fn frame(middle: (f32, f32), side: f32, degrees: f32, opacity: f32) -> impl IntoElement {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let half = side / 2.;
+    let corners = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(x, y): (f32, f32)| {
+        let (x, y) = (x * half, y * half);
+        (middle.0 + x * cos - y * sin, middle.1 + x * sin + y * cos)
+    });
+    let mut color = rgba(FRAME_LINE);
+    color.a *= opacity;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let points = corners.map(|(x, y)| bounds.origin + point(px(x), px(y)));
+            let mut outline = PathBuilder::stroke(px(1.));
+            outline.add_polygon(&points, true);
+            if let Ok(path) = outline.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 #[cfg(test)]
