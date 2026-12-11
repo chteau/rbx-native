@@ -29,7 +29,7 @@ impl HomeWindow {
             return;
         }
         let linked = self.recent.iter().filter_map(|p| p.universe_id).collect();
-        self.refresh_archived(linked, cx);
+        self.refresh_facts(linked, cx);
         let Some(key) = ApiKey::from_env_or_config() else {
             self.key = KeyState::Missing;
             self.games = Games::Loaded(Experiences::default());
@@ -145,7 +145,7 @@ impl HomeWindow {
             });
             if let Ok(ids) = ids {
                 let _ = this.update(cx, |this, cx| {
-                    this.refresh_archived(ids.clone(), cx);
+                    this.refresh_facts(ids.clone(), cx);
                     this.refresh_icons(ids, cx);
                 });
             }
@@ -178,12 +178,24 @@ impl HomeWindow {
             }
             None => Games::Loading,
         };
+        // Last-edited times for the list layout, a day apart.
+        if let Games::Loaded(list) = &self.games {
+            for (day, game) in list.experiences.iter().enumerate() {
+                self.cache.facts.insert(
+                    game.universe_id,
+                    rbx_cloud::UniverseFacts {
+                        archived: false,
+                        updated: Some(format!("2026-12-{:02}T14:30:00Z", 10 - day.min(9))),
+                    },
+                );
+            }
+        }
     }
 
     /// Decodes the cached icons off the UI thread; cards show their
     /// placeholder until then.
     fn load_cached_icons(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<u64> = self
+        let ids = self
             .cache
             .listing
             .experiences
@@ -193,6 +205,11 @@ impl HomeWindow {
             // Recent's icon view shows linked places' icons too.
             .chain(self.recent.iter().filter_map(|p| p.universe_id))
             .collect();
+        self.load_icons_of(ids, cx);
+    }
+
+    /// The icons of `ids` cached on disk, decoded off the UI thread.
+    pub(super) fn load_icons_of(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let icons = cx.background_spawn(async move { cached_icons(&ids) }).await;
             let _ = this.update(cx, |this, cx| {
@@ -236,7 +253,7 @@ impl HomeWindow {
                     let ids: Vec<u64> = games.iter().map(|g| g.universe_id).collect();
                     this.cache.group_games.insert(group, games);
                     this.cache.save(user_id);
-                    this.refresh_archived(ids.clone(), cx);
+                    this.refresh_facts(ids.clone(), cx);
                     this.refresh_icons(ids, cx);
                 }
                 cx.notify();
@@ -248,17 +265,16 @@ impl HomeWindow {
     /// Asks for the current icon URLs of `ids` and downloads only those not
     /// already cached from the same URL, a few at a time, each batch shows
     /// and is saved as it lands, so a slow download never holds back the rest
-    /// and quitting halfway keeps what arrived.
-    fn refresh_icons(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
-        let (Some(key), Some(user_id)) = (ApiKey::from_env_or_config(), self.user_id) else {
-            return;
-        };
+    /// and quitting halfway keeps what arrived. Icons are public, so this
+    /// runs without a key too ("Shared with me" needs only the sign-in).
+    pub(super) fn refresh_icons(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         if ids.is_empty() {
             return;
         }
+        let user_id = self.user_id;
         let known = self.cache.icon_urls.clone();
         let have: Vec<u64> = self.icons.keys().copied().collect();
-        let client = Client::new(Some(key));
+        let client = Client::new(ApiKey::from_env_or_config());
         cx.spawn(async move |this, cx| {
             let stale: Vec<(u64, String)> = cx
                 .background_spawn({
@@ -283,7 +299,9 @@ impl HomeWindow {
                         this.cache.icon_urls.insert(universe_id, url);
                         this.icons.insert(universe_id, image);
                     }
-                    this.cache.save(user_id);
+                    if let Some(user_id) = user_id {
+                        this.cache.save(user_id);
+                    }
                     cx.notify();
                 });
                 if alive.is_err() {

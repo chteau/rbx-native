@@ -4,7 +4,9 @@
 
 use gpui_kit::*;
 
-use super::{Dialog, HomeWindow};
+use rbx_cloud::heartbeats::SessionCookie;
+
+use super::{Dialog, HomeWindow, Shared};
 use crate::cli::Configure;
 use crate::home::{self, RecentPlace};
 use crate::settings::Settings;
@@ -86,8 +88,9 @@ impl RecentAction {
 const ARCHIVE_VARIABLE: &str = "RBX_STUDIO_LAUNCHER_ARCHIVE";
 
 /// `RBX_STUDIO_LAUNCHER_RECENT=list|icons`, plus `@menu`, `@archive` or
-/// `@restore` for the first place's menu or Archive/Restore dialog: Recent's opening state for a
-/// capture. Nothing is saved.
+/// `@restore` for the first place's menu or Archive/Restore dialog: Home's
+/// layout (list rows or the grid) and Recent's opening state for a capture.
+/// Nothing is saved.
 const RECENT_VARIABLE: &str = "RBX_STUDIO_LAUNCHER_RECENT";
 
 /// The Archive/Restore dialog's line for `err`, shown as is: a refusal already
@@ -104,16 +107,16 @@ fn archive_failure(err: &rbx_cloud::CloudError) -> String {
 }
 
 impl HomeWindow {
-    pub(super) fn set_recent_icons(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.recent_icons = on;
+    pub(super) fn set_list_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.list_layout = on;
         // The editor saves the settings it booted with, so its copy has to agree.
         if let Some(boot) = self.boot.borrow_mut().as_mut() {
-            boot.settings.recent_icons = on;
+            boot.settings.home_list = on;
         }
         let mut settings = Settings::load();
-        settings.recent_icons = on;
+        settings.home_list = on;
         if let Err(err) = settings.save() {
-            eprintln!("rbxstudio: could not save the Recent view: {err}");
+            eprintln!("rbxstudio: could not save Home's layout: {err}");
         }
         cx.notify();
     }
@@ -138,7 +141,14 @@ impl HomeWindow {
         cx.spawn(async move |this, cx| {
             let session = crate::key_store::read_session(cx).await.ok().flatten();
             let _ = this.update(cx, |this, cx| {
+                let changed = this.session.as_ref().map(SessionCookie::expose_secret)
+                    != session.as_ref().map(SessionCookie::expose_secret);
                 this.session = session;
+                // The first read too, which "Shared with me" waits on.
+                let waiting = matches!(this.shared, Shared::SignedOut | Shared::Loading);
+                if changed || (waiting && !this.shared_refreshing) {
+                    this.reload_shared(cx);
+                }
                 cx.notify();
             });
         })
@@ -257,7 +267,7 @@ impl HomeWindow {
             return;
         };
         let (view, then) = value.split_once('@').unwrap_or((&value, ""));
-        self.recent_icons = view == "icons";
+        self.list_layout = view != "icons";
         let Some(place) = self.recent.first().cloned() else {
             return;
         };

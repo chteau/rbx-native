@@ -5,6 +5,8 @@
 //!   answers the key check (see `key_check`); `noinventory` is `ready`
 //!   without the Inventory scope, and Home reads it too.
 //! - `RBX_STUDIO_LAUNCHER_GAMES=list|loading|empty` answers My Games.
+//! - `RBX_STUDIO_LAUNCHER_SHARED=list|loading|empty|signedout|failed`
+//!   answers Shared with me (see `home_window::shared`).
 //! - `RBX_STUDIO_LAUNCHER_FOLDER=<dir>` answers the folder picker.
 //!
 //! The data matches the design mock-ups, so a capture diffs against them.
