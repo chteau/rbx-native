@@ -4395,7 +4395,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
 | `Lighting.AmbientOcclusionIntensity` | Live, default 1 | Round-trips. Nothing to scale: the renderer has no ambient occlusion pass |
 | 7 `ImageCombineType` modes (Darken to Difference) | Live now | Already here (EditableCombine golden) |
 | `SerializationService:SerializeValue` | Works from the Command Bar now | Not built: its output format is Roblox's own and undocumented |
-| Pixelated `ResampleMode` on `Decal`, `Texture`, `SurfaceAppearance` (2026-11-24) | Live | Round-trips, draws smooth: 3D textures share one filtering sampler per asset, a per-instance one is its own change |
+| Pixelated `ResampleMode` on `Decal`, `Texture`, `SurfaceAppearance` (2026-11-24) | Live: Pixelated samples the nearest texel. Studio under Vinegar refuses a local image on a SurfaceAppearance, so only Decal and Texture were compared | Drawn per instance: Pixelated images bind a nearest sampler, checked side by side on a 32 px Decal and Texture |
 | `DataModel.ClientMemoryPressureChanged` | An `RBXScriptSignal` | Never fires: no memory pressure to report offline |
 | Buffer attributes | `buffer is not a supported attribute type` | Nothing to build |
 | ParticleEmitter `Warp*`/`Detail*`/`AlphaErosion`, `StarterGui.InteractionMode` | Still not listed in Properties (the emitter layers are a beta) | Still hidden |
