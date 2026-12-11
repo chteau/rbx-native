@@ -90,6 +90,25 @@ pub(super) fn sampler(
     })
 }
 
+/// `ResampleMode.Pixelated`: the nearest texel, from the nearest mip, so a
+/// magnified image keeps hard texel edges. Nearest sampling has no direction
+/// to filter along, so no anisotropy either.
+pub(super) fn pixelated_sampler(
+    device: &wgpu::Device,
+    address: wgpu::AddressMode,
+) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("rbxview image sampler (pixelated)"),
+        address_mode_u: address,
+        address_mode_v: address,
+        address_mode_w: address,
+        mag_filter: wgpu::FilterMode::Nearest,
+        min_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        ..Default::default()
+    })
+}
+
 /// An image uploaded once, whole mip chain and all.
 ///
 /// Kept alive for the life of the renderer rather than dropped once bound: a

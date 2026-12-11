@@ -104,6 +104,10 @@ pub(super) struct Sets {
     /// [`Sets::rebuild`]).
     appearances: Vec<Appearance>,
     pub(super) bind_groups: Vec<wgpu::BindGroup>,
+    /// What a `ResampleMode.Pixelated` set binds in place of the filtered
+    /// sampler it is handed. Nearest has no anisotropy, so no quality level
+    /// changes it.
+    pixelated: wgpu::Sampler,
 }
 
 /// One set's four maps and the constants beside them, kept alive so a change of
@@ -125,6 +129,7 @@ impl Sets {
             sets: Vec::new(),
             appearances: Vec::new(),
             bind_groups: Vec::new(),
+            pixelated: texture::pixelated_sampler(device, wgpu::AddressMode::ClampToEdge),
         };
         sets.rebuild(device, queue, binding, resolved);
         sets
@@ -155,21 +160,29 @@ impl Sets {
             })
             .collect();
         self.appearances = resolved.appearances.clone();
-        self.bind_groups = self
-            .sets
-            .iter()
-            .map(|set| bind(device, binding, set))
-            .collect();
+        self.bind_groups = self.bind_all(device, binding);
     }
 
     /// Re-views every map at the new texture cap, behind a sampler rebuilt at the
     /// new anisotropy.
     pub(super) fn rebind(&mut self, device: &wgpu::Device, binding: Binding<'_>) {
-        self.bind_groups = self
-            .sets
+        self.bind_groups = self.bind_all(device, binding);
+    }
+
+    /// One bind group per set, each behind the sampler its `ResampleMode` asks for.
+    fn bind_all(&self, device: &wgpu::Device, binding: Binding<'_>) -> Vec<wgpu::BindGroup> {
+        self.sets
             .iter()
-            .map(|set| bind(device, binding, set))
-            .collect();
+            .zip(&self.appearances)
+            .map(|(set, appearance)| {
+                let sampler = if appearance.pixelated {
+                    &self.pixelated
+                } else {
+                    binding.sampler
+                };
+                bind(device, Binding { sampler, ..binding }, set)
+            })
+            .collect()
     }
 }
 
