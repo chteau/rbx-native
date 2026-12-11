@@ -11,6 +11,7 @@ fn particle(rotation: f32, frames: (u32, u32, f32)) -> FlatParticle {
         color: [1.0, 0.5, 0.25],
         alpha: 0.5,
         frames,
+        layers: Default::default(),
     }
 }
 
@@ -89,19 +90,19 @@ fn a_script_burst_spawns_on_the_next_frame_and_clear_empties() {
     )]);
     let mut sims = Sims::new();
     sims.tick();
-    let (vertices, _) = sims.build(&slots, &slot_of);
+    let (vertices, _) = sims.build(&slots, &slot_of, &HashMap::new());
     assert!(vertices.is_empty());
 
     gui_particle_burst(referent, Some(3));
     sims.tick();
-    let (vertices, ranges) = sims.build(&slots, &slot_of);
+    let (vertices, ranges) = sims.build(&slots, &slot_of, &HashMap::new());
     assert_eq!(vertices.len(), 18);
-    assert_eq!(ranges, vec![Some((7, 0..18))]);
+    assert_eq!(ranges, vec![Some((7, (None, None), 0..18))]);
     assert!(sims.moving());
 
     gui_particle_burst(referent, None);
     sims.tick();
-    let (vertices, ranges) = sims.build(&slots, &slot_of);
+    let (vertices, ranges) = sims.build(&slots, &slot_of, &HashMap::new());
     assert!(vertices.is_empty());
     assert_eq!(ranges, vec![None]);
 }

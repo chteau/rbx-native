@@ -36,6 +36,35 @@ pub(super) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
+/// A particle's detail image, warp field, and the repeating sampler both
+/// scroll through (`scene::particles::layers`): group 2 of the 3D and the
+/// GUI particle pipelines.
+pub(super) fn layers_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let image = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("rbxview particle layers"),
+        entries: &[
+            image(0),
+            image(1),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
 /// Trilinear filtering, with as much anisotropy as the quality level allows.
 ///
 /// Highly-tiled textures (e.g., a 2048-stud baseplate with 8-stud tiles = 256

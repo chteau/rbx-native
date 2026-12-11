@@ -106,6 +106,8 @@ pub(crate) struct GuiEmitter {
     /// `None` for an emptied `TextureContent`, which draws nothing.
     pub(crate) texture: Option<AssetRef>,
     pub(crate) flipbook: Flipbook,
+    /// The detail, warp and alpha erosion layers, see [`super::layers`].
+    pub(crate) layers: Option<Box<super::layers::Layers>>,
 }
 
 /// Reads one `ParticleEmitter2D`. Defaults are Studio's for a fresh one.
@@ -162,6 +164,7 @@ pub(crate) fn read(properties: &Properties, referent: Ref) -> Arc<GuiEmitter> {
             start_random: bool_or(properties, "FlipbookStartRandom", false),
             blend_frames: bool_or(properties, "FlipbookBlendFrames", true),
         },
+        layers: super::layers::Layers::read(properties),
     })
 }
 

@@ -1320,7 +1320,15 @@ both the plain fetch failure and the silent fall back to a default
     universes" endpoint, and the Dashboard's own one is cookie-only,
     and any single one can be added by its place ID or link. Opening a
     game downloads it into a local copy without overwriting an existing
-    one unasked.
+    one unasked. Shared with me lists the experiences other creators
+    gave the signed-in account access to, from the universes search
+    Studio's start page uses (`apis.roblox.com/universes/v1/search`,
+    cookie only) with `creatorType=Team`, as the Creator Hub asks for
+    its Shared experiences, with edit or play-only access from
+    `develop.roblox.com/v1/universes/multiget/permissions`; a shared
+    game downloads through the sign-in and offers Team Create when it's
+    on. Every list switches between the grid of cards and list rows
+    (owner, visibility, last edited), remembered across launches.
   - **Roblox publishing**: the stored key's status and permissions,
     Check again, Replace key, Remove key.
 - [x] **Throttled render loop while the window is unfocused.** Losing OS
@@ -1636,7 +1644,8 @@ both the plain fetch failure and the silent fall back to a default
   from the keyboard, the Edit menu's Copy/Paste/Paste Into/Duplicate items
   and the ribbon's Copy, Paste and Duplicate tiles (Cut, never part of
   this bullet, landed with the Explorer row editing above). Copy is a deep,
-  in-process clipboard, not the system one: descendants come along, a
+  in-process clipboard (it also puts Studio's JSON on the system one, see
+  "Checked 2026-12-11"): descendants come along, a
   `Ref`/`Content::Object` property pointing at something copied along with
   it is remapped to point at the copy instead, `Class.Instance:Clone()`'s
   own documented rule, and the copy is independent of the original. Paste
@@ -4392,17 +4401,21 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
 | `TextChatCommand.MatchMode`, `DeliverMessage` | Live: listed in Properties, StartsWith and off by default | Listed; Local Run matches StartsWith/Exact/WholeWord, primary alias first, and a command with `DeliverMessage` on fires with its alias and lets the message through. A command under a `TextChannel` only hears that channel. The shortest alias Exact and WholeWord accept is unmeasured |
 | `ProximityPrompt.CollisionGroup` | Live, `Default` by default | Local Run's line-of-sight ray collides as that group |
 | `game.ServerRegion` | `""` in the edit Command Bar, a region on a live server | `""` in the Command Bar (was `Local`), still `Local` in Local Run |
-| `Lighting.AmbientOcclusionIntensity` | Live, default 1 | Round-trips. Nothing to scale: the renderer has no ambient occlusion pass |
+| `Lighting.AmbientOcclusionIntensity` | Live, default 1. Studio under Vinegar (wined3d) draws no AO and no shadows at all, so 1, 0.5 and 0 gave the same pixels | Round-trips. Nothing to scale: the renderer has no ambient occlusion pass, and there is no Studio AO on this machine to fit one against |
 | 7 `ImageCombineType` modes (Darken to Difference) | Live now | Already here (EditableCombine golden) |
-| `SerializationService:SerializeValue` | Works from the Command Bar now | Not built: its output format is Roblox's own and undocumented |
+| `SerializationService:SerializeValue` | Works from the Command Bar now. Measured every type, limit and error (`docs/research/serialization-service.md`) | Built for the Command Bar, plugins and Local Run, byte for byte with Studio's output. `AcousticAbsorption` and `SecurityCapabilities` aren't datatypes here yet, so those two don't round-trip |
 | Pixelated `ResampleMode` on `Decal`, `Texture`, `SurfaceAppearance` (2026-11-24) | Live: Pixelated samples the nearest texel. Studio under Vinegar refuses a local image on a SurfaceAppearance, so only Decal and Texture were compared | Drawn per instance: Pixelated images bind a nearest sampler, checked side by side on a 32 px Decal and Texture |
 | `DataModel.ClientMemoryPressureChanged` | An `RBXScriptSignal` | Never fires: no memory pressure to report offline |
 | Buffer attributes | `buffer is not a supported attribute type` | Nothing to build |
-| ParticleEmitter `Warp*`/`Detail*`/`AlphaErosion`, `StarterGui.InteractionMode` | Still not listed in Properties (the emitter layers are a beta) | Still hidden |
+| ParticleEmitter `Warp*`/`Detail*`/`AlphaErosion` (ParticleEmitter Detail & Warp Effects beta) | Listed and drawn with the beta on: the detail replaces the colour by its alpha, warp shifts by `(rg*2-1)*strength*0.1` UV, erosion rescales alpha above the floor | Behind a beta of the same name: listed and drawn on 3D and UI particles, checked side by side on a grid image (detail, warp, rotation, squash, size, scroll, erosion) |
+| `StarterGui.InteractionMode` | Still not listed in Properties | Still hidden |
 | `TextChannelWindow.ShowAvatars`, `CustomFaceControls`, `AvatarAnimationRules` emote overrides, `Navigation*`, `LoadedFile`, `VirtualFileSystem`, sensor `KeyCode`s | In the dump, nothing Studio draws or lists for edit | Round-trip |
-| Betas: SoundAsAShim, Next Gen Physics Solver, AnimatedImages, High-Fidelity Motion, ParticleEmitter Detail/Warp, Fitting Maps, Acoustic Simulation, Grab/Throw Character Controller, Draft Status | Studio betas, off by default | Not built yet: each needs its own measuring pass |
+| Betas: SoundAsAShim, Next Gen Physics Solver, Acoustic Simulation, Grab/Throw Character Controller, Draft Status | Studio betas, off by default | Not built yet: each needs its own measuring pass |
+| AnimatedImages beta | AnimationPlayer + an AnimatedImage asset, imported by the 2D Animation tool | Not built: the AnimatedImage asset format is undocumented and asset delivery refuses it without a sign-in, so there is nothing to decode yet |
+| High-Fidelity Motion beta | A motion-matching mode of the Character Controller Library (AvatarAbilities), 150+ Roblox clips with root motion, set in Avatar Settings > Movement | Not built: it is a runtime character controller fed by Roblox's own clip set, Local Run work rather than rendering |
+| Fitting Maps beta | Grayscale maps on `WrapLayer` that weight how far a cage point follows the body | Not built: the viewer has no layered clothing cage deformation for a map to weight |
 | Web Play, Cloud Play, Badges updates, Memory Stores hash maps, private servers, Spawn Effects, Team Test output | Roblox-hosted | Not built: they need Roblox's servers |
-| Copy/Paste instances as JSON (2026-11-18) | A Studio clipboard format | Not built: its JSON layout is unmeasured |
+| Copy/Paste instances as JSON (2026-11-18) | Copy puts JSON on the system clipboard, Paste reads it back. Measured the layout, spellings and errors in Studio 0.750 | Built: Copy, Explorer › Copy as JSON and Paste speak Studio's JSON both ways (`shell/clipboard/json.rs`). Members come sorted rather than in Studio's hash order |
 
 #### Renderer
 - [ ] 📋 **New primitive shapes: Capsule, Cone, Disc and rounded
@@ -4470,7 +4483,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   under, and not a stretch of today's constants.
 
 #### GUI (renderer and UI Editor)
-- [ ] 📋 **UI backdrop blur** (Early 2027): blur whatever is behind a GUI
+- [x] **UI backdrop blur** (Early 2027): blur whatever is behind a GUI
   element, at a chosen strength or colour. The 3D `BlurEffect` pass already
   exists. A backdrop blur is that pass run over the region under the element
   before the element is composited on top, inside the GUI renderer. Checked against API dump version-4f087c32742644ab on 2026-10-19: the class is in
@@ -4478,6 +4491,18 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   `Color`, `Transparency`, `Enabled`), but Studio draws nothing for it yet,
   in edit or in Play, so there is no blur width or tint rule to match.
   Not shipped yet.
+  Roblox opened it as a Studio beta on 2026-12-09 ("UIBlur"). Measured
+  in Studio 0.750 with it on and built behind a "UIBlur" beta here: a
+  Gaussian of sigma 5, 10 and 20 px (Light, Medium, Heavy; the last two
+  over a half and a quarter resolution copy, filtered back up), run on the
+  encoded bytes, sampling outside the frame and cut hard at its edge,
+  tinted by `Color` and blended at 1 − `Transparency`. It takes the
+  frame's `UICorner`, rotation and its own `UIGradient`; the frame's
+  shadows, background and children draw over it; only the first enabled
+  one counts; the 10 topmost blurs under 1.5 screens of on-screen area
+  draw. Screen GUI, the UI Editor canvas and Local Run; `SurfaceGui` and
+  `BillboardGui` draw none, as in Studio, and neither do blurs inside a
+  `CanvasGroup`. Studio's low-end approximations aren't mirrored.
 - [ ] 📋 **Animated image containers and direct sprite sheet import** (both
   Late 2026). Containers group frames into named clips and play them as
   native 2D animation. Import brings a sprite sheet in with its loops and

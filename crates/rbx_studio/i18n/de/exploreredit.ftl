@@ -2,6 +2,7 @@
 exploreredit-cut = Ausschneiden
 exploreredit-copy = Kopieren
 exploreredit-copy-path = Pfad kopieren
+exploreredit-copy-as-json = Als JSON kopieren
 exploreredit-duplicate = Duplizieren
 exploreredit-paste-into = Einfügen in
 exploreredit-paste-into-original = An Originalposition einfügen in
@@ -49,3 +50,10 @@ exploreredit-increment-names = Namen neuer Instanzen durchnummerieren
 exploreredit-expand-on-select = Hierarchie beim Auswählen aufklappen
 exploreredit-insert-anchored = Teile verankert einfügen
 exploreredit-insert-here = Hier ein Objekt einfügen (Ctrl+I)
+
+# Explorer › paste JSON (Studio's own Output lines)
+clipjson-source = Einfügen
+clipjson-not-json = Der Text in der Zwischenablage ist kein gültiges JSON
+clipjson-needs-class = Jedes Objekt in einem eingefügten JSON-Array braucht einen ClassName
+clipjson-unknown-class = Unbekannter ClassName im eingefügten JSON: { $class }
+clipjson-service = Aus eingefügtem JSON kann kein Dienst erstellt werden: { $class }

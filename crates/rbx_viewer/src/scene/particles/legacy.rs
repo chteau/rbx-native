@@ -188,6 +188,7 @@ fn fire(
         referent,
         slot: inner as u8,
         volume: origin.centre(),
+        layers: None,
     }
 }
 
@@ -236,6 +237,7 @@ fn smoke(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u3
         referent,
         slot: 0,
         volume: origin.centre(),
+        layers: None,
     }
 }
 
@@ -282,6 +284,7 @@ fn sparkles(properties: &Properties, origin: Origin, referent: Ref, budget: &mut
         referent,
         slot: 0,
         volume: origin.centre(),
+        layers: None,
     }
 }
 

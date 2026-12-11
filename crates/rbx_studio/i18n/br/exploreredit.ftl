@@ -2,6 +2,7 @@
 exploreredit-cut = Troc’hañ
 exploreredit-copy = Eilañ
 exploreredit-copy-path = Eilañ an hent
+exploreredit-copy-as-json = Eilañ e JSON
 exploreredit-duplicate = Doublañ
 exploreredit-paste-into = Pegañ e-barzh
 exploreredit-paste-into-original = Pegañ e-barzh el lec’h orin
@@ -52,3 +53,10 @@ exploreredit-increment-names = Kreskiñ anvioù ar skouerennoù nevez
 exploreredit-expand-on-select = Dispakañ ar gevrennadur en ur ziuzañ
 exploreredit-insert-anchored = Enlakaat ar pezhioù eoriet
 exploreredit-insert-here = Enlakaat un objed amañ (Ctrl+I)
+
+# Explorer › paste JSON (Studio's own Output lines)
+clipjson-source = Pegañ
+clipjson-not-json = N'eo ket JSON reizh an destenn er golver
+clipjson-needs-class = Ezhomm en deus pep objed en un daolenn JSON peget eus ur ClassName
+clipjson-unknown-class = ClassName dianav er JSON peget : { $class }
+clipjson-service = N'haller ket krouiñ ur servij diwar JSON peget : { $class }

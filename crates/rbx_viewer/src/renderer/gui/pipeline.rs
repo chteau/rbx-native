@@ -61,6 +61,11 @@ const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 13] = wgpu::vertex_attr_array![
     12 => Float32x2,
 ];
 
+/// Bit 6 of [`mode`]'s attribute: the quad shows a `UIBlur`'s backdrop,
+/// sampled under each pixel from a copy reduced by the factor its `uv.x`
+/// carries instead of at `uv` (see `super::backdrop`).
+pub(super) const BACKDROP: u32 = 1 << 6;
+
 /// Three two-bit enum ordinals in one attribute: bits 0–1 the
 /// `LineJoinMode`, 2–3 the `GradientType`, 4–5 the `GradientTileMode`: the
 /// same ordinals the shader unpacks.

@@ -38,6 +38,7 @@ impl Shell {
     /// (or leaving someone else's), else a real-client test.
     pub(crate) fn menu_stop(&mut self, cx: &mut Context<Self>) {
         if self.local_run_active()
+            || self.play.live.local.starting
             || self.local_run_role().is_some()
             || self.local_run_remote_viewer()
         {

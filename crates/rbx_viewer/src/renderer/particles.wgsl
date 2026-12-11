@@ -14,6 +14,12 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var image_sampler: sampler;
+// Studio's "ParticleEmitter Detail & Warp Effects" beta, see
+// `scene::particles::layers`. A 1x1 stand-in sits here for an emitter
+// without them, and its zero scales skip both.
+@group(2) @binding(0) var detail_image: texture_2d<f32>;
+@group(2) @binding(1) var warp_image: texture_2d<f32>;
+@group(2) @binding(2) var layer_sampler: sampler;
 
 struct VertexInput {
     // Unit quad corner in [-1, 1], shared by every instance (see `renderer::particles::QUAD_CORNERS`).
@@ -24,6 +30,10 @@ struct VertexInput {
     @location(4) alpha: f32,
     @location(5) rotation: f32,
     @location(6) light_emission: f32,
+    @location(7) detail: vec4<f32>,
+    @location(8) warp: vec4<f32>,
+    @location(9) turns: vec4<f32>,
+    @location(10) erosion: f32,
 }
 
 struct VertexOutput {
@@ -32,6 +42,10 @@ struct VertexOutput {
     @location(1) color: vec3<f32>,
     @location(2) alpha: f32,
     @location(3) light_emission: f32,
+    @location(4) detail: vec4<f32>,
+    @location(5) warp: vec4<f32>,
+    @location(6) turns: vec4<f32>,
+    @location(7) erosion: f32,
 }
 
 @vertex
@@ -58,23 +72,62 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
     var out: VertexOutput;
     out.clip_position = camera.view_projection * vec4<f32>(world_position, 1.0);
-    out.uv = in.corner * 0.5 + vec2<f32>(0.5, 0.5);
+    // Texture rows run down the screen, as in Studio: the top corner reads
+    // the image's first row.
+    out.uv = vec2<f32>(in.corner.x, -in.corner.y) * 0.5 + vec2<f32>(0.5, 0.5);
     out.color = in.color;
     out.alpha = in.alpha;
     out.light_emission = in.light_emission;
+    out.detail = in.detail;
+    out.warp = in.warp;
+    out.turns = in.turns;
+    out.erosion = in.erosion;
     return out;
+}
+
+// Where a layer reads at the particle's `uv`: turned and scaled about the
+// particle's centre, then scrolled.
+fn layer_uv(uv: vec2<f32>, frame: vec4<f32>, turn: f32) -> vec2<f32> {
+    // UV rows run down the screen, so this turns the image the way Studio
+    // 0.750 turns a positive DetailRotation/WarpRotation (side by side).
+    let c = cos(turn);
+    let s = -sin(turn);
+    let centred = uv - vec2<f32>(0.5, 0.5);
+    let turned = vec2<f32>(centred.x * c - centred.y * s, centred.x * s + centred.y * c);
+    return turned * frame.xy + vec2<f32>(0.5, 0.5) + frame.zw;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let sampled = textureSample(image, image_sampler, in.uv);
-    let alpha = sampled.a * in.alpha;
+    // Sampled unconditionally (uniform control flow); the zero scale of a
+    // missing layer is what switches it off.
+    let warp_on = any(in.warp.xy != vec2<f32>(0.0));
+    let detail_on = any(in.detail.xy != vec2<f32>(0.0));
+    let field = textureSample(warp_image, layer_sampler, layer_uv(in.uv, in.warp, in.turns.y)).rg * 2.0 - 1.0;
+    let bend = select(vec2<f32>(0.0), field, warp_on);
+    let detail = textureSample(
+        detail_image,
+        layer_sampler,
+        layer_uv(in.uv, in.detail, in.turns.x) + bend * in.turns.w,
+    );
+
+    let sampled = textureSample(image, image_sampler, in.uv + bend * in.turns.z);
+    // Erosion lifts the floor alpha has to clear: the faint edges go first,
+    // the solid core holds until the very end.
+    let eroded = clamp((sampled.a - in.erosion) / max(1.0 - in.erosion, 1e-4), 0.0, 1.0);
+
+    let alpha = eroded * in.alpha;
 
     // Premultiplied output with the pipeline's (One, OneMinusSrcAlpha) blend
     // state: at `light_emission` 0 this is exactly straight alpha blending
     // (`dst *= 1 - alpha`); at 1 the output alpha is zero, so `dst` passes
     // through untouched and the colour term alone adds on top of it, additive.
     // Anything between lerps continuously from one equation to the other.
-    let color = sampled.rgb * in.color;
+    // Where the detail is opaque its colour stands in for the base's, where
+    // it is clear the base shows; the base keeps the shape (its alpha) either
+    // way. Studio 0.750: a grid detail over a grid base shows only the detail,
+    // a white detail with a ramped alpha over a red-tinted square draws flat red.
+    let surface = select(sampled.rgb, mix(sampled.rgb, detail.rgb, detail.a), detail_on);
+    let color = surface * in.color;
     return vec4<f32>(color * alpha, alpha * (1.0 - in.light_emission));
 }

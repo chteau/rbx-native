@@ -18,8 +18,7 @@ pub(crate) mod mesh;
 
 /// Gives each of `parts` (`MeshPart`s) the mesh `(vertices, triangles)` to
 /// collide as, decomposed once: the busy-place test and bench, whose place
-/// has no mesh assets to load. For this thread's simulations, set before
-/// they start.
+/// has no mesh assets to load. Set before the simulations start.
 pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3]>) {
     mesh::share(parts, vertices, triangles);
 }
@@ -27,6 +26,9 @@ pub(crate) mod part;
 #[cfg(test)]
 mod tests;
 mod union;
+mod warm;
+
+pub use warm::warm;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
