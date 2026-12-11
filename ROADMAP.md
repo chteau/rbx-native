@@ -1320,7 +1320,15 @@ both the plain fetch failure and the silent fall back to a default
     universes" endpoint, and the Dashboard's own one is cookie-only,
     and any single one can be added by its place ID or link. Opening a
     game downloads it into a local copy without overwriting an existing
-    one unasked.
+    one unasked. Shared with me lists the experiences other creators
+    gave the signed-in account access to, from the universes search
+    Studio's start page uses (`apis.roblox.com/universes/v1/search`,
+    cookie only) with `creatorType=Team`, as the Creator Hub asks for
+    its Shared experiences, with edit or play-only access from
+    `develop.roblox.com/v1/universes/multiget/permissions`; a shared
+    game downloads through the sign-in and offers Team Create when it's
+    on. Every list switches between the grid of cards and list rows
+    (owner, visibility, last edited), remembered across launches.
   - **Roblox publishing**: the stored key's status and permissions,
     Check again, Replace key, Remove key.
 - [x] **Throttled render loop while the window is unfocused.** Losing OS
@@ -4471,7 +4479,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   under, and not a stretch of today's constants.
 
 #### GUI (renderer and UI Editor)
-- [ ] 📋 **UI backdrop blur** (Early 2027): blur whatever is behind a GUI
+- [x] **UI backdrop blur** (Early 2027): blur whatever is behind a GUI
   element, at a chosen strength or colour. The 3D `BlurEffect` pass already
   exists. A backdrop blur is that pass run over the region under the element
   before the element is composited on top, inside the GUI renderer. Checked against API dump version-4f087c32742644ab on 2026-10-19: the class is in
@@ -4479,6 +4487,18 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   `Color`, `Transparency`, `Enabled`), but Studio draws nothing for it yet,
   in edit or in Play, so there is no blur width or tint rule to match.
   Not shipped yet.
+  Roblox opened it as a Studio beta on 2026-12-09 ("UIBlur"). Measured
+  in Studio 0.750 with it on and built behind a "UIBlur" beta here: a
+  Gaussian of sigma 5, 10 and 20 px (Light, Medium, Heavy; the last two
+  over a half and a quarter resolution copy, filtered back up), run on the
+  encoded bytes, sampling outside the frame and cut hard at its edge,
+  tinted by `Color` and blended at 1 − `Transparency`. It takes the
+  frame's `UICorner`, rotation and its own `UIGradient`; the frame's
+  shadows, background and children draw over it; only the first enabled
+  one counts; the 10 topmost blurs under 1.5 screens of on-screen area
+  draw. Screen GUI, the UI Editor canvas and Local Run; `SurfaceGui` and
+  `BillboardGui` draw none, as in Studio, and neither do blurs inside a
+  `CanvasGroup`. Studio's low-end approximations aren't mirrored.
 - [ ] 📋 **Animated image containers and direct sprite sheet import** (both
   Late 2026). Containers group frames into named clips and play them as
   native 2D animation. Import brings a sprite sheet in with its loops and

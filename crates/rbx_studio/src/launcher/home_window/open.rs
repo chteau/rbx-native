@@ -2,6 +2,7 @@
 //! entry, a file or a new place, adding by link, and the key windows.
 
 use crate::home::{self, OpenError, Opened, RecentPlace, Template};
+use rbx_cloud::heartbeats::SessionCookie;
 use rbx_cloud::{ApiKey, Client, CloudError, Experience};
 use std::path::{Path, PathBuf};
 
@@ -64,6 +65,7 @@ impl HomeWindow {
             experience: experience.clone(),
         });
         cx.notify();
+        let session = self.shared_session(&experience);
         cx.spawn(async move |this, cx| {
             // The keyring read too: it can take seconds, and the dialog has
             // to paint first.
@@ -71,8 +73,8 @@ impl HomeWindow {
                 .background_spawn({
                     let experience = experience.clone();
                     async move {
-                        let client = Client::new(Some(stored_key()?));
-                        home::open_experience(&client, &experience, replace)
+                        let client = client_for(session.is_some())?;
+                        home::open_experience(&client, session.as_ref(), &experience, replace)
                     }
                 })
                 .await;
@@ -113,6 +115,7 @@ impl HomeWindow {
             experience: experience.clone(),
         });
         cx.notify();
+        let session = self.shared_session(&experience);
         cx.spawn(async move |this, cx| {
             // The keyring read too: it can take seconds, and the dialog has
             // to paint first.
@@ -120,8 +123,8 @@ impl HomeWindow {
                 .background_spawn({
                     let experience = experience.clone();
                     async move {
-                        let client = Client::new(Some(stored_key()?));
-                        home::open_whole_game(&client, &experience)
+                        let client = client_for(session.is_some())?;
+                        home::open_whole_game(&client, session.as_ref(), &experience)
                     }
                 })
                 .await;
@@ -477,6 +480,24 @@ fn download_reason(status: Option<u16>, message: &str) -> String {
         Some(404) => t!("launcher-download-gone").to_string(),
         _ => message.to_string(),
     }
+}
+
+impl HomeWindow {
+    /// The web sign-in, for an experience shared with the user: its places
+    /// download as that account, which the API key doesn't reach.
+    fn shared_session(&self, experience: &Experience) -> Option<SessionCookie> {
+        self.shared_entry(experience.universe_id)
+            .and(self.session.clone())
+    }
+}
+
+/// The client a download goes through: the stored key, or for a shared
+/// experience, the sign-in with whatever key there is.
+fn client_for(shared: bool) -> Result<Client, OpenError> {
+    if shared {
+        return Ok(Client::new(ApiKey::from_env_or_config()));
+    }
+    Ok(Client::new(Some(stored_key()?)))
 }
 
 /// The stored key, or the error the download dialog shows without one.

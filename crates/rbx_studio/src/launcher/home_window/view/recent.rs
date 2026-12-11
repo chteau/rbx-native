@@ -66,10 +66,10 @@ impl HomeWindow {
         header: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.recent_icons {
-            self.recent_tiles(rows, grid, cx).into_any_element()
-        } else {
+        if self.list_layout {
             self.recent_table(rows, grid, header, cx).into_any_element()
+        } else {
+            self.recent_tiles(rows, grid, cx).into_any_element()
         }
     }
 

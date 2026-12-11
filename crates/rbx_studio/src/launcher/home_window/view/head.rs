@@ -1,5 +1,5 @@
-//! Home's page head: the title, the owner dropdown, search and the buttons
-//! beside it.
+//! Home's page head: the title, the owner dropdown, search, the list/grid
+//! switch and the buttons beside it.
 
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
@@ -12,8 +12,10 @@ use crate::launcher::ui::{self, Weight};
 use crate::tokens;
 
 /// The page head's widths that the search has to clear: the title plus the
-/// owner dropdown on the left, Add by link and New experience on the right.
+/// owner dropdown on the left, Add by link, the list/grid switch and New
+/// experience on the right.
 const OWNERS_END: f32 = 130. + 16. + 220.;
+const LAYOUT_TOGGLE: f32 = 54.;
 const ADD_BY_LINK: f32 = 114.;
 const NEW_EXPERIENCE: f32 = 148.;
 const HEAD_GAP: f32 = 8.;
@@ -28,7 +30,9 @@ fn search_slot(content: f32, owners: bool, add_by_link: bool, new_experience: bo
     } else {
         0.
     };
-    let trail = add_by_link as u8 as f32 * (ADD_BY_LINK + HEAD_GAP)
+    let trail = LAYOUT_TOGGLE
+        + HEAD_GAP
+        + add_by_link as u8 as f32 * (ADD_BY_LINK + HEAD_GAP)
         + new_experience as u8 as f32 * (NEW_EXPERIENCE + HEAD_GAP * 1.5);
     let width = SEARCH_WIDTH.min(content - lead - trail).max(160.);
     let left = ((content - width) / 2.)
@@ -104,15 +108,12 @@ impl HomeWindow {
                         ),
                 )
             })
-            .when(
-                self.page == Page::Recent && !self.recent.is_empty(),
-                |this| this.child(div().ml_auto().child(self.recent_view_toggle(cx))),
-            )
+            .child(div().ml_auto().child(self.layout_toggle(cx)))
             .when(new_experience, |this| {
                 this.child(if crate::offline::blocked() {
                     ui::disabled_button("games-new-experience", t!("launcher2-new-experience"))
                         .h(px(32.))
-                        .ml_auto()
+                        .ml(px(HEAD_GAP * 1.5))
                         .tooltip(|window, cx| {
                             crate::shell::tooltip::text(crate::offline::TIP, window, cx)
                         })
@@ -126,7 +127,7 @@ impl HomeWindow {
                         false,
                     )
                     .h(px(32.))
-                    .ml_auto()
+                    .ml(px(HEAD_GAP * 1.5))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_new_experience(window, cx)),
                     )
@@ -134,7 +135,7 @@ impl HomeWindow {
                 } else {
                     ui::disabled_button("games-new-experience", t!("launcher2-new-experience"))
                         .h(px(32.))
-                        .ml_auto()
+                        .ml(px(HEAD_GAP * 1.5))
                         .tooltip(|window, cx| {
                             crate::shell::tooltip::text(
                                 t!("launcher2-new-experience-signin"),
@@ -189,14 +190,25 @@ impl HomeWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{search_slot, ADD_BY_LINK, HEAD_GAP, NEW_EXPERIENCE, OWNERS_END, SEARCH_WIDTH};
+    use super::{
+        search_slot, ADD_BY_LINK, HEAD_GAP, LAYOUT_TOGGLE, NEW_EXPERIENCE, OWNERS_END, SEARCH_WIDTH,
+    };
 
     #[test]
     fn the_search_clears_the_dropdown_and_the_buttons_in_the_picker() {
         let content = 976.;
         let (left, width) = search_slot(content, true, true, true);
         assert!(left >= OWNERS_END);
-        assert!(left + width + HEAD_GAP + ADD_BY_LINK + HEAD_GAP + NEW_EXPERIENCE <= content);
+        assert!(
+            left + width
+                + HEAD_GAP
+                + ADD_BY_LINK
+                + HEAD_GAP
+                + LAYOUT_TOGGLE
+                + HEAD_GAP
+                + NEW_EXPERIENCE
+                <= content
+        );
         // With room to spare it stays centred at full width.
         assert_eq!(search_slot(1400., false, true, false), (520., SEARCH_WIDTH));
     }

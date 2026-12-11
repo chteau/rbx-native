@@ -157,6 +157,11 @@ impl Viewer<'_> {
         // composite in encoded space (see `renderer::gui::pipeline::encoded`),
         // and a view of a format the configuration never listed is rejected.
         config.view_formats = vec![config.format.remove_srgb_suffix()];
+        // A `UIBlur` copies the frame painted so far; without a copyable
+        // surface it draws nothing.
+        if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         surface.configure(&device, &config);
 
         let renderer = Renderer::new(&device, &queue, config.format, self.world, &self.profile);
