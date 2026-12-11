@@ -30,6 +30,12 @@ fn a_lone_path_defaults_to_windowed_mode() {
 }
 
 #[test]
+fn ui_blur_is_off_unless_asked_for() {
+    assert!(!parse(&["a.rbxl"]).unwrap().ui_blur());
+    assert!(parse(&["a.rbxl", "--ui-blur"]).unwrap().ui_blur());
+}
+
+#[test]
 fn variant_alpha_modes_are_off_unless_asked_for() {
     assert!(!parse(&["a.rbxl"]).unwrap().variant_alpha_modes());
     assert!(parse(&["a.rbxl", "--variant-alpha-modes"])

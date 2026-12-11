@@ -91,7 +91,7 @@ pub use renderer::{
 };
 pub use scene::perf;
 pub use scene::{
-    player_gui, pseudo_localize, resolved_shape_label, rich_runs, set_player_gui,
+    player_gui, pseudo_localize, resolved_shape_label, rich_runs, set_player_gui, set_ui_blur,
     set_variant_alpha_modes, shows_screen, GuiScrolls, PseudoLocale, RichRun, SafeInsets,
     ScrollTarget, ThumbGrab, Translations, NO_PLAYER_GUI, STAGE_REACH,
 };

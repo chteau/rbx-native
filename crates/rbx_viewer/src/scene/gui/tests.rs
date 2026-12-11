@@ -80,6 +80,7 @@ fn rects(dom: &WeakDom) -> Vec<Rect> {
         .collect()
 }
 
+mod blur;
 mod clips;
 mod constraints;
 mod containers;

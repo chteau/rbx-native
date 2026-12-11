@@ -129,3 +129,20 @@ fn text_scaled_and_text_wrapped_move_together() {
     // The real client's answers (`gui_text_scaled` fidelity recording).
     assert_eq!(out, ["true", "false", "true", "false"]);
 }
+
+#[test]
+fn a_ui_blurs_transparency_stays_between_zero_and_one() {
+    let out = lines(
+        r#"
+        local blur = Instance.new("UIBlur")
+        blur.Transparency = 2
+        print(blur.Transparency)
+        blur.Transparency = -1
+        print(blur.Transparency)
+        blur.Transparency = 0.5
+        print(blur.Transparency)
+        "#,
+    );
+    // Studio 0.750's Command Bar reads back the same.
+    assert_eq!(out, ["1", "0", "0.5"]);
+}

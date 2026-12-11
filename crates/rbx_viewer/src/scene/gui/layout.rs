@@ -36,7 +36,7 @@ use arrange::Arranged as _;
 pub(crate) use arrange::{arrange, Arranged};
 use image::painted;
 pub(crate) use image::{ImageScale, Painted};
-pub(crate) use modifiers::{GradientPx, ShadowPx, StrokePx};
+pub(crate) use modifiers::{BlurPx, GradientPx, ShadowPx, StrokePx};
 pub(crate) use rect::Rect;
 pub(crate) use text::{overflows, TextMeasure, Typeset};
 pub(in crate::scene::gui) use walk::{children, Context, Scope};
@@ -78,6 +78,8 @@ pub(crate) struct Element {
     /// Every `UIShadow`, in the order they are painted, all before the
     /// element itself.
     pub(crate) shadows: Vec<ShadowPx>,
+    /// The active `UIBlur`, drawn before the shadows and the background.
+    pub(crate) blur: Option<BlurPx>,
     pub(crate) gradient: Option<GradientPx>,
     /// A text object's text, drawn over the background and image.
     pub(crate) text: Option<Typeset>,
@@ -379,6 +381,10 @@ pub(in crate::scene::gui) fn emit(
             .iter()
             .map(|shadow| modifiers::shadow(shadow, rect.size()))
             .collect(),
+        blur: node
+            .blur
+            .as_ref()
+            .map(|blur| modifiers::blur(blur, rect.size())),
         gradient: node
             .gradient
             .as_ref()
