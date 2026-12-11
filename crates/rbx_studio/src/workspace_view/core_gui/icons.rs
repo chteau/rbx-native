@@ -18,7 +18,6 @@ pub(super) enum Glyph {
     ChatOn,
     Close,
     /// The loading screen's close button: a finer cross.
-    Dismiss,
     People,
     Settings,
     Gallery,
@@ -37,6 +36,9 @@ pub(super) enum Glyph {
     Owner,
     /// Next to the name of a verified account.
     Verified,
+    /// The loading screen's verified badge: a brighter blue than the
+    /// People list's, its tile turned like the client's.
+    LoadingVerified,
     /// The Settings rows' arrows (17 × 29 px at 36), the bars' buttons
     /// (30 px rings at 32) and a dropdown's caret.
     ChevronLeft,
@@ -59,7 +61,6 @@ fn body(glyph: Glyph) -> &'static str {
             r##"<path d="M4 4.5h16v11.5h-5.5l-2.5 3-2.5-3H4z" fill="#F7F7F8"/><path d="M8.5 8.8h7M10 12h4" stroke="#191F24"/>"##
         }
         Glyph::Close => r##"<path d="M6 6l12 12M18 6L6 18"/>"##,
-        Glyph::Dismiss => r##"<path d="M6 6l12 12M18 6L6 18" stroke-width="1.3"/>"##,
         Glyph::People => {
             r##"<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5z"/><path d="M15 5.2a3 3 0 0 1 0 5.6M17 14.3c1.8.6 3 2.2 3.5 4.7h-3"/>"##
         }
@@ -104,6 +105,9 @@ fn body(glyph: Glyph) -> &'static str {
         // A blue rounded tile with a white tick.
         Glyph::Verified => {
             r##"<rect x="3" y="3" width="18" height="18" rx="4.5" fill="#1F6FEB" stroke="none"/><path d="M7.5 12.3l3 3 6-6.3" stroke-width="2.4"/>"##
+        }
+        Glyph::LoadingVerified => {
+            r##"<rect x="4.65" y="4.65" width="14.7" height="14.7" rx="1.2" transform="rotate(15 12 12)" fill="#3360FF" stroke="none"/><path d="M8.6 12.2l2.4 2.4 4.6-4.9" stroke-width="2.2"/>"##
         }
         Glyph::ChevronLeft => {
             r##"<path d="M16.6 3.4L7.4 12l9.2 8.6" stroke="#CBCBCB" stroke-width="2.15"/>"##
@@ -164,7 +168,6 @@ mod tests {
             Glyph::Chat,
             Glyph::ChatOn,
             Glyph::Close,
-            Glyph::Dismiss,
             Glyph::People,
             Glyph::Settings,
             Glyph::Gallery,
@@ -180,6 +183,7 @@ mod tests {
             Glyph::Respawn,
             Glyph::Owner,
             Glyph::Verified,
+            Glyph::LoadingVerified,
             Glyph::ChevronLeft,
             Glyph::ChevronRight,
             Glyph::Minus,
