@@ -1301,7 +1301,7 @@ fn every_dump_property_gets_a_real_editor_or_is_text_by_design() {
 }
 
 #[test]
-fn studio_0749s_unswitched_members_get_no_row_but_audio_recorder_layout_does() {
+fn studio_0750s_unswitched_members_get_no_row_but_its_new_ones_do() {
     let mut dom = WeakDom::new();
     let atmosphere = dom.new_instance("Atmosphere", "Atmosphere", None);
     let emitter = dom.new_instance("ParticleEmitter", "ParticleEmitter", None);
@@ -1318,7 +1318,7 @@ fn studio_0749s_unswitched_members_get_no_row_but_audio_recorder_layout_does() {
     };
     let atmosphere = names(atmosphere);
     assert!(atmosphere.contains(&"Density".to_owned()));
-    assert!(!atmosphere.contains(&"StartDistance".to_owned()));
+    assert!(atmosphere.contains(&"StartDistance".to_owned()));
     let emitter = names(emitter);
     assert!(emitter.contains(&"Rate".to_owned()));
     assert!(!emitter
@@ -1326,8 +1326,8 @@ fn studio_0749s_unswitched_members_get_no_row_but_audio_recorder_layout_does() {
         .any(|n| n.starts_with("Warp") || n.starts_with("Detail") || n == "AlphaErosion"));
     let command = names(command);
     assert!(command.contains(&"PrimaryAlias".to_owned()));
-    assert!(!command.contains(&"MatchMode".to_owned()));
-    assert!(!command.contains(&"DeliverMessage".to_owned()));
+    assert!(command.contains(&"MatchMode".to_owned()));
+    assert!(command.contains(&"DeliverMessage".to_owned()));
     assert!(!names(starter_gui).contains(&"InteractionMode".to_owned()));
     let layout = properties
         .rows(&dom, &[recorder], None)

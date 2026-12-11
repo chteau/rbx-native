@@ -7,6 +7,7 @@
 //! regrouping by texture the way the ribbon passes do would reorder the paint
 //! and is not available here.
 
+mod backdrop;
 mod text;
 
 use std::collections::HashMap;
@@ -23,6 +24,7 @@ use crate::scene::{gui_image_placeholder, GuiElement, GuiParticles, GuiRect};
 mod image;
 mod shape;
 
+pub(super) use backdrop::{factor as backdrop_factor, Backdrop};
 use shape::{center, grown, outline, quad, Paint, Shape, Spin, FILL, UV_WHOLE};
 
 /// The slot every untextured rectangle, a background, a border, samples: a
@@ -43,11 +45,14 @@ pub(super) struct Scissor {
 /// or, with `particles`, the place in the paint order one
 /// `ParticleEmitter2D`'s particles are drawn at, from a buffer of their own
 /// rebuilt every frame (see `super::particles`); its `range` is then empty.
+/// With `backdrop`, the range is a `UIBlur`'s quad, drawn over a blurred
+/// copy of everything painted before it (see `super::backdrop`).
 pub(super) struct Run {
     pub(super) texture: usize,
     pub(super) scissor: Option<Scissor>,
     pub(super) range: Range<u32>,
     pub(super) particles: Option<Box<GuiParticles>>,
+    pub(super) backdrop: Option<Backdrop>,
 }
 
 /// Every rectangle of every element, in paint order, and the gradient ramps
@@ -79,8 +84,9 @@ fn build_once(
     let mut vertices = Vec::new();
     let mut runs: Vec<Run> = Vec::new();
     let mut rows = Rows::default();
+    let blurs = backdrop::chosen(elements, target);
 
-    for element in elements {
+    for (element, blurred) in elements.iter().zip(blurs) {
         let scissor = match &element.clip {
             Some(clip) => match scissor(clip, target) {
                 Some(scissor) => Some(scissor),
@@ -103,6 +109,11 @@ fn build_once(
             .gradient
             .as_ref()
             .map(|gradient| (rows.row(gradient), gradient));
+
+        if blurred {
+            let shape = (&fill, &spin);
+            backdrop::emit(element, shape, target, &mut rows, &mut vertices, &mut runs);
+        }
 
         // Under everything the element draws: the docs put every shadow
         // "below the parent", lowest `ZIndex` first, and turn it with the
@@ -312,6 +323,7 @@ fn particles(element: &GuiElement, target: (u32, u32), runs: &mut Vec<Run>) {
             scissor,
             range: 0..0,
             particles: Some(Box::new(emitter.clone())),
+            backdrop: None,
         });
     }
 }
@@ -325,7 +337,10 @@ fn extend(runs: &mut Vec<Run>, texture: usize, scissor: Option<Scissor>, range: 
     let range = range.start as u32..range.end as u32;
     match runs.last_mut() {
         Some(last)
-            if last.texture == texture && last.scissor == scissor && last.particles.is_none() =>
+            if last.texture == texture
+                && last.scissor == scissor
+                && last.particles.is_none()
+                && last.backdrop.is_none() =>
         {
             last.range.end = range.end;
         }
@@ -334,6 +349,7 @@ fn extend(runs: &mut Vec<Run>, texture: usize, scissor: Option<Scissor>, range: 
             scissor,
             range,
             particles: None,
+            backdrop: None,
         }),
     }
 }

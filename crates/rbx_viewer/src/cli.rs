@@ -42,6 +42,7 @@ pub struct Options {
     quality: QualityLevel,
     orthographic: bool,
     variant_alpha_modes: bool,
+    ui_blur: bool,
 }
 
 impl Options {
@@ -71,6 +72,7 @@ impl Options {
         let mut quality = QualityLevel::default();
         let mut orthographic = false;
         let mut variant_alpha_modes = false;
+        let mut ui_blur = false;
 
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -99,6 +101,7 @@ impl Options {
                 "--quality" => quality = value(&mut args, &arg)?.parse()?,
                 "--orthographic" => orthographic = true,
                 "--variant-alpha-modes" => variant_alpha_modes = true,
+                "--ui-blur" => ui_blur = true,
                 flag if flag.starts_with('-') => return Err(format!("unknown option '{flag}'")),
                 positional if path.is_none() => path = Some(PathBuf::from(positional)),
                 extra => return Err(format!("unexpected extra argument '{extra}'")),
@@ -138,6 +141,7 @@ impl Options {
             quality,
             orthographic,
             variant_alpha_modes,
+            ui_blur,
         })
     }
 
@@ -151,6 +155,7 @@ impl Options {
              \x20              [--orbit] [--speed <studs/s>] [--sensitivity <deg/px>]\n\
              \x20              [--clock-time <hours>] [--quality <auto|1..21>]\n\
              \x20              [--orthographic] [--elapsed <seconds>] [--variant-alpha-modes]\n\
+             \x20              [--ui-blur]\n\
              \x20       {program} <dir> --batch <out-dir> [same framing/quality flags]\n\
              \x20 --screenshot  render a single frame offscreen to a PNG and exit\n\
              \x20 --batch       render every .rbxl/.rbxm/.rbxlx/.rbxmx file under the input\n\
@@ -203,7 +208,9 @@ impl Options {
              \x20 --variant-alpha-modes\n\
              \x20               honour each MaterialVariant's AlphaMode, like Studio's\n\
              \x20               MaterialVariant Alpha Mode beta; without it a variant's\n\
-             \x20               colour map alpha is ignored, as with that beta off",
+             \x20               colour map alpha is ignored, as with that beta off\n\
+             \x20 --ui-blur     draw UIBlur, like Studio's UIBlur beta; without it a\n\
+             \x20               UIBlur draws nothing, as with that beta off",
             DEFAULT_SIZE.0,
             DEFAULT_SIZE.1,
             DEFAULT_SPEED,
@@ -327,6 +334,10 @@ impl Options {
 
     pub fn variant_alpha_modes(&self) -> bool {
         self.variant_alpha_modes
+    }
+
+    pub fn ui_blur(&self) -> bool {
+        self.ui_blur
     }
 
     pub(crate) fn title(&self) -> String {

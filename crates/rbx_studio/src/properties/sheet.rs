@@ -26,11 +26,10 @@
 //!   Mode" beta is on, as in Studio 0.748, where the row appears under
 //!   Appearance only with that beta on. A stored value is kept either way.
 //!
-//! - Rows Studio 0.749 leaves out although the dump lists them, the new
-//!   members it hasn't switched on yet: `Atmosphere.StartDistance`, the
-//!   particle emitters' warp and detail layers, `TextChatCommand`'s
-//!   `MatchMode` and `DeliverMessage`, `StarterGui.InteractionMode`. Read
-//!   off its panel's filter; a stored value is kept.
+//! - Rows Studio 0.750 leaves out although the dump lists them, the new
+//!   members it hasn't switched on yet: the particle emitters' warp and
+//!   detail layers (still a beta there) and `StarterGui.InteractionMode`.
+//!   Read off its panel's filter; a stored value is kept.
 //!
 //! A property with neither a stored value nor a recorded default is left
 //! out too: what `Mass` or `AssemblyLinearVelocity` hold is computed by a
@@ -185,14 +184,12 @@ fn listed(class: &str, property: &PropertyDescriptor, alpha_mode_beta: bool) -> 
         && !unreleased(class, &property.name)
 }
 
-/// A row Studio 0.749 doesn't list yet (see the module docs).
+/// A row Studio 0.750 doesn't list yet (see the module docs).
 fn unreleased(class: &str, property: &str) -> bool {
     let layer = ["Warp", "Detail"].iter().any(|p| property.starts_with(p))
         || matches!(property, "AlphaErosion" | "BaseWarpStrength");
     match class {
-        "Atmosphere" => property == "StartDistance",
         "ParticleEmitter" | "ParticleEmitter2D" => layer,
-        "TextChatCommand" => matches!(property, "MatchMode" | "DeliverMessage"),
         "StarterGui" => property == "InteractionMode",
         _ => false,
     }

@@ -38,15 +38,18 @@ pub(crate) use layout::{
     ImageScale, Painted, ParticlesPx, PixelRect, Rect, ShadowPx, StrokePx, TextMeasure, Typeset,
 };
 #[cfg(test)]
-pub(crate) use layout::{resolve, resolve_canvas, resolve_on_device, resolve_with};
+pub(crate) use layout::{resolve, resolve_canvas, resolve_on_device, resolve_with, BlurPx};
 pub(crate) use plan::image_placeholder as gui_image_placeholder;
 #[cfg(test)]
 pub(crate) use plan::GroupTint;
 pub(crate) use plan::TextSpan;
+pub(crate) use plan::BLUR_SIGMAS;
 pub(crate) use plan::{
     plan, plan_root, span_face, Align, GradientKind, Join, Screen, Text, Tile, ViewCamera, Viewport,
 };
-pub use plan::{player_gui, rich_runs, set_player_gui, shows_screen, RichRun, NO_PLAYER_GUI};
+pub use plan::{
+    player_gui, rich_runs, set_player_gui, set_ui_blur, shows_screen, RichRun, NO_PLAYER_GUI,
+};
 pub use pseudo::{pseudo_localize, PseudoLocale, Translations};
 pub(crate) use space::{plan as plan_space, Anchor, SpaceGui};
 pub(crate) use wheel::{scroll_target, ScrollWindow};

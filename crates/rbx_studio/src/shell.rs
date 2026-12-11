@@ -810,7 +810,7 @@ impl Shell {
             device_scaling,
             device_keyboard_layout,
             closed_documents,
-            recent_icons: _,
+            home_list: _,
             game,
         } = settings;
         crate::game_settings::set(game);
@@ -2471,7 +2471,7 @@ impl Shell {
             device_keyboard_layout: self.device_sim.layout,
             closed_documents: self.documents.saved(),
             // Home's choice, which the editor never changes: keep the file's.
-            recent_icons: Settings::load().recent_icons,
+            home_list: Settings::load().home_list,
             game: crate::game_settings::get(),
         };
         if let Err(err) = settings.save() {

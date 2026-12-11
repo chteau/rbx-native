@@ -4,7 +4,7 @@
 use rbx_dom::{ColorSequence, NumberSequence};
 
 use super::super::plan::{
-    Corner, Gradient, GradientKind, Join, Shadow, Stroke, StrokePosition, Tile,
+    Blur, Corner, Gradient, GradientKind, Join, Shadow, Stroke, StrokePosition, Tile,
 };
 
 /// A `UIStroke` as a band of signed distances from the element's edge.
@@ -90,6 +90,29 @@ pub(super) fn shadow(shadow: &Shadow, size: [f32; 2]) -> ShadowPx {
         offset: shadow.offset.against(size),
         spread: shadow.spread.against(size),
         blur: (shadow.blur.0 * shorter + shadow.blur.1).max(0.0),
+    }
+}
+
+/// A `UIBlur` in the element's own box: the blur covers exactly the
+/// element's (rounded, rotated) shape, sampling the backdrop beyond it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BlurPx {
+    /// An index into `BLUR_SIGMAS`.
+    pub(crate) strength: usize,
+    pub(crate) color: [f32; 3],
+    pub(crate) alpha: f32,
+    pub(crate) gradient: Option<GradientPx>,
+}
+
+pub(super) fn blur(blur: &Blur, size: [f32; 2]) -> BlurPx {
+    BlurPx {
+        strength: blur.strength,
+        color: blur.color,
+        alpha: blur.alpha,
+        gradient: blur
+            .gradient
+            .as_ref()
+            .map(|gradient| self::gradient(gradient, size)),
     }
 }
 
