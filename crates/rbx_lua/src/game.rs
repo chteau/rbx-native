@@ -151,8 +151,9 @@ impl UserData for LuaGame {
                 }
                 "CreatorId" | "PlaceVersion" => return 0.into_lua(lua),
                 "JobId" => return "".into_lua(lua),
-                // A live server names the region it runs in; ours runs here.
-                "ServerRegion" => return "Local".into_lua(lua),
+                // A live server names the region it runs in; Studio 0.750
+                // reads "" outside one, and so does Local Run.
+                "ServerRegion" => return "".into_lua(lua),
                 "CreatorType" => {
                     let value = this
                         .ctx

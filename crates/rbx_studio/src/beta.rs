@@ -76,11 +76,6 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: key!("beta-draggers-describe"),
     },
     Feature {
-        id: crate::explorer::insert::UI_PARTICLES_BETA_ID,
-        name: key!("beta-ui-particles-name"),
-        description: key!("beta-ui-particles-describe"),
-    },
-    Feature {
         id: crate::shell::UGC_VISUAL_BETA_ID,
         name: key!("beta-ugc-visual-name"),
         description: key!("beta-ugc-visual-describe"),
