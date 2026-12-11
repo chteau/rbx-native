@@ -23,14 +23,9 @@ datastores2-empty-title = No experience to plunder
 datastores2-empty-body = This place ain’t linked to Roblox and no Play sandbox be set (Settings › Account). Choose one o’ yer experiences to browse its data.
 datastores2-choose-experience = Choose yer experience…
 # Failure panels and lists
-datastores2-problem-scope-title = Th’ API key can’t do this yet
-datastores2-problem-scope-detail = Add th’ permission on th’ Creator Dashboard, or grant this experience to th’ key.
-datastores2-problem-no-key-title = Nary an Open Cloud key
-datastores2-problem-no-key-detail = Roblox has no signed-in route fer data stores yet. Set RBX_API_KEY to an Open Cloud key to rummage through an’ edit ’em.
 datastores2-problem-rate-title = Roblox be rate limitin’ this experience
 datastores2-problem-rate-detail = Hold fast a moment, then try again.
 datastores2-problem-other-title = Blimey, couldn’t load this
-datastores2-open-dashboard = Open Creator Dashboard, Arr
 datastores2-loading = Haulin’ in…
 datastores2-load-more = Haul more
 # Dialogs
@@ -42,3 +37,8 @@ datastores2-conflict-keep = Keep theirs, arr
 datastores2-conflict-overwrite = Overwrite with me own…
 datastores2-conflict-title = “{ $key }” changed since ye opened it
 datastores2-conflict-body = Roblox has a newer version, likely written by a game server. Yers was not stowed.
+datastores2-problem-signed-out-title = Not signed in
+datastores2-problem-signed-out-detail = Sign in to Roblox to rummage through an’ edit this experience’s data stores.
+datastores2-problem-access-title = Studio access to API services be off
+datastores2-problem-access-detail = Roblox only opens data stores an’ memory stores to an editor when it be on in Game Settings > Security, an’ only fer hands who can edit the experience.
+datastores2-turn-on-access = Turn it on

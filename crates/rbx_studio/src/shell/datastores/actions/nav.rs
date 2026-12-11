@@ -177,11 +177,6 @@ impl DataStoresWindow {
         }
     }
 
-    pub(in super::super) fn set_show_deleted(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.show_deleted = on;
-        self.load_stores(cx);
-    }
-
     pub(in super::super) fn set_all_scopes(&mut self, on: bool, cx: &mut Context<Self>) {
         // The field is only refilled at the next render, so the reload
         // below must not read it.
@@ -238,6 +233,25 @@ impl DataStoresWindow {
     pub(in super::super) fn back_to_current(&mut self, cx: &mut Context<Self>) {
         self.pane.revision = None;
         cx.notify();
+    }
+
+    /// Turns Studio access to API services on for the open experience,
+    /// then reloads what failed.
+    pub(in super::super) fn allow_api_access(&mut self, cx: &mut Context<Self>) {
+        let Some(universe) = self.universe.as_ref().map(|u| u.id) else {
+            return;
+        };
+        self.request(
+            move || fetch::allow_api_access(universe),
+            cx,
+            |this, reply, cx| match reply {
+                Ok(()) => this.refresh(cx),
+                Err(problem) => {
+                    this.say(false, fetch::describe(&problem));
+                    cx.notify();
+                }
+            },
+        );
     }
 
     pub(in super::super) fn refresh(&mut self, cx: &mut Context<Self>) {

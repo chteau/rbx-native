@@ -23,14 +23,9 @@ datastores2-empty-title = Nenhuma experiência para explorar
 datastores2-empty-body = Este lugar não está vinculado ao Roblox e nenhum sandbox do Play está definido (Configurações › Conta). Escolha uma das suas experiências para ver os dados dela.
 datastores2-choose-experience = Escolher experiência…
 # Failure panels and lists
-datastores2-problem-scope-title = A chave de API ainda não pode fazer isso
-datastores2-problem-scope-detail = Adicione a permissão no Creator Dashboard ou conceda esta experiência à chave.
-datastores2-problem-no-key-title = Sem chave do Open Cloud
-datastores2-problem-no-key-detail = O Roblox ainda não tem uma rota com conexão para data stores. Defina RBX_API_KEY com uma chave do Open Cloud para navegar e editá-los.
 datastores2-problem-rate-title = O Roblox está limitando as requisições desta experiência
 datastores2-problem-rate-detail = Aguarde um momento e tente de novo.
 datastores2-problem-other-title = Não foi possível carregar
-datastores2-open-dashboard = Abrir Creator Dashboard
 datastores2-loading = Carregando…
 datastores2-load-more = Carregar mais
 # Dialogs
@@ -42,3 +37,8 @@ datastores2-conflict-keep = Manter a deles
 datastores2-conflict-overwrite = Substituir pela minha…
 datastores2-conflict-title = “{ $key }” mudou desde que você a abriu
 datastores2-conflict-body = O Roblox tem uma versão mais nova, provavelmente gravada por um servidor do jogo. A sua não foi salva.
+datastores2-problem-signed-out-title = Sem conexão
+datastores2-problem-signed-out-detail = Entre no Roblox para explorar e editar os data stores desta experiência.
+datastores2-problem-access-title = O acesso do Studio aos serviços de API está desativado
+datastores2-problem-access-detail = O Roblox só abre data stores e memory stores para um editor quando isso está ativado em Configurações do jogo > Segurança, e só para quem pode editar a experiência.
+datastores2-turn-on-access = Ativar

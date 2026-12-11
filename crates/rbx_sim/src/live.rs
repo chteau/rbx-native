@@ -1,6 +1,6 @@
 //! A Local Run's DataStores as Studio's Play has them: the experience's
-//! real ones, through Open Cloud with the editor's API key, for a published
-//! place run online with API access on. Each call answers in the shape the
+//! real ones, through the editor's sign-in on the routes Studio itself uses,
+//! for a published place run online with Studio access to API services on. Each call answers in the shape the
 //! local store answers (see `rbx_lua::server::LiveData`), so the Luau side's
 //! rules, budgets and messages are the same either way.
 
@@ -21,6 +21,9 @@ const PROBE_STORE: &str = "RbxNativeLocalRunProbe";
 
 pub struct LiveStores {
     client: Client,
+    /// MessagingService's only route outside a game server is Open Cloud's,
+    /// so publishing still takes an API key when one is set.
+    messaging: Option<Client>,
     universe: u64,
     /// Writes never reach the experience (a test guard): they're kept in
     /// `written` for the rest of the run instead, so a game that must write
@@ -34,8 +37,8 @@ pub struct LiveStores {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Local {
     Offline,
-    NoKey,
-    /// The key can't read this experience's DataStores: the message Studio's
+    SignedOut,
+    /// Roblox won't open this experience's DataStores: the message Studio's
     /// kind of error carries.
     Refused(String),
 }
@@ -44,25 +47,30 @@ impl Local {
     pub fn reason(&self) -> String {
         match self {
             Local::Offline => "offline".into(),
-            Local::NoKey => "no Open Cloud API key: data stores still need one (set RBX_API_KEY, with universe-datastores.objects:read/create/update/delete/list and universe-datastores.versions:list for this experience)".into(),
+            Local::SignedOut => {
+                "not signed in: sign in to Roblox to reach this experience's data stores".into()
+            }
             Local::Refused(message) => message.clone(),
         }
     }
 }
 
 /// The experience `universe`'s DataStores, when they can be reached: online,
-/// with a key that may read them (checked by reading a key that isn't
-/// there). `read_only` keeps every write in the run (see [`LiveStores`]).
+/// signed in as someone who may read them (checked by reading a key that
+/// isn't there). `read_only` keeps every write in the run (see [`LiveStores`]).
 pub fn connect(universe: u64, read_only: bool) -> Result<Arc<LiveStores>, Local> {
     if rbx_net::is_offline() {
         return Err(Local::Offline);
     }
-    let key = rbx_cloud::ApiKey::from_env_or_config()
+    if rbx_cloud::session::current().is_none() {
+        return Err(Local::SignedOut);
+    }
+    let messaging = rbx_cloud::ApiKey::from_env_or_config()
         .or_else(rbx_cloud::keyring::stored_api_key)
-        .ok_or(Local::NoKey)?;
-    // Data stores are a key-only route: no signed-in one exists yet.
+        .map(|key| Client::anonymous().with_api_key(key));
     let live = LiveStores {
-        client: Client::anonymous().with_api_key(key),
+        client: Client::signed_in(),
+        messaging,
         universe,
         read_only,
         written: Mutex::default(),
@@ -260,7 +268,7 @@ impl LiveStores {
         loop {
             let page = self
                 .client
-                .list_data_stores(self.universe, prefix, false, token.as_deref())
+                .list_data_stores(self.universe, prefix, token.as_deref())
                 .map_err(|e| roblox_error(&e))?;
             for store in page.items {
                 let created = millis(store.create_time.as_deref());
@@ -386,11 +394,14 @@ fn not_found(err: &CloudError) -> bool {
 /// DataStore errors take.
 fn roblox_error(err: &CloudError) -> String {
     match err {
+        CloudError::ApiAccessOff => {
+            "403: Studio access to API services is off for this experience: turn it on in Game Settings > Security".into()
+        }
         CloudError::MissingScope { scope, message } => format!(
             "403: Forbidden: the Open Cloud API key lacks {scope} for this experience ({message})"
         ),
         CloudError::RateLimited { .. } => {
-            "502: API Services rejected request with error. Error code: 0 Reason: rate limited by Open Cloud".into()
+            "502: API Services rejected request with error. Error code: 0 Reason: rate limited".into()
         }
         CloudError::Refused { status, message } => {
             format!("502: API Services rejected request with error. Error code: {status} Reason: {message}")
@@ -460,6 +471,7 @@ mod tests {
     fn buckets_name_their_store_and_scope() {
         let live = LiveStores {
             client: Client::anonymous(),
+            messaging: None,
             universe: 7,
             read_only: true,
             written: Mutex::default(),

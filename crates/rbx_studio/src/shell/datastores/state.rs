@@ -27,13 +27,11 @@ pub(super) enum MemoryKind {
 /// can do about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Problem {
-    /// No Open Cloud key is stored at all.
-    NoKey,
-    /// The key lacks this permission (`name:operation`), or isn't granted
-    /// this experience.
-    MissingScope {
-        scope: String,
-    },
+    /// Nobody is signed in, or Roblox no longer takes the sign-in.
+    SignedOut,
+    /// Roblox's 403: Studio access to API services is off for the
+    /// experience, or the signed-in account can't edit it.
+    ApiAccessOff,
     /// Roblox kept answering 429 after the retries.
     RateLimited,
     /// The entry changed since it was read (HTTP 409 on an etag).
@@ -139,7 +137,7 @@ pub(super) struct EntryDraft {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct OrderedPane {
-    /// The store and scope opened; Open Cloud cannot list ordered stores,
+    /// The store and scope opened; Roblox cannot list ordered stores,
     /// so they are typed.
     pub(super) at: Option<StoreRef>,
     pub(super) query: OrderedQuery,

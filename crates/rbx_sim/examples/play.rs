@@ -11,7 +11,7 @@
 //! every second. `--place-id`/`--game-id` are what `game.PlaceId`/`GameId`
 //! read. `--live` runs the DataStores against `--game-id`'s real ones,
 //! read-only (writes kept in the run) unless `--live-write` also says so. `PLAY_UID` sets the player's user id (1 by default). Assets come
-//! from Roblox through `rbx_cloud`, with the Open Cloud key it finds.
+//! from Roblox through `rbx_cloud`, signed in with the session rbxstudio stored.
 
 use std::path::PathBuf;
 use std::sync::Arc;

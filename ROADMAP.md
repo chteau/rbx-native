@@ -3822,13 +3822,18 @@ and written down as goldens. Plan and status in
   account, and sign-out wipes it everywhere. A key an older version
   stored is offered for removal, not deleted, while the routes below
   still need it.
-- [ ] **Key-only routes left**: publishing a place live (Published),
-  Open Cloud data stores, ordered data stores, memory stores, messaging
-  and Luau execution have no signed-in route I could find (tried
-  Upload.ashx, universes/v1 with the cookie, the gamepersistence v2
-  routes need Studio API access). They still read `RBX_API_KEY` or the
-  old stored key, with no key UI. Studio's own formats for them need a
-  look before they can move.
+- [x] **Publishing live, data stores and memory stores signed in**:
+  moved onto the routes real Studio uses, watched from Studio's own
+  traffic on the sandbox places: the Assets user-auth PATCH with
+  `published`, gamepersistence v2 (standard) and v1 `sorted` (ordered),
+  which need the place header and Studio access to API services, and
+  `ums-service/studio` for sorted maps and queues. That last one is the
+  experience's Studio memory store, kept apart from live servers' (no
+  signed-in route reaches those), so the window and Local Run say so.
+- [ ] **Key-only routes left**: MessagingService's publish (Studio only
+  sends it from a game server, over the server's own credentials) and
+  Luau execution. They still read `RBX_API_KEY` or the old stored key,
+  with no key UI.
 - [x] **Offline mode** (`rbx_net`): every outside request goes through
   one gate, which refuses at once while offline (no network detected,
   Settings › Account's switch, or `RBX_NATIVE_OFFLINE=1`) and re-probes

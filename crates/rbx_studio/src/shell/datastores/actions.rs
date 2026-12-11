@@ -110,7 +110,6 @@ impl DataStoresWindow {
         self.stores.load = Load::Busy;
         cx.notify();
         let prefix = self.inputs.get(Field::StoreSearch, cx);
-        let deleted = self.show_deleted;
         if !more && self.universe.as_ref().is_some_and(|u| u.name.is_none()) {
             self.request(
                 move || {
@@ -134,11 +133,8 @@ impl DataStoresWindow {
         self.request(
             move || {
                 let client = fetch::client()?;
-                requests::gather(
-                    |t| client.list_data_stores(universe, &prefix, deleted, t),
-                    token,
-                )
-                .map_err(|e| fetch::problem(&e))
+                requests::gather(|t| client.list_data_stores(universe, &prefix, t), token)
+                    .map_err(|e| fetch::problem(&e))
             },
             cx,
             move |this, reply, cx| {

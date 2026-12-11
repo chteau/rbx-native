@@ -60,9 +60,6 @@ datastores-discarded-other = Discarded { $n } items.
 
 # Open Cloud problems
 datastores-not-found = Not found.
-datastores-key-refused = Roblox refused the Open Cloud API key (RBX_API_KEY, or the one an older version stored).
-datastores-missing-scope = The API key lacks the { $scope } permission, or access to this experience. Add it on the Creator Hub.
-datastores-no-key = No Open Cloud API key: Roblox has no signed-in route for data stores yet. Set RBX_API_KEY to a key before starting RbxNative.
 datastores-rate-limited = Roblox is rate limiting this experience; wait a moment and try again.
 datastores-changed-detail = It changed since it was read. { $message }
 
@@ -78,3 +75,5 @@ datastores-size-mb = { $size } MB
 datastores-json-error = Line { $line }, column { $column }: { $message }
 datastores-not-user-id = “{ $part }” isn’t a UserId (a whole number).
 datastores-attributes-object = Attributes must be a JSON object, like { $example }.
+datastores-signed-out = Not signed in: sign in to Roblox to browse and edit data stores.
+datastores-api-access-off = Roblox won’t open this experience’s data stores: turn on Studio access to API services in Game Settings > Security (you need to be able to edit the experience).
