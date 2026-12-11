@@ -858,6 +858,9 @@ impl Hooks for ServerHooks {
         if let Some(error) = crate::unreleased::game_property(class, key, false) {
             return Err(error);
         }
+        if let Some(value) = crate::serialize::member(lua, ctx, class, key)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Game)? {
             return Ok(Some(value));
         }

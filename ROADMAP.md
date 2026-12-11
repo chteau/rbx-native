@@ -4394,7 +4394,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
 | `game.ServerRegion` | `""` in the edit Command Bar, a region on a live server | `""` in the Command Bar (was `Local`), still `Local` in Local Run |
 | `Lighting.AmbientOcclusionIntensity` | Live, default 1 | Round-trips. Nothing to scale: the renderer has no ambient occlusion pass |
 | 7 `ImageCombineType` modes (Darken to Difference) | Live now | Already here (EditableCombine golden) |
-| `SerializationService:SerializeValue` | Works from the Command Bar now | Not built: its output format is Roblox's own and undocumented |
+| `SerializationService:SerializeValue` | Works from the Command Bar now. Measured every type, limit and error (`docs/research/serialization-service.md`) | Built for the Command Bar, plugins and Local Run, byte for byte with Studio's output. `AcousticAbsorption` and `SecurityCapabilities` aren't datatypes here yet, so those two don't round-trip |
 | Pixelated `ResampleMode` on `Decal`, `Texture`, `SurfaceAppearance` (2026-11-24) | Live | Round-trips, draws smooth: 3D textures share one filtering sampler per asset, a per-instance one is its own change |
 | `DataModel.ClientMemoryPressureChanged` | An `RBXScriptSignal` | Never fires: no memory pressure to report offline |
 | Buffer attributes | `buffer is not a supported attribute type` | Nothing to build |
