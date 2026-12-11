@@ -4385,7 +4385,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
 
 | Item | In Studio | Here |
 |---|---|---|
-| `UIBlur` (Studio beta, 2026-12-09) | Draws in edit with the beta on: a Gaussian blur of what's behind the frame (sigma 5/10/20 px for Light/Medium/Heavy, the last two at half and quarter resolution), tinted by `Color` and blended at 1 − `Transparency` in encoded space, in the frame's `UICorner` shape, at most 10 blurs and 1.5 screens of them. Nothing on `SurfaceGui`/`BillboardGui`; games using it can't be published during the beta | Built behind a beta of the same name (its own PR) |
+| `UIBlur` (Studio beta, 2026-12-09) | Draws in edit with the beta on: a Gaussian blur of what's behind the frame (sigma 5/10/20 px for Light/Medium/Heavy, the last two at half and quarter resolution), tinted by `Color` and blended at 1 − `Transparency` in encoded space, in the frame's `UICorner` shape, at most 10 blurs and 1.5 screens of them. Nothing on `SurfaceGui`/`BillboardGui`; games using it can't be published during the beta | Built behind a beta of the same name (PR #556) |
 | UI Particles (full release, 2026-12-09) | The beta is gone from Studio's list and `ParticleEmitter2D` is in Insert Object for everyone, though the dump still tags it `NotBrowsable` | Beta removed: always listed |
 | Animation Graph State Machines (full release, 2026-11-19) | Out of beta | Already here (Animation) |
 | `Atmosphere.StartDistance` | Live: listed in Properties, negative writes store 0. Studio under Vinegar draws no Atmosphere haze on geometry at all (Density 0 to 1 changed no pixel), so there was nothing to compare against | Listed, and the haze starts that many studs further out. Unverified against pixels |
