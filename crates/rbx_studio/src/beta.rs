@@ -81,6 +81,11 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: key!("beta-ui-particles-describe"),
     },
     Feature {
+        id: crate::explorer::insert::UI_BLUR_BETA_ID,
+        name: key!("beta-ui-blur-name"),
+        description: key!("beta-ui-blur-describe"),
+    },
+    Feature {
         id: crate::shell::UGC_VISUAL_BETA_ID,
         name: key!("beta-ugc-visual-name"),
         description: key!("beta-ugc-visual-describe"),
@@ -239,6 +244,7 @@ pub(crate) fn init() {
     rbx_viewer::set_variant_alpha_modes(
         choices.is_on(crate::properties::MATERIAL_VARIANT_ALPHA_MODE_BETA_ID),
     );
+    rbx_viewer::set_ui_blur(choices.is_on(crate::explorer::insert::UI_BLUR_BETA_ID));
     let _ = LAUNCH.set(choices);
 }
 

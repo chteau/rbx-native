@@ -4442,7 +4442,7 @@ there. What each does live, and where it stands here:
   under, and not a stretch of today's constants.
 
 #### GUI (renderer and UI Editor)
-- [ ] 📋 **UI backdrop blur** (Early 2027): blur whatever is behind a GUI
+- [x] **UI backdrop blur** (Early 2027): blur whatever is behind a GUI
   element, at a chosen strength or colour. The 3D `BlurEffect` pass already
   exists. A backdrop blur is that pass run over the region under the element
   before the element is composited on top, inside the GUI renderer. Checked against API dump version-4f087c32742644ab on 2026-10-19: the class is in
@@ -4450,6 +4450,18 @@ there. What each does live, and where it stands here:
   `Color`, `Transparency`, `Enabled`), but Studio draws nothing for it yet,
   in edit or in Play, so there is no blur width or tint rule to match.
   Not shipped yet.
+  Roblox opened it as a Studio beta on 2026-12-09 ("UIBlur"). Measured
+  in Studio 0.750 with it on and built behind a "UIBlur" beta here: a
+  Gaussian of sigma 5, 10 and 20 px (Light, Medium, Heavy; the last two
+  over a half and a quarter resolution copy, filtered back up), run on the
+  encoded bytes, sampling outside the frame and cut hard at its edge,
+  tinted by `Color` and blended at 1 − `Transparency`. It takes the
+  frame's `UICorner`, rotation and its own `UIGradient`; the frame's
+  shadows, background and children draw over it; only the first enabled
+  one counts; the 10 topmost blurs under 1.5 screens of on-screen area
+  draw. Screen GUI, the UI Editor canvas and Local Run; `SurfaceGui` and
+  `BillboardGui` draw none, as in Studio, and neither do blurs inside a
+  `CanvasGroup`. Studio's low-end approximations aren't mirrored.
 - [ ] 📋 **Animated image containers and direct sprite sheet import** (both
   Late 2026). Containers group frames into named clips and play them as
   native 2D animation. Import brings a sprite sheet in with its loops and

@@ -32,11 +32,15 @@ use rbx_reflection::ReflectionDatabase;
 /// the dump, yet Studio's Insert Object lists it while the beta is on.
 pub(crate) const UI_PARTICLES_BETA_ID: &str = "ui-particles";
 
+/// Studio's "UIBlur" beta: `UIBlur` is `NotBrowsable` too, and Studio
+/// lists and draws it only while the beta is on.
+pub(crate) const UI_BLUR_BETA_ID: &str = "ui-blur";
+
 /// The `NotBrowsable` classes a switched-on beta lists anyway.
 pub(crate) fn beta_classes() -> impl Iterator<Item = &'static str> {
-    crate::beta::enabled(UI_PARTICLES_BETA_ID)
-        .then_some("ParticleEmitter2D")
-        .into_iter()
+    let particles = crate::beta::enabled(UI_PARTICLES_BETA_ID).then_some("ParticleEmitter2D");
+    let blur = crate::beta::enabled(UI_BLUR_BETA_ID).then_some("UIBlur");
+    particles.into_iter().chain(blur)
 }
 
 /// The one class that owns the services. Never a row in this Explorer, its
