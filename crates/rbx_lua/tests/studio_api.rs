@@ -256,3 +256,12 @@ fn studio_0749s_new_members_from_the_command_bar() {
         ]
     );
 }
+
+// Studio 0.750's Command Bar: an edit DataModel runs in no region.
+#[test]
+fn server_region_is_empty_in_edit() {
+    assert_eq!(
+        one("print(game.ServerRegion == '', typeof(game.ServerRegion))"),
+        "true string"
+    );
+}

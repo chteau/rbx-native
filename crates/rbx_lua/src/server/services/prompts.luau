@@ -256,6 +256,8 @@ local function candidates()
 			if visible and prompt.RequiresLineOfSight then
 				local params = RaycastParams.new()
 				params.FilterDescendantsInstances = { character, parent }
+				-- The sight line collides as the prompt's CollisionGroup does.
+				params.CollisionGroup = prompt.CollisionGroup
 				local from = camera.CFrame.Position
 				visible = workspace:Raycast(from, at - from, params) == nil
 			end

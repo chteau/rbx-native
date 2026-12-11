@@ -151,8 +151,17 @@ impl UserData for LuaGame {
                 }
                 "CreatorId" | "PlaceVersion" => return 0.into_lua(lua),
                 "JobId" => return "".into_lua(lua),
-                // A live server names the region it runs in; ours runs here.
-                "ServerRegion" => return "Local".into_lua(lua),
+                // A live server names the region it runs in, and Local Run is
+                // one (NewApis golden); Studio's edit DataModel answers through
+                // its hooks.
+                "ServerRegion" => {
+                    if let Some(hooks) = crate::hooks::hooks(lua) {
+                        if let Some(region) = hooks.game_member(lua, &key)? {
+                            return Ok(region);
+                        }
+                    }
+                    return "Local".into_lua(lua);
+                }
                 "CreatorType" => {
                     let value = this
                         .ctx

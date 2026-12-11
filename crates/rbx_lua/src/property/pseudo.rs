@@ -288,11 +288,13 @@ fn attachment_set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
 }
 
 fn is_script(ctx: &Ctx, referent: Ref) -> Result<bool> {
+    is_class(ctx, referent, "BaseScript")
+}
+
+fn is_class(ctx: &Ctx, referent: Ref, class: &str) -> Result<bool> {
     let dom = ctx.dom();
     let instance = dom.get(referent).ok_or_else(missing_instance)?;
-    Ok(ctx
-        .database()
-        .is_subclass_of(instance.class(), "BaseScript"))
+    Ok(ctx.database().is_subclass_of(instance.class(), class))
 }
 
 /// Reads a pseudo-property, returning `Ok(None)` for anything that isn't one so
@@ -446,6 +448,17 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
         | "WorldOrientation" | "WorldCFrame" => attachment_set(ctx, referent, name, value),
         "ClockTime" | "TimeOfDay" => super::clock::set(ctx, referent, name, value),
         "TextScaled" | "TextWrapped" => text_fit_set(ctx, referent, name, value),
+        // Studio 0.750 keeps a UIBlur's Transparency inside [0, 1]: 2 reads
+        // back 1 and -1 reads back 0.
+        "Transparency" if is_class(ctx, referent, "UIBlur")? => match value {
+            Value::Number(t) if !(0.0..=1.0).contains(t) => {
+                super::set(ctx, referent, name, &Value::Number(t.clamp(0.0, 1.0)))
+            }
+            Value::Integer(t) if !(0..=1).contains(t) => {
+                super::set(ctx, referent, name, &Value::Number((*t).clamp(0, 1) as f64))
+            }
+            _ => Ok(false),
+        },
         // Studio 0.749 stores a negative start as 0 and keeps any other.
         "StartDistance"
             if matches!(value, Value::Number(d) if *d < 0.0)
