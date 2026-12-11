@@ -2,7 +2,8 @@
 //! for plugins or Roblox's own tests. Each answers in Studio's own words, so
 //! a script's `pcall` sees here what it sees there. Read from real Studio
 //! 0.749 (2026-12-02): game scripts from a Play server, plugins from the
-//! Command Bar, which runs with the plugin capability.
+//! Command Bar, which runs with the plugin capability. `VirtualFileSystem`
+//! was read from Studio 0.750's Command Bar (2026-12-11).
 
 use mlua::{Lua, MultiValue, Result, Value};
 use rbx_dom::Ref;
@@ -28,6 +29,27 @@ const ANIMATED_IMAGE: [&str; 5] = [
     "GetAnimatedImageFrameIndexAtTimeAsync",
 ];
 
+/// `VirtualFileSystem`'s plugin methods: Studio 0.750 has the service but
+/// none of them switched on.
+const VIRTUAL_FILE_SYSTEM: [&str; 10] = [
+    "CreateDirectoryAsync",
+    "ExistsAsync",
+    "GetInfoAsync",
+    "GetMountsAsync",
+    "ListAsync",
+    "ListInfoAsync",
+    "ReadAsync",
+    "RemoveAsync",
+    "UnmountAsync",
+    "WriteAsync",
+];
+
+/// Whether `class:key()` checks its first argument before refusing:
+/// Studio's `ExistsAsync()` says "Argument 1 missing or nil" first.
+fn takes_path(class: &str, key: &str) -> bool {
+    class == "VirtualFileSystem" && VIRTUAL_FILE_SYSTEM.contains(&key) && key != "GetMountsAsync"
+}
+
 /// What calling `class:key()` raises, when Studio refuses the call.
 fn refusal(class: &str, key: &str, caller: Caller) -> Option<String> {
     let plugin_only = matches!(
@@ -47,7 +69,16 @@ fn refusal(class: &str, key: &str, caller: Caller) -> Option<String> {
         ("InputBinding", "Recalibrate") => "InputBinding:Recalibrate() is not enabled".to_owned(),
         ("QueueService", "GetStandardQueue") => "QueueService is not enabled.".to_owned(),
         // What the emotes menu plays with (read off the real client).
-        ("Humanoid", "PlayEmoteAndGetAnimTrackById") => lacking("call", key, "RobloxScript"),
+        ("Humanoid", "PlayEmoteAndGetAnimTrackById")
+        | ("VirtualFileSystem", "GetRealPathAsync" | "MountAsync") => {
+            lacking("call", key, "RobloxScript")
+        }
+        // Only the Command Bar's answer was read.
+        ("VirtualFileSystem", _)
+            if VIRTUAL_FILE_SYSTEM.contains(&key) && caller == Caller::Plugin =>
+        {
+            format!("VirtualFileSystem:{key} is not yet enabled")
+        }
         _ if plugin_only && caller == Caller::Game => lacking("call", key, "PluginOrOpenCloud"),
         // Only the getters' wording was read; the setter's is taken to match.
         _ if plugin_only => format!("{class}:{key} is not yet enabled"),
@@ -86,7 +117,12 @@ pub(crate) fn member(
     let Some(message) = refusal(class, key, caller) else {
         return Ok(None);
     };
-    let f = lua.create_function(move |_, _: MultiValue| -> Result<()> {
+    let checks_path = takes_path(class, key);
+    let f = lua.create_function(move |_, args: MultiValue| -> Result<()> {
+        // `args` starts with the instance itself, from the `:` call.
+        if checks_path && args.get(1).is_none_or(Value::is_nil) {
+            return Err(mlua::Error::runtime("Argument 1 missing or nil"));
+        }
         Err(mlua::Error::runtime(message.clone()))
     })?;
     Ok(Some(Value::Function(f)))
@@ -137,6 +173,26 @@ mod tests {
             plugin.as_deref(),
             Some("AssetService:GetComposedDecalLayers is not yet enabled")
         );
+    }
+
+    #[test]
+    fn the_virtual_file_system_is_not_switched_on() {
+        for key in VIRTUAL_FILE_SYSTEM {
+            assert_eq!(
+                refusal("VirtualFileSystem", key, Caller::Plugin),
+                Some(format!("VirtualFileSystem:{key} is not yet enabled"))
+            );
+        }
+        for key in ["MountAsync", "GetRealPathAsync"] {
+            let want =
+                format!("The current thread cannot call '{key}' (lacking capability RobloxScript)");
+            assert_eq!(
+                refusal("VirtualFileSystem", key, Caller::Plugin),
+                Some(want)
+            );
+        }
+        assert!(takes_path("VirtualFileSystem", "ExistsAsync"));
+        assert!(!takes_path("VirtualFileSystem", "GetMountsAsync"));
     }
 
     #[test]
