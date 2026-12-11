@@ -658,14 +658,11 @@ general:SendAsync("/elsewhere")
 // a group that one doesn't collide with hides only the other prompt.
 #[test]
 fn a_prompts_sight_line_uses_its_collision_group() {
-    let mut session = playing(
+    let mut dom = place(
         r#"
-local PhysicsService = game:GetService("PhysicsService")
-PhysicsService:RegisterCollisionGroup("Glass")
-PhysicsService:RegisterCollisionGroup("See")
-PhysicsService:CollisionGroupSetCollidable("Glass", "See", false)
 game:GetService("ProximityPromptService").PromptShown:Connect(function(p) print("shown", p.Name) end)
-local root = game:GetService("Players").LocalPlayer.Character:WaitForChild("HumanoidRootPart")
+local player = game:GetService("Players").LocalPlayer
+local root = (player.Character or player.CharacterAdded:Wait()):WaitForChild("HumanoidRootPart")
 local camera = workspace.CurrentCamera
 for _, name in { "See", "Default" } do
 	local at = root.Position + camera.CFrame.LookVector * 10 + camera.CFrame.RightVector * (name == "See" and 3 or -3)
@@ -682,7 +679,27 @@ for _, name in { "See", "Default" } do
 end
 "#,
     );
-    session.run_for(1.0);
+    // Groups are the server's to register; clients get them from it.
+    let service = dom.new_instance("ServerScriptService", "ServerScriptService", None);
+    let script = dom.new_instance("Script", "Groups", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local PhysicsService = game:GetService("PhysicsService")
+PhysicsService:RegisterCollisionGroup("Glass")
+PhysicsService:RegisterCollisionGroup("See")
+PhysicsService:CollisionGroupSetCollidable("Glass", "See", false)
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
     let lines = output(&mut session);
     assert!(lines.contains(&"shown See".to_owned()), "{lines:?}");
     assert!(!lines.contains(&"shown Default".to_owned()), "{lines:?}");
