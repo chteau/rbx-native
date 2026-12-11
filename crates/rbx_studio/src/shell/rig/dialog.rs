@@ -416,7 +416,7 @@ mod tests {
             ..RigDialog::default()
         };
         assert!(!d.scale_enabled(BodyScale::Classic));
-        assert!(d.explanation().unwrap().contains("No API key"));
+        assert!(d.explanation().unwrap().contains("No sign-in needed"));
     }
 
     #[test]

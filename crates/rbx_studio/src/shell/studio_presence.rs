@@ -55,15 +55,18 @@ impl Shell {
         self.studio_presence.session.clone()
     }
 
-    /// Startup: reads the session from the keyring on a task; when one is
-    /// there, stores it and, if `enabled`, starts pulsing.
-    pub(super) fn restore_roblox_session(&mut self, cx: &mut Context<Self>) {
+    /// Follows the process's sign-in (`rbx_cloud::session`, installed by
+    /// `key_store`): at startup, and after an account switch. Asks Roblox
+    /// whose session it is, so team presence and Settings can say who.
+    pub(crate) fn restore_roblox_session(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = rbx_cloud::session::current() else {
+            self.stop_studio_presence();
+            self.studio_presence.session = None;
+            self.set_presence_user(None, cx);
+            cx.notify();
+            return;
+        };
         cx.spawn(async move |this, cx| {
-            let Ok(Some(session)) = crate::key_store::read_session(cx).await else {
-                return;
-            };
-            // A stored session carries no user id; team presence needs it
-            // to say who this is, so ask Roblox whose session it is.
             let probe = session.clone();
             let user_id = cx
                 .background_executor()
@@ -95,7 +98,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let names = cx
                 .background_executor()
-                .spawn(async move { rbx_cloud::Client::new(None).user_names(user_id) })
+                .spawn(async move { rbx_cloud::Client::anonymous().user_names(user_id) })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 if let Ok(names) = names {
@@ -120,7 +123,7 @@ impl Shell {
         self.studio_presence.last = location;
         self.studio_presence.watch = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(LOCATION_CHECK).await;
-            let finished = this.update(cx, |shell, cx| {
+            let finished = this.update(cx, |shell, _| {
                 let mut signed_out = false;
                 while let Ok(event) = events.try_recv() {
                     if event == PulserEvent::SignedOut {
@@ -128,11 +131,7 @@ impl Shell {
                     }
                 }
                 if signed_out {
-                    shell.stop_studio_presence();
-                    shell.studio_presence.session = None;
-                    shell.set_presence_user(None, cx);
                     rbx_cloud::expiry::report_session_refused();
-                    cx.notify();
                     return true;
                 }
                 let now = shell.studio_location();
@@ -175,8 +174,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sign-in window succeeded: store the session in the keyring,
-    /// remember it, and start pulsing if enabled.
+    /// The sign-in window succeeded: `key_store::sign_in` stores and
+    /// installs the session; the shell, Home and presence follow it.
     pub(in crate::shell) fn roblox_signed_in(
         &mut self,
         session: SessionCookie,
@@ -185,7 +184,9 @@ impl Shell {
     ) {
         let to_store = session.clone();
         cx.spawn(async move |this, cx| {
-            if let Err(error) = crate::key_store::save_session(&to_store, cx).await {
+            let result = crate::key_store::sign_in(to_store, cx).await;
+            cx.update(crate::launcher::reload_home);
+            if let Err(error) = result {
                 let _ = this.update(cx, |shell, cx| {
                     shell.output.push(
                         "Roblox",
@@ -205,14 +206,17 @@ impl Shell {
         cx.notify();
     }
 
-    /// Settings › Sign out: stop pulsing, forget the session in memory and
-    /// in the keyring.
+    /// Settings › Sign out, or a sign-in Roblox refused: stop pulsing and
+    /// forget the session in the process and the keyring.
     pub(in crate::shell) fn roblox_sign_out(&mut self, cx: &mut Context<Self>) {
         self.stop_studio_presence();
         self.studio_presence.session = None;
         self.set_presence_user(None, cx);
+        rbx_cloud::session::install(None);
         cx.spawn(async move |this, cx| {
-            if let Err(error) = crate::key_store::forget_session(cx).await {
+            let result = crate::key_store::sign_out(cx).await;
+            cx.update(crate::launcher::reload_home);
+            if let Err(error) = result {
                 let _ = this.update(cx, |shell, cx| {
                     shell.output.push(
                         "Roblox",

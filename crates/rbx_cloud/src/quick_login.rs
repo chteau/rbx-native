@@ -112,6 +112,9 @@ pub fn cookie_from_set_cookie(headers: &[String]) -> Option<SessionCookie> {
 struct Reply {
     status: u16,
     set_cookies: Vec<String>,
+    /// `rblx-challenge-type`: Roblox wants a captcha, a 2-step check or
+    /// another proof before it answers.
+    challenge: Option<String>,
     body: String,
 }
 
@@ -156,6 +159,11 @@ impl QuickLogin {
                     continue;
                 }
             }
+            let challenge = resp
+                .headers()
+                .get("rblx-challenge-type")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
             let set_cookies = resp
                 .headers()
                 .get_all("set-cookie")
@@ -166,6 +174,7 @@ impl QuickLogin {
             return Ok(Reply {
                 status,
                 set_cookies,
+                challenge,
                 body,
             });
         }
@@ -215,27 +224,99 @@ impl QuickLogin {
             "password": code.private_key(),
         });
         let reply = self.post_json(LOGIN_URL, &body)?;
-        if reply.status != 200 {
-            let snippet: String = reply.body.chars().take(200).collect();
-            return Err(format!(
-                "Roblox refused the sign-in (HTTP {}) {snippet}",
-                reply.status
-            ));
-        }
-        let cookie = cookie_from_set_cookie(&reply.set_cookies)
-            .ok_or_else(|| "Roblox did not send a session cookie".to_owned())?;
-        let value: serde_json::Value =
-            serde_json::from_str(&reply.body).map_err(|e| e.to_string())?;
-        let user_id = value
-            .pointer("/user/id")
-            .and_then(|v| v.as_u64())
-            .ok_or_else(|| "sign-in reply has no user id".to_owned())?;
-        Ok((cookie, user_id))
+        signed_in(&reply)
     }
+}
+
+/// What the sign-in answered: the session and user id, or a sentence that
+/// says what Roblox wants, never the body itself (a 2-step reply carries a
+/// ticket) and never the cookie.
+fn signed_in(reply: &Reply) -> Result<(SessionCookie, u64), String> {
+    if let Some(kind) = &reply.challenge {
+        return Err(format!(
+            "Roblox wants an extra check ({kind}) before this sign-in. Sign in once on roblox.com in a browser, then try again."
+        ));
+    }
+    let value: serde_json::Value = serde_json::from_str(&reply.body).unwrap_or_default();
+    if value.get("twoStepVerificationData").is_some() {
+        return Err(
+            "This account asks for 2-step verification here. Approve the code from a device that's already signed in to Roblox, then try again."
+                .to_owned(),
+        );
+    }
+    if reply.status != 200 {
+        let why = value
+            .pointer("/errors/0/message")
+            .and_then(|m| m.as_str())
+            .filter(|m| !m.is_empty())
+            .unwrap_or("no reason given");
+        return Err(format!(
+            "Roblox refused the sign-in: {why} (HTTP {})",
+            reply.status
+        ));
+    }
+    let cookie = cookie_from_set_cookie(&reply.set_cookies)
+        .ok_or_else(|| "Roblox did not send a session cookie".to_owned())?;
+    let user_id = value
+        .pointer("/user/id")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| "sign-in reply has no user id".to_owned())?;
+    Ok((cookie, user_id))
 }
 
 impl Default for QuickLogin {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod sign_in_tests {
+    use super::*;
+
+    fn reply(status: u16, challenge: Option<&str>, body: &str, cookie: bool) -> Reply {
+        Reply {
+            status,
+            set_cookies: if cookie {
+                vec![".ROBLOSECURITY=secret-value; domain=.roblox.com; HttpOnly".into()]
+            } else {
+                Vec::new()
+            },
+            challenge: challenge.map(str::to_owned),
+            body: body.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_finished_sign_in_hands_back_the_session_and_user() {
+        let (cookie, user) =
+            signed_in(&reply(200, None, r#"{"user":{"id":925308243}}"#, true)).unwrap();
+        assert_eq!(user, 925308243);
+        assert_eq!(cookie.expose_secret(), "secret-value");
+    }
+
+    #[test]
+    fn a_challenge_names_its_kind_and_nothing_else() {
+        let err = signed_in(&reply(403, Some("captcha"), r#"{"secret":"x"}"#, false)).unwrap_err();
+        assert!(err.contains("(captcha)"), "{err}");
+        assert!(!err.contains("secret"), "{err}");
+    }
+
+    #[test]
+    fn two_step_verification_never_echoes_its_ticket() {
+        let body = r#"{"user":{"id":1},"twoStepVerificationData":{"mediaType":"Email","ticket":"TICKET-123"}}"#;
+        let err = signed_in(&reply(200, None, body, false)).unwrap_err();
+        assert!(err.contains("2-step"), "{err}");
+        assert!(!err.contains("TICKET"), "{err}");
+    }
+
+    #[test]
+    fn a_refusal_gives_roblox_message_not_the_body() {
+        let body = r#"{"errors":[{"code":1,"message":"Incorrect username or password."}],"x":"y"}"#;
+        let err = signed_in(&reply(403, None, body, false)).unwrap_err();
+        assert_eq!(
+            err,
+            "Roblox refused the sign-in: Incorrect username or password. (HTTP 403)"
+        );
     }
 }

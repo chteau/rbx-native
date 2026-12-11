@@ -2,7 +2,6 @@
 misc7-sandbox-setting = Paramètres › Compte › Jouer
 misc7-sandbox-origin = Jouer publie des copies de test dans votre expérience bac à sable (emplacement { $place }) : { $url }. Vous pouvez la changer dans { $setting }.
 misc7-sandbox-list-failed = Impossible de rechercher un bac à sable existant ({ $err }). Collez plutôt un lien d’emplacement dans { $setting }.
-misc7-sandbox-no-key = Jouer a besoin d’une clé API pour créer son bac à sable. Ajoutez-en une dans Paramètres › Compte, ou collez un lien d’emplacement dans { $setting }.
 misc7-sandbox-no-sign-in = La création du bac à sable nécessite votre connexion Roblox. Connectez-vous dans Paramètres › Compte, ou collez un lien d’emplacement dans { $setting }.
 misc7-sandbox-sign-in-expired = Votre connexion Roblox a expiré : reconnectez-vous dans Paramètres › Compte.
 misc7-sandbox-refused = Roblox a refusé de créer le bac à sable ({ $err }). Collez plutôt un lien d’emplacement dans { $setting }.

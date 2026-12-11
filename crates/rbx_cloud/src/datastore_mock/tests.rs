@@ -7,7 +7,9 @@ use crate::{
 };
 
 fn client_with(options: MockOptions) -> Client {
-    Client::new(Some(ApiKey::new("k"))).with_apis_root(start(options))
+    Client::anonymous()
+        .with_api_key(ApiKey::new("k"))
+        .with_apis_root(start(options))
 }
 
 fn client() -> Client {

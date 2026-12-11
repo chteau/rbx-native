@@ -4,11 +4,11 @@ rig4-cage-read-failed = o lenn kaoued { $part }: { $error }
 
 # Boest Rig Builder
 rig4-user-id-invalid = N'eo ket “{ $text }” ur UserId: skrivit niverenn ar c'hoarier, evel 156
-rig4-built-r6-player = Savet e R6: amdroet eo pezhioù korf ha skeuliadoù R15 ar c'hoarier; alc'hwez API ebet ezhomm.
-rig4-built-r15-player = Savet e R15: ur c'hoarier R6 a resev ar c'horf R15 skoueriek; alc'hwez API ebet ezhomm.
+rig4-built-r6-player = Savet e R6: amdroet eo lodennoù korf R15 ha skeulioù ar c'hoarier; ezhomm ebet da gevreañ.
+rig4-built-r15-player = Savet e R15: ur c'hoarier R6 a resev ar c'horf R15 boas; ezhomm ebet da gevreañ.
 rig4-built-r6-avatar = Savet e R6: amdroet eo pezhioù korf ha skeuliadoù R15 ho tudenn.
 rig4-built-r15-avatar = Savet e R15: un dudenn R6 a resev ar c'horf R15 skoueriek.
-rig4-from-player = Ar seurt, ar stumm hag ar skeul a zeu eus tudenn foran ar c'hoarier-se. Alc'hwez API ebet ezhomm.
+rig4-from-player = Ar seurt, ar stumm hag ar skeul a zeu eus avatar foran ar c'hoarier-se. Ezhomm ebet da gevreañ.
 rig4-from-avatar = Ar seurt, ar stumm hag ar skeul a zeu eus ho tudenn Roblox.
 rig4-r6-one-body = Ur c'horf hepken zo gant R6: Feminine ha Rthro o deus ezhomm eus R15.
 rig4-avatar-type = Seurt an dudenn

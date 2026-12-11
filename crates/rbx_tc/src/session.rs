@@ -113,13 +113,13 @@ fn attempt_id() -> String {
 }
 
 impl Session {
-    /// Joins `place_id`'s Team Create server with a `.ROBLOSECURITY` cookie.
+    /// Joins `place_id`'s Team Create server, signed in as `cookie`.
     pub async fn join(
-        cookie: &str,
+        cookie: &rbx_cloud::heartbeats::SessionCookie,
         place_id: u64,
         build: &Build,
     ) -> std::result::Result<Session, Close> {
-        let (cookie, attempt) = (cookie.to_string(), attempt_id());
+        let (cookie, attempt) = (cookie.clone(), attempt_id());
         let settings = tokio::task::spawn_blocking(move || {
             matchmaker::join(&cookie, place_id, &attempt, Duration::from_secs(90))
         })

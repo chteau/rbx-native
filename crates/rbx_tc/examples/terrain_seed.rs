@@ -22,7 +22,7 @@ fn main() {
     let cookie = rbx_cloud::keyring::stored_session().expect("sign-in");
     let place = rbx_cloud::universe_root_place(&cookie, u).unwrap();
     let mut rep = Replica::connect(
-        cookie.expose_secret().to_string(),
+        cookie.clone(),
         place,
         rbx_tc::builds::Builds::compiled().attempts(None),
     );
@@ -36,8 +36,8 @@ fn main() {
         "joined; live terrain grid: {:?}",
         grid(&dom).map(|g| g.len())
     );
-    let bytes = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
-        .download_place_as(&cookie, place)
+    let bytes = rbx_cloud::Client::with_session(cookie.clone())
+        .download_place_signed(place)
         .unwrap();
     let (saved, _) = rbx_binary::deserialize_with_names(&bytes).unwrap();
     let raw = grid(&saved);

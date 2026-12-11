@@ -123,7 +123,9 @@ pub(crate) fn serve(replies: Vec<(u16, &str)>) -> (String, Log) {
 }
 
 pub(crate) fn client(root: &str) -> Client {
-    Client::new(Some(ApiKey::new("k"))).with_apis_root(root)
+    Client::anonymous()
+        .with_api_key(ApiKey::new("k"))
+        .with_apis_root(root)
 }
 
 pub(super) fn missing_scope(err: CloudError) -> String {

@@ -15,6 +15,6 @@ animation2-joints-other = { $n } Gelenke
 # Dialog „Aus Asset-ID importieren“
 animation2-id-placeholder = rbxassetid://… oder die Nummer
 animation2-id-title = Aus Asset-ID importieren
-animation2-id-describe = Lädt eine veröffentlichte Animation herunter und öffnet sie hier ungespeichert. Ihre eigenen privaten Animationen werden mit dem gespeicherten Open Cloud-Schlüssel heruntergeladen.
+animation2-id-describe = Lädt eine veröffentlichte Animation herunter und öffnet sie hier ungespeichert. Ihre eigenen privaten Animationen werden mit Ihrer Roblox-Anmeldung heruntergeladen.
 animation2-cancel = Abbrechen
 animation2-import = Importieren

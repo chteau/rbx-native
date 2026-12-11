@@ -252,24 +252,26 @@ it either downloads one anonymously from Roblox's public CDN, or you point it
 at your own copy with an environment variable. Nothing like that ever gets
 committed here.
 
-## Roblox Open Cloud API key (optional)
+## Signing in with Roblox (optional)
 
 Most of this works without any Roblox account. Public assets (meshes,
-textures, materials) are downloaded anonymously. You only need a key for the
-few `rbx_cloud`/`rbxcloud` operations that Roblox requires auth for, like
-reading a private experience's data or publishing a place. If you don't need
-those, skip this part.
+textures, materials) are downloaded anonymously. For your own games,
+saving, publishing, Team Create and the rest, `rbxstudio` signs in with
+Roblox's Quick Log In: it shows a code, you approve it on a device that's
+already signed in, done. No cookie pasting, no API key. The session goes
+in your OS keyring (one entry per account) and nowhere else, it's only
+ever sent to `roblox.com` over https, and signing out wipes it.
 
-**Making a key:**
+`rbxcloud` and the examples use the session `rbxstudio` stored.
 
-1. Sign in to the [Creator Dashboard](https://create.roblox.com/dashboard)
-   and open API Keys (under Open Cloud).
-2. Create a key, name it, and only give it the scopes you actually need.
-   Roblox's [Open Cloud docs](https://create.roblox.com/docs/cloud) have the
-   up to date list. It changes too often for me to copy it here.
-3. If the dashboard lets you lock the key to specific experiences or IPs, do
-   it. Less damage if it ever leaks.
-4. Copy the key. Roblox only shows it once.
+### Open Cloud API key (only for a few routes)
+
+Roblox still has no signed-in route for publishing a place live
+(Published), Open Cloud data stores, ordered data stores, memory stores,
+messaging and Luau execution, so those still take an Open Cloud key. Make
+one on the [Creator Dashboard](https://create.roblox.com/dashboard/credentials)
+with only the scopes you need, and lock it to your experiences or IP if
+you can.
 
 **Where to put it (never in this repo).** `rbx_cloud` checks, in this order:
 
@@ -291,10 +293,9 @@ Anything else in that variable also means `none`, so a typo never falls
 back to the real keyring. Test builds of `rbxstudio` never use the OS
 keyring whatever it says.
 
-If there's no key, `rbx_cloud` just uses Roblox's anonymous API instead of
-failing. A lot of my own testing runs without one. If you use the file, keep
-it private (`chmod 600` on Linux/macOS, the loader warns you if other users
-can read it) and keep it out of this repo. `.gitignore` catches `api_key`,
+If there's no key, those few routes say so and nothing else changes. If
+you use the file, keep it private (`chmod 600` on Linux/macOS, the loader
+warns you if other users can read it) and keep it out of this repo. `.gitignore` catches `api_key`,
 `*.key` and `.env` just in case, but it really shouldn't be here at all.
 
 ## Contributing

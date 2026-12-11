@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use rbx_cloud::{ApiKey, Client, CloudError, PublishMode};
+use rbx_cloud::{Client, CloudError, PublishMode};
 use rbx_dom::WeakDom;
 
 use crate::command_bar::Feedback;
@@ -65,15 +65,13 @@ pub(super) fn mocked(which: &str) -> Result<u64, CloudError> {
     }
 }
 
-/// Blocking: one upload, through the stored key.
+/// Blocking: one upload, signed in (a live publish still needs the key, see
+/// `rbx_cloud::Client::publish_place`).
 pub(super) fn upload(target: Target, bytes: &[u8], mode: PublishMode) -> Result<u64, Failure> {
     if let Some(which) = mock() {
         return upload_with(target, bytes, mode, |_, _, _, _| mocked(&which));
     }
-    let Some(key) = ApiKey::from_env_or_config() else {
-        return Err(Failure::before_sending(describe(&CloudError::NoApiKey)));
-    };
-    let client = Client::new(Some(key));
+    let client = Client::signed_in();
     upload_with(target, bytes, mode, |universe, place, bytes, mode| {
         client.publish_place(universe, place, bytes, mode)
     })
@@ -92,12 +90,12 @@ pub(super) fn upload_with(
     })
 }
 
-/// Whether `err` means Roblox definitely didn't take the upload: no key to
-/// send it with, or a 4xx answer. A 5xx is left out with the network
+/// Whether `err` means Roblox definitely didn't take the upload: nothing to
+/// sign it with, or a 4xx answer. A 5xx is left out with the network
 /// errors, a gateway timing out may sit in front of a publish that landed.
 pub(super) fn refused(err: &CloudError) -> bool {
     match err {
-        CloudError::NoApiKey | CloudError::RateLimited { .. } => true,
+        CloudError::NoApiKey | CloudError::NotSignedIn | CloudError::RateLimited { .. } => true,
         CloudError::Http { status, .. } | CloudError::Refused { status, .. } => {
             (400..500).contains(status)
         }
@@ -115,7 +113,7 @@ pub(super) fn describe(err: &CloudError) -> String {
     };
     let reason = match (status, err) {
         (Some(400), _) => t!("robloxpublish2-rejected-file"),
-        (Some(401), _) => t!("robloxpublish2-key-invalid"),
+        (Some(401), _) => t!("robloxpublish2-signed-out"),
         (Some(403), _) => t!("robloxpublish2-not-allowed"),
         (Some(404), _) => t!("robloxpublish2-not-found"),
         // Roblox also answers 409 while a Team Create session holds the
@@ -125,6 +123,7 @@ pub(super) fn describe(err: &CloudError) -> String {
         }
         (Some(409), _) => t!("robloxpublish2-wrong-experience"),
         (_, CloudError::NoApiKey) => return t!("robloxpublish2-no-key").to_string(),
+        (_, CloudError::NotSignedIn) => return t!("robloxpublish2-signed-out").to_string(),
         _ => return err.to_string(),
     };
     format!("{reason} ({err})")

@@ -47,17 +47,17 @@ pub(crate) fn tick_main() -> i32 {
     0
 }
 
-/// [`api::connect`], with the key read from the OS credential store first
-/// the way the editor does at startup, through a windowless GPUI app (the
-/// store's API is GPUI's, on every OS).
+/// [`api::connect`], with the sign-in read from the OS credential store
+/// first the way the editor does at startup, through a windowless GPUI app
+/// (the store's API is GPUI's, on every OS).
 fn connect_headless() -> Option<Box<dyn api::IconApi>> {
-    if !api::mock_enabled() && rbx_cloud::ApiKey::from_env_or_config().is_none() {
+    if !api::mock_enabled() && rbx_cloud::session::current().is_none() {
         let found = std::sync::Arc::new(std::sync::Mutex::new(None));
         let slot = found.clone();
         gpui_kit::platform::headless().run(move |cx| {
             cx.spawn(async move |cx| {
-                let key = crate::key_store::read(cx).await.ok().flatten();
-                *slot.lock().unwrap_or_else(|e| e.into_inner()) = key;
+                let session = crate::key_store::read_session(cx).await.ok().flatten();
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = session;
                 cx.update(|cx| cx.quit());
             })
             .detach();
@@ -69,8 +69,8 @@ fn connect_headless() -> Option<Box<dyn api::IconApi>> {
             })
             .detach();
         });
-        let key = found.lock().unwrap_or_else(|e| e.into_inner()).take();
-        rbx_cloud::ApiKey::install(key);
+        let session = found.lock().unwrap_or_else(|e| e.into_inner()).take();
+        rbx_cloud::session::install(session);
     }
     api::connect()
 }

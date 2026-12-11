@@ -13,7 +13,7 @@ misc2-presence-idle = Loafin’
 misc2-presence-editing-app = Tinkerin’ in RbxNative
 misc2-presence-editing = Tinkerin’ with { $place }
 # Credential store
-misc2-key-account-missing = That account’s key be no longer in the system keychain.
+misc2-key-account-missing = That account’s sign-in ain’t in the system keychain no more.
 misc2-keychain-find-failed = findin’ the keychain entry failed: { $status }
 misc2-keychain-delete-failed = scuttle password failed: { $status }
 # Layers and notes

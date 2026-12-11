@@ -62,9 +62,9 @@ datastores-discarded-many = { $n } de itens descartados.
 
 # Open Cloud problems
 datastores-not-found = Não encontrado.
-datastores-key-refused = O Roblox recusou a chave de API. Verifique em Início › Gerenciar chave.
-datastores-missing-scope = A chave de API não tem a permissão { $scope } ou acesso a esta experiência. Adicione em Início › Gerenciar chave.
-datastores-no-key = Nenhuma chave de API do Open Cloud configurada. Adicione uma em Início › Gerenciar chave.
+datastores-key-refused = O Roblox recusou a chave de API do Open Cloud (RBX_API_KEY, ou a que uma versão anterior guardou).
+datastores-missing-scope = Falta à chave de API a permissão { $scope } ou o acesso a esta experiência. Adicione no Creator Hub.
+datastores-no-key = Sem chave de API do Open Cloud: o Roblox ainda não tem uma rota com conexão para data stores. Defina RBX_API_KEY com uma chave antes de abrir o RbxNative.
 datastores-rate-limited = O Roblox está limitando as requisições desta experiência; aguarde um momento e tente de novo.
 datastores-changed-detail = Mudou desde que foi lido. { $message }
 

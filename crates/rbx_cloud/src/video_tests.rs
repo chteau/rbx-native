@@ -164,6 +164,7 @@ fn refusals_are_put_plainly() {
 #[test]
 fn a_video_upload_says_its_price_and_reports_pending_review() {
     let (root, served) = serve(vec![
+        (403, "x-csrf-token: t\r\n", "{}"),
         (200, "", r#"{"path":"operations/v1","done":false}"#),
         (
             200,
@@ -171,7 +172,8 @@ fn a_video_upload_says_its_price_and_reports_pending_review() {
             r#"{"path":"operations/v1","done":true,"response":{"assetId":"77","moderationResult":{"moderationState":"MODERATION_STATE_PENDING"}}}"#,
         ),
     ]);
-    let client = Client::new(Some(crate::ApiKey::new("k"))).with_apis_root(root);
+    let client =
+        Client::with_session(crate::heartbeats::SessionCookie::mock()).with_apis_root(root);
     let file = ModelFile {
         name: "clip.mp4",
         content_type: "video/mp4",
@@ -188,19 +190,19 @@ fn a_video_upload_says_its_price_and_reports_pending_review() {
         }
     );
     let requests = served.join().unwrap();
-    assert!(requests[0].starts_with("POST /assets/v1/assets "));
+    assert!(requests[1].starts_with("POST /assets/user-auth/v1/assets "));
     assert!(
-        requests[0].contains("\"assetType\":\"Video\""),
+        requests[1].contains("\"assetType\":\"Video\""),
         "{}",
-        requests[0]
+        requests[1]
     );
     assert!(
-        requests[0].contains("\"expectedPrice\":2000"),
+        requests[1].contains("\"expectedPrice\":2000"),
         "{}",
-        requests[0]
+        requests[1]
     );
-    assert!(requests[0].contains("Content-Type: video/mp4\r\n\r\nmp4"));
-    assert!(requests[1].starts_with("GET /assets/v1/operations/v1 "));
+    assert!(requests[1].contains("Content-Type: video/mp4\r\n\r\nmp4"));
+    assert!(requests[2].starts_with("GET /assets/user-auth/v1/operations/v1 "));
 }
 
 /// Counts the bytes a probe pulls in.

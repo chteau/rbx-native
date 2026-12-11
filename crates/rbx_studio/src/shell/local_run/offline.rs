@@ -117,7 +117,7 @@ fn pack(
 ) -> Result<(Manifest, String), String> {
     let cache = AssetCache::new(None).map_err(|e| e.to_string())?;
     let native = NativeContent::new(cache.native_packages_dir());
-    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+    let client = rbx_cloud::Client::signed_in();
     let resolver = AssetResolver::new(cache, Box::new(Fetcher(client)), native);
     let mut seeds = rbx_assets::refs::in_dom(dom);
     seeds.extend(offline_pack::engine_seeds());

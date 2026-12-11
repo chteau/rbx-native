@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rbx_cloud::{ApiKey, Client, CloudError, PlaceVersion, PublishMode, VersionPage};
+use rbx_cloud::{Client, CloudError, PlaceVersion, PublishMode, VersionPage};
 use rbx_dom::WeakDom;
 
 use super::super::upload::{self, describe};
@@ -37,18 +37,20 @@ fn mock() -> Option<String> {
 }
 
 fn client() -> Result<Client, String> {
-    ApiKey::from_env_or_config()
-        .map(|key| Client::new(Some(key)))
-        .ok_or_else(|| describe(&CloudError::NoApiKey))
+    let client = Client::signed_in();
+    if client.is_signed_in() {
+        Ok(client)
+    } else {
+        Err(describe(&CloudError::NotSignedIn))
+    }
 }
 
-/// A refusal of a read, naming the scope it needed, the wizard lists
-/// `universe.place:read` as optional, so a key without it is common.
-pub(super) fn describe_read(err: &CloudError, scope: &str) -> String {
+/// A refusal of a read: a 403 means the account can't see this place's
+/// history.
+pub(super) fn describe_read(err: &CloudError) -> String {
     match err {
-        CloudError::Http {
-            status: 401 | 403, ..
-        } => t!("robloxpublish-key-cannot-read", scope = scope, error = err),
+        CloudError::Http { status: 401, .. } => t!("robloxpublish2-signed-out").to_string(),
+        CloudError::Http { status: 403, .. } => t!("robloxpublish-cannot-read", error = err),
         CloudError::Http { status: 404, .. } => {
             t!("robloxpublish-no-such-version", error = err)
         }
@@ -66,7 +68,7 @@ pub(super) fn load(
         return mocked_load(&which, cursor.as_deref(), filter);
     }
     let client = client()?;
-    let read = |err: CloudError| describe_read(&err, "universe.place:read");
+    let read = |err: CloudError| describe_read(&err);
     let first_unfiltered = cursor.is_none() && filter.is_none();
     let page = client
         .place_versions(place_id, cursor.as_deref(), filter)
@@ -93,7 +95,7 @@ pub(super) fn load(
 pub(super) fn open_copy(place_id: u64, version: u64) -> Result<PathBuf, String> {
     let bytes = client()?
         .download_place_version(place_id, version)
-        .map_err(|err| describe_read(&err, "legacy-asset:manage"))?;
+        .map_err(|err| describe_read(&err))?;
     let dir = crate::home::places_dir()
         .ok_or(t!("robloxpublish-no-download-dir"))?
         .join("versions");
@@ -169,7 +171,7 @@ pub(super) fn restore_with(
         Failure::before_sending(t!(
             "robloxpublish-download-failed",
             version = version,
-            message = describe_read(&err, "legacy-asset:manage")
+            message = describe_read(&err)
         ))
     })?;
     let warning = parse(&bytes).and_then(|dom| upload::not_updated(&dom));
@@ -193,7 +195,7 @@ fn mocked_load(which: &str, cursor: Option<&str>, filter: Option<u64>) -> Result
             status,
             url: "https://apis.roblox.com/place-version-history-api/v1/…/history".to_string(),
         };
-        return Err(describe_read(&err, "universe.place:read"));
+        return Err(describe_read(&err));
     }
     let version =
         |n: u64, by: Option<u64>, published: bool, title: Option<&str>, at: &str| PlaceVersion {

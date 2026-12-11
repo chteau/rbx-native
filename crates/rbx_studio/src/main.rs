@@ -455,16 +455,16 @@ fn main() {
         let splash = path.is_none().then(|| splash::open(cx)).flatten();
 
         cx.spawn(async move |cx| {
-            // The stored key has to be in `rbx_cloud` before `load`: the
-            // place's asset downloads authenticate with it.
-            // A store that never answered may well hold a key, so that
-            // launch goes Home, which says so, rather than to the wizard.
-            let has_key = key_store::restore_at_startup(cx).await.unwrap_or(true);
+            // The sign-in has to be in `rbx_cloud` before `load`: the
+            // place's asset downloads sign with it. A store that never
+            // answered may well hold one, so that launch goes Home, which
+            // says so, rather than to the sign-in window.
+            key_store::restore_at_startup(cx).await;
             // Checked while the logo plays, so Roblox's answer costs no
             // extra wait in front of the first window.
-            let check = path.is_none().then(|| {
-                cx.spawn(async move |cx| launcher::startup::credentials(has_key, cx).await)
-            });
+            let check = path
+                .is_none()
+                .then(|| cx.spawn(async move |cx| launcher::startup::session(cx).await));
             if let Some(splash) = splash {
                 splash.finished(cx).await;
             }
@@ -474,11 +474,7 @@ fn main() {
                 user,
             };
             let plan = match check {
-                Some(check) => {
-                    let (key, session) = check.await;
-                    let key = launcher::setup::remembering_skip(key, home::key_skipped(), setup);
-                    launcher::setup::plan(key, session, setup)
-                }
+                Some(check) => launcher::setup::plan(check.await, home::sign_in_skipped(), setup),
                 None => None,
             };
             cx.update(|cx| match home::route(path, plan) {
@@ -489,7 +485,7 @@ fn main() {
                         crash_log::finish_session();
                         std::process::exit(1);
                     }
-                    launcher::startup::check_in_background(has_key, cx);
+                    launcher::startup::check_in_background(cx);
                 }
                 home::Route::Wizard(plan) => {
                     launcher::open_wizard(Rc::new(RefCell::new(Some(boot))), plan, None, false, cx);

@@ -1,8 +1,6 @@
-//! An experience's icon through the key: `legacy-game-internationalization`'s
-//! game-icon routes (scope `legacy-universe:manage`), and the moderation
-//! state of an image uploaded ahead of time through the Assets API. See
-//! `docs/research/update-planning-icon-api.md` for what the spec does and
-//! does not promise; none of this has been sent to Roblox from here yet.
+//! An experience's icon as the signed-in user: `gameinternationalization`'s
+//! game-icon routes, and the moderation state of an image uploaded ahead of
+//! time through the Assets API's signed-in route (`assets/user-auth`).
 //!
 //! Never call [`Client::set_game_icon`] or [`Client::upload_icon_image`]
 //! from a test: the first changes a live experience, the second creates an
@@ -11,14 +9,16 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::create_asset::{answer, boundary, ModelFile};
 use crate::error::{self, CloudError};
 use crate::universes::Owner;
 
+const ICONS_ROOT: &str = "https://gameinternationalization.roblox.com";
+
 /// The game-icon route of one universe.
 fn icons_path(universe_id: u64) -> String {
-    format!("/legacy-game-internationalization/v1/game-icon/games/{universe_id}")
+    format!("{ICONS_ROOT}/v1/game-icon/games/{universe_id}")
 }
 
 fn set_path(universe_id: u64, language: &str) -> String {
@@ -120,8 +120,8 @@ fn icon_multipart(png: &[u8], boundary: &str) -> Vec<u8> {
 impl Client {
     /// Every language's icon of `universe_id`, with its moderation state.
     pub fn game_icons(&self, universe_id: u64) -> Result<Vec<GameIcon>, CloudError> {
-        let url = self.apis_url(&icons_path(universe_id));
-        let response = self.get_raw(&url, true, true)?;
+        let url = icons_path(universe_id);
+        let response = self.get_raw(&url, Auth::Session, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 &url,
@@ -142,9 +142,9 @@ impl Client {
     ) -> Result<(), CloudError> {
         let boundary = boundary(png);
         let body = icon_multipart(png, &boundary);
-        let url = self.apis_url(&set_path(universe_id, language));
+        let url = set_path(universe_id, language);
         let content_type = format!("multipart/form-data; boundary={boundary}");
-        let response = self.post_bytes_raw(&url, &content_type, &body)?;
+        let response = self.post_bytes_raw(&url, Auth::Session, &content_type, &body)?;
         answer(&url, response).map(|_| ())
     }
 
@@ -173,9 +173,9 @@ impl Client {
     /// The review state of an image [`upload_icon_image`](Self::upload_icon_image) made.
     pub fn image_moderation(&self, asset_id: u64) -> Result<Moderation, CloudError> {
         let url = self.apis_url(&format!(
-            "/assets/v1/assets/{asset_id}?readMask=moderationResult"
+            "/assets/user-auth/v1/assets/{asset_id}?readMask=moderationResult"
         ));
-        let response = self.get_raw(&url, true, true)?;
+        let response = self.get_raw(&url, Auth::Session, true)?;
         Ok(parse_moderation(&answer(&url, response)?))
     }
 }
@@ -188,7 +188,7 @@ mod tests {
     fn routes_follow_the_spec() {
         assert_eq!(
             set_path(42, "en"),
-            "/legacy-game-internationalization/v1/game-icon/games/42/language-codes/en"
+            "https://gameinternationalization.roblox.com/v1/game-icon/games/42/language-codes/en"
         );
     }
 

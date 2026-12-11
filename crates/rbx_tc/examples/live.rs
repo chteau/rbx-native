@@ -22,13 +22,9 @@ async fn main() {
     } else {
         rbx_cloud::universe_root_place(&cookie, place).expect("universe")
     };
-    let mut s = Session::join(
-        cookie.expose_secret(),
-        place,
-        rbx_tc::builds::Builds::compiled().newest(),
-    )
-    .await
-    .unwrap_or_else(|e| panic!("{e}"));
+    let mut s = Session::join(&cookie, place, rbx_tc::builds::Builds::compiled().newest())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
     println!("joined");
     let mut m = Model::new();
     let mut dom = rbx_dom::WeakDom::new();

@@ -5,7 +5,7 @@
 //! listing is left, which is enough to reuse a sandbox but not to make one.
 
 use rbx_cloud::heartbeats::SessionCookie;
-use rbx_cloud::{ApiKey, Client, OwnExperience, Owner, Visibility};
+use rbx_cloud::{Client, OwnExperience, Owner, Visibility};
 
 use crate::settings::PlaySandbox;
 
@@ -93,35 +93,15 @@ pub(in crate::shell) fn provision_with(
     }
 }
 
-pub(in crate::shell) fn provision(
-    key: Option<ApiKey>,
-    session: Option<SessionCookie>,
-) -> Result<Made, String> {
-    let Some(key) = key else {
-        return Err(t!("misc7-sandbox-no-key", setting = SETTING));
+/// Finds or makes the sandbox as `session`; signed out, says so.
+pub(in crate::shell) fn provision(session: Option<SessionCookie>) -> Result<Made, String> {
+    let Some(cookie) = session else {
+        return Err(t!("misc7-sandbox-no-sign-in", setting = SETTING));
     };
-    let client = Client::new(Some(key));
+    let client = Client::with_session(cookie.clone());
     provision_with(
-        || match &session {
-            Some(cookie) => rbx_cloud::own_experiences(cookie).map_err(|err| err.to_string()),
-            None => client
-                .list_experiences()
-                .map(|listing| {
-                    (listing.experiences.into_iter())
-                        .map(|experience| OwnExperience {
-                            experience,
-                            description: String::new(),
-                        })
-                        .collect()
-                })
-                .map_err(|err| err.to_string()),
-        },
-        || {
-            let Some(cookie) = &session else {
-                return Err(t!("misc7-sandbox-no-sign-in", setting = SETTING));
-            };
-            create(&client, cookie)
-        },
+        || rbx_cloud::own_experiences(&cookie).map_err(|err| err.to_string()),
+        || create(&client, &cookie),
     )
 }
 
@@ -265,8 +245,8 @@ mod tests {
     }
 
     #[test]
-    fn no_key_names_the_setting() {
-        let err = provision(None, None).err().unwrap();
-        assert!(err.contains("API key") && err.contains("Play"));
+    fn signed_out_names_the_setting() {
+        let err = provision(None).err().unwrap();
+        assert!(err.contains("Sign in") && err.contains("Play"), "{err}");
     }
 }

@@ -22,12 +22,11 @@ datastores2-working = Wird ausgeführt…
 datastores2-empty-title = Kein Erlebnis zum Durchsuchen
 datastores2-empty-body = Dieser Ort ist nicht mit Roblox verknüpft und es ist keine Play-Sandbox festgelegt (Einstellungen › Konto). Wählen Sie eines Ihrer Erlebnisse, um dessen Daten zu durchsuchen.
 datastores2-choose-experience = Erlebnis wählen…
-datastores2-manage-key = Schlüssel verwalten
 # Fehlerbereiche und Listen
 datastores2-problem-scope-title = Der API-Schlüssel darf das noch nicht
 datastores2-problem-scope-detail = Fügen Sie die Berechtigung im Creator Dashboard hinzu oder geben Sie dem Schlüssel Zugriff auf dieses Erlebnis.
 datastores2-problem-no-key-title = Kein Open Cloud-Schlüssel
-datastores2-problem-no-key-detail = Fügen Sie einen API-Schlüssel hinzu, um Data Stores zu durchsuchen und zu bearbeiten.
+datastores2-problem-no-key-detail = Roblox hat für Data Stores noch keinen Weg mit Anmeldung. Setzen Sie RBX_API_KEY auf einen Open-Cloud-Schlüssel, um sie zu durchsuchen und zu bearbeiten.
 datastores2-problem-rate-title = Roblox drosselt die Anfragen für dieses Erlebnis
 datastores2-problem-rate-detail = Warten Sie kurz und versuchen Sie es erneut.
 datastores2-problem-other-title = Laden fehlgeschlagen

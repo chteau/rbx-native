@@ -21,6 +21,6 @@ animation2-joints-many = { $n } a velloù
 # Boestad enporzhiañ dre ID danvez
 animation2-id-placeholder = rbxassetid://… pe an niver
 animation2-id-title = Enporzhiañ dre ID danvez
-animation2-id-describe = Pellgargañ a ra ur fiñvskeudenn embannet hag he digeriñ amañ, hep he enrollañ. Ho fiñvskeudennoù prevez a vez pellgarget gant an alc'hwez Open Cloud miret.
+animation2-id-describe = Pellgargañ a ra ur fiñvskeudenn embannet hag he digeriñ amañ, hep enrollañ. Ho fiñvskeudennoù prevez a vez pellgarget gant ho kevreañ Roblox.
 animation2-cancel = Nullañ
 animation2-import = Enporzhiañ

@@ -26,7 +26,6 @@ uieditor-figma-no-cache = No hay directorio de caché
 uieditor-figma-fixture-no-node = No existe el nodo { $id } en el fixture
 uieditor-figma-no-picture = Figma no tiene ninguna imagen de ese nodo
 uieditor-figma-no-reference = No hay render de referencia sin conexión
-uieditor-figma-no-key = No hay ninguna clave de API de Open Cloud configurada. Agrega una desde Inicio › Administrar clave.
 
 # Figma window
 uieditor-figma-title = Importar desde Figma

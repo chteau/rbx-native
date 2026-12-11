@@ -26,7 +26,6 @@ uieditor-figma-no-cache = No cache hold
 uieditor-figma-fixture-no-node = Nary a node { $id } in the fixture
 uieditor-figma-no-picture = Figma has no likeness o’ that node
 uieditor-figma-no-reference = No reference render while adrift offline
-uieditor-figma-no-key = No Open Cloud API key be set up. Add one from Home › Manage key.
 
 # Figma window
 uieditor-figma-title = Plunder from Figma

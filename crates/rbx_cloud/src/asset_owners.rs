@@ -28,29 +28,20 @@ impl AssetOwners {
 }
 
 impl Client {
-    /// The key's user and the groups it may manage, plus the owner of
-    /// `universe` (0 for a place that isn't published). The groups need
-    /// `legacy-group:manage`, the one listing Open Cloud has of them: a key
-    /// without it reaches no group's assets. No key: only the experience's
-    /// owner.
+    /// The signed-in user and the groups they can manage, plus the owner of
+    /// `universe` (0 for a place that isn't published). Signed out: only the
+    /// experience's owner.
     pub fn asset_owners(&self, universe: u64) -> Result<AssetOwners, CloudError> {
         let mut owners = AssetOwners::default();
-        if self.require_api_key().is_ok() {
-            let info = self.introspect()?;
-            owners.add(Owner::User(info.authorized_user_id));
-            let manages_groups = info
-                .scopes
-                .iter()
-                .any(|s| s.name == "legacy-group" && s.operations.iter().any(|o| o == "manage"));
-            if manages_groups {
-                for group in self.manageable_groups()? {
-                    owners.add(Owner::Group(group.id));
-                }
+        if self.is_signed_in() {
+            owners.add(Owner::User(self.whoami()?.id));
+            for group in self.manageable_groups()? {
+                owners.add(Owner::Group(group.id));
             }
         }
         if universe != 0 {
-            // A key reaches only its own experiences; anyone else's owner
-            // comes from the public games listing.
+            // The signed-in listing covers what this account may edit;
+            // anyone else's owner comes from the public games listing.
             let owner = match self.universe(universe) {
                 Ok(found) => found.owner,
                 Err(_) => self.experience_creator(universe)?,
@@ -63,54 +54,56 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use crate::datastores::tests::{client, serve};
+    use super::*;
+    use crate::heartbeats::SessionCookie;
 
-    const INTROSPECT: &str = r#"{"name":"k","authorizedUserId":925308243,"scopes":[{"name":"legacy-group","operations":["manage"]}],"enabled":true,"expirationTimeUtc":"","expired":false}"#;
+    fn client(root: &str) -> Client {
+        Client::with_session(SessionCookie::mock()).with_web_root(root)
+    }
 
     #[test]
     fn the_user_their_groups_and_the_experience_owner() {
-        let (root, log) = serve(vec![
-            (200, INTROSPECT),
-            (200, r#"{"data":[{"id":7,"name":"Studio Team"}]}"#),
+        let (root, served) = crate::web::serve::serve(vec![
+            (200, "", r#"{"id":925308243,"name":"a","displayName":"a"}"#),
+            (200, "", r#"{"data":[{"id":7,"name":"Studio Team"}]}"#),
             (
                 200,
-                r#"{"path":"universes/42","displayName":"G","description":"","group":"groups/9","visibility":"PUBLIC","rootPlace":"universes/42/places/5"}"#,
+                "",
+                r#"{"data":[{"id":42,"name":"G","description":"","rootPlaceId":5,"privacyType":"Public","creatorType":"Group","creatorTargetId":9}]}"#,
             ),
         ]);
         let owners = client(&root).asset_owners(42).unwrap();
         assert_eq!(owners.users, [925308243]);
         assert_eq!(owners.groups, [7, 9]);
-        let paths: Vec<String> = log
-            .lock()
+        let paths: Vec<String> = served
+            .join()
             .unwrap()
             .iter()
-            .map(|c| c.path().to_owned())
+            .map(|r| r.split_whitespace().nth(1).unwrap_or("").to_owned())
             .collect();
         assert_eq!(
             paths,
             [
-                "/api-keys/v1/introspect",
-                "/legacy-develop/v1/user/groups/canmanage",
-                "/cloud/v2/universes/42"
+                "/users/v1/users/authenticated",
+                "/develop/v1/user/groups/canmanage",
+                "/develop/v1/universes/multiget?ids=42"
             ]
         );
     }
 
     #[test]
-    fn without_the_group_scope_only_the_user_and_no_universe_call_unpublished() {
-        let (root, log) = serve(vec![(
-            200,
-            r#"{"name":"k","authorizedUserId":5,"scopes":[],"enabled":true,"expirationTimeUtc":"","expired":false}"#,
-        )]);
-        let owners = client(&root).asset_owners(0).unwrap();
-        assert_eq!(owners.users, [5]);
-        assert!(owners.groups.is_empty());
-        assert_eq!(log.lock().unwrap().len(), 1);
+    fn signed_out_and_unpublished_is_empty_without_a_request() {
+        let owners = Client::anonymous().asset_owners(0).unwrap();
+        assert_eq!(owners, AssetOwners::default());
     }
 
     #[test]
-    fn a_refused_key_is_an_error_not_an_empty_list() {
-        let (root, _log) = serve(vec![(401, r#"{"message":"Invalid API Key"}"#)]);
+    fn a_refused_session_is_an_error_not_an_empty_list() {
+        let (root, _served) = crate::web::serve::serve(vec![(
+            401,
+            "",
+            r#"{"errors":[{"code":0,"message":"Authorization has been denied"}]}"#,
+        )]);
         assert!(client(&root).asset_owners(0).is_err());
     }
 }

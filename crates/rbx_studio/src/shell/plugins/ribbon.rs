@@ -306,7 +306,7 @@ fn request_download(id: u64) {
         }
     }
     std::thread::spawn(move || {
-        let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+        let client = rbx_cloud::Client::signed_in();
         if let (Ok(content), Ok(cache)) = (client.asset(id), rbx_assets::AssetCache::new(None)) {
             let _ = cache.put_id(id, &content.bytes);
         }

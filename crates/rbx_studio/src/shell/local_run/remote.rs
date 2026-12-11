@@ -568,9 +568,7 @@ impl Shell {
             return;
         };
         let host_name = announced.name.clone();
-        let fetcher = super::Fetcher(rbx_cloud::Client::new(
-            rbx_cloud::ApiKey::from_env_or_config(),
-        ));
+        let fetcher = super::Fetcher(rbx_cloud::Client::signed_in());
         self.play.live.local.remote.guest = Some(Guest {
             host,
             host_name: host_name.clone(),

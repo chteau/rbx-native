@@ -1,8 +1,8 @@
-//! Live smoke test against real Roblox endpoints. Ignored by default since it
-//! needs a real (test) API key and hits the network:
+//! Live smoke test against real Roblox endpoints, signed in as the session
+//! `rbxstudio` stored. Ignored by default since it hits the network:
 //!
 //! ```sh
-//! RBX_API_KEY=... cargo test -p rbx_cloud --test live -- --ignored
+//! cargo test -p rbx_cloud --test live -- --ignored
 //! ```
 
 const TEST_UNIVERSE_ID: u64 = 6053515322;
@@ -10,16 +10,15 @@ const TEST_PLACE_ID: u64 = 17675488706;
 
 #[test]
 #[ignore]
-fn introspect_universe_and_download_place() {
-    let Some(key) = rbx_cloud::ApiKey::from_env_or_config() else {
-        eprintln!("no API key configured (RBX_API_KEY unset), skipping");
+fn whoami_universe_and_download_place() {
+    let client = rbx_cloud::Client::signed_in();
+    if !client.is_signed_in() {
+        eprintln!("not signed in, skipping");
         return;
-    };
-    let client = rbx_cloud::Client::new(Some(key));
+    }
 
-    let info = client.introspect().expect("introspect should succeed");
-    assert!(info.enabled);
-    assert!(!info.expired);
+    let account = client.whoami().expect("whoami should succeed");
+    assert!(account.id > 0);
 
     let universe = client
         .universe(TEST_UNIVERSE_ID)
@@ -47,11 +46,11 @@ fn introspect_universe_and_download_place() {
 #[test]
 #[ignore]
 fn listing_is_quick_and_group_games_come_one_group_at_a_time() {
-    let Some(key) = rbx_cloud::ApiKey::from_env_or_config() else {
-        eprintln!("no API key configured (RBX_API_KEY unset), skipping");
+    let client = rbx_cloud::Client::signed_in();
+    if !client.is_signed_in() {
+        eprintln!("not signed in, skipping");
         return;
-    };
-    let client = rbx_cloud::Client::new(Some(key));
+    }
     let started = std::time::Instant::now();
     let listing = client.list_experiences().expect("listing should succeed");
     eprintln!(
@@ -80,11 +79,11 @@ fn listing_is_quick_and_group_games_come_one_group_at_a_time() {
 #[test]
 #[ignore]
 fn version_history_pages_and_downloads_an_old_version() {
-    let Some(key) = rbx_cloud::ApiKey::from_env_or_config() else {
-        eprintln!("no API key configured (RBX_API_KEY unset), skipping");
+    let client = rbx_cloud::Client::signed_in();
+    if !client.is_signed_in() {
+        eprintln!("not signed in, skipping");
         return;
-    };
-    let client = rbx_cloud::Client::new(Some(key));
+    }
 
     let first = client
         .place_versions(TEST_PLACE_ID, None, None)

@@ -1,35 +1,42 @@
-//! `GET /cloud/v2/users/{id}/inventory-items` filtered to `CREATED_PLACE`:
-//! every place a user created, private ones included, the only API-key
-//! route to a user's private experiences on an unrestricted key. Needs
-//! `user.inventory-item:read` on a key the user themself created.
+//! `GET inventory.roblox.com/v2/users/{id}/inventory`: one page of a user's
+//! inventory, as the signed-in user (who sees their own private assets).
+//! Types go in and come out under Open Cloud's names (`MODEL`,
+//! `MESH_PART`, ...), which the callers already speak.
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
+/// Open Cloud's type names and the inventory API's.
+const TYPES: [(&str, &str); 9] = [
+    ("MODEL", "Model"),
+    ("PACKAGE", "Package"),
+    ("AUDIO", "Audio"),
+    ("MESH_PART", "MeshPart"),
+    ("MESH", "Mesh"),
+    ("DECAL", "Decal"),
+    ("IMAGE", "Image"),
+    ("VIDEO", "Video"),
+    ("ANIMATION", "Animation"),
+];
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct PageRaw {
-    #[serde(rename = "inventoryItems", default)]
-    items: Vec<ItemRaw>,
-    #[serde(rename = "nextPageToken", default)]
-    next_page_token: Option<String>,
+    #[serde(default)]
+    data: Vec<ItemRaw>,
+    #[serde(default)]
+    next_page_cursor: Option<String>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ItemRaw {
-    #[serde(rename = "assetDetails")]
-    asset_details: Option<AssetDetailsRaw>,
-    #[serde(rename = "addTime", default)]
-    add_time: String,
-}
-
-#[derive(Deserialize)]
-struct AssetDetailsRaw {
-    #[serde(rename = "assetId")]
-    asset_id: String,
-    #[serde(rename = "inventoryItemAssetType", default)]
+    asset_id: u64,
     asset_type: String,
+    #[serde(default)]
+    created: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +55,7 @@ pub struct InventoryPage {
 
 impl Client {
     /// One page of `user_id`'s inventory assets of the given Open Cloud
-    /// types (all types when `asset_types` is empty).
+    /// types (every type above when `asset_types` is empty), newest first.
     pub fn inventory_assets(
         &self,
         user_id: u64,
@@ -56,18 +63,21 @@ impl Client {
         page_size: u32,
         page_token: Option<&str>,
     ) -> Result<InventoryPage, CloudError> {
-        let url = self.apis_url(&format!("/cloud/v2/users/{user_id}/inventory-items"));
-        let types = if asset_types.is_empty() {
-            "*".to_string()
-        } else {
-            asset_types.join(",")
-        };
-        let filter = format!("inventoryItemAssetTypes={types}");
-        let size = page_size.clamp(1, 100).to_string();
-        let response = self.get_with(&url, true, true, |req| {
-            let req = req.query("maxPageSize", &size).query("filter", &filter);
+        let url = self.web_url("inventory", &format!("/v2/users/{user_id}/inventory"));
+        let types = web_types(asset_types);
+        // The inventory API takes 10, 25, 50 or 100.
+        let limit = [10, 25, 50, 100]
+            .into_iter()
+            .find(|&n| n >= page_size)
+            .unwrap_or(100)
+            .to_string();
+        let response = self.get_with(&url, Auth::Session, true, |req| {
+            let req = req
+                .query("assetTypes", &types)
+                .query("limit", &limit)
+                .query("sortOrder", "Desc");
             match page_token {
-                Some(t) => req.query("pageToken", t),
+                Some(t) => req.query("cursor", t),
                 None => req,
             }
         })?;
@@ -80,111 +90,79 @@ impl Client {
         }
         parse_assets(&response.body)
     }
-
-    /// The ids of every place `user_id` created, oldest first, root places
-    /// and sub-places alike.
-    pub fn created_places(&self, user_id: u64) -> Result<Vec<u64>, CloudError> {
-        let url = format!("https://apis.roblox.com/cloud/v2/users/{user_id}/inventory-items");
-        let mut places = Vec::new();
-        let mut token: Option<String> = None;
-        loop {
-            let response = self.get_with(&url, true, true, |req| {
-                let req = req
-                    .query("maxPageSize", "100")
-                    .query("filter", "inventoryItemAssetTypes=CREATED_PLACE");
-                match &token {
-                    Some(t) => req.query("pageToken", t),
-                    None => req,
-                }
-            })?;
-            if !(200..300).contains(&response.status) {
-                return Err(error::error_for_status(
-                    &url,
-                    response.status,
-                    &response.headers,
-                ));
-            }
-            let (ids, next) = parse(&response.body)?;
-            places.extend(ids);
-            match next {
-                Some(next) => token = Some(next),
-                None => break,
-            }
-        }
-        Ok(places)
-    }
 }
 
-fn parse(body: &[u8]) -> Result<(Vec<u64>, Option<String>), CloudError> {
-    let page: PageRaw = serde_json::from_slice(body)?;
-    let ids = page
-        .items
-        .into_iter()
-        .filter_map(|item| item.asset_details?.asset_id.parse().ok())
-        .collect();
-    Ok((ids, page.next_page_token.filter(|t| !t.is_empty())))
+/// `asset_types` as the inventory API's comma-separated names; unknown
+/// names are dropped.
+fn web_types(asset_types: &[&str]) -> String {
+    let wanted = |cloud: &str| asset_types.is_empty() || asset_types.contains(&cloud);
+    TYPES
+        .iter()
+        .filter(|(cloud, _)| wanted(cloud))
+        .map(|(_, web)| *web)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn parse_assets(body: &[u8]) -> Result<InventoryPage, CloudError> {
     let page: PageRaw = serde_json::from_slice(body)?;
     let assets = page
-        .items
+        .data
         .into_iter()
         .filter_map(|item| {
-            let details = item.asset_details?;
+            let cloud = TYPES.iter().find(|(_, web)| *web == item.asset_type)?.0;
             Some(InventoryAsset {
-                asset_id: details.asset_id.parse().ok()?,
-                asset_type: details.asset_type,
-                added: item.add_time,
+                asset_id: item.asset_id,
+                asset_type: cloud.to_owned(),
+                added: item.created,
             })
         })
         .collect();
     Ok(InventoryPage {
         assets,
-        next_page_token: page.next_page_token.filter(|t| !t.is_empty()),
+        next_page_token: page.next_page_cursor.filter(|t| !t.is_empty()),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::heartbeats::SessionCookie;
 
     #[test]
-    fn lists_assets_and_skips_other_items() {
-        let body = br#"{"inventoryItems":[
-{"assetDetails":{"assetId":"10","inventoryItemAssetType":"MODEL"},"addTime":"2025-01-01T00:00:00Z"},
-{"badgeDetails":{"badgeId":"5"},"addTime":"2025-01-02T00:00:00Z"},
-{"assetDetails":{"assetId":"11","inventoryItemAssetType":"DECAL"},"addTime":"2025-01-03T00:00:00Z"}],
-"nextPageToken":"t"}"#;
-        let page = parse_assets(body).unwrap();
-        assert_eq!(
-            page,
-            InventoryPage {
-                assets: vec![
-                    InventoryAsset {
-                        asset_id: 10,
-                        asset_type: "MODEL".into(),
-                        added: "2025-01-01T00:00:00Z".into()
-                    },
-                    InventoryAsset {
-                        asset_id: 11,
-                        asset_type: "DECAL".into(),
-                        added: "2025-01-03T00:00:00Z".into()
-                    },
-                ],
-                next_page_token: Some("t".into()),
-            }
-        );
+    fn types_translate_both_ways() {
+        assert_eq!(web_types(&["MODEL", "MESH_PART", "NOPE"]), "Model,MeshPart");
+        assert_eq!(web_types(&[]).split(',').count(), TYPES.len());
     }
 
     #[test]
-    fn parses_a_real_created_place_page() {
-        // users/156, 2026-09-25, trimmed to one item.
-        let body = br#"{"inventoryItems":[{"path":"users/156/inventory-items/VVNFUl9BU1NFVF9JRD0xNDU3OTY2","assetDetails":{"assetId":"1501","inventoryItemAssetType":"CREATED_PLACE","instanceId":"1457966"},"addTime":"2008-03-01T07:21:42.630Z"}],"nextPageToken":"djEv"}"#;
-        assert_eq!(parse(body).unwrap(), (vec![1501], Some("djEv".to_string())));
+    fn a_real_page_parses() {
+        // users/925308243, 2026-12-11, trimmed.
+        let body = br#"{"previousPageCursor":null,"nextPageCursor":"abc=","data":[{"assetId":118960701462913,"name":"Gluttany Lettres","assetType":"Model","created":"2026-12-04T19:14:26.983Z"},{"assetId":5,"name":"Shirt","assetType":"Shirt","created":"2026-01-01T00:00:00Z"}]}"#;
+        let page = parse_assets(body).unwrap();
         assert_eq!(
-            parse(br#"{"inventoryItems":[],"nextPageToken":""}"#).unwrap(),
-            (vec![], None)
+            page.assets,
+            vec![InventoryAsset {
+                asset_id: 118960701462913,
+                asset_type: "MODEL".into(),
+                added: "2026-12-04T19:14:26.983Z".into()
+            }]
+        );
+        assert_eq!(page.next_page_token.as_deref(), Some("abc="));
+    }
+
+    #[test]
+    fn the_request_names_types_limit_and_cursor() {
+        let (root, served) = crate::web::serve::serve(vec![(200, "", r#"{"data":[]}"#)]);
+        let client = Client::with_session(SessionCookie::mock()).with_web_root(&root);
+        client
+            .inventory_assets(7, &["DECAL"], 30, Some("next"))
+            .unwrap();
+        let request = served.join().unwrap().remove(0);
+        let line = request.lines().next().unwrap();
+        assert_eq!(
+            line,
+            "GET /inventory/v2/users/7/inventory?assetTypes=Decal&limit=50&sortOrder=Desc&cursor=next HTTP/1.1"
         );
     }
 }

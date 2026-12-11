@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use rbx_cloud::{ApiKey, Client, ExperienceCard};
+use rbx_cloud::{Client, ExperienceCard};
 
 use super::avatars::Player;
 use super::badges::{load, store};
@@ -40,7 +40,7 @@ pub(super) fn resolve(universe: u64, path: &Path, player: &Player, verified: boo
         let (name, creator) = unpublished(path, player, verified);
         return Arc::new(Card::new(name, creator, None));
     }
-    let client = Client::new(ApiKey::from_env_or_config());
+    let client = Client::signed_in();
     let mut known: HashMap<u64, Known> = load(CACHE);
     let icon_url = client.custom_game_icon_url(universe).ok();
     let card = client.experience_card(universe).ok();

@@ -32,7 +32,7 @@ fn setup() -> Option<(Client, u64, String)> {
         store.starts_with(PREFIX),
         "refusing to write to {store}: the store name must start with {PREFIX}"
     );
-    Some((Client::new(Some(key)), universe, store))
+    Some((Client::anonymous().with_api_key(key), universe, store))
 }
 
 #[test]

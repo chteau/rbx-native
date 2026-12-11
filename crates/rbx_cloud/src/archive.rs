@@ -82,7 +82,7 @@ mod tests {
     use crate::web::serve::serve;
 
     fn cookie() -> SessionCookie {
-        SessionCookie::new("test-cookie")
+        SessionCookie::mock()
     }
 
     #[test]
@@ -104,7 +104,7 @@ mod tests {
             );
             let lower = request.to_lowercase();
             assert!(
-                lower.contains("cookie: .roblosecurity=test-cookie"),
+                lower.contains("cookie: .roblosecurity=rbx-native-mock-session"),
                 "{request}"
             );
             assert!(!lower.contains("x-api-key"), "{request}");

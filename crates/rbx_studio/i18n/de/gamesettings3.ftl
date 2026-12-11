@@ -2,9 +2,6 @@
 gamesettings3-saved-before = Davor gespeichert: { $parts }.
 gamesettings3-part-experience = die Erlebniseinstellungen
 gamesettings3-part-root-place = der Stammort
-gamesettings3-no-key = Kein Open Cloud-API-Schlüssel eingerichtet. Fügen Sie einen über Start › Schlüssel verwalten hinzu.
-gamesettings3-key-cant-read = Dieser API-Schlüssel kann dieses Erlebnis nicht lesen. Prüfen Sie unter Start › Schlüssel verwalten, ob er Zugriff darauf hat. ({ $err })
-gamesettings3-key-needs-scope = Dieser Schlüssel benötigt { $scope } für dieses Erlebnis — Start › Schlüssel verwalten.
 gamesettings3-not-found = Dieses Erlebnis oder dieser Ort existiert nicht.
 gamesettings3-open-in-team-create = Der Ort ist in Team Create geöffnet; schließen Sie ihn zuerst dort.
 # Input validation
@@ -35,7 +32,7 @@ gamesettings3-title = Spieleinstellungen
 gamesettings3-on-roblox = Auf Roblox
 gamesettings3-open-cloud-line = Wird über Open Cloud im Live-Erlebnis gespeichert.
 gamesettings3-roblox-sign-in = Roblox-Anmeldung
-gamesettings3-sign-in-line = Wird mit Ihrer Roblox-Anmeldung im Live-Erlebnis gespeichert, nicht mit dem API-Schlüssel.
+gamesettings3-sign-in-line = Mit Ihrer Roblox-Anmeldung im Live-Erlebnis gespeichert.
 gamesettings3-listing = Eintrag
 gamesettings3-in-place-file = In dieser Ortsdatei
 gamesettings3-place-file = Ortsdatei
@@ -43,7 +40,6 @@ gamesettings3-place-file-line = Wird mit dieser Datei gespeichert; Roblox sieht 
 gamesettings3-unreachable = Von hier nicht erreichbar
 gamesettings3-save = Speichern
 gamesettings3-cancel = Abbrechen
-gamesettings3-key-needs = Schlüssel braucht { $scopes }
 # Playability
 gamesettings3-playability = Spielbarkeit
 gamesettings3-playability-describe = Private Erlebnisse lassen nur Sie und Personen zu, die sie bearbeiten können. Beim Wechsel auf privat werden alle aus den Servern entfernt.

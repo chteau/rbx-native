@@ -39,7 +39,6 @@ robloxpublish-place-unknown = Der Upload in Ort { $place } wurde möglicherweise
 robloxpublish-try-again = Erneut versuchen
 robloxpublish-cancel = Abbrechen
 # Fehler
-robloxpublish-key-cannot-read = Der API-Schlüssel kann diesen Ort nicht lesen: Er benötigt { $scope } für dieses Erlebnis — Start › Schlüssel verwalten. ({ $error })
 robloxpublish-no-such-version = Roblox kennt keinen solchen Ort oder keine solche Version. ({ $error })
 robloxpublish-no-download-dir = kein Konfigurationsverzeichnis zum Herunterladen vorhanden
 robloxpublish-editor-not-started = Der Editor konnte nicht gestartet werden: { $message }

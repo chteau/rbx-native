@@ -4,11 +4,11 @@ rig4-cage-read-failed = lecture de la cage { $part } : { $error }
 
 # Rig Builder dialog
 rig4-user-id-invalid = « { $text } » n’est pas un UserId : saisissez le numéro du joueur, par exemple 156
-rig4-built-r6-player = Construit en R6 : les parties du corps et les échelles R15 du joueur sont converties ; aucune clé API requise.
-rig4-built-r15-player = Construit en R15 : un joueur R6 reçoit le corps R15 standard ; aucune clé API requise.
+rig4-built-r6-player = Construit en R6 : les parties du corps R15 et les échelles du joueur sont converties ; aucune connexion requise.
+rig4-built-r15-player = Construit en R15 : un joueur R6 reçoit le corps R15 standard ; aucune connexion requise.
 rig4-built-r6-avatar = Construit en R6 : les parties du corps et les échelles de votre R15 sont converties.
 rig4-built-r15-avatar = Construit en R15 : un avatar R6 reçoit le corps R15 standard.
-rig4-from-player = Le type, la forme et l’échelle viennent de l’avatar public de ce joueur. Aucune clé API requise.
+rig4-from-player = Le type, la forme et l’échelle viennent de l’avatar public de ce joueur. Aucune connexion requise.
 rig4-from-avatar = Le type, la forme et l’échelle viennent de votre avatar Roblox.
 rig4-r6-one-body = R6 n’a qu’un corps : Féminin et Rthro nécessitent R15.
 rig4-avatar-type = Type de l’avatar

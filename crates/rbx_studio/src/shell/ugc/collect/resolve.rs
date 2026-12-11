@@ -254,7 +254,7 @@ pub(in crate::shell::ugc) fn fetch_cached(key: &Key) -> Result<Vec<u8>, String> 
     if let Some(bytes) = cache.get_id(id) {
         return Ok(bytes);
     }
-    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+    let client = rbx_cloud::Client::signed_in();
     let bytes = client
         .asset(id)
         .map_err(|e| t!("ugc-download-failed", id = id, why = e))?

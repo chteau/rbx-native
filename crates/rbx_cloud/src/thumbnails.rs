@@ -10,7 +10,7 @@
 
 use serde::Deserialize;
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
 const ICONS_URL: &str = "https://thumbnails.roblox.com/v1/games/icons";
@@ -87,7 +87,7 @@ impl Client {
     }
 
     fn icons_page(&self, ids: &str, policy: &str) -> Result<Vec<(u64, String)>, CloudError> {
-        let response = self.get_with(ICONS_URL, false, true, |req| {
+        let response = self.get_with(ICONS_URL, Auth::Anonymous, true, |req| {
             req.query("universeIds", ids)
                 .query("size", "512x512")
                 .query("format", "Png")
@@ -115,7 +115,7 @@ impl Client {
                 .map(u64::to_string)
                 .collect::<Vec<_>>()
                 .join(",");
-            let response = self.get_with(HEADSHOTS_URL, false, true, |req| {
+            let response = self.get_with(HEADSHOTS_URL, Auth::Anonymous, true, |req| {
                 req.query("userIds", &ids)
                     .query("size", "48x48")
                     .query("format", "Png")
@@ -146,7 +146,7 @@ impl Client {
         }
         let url = format!("{THUMBNAILS_ROOT}/{universe_id}/thumbnails");
         let ids = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
-        let response = self.get_with(&url, false, true, |req| {
+        let response = self.get_with(&url, Auth::Anonymous, true, |req| {
             req.query("thumbnailIds", &ids)
                 .query("size", "768x432")
                 .query("format", "Png")
@@ -171,7 +171,7 @@ impl Client {
                 .map(u64::to_string)
                 .collect::<Vec<_>>()
                 .join(",");
-            let response = self.get_with(ASSETS_URL, false, true, |req| {
+            let response = self.get_with(ASSETS_URL, Auth::Anonymous, true, |req| {
                 req.query("assetIds", &ids)
                     .query("size", "150x150")
                     .query("format", "Png")
@@ -215,7 +215,7 @@ impl Client {
         );
         let url = format!("https://thumbnails.roblox.com/v1/{path}");
         for attempt in 0..4 {
-            let response = self.get_with(&url, false, true, |req| {
+            let response = self.get_with(&url, Auth::Anonymous, true, |req| {
                 req.query(ids, id)
                     .query("size", &size)
                     .query("format", "Png")
@@ -240,7 +240,7 @@ impl Client {
 
     /// The PNG behind one of [`game_icon_urls`](Self::game_icon_urls)' URLs.
     pub fn download_image(&self, url: &str) -> Result<Vec<u8>, CloudError> {
-        let response = self.get_raw(url, false, true)?;
+        let response = self.get_raw(url, Auth::Anonymous, true)?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 url,

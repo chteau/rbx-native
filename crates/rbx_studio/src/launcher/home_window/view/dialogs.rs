@@ -399,12 +399,12 @@ impl HomeWindow {
                     footer.push(
                         ui::icon_button(
                             "error-manage",
-                            "key-round",
-                            t!("launcher2-manage-key"),
+                            "user-round",
+                            t!("launcher2-account"),
                             Weight::Secondary,
                             false,
                         )
-                        .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx)))
+                        .on_click(cx.listener(|this, _, _, cx| this.account_settings(cx)))
                         .into_any_element(),
                     );
                 }

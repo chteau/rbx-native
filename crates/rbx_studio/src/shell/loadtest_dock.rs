@@ -267,7 +267,7 @@ impl Shell {
                     }
                 };
                 test.session.set_fetcher(Arc::new(super::local_run::Fetcher(
-                    rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config()),
+                    rbx_cloud::Client::signed_in(),
                 )));
                 rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
                 let ran = test.run(|test, sampled| {

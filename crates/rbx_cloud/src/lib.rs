@@ -1,12 +1,14 @@
-//! Blocking HTTP client for the Roblox APIs a native editor needs: API key
-//! introspection, universe/place metadata, public game listings, asset
-//! delivery (anonymous first, Open Cloud key as fallback), model uploads, place publishing,
-//! place version history, experience and place settings, experience icons, and the scope check behind the API key setup wizard,
-//! Team Create's on/off switch and who is in a session (with the web sign-in),
-//! Open Cloud v2 data stores (standard, ordered, and memory store sorted maps
-//! and queues), a local mock Open Cloud server for them, and the scope list
-//! for them. See `Client` for the entry point.
+//! Blocking HTTP client for the Roblox APIs a native editor needs, called as
+//! the user signed in with Roblox (Quick Log In, see `quick_login`; every
+//! signed request goes through `session`): universe/place metadata, game
+//! listings, asset delivery (anonymous first), asset uploads, saving
+//! places, place version history, experience and place settings,
+//! experience icons, Team Create's switch and members, and Open Cloud v2
+//! data stores (standard, ordered, and memory store sorted maps and queues)
+//! with a local mock server for them, which still take an Open Cloud key.
+//! See `Client` for the entry point.
 
+mod account;
 mod api_key;
 mod archive;
 mod asset_metadata;
@@ -26,7 +28,6 @@ pub mod expiry;
 mod game_icon;
 mod games;
 pub mod heartbeats;
-mod introspect;
 mod inventory;
 pub mod keyring;
 mod new_experience;
@@ -35,8 +36,8 @@ mod places;
 mod publish;
 pub mod quick_login;
 mod retry;
-mod scopes;
 mod security;
+pub mod session;
 mod store_items;
 mod team_create;
 mod thumbnails;
@@ -46,6 +47,7 @@ mod version_history;
 pub mod video;
 mod web;
 
+pub use account::Account;
 pub use api_key::ApiKey;
 pub use archive::{archived_experiences, set_experience_archived};
 pub use asset_metadata::AssetMetadata;
@@ -60,7 +62,7 @@ pub use datastores::{
     ALL_SCOPES, MAX_ATTRIBUTES_CHARS, MAX_MEMORY_KEY_CHARS, MAX_MEMORY_TTL_SECONDS,
     MAX_MEMORY_VALUE_BYTES, MAX_NAME_CHARS, MAX_ORDERED_KEY_CHARS, MAX_VALUE_BYTES,
 };
-pub use error::{CloudError, KeyedRefusal};
+pub use error::{AssetRefusal, CloudError};
 pub use experience_access::{
     experience_genre, experience_public, public_eligibility, set_experience_public,
     set_studio_api_access, studio_api_access, PublicEligibility,
@@ -73,7 +75,6 @@ pub use experience_settings::{ExperienceSettings, ExperienceUpdate, PlaceSetting
 pub use experiences::{Experience, Experiences, Group};
 pub use game_icon::{GameIcon, Moderation};
 pub use games::{Creator, CreatorKind, GameSummary};
-pub use introspect::{KeyInfo, Scope};
 pub use inventory::{InventoryAsset, InventoryPage};
 pub use new_experience::{
     create_experience, creator_groups, name_experience, own_experiences, CreatedExperience,
@@ -84,10 +85,6 @@ pub use places::{
 };
 pub use publish::PublishMode;
 pub use retry::rate_limit_waits;
-pub use scopes::{
-    check as check_scopes, explain_refusal, grant, Grant, KeyReport, Permission, ScopeCheck,
-    DASHBOARD_API_KEYS_URL, PERMISSIONS,
-};
 pub use security::{mesh_image_apis, set_mesh_image_apis_allowed, MeshImageApis};
 pub use store_items::StoreItem;
 pub use team_create::{

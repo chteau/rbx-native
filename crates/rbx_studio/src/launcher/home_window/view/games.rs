@@ -1,5 +1,5 @@
-//! My Games: the sections and cards, loading and empty states, the
-//! partial-listing and group notes, and the add-by-link row.
+//! My Games: the sections and cards, loading and empty states, and the
+//! add-by-link row.
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -18,11 +18,11 @@ impl HomeWindow {
         } else {
             t!("launcher2-games-title")
         };
-        if !self.has_key() {
+        if !self.signed_in() {
             return v_flex()
                 .gap(px(20.))
                 .child(self.page_head(title, grid, false, cx))
-                .child(self.no_key_banner(cx))
+                .child(self.sign_in_banner(cx))
                 .into_any_element();
         }
         let head = self.page_head(title, grid, true, cx);
@@ -115,16 +115,8 @@ impl HomeWindow {
                     .when(self.pick.is_some(), |this| {
                         this.child(starting_place_note())
                     })
-                    .when(self.note_visible(), |this| {
-                        this.child(self.partial_note(cx))
-                    })
-                    .when(!self.note_visible() && self.link_open, |this| {
-                        this.child(self.link_row(cx))
-                    })
+                    .when(self.link_open, |this| this.child(self.link_row(cx)))
                     .child(section)
-                    .when(group.is_none() && self.groups_off(), |this| {
-                        this.child(self.groups_off_note(None, cx))
-                    })
                     .into_any_element()
             }
         };

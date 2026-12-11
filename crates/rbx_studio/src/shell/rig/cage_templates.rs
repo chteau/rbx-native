@@ -20,7 +20,7 @@ pub(crate) fn mannequin() -> Result<Arc<Vec<CageTemplate>>, String> {
         return Ok(done.clone());
     }
     let cache = rbx_assets::AssetCache::new(None).map_err(|e| e.to_string())?;
-    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+    let client = rbx_cloud::Client::signed_in();
     let mut templates = Vec::new();
     for piece in stock(Family::Mannequin, BodyShape::Masculine).values() {
         let Some((id, _)) = piece.cage else {

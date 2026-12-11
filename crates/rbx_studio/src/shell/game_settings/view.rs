@@ -207,7 +207,6 @@ impl GameSettingsWindow {
         } else {
             ui::disabled_button("gs-save-off", t!("gamesettings3-save")).into_any_element()
         };
-        let scopes = self.cloud.scopes();
         h_flex()
             .flex_none()
             .px(px(24.))
@@ -226,14 +225,6 @@ impl GameSettingsWindow {
                             .child(n.text.clone())
                     })),
             )
-            .when(!scopes.is_empty(), |d| {
-                d.child(
-                    kit::mono(10.5, 14.)
-                        .flex_none()
-                        .text_color(tokens::text3())
-                        .child(t!("gamesettings3-key-needs", scopes = scopes.join(", "))),
-                )
-            })
             .when(self.saving, |d| d.child(ui::spinner("gs-saving", 16.)))
             .child(
                 ui::button(

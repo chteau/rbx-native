@@ -141,13 +141,68 @@ fn members_at(
     }
 }
 
+/// gamejoin answers `500` to an unknown User-Agent, so the join says it is
+/// Studio.
+const STUDIO_UA: &str =
+    "RobloxStudio/WinInet RobloxApp/0.749.0.7491024 (GlobalDist; RobloxDirectDownload)";
+
+/// One answer of `POST gamejoin.roblox.com/v1/team-create`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudEditJoin {
+    /// `0`/`1` while the server starts, `2` once it's ready.
+    pub status: Option<i64>,
+    /// The join script (the reply's `settings`, as JSON text), once ready.
+    pub settings: Option<String>,
+    pub message: String,
+}
+
+impl crate::Client {
+    /// Starts (or finds) `place_id`'s Team Create server, signed in: one
+    /// ask; the caller polls while `status` says it is starting. This
+    /// changes server state.
+    pub fn team_create_join(
+        &self,
+        place_id: u64,
+        attempt_id: &str,
+    ) -> Result<CloudEditJoin, CloudError> {
+        let url = self.web_url("gamejoin", "/v1/team-create");
+        let body = serde_json::json!({ "placeId": place_id, "gameJoinAttemptId": attempt_id });
+        let bytes = serde_json::to_vec(&body)?;
+        let response = self.write(
+            crate::client::Auth::Session,
+            &url,
+            |agent| {
+                agent
+                    .post(&url)
+                    .content_type("application/json")
+                    .header("User-Agent", STUDIO_UA)
+            },
+            |req| req.send(&bytes[..]),
+        )?;
+        let value = crate::create_asset::answer(&url, response)?;
+        Ok(parse_join(&value))
+    }
+}
+
+fn parse_join(value: &serde_json::Value) -> CloudEditJoin {
+    CloudEditJoin {
+        status: value["status"].as_i64(),
+        settings: match &value["settings"] {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(s) => Some(s.clone()),
+            other => Some(other.to_string()),
+        },
+        message: value["message"].as_str().unwrap_or_default().to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::web::serve::serve;
 
     fn cookie() -> SessionCookie {
-        SessionCookie::new("test-cookie")
+        SessionCookie::mock()
     }
 
     #[test]
@@ -161,7 +216,7 @@ mod tests {
         );
         assert!(request
             .to_lowercase()
-            .contains("cookie: .roblosecurity=test-cookie"));
+            .contains("cookie: .roblosecurity=rbx-native-mock-session"));
     }
 
     #[test]
@@ -274,6 +329,31 @@ mod tests {
                 "{err:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_team_create_join_asks_as_studio_and_reads_the_script() {
+        let (root, served) = serve(vec![(
+            200,
+            "",
+            r#"{"status":2,"settings":{"ClientPort":0},"message":""}"#,
+        )]);
+        let client = crate::Client::with_session(SessionCookie::mock()).with_web_root(&root);
+        let join = client.team_create_join(5, "a1").unwrap();
+        assert_eq!(join.status, Some(2));
+        assert_eq!(join.settings.as_deref(), Some(r#"{"ClientPort":0}"#));
+        let request = served.join().unwrap().remove(0);
+        assert!(
+            request.starts_with("POST /gamejoin/v1/team-create "),
+            "{request}"
+        );
+        assert!(request.contains("RobloxStudio/WinInet"), "{request}");
+        let body: serde_json::Value =
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"gameJoinAttemptId": "a1", "placeId": 5})
+        );
     }
 }
 

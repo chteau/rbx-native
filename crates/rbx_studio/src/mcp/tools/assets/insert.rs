@@ -1,6 +1,5 @@
 //! `insert_asset`, with Studio's arguments and answer: downloads an asset
-//! by id through asset delivery (anonymous first, then Open Cloud's
-//! `asset-delivery-api` with the key's `legacy-asset:manage` scope) and
+//! by id through asset delivery (anonymous first, then signed in) and
 //! plans the instances it becomes. The shell grafts them into the place;
 //! nothing here writes to the DOM.
 //!
@@ -21,7 +20,7 @@ pub(super) use build::build;
 pub(crate) use build::read_model;
 use build::{holds_package_link, missing};
 
-use rbx_cloud::{AssetContent, Client, CloudError, KeyedRefusal};
+use rbx_cloud::{AssetContent, AssetRefusal, Client, CloudError};
 use rbx_dom::attributes::encode_tags;
 use rbx_dom::{Ref, Variant, WeakDom};
 use serde_json::{json, Value};
@@ -31,8 +30,6 @@ use super::{client, describe, uuid};
 use crate::mcp::Session;
 
 pub(super) const NAME: &str = "insert_asset";
-
-const DELIVERY_SCOPE: &str = "legacy-asset:manage";
 
 /// What a parse error calls a downloaded asset's bytes.
 const THE_ASSET: &str = "the asset";
@@ -228,10 +225,8 @@ pub(super) fn tagged(
 /// asset the way `InsertService:LoadAsset` does. Any other kind becomes the
 /// instance `insert_asset` makes for it.
 pub(crate) fn toolbox_fetch(asset_id: u64) -> Result<(WeakDom, String), String> {
-    // Search works keyless, but the download route answers 401 without a key.
-    let client = client().map_err(|_| {
-        "Inserting needs an Open Cloud API key: add one from Home \u{203a} Manage key.".to_owned()
-    })?;
+    // Search works signed out, but the download route answers 401.
+    let client = client()?;
     let content = client
         .asset(asset_id)
         .map_err(|err| refused(asset_id, &err))?;
@@ -320,7 +315,7 @@ impl Kind {
 }
 
 /// The asset's own name: the Creator Store's when it is listed there, the
-/// Assets API's when the key owner made it, the class otherwise.
+/// Assets API's when the signed-in user made it, the class otherwise.
 fn display_name(client: &Client, asset_id: u64, kind: Kind) -> String {
     client
         .creator_store_asset(asset_id)
@@ -343,8 +338,8 @@ fn display_name(client: &Client, asset_id: u64, kind: Kind) -> String {
 
 fn refused(asset_id: u64, err: &CloudError) -> String {
     match err {
-        CloudError::KeyedAssetRefused {
-            why: KeyedRefusal::NoAccess,
+        CloudError::AssetRefused {
+            why: AssetRefusal::NoAccess,
             ..
         } => format!(
             "Asset {asset_id} is not one your account may use: asset delivery serves your own \
@@ -353,7 +348,7 @@ fn refused(asset_id: u64, err: &CloudError) -> String {
         CloudError::Http { status: 404, .. } => {
             format!("Failed to fetch asset {asset_id}: HTTP 404 (Not Found)")
         }
-        _ => describe(err, DELIVERY_SCOPE),
+        _ => describe(err),
     }
 }
 

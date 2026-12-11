@@ -53,7 +53,7 @@ fn fetch_saved_key(
     place: u64,
     known: Option<(u64, Option<String>)>,
 ) -> Result<(Option<u64>, Option<String>), String> {
-    let client = rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config());
+    let client = rbx_cloud::Client::signed_in();
     // Version history needs a scope not every key has; without it the place
     // is just downloaded again.
     let newest = client

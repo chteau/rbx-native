@@ -1,14 +1,11 @@
 # Launcher window titles
-launcher-setup-title = Rig up publishin’
 launcher-sign-in-title = Board Roblox
 launcher-link-title = Lash to a Roblox place
-launcher-publishing-title = Roblox publishin’
 
 # Home inputs
 launcher-search-placeholder = Scour
 launcher-link-placeholder = Place ID or roblox.com/games link, arr
 launcher-owner-you = Ye
-launcher-user-fallback = Matey { $id }
 
 # Download error (capture and open flows)
 launcher-download-failed = Couldn’t haul down { $name }
@@ -34,7 +31,6 @@ launcher-picker-failed = Couldn’t open the file picker, arr
 launcher-create-loren-failed = Couldn’t forge the Loren project
 launcher-open-prompt = Open
 launcher-download-gone = The place be gone to Davy Jones
-launcher-no-key = no Open Cloud key be stowed
 
 # Recent menu
 launcher-recent-configure-experience = Rig Experience

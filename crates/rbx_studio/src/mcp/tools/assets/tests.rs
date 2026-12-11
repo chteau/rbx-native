@@ -81,8 +81,7 @@ pub(super) fn json_body(value: Value) -> (u16, Vec<u8>) {
     (200, value.to_string().into_bytes())
 }
 
-pub(super) const INTROSPECT: &str =
-    r#"{"name":"k","authorizedUserId":5,"scopes":[],"enabled":true,"expired":false}"#;
+pub(super) const WHOAMI: &str = r#"{"id":5,"name":"k","displayName":"k"}"#;
 
 /// `version 1.01` text mesh spanning 4 x 2 x 6 studs.
 pub(super) const MESH: &[u8] =
@@ -118,7 +117,7 @@ pub(super) fn deliver(type_id: u32, bytes: Vec<u8>) -> Seen {
     mock(move |target, _| match target {
         t if t.contains("/asset-delivery/") => (401, Vec::new()),
         t if t.contains("/asset-delivery-api/v1/assetId/1818") => json_body(json!({
-            "location": "@/cdn/1818",
+            "locations": [{ "location": "@/cdn/1818" }],
             "assetTypeId": type_id,
         })),
         t if t.contains("/cdn/1818") => (200, bytes.clone()),

@@ -39,7 +39,6 @@ robloxpublish-place-unknown = La subida al lugar { $place } puede haberse aplica
 robloxpublish-try-again = Reintentar
 robloxpublish-cancel = Cancelar
 # Errors
-robloxpublish-key-cannot-read = La clave de API no puede leer este lugar: necesita { $scope } en esta experiencia — Inicio › Administrar clave. ({ $error })
 robloxpublish-no-such-version = Roblox no tiene ese lugar o esa versión. ({ $error })
 robloxpublish-no-download-dir = no hay un directorio de configuración donde descargar
 robloxpublish-editor-not-started = no se pudo iniciar el editor: { $message }

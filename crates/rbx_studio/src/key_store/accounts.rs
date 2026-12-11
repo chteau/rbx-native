@@ -1,35 +1,40 @@
-//! Several Roblox accounts' Open Cloud keys, switched without pasting a key
-//! again (Settings › Account › Accounts).
+//! The Roblox accounts this editor has signed in to, switched without
+//! signing in again (Settings › Account).
 //!
-//! Each key lives in the OS credential store under its own entry
-//! ([`slot_url`]); the entry `key_store` has always used holds a copy of
-//! the active one, so everything that reads "the key" is unchanged. This
-//! index is the only plaintext part (`<config>/accounts.json`): labels and
-//! a fingerprint, never a secret.
+//! Each account's session lives in the OS credential store under its own
+//! entry ([`slot_url`]); the main session entry holds a copy of the active
+//! one. This index is the only plaintext part (`<config>/roblox_accounts.json`):
+//! user ids and names, never a secret.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
-/// One stored key.
+/// One signed-in account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Account {
     /// Never reused within one index.
     pub(crate) id: u32,
-    /// The key owner's name, once a check has read it; empty before.
+    pub(crate) user_id: u64,
     #[serde(default)]
-    pub(crate) owner: String,
-    /// The key's name on Roblox, once known; empty before.
+    pub(crate) name: String,
     #[serde(default)]
-    pub(crate) key_name: String,
-    /// The key card's line from the last check that found the key ready,
-    /// shown as is while the next one runs; empty before.
-    #[serde(default)]
-    pub(crate) ready_meta: String,
-    /// [`fingerprint`] of the secret, to recognise a key saved twice.
-    #[serde(default)]
-    pub(crate) fingerprint: String,
+    pub(crate) display_name: String,
+}
+
+impl Account {
+    pub(crate) fn label(&self) -> String {
+        label(&self.name, &self.display_name)
+    }
+}
+
+/// "Display (@name)", or the one name when they match.
+pub(crate) fn label(name: &str, display_name: &str) -> String {
+    if name.is_empty() || name == display_name {
+        display_name.to_owned()
+    } else {
+        format!("{display_name} (@{name})")
+    }
 }
 
 /// The index. Pure; `key_store` does the credential-store half.
@@ -81,39 +86,33 @@ impl Accounts {
         self.accounts.iter().find(|account| account.id == id)
     }
 
-    pub(crate) fn find(&self, fingerprint: &str) -> Option<u32> {
-        self.accounts
-            .iter()
-            .find(|account| account.fingerprint == fingerprint)
-            .map(|account| account.id)
+    pub(crate) fn active_account(&self) -> Option<&Account> {
+        self.get(self.active?)
     }
 
-    /// The account holding `fingerprint`, added (unlabelled) if new, and
-    /// made active. Returns its id and whether it was new.
-    pub(crate) fn add_active(&mut self, fingerprint: &str) -> (u32, bool) {
-        if let Some(id) = self.find(fingerprint) {
-            self.active = Some(id);
-            return (id, false);
-        }
-        let id = self.next_id;
-        self.next_id = id.saturating_add(1);
-        self.accounts.push(Account {
-            id,
-            owner: String::new(),
-            key_name: String::new(),
-            ready_meta: String::new(),
-            fingerprint: fingerprint.to_owned(),
-        });
+    /// The account of `who`, added if new, renamed to `who`'s current names
+    /// and made active. Returns its id.
+    pub(crate) fn add_active(&mut self, who: &rbx_cloud::Account) -> u32 {
+        let id = match self.accounts.iter_mut().find(|a| a.user_id == who.id) {
+            Some(account) => {
+                account.name = who.name.clone();
+                account.display_name = who.display_name.clone();
+                account.id
+            }
+            None => {
+                let id = self.next_id;
+                self.next_id = id.saturating_add(1);
+                self.accounts.push(Account {
+                    id,
+                    user_id: who.id,
+                    name: who.name.clone(),
+                    display_name: who.display_name.clone(),
+                });
+                id
+            }
+        };
         self.active = Some(id);
-        (id, true)
-    }
-
-    pub(crate) fn set_active(&mut self, id: u32) -> bool {
-        if self.get(id).is_none() {
-            return false;
-        }
-        self.active = Some(id);
-        true
+        id
     }
 
     /// Removes it; removing the active one leaves none active.
@@ -126,32 +125,6 @@ impl Accounts {
         Some(removed)
     }
 
-    /// The active account's owner name, once a check has read it.
-    pub(crate) fn active_owner(&self) -> Option<&str> {
-        let owner = self.get(self.active?)?.owner.as_str();
-        (!owner.is_empty()).then_some(owner)
-    }
-
-    /// Names the active account; empty strings leave a field as it was.
-    pub(crate) fn label_active(&mut self, owner: &str, key_name: &str, ready_meta: &str) -> bool {
-        let Some(id) = self.active else {
-            return false;
-        };
-        let Some(account) = self.accounts.iter_mut().find(|account| account.id == id) else {
-            return false;
-        };
-        if !owner.is_empty() {
-            account.owner = owner.to_owned();
-        }
-        if !key_name.is_empty() {
-            account.key_name = key_name.to_owned();
-        }
-        if !ready_meta.is_empty() {
-            account.ready_meta = ready_meta.to_owned();
-        }
-        true
-    }
-
     /// Restores the invariants a hand-edited or older file may break: ids
     /// are never handed out twice, and `active` names a stored account.
     fn normalize(&mut self) {
@@ -160,29 +133,77 @@ impl Accounts {
             .iter()
             .map(|account| account.id.saturating_add(1))
             .max()
-            .unwrap_or(1);
+            .unwrap_or(0);
         self.next_id = self.next_id.max(highest_next);
-        if let Some(id) = self.active {
-            if self.get(id).is_none() {
-                self.active = None;
-            }
+        if self.active.is_some_and(|id| self.get(id).is_none()) {
+            self.active = None;
         }
     }
 }
 
-/// SHA-256 of the secret, first 16 hex digits.
-pub(crate) fn fingerprint(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes())
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// The credential-store entry an account's key lives under.
+/// The credential-store entry an account's session lives under.
 pub(crate) fn slot_url(id: u32) -> String {
-    format!("https://apis.roblox.com/rbx-native/accounts/{id}")
+    format!("https://www.roblox.com/rbx-native/accounts/{id}")
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    fn who(id: u64, name: &str) -> rbx_cloud::Account {
+        rbx_cloud::Account {
+            id,
+            name: name.to_owned(),
+            display_name: name.to_uppercase(),
+        }
+    }
+
+    #[test]
+    fn signing_in_twice_as_one_user_keeps_one_account_with_fresh_names() {
+        let mut index = Accounts::default();
+        let first = index.add_active(&who(7, "chee"));
+        let other = index.add_active(&who(8, "alt"));
+        assert_ne!(first, other);
+        assert_eq!(index.add_active(&who(7, "renamed")), first);
+        assert_eq!(index.accounts.len(), 2);
+        assert_eq!(index.active_account().unwrap().name, "renamed");
+    }
+
+    #[test]
+    fn removing_the_active_account_leaves_none_and_ids_are_not_reused() {
+        let mut index = Accounts::default();
+        let id = index.add_active(&who(7, "chee"));
+        assert!(index.remove(id).is_some());
+        assert_eq!(index.active, None);
+        assert!(index.add_active(&who(9, "new")) > id);
+    }
+
+    #[test]
+    fn a_damaged_file_is_an_empty_index_and_a_dangling_active_is_dropped() {
+        assert_eq!(Accounts::from_json("{"), Accounts::default());
+        let index = Accounts::from_json(r#"{"accounts":[{"id":4,"user_id":1}],"active":9}"#);
+        assert_eq!(index.active, None);
+        assert_eq!(index.next_id, 5);
+    }
+
+    #[test]
+    fn the_index_holds_no_secret() {
+        let mut index = Accounts::default();
+        index.add_active(&who(7, "chee"));
+        let json = index.to_json();
+        assert!(!json.to_lowercase().contains("roblosecurity"));
+        assert_eq!(Accounts::from_json(&json), index);
+    }
+
+    #[test]
+    fn labels_name_both_names_only_when_they_differ() {
+        let account = |name: &str, display: &str| Account {
+            id: 0,
+            user_id: 1,
+            name: name.into(),
+            display_name: display.into(),
+        };
+        assert_eq!(account("chee", "Chee").label(), "Chee (@chee)");
+        assert_eq!(account("Chee", "Chee").label(), "Chee");
+    }
+}

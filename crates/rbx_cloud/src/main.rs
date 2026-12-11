@@ -1,10 +1,11 @@
-//! Command-line interface for the Roblox Cloud API: whoami, check the key's
-//! scopes, list experiences, download a place, save a place file as a new
-//! (unpublished) version, or fetch an asset by id.
+//! Command-line interface for Roblox's APIs, signed in as the session
+//! `rbxstudio` stored (Sign in with Roblox): whoami, list experiences,
+//! download a place, save a place file as a new (unpublished) version, or
+//! fetch an asset by id.
 
 use std::process::ExitCode;
 
-use rbx_cloud::{ApiKey, Client, Grant, Owner, PublishMode, Visibility};
+use rbx_cloud::{Client, Owner, PublishMode, Visibility};
 
 /// A fully parsed command line. Built before the keyring is touched, so a
 /// typo or a missing argument never unlocks the user's credential store.
@@ -12,7 +13,6 @@ use rbx_cloud::{ApiKey, Client, Grant, Owner, PublishMode, Visibility};
 enum Command {
     Help,
     Whoami,
-    Check,
     List,
     Download {
         place_id: u64,
@@ -34,7 +34,6 @@ fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command,
     match command.as_str() {
         "--help" | "-h" => Ok(Command::Help),
         "whoami" => Ok(Command::Whoami),
-        "check" => Ok(Command::Check),
         "list" => Ok(Command::List),
         "download" => Ok(Command::Download {
             place_id: next_u64_arg(&mut args, "placeId")?,
@@ -56,7 +55,7 @@ fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command,
 fn main() -> ExitCode {
     let mut args = std::env::args();
     let program = args.next().unwrap_or_else(|| "rbxcloud".to_string());
-    let usage = format!("usage: {program} <whoami|check|list|download|save|asset> [args...]");
+    let usage = format!("usage: {program} <whoami|list|download|save|asset> [args...]");
 
     let command = match parse(args, &usage) {
         Ok(Command::Help) => {
@@ -70,15 +69,15 @@ fn main() -> ExitCode {
         }
     };
 
+    rbx_cloud::session::install_stored();
     if std::env::var_os("RBX_API_KEY").is_none() {
-        ApiKey::install(rbx_cloud::keyring::stored_api_key());
+        rbx_cloud::ApiKey::install(rbx_cloud::keyring::stored_api_key());
     }
-    let client = Client::new(ApiKey::from_env_or_config());
+    let client = Client::signed_in();
 
     let result = match command {
         Command::Help => Ok(()),
         Command::Whoami => run_whoami(&client),
-        Command::Check => run_check(&client),
         Command::List => run_list(&client),
         Command::Download { place_id, out } => run_download(&client, place_id, &out),
         Command::Save {
@@ -99,54 +98,12 @@ fn main() -> ExitCode {
 }
 
 fn run_whoami(client: &Client) -> Result<(), String> {
-    let info = client.introspect().map_err(|err| err.to_string())?;
-
-    println!("name: {}", info.name);
-    println!("authorized user id: {}", info.authorized_user_id);
-    println!("enabled: {}  expired: {}", info.enabled, info.expired);
-    println!("expires: {}", info.expiration_time_utc);
-    for scope in &info.scopes {
-        let operations = scope.operations.join(",");
-        if scope.universe_ids.is_empty() {
-            println!("  scope: {} [{operations}]", scope.name);
-        } else {
-            let ids = scope
-                .universe_ids
-                .iter()
-                .map(u64::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
-            println!("  scope: {} [{operations}] universes: {ids}", scope.name);
-        }
-    }
+    let account = client.whoami().map_err(|err| err.to_string())?;
+    println!(
+        "signed in as {} (@{}, user {})",
+        account.display_name, account.name, account.id
+    );
     Ok(())
-}
-
-/// The setup wizard's pass/fail list, on stdout. Exits non-zero when a
-/// required permission is missing, so a script can gate on it.
-fn run_check(client: &Client) -> Result<(), String> {
-    let info = client.introspect().map_err(|err| err.to_string())?;
-    let report = rbx_cloud::check_scopes(&info);
-    if !report.usable {
-        println!("key is disabled or expired");
-    }
-    for check in &report.checks {
-        let status = match &check.grant {
-            Grant::Missing if check.permission.required => "FAIL".to_string(),
-            Grant::Missing => "----".to_string(),
-            Grant::Everywhere => "PASS".to_string(),
-            Grant::Universes(ids) => format!("PASS ({} universes)", ids.len()),
-        };
-        println!(
-            "{status:<20} {:<48} {}",
-            check.permission.scope, check.permission.feature
-        );
-    }
-    if report.ready() {
-        Ok(())
-    } else {
-        Err("the key is missing a required permission".to_string())
-    }
 }
 
 fn run_list(client: &Client) -> Result<(), String> {

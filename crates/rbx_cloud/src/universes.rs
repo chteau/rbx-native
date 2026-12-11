@@ -1,9 +1,9 @@
-//! `GET /cloud/v2/universes/{id}`: display name, visibility, owner and root
-//! place for one universe.
+//! `GET develop.roblox.com/v1/universes/multiget?ids={id}` as the signed-in
+//! user: display name, visibility, owner and root place for one universe.
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,24 +32,27 @@ pub struct Universe {
 }
 
 #[derive(Deserialize)]
+struct Multiget {
+    data: Vec<UniverseRaw>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct UniverseRaw {
-    #[serde(rename = "displayName")]
-    display_name: String,
+    name: String,
     #[serde(default)]
-    description: String,
-    visibility: String,
-    #[serde(default)]
-    user: Option<String>,
-    #[serde(default)]
-    group: Option<String>,
-    #[serde(rename = "rootPlace")]
-    root_place: String,
+    description: Option<String>,
+    privacy_type: String,
+    creator_type: String,
+    creator_target_id: u64,
+    root_place_id: u64,
 }
 
 impl Client {
     pub fn universe(&self, universe_id: u64) -> Result<Universe, CloudError> {
-        let url = self.apis_url(&format!("/cloud/v2/universes/{universe_id}"));
-        let response = self.get_raw(&url, true, true)?;
+        let id = universe_id.to_string();
+        let url = self.web_url("develop", "/v1/universes/multiget");
+        let response = self.get_with(&url, Auth::Session, true, |req| req.query("ids", &id))?;
         if !(200..300).contains(&response.status) {
             return Err(error::error_for_status(
                 &url,
@@ -57,89 +60,83 @@ impl Client {
                 &response.headers,
             ));
         }
-        let raw: UniverseRaw = serde_json::from_slice(&response.body)?;
+        let raw: Multiget = serde_json::from_slice(&response.body)?;
+        let raw = raw.data.into_iter().next().ok_or(CloudError::Http {
+            status: 404,
+            url: format!("{url}?ids={universe_id}"),
+        })?;
         parse_universe(raw)
     }
 }
 
 fn parse_universe(raw: UniverseRaw) -> Result<Universe, CloudError> {
-    let owner = parse_owner(raw.user.as_deref(), raw.group.as_deref())?;
-    let root_place_id = trailing_numeric_segment(&raw.root_place).ok_or_else(|| {
-        CloudError::UnexpectedShape(format!("unparseable rootPlace path: {:?}", raw.root_place))
-    })?;
+    let owner = match raw.creator_type.as_str() {
+        "User" => Owner::User(raw.creator_target_id),
+        "Group" => Owner::Group(raw.creator_target_id),
+        other => {
+            return Err(CloudError::UnexpectedShape(format!(
+                "universe creator type {other:?}"
+            )))
+        }
+    };
     Ok(Universe {
-        display_name: raw.display_name,
-        description: raw.description,
-        visibility: parse_visibility(&raw.visibility),
+        display_name: raw.name,
+        description: raw.description.unwrap_or_default(),
+        visibility: parse_visibility(&raw.privacy_type),
         owner,
-        root_place_id,
+        root_place_id: raw.root_place_id,
     })
 }
 
-fn parse_owner(user: Option<&str>, group: Option<&str>) -> Result<Owner, CloudError> {
-    if let Some(user) = user.filter(|s| !s.is_empty()) {
-        return trailing_numeric_segment(user)
-            .map(Owner::User)
-            .ok_or_else(|| {
-                CloudError::UnexpectedShape(format!("unparseable user owner path: {user:?}"))
-            });
-    }
-    if let Some(group) = group.filter(|s| !s.is_empty()) {
-        return trailing_numeric_segment(group)
-            .map(Owner::Group)
-            .ok_or_else(|| {
-                CloudError::UnexpectedShape(format!("unparseable group owner path: {group:?}"))
-            });
-    }
-    Err(CloudError::UnexpectedShape(
-        "universe response has neither a user nor a group owner".to_string(),
-    ))
-}
-
+/// develop.roblox.com's `privacyType`.
 pub(crate) fn parse_visibility(raw: &str) -> Visibility {
     match raw {
-        "PUBLIC" => Visibility::Public,
-        "PRIVATE" => Visibility::Private,
+        "Public" => Visibility::Public,
+        "Private" => Visibility::Private,
         other => Visibility::Other(other.to_string()),
     }
-}
-
-/// `"universes/123/places/456"` -> `456`. Also handles the bare
-/// `"users/925308243"` / `"groups/1"` owner path shape.
-pub(crate) fn trailing_numeric_segment(path: &str) -> Option<u64> {
-    path.rsplit('/').next()?.parse().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"{"path":"universes/6053515322","displayName":"Pebble's Liminal Playground","description":"","user":"users/925308243","visibility":"PRIVATE","rootPlace":"universes/6053515322/places/17675488706","templateRootPlace":""}"#;
+    /// Seen live on the Play sandbox, 2026-12-11.
+    const SAMPLE: &str = r#"{"data":[{"id":10776694308,"name":"RbxNative Sandbox","description":"Play sandbox.","isArchived":false,"rootPlaceId":91999266447328,"isActive":false,"privacyType":"Private","creatorType":"User","creatorTargetId":925308243,"creatorName":"Cheeteau","created":"2026-11-14T19:10:09.777Z","updated":"2026-11-16T16:43:30.443Z","audiences":[1]}]}"#;
 
     #[test]
-    fn parses_the_real_universe_payload() {
-        let raw: UniverseRaw = serde_json::from_str(SAMPLE).unwrap();
-        let universe = parse_universe(raw).unwrap();
-
-        assert_eq!(universe.display_name, "Pebble's Liminal Playground");
+    fn parses_the_real_multiget_payload() {
+        let raw: Multiget = serde_json::from_str(SAMPLE).unwrap();
+        let universe = parse_universe(raw.data.into_iter().next().unwrap()).unwrap();
+        assert_eq!(universe.display_name, "RbxNative Sandbox");
+        assert_eq!(universe.description, "Play sandbox.");
         assert_eq!(universe.visibility, Visibility::Private);
         assert_eq!(universe.owner, Owner::User(925308243));
-        assert_eq!(universe.root_place_id, 17675488706);
+        assert_eq!(universe.root_place_id, 91999266447328);
     }
 
     #[test]
-    fn parses_a_group_owned_universe() {
-        let raw = UniverseRaw {
-            description: String::new(),
-            display_name: "Group Place".to_string(),
-            visibility: "PUBLIC".to_string(),
-            user: None,
-            group: Some("groups/42".to_string()),
-            root_place: "universes/1/places/2".to_string(),
-        };
+    fn a_group_universe_without_description_parses() {
+        let raw: UniverseRaw = serde_json::from_str(
+            r#"{"name":"G","description":null,"privacyType":"Public","creatorType":"Group","creatorTargetId":42,"rootPlaceId":2}"#,
+        )
+        .unwrap();
         let universe = parse_universe(raw).unwrap();
         assert_eq!(universe.owner, Owner::Group(42));
         assert_eq!(universe.visibility, Visibility::Public);
+        assert_eq!(universe.description, "");
+    }
+
+    #[test]
+    fn an_unknown_creator_type_is_an_unexpected_shape() {
+        let raw: UniverseRaw = serde_json::from_str(
+            r#"{"name":"X","privacyType":"Public","creatorType":"Alien","creatorTargetId":1,"rootPlaceId":2}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            parse_universe(raw),
+            Err(CloudError::UnexpectedShape(_))
+        ));
     }
 
     #[test]
@@ -148,47 +145,5 @@ mod tests {
             parse_visibility("SOMETHING_NEW"),
             Visibility::Other("SOMETHING_NEW".to_string())
         );
-    }
-
-    #[test]
-    fn missing_owner_is_an_unexpected_shape_error() {
-        let raw = UniverseRaw {
-            description: String::new(),
-            display_name: "No Owner".to_string(),
-            visibility: "PUBLIC".to_string(),
-            user: None,
-            group: None,
-            root_place: "universes/1/places/2".to_string(),
-        };
-        assert!(matches!(
-            parse_universe(raw),
-            Err(CloudError::UnexpectedShape(_))
-        ));
-    }
-
-    #[test]
-    fn malformed_root_place_path_is_an_unexpected_shape_error() {
-        let raw = UniverseRaw {
-            description: String::new(),
-            display_name: "Bad Root".to_string(),
-            visibility: "PUBLIC".to_string(),
-            user: Some("users/1".to_string()),
-            group: None,
-            root_place: "not-a-path".to_string(),
-        };
-        assert!(matches!(
-            parse_universe(raw),
-            Err(CloudError::UnexpectedShape(_))
-        ));
-    }
-
-    #[test]
-    fn trailing_numeric_segment_extracts_the_last_path_component() {
-        assert_eq!(
-            trailing_numeric_segment("universes/6053515322/places/17675488706"),
-            Some(17675488706)
-        );
-        assert_eq!(trailing_numeric_segment("users/925308243"), Some(925308243));
-        assert_eq!(trailing_numeric_segment(""), None);
     }
 }

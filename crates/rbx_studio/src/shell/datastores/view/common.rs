@@ -17,6 +17,10 @@ use super::super::json_tree::{self, Kind};
 use super::super::state::{Load, Problem, TreeTarget, ValueView};
 use super::super::{fetch, DataStoresWindow};
 
+/// Creator Hub's API Keys page: data stores are a key-only route (no
+/// signed-in one exists yet), so the panel says where a key comes from.
+const API_KEYS_URL: &str = "https://create.roblox.com/dashboard/credentials";
+
 pub(super) fn problem_panel(problem: &Problem, cx: &mut Context<DataStoresWindow>) -> AnyElement {
     let (title, detail, scope) = match problem {
         Problem::MissingScope { scope } => (
@@ -61,30 +65,15 @@ pub(super) fn problem_panel(problem: &Problem, cx: &mut Context<DataStoresWindow
         }))
         .when(keyed, |d| {
             d.child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(
-                        ui::button(
-                            "ds-problem-manage",
-                            t!("datastores2-manage-key"),
-                            Weight::Secondary,
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.manage_key(cx))),
+                h_flex().gap(px(8.)).child(
+                    ui::button(
+                        "ds-problem-dashboard",
+                        t!("datastores2-open-dashboard"),
+                        Weight::Ghost,
+                        true,
                     )
-                    .child(
-                        ui::button(
-                            "ds-problem-dashboard",
-                            t!("datastores2-open-dashboard"),
-                            Weight::Ghost,
-                            true,
-                        )
-                        .on_click(
-                            cx.listener(|_, _, _, cx| {
-                                cx.open_url(rbx_cloud::DASHBOARD_API_KEYS_URL)
-                            }),
-                        ),
-                    ),
+                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(API_KEYS_URL))),
+                ),
             )
         })
         .into_any_element()

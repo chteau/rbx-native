@@ -17,6 +17,6 @@ animation2-joints-many = { $n } de juntas
 # Caixa de diálogo de importação por ID de ativo
 animation2-id-placeholder = rbxassetid://… ou o número
 animation2-id-title = Importar por ID de ativo
-animation2-id-describe = Baixa uma animação publicada e a abre aqui, sem salvar. Suas animações privadas são baixadas usando a chave do Open Cloud armazenada.
+animation2-id-describe = Baixa uma animação publicada e a abre aqui, sem salvar. Suas próprias animações privadas são baixadas com a sua conexão do Roblox.
 animation2-cancel = Cancelar
 animation2-import = Importar

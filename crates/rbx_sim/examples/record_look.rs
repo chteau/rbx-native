@@ -58,8 +58,10 @@ fn main() {
         .expect("serialize");
         let key = rbx_cloud::ApiKey::from_env_or_config()
             .or_else(rbx_cloud::keyring::stored_api_key)
-            .expect("no API key: set RBX_API_KEY or run rbxstudio's key wizard");
-        let client = rbx_cloud::Client::new(Some(key));
+            .expect("no API key: publishing live still needs RBX_API_KEY");
+        // Publishing live needs the key; restarting the servers signs in.
+        rbx_cloud::session::install_stored();
+        let client = rbx_cloud::Client::signed_in().with_api_key(key);
         let version = client
             .publish_place(universe, place, &bytes, rbx_cloud::PublishMode::Published)
             .expect("publish");

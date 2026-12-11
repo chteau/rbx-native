@@ -2,9 +2,6 @@
 gamesettings3-saved-before = Salvo antes disso: { $parts }.
 gamesettings3-part-experience = as configurações da experiência
 gamesettings3-part-root-place = o lugar raiz
-gamesettings3-no-key = Nenhuma chave de API do Open Cloud configurada. Adicione uma em Início › Gerenciar chave.
-gamesettings3-key-cant-read = Esta chave de API não consegue ler esta experiência. Verifique se ela tem acesso em Início › Gerenciar chave. ({ $err })
-gamesettings3-key-needs-scope = Esta chave precisa de { $scope } nesta experiência — Início › Gerenciar chave.
 gamesettings3-not-found = Não existe essa experiência ou lugar.
 gamesettings3-open-in-team-create = O lugar está aberto no Team Create; feche-o lá primeiro.
 # Validação de entrada
@@ -35,7 +32,7 @@ gamesettings3-title = Configurações do jogo
 gamesettings3-on-roblox = No Roblox
 gamesettings3-open-cloud-line = Salvo na experiência ao vivo pelo Open Cloud.
 gamesettings3-roblox-sign-in = Login no Roblox
-gamesettings3-sign-in-line = Salvo na experiência ao vivo com seu login no Roblox, não com a chave de API.
+gamesettings3-sign-in-line = Salvo na experiência ao vivo com a sua conexão do Roblox.
 gamesettings3-listing = Listagem
 gamesettings3-in-place-file = Neste arquivo do lugar
 gamesettings3-place-file = Arquivo do lugar
@@ -43,7 +40,6 @@ gamesettings3-place-file-line = Salvo com este arquivo; o Roblox o vê quando o 
 gamesettings3-unreachable = Inacessível daqui
 gamesettings3-save = Salvar
 gamesettings3-cancel = Cancelar
-gamesettings3-key-needs = Chave requer { $scopes }
 # Jogabilidade
 gamesettings3-playability = Quem pode jogar
 gamesettings3-playability-describe = Experiências privadas só permitem você e quem pode editá-las. Tornar privada desconecta todos dos servidores.

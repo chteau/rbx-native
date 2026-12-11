@@ -1,16 +1,11 @@
 # Avatar import › download log
-rig2-route-keyed = Asset downloads: anonymous first, then the Open Cloud key from { $source } when Roblox refuses
-rig2-route-anonymous = Asset downloads: anonymous first, then nothing (no Open Cloud key is stored)
-rig2-served-keyed = Asset { $id }: served the stored key
+rig2-route-anonymous = Asset downloads: anonymous first, then nothing (not signed in)
 rig2-served-anonymous = Asset { $id }: served anonymously
 rig2-asset-failed = Asset { $id }: { $why }
 # Download errors
-rig2-download-auth = HTTP 401: Roblox serves this only to a signed-in account, and no Open Cloud key is stored (Home › Manage key; it needs { $scope })
-rig2-download-missing-scope = HTTP { $status }: the stored key lacks the { $scope } permission: add { $scope } at { $page } (edit the key, add the legacy-asset system, operation Manage)
-rig2-download-limited-scope = HTTP { $status }: the stored key grants { $scope } only for specific experiences, which do not cover this asset: edit the key at { $page } to allow it for every experience
-rig2-download-invalid-key = HTTP { $status }: Roblox rejected the stored key ({ $detail }); it may be revoked, expired or limited to another IP address: check it at { $page }
-rig2-download-no-access = HTTP { $status }: not publicly downloadable, and the stored key’s account may not read it: Roblox releases clothing and items only to accounts that own or created them ({ $detail })
-rig2-download-forbidden = HTTP { $status }: not publicly downloadable, and the stored Open Cloud key’s account may not read it either
+rig2-download-auth = HTTP 401: Roblox serves this only to a signed-in account. Sign in from Settings › Account
+rig2-download-no-access = HTTP { $status }: not publicly downloadable, and the signed-in account may not read it: Roblox releases clothing and items only to accounts that own or created them ({ $detail })
+rig2-download-forbidden = HTTP { $status }: not publicly downloadable, and the signed-in account may not read it either
 rig2-download-gone = HTTP 404: deleted or moderated
 rig2-download-rate-limited = HTTP 429: Roblox is rate limiting downloads
 # Avatar request errors

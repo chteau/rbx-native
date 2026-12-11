@@ -1,9 +1,7 @@
 # Local Run › player avatar
-localrun2-noob-no-key = Not signed in (no Open Cloud key): playin’ as the noob
 localrun2-playing-as = Playin’ as { $name }
 localrun2-fetch-failed-cached = Yer avatar couldn’t be fetched ({ $why }): playin’ as { $name } from the cache
 localrun2-fetch-failed-noob = Yer avatar couldn’t be fetched ({ $why }) and none be cached: playin’ as the noob
-localrun2-key-refused = The Open Cloud key be refused ({ $err }): playin’ as the noob
 localrun2-offline-cached = Offline: playin’ as { $name } from the cache
 localrun2-offline-noob = Offline with no cached avatar: playin’ as the noob
 # Offline pack

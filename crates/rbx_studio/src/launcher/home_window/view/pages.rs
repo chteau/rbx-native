@@ -62,7 +62,9 @@ impl HomeWindow {
         v_flex()
             .gap(px(20.))
             .child(self.page_head(t!("launcher3-home"), grid, false, cx))
-            .when(!self.has_key(), |this| this.child(self.no_key_banner(cx)))
+            .when(!self.signed_in(), |this| {
+                this.child(self.sign_in_banner(cx))
+            })
             .child(
                 v_flex()
                     .gap(px(12.))
@@ -86,7 +88,7 @@ impl HomeWindow {
                         .child(self.recent_body(&recent, grid, false, cx)),
                 )
             })
-            .when(self.has_key(), |this| {
+            .when(self.signed_in(), |this| {
                 let see_all = self.see_all("games-see-all", Page::MyGames, cx);
                 let body: AnyElement = match &self.games {
                     Games::Loading => self.skeleton_row(grid, grid.columns).into_any_element(),
@@ -105,9 +107,9 @@ impl HomeWindow {
             .into_any_element()
     }
 
-    pub(super) fn no_key_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        // A keychain that never answered at startup may still hold a key,
-        // so the banner says that rather than "no key yet".
+    pub(super) fn sign_in_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        // A keychain that never answered at startup may still hold the
+        // sign-in, so the banner says that rather than "not signed in".
         let stalled = crate::key_store::stalled();
         let (eyebrow, title) = if stalled {
             (
@@ -116,8 +118,8 @@ impl HomeWindow {
             )
         } else {
             (
-                t!("launcher3-banner-no-key-eyebrow"),
-                t!("launcher3-banner-no-key-title"),
+                t!("launcher3-banner-signed-out-eyebrow"),
+                t!("launcher3-banner-signed-out-title"),
             )
         };
         h_flex()
@@ -157,25 +159,19 @@ impl HomeWindow {
                             } else if self.pick.is_some() {
                                 t!("launcher3-banner-pick-body")
                             } else {
-                                t!("launcher3-banner-no-key-body")
+                                t!("launcher3-banner-signed-out-body")
                             }),
                     )
                     .child(
                         h_flex().gap(px(8.)).mt(px(6.)).child(
                             ui::icon_button(
-                                "banner-set-up",
-                                "key-round",
-                                if self.pick.is_some() {
-                                    t!("launcher3-manage-key")
-                                } else {
-                                    t!("launcher3-set-up-key")
-                                },
+                                "banner-sign-in",
+                                "log-in",
+                                t!("launcher3-sign-in"),
                                 Weight::Primary,
                                 false,
                             )
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.set_up_key(window, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
                         ),
                     ),
             )

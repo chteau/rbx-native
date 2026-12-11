@@ -6,5 +6,5 @@ plugins-still-looking = Ainda lendo as pastas de plugins. Se o sistema perguntar
 plugins-search-placeholder = Pesquisar plugins na Creator Store
 plugins-free-only = Só é possível instalar plugins gratuitos.
 plugins-download-offline = Você está offline, então não é possível baixar.
-plugins-download-sign-in = O Roblox exige que você esteja conectado para baixar plugins: adicione uma chave Open Cloud em Início › Gerenciar chave.
+plugins-download-sign-in = O Roblox quer que você esteja conectado para baixar plugins: entre em Configurações › Conta.
 plugins-not-a-plugin = O ativo { $id } não é um plugin (tipo { $kind }).

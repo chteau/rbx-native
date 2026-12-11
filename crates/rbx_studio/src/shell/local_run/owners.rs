@@ -94,7 +94,7 @@ impl StudioOwners {
 impl AssetOwners for StudioOwners {
     fn owners(&self, universe: u64) -> Result<Creators, String> {
         self.resolve(universe, || {
-            rbx_cloud::Client::new(rbx_cloud::ApiKey::from_env_or_config())
+            rbx_cloud::Client::signed_in()
                 .asset_owners(universe)
                 .map(|o| Creators {
                     users: o.users,

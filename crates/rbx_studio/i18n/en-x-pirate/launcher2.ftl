@@ -16,7 +16,6 @@ launcher2-downloading = Haulin’ down…
 launcher2-opening-title = Openin’ { $name }
 launcher2-downloading-body = Haulin’ down the published place. It opens in the editor when it be done.
 launcher2-opening-body = Loadin’ the place into the editor.
-launcher2-manage-key = Tend key
 launcher2-close = Batten down
 launcher2-try-again = Have another go
 launcher2-error-download-body = Roblox refused the download. Yer local copy, if ye have one, wasn’t changed.
@@ -32,7 +31,7 @@ launcher2-group-fallback = Crew { $id }
 launcher2-group-empty = This crew has no public experiences.
 launcher2-no-match = No experience matches, matey.
 launcher2-empty-title = No experiences to show, arr
-launcher2-empty-body = Yer key spies every experience ye own, public and private. Publish a new place, or add one ye can edit by its place ID or link.
+launcher2-empty-body = Yer account sees every experience ye own, public an’ private. Publish a new place, or add one ye can edit by its place ID or link.
 launcher2-updating = Updatin’…
 launcher2-open-all-places = Open every place as one game, arr
 launcher2-open-dashboard-tooltip = Open on the Creator Dashboard, matey
@@ -56,16 +55,9 @@ launcher2-create-title = Forge new experience
 launcher2-create-body = Roblox makes a private experience with one start place, then this file be published to it.
 
 # My Games › notes and add by link
-launcher2-private-hidden-title = Private experiences be hidden
-launcher2-private-hidden-body = Yer key can’t read yer inventory, so Roblox only lists yer public experiences. Add Inventory → Read to the key on the Creator Dashboard, then check it again. Or add one game by its place ID or link.
 launcher2-link-invalid = That ain’t a place ID or a Roblox game link.
 launcher2-link-no-place = No place with ID { $id }, matey.
-launcher2-link-no-access = Yer key can’t open this place. It ain’t yers, or the key be restricted to other experiences.
+launcher2-link-no-access = Yer account can’t open this place. It ain’t yers, an’ nobody shared it with ye.
 launcher2-link-unreachable = Couldn’t reach Roblox. Check yer connection and have another go.
 launcher2-resolving = Huntin’…
 launcher2-add = Add
-launcher2-groups-off-title = Crew experiences be off
-# Shown around the scope name: "Add <scope> to your key…"
-launcher2-groups-off-before-scope = Add
-launcher2-groups-off-after-scope = to yer key to list the games o’ crews ye manage.
-launcher2-open-dashboard = Open Creator Dashboard, arr

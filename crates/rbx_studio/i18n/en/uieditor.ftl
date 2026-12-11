@@ -26,7 +26,6 @@ uieditor-figma-no-cache = No cache directory
 uieditor-figma-fixture-no-node = No node { $id } in the fixture
 uieditor-figma-no-picture = Figma has no picture of that node
 uieditor-figma-no-reference = No reference render offline
-uieditor-figma-no-key = No Open Cloud API key is set up. Add one from Home › Manage key.
 
 # Figma window
 uieditor-figma-title = Import from Figma

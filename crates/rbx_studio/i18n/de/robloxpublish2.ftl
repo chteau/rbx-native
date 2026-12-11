@@ -1,12 +1,11 @@
 # Upload-Warnungen und -Ablehnungen
 robloxpublish2-not-updated = Hinweis: Roblox aktualisiert { $classes }-Instanzen durch diesen Upload nicht — Änderungen daran werden erst live, wenn aus Roblox Studio veröffentlicht wird.
 robloxpublish2-rejected-file = Roblox hat die Ortdatei abgelehnt.
-robloxpublish2-key-invalid = Der API-Schlüssel ist für diesen Ort ungültig: Er benötigt universe-places:write für dieses Erlebnis, oder er ist abgelaufen oder widerrufen — Start › Schlüssel verwalten.
 robloxpublish2-not-allowed = Veröffentlichen ist für diesen Ort nicht erlaubt.
 robloxpublish2-not-found = Der Ort oder sein Erlebnis existiert nicht.
 robloxpublish2-busy = Roblox ist mit diesem Ort beschäftigt, meist wegen einer offenen Team Create-Sitzung. Versuchen Sie es in ein paar Minuten erneut.
 robloxpublish2-wrong-experience = Der Ort gehört nicht zu diesem Erlebnis.
-robloxpublish2-no-key = Es ist kein Open Cloud-API-Schlüssel eingerichtet. Fügen Sie einen unter Start › Schlüssel verwalten hinzu.
+robloxpublish2-no-key = Live-Veröffentlichen braucht noch einen Open-Cloud-API-Schlüssel: Roblox hat dafür noch keinen Weg mit Anmeldung. Setzen Sie RBX_API_KEY oder speichern Sie stattdessen.
 robloxpublish2-saving = Speichern bei Roblox
 robloxpublish2-saved = Bei Roblox gespeichert
 robloxpublish2-publishing = Veröffentlichen bei Roblox

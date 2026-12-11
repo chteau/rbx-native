@@ -13,7 +13,7 @@ misc2-presence-idle = Ehan
 misc2-presence-editing-app = Oc'h aozañ e RbxNative
 misc2-presence-editing = Oc'h aozañ { $place }
 # Kalvez anaoudegezhioù
-misc2-key-account-missing = N'emañ ket alc'hwez ar gont-se er c'hlaouier reizhiad ken.
+misc2-key-account-missing = N'emañ ket kevreañ ar gont-se en alc'hwezaoueg ar reizhiad ken.
 misc2-keychain-find-failed = c'hwitet eo bet klask ar c'hlaouier: { $status }
 misc2-keychain-delete-failed = c'hwitet eo bet dilemel ar ger-tremen: { $status }
 # Gwiskadoù ha notennoù

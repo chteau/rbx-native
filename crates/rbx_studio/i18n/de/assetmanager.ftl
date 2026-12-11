@@ -12,8 +12,6 @@ assetmanager-kind-package = Paket
 assetmanager-kind-decal = Decal
 assetmanager-kind-plugin = Plugin
 # Errors
-assetmanager-no-key = Kein Open Cloud-API-Schlüssel eingerichtet: Fügen Sie einen über Start › Schlüssel verwalten hinzu.
-assetmanager-key-scope = { $error } (der Schlüssel benötigt user.inventory-item:read)
 assetmanager-offline = Sie sind offline
 assetmanager-unnamed = Asset { $id }
 # Dock

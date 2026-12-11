@@ -1,8 +1,3 @@
-# Settings › Account › Remove key
-settingswindow4-remove-key = Retirer la clé
-settingswindow4-remove-key-question = Retirer cette clé de RbxNative ? Elle est supprimée du trousseau de votre système, et l’Accueil vous redemande une clé. Elle reste valable sur Roblox tant que vous ne la révoquez pas sur le Creator Dashboard.
-settingswindow4-cancel = Annuler
-settingswindow4-remove-key-failed = Impossible de retirer la clé du trousseau de votre système : { $error }
 # Rows
 settingswindow4-reset-default = Rétablir la valeur par défaut
 # Navigation: page names

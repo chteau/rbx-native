@@ -51,7 +51,9 @@ fn main() {
     let key = rbx_cloud::ApiKey::from_env_or_config()
         .or_else(rbx_cloud::keyring::stored_api_key)
         .expect("no API key");
-    let client = rbx_cloud::Client::new(Some(key));
+    // Publishing live needs the key; restarting the servers signs in.
+    rbx_cloud::session::install_stored();
+    let client = rbx_cloud::Client::signed_in().with_api_key(key);
     let database = rbx_reflection::ReflectionDatabase::shared();
     let mut failed = false;
 

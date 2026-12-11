@@ -1,5 +1,5 @@
 //! Home: New / Recent / My Games, the sidebar with its
-//! key card, and the open flow, LocalCopy, Downloading, DownloadError,
+//! account card, and the open flow, LocalCopy, Downloading, DownloadError,
 //! that ends in the editor. State and flows live here; the pages are drawn
 //! in `view`.
 
@@ -13,7 +13,7 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::component::{IndexPath, Root};
 use gpui_kit::*;
-use rbx_cloud::{Experience, Experiences, Grant, KeyReport};
+use rbx_cloud::{Experience, Experiences};
 
 use super::cache::GamesCache;
 use super::{fixtures, Boot};
@@ -37,16 +37,15 @@ pub(super) enum Page {
     MyGames,
 }
 
-/// What Home knows about the stored key.
-pub(super) enum KeyState {
+/// What Home knows about the Roblox sign-in.
+pub(super) enum SignIn {
     Missing,
     Checking,
     Ready {
         owner: String,
-        report: KeyReport,
     },
-    /// Stored, but the check failed (refused, network), Home still lists
-    /// what it can.
+    /// Signed in, but the check failed (network), Home still lists what it
+    /// can.
     Unchecked,
 }
 
@@ -113,7 +112,7 @@ pub(crate) struct HomeWindow {
     /// more copies of it.
     pub(super) opening: bool,
     pub(super) page: Page,
-    pub(super) key: KeyState,
+    pub(super) account: SignIn,
     /// The account's name from the last check that reached Roblox, for the
     /// sidebar card while this launch's check is running or can't run.
     pub(super) known_owner: Option<String>,
@@ -132,8 +131,7 @@ pub(crate) struct HomeWindow {
     pub(super) search: Entity<InputState>,
     pub(super) link: Entity<InputState>,
     pub(super) link_state: LinkState,
-    /// The "Add by link" field row, when the note that normally holds it is
-    /// hidden (see [`HomeWindow::note_visible`]).
+    /// The "Add by link" field row, opened from the page head.
     pub(super) link_open: bool,
     /// Whether the link field has the caret: unfocused, a long link shows
     /// ellipsized instead of clipped (the kit's input can only scroll).
@@ -142,12 +140,12 @@ pub(crate) struct HomeWindow {
     /// Bumped per open, so Cancel drops a download still in flight.
     pub(super) serial: u64,
     pub(super) handle: AnyWindowHandle,
-    /// The key's account, once checked: whose cache file is in use.
+    /// The signed-in account, once checked: whose cache file is in use.
     pub(super) user_id: Option<u64>,
     pub(super) cache: GamesCache,
     /// A cached listing is showing while the fresh one loads.
     pub(super) refreshing: bool,
-    /// My Games' owner filter: `None` is the key's own account, `Some` a
+    /// My Games' owner filter: `None` is the signed-in account, `Some` a
     /// group id.
     pub(super) owner: Option<u64>,
     /// The group whose games are being fetched.
@@ -249,7 +247,7 @@ impl HomeWindow {
                 Ok("games") => Page::MyGames,
                 _ => Page::Home,
             },
-            key: KeyState::Missing,
+            account: SignIn::Missing,
             known_owner: None,
             games: Games::Loading,
             icons: HashMap::new(),
@@ -294,8 +292,8 @@ impl HomeWindow {
     }
 
     /// Draws again whenever the network comes or goes: what needs Roblox is
-    /// greyed out offline (`crate::offline`), and checks the key again when
-    /// it comes back.
+    /// greyed out offline (`crate::offline`), and checks the sign-in again
+    /// when it comes back.
     /// Home opens before any editor, so it starts the network watch.
     fn follow_network(&mut self, cx: &mut Context<Self>) {
         rbx_net::watch();
@@ -308,9 +306,10 @@ impl HomeWindow {
                 let now = rbx_net::status();
                 let was = std::mem::replace(&mut net, now);
                 let alive = this.update(cx, |this, cx| {
-                    // Back online: a key check that couldn't reach Roblox
+                    // Back online: a sign-in check that couldn't reach Roblox
                     // runs again, rather than saying so until Home reopens.
-                    if was.offline() && !now.offline() && matches!(this.key, KeyState::Unchecked) {
+                    if was.offline() && !now.offline() && matches!(this.account, SignIn::Unchecked)
+                    {
                         this.reload(cx);
                     }
                     if was != now {
@@ -383,50 +382,14 @@ impl HomeWindow {
         }
     }
 
-    /// The report's grants, when the key was checked.
-    fn report(&self) -> Option<&KeyReport> {
-        match &self.key {
-            KeyState::Ready { report, .. } => Some(report),
-            _ => None,
-        }
-    }
-
-    fn granted(&self, scope: &str) -> bool {
-        self.report().is_some_and(|report| {
-            report
-                .checks
-                .iter()
-                .any(|c| c.permission.scope == scope && c.grant.granted())
-        })
-    }
-
-    /// The partial-listing note shows unless My Games is already complete:
-    /// the key lists private experiences through the Inventory API, or
-    /// every scope it holds is restricted to named universes.
-    pub(super) fn note_visible(&self) -> bool {
-        // Nothing to say until the key has been checked.
-        let Some(report) = self.report() else {
-            return false;
-        };
-        let all_restricted = report
-            .checks
-            .iter()
-            .filter(|c| c.grant.granted())
-            .all(|c| matches!(c.grant, Grant::Universes(_)));
-        !self.granted("user.inventory-item:read") && !all_restricted
-    }
-
-    pub(super) fn groups_off(&self) -> bool {
-        self.report().is_some() && !self.granted("legacy-group:manage")
-    }
-
-    pub(super) fn has_key(&self) -> bool {
-        !matches!(self.key, KeyState::Missing)
+    pub(super) fn signed_in(&self) -> bool {
+        !matches!(self.account, SignIn::Missing)
     }
 }
 
-/// Re-reads the key and My Games in every open Home window: the Keychain
-/// answered after startup stopped waiting on it.
+/// Re-reads the sign-in and My Games in every open Home window: the
+/// Keychain answered after startup stopped waiting on it, or someone signed
+/// in or out.
 pub(crate) fn reload_all(cx: &mut App) {
     for window in cx.windows() {
         let Some(root) = window.downcast::<Root>() else {

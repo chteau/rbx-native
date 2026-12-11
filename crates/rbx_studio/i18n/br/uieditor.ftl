@@ -26,7 +26,6 @@ uieditor-figma-no-cache = Teuliad krubuilh ebet
 uieditor-figma-fixture-no-node = Skoulm { $id } ebet er staliadur
 uieditor-figma-no-picture = N’eus skeudenn ebet eus ar skoulm-se gant Figma
 uieditor-figma-no-reference = Rentadur dave ebet ezlinenn
-uieditor-figma-no-key = N’eus alc'hwez API Open Cloud ebet. Ouzhpennit unan eus Degemer › Merañ an alc'hwez.
 
 # Prenestr Figma
 uieditor-figma-title = Enporzhiañ eus Figma

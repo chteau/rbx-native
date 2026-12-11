@@ -2,7 +2,7 @@
 //! entry, a file or a new place, adding by link, and the key windows.
 
 use crate::home::{self, OpenError, Opened, RecentPlace, Template};
-use rbx_cloud::{ApiKey, Client, CloudError, Experience};
+use rbx_cloud::{Client, CloudError, Experience};
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -71,7 +71,7 @@ impl HomeWindow {
                 .background_spawn({
                     let experience = experience.clone();
                     async move {
-                        let client = Client::new(Some(stored_key()?));
+                        let client = signed_in()?;
                         home::open_experience(&client, &experience, replace)
                     }
                 })
@@ -120,7 +120,7 @@ impl HomeWindow {
                 .background_spawn({
                     let experience = experience.clone();
                     async move {
-                        let client = Client::new(Some(stored_key()?));
+                        let client = signed_in()?;
                         home::open_whole_game(&client, &experience)
                     }
                 })
@@ -359,14 +359,14 @@ impl HomeWindow {
             cx.notify();
             return;
         };
-        let Some(key) = ApiKey::from_env_or_config() else {
+        let client = Client::signed_in();
+        if !client.is_signed_in() {
             self.link_state = LinkState::NoAccess;
             cx.notify();
             return;
-        };
+        }
         self.link_state = LinkState::Resolving;
         cx.notify();
-        let client = Client::new(Some(key));
         let _ = window;
         cx.spawn_in(window, async move |this, cx| {
             let found = cx
@@ -394,32 +394,24 @@ impl HomeWindow {
         .detach();
     }
 
-    pub(super) fn manage_key(&mut self, cx: &mut Context<Self>) {
-        let this = cx.entity().downgrade();
-        crate::launcher::open_publishing(
-            move |cx| {
-                let _ = this.update(cx, |this, cx| this.reload(cx));
-            },
-            cx,
-        );
+    /// Settings › Account: who is signed in, switching and signing out.
+    pub(super) fn account_settings(&mut self, cx: &mut Context<Self>) {
+        crate::open_settings_from_home(Some("account"), cx);
     }
 
-    /// Home without a key: back to the wizard, which comes back here.
-    /// The game picker has no Home to come back to, so it opens Roblox
-    /// publishing (Home › Manage key) instead.
-    pub(super) fn set_up_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// "Sign in with Roblox", which comes back here. The game picker has no
+    /// Home to come back to, so the window opens over it and reloads it.
+    pub(super) fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let plan = crate::launcher::setup::SetupPlan::SIGN_IN;
         if self.pick.is_some() {
-            return self.manage_key(cx);
+            let this = cx.entity().downgrade();
+            let reload: crate::launcher::Finish = std::rc::Rc::new(move |cx: &mut App| {
+                let _ = this.update(cx, |this, cx| this.reload(cx));
+            });
+            crate::launcher::open_wizard(self.boot.clone(), plan, Some(reload), false, cx);
+            return;
         }
-        if crate::launcher::open_wizard(
-            self.boot.clone(),
-            crate::launcher::setup::SetupPlan::KEY_ONLY,
-            None,
-            true,
-            cx,
-        )
-        .is_some()
-        {
+        if crate::launcher::open_wizard(self.boot.clone(), plan, None, true, cx).is_some() {
             window.remove_window();
         }
     }
@@ -479,12 +471,17 @@ fn download_reason(status: Option<u16>, message: &str) -> String {
     }
 }
 
-/// The stored key, or the error the download dialog shows without one.
-fn stored_key() -> Result<ApiKey, OpenError> {
-    ApiKey::from_env_or_config().ok_or_else(|| OpenError {
-        status: None,
-        message: t!("launcher-no-key").to_string(),
-    })
+/// The signed-in client, or the error the download dialog shows signed out.
+fn signed_in() -> Result<Client, OpenError> {
+    let client = Client::signed_in();
+    if client.is_signed_in() {
+        Ok(client)
+    } else {
+        Err(OpenError {
+            status: None,
+            message: t!("launcher-signed-out").to_string(),
+        })
+    }
 }
 
 #[cfg(test)]

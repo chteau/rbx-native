@@ -66,9 +66,9 @@ datastores-discarded-many = Dilezet { $n } a elfennoù.
 
 # Kudennoù Open Cloud
 datastores-not-found = N'eo ket bet kavet.
-datastores-key-refused = Roblox en deus nac'het an alc'hwez API. Gwiriit anezhañ e Degemer › Merañ an alc'hwez.
-datastores-missing-scope = An alc'hwez API n'en deus ket an aotre { $scope }, pe an tremen d'ar c'hoari-mañ. Ouzhpennit anezhañ e Degemer › Merañ an alc'hwez.
-datastores-no-key = Alc'hwez API Open Cloud ebet arventennet. Ouzhpennit unan e Degemer › Merañ an alc'hwez.
+datastores-key-refused = Roblox en deus nac'het an alc'hwez API Open Cloud (RBX_API_KEY, pe an hini enrollet gant ur stumm koshoc'h).
+datastores-missing-scope = N'en deus ket an alc'hwez API an aotre { $scope }, pe an tremen d'an esperiañs-mañ. Ouzhpennit anezhañ war Creator Hub.
+datastores-no-key = Alc'hwez API Open Cloud ebet: n'en deus ket Roblox un hent kevreet evit an data stores c'hoazh. Lakait RBX_API_KEY gant un alc'hwez a-raok loc'hañ RbxNative.
 datastores-rate-limited = Roblox a vevenn feur ar c'hoari-mañ; gortozit ur pennadig hag adklaskit.
 datastores-changed-detail = Cheñchet eo abaoe m'eo bet lennet. { $message }
 

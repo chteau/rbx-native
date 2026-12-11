@@ -200,15 +200,6 @@ fn root_place_merges_places_edits_with_basic_info_winning() {
     assert_eq!(u.place, PlaceUpdate::default());
 }
 
-#[test]
-fn scopes_are_deduplicated_in_field_order() {
-    let mut d = draft(1);
-    d.set(CloudField::ServerSize, CloudValue::Count(5));
-    d.set(CloudField::Vr, CloudValue::Bool(true));
-    d.set(CloudField::Console, CloudValue::Bool(true));
-    assert_eq!(d.scopes(), vec!["universe:write", "universe.place:write"]);
-}
-
 fn dom_with(class: &str, props: &[(&str, Variant)]) -> WeakDom {
     let mut dom = WeakDom::new();
     let r = dom.new_instance(class, class, None);

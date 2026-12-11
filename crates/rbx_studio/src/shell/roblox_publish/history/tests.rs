@@ -190,11 +190,7 @@ fn a_failed_download_uploads_nothing_and_leaves_the_place_alone() {
         "{}",
         failure.message
     );
-    assert!(
-        failure.message.contains("legacy-asset:manage"),
-        "{}",
-        failure.message
-    );
+    assert!(failure.message.contains("account"), "{}", failure.message);
 }
 
 #[test]
@@ -220,15 +216,14 @@ fn an_upload_failure_says_whether_the_place_may_have_changed() {
 }
 
 #[test]
-fn a_refused_read_names_the_scope_it_needs() {
+fn a_refused_read_says_the_account_cant_see_it() {
     let err = CloudError::Http {
         status: 403,
         url: "https://apis.roblox.com/place-version-history-api/v1/1/history".into(),
     };
-    let message = describe_read(&err, "universe.place:read");
-    assert!(message.contains("universe.place:read"), "{message}");
-    assert!(message.contains("Manage key"), "{message}");
-    assert!(describe_read(&CloudError::NoApiKey, "x").contains("No Open Cloud API key"));
+    let message = describe_read(&err);
+    assert!(message.contains("account"), "{message}");
+    assert!(describe_read(&CloudError::NotSignedIn).contains("Sign in"));
 }
 
 #[test]

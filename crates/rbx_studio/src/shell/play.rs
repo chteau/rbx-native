@@ -24,8 +24,8 @@
 //! 4. `session::prepare` on a background task with a fresh `Token`, a
 //!    session id `play-<unix ms>`, and the tunnel URL; its warnings go to
 //!    Output as `Feedback::Warning`.
-//! 5. Publish with `rbx_cloud::Client::publish_place(…, Published)` (key
-//!    from `ApiKey::from_env_or_config`), then rename the sandbox place to
+//! 5. Publish with `rbx_cloud::Client::publish_place(…, Published)` (a
+//!    key-only route: `RBX_API_KEY` or an older build's key), then rename the sandbox place to
 //!    `copy_name::render(template, place name)` when that differs from the
 //!    name applied earlier this session, except that the sandbox Play made
 //!    keeps "RbxNative Sandbox"; a failed rename only warns.
@@ -71,7 +71,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::*;
-use rbx_cloud::{ApiKey, Client, PlaceUpdate, PublishMode};
+use rbx_cloud::{Client, PlaceUpdate, PublishMode};
 use rbx_play::channel::{ChannelServer, DEFAULT_HOLD};
 #[cfg(any(target_os = "linux", windows))]
 use rbx_play::embed::EmbedError;
@@ -427,9 +427,7 @@ impl Shell {
         let session = self.roblox_session();
         cx.spawn(async move |this, cx| {
             let made = cx
-                .background_spawn(async move {
-                    play_sandbox::provision(ApiKey::from_env_or_config(), session)
-                })
+                .background_spawn(async move { play_sandbox::provision(session) })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 if shell.play.attempt != attempt {
@@ -681,10 +679,12 @@ impl Shell {
             let wanted = copy_name::render(&template, &place_name).filter(|name| *name != named);
             let published = cx
                 .background_spawn(async move {
-                    let Some(key) = ApiKey::from_env_or_config() else {
+                    // Publishing live is a key-only route (no signed-in
+                    // one exists yet); restarting the servers signs in.
+                    let client = Client::signed_in();
+                    if !client.has_api_key() {
                         return Err(t!("play-fail-no-key").to_owned());
-                    };
-                    let client = Client::new(Some(key));
+                    }
                     client
                         .publish_place(
                             universe_id,
@@ -717,9 +717,7 @@ impl Shell {
                         match client.update_place_settings(universe_id, place_id, &update) {
                             Ok(_) => Ok(name),
                             Err(err) => {
-                                let why = client
-                                    .refusal_reason(&err, universe_id, "universe.place:write")
-                                    .unwrap_or_else(|| t!("play-rename-scope").to_owned());
+                                let why = t!("play-rename-scope");
                                 Err(t!("play-rename-failed", name = name, err = err, why = why))
                             }
                         }

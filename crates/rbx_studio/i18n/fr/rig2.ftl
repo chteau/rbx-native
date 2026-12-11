@@ -1,16 +1,11 @@
 # Avatar import › download log
-rig2-route-keyed = Téléchargement des ressources : d’abord en anonyme, puis avec la clé Open Cloud ({ $source }) si Roblox refuse
-rig2-route-anonymous = Téléchargement des ressources : en anonyme uniquement (aucune clé Open Cloud enregistrée)
-rig2-served-keyed = Ressource { $id } : obtenue avec la clé enregistrée
+rig2-route-anonymous = Téléchargements de ressources : d’abord anonymes, puis rien (non connecté)
 rig2-served-anonymous = Ressource { $id } : obtenue en anonyme
 rig2-asset-failed = Ressource { $id } : { $why }
 # Download errors
-rig2-download-auth = HTTP 401 : Roblox ne fournit cette ressource qu’à un compte connecté, et aucune clé Open Cloud n’est enregistrée (Accueil › Gérer la clé ; elle nécessite { $scope })
-rig2-download-missing-scope = HTTP { $status } : la clé enregistrée n’a pas l’autorisation { $scope } : ajoutez { $scope } dans { $page } (modifiez la clé, ajoutez le système legacy-asset, opération Manage)
-rig2-download-limited-scope = HTTP { $status } : la clé enregistrée n’accorde { $scope } que pour certaines expériences, qui ne couvrent pas cette ressource : modifiez la clé dans { $page } pour l’autoriser pour toutes les expériences
-rig2-download-invalid-key = HTTP { $status } : Roblox a rejeté la clé enregistrée ({ $detail }) ; elle est peut-être révoquée, expirée ou limitée à une autre adresse IP : vérifiez-la dans { $page }
-rig2-download-no-access = HTTP { $status } : non téléchargeable publiquement, et le compte de la clé enregistrée n’a pas le droit de la lire : Roblox ne fournit les vêtements et objets qu’aux comptes qui les possèdent ou les ont créés ({ $detail })
-rig2-download-forbidden = HTTP { $status } : non téléchargeable publiquement, et le compte de la clé Open Cloud enregistrée n’a pas non plus le droit de la lire
+rig2-download-auth = HTTP 401 : Roblox ne fournit cette ressource qu’à un compte connecté. Connectez-vous dans Paramètres › Compte
+rig2-download-no-access = HTTP { $status } : non téléchargeable publiquement, et le compte connecté ne peut pas la lire : Roblox ne fournit les vêtements et objets qu’aux comptes qui les possèdent ou les ont créés ({ $detail })
+rig2-download-forbidden = HTTP { $status } : non téléchargeable publiquement, et le compte connecté ne peut pas la lire non plus
 rig2-download-gone = HTTP 404 : supprimée ou modérée
 rig2-download-rate-limited = HTTP 429 : Roblox limite la fréquence des téléchargements
 # Avatar request errors

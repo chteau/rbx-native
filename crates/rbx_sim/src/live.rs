@@ -44,7 +44,7 @@ impl Local {
     pub fn reason(&self) -> String {
         match self {
             Local::Offline => "offline".into(),
-            Local::NoKey => "no Open Cloud API key: add one in Settings \u{203a} Account \u{203a} API key (scopes universe-datastores.objects:read/create/update/delete/list and universe-datastores.versions:list for this experience)".into(),
+            Local::NoKey => "no Open Cloud API key: data stores still need one (set RBX_API_KEY, with universe-datastores.objects:read/create/update/delete/list and universe-datastores.versions:list for this experience)".into(),
             Local::Refused(message) => message.clone(),
         }
     }
@@ -60,8 +60,9 @@ pub fn connect(universe: u64, read_only: bool) -> Result<Arc<LiveStores>, Local>
     let key = rbx_cloud::ApiKey::from_env_or_config()
         .or_else(rbx_cloud::keyring::stored_api_key)
         .ok_or(Local::NoKey)?;
+    // Data stores are a key-only route: no signed-in one exists yet.
     let live = LiveStores {
-        client: Client::new(Some(key)),
+        client: Client::anonymous().with_api_key(key),
         universe,
         read_only,
         written: Mutex::default(),
@@ -458,7 +459,7 @@ mod tests {
     #[test]
     fn buckets_name_their_store_and_scope() {
         let live = LiveStores {
-            client: Client::new(None),
+            client: Client::anonymous(),
             universe: 7,
             read_only: true,
             written: Mutex::default(),

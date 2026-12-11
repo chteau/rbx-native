@@ -51,7 +51,11 @@ impl Replica {
     /// Starts joining `place_id`'s Team Create session on a background thread
     /// with the first of `attempts` (see [`crate::builds::Builds::attempts`]);
     /// if the server refuses its handshake values, once more with the next.
-    pub fn connect(cookie: String, place_id: u64, attempts: Vec<Build>) -> Replica {
+    pub fn connect(
+        cookie: rbx_cloud::heartbeats::SessionCookie,
+        place_id: u64,
+        attempts: Vec<Build>,
+    ) -> Replica {
         let (tx, events) = mpsc::channel();
         let (outbox, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         std::thread::Builder::new()

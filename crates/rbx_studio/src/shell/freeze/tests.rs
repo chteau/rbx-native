@@ -125,15 +125,15 @@ fn live_round_trip() {
 }
 
 #[test]
-fn an_invalid_key_is_not_blamed_on_its_permissions() {
-    let invalid = CloudError::Refused {
+fn a_refused_sign_in_asks_to_sign_in_again_and_a_403_is_access() {
+    let expired = CloudError::Refused {
         status: 401,
-        message: "Invalid API Key".into(),
+        message: "User is not authenticated".into(),
     };
-    assert!(super::describe(&invalid).contains("expired"));
-    let scoped = CloudError::Refused {
+    assert!(super::describe(&expired).contains("Sign in"));
+    let denied = CloudError::Refused {
         status: 403,
-        message: "Insufficient scope".into(),
+        message: "Forbidden".into(),
     };
-    assert!(super::describe(&scoped).contains("asset:write"));
+    assert!(super::describe(&denied).contains("Forbidden"));
 }

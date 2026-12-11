@@ -372,18 +372,17 @@ fn the_rig_type_override_converts_in_both_directions() {
 #[test]
 fn download_errors_are_specific() {
     let auth = CloudError::AuthRequired { asset_id: 1 };
-    assert!(download_error(&auth, false, None).contains("no Open Cloud key"));
-    assert!(download_error(&auth, false, None).contains("legacy-asset:manage"));
+    assert!(download_error(&auth, false).contains("Sign in"));
     let forbidden = CloudError::Http {
         status: 403,
         url: String::new(),
     };
-    assert!(download_error(&forbidden, true, None).contains("stored Open Cloud key"));
+    assert!(download_error(&forbidden, true).contains("signed-in account"));
     let gone = CloudError::Http {
         status: 404,
         url: String::new(),
     };
-    assert!(download_error(&gone, false, None).contains("deleted or moderated"));
+    assert!(download_error(&gone, false).contains("deleted or moderated"));
     assert!(is_transient(&CloudError::RateLimited { retry_after: None }));
     assert!(!is_transient(&gone));
 }
@@ -637,68 +636,27 @@ fn the_mock_serves_pants_and_a_tshirt_fixture() {
 }
 
 #[test]
-fn a_refused_download_says_whether_a_key_was_tried() {
+fn a_refused_download_says_whether_it_was_signed_in() {
     let refused = CloudError::AuthRequired { asset_id: 2 };
-    assert!(download_error(&refused, false, None).contains("no Open Cloud key is stored"));
+    assert!(download_error(&refused, false).contains("Sign in"));
     let denied = CloudError::Http {
         status: 403,
         url: "x".into(),
     };
-    assert!(download_error(&denied, true, None).contains("stored Open Cloud key"));
+    assert!(download_error(&denied, true).contains("403"));
 }
 
-fn keyed(why: KeyedRefusal) -> CloudError {
-    CloudError::KeyedAssetRefused {
+#[test]
+fn an_expired_sign_in_is_not_blamed_on_the_asset() {
+    let refused = |why| CloudError::AssetRefused {
         asset_id: 3,
-        status: 403,
+        status: 401,
         why,
         detail: "detail".into(),
-    }
-}
-
-#[test]
-fn a_key_without_the_scope_is_told_which_one_and_where() {
-    let said = download_error(&keyed(KeyedRefusal::NoAccess), true, Some(&Grant::Missing));
-    assert!(
-        said.contains("lacks the legacy-asset:manage permission"),
-        "{said}"
-    );
-    assert!(
-        said.contains("Creator Hub \u{203a} Open Cloud \u{203a} API Keys"),
-        "{said}"
-    );
-    let by_body = download_error(&keyed(KeyedRefusal::Scope), true, None);
-    assert!(
-        by_body.contains("lacks the legacy-asset:manage"),
-        "{by_body}"
-    );
-}
-
-#[test]
-fn a_key_with_the_scope_is_not_blamed_for_an_asset_it_cannot_read() {
-    let said = download_error(
-        &keyed(KeyedRefusal::NoAccess),
-        true,
-        Some(&Grant::Everywhere),
-    );
-    assert!(said.contains("own or created"), "{said}");
-    assert!(!said.contains("lacks"), "{said}");
-    let limited = download_error(
-        &keyed(KeyedRefusal::NoAccess),
-        true,
-        Some(&Grant::Universes(vec![1])),
-    );
-    assert!(limited.contains("specific experiences"), "{limited}");
-}
-
-#[test]
-fn a_rejected_key_is_not_a_missing_scope() {
-    let said = download_error(
-        &keyed(KeyedRefusal::InvalidKey),
-        true,
-        Some(&Grant::Everywhere),
-    );
-    assert!(said.contains("rejected the stored key"), "{said}");
+    };
+    assert!(download_error(&refused(AssetRefusal::SignedOut), true).contains("Sign in"));
+    let no_access = download_error(&refused(AssetRefusal::NoAccess), true);
+    assert!(no_access.contains("detail"), "{no_access}");
 }
 
 fn layered_jacket(with_attachment: bool) -> WeakDom {
@@ -889,15 +847,15 @@ fn a_dynamic_head_the_mock_refuses_falls_back_to_the_stock_head_with_a_note() {
 #[test]
 fn the_output_log_says_which_route_served_each_asset() {
     assert_eq!(
-        route_header(true, "the credential store"),
-        "Asset downloads: anonymous first, then the Open Cloud key from the credential store when Roblox refuses"
+        route_header(true),
+        "Asset downloads: anonymous first, then signed in when Roblox refuses"
     );
     assert_eq!(
-        route_header(false, "none"),
-        "Asset downloads: anonymous first, then nothing (no Open Cloud key is stored)"
+        route_header(false),
+        "Asset downloads: anonymous first, then nothing (not signed in)"
     );
     assert_eq!(served_line(42, false), "Asset 42: served anonymously");
-    assert_eq!(served_line(43, true), "Asset 43: served the stored key");
+    assert_eq!(served_line(43, true), "Asset 43: served signed in");
 }
 
 #[test]

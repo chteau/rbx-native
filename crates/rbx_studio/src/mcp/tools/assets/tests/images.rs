@@ -1,15 +1,18 @@
 use serde_json::{json, Value};
 
 use super::super::super::tests::{place, run};
-use super::{json_body, mock, INTROSPECT, MOCK_ROOT, PNG};
+use super::{json_body, mock, MOCK_ROOT, PNG, WHOAMI};
 
 #[test]
 fn upload_image_maps_each_path_to_its_asset_or_why_not() {
     let seen = mock(|target, body| match target {
-        t if t.contains("/api-keys/v1/introspect") => (200, INTROSPECT.as_bytes().to_vec()),
+        t if t.contains("/users/v1/users/authenticated") => (200, WHOAMI.as_bytes().to_vec()),
         t if t.contains("/img/") && t.contains("broken") => (404, Vec::new()),
         t if t.contains("/img/") => (200, PNG.to_vec()),
-        t if t.starts_with("POST /assets/v1/assets") => {
+        t if t.starts_with("POST /assets/user-auth/v1/assets") && body.is_empty() => {
+            (200, b"{}".to_vec())
+        }
+        t if t.starts_with("POST /assets/user-auth/v1/assets") => {
             assert!(String::from_utf8_lossy(body).contains("\"sky\""));
             json_body(json!({
                 "path": "operations/op1",
@@ -43,7 +46,10 @@ fn upload_image_maps_each_path_to_its_asset_or_why_not() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(target, _)| target.starts_with("POST /assets/v1/assets"))
+        .filter(|(target, body)| {
+            // The CSRF primer goes first, empty.
+            target.starts_with("POST /assets/user-auth/v1/assets") && !body.is_empty()
+        })
         .count();
     assert_eq!(uploads, 1);
 }

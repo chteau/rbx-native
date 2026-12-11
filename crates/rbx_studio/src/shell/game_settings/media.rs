@@ -173,7 +173,7 @@ pub(super) fn download(
     media: &Media,
     have: &[u64],
 ) -> Vec<(u64, Arc<RenderImage>)> {
-    let client = rbx_cloud::Client::new(None);
+    let client = rbx_cloud::Client::anonymous();
     let mut urls = Vec::new();
     if media.icon.is_some_and(|i| i.image_id.is_some())
         && !have.contains(&super::extras::ICON_IMAGE)

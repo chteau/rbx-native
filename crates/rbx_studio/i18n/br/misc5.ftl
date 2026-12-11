@@ -26,12 +26,8 @@ misc5-controller-right-stick-down = Bazh dehou Traoñ
 misc5-controller-right-stick-left = Bazh dehou Kleiz
 misc5-controller-right-stick-right = Bazh dehou Dehou
 # Anaoudegezhioù diamzeret
-misc5-credential-sign-in-remove-failed = N'haller ket lemel ar c'hevreañ Roblox: { $error }
-misc5-credential-key-remove-failed = N'haller ket lemel an alc'hwez API: { $error }
 misc5-credential-dismiss = Argas
 misc5-credential-sign-in-again = Adkevreañ
-misc5-credential-set-up-key = Kefluniañ an alc'hwez
-misc5-credential-set-up-again = Adkefluniañ
 # Discord Rich Presence
 misc5-discord-viewport = Gwelva
 misc5-discord-ui-editor = Aozer etrefas

@@ -117,7 +117,6 @@ impl GameSettingsWindow {
                 Some(row(
                     field.label(),
                     field.description(),
-                    (!field.read_only()).then(|| field.scope()),
                     self.cloud.is_edited(field),
                     control,
                     error,
@@ -212,7 +211,6 @@ impl GameSettingsWindow {
             rows.push(row(
                 crate::i18n::text(field.label),
                 crate::i18n::text(field.description),
-                None,
                 self.local.is_edited(i),
                 control,
                 error,
@@ -279,7 +277,6 @@ pub(super) fn plain_row() -> Div {
 pub(super) fn row(
     label: &'static str,
     description: impl IntoElement,
-    scope: Option<&'static str>,
     edited: bool,
     control: AnyElement,
     error: Option<String>,
@@ -314,10 +311,6 @@ pub(super) fn row(
                             kit::text(11.5, 16.)
                                 .text_color(tokens::text2())
                                 .child(description),
-                        )
-                        .children(
-                            scope
-                                .map(|s| kit::mono(10.5, 14.).text_color(tokens::text3()).child(s)),
                         ),
                 )
                 .child(div().flex_none().child(control)),

@@ -26,7 +26,6 @@ uieditor-figma-no-cache = Kein Cache-Verzeichnis
 uieditor-figma-fixture-no-node = Kein Knoten { $id } in der Testdatei
 uieditor-figma-no-picture = Figma hat kein Bild von diesem Knoten
 uieditor-figma-no-reference = Offline kein Referenz-Rendering
-uieditor-figma-no-key = Kein Open Cloud-API-Schlüssel eingerichtet. Fügen Sie einen über Start › Schlüssel verwalten hinzu.
 
 # Figma window
 uieditor-figma-title = Aus Figma importieren

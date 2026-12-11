@@ -13,7 +13,7 @@ misc2-presence-idle = Inaktiv
 misc2-presence-editing-app = Bearbeitet in RbxNative
 misc2-presence-editing = Bearbeitet { $place }
 # Credential store
-misc2-key-account-missing = Der Schlüssel dieses Kontos ist nicht mehr im Systemschlüsselbund.
+misc2-key-account-missing = Die Anmeldung dieses Kontos ist nicht mehr im Schlüsselbund des Systems.
 misc2-keychain-find-failed = Suche nach dem Schlüsselbundeintrag fehlgeschlagen: { $status }
 misc2-keychain-delete-failed = Löschen des Passworts fehlgeschlagen: { $status }
 # Layers and notes

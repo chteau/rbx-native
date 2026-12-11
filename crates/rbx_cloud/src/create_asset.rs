@@ -1,5 +1,7 @@
-//! `POST /assets/v1/assets` and `GET /assets/v1/operations/{id}`: upload a
-//! new asset through the key, then wait for Roblox to finish processing it.
+//! `POST /assets/user-auth/v1/assets` and `GET
+//! /assets/user-auth/v1/operations/{id}`: upload a new asset as the
+//! signed-in user (the Assets API's signed-in route, the one Studio uses),
+//! then wait for Roblox to finish processing it.
 //!
 //! Two types are wrapped: `Decal` for PNGs (the Figma import's images) and
 //! `Model` for geometry. `Model` is the one route the Assets API opens
@@ -10,7 +12,7 @@
 //! with a freshly created mesh asset of its own.
 //!
 //! Never call [`Client::create_model_asset`] from a test, it creates a real
-//! asset in the key owner's inventory. Request construction and response
+//! asset in the signed-in user's inventory. Request construction and response
 //! parsing are unit-tested instead; the one live check is `#[ignore]`d.
 
 use std::io::{Cursor, Read};
@@ -19,11 +21,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::client::Client;
+use crate::client::{Auth, Client};
 use crate::error::{self, CloudError};
 use crate::universes::Owner;
 
-const CREATE_PATH: &str = "/assets/v1/assets";
+const CREATE_PATH: &str = "/assets/user-auth/v1/assets";
 
 /// How long processing may take before giving up. Roblox documents no
 /// bound; a one-mesh model is usually done within a few seconds.
@@ -165,9 +167,19 @@ impl Client {
             .map_err(|err| CloudError::Transport(err.to_string()))?;
         let content_type = format!("multipart/form-data; boundary={boundary}");
         let create_url = self.apis_url(CREATE_PATH);
-        let response = self.post_stream_raw(&create_url, &content_type, length, body)?;
-        let operation = answer(&create_url, response)?;
+        let response = self.upload_stream_raw(
+            &create_url,
+            Auth::Session,
+            false,
+            &content_type,
+            length,
+            body,
+        )?;
+        self.wait_operation(answer(&create_url, response)?)
+    }
 
+    /// Polls an Assets API operation until Roblox finishes it; its result.
+    pub(crate) fn wait_operation(&self, operation: Value) -> Result<Value, CloudError> {
         let started = Instant::now();
         let mut delay = Duration::from_millis(500);
         let mut current = operation;
@@ -184,7 +196,7 @@ impl Client {
             std::thread::sleep(delay);
             delay = (delay * 2).min(Duration::from_secs(5));
             let url = self.apis_url(&operation_path(&current)?);
-            current = answer(&url, self.get_raw(&url, true, true)?)?;
+            current = answer(&url, self.get_raw(&url, Auth::Session, true)?)?;
         }
     }
 }
@@ -267,7 +279,7 @@ fn operation_path(operation: &Value) -> Result<String, CloudError> {
         })
         .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
         .ok_or_else(|| CloudError::UnexpectedShape("upload answered no operation".to_string()))?;
-    Ok(format!("/assets/v1/operations/{id}"))
+    Ok(format!("/assets/user-auth/v1/operations/{id}"))
 }
 
 /// The `request` field's JSON.
@@ -297,7 +309,7 @@ fn request(
 /// The `request` and `fileContent` fields the endpoint takes, as
 /// `multipart/form-data`: the body's length and a reader that sends the
 /// framing around the file's own bytes as they are read.
-fn multipart<'a>(
+pub(crate) fn multipart<'a>(
     request: &Value,
     file: &ModelFile<'a>,
     boundary: &str,
@@ -472,7 +484,7 @@ mod tests {
     /// Uploads a 1 × 1 PNG as a `Decal` through the stored key (it needs
     /// `asset:read` and `asset:write`) and checks the id it returns
     /// downloads as the image itself, not a decal model wrapping one.
-    /// Creates a real asset in the key owner's inventory, hence ignored:
+    /// Creates a real asset in the signed-in user's inventory, hence ignored:
     /// `cargo test -p rbx_cloud image_round_trip -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -484,8 +496,8 @@ mod tests {
             0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99,
             0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
         ];
-        let client = Client::new(crate::ApiKey::from_env_or_config());
-        let user = client.introspect().unwrap().authorized_user_id;
+        let client = Client::signed_in();
+        let user = client.whoami().unwrap().id;
         let id = client
             .create_image_asset("rbx-native image test", "", user, FileContent::Bytes(PNG))
             .unwrap();
@@ -506,7 +518,9 @@ mod tests {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let root = format!("http://{}", listener.local_addr().unwrap());
+        // The first answers the empty request that fetches a CSRF token.
         let answers = [
+            r#"{}"#,
             r#"{"path":"operations/op1","done":false}"#,
             r#"{"path":"operations/op1","done":true,"response":{"assetId":"555"}}"#,
         ];
@@ -554,20 +568,32 @@ mod tests {
             content_type: "model/fbx",
             content: FileContent::Bytes(b"fbx"),
         };
-        let client = Client::new(Some(crate::ApiKey::new("k"))).with_apis_root(root);
+        let client =
+            Client::with_session(crate::heartbeats::SessionCookie::mock()).with_apis_root(root);
         let id = client
             .create_model_asset("Hat", "d", Owner::Group(9), &file)
             .unwrap();
         assert_eq!(id, 555);
 
         let seen = server.join().unwrap();
-        let (post, multipart) = &seen[0];
-        assert!(post.starts_with("POST /assets/v1/assets "), "{post}");
-        assert!(post.to_lowercase().contains("x-api-key: k"), "{post}");
+        assert_eq!(seen[0].1, "");
+        let (post, multipart) = &seen[1];
+        assert!(
+            post.starts_with("POST /assets/user-auth/v1/assets "),
+            "{post}"
+        );
+        assert!(
+            post.to_lowercase()
+                .contains("cookie: .roblosecurity=rbx-native-mock-session"),
+            "{post}"
+        );
         assert!(multipart.contains("\"assetType\":\"Model\""), "{multipart}");
         assert!(multipart.contains("\"groupId\":\"9\""), "{multipart}");
-        let (poll, _) = &seen[1];
-        assert!(poll.starts_with("GET /assets/v1/operations/op1 "), "{poll}");
+        let (poll, _) = &seen[2];
+        assert!(
+            poll.starts_with("GET /assets/user-auth/v1/operations/op1 "),
+            "{poll}"
+        );
     }
 
     #[test]
@@ -583,7 +609,7 @@ mod tests {
         assert_eq!(finished(&running).unwrap(), None);
         assert_eq!(
             operation_path(&running).unwrap(),
-            "/assets/v1/operations/abc-123"
+            "/assets/user-auth/v1/operations/abc-123"
         );
         let fresh = json!({ "path": "operations/x", "operationId": "abc", "done": false });
         assert!(operation_path(&fresh).unwrap().ends_with("/abc"));

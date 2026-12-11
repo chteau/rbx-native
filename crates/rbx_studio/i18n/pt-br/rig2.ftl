@@ -1,16 +1,11 @@
 # Avatar import › download log
-rig2-route-keyed = Downloads de ativos: primeiro anônimo, depois a chave do Open Cloud de { $source } quando o Roblox recusar
-rig2-route-anonymous = Downloads de ativos: primeiro anônimo, depois nada (nenhuma chave do Open Cloud está armazenada)
-rig2-served-keyed = Ativo { $id }: entregue com a chave armazenada
+rig2-route-anonymous = Downloads de ativos: primeiro anônimos, depois nada (não conectado)
 rig2-served-anonymous = Ativo { $id }: entregue anonimamente
 rig2-asset-failed = Ativo { $id }: { $why }
 # Download errors
-rig2-download-auth = HTTP 401: o Roblox só entrega isto a uma conta conectada, e nenhuma chave do Open Cloud está armazenada (Início › Gerenciar chave; ela precisa de { $scope })
-rig2-download-missing-scope = HTTP { $status }: a chave armazenada não tem a permissão { $scope }: adicione { $scope } em { $page } (edite a chave, adicione o sistema legacy-asset, operação Manage)
-rig2-download-limited-scope = HTTP { $status }: a chave armazenada concede { $scope } apenas para experiências específicas, que não abrangem este ativo: edite a chave em { $page } para permitir em todas as experiências
-rig2-download-invalid-key = HTTP { $status }: o Roblox rejeitou a chave armazenada ({ $detail }); ela pode estar revogada, expirada ou limitada a outro endereço IP: verifique em { $page }
-rig2-download-no-access = HTTP { $status }: não pode ser baixado publicamente, e a conta da chave armazenada não pode lê-lo: o Roblox só libera roupas e itens a contas que os possuem ou criaram ({ $detail })
-rig2-download-forbidden = HTTP { $status }: não pode ser baixado publicamente, e a conta da chave do Open Cloud armazenada também não pode lê-lo
+rig2-download-auth = HTTP 401: o Roblox só fornece isto a uma conta conectada. Entre em Configurações › Conta
+rig2-download-no-access = HTTP { $status }: não pode ser baixado publicamente, e a conta conectada não pode lê-lo: o Roblox só libera roupas e itens para contas que os possuem ou criaram ({ $detail })
+rig2-download-forbidden = HTTP { $status }: não pode ser baixado publicamente, e a conta conectada também não pode lê-lo
 rig2-download-gone = HTTP 404: excluído ou moderado
 rig2-download-rate-limited = HTTP 429: o Roblox está limitando a taxa de downloads
 # Avatar request errors

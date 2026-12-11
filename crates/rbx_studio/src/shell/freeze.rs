@@ -8,7 +8,7 @@ use std::time::Duration;
 use glam::Vec3;
 use gpui_kit::*;
 use rbx_assets::AssetRef;
-use rbx_cloud::{ApiKey, Client, CloudError, FileContent, ModelFile};
+use rbx_cloud::{Client, CloudError, FileContent, ModelFile};
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -179,14 +179,13 @@ fn upload(plan: &Plan, gltf: Vec<u8>) -> Result<(u64, Vec3), String> {
         .map_err(|err| t!("freeze-uploaded-but", model = model, error = err))
 }
 
-/// A client for the key the editor holds, and the user it belongs to.
+/// The signed-in client, and the user it signs as.
 pub(super) fn authorize() -> Result<(Client, u64), String> {
-    let key = ApiKey::from_env_or_config().ok_or(t!("freeze-no-api-key"))?;
-    let client = Client::new(Some(key));
-    let user = client
-        .introspect()
-        .map_err(|err| describe(&err))?
-        .authorized_user_id;
+    let client = Client::signed_in();
+    if !client.is_signed_in() {
+        return Err(t!("freeze-signed-out").to_owned());
+    }
+    let user = client.whoami().map_err(|err| describe(&err))?.id;
     Ok((client, user))
 }
 
@@ -251,23 +250,15 @@ pub(super) fn resolve(
     Ok((mesh_id, native))
 }
 
-/// The scope that is missing, ahead of the raw error, where that is what it
-/// most likely means.
+/// What to do about a refusal, ahead of the raw error.
 pub(super) fn describe(err: &CloudError) -> String {
     match err {
-        // Roblox's answer for a key it no longer knows: no permission would
-        // help, only a new key.
-        CloudError::Refused {
-            status: 401,
-            message,
-        } if message.contains("Invalid API Key") => t!("freeze-key-rejected", error = err),
-        CloudError::Http {
-            status: 401 | 403, ..
+        CloudError::Http { status: 401, .. }
+        | CloudError::Refused { status: 401, .. }
+        | CloudError::NotSignedIn => t!("freeze-signed-out").to_string(),
+        CloudError::Http { status: 403, .. } | CloudError::Refused { status: 403, .. } => {
+            t!("freeze-refused", error = err)
         }
-        | CloudError::Refused {
-            status: 401 | 403, ..
-        } => t!("freeze-key-scopes", error = err),
-        CloudError::NoApiKey => t!("freeze-no-api-key").to_string(),
         _ => err.to_string(),
     }
 }
