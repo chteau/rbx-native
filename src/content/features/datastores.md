@@ -12,16 +12,16 @@ File › Data Stores (also on Home's ribbon) browses the experience's data throu
 - Stores, scopes and keys, each entry with its metadata and version history.
 - Create, edit, increment, delete and roll back entries.
 - Ordered data stores sorted by value.
-- MemoryStore sorted maps and queues.
+- MemoryStore sorted maps and queues (the game's Studio test ones, like in Studio).
 
 ## Safety
 
 - Every write is confirmed by name, and live experiences need an explicit tick.
 - A stale edit shows you the newer copy instead of overwriting it.
-- A missing key permission names the scope to add.
+- Needs you signed in and Studio access to API services on for the game, like in Studio. If it's off, the browser offers to turn it on.
 
 ## Compared to Studio
 
 - Studio has no DataStore browser, you'd need a plugin or the Creator Hub.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/#the-few-things-that-still-need-an-open-cloud-key). {.see}

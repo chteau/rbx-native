@@ -16,11 +16,11 @@ Home › Game Settings (or File › Game Settings) has Studio's tabs and edits t
 
 ## Compared to Studio
 
-- Each row says where its value is saved, since a key only reaches part of what Studio's dialog writes.
+- Each row says where its value is saved, since the sign-in only reaches part of what Studio's dialog writes.
 - Going public explains why it can't (Roblox's Maturity questionnaire) instead of a bare 403.
 
 ## Limits
 
 - Genre and thumbnail order stay a Creator Hub link.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}
