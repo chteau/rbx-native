@@ -15,7 +15,8 @@ use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 use web_time::Instant;
 
-use super::atlas::Slot;
+use super::atlas::{Atlas, Slot};
+use crate::renderer::texture;
 use crate::scene::{FlatParticle, FlatSim, GuiParticles};
 
 const SHADER: &str = include_str!("../gui_particles.wgsl");
@@ -86,9 +87,18 @@ pub(super) struct VertexRaw {
     pub(super) alpha: f32,
     pub(super) brightness: f32,
     pub(super) blend: f32,
+    /// Where on the particle this corner is, 0..1 whatever the flipbook
+    /// cell (xy), which the detail and warp layers read at, and the cell's
+    /// share of the sheet (zw), which scales the warp's bend of the image.
+    pub(super) local: [f32; 4],
+    /// See `renderer::particles::pipeline::ParticleRaw`, the same four.
+    pub(super) detail: [f32; 4],
+    pub(super) warp: [f32; 4],
+    pub(super) turns: [f32; 4],
+    pub(super) erosion: f32,
 }
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 13] = wgpu::vertex_attr_array![
     0 => Float32x2,
     1 => Float32x2,
     2 => Float32x2,
@@ -97,11 +107,21 @@ const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
     5 => Float32,
     6 => Float32,
     7 => Float32,
+    8 => Float32x4,
+    9 => Float32x4,
+    10 => Float32x4,
+    11 => Float32x4,
+    12 => Float32,
 ];
 
-/// Each emitter's texture and slice of the vertices, `None` where it has
-/// nothing to draw (no particles, or a texture not loaded).
-pub(super) type Ranges = Vec<Option<(usize, Range<u32>)>>;
+/// An emitter's detail and warp images as `Atlas` upload indices, `None`
+/// for no such layer (or one not loaded): which layer bind group it draws
+/// through.
+type LayerKey = (Option<usize>, Option<usize>);
+
+/// Each emitter's texture, layer images and slice of the vertices, `None`
+/// where it has nothing to draw (no particles, or a texture not loaded).
+pub(super) type Ranges = Vec<Option<(usize, LayerKey, Range<u32>)>>;
 
 impl Sims {
     pub(super) fn new() -> Self {
@@ -166,6 +186,7 @@ impl Sims {
         &mut self,
         slots: &[GuiParticles],
         slot_of: &HashMap<AssetRef, Slot>,
+        upload_of: &HashMap<AssetRef, usize>,
     ) -> (Vec<VertexRaw>, Ranges) {
         let mut vertices = Vec::new();
         let mut ranges = Vec::with_capacity(slots.len());
@@ -201,7 +222,15 @@ impl Sims {
                 );
             }
             let end = vertices.len() as u32;
-            ranges.push((end > start).then_some((texture.linear, start..end)));
+            let layers = emitter.layers.as_deref().map_or((None, None), |layers| {
+                let of = |layer: &Option<crate::scene::ParticleLayer>| {
+                    layer
+                        .as_ref()
+                        .and_then(|layer| upload_of.get(&layer.texture).copied())
+                };
+                (of(&layers.detail), of(&layers.warp))
+            });
+            ranges.push((end > start).then_some((texture.linear, layers, start..end)));
         }
         self.moving[0] |= moving;
         (vertices, ranges)
@@ -226,6 +255,22 @@ fn quad(
     let (frame, next, between) = particle.frames;
     let (origin, size) = cell(frame);
     let (origin_next, _) = cell(next);
+    let layers = &particle.layers;
+    let pack = |frame: &crate::scene::LayerFrame| {
+        [
+            frame.scale[0],
+            frame.scale[1],
+            frame.offset[0],
+            frame.offset[1],
+        ]
+    };
+    let (detail, warp) = (pack(&layers.detail), pack(&layers.warp));
+    let turns = [
+        layers.detail.rotation,
+        layers.warp.rotation,
+        layers.base_warp,
+        layers.detail_warp,
+    ];
     let corner = |u: f32, v: f32| {
         let x = (u * 2.0 - 1.0) * half[0];
         let y = (v * 2.0 - 1.0) * half[1];
@@ -241,6 +286,11 @@ fn quad(
             alpha: particle.alpha,
             brightness,
             blend,
+            local: [u, v, size[0], size[1]],
+            detail,
+            warp,
+            turns,
+            erosion: layers.erosion,
         }
     };
     let [a, b, c, d] = [
@@ -255,6 +305,8 @@ fn quad(
 /// The GPU half: a pipeline and a vertex buffer refilled every frame.
 pub(super) struct Layer {
     pipeline: wgpu::RenderPipeline,
+    layers_layout: wgpu::BindGroupLayout,
+    layer_groups: HashMap<LayerKey, wgpu::BindGroup>,
     vertices: Option<wgpu::Buffer>,
     capacity: usize,
     ranges: Ranges,
@@ -267,8 +319,17 @@ impl Layer {
         viewport_layout: &wgpu::BindGroupLayout,
         image_layout: &wgpu::BindGroupLayout,
     ) -> Self {
+        let layers_layout = texture::layers_layout(device);
         Layer {
-            pipeline: pipeline(device, format, viewport_layout, image_layout),
+            pipeline: pipeline(
+                device,
+                format,
+                viewport_layout,
+                image_layout,
+                &layers_layout,
+            ),
+            layers_layout,
+            layer_groups: HashMap::new(),
             vertices: None,
             capacity: 0,
             ranges: Vec::new(),
@@ -280,7 +341,14 @@ impl Layer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         (vertices, ranges): (Vec<VertexRaw>, Ranges),
+        atlas: &Atlas,
     ) {
+        for (_, key, _) in ranges.iter().flatten() {
+            if !self.layer_groups.contains_key(key) {
+                let group = atlas.layer_group(device, &self.layers_layout, *key);
+                self.layer_groups.insert(*key, group);
+            }
+        }
         self.ranges = ranges;
         if vertices.is_empty() {
             return;
@@ -309,15 +377,20 @@ impl Layer {
         viewport: &wgpu::BindGroup,
         textures: &[wgpu::BindGroup],
     ) -> bool {
-        let Some(Some((texture, range))) = self.ranges.get(index) else {
+        let Some(Some((texture, layers, range))) = self.ranges.get(index) else {
             return false;
         };
-        let (Some(buffer), Some(texture)) = (&self.vertices, textures.get(*texture)) else {
+        let (Some(buffer), Some(texture), Some(layers)) = (
+            &self.vertices,
+            textures.get(*texture),
+            self.layer_groups.get(layers),
+        ) else {
             return false;
         };
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, viewport, &[]);
         pass.set_bind_group(1, texture, &[]);
+        pass.set_bind_group(2, layers, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(range.clone(), 0..1);
         true
@@ -329,11 +402,16 @@ fn pipeline(
     format: wgpu::TextureFormat,
     viewport_layout: &wgpu::BindGroupLayout,
     image_layout: &wgpu::BindGroupLayout,
+    layers_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let shader = crate::gpu::shader(device, "rbxview gui particles", SHADER);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("rbxview gui particles"),
-        bind_group_layouts: &[Some(viewport_layout), Some(image_layout)],
+        bind_group_layouts: &[
+            Some(viewport_layout),
+            Some(image_layout),
+            Some(layers_layout),
+        ],
         immediate_size: 0,
     });
     let premultiplied = wgpu::BlendComponent {

@@ -20,9 +20,11 @@ use super::pipeline::Target;
 use super::post::Targets;
 use super::rebuild::untried;
 use super::texture;
+use crate::assets::Image;
 use crate::load::Answered;
 use crate::quality::QualityProfile;
 use crate::scene::{Emitter, Simulation};
+use bytemuck::Zeroable;
 use pipeline::{CameraRaw, ParticleRaw, QUAD_CORNERS};
 
 /// One [`Emitter`]'s live GPU state: its own simulation, and which uploaded
@@ -31,6 +33,23 @@ struct Live {
     emitter: Emitter,
     simulation: Simulation,
     texture: usize,
+    layers: LayerKey,
+}
+
+/// The texture slots of an emitter's detail and warp images, `None` where
+/// it has no such layer (or its image failed). Which group-2 bind group its
+/// particles draw through.
+type LayerKey = (Option<usize>, Option<usize>);
+
+/// `emitter`'s [`LayerKey`], each image looked up through `slot`.
+fn layer_key(emitter: &Emitter, slot: impl Fn(&AssetRef) -> Option<usize>) -> LayerKey {
+    let Some(layers) = emitter.layers.as_deref() else {
+        return (None, None);
+    };
+    let of = |layer: &Option<crate::scene::ParticleLayer>| {
+        layer.as_ref().and_then(|layer| slot(&layer.texture))
+    };
+    (of(&layers.detail), of(&layers.warp))
 }
 
 /// One distinct texture's upload, kept alive beside the bind group that views
@@ -45,6 +64,7 @@ struct Slot {
 /// its run belongs to.
 struct Item {
     texture: usize,
+    layers: LayerKey,
     distance: f32,
     raw: ParticleRaw,
 }
@@ -55,6 +75,15 @@ pub(super) struct Particles {
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     image_layout: wgpu::BindGroupLayout,
+    layers_layout: wgpu::BindGroupLayout,
+    /// Wraps, as the layers scroll through their images.
+    layer_sampler: wgpu::Sampler,
+    /// The 1x1 white an emitter without a detail or warp image binds instead.
+    blank: texture::Uploaded,
+    /// One group-2 bind group per pair of layer images in use.
+    layer_sets: HashMap<LayerKey, wgpu::BindGroup>,
+    /// The quality's `texture_max_size`, which layer views are cut at.
+    max_size: u32,
     textures: Vec<Slot>,
     live: Vec<Live>,
     /// Whether the quality profile draws particles at all, `false` keeps
@@ -116,8 +145,23 @@ impl Particles {
             contents: bytemuck::cast_slice(&QUAD_CORNERS),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let render_pipeline =
-            pipeline::create_pipeline(device, target, &camera_layout, &image_layout);
+        let layers_layout = texture::layers_layout(device);
+        let render_pipeline = pipeline::create_pipeline(
+            device,
+            target,
+            &camera_layout,
+            &image_layout,
+            &layers_layout,
+        );
+        let blank = texture::Uploaded::color(
+            device,
+            queue,
+            &Image {
+                width: 1,
+                height: 1,
+                pixels: vec![255; 4],
+            },
+        );
 
         let mut particles = Particles {
             pipeline: render_pipeline,
@@ -125,6 +169,13 @@ impl Particles {
             camera_buffer,
             camera_bind_group,
             image_layout,
+            // No anisotropy: Studio blurs a squashed layer the way plain
+            // trilinear filtering does.
+            layer_sampler: texture::sampler(device, wgpu::AddressMode::Repeat, 1),
+            layers_layout,
+            blank,
+            layer_sets: HashMap::new(),
+            max_size: quality.texture_max_size,
             textures: Vec::new(),
             live: Vec::new(),
             enabled: quality.particles,
@@ -156,6 +207,8 @@ impl Particles {
         quality: &QualityProfile,
     ) {
         self.live.clear();
+        self.layer_sets.clear();
+        self.max_size = quality.texture_max_size;
         self.last_tick = None;
         self.enabled = quality.particles;
         if !self.enabled || emitters.is_empty() {
@@ -203,16 +256,63 @@ impl Particles {
                     emitter: emitter.clone(),
                     simulation,
                     texture,
+                    layers: layer_key(emitter, |reference| {
+                        self.slots.get(reference).copied().flatten()
+                    }),
                 })
             })
             .collect();
     }
 
+    /// Gives every live emitter's [`LayerKey`] its group-2 bind group, the
+    /// first time it is drawn through.
+    fn layer_sets(&mut self, device: &wgpu::Device) {
+        let keys: Vec<LayerKey> = self.live.iter().map(|live| live.layers).collect();
+        for key in keys {
+            if !self.layer_sets.contains_key(&key) {
+                self.layer_set(device, key);
+            }
+        }
+    }
+
+    fn layer_set(&mut self, device: &wgpu::Device, key: LayerKey) {
+        let max_size = self.max_size;
+        let view = |slot: Option<usize>| {
+            slot.and_then(|slot| self.textures.get(slot))
+                .map_or(&self.blank, |slot| &slot.uploaded)
+                .view(max_size)
+        };
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rbxview particle layers"),
+            layout: &self.layers_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view(key.0)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view(key.1)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.layer_sampler),
+                },
+            ],
+        });
+        self.layer_sets.insert(key, bind_group);
+    }
+
     /// Rebuilds the pipeline for a new sample count, the one thing about the
     /// target a quality change can alter.
     pub(super) fn set_target(&mut self, device: &wgpu::Device, target: Target) {
-        self.pipeline =
-            pipeline::create_pipeline(device, target, &self.camera_layout, &self.image_layout);
+        self.pipeline = pipeline::create_pipeline(
+            device,
+            target,
+            &self.camera_layout,
+            &self.image_layout,
+            &self.layers_layout,
+        );
     }
 
     /// Whether anything is drawn at all, every live one moves with the
@@ -253,6 +353,7 @@ impl Particles {
                 .step(&live.emitter, dt * live.emitter.time_scale);
         }
 
+        self.layer_sets(device);
         let items = self.collect(eye);
         self.upload(device, queue, &items);
         queue.write_buffer(
@@ -303,12 +404,12 @@ impl Particles {
         pass.set_vertex_buffer(1, instances.slice(..));
 
         let mut start = 0usize;
-        let mut current = items[0].texture;
+        let mut current = (items[0].texture, items[0].layers);
         for (index, item) in items.iter().enumerate() {
-            if item.texture != current {
+            if (item.texture, item.layers) != current {
                 self.draw_run(&mut pass, current, start..index);
                 start = index;
-                current = item.texture;
+                current = (item.texture, item.layers);
             }
         }
         self.draw_run(&mut pass, current, start..items.len());
@@ -317,13 +418,15 @@ impl Particles {
     fn draw_run(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        texture: usize,
+        (texture, layers): (usize, LayerKey),
         range: std::ops::Range<usize>,
     ) {
-        let Some(slot) = self.textures.get(texture) else {
+        let (Some(slot), Some(layers)) = (self.textures.get(texture), self.layer_sets.get(&layers))
+        else {
             return;
         };
         pass.set_bind_group(1, &slot.bind_group, &[]);
+        pass.set_bind_group(2, layers, &[]);
         pass.draw(0..4, range.start as u32..range.end as u32);
     }
 
@@ -335,6 +438,7 @@ impl Particles {
             .iter()
             .flat_map(|live| {
                 let texture = live.texture;
+                let layers = live.layers;
                 let z_offset = live.emitter.z_offset;
                 let gain = live.emitter.gain;
                 live.simulation
@@ -349,20 +453,24 @@ impl Particles {
                         } else {
                             particle.position
                         };
+                        let mut raw = ParticleRaw {
+                            position: position.to_array(),
+                            size: particle.size,
+                            // The emitter's own gain, which is 1 for
+                            // everything but a `Fire`: see
+                            // `Emitter::gain`.
+                            color: particle.color.map(|channel| channel * gain),
+                            alpha: particle.alpha,
+                            rotation: particle.rotation,
+                            light_emission: live.emitter.light_emission,
+                            ..ParticleRaw::zeroed()
+                        };
+                        raw.set_layers(&particle.layers);
                         Some(Item {
                             texture,
+                            layers,
                             distance: (position - eye).length_squared(),
-                            raw: ParticleRaw {
-                                position: position.to_array(),
-                                size: particle.size,
-                                // The emitter's own gain, which is 1 for
-                                // everything but a `Fire`: see
-                                // `Emitter::gain`.
-                                color: particle.color.map(|channel| channel * gain),
-                                alpha: particle.alpha,
-                                rotation: particle.rotation,
-                                light_emission: live.emitter.light_emission,
-                            },
+                            raw,
                         })
                     })
             })
@@ -397,9 +505,13 @@ impl Particles {
 /// stable so re-running the same file draws the same texture-to-slot mapping.
 fn texture_refs(emitters: &[Emitter]) -> Vec<AssetRef> {
     let mut seen = Vec::new();
-    for emitter in emitters {
-        if emitter.texture != AssetRef::Empty && !seen.contains(&emitter.texture) {
-            seen.push(emitter.texture.clone());
+    let images = emitters.iter().flat_map(|emitter| {
+        std::iter::once(&emitter.texture)
+            .chain(emitter.layers.iter().flat_map(|layers| layers.textures()))
+    });
+    for image in images {
+        if *image != AssetRef::Empty && !seen.contains(image) {
+            seen.push(image.clone());
         }
     }
     seen

@@ -26,10 +26,12 @@
 //!   Mode" beta is on, as in Studio 0.748, where the row appears under
 //!   Appearance only with that beta on. A stored value is kept either way.
 //!
-//! - Rows Studio 0.750 leaves out although the dump lists them, the new
-//!   members it hasn't switched on yet: the particle emitters' warp and
-//!   detail layers (still a beta there) and `StarterGui.InteractionMode`.
-//!   Read off its panel's filter; a stored value is kept.
+//! - The particle emitters' detail, warp and alpha erosion rows are out
+//!   unless the "ParticleEmitter Detail & Warp Effects" beta is on, as in
+//!   Studio 0.750. A stored value is kept either way.
+//!
+//! - `StarterGui.InteractionMode`, which Studio 0.750 leaves out although
+//!   the dump lists it. Read off its panel's filter; a stored value is kept.
 //!
 //! A property with neither a stored value nor a recorded default is left
 //! out too: what `Mass` or `AssemblyLinearVelocity` hold is computed by a
@@ -114,8 +116,7 @@ impl Sheet {
                     .collect();
                 claimed.extend(keys.iter().cloned());
                 // A spelling of another property is that property's row.
-                let beta_on = crate::beta::enabled(MATERIAL_VARIANT_ALPHA_MODE_BETA_ID);
-                if !listed(&descriptor.name, property, beta_on)
+                if !listed(&descriptor.name, property, RowBetas::at_launch())
                     || db.canonical_name(class, &property.name) != property.name
                 {
                     continue;
@@ -175,24 +176,49 @@ impl Sheet {
 /// the 3D view honouring it (see `rbx_viewer::set_variant_alpha_modes`).
 pub(crate) const MATERIAL_VARIANT_ALPHA_MODE_BETA_ID: &str = "material-variant-alpha-mode";
 
-/// `alpha_mode_beta`: whether the "MaterialVariant Alpha Mode" beta is on.
-fn listed(class: &str, property: &PropertyDescriptor, alpha_mode_beta: bool) -> bool {
-    let beta_row = class == "MaterialVariant" && property.name == "AlphaMode";
+/// Studio's "ParticleEmitter Detail & Warp Effects" beta: the emitters'
+/// detail, warp and alpha erosion rows, and the 3D view and the UI drawing
+/// them (see `rbx_viewer::set_particle_layers`).
+pub(crate) const PARTICLE_LAYERS_BETA_ID: &str = "particle-detail-warp";
+
+/// The betas that add rows, as they stood at launch.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct RowBetas {
+    /// "MaterialVariant Alpha Mode".
+    pub(super) alpha_mode: bool,
+    /// "ParticleEmitter Detail & Warp Effects".
+    pub(super) particle_layers: bool,
+}
+
+impl RowBetas {
+    fn at_launch() -> Self {
+        RowBetas {
+            alpha_mode: crate::beta::enabled(MATERIAL_VARIANT_ALPHA_MODE_BETA_ID),
+            particle_layers: crate::beta::enabled(PARTICLE_LAYERS_BETA_ID),
+        }
+    }
+}
+
+fn listed(class: &str, property: &PropertyDescriptor, betas: RowBetas) -> bool {
+    let alpha_mode_row = class == "MaterialVariant" && property.name == "AlphaMode";
+    let layer_row =
+        matches!(class, "ParticleEmitter" | "ParticleEmitter2D") && particle_layer(&property.name);
     !property.is_hidden()
         && !property.is_deprecated()
-        && (alpha_mode_beta || !beta_row)
+        && (betas.alpha_mode || !alpha_mode_row)
+        && (betas.particle_layers || !layer_row)
         && !unreleased(class, &property.name)
+}
+
+/// A detail, warp or alpha erosion property of a particle emitter.
+fn particle_layer(property: &str) -> bool {
+    ["Warp", "Detail"].iter().any(|p| property.starts_with(p))
+        || matches!(property, "AlphaErosion" | "BaseWarpStrength")
 }
 
 /// A row Studio 0.750 doesn't list yet (see the module docs).
 fn unreleased(class: &str, property: &str) -> bool {
-    let layer = ["Warp", "Detail"].iter().any(|p| property.starts_with(p))
-        || matches!(property, "AlphaErosion" | "BaseWarpStrength");
-    match class {
-        "ParticleEmitter" | "ParticleEmitter2D" => layer,
-        "StarterGui" => property == "InteractionMode",
-        _ => false,
-    }
+    class == "StarterGui" && property == "InteractionMode"
 }
 
 /// The dump's `ReadOnly`, or a property Studio never saves. A property saved

@@ -11,13 +11,17 @@ use super::super::pipeline::{Target, DEPTH_FORMAT};
 pub(super) const QUAD_CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
 
 const CORNER_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x2];
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
     1 => Float32x3,
     2 => Float32,
     3 => Float32x3,
     4 => Float32,
     5 => Float32,
     6 => Float32,
+    7 => Float32x4,
+    8 => Float32x4,
+    9 => Float32x4,
+    10 => Float32,
 ];
 
 const SHADER: &str = include_str!("../particles.wgsl");
@@ -44,6 +48,36 @@ pub(super) struct ParticleRaw {
     pub(super) alpha: f32,
     pub(super) rotation: f32,
     pub(super) light_emission: f32,
+    /// The detail layer's UV scale (xy) and scroll (zw); a zero scale is no
+    /// detail. See `scene::particles::layers`.
+    pub(super) detail: [f32; 4],
+    /// The warp field's, the same way.
+    pub(super) warp: [f32; 4],
+    /// Detail turn, warp turn, base warp and detail warp (UV per full sample).
+    pub(super) turns: [f32; 4],
+    pub(super) erosion: f32,
+}
+
+impl ParticleRaw {
+    pub(super) fn set_layers(&mut self, layers: &crate::scene::LayerState) {
+        let pack = |frame: &crate::scene::LayerFrame| {
+            [
+                frame.scale[0],
+                frame.scale[1],
+                frame.offset[0],
+                frame.offset[1],
+            ]
+        };
+        self.detail = pack(&layers.detail);
+        self.warp = pack(&layers.warp);
+        self.turns = [
+            layers.detail.rotation,
+            layers.warp.rotation,
+            layers.base_warp,
+            layers.detail_warp,
+        ];
+        self.erosion = layers.erosion;
+    }
 }
 
 /// Blended with a premultiplied `(One, OneMinusSrcAlpha)` state on both
@@ -83,11 +117,12 @@ pub(super) fn create_pipeline(
     target: Target,
     camera_layout: &wgpu::BindGroupLayout,
     image_layout: &wgpu::BindGroupLayout,
+    layers_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let shader = crate::gpu::shader(device, "rbxview particles", SHADER);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("rbxview particles"),
-        bind_group_layouts: &[Some(camera_layout), Some(image_layout)],
+        bind_group_layouts: &[Some(camera_layout), Some(image_layout), Some(layers_layout)],
         immediate_size: 0,
     });
     let buffers = [
@@ -151,12 +186,12 @@ mod tests {
     // added to one alone reads the neighbouring attribute instead of failing to
     // compile.
     #[test]
-    fn the_shader_reads_the_light_emission_field_the_layout_supplies() {
-        assert!(SHADER.contains("@location(6) light_emission: f32"));
-        assert_eq!(INSTANCE_ATTRIBUTES.len(), 6);
-        assert_eq!(INSTANCE_ATTRIBUTES[5].shader_location, 6);
+    fn the_shader_reads_the_erosion_field_the_layout_supplies() {
+        assert!(SHADER.contains("@location(10) erosion: f32"));
+        assert_eq!(INSTANCE_ATTRIBUTES.len(), 10);
+        assert_eq!(INSTANCE_ATTRIBUTES[9].shader_location, 10);
         assert_eq!(
-            INSTANCE_ATTRIBUTES[5].offset + INSTANCE_ATTRIBUTES[5].format.size(),
+            INSTANCE_ATTRIBUTES[9].offset + INSTANCE_ATTRIBUTES[9].format.size(),
             std::mem::size_of::<ParticleRaw>() as wgpu::BufferAddress
         );
     }

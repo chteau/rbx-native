@@ -248,11 +248,41 @@ fn a_variants_alpha_mode_is_listed_only_under_its_beta() {
 
     let db = ReflectionDatabase::embedded();
     let alpha_mode = db.resolve_property("MaterialVariant", "AlphaMode").unwrap();
-    assert!(listed("MaterialVariant", alpha_mode, true));
-    assert!(!listed("MaterialVariant", alpha_mode, false));
+    let on = RowBetas {
+        alpha_mode: true,
+        ..RowBetas::default()
+    };
+    assert!(listed("MaterialVariant", alpha_mode, on));
+    assert!(!listed("MaterialVariant", alpha_mode, RowBetas::default()));
     // Another class's AlphaMode is no business of this beta.
     let appearance = db
         .resolve_property("SurfaceAppearance", "AlphaMode")
         .unwrap();
-    assert!(listed("SurfaceAppearance", appearance, false));
+    assert!(listed("SurfaceAppearance", appearance, RowBetas::default()));
+}
+
+#[test]
+fn the_particle_layer_rows_are_listed_only_under_their_beta() {
+    let db = ReflectionDatabase::embedded();
+    let on = RowBetas {
+        particle_layers: true,
+        ..RowBetas::default()
+    };
+    for class in ["ParticleEmitter", "ParticleEmitter2D"] {
+        for name in [
+            "DetailContent",
+            "WarpEnabled",
+            "BaseWarpStrength",
+            "AlphaErosion",
+        ] {
+            let property = db.resolve_property(class, name).unwrap();
+            assert!(listed(class, property, on), "{class}.{name}");
+            assert!(
+                !listed(class, property, RowBetas::default()),
+                "{class}.{name}"
+            );
+        }
+        let rate = db.resolve_property(class, "Rate").unwrap();
+        assert!(listed(class, rate, RowBetas::default()));
+    }
 }
