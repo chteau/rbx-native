@@ -1,6 +1,9 @@
-//! A local stand-in for the Open Cloud v2 data store, ordered data store and
-//! memory store endpoints, so the browser UI can be exercised without a key or
-//! a real universe. It serves a deterministic fake universe on a loopback port.
+//! A local stand-in for the signed-in data store, ordered data store and
+//! memory store routes Studio uses (`gamepersistence`, `ums-service/studio`,
+//! plus the develop call that finds a universe's place), so the browser UI
+//! can be exercised without a sign-in or a real universe. It serves a
+//! deterministic fake universe on a loopback port; point a client's apis and
+//! web roots at it with a [`crate::heartbeats::SessionCookie::mock`] session.
 
 mod fixture;
 mod http;
@@ -14,61 +17,83 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use fixture::State;
 use http::decode;
 
 pub const MOCK_UNIVERSE_ID: u64 = 4_200_000_001;
+/// The fake universe's root place, which every data store call must name.
+pub const MOCK_PLACE_ID: u64 = 4_200_000_002;
 
 #[derive(Debug, Clone, Default)]
 pub struct MockOptions {
-    /// Scopes the fake key lacks; routes needing one answer with the gateway's 403.
-    pub denied_scopes: Vec<String>,
+    /// Studio access to API services is off: every data store and memory
+    /// store route answers Roblox's 403.
+    pub api_access_off: bool,
     /// Every n-th request is answered with 429 instead of being served.
     pub throttle_every: Option<u32>,
 }
 
-type Reply = (u16, Value);
-
-#[derive(Clone, Copy)]
-enum Kind {
-    ListStores,
-    ListEntries,
-    CreateEntry,
-    GetEntry,
-    UpdateEntry,
-    Increment,
-    DeleteEntry,
-    ListRevisions,
-    OrderedList,
-    OrderedGet,
-    OrderedCreate,
-    OrderedUpdate,
-    OrderedIncrement,
-    OrderedDelete,
-    MapList,
-    MapGet,
-    MapCreate,
-    MapUpdate,
-    MapDelete,
-    QueueAdd,
-    QueueRead,
-    QueueDiscard,
+/// One reply: status, extra headers and body, JSON unless `raw`.
+pub(super) struct Reply {
+    status: u16,
+    headers: Vec<(&'static str, String)>,
+    body: Vec<u8>,
+    raw: bool,
 }
 
-/// `store` doubles as the sorted map or queue name for the memory store kinds.
-struct Route {
-    kind: Kind,
-    store: String,
-    scope: String,
-    key: String,
+impl Reply {
+    fn with(mut self, name: &'static str, value: impl Into<String>) -> Reply {
+        self.headers.push((name, value.into()));
+        self
+    }
+
+    fn with_status(mut self, status: u16) -> Reply {
+        self.status = status;
+        self
+    }
 }
 
-struct Request {
-    universe: String,
+fn ok(value: Value) -> Reply {
+    Reply {
+        status: 200,
+        headers: Vec::new(),
+        body: value.to_string().into_bytes(),
+        raw: false,
+    }
+}
+
+/// A 200 whose body is the value itself, as data store reads answer.
+fn raw(value: &Value) -> Reply {
+    Reply {
+        raw: true,
+        ..ok(value.clone())
+    }
+}
+
+/// How a missing ordered entry or memory store item answers.
+fn empty() -> Reply {
+    Reply {
+        status: 204,
+        headers: Vec::new(),
+        body: Vec::new(),
+        raw: true,
+    }
+}
+
+fn fail(status: u16, code: i64, message: &str) -> Reply {
+    Reply {
+        status,
+        ..ok(json!({"errors": [{"code": code, "message": message}]}))
+    }
+}
+
+pub(super) struct Request {
     query: Vec<(String, String)>,
-    body: Value,
+    headers: Vec<(String, String)>,
+    method: String,
+    body: Vec<u8>,
 }
 
 impl Request {
@@ -77,6 +102,17 @@ impl Request {
             .iter()
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 }
 
@@ -106,235 +142,44 @@ pub fn start(options: MockOptions) -> String {
     format!("http://{addr}")
 }
 
-fn ok(value: Value) -> Reply {
-    (200, value)
-}
-
-fn fail(status: u16, code: i64, message: &str) -> Reply {
-    (status, json!({"code": code, "message": message}))
-}
-
-fn listing(field: &str, items: Vec<Value>, next: Option<String>) -> Reply {
-    let mut map = Map::new();
-    map.insert(field.to_owned(), Value::Array(items));
-    if let Some(token) = next {
-        map.insert("nextPageToken".to_owned(), Value::String(token));
-    }
-    ok(Value::Object(map))
-}
-
-/// Page tokens are plain offsets; the mock never reorders between pages.
-fn page<T: Clone>(items: &[T], req: &Request, default: usize) -> (Vec<T>, Option<String>) {
-    let size = req
-        .q("maxPageSize")
-        .and_then(|v| v.parse::<usize>().ok())
-        .filter(|n| *n > 0)
-        .map_or(default, |n| n.min(default));
-    let start = req
-        .q("pageToken")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(items.len());
-    let end = (start + size).min(items.len());
-    let next = (end < items.len()).then(|| end.to_string());
-    (items[start..end].to_vec(), next)
-}
-
-fn starts_with(req: &Request) -> String {
-    req.q("filter")
-        .and_then(|f| {
-            let open = f.find('"')?;
-            let close = f.rfind('"')?;
-            (close > open).then(|| f[open + 1..close].to_owned())
-        })
-        .unwrap_or_default()
-}
-
-/// `(operator, operand)` pairs from filters like `entry >= 10 && entry <= 30`.
-fn conditions(req: &Request) -> Vec<(String, String)> {
-    req.q("filter")
-        .map(|f| {
-            f.split("&&")
-                .filter_map(|part| {
-                    let mut tokens = part.split_whitespace();
-                    tokens.next()?;
-                    let op = tokens.next()?.to_owned();
-                    let operand = tokens.collect::<Vec<_>>().join(" ");
-                    Some((op, operand.trim_matches('"').to_owned()))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn holds<T: PartialOrd>(left: T, op: &str, right: T) -> bool {
-    match op {
-        ">=" => left >= right,
-        "<=" => left <= right,
-        ">" => left > right,
-        "<" => left < right,
-        "==" | "=" => left == right,
-        _ => true,
-    }
-}
-
-fn route(kind: Kind, store: &str, scope: &str, key: &str) -> Route {
-    Route {
-        kind,
-        store: store.to_owned(),
-        scope: scope.to_owned(),
-        key: key.to_owned(),
-    }
-}
-
-/// Maps a request to its route and the API key scope the real service demands.
-fn parse(method: &str, rest: &[&str]) -> Option<(Route, &'static str)> {
-    use Kind::*;
-    const ORDERED_READ: &str = "universe.ordered-data-store.scope.entry:read";
-    const ORDERED_WRITE: &str = "universe.ordered-data-store.scope.entry:write";
-    const MAP_READ: &str = "memory-store.sorted-map:read";
-    const MAP_WRITE: &str = "memory-store.sorted-map:write";
-    Some(match (method, rest) {
-        ("GET", ["data-stores"]) => (
-            route(ListStores, "", "", ""),
-            "universe-datastores.control:list",
-        ),
-        ("GET", ["data-stores", ds, "scopes", sc, "entries"]) => (
-            route(ListEntries, ds, sc, ""),
-            "universe-datastores.objects:list",
-        ),
-        ("POST", ["data-stores", ds, "scopes", sc, "entries"]) => (
-            route(CreateEntry, ds, sc, ""),
-            "universe-datastores.objects:create",
-        ),
-        (m, ["data-stores", ds, "scopes", sc, "entries", k]) => {
-            if let Some(key) = k.strip_suffix(":increment") {
-                (m == "POST").then_some(())?;
-                (
-                    route(Increment, ds, sc, key),
-                    "universe-datastores.objects:update",
-                )
-            } else if let Some(key) = k.strip_suffix(":listRevisions") {
-                (m == "GET").then_some(())?;
-                (
-                    route(ListRevisions, ds, sc, key),
-                    "universe-datastores.versions:list",
-                )
-            } else {
-                match m {
-                    "GET" => (
-                        route(GetEntry, ds, sc, k),
-                        "universe-datastores.objects:read",
-                    ),
-                    "PATCH" => (
-                        route(UpdateEntry, ds, sc, k),
-                        "universe-datastores.objects:update",
-                    ),
-                    "DELETE" => (
-                        route(DeleteEntry, ds, sc, k),
-                        "universe-datastores.objects:delete",
-                    ),
-                    _ => return None,
-                }
-            }
-        }
-        ("GET", ["ordered-data-stores", ds, "scopes", sc, "entries"]) => {
-            (route(OrderedList, ds, sc, ""), ORDERED_READ)
-        }
-        ("POST", ["ordered-data-stores", ds, "scopes", sc, "entries"]) => {
-            (route(OrderedCreate, ds, sc, ""), ORDERED_WRITE)
-        }
-        (m, ["ordered-data-stores", ds, "scopes", sc, "entries", k]) => {
-            if let Some(key) = k.strip_suffix(":increment") {
-                (m == "POST").then_some(())?;
-                (route(OrderedIncrement, ds, sc, key), ORDERED_WRITE)
-            } else {
-                match m {
-                    "GET" => (route(OrderedGet, ds, sc, k), ORDERED_READ),
-                    "PATCH" => (route(OrderedUpdate, ds, sc, k), ORDERED_WRITE),
-                    "DELETE" => (route(OrderedDelete, ds, sc, k), ORDERED_WRITE),
-                    _ => return None,
-                }
-            }
-        }
-        ("GET", ["memory-store", "sorted-maps", map, "items"]) => {
-            (route(MapList, map, "", ""), MAP_READ)
-        }
-        ("POST", ["memory-store", "sorted-maps", map, "items"]) => {
-            (route(MapCreate, map, "", ""), MAP_WRITE)
-        }
-        (m, ["memory-store", "sorted-maps", map, "items", k]) => match m {
-            "GET" => (route(MapGet, map, "", k), MAP_READ),
-            "PATCH" => (route(MapUpdate, map, "", k), MAP_WRITE),
-            "DELETE" => (route(MapDelete, map, "", k), MAP_WRITE),
-            _ => return None,
-        },
-        ("POST", ["memory-store", "queues", q, "items"]) => {
-            (route(QueueAdd, q, "", ""), "memory-store.queue:add")
-        }
-        ("GET", ["memory-store", "queues", q, "items:read"]) => {
-            (route(QueueRead, q, "", ""), "memory-store.queue:dequeue")
-        }
-        ("POST", ["memory-store", "queues", q, "items:discard"]) => {
-            (route(QueueDiscard, q, "", ""), "memory-store.queue:discard")
-        }
-        _ => return None,
-    })
-}
-
-fn respond(shared: &Shared, method: &str, target: &str, body: &[u8]) -> (Reply, bool) {
+fn respond(shared: &Shared, target: &str, request: &Request) -> Reply {
     let n = shared.requests.fetch_add(1, Ordering::SeqCst) + 1;
     if shared
         .options
         .throttle_every
         .is_some_and(|every| every > 0 && n.is_multiple_of(u64::from(every)))
     {
-        return (
-            (
-                429,
-                json!({"code": "RESOURCE_EXHAUSTED", "message": "Too many requests."}),
-            ),
-            true,
-        );
+        return fail(429, 0, "Too many requests.").with("retry-after", "1");
     }
-    let missing = || (fail(404, 5, "Not found."), false);
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let path = target.split('?').next().unwrap_or(target);
     let segments: Vec<String> = path
         .split('/')
         .filter(|s| !s.is_empty())
         .map(decode)
         .collect();
     let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
-    let ["cloud", "v2", "universes", universe, rest @ ..] = segments.as_slice() else {
-        return missing();
-    };
-    let Some((route, scope)) = parse(method, rest) else {
-        return missing();
-    };
-    if shared.options.denied_scopes.iter().any(|s| s == scope) {
-        return (
-            (
-                403,
-                json!({"errors": [{"code": 0, "message": "Scope not authorized."}]}),
-            ),
-            false,
-        );
+    if let ["develop", "v1", "universes", universe] = segments.as_slice() {
+        return match universe.parse::<u64>() {
+            Ok(MOCK_UNIVERSE_ID) => {
+                ok(json!({"id": MOCK_UNIVERSE_ID, "rootPlaceId": MOCK_PLACE_ID}))
+            }
+            _ => fail(404, 1, "The universe does not exist."),
+        };
     }
-    let request = Request {
-        universe: (*universe).to_owned(),
-        query: query
-            .split('&')
-            .filter(|p| !p.is_empty())
-            .map(|p| {
-                let (k, v) = p.split_once('=').unwrap_or((p, ""));
-                (decode(k), decode(v))
-            })
-            .collect(),
-        body: serde_json::from_slice(body).unwrap_or(Value::Null),
-    };
+    let place = MOCK_PLACE_ID.to_string();
+    if shared.options.api_access_off || request.header("roblox-place-id") != Some(place.as_str()) {
+        return fail(403, 0, "Not allowed");
+    }
     let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
-    let reply = standard::handle(&mut state, &request, &route)
-        .or_else(|| other::handle(&mut state, &request, &route))
-        .unwrap_or_else(|| fail(404, 5, "Not found."));
-    (reply, false)
+    match segments.as_slice() {
+        ["gamepersistence", "v2", "persistence", _, "datastores", rest @ ..] => {
+            standard::handle(&mut state, request, rest)
+        }
+        ["gamepersistence", "v1", "persistence", "sorted", rest @ ..] => {
+            other::ordered(&mut state, request, rest)
+        }
+        ["ums-service", "studio", rest @ ..] => other::memory(&mut state, request, rest),
+        _ => None,
+    }
+    .unwrap_or_else(|| fail(404, 0, "Not found."))
 }

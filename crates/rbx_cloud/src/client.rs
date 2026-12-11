@@ -22,10 +22,10 @@ pub struct Client {
     /// reaches clients made before it.
     session: Option<SessionCookie>,
     follows_sign_in: bool,
-    /// The routes no session route was found for yet (data stores, memory
-    /// stores, messaging, publishing a place) still take an Open Cloud key
-    /// when one is around: `RBX_API_KEY` or one stored before sign-in
-    /// replaced keys. Nothing asks for one any more.
+    /// The routes no session route was found for (MessagingService's
+    /// publish, Luau execution) still take an Open Cloud key when one is
+    /// around: `RBX_API_KEY` or one stored before sign-in replaced keys.
+    /// Nothing asks for one any more.
     api_key: Option<ApiKey>,
     /// Asset-delivery roots (anonymous, signed) overriding the real ones.
     pub(crate) asset_roots: Option<(String, String)>,

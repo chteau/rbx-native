@@ -1,28 +1,26 @@
-//! Live round trip of every data store call against real Roblox. Ignored by
-//! default: it writes, so it only runs against a store whose name says it is
-//! a throwaway, in a universe named explicitly.
+//! Live round trip of every data store call against real Roblox, signed in
+//! with the session rbxstudio stored. Ignored by default: it writes, so it
+//! only runs against a store whose name says it is a throwaway, in a
+//! universe named explicitly, whose Studio access to API services is on.
 //!
 //! ```sh
-//! RBX_API_KEY=... RBX_DATASTORE_LIVE_UNIVERSE=<sandbox universe id> \
+//! RBX_DATASTORE_LIVE_UNIVERSE=<sandbox universe id> \
 //! RBX_DATASTORE_LIVE_STORE=rbxnative-e2e-<date> \
 //! [RBX_DATASTORE_LIVE_ROLLBACK_KEY=<key in that store with two revisions>] \
 //! cargo test -p rbx_cloud --test datastores_live -- --ignored --nocapture
 //! ```
 //!
-//! Everything it creates it deletes again. The memory store half accepts a
-//! key without the memory store permissions, as long as the refusal names the
-//! missing scope.
+//! Everything it creates it deletes again; the memory store half works in
+//! the universe's Studio memory stores, which live servers never see.
 
 use rbx_cloud::{
-    ApiKey, Client, CloudError, EntryWrite, MapItemWrite, OrderedQuery, SortKey, StoreRef,
-    ALL_SCOPES,
+    Client, CloudError, EntryWrite, MapItemWrite, OrderedQuery, SortKey, StoreRef, ALL_SCOPES,
 };
 use serde_json::json;
 
 const PREFIX: &str = "rbxnative-e2e-";
 
 fn setup() -> Option<(Client, u64, String)> {
-    let key = ApiKey::from_env_or_config()?;
     let universe = std::env::var("RBX_DATASTORE_LIVE_UNIVERSE")
         .ok()?
         .parse()
@@ -32,7 +30,8 @@ fn setup() -> Option<(Client, u64, String)> {
         store.starts_with(PREFIX),
         "refusing to write to {store}: the store name must start with {PREFIX}"
     );
-    Some((Client::anonymous().with_api_key(key), universe, store))
+    assert!(rbx_cloud::session::install_stored(), "not signed in");
+    Some((Client::signed_in(), universe, store))
 }
 
 #[test]
@@ -55,11 +54,16 @@ fn standard_entries_round_trip() {
         etag: None,
     };
     let created = client.create_entry(&at, &key, &write).expect("create");
-    assert_eq!(created.value, write.value);
-    assert_eq!(created.users, write.users);
+    assert!(matches!(
+        client.create_entry(&at, &key, &write),
+        Err(CloudError::Conflict { .. })
+    ));
 
     let read = client.get_entry(&at, &key).expect("get");
     assert_eq!(read.etag, created.etag);
+    assert_eq!(read.value, write.value);
+    assert_eq!(read.users, write.users);
+    assert_eq!(read.attributes, write.attributes);
 
     let updated = client
         .update_entry(
@@ -218,7 +222,7 @@ fn ordered_entries_round_trip() {
 
 #[test]
 #[ignore]
-fn memory_store_round_trip_or_named_scope() {
+fn memory_store_round_trip() {
     let Some((client, universe_id, store)) = setup() else {
         return;
     };
@@ -229,52 +233,56 @@ fn memory_store_round_trip_or_named_scope() {
         sort_key: Some(SortKey::Number(4.0)),
         etag: None,
     };
-    match client.create_map_item(universe_id, &store, &key, &write) {
-        Err(CloudError::MissingScope { scope, .. }) => {
-            assert_eq!(scope, "memory-store.sorted-map:write");
-            eprintln!("memory store: the key lacks {scope}");
-            let read = client.read_queue(universe_id, &store, 1, 5);
-            assert!(
-                matches!(read, Err(CloudError::MissingScope { ref scope, .. }) if scope == "memory-store.queue:dequeue"),
-                "{read:?}"
-            );
-        }
-        Ok(item) => {
-            assert_eq!(item.value, write.value);
-            let listed = client
-                .list_map_items(universe_id, &store, false, None, None)
-                .expect("list map");
-            assert!(listed.items.iter().any(|i| i.key == key));
-            let got = client
-                .get_map_item(universe_id, &store, &key)
-                .expect("get map item");
-            assert_eq!(got.sort_key, Some(SortKey::Number(4.0)));
-            let updated = client
-                .update_map_item(
-                    universe_id,
-                    &store,
-                    &key,
-                    &MapItemWrite {
-                        value: json!({"party": [1, 2, 3]}),
-                        sort_key: Some(SortKey::Text("b".into())),
-                        etag: Some(got.etag.clone()),
-                        ..write.clone()
-                    },
-                )
-                .expect("update map item");
-            assert_eq!(updated.value, json!({"party": [1, 2, 3]}));
-            client
-                .delete_map_item(universe_id, &store, &key)
-                .expect("delete map item");
-            client
-                .add_queue_item(universe_id, &store, &json!({"n": 1}), 0.0, 300)
-                .expect("add queue item");
-            let read = client.read_queue(universe_id, &store, 10, 5).expect("read");
-            assert!(!read.items.is_empty());
-            client
-                .discard_queue_items(universe_id, &store, read.read_id.as_deref().unwrap())
-                .expect("discard");
-        }
-        Err(other) => panic!("unexpected: {other}"),
-    }
+    let item = client
+        .create_map_item(universe_id, &store, &key, &write)
+        .expect("create map item");
+    assert!(matches!(
+        client.create_map_item(universe_id, &store, &key, &write),
+        Err(CloudError::Conflict { .. })
+    ));
+    let listed = client
+        .list_map_items(universe_id, &store, false, None, None)
+        .expect("list map");
+    assert!(listed.items.iter().any(|i| i.key == key));
+    let got = client
+        .get_map_item(universe_id, &store, &key)
+        .expect("get map item");
+    assert_eq!(got.value, write.value);
+    assert_eq!(got.etag, item.etag);
+    assert_eq!(got.sort_key, Some(SortKey::Number(4.0)));
+    let next = MapItemWrite {
+        value: json!({"party": [1, 2, 3]}),
+        sort_key: Some(SortKey::Text("b".into())),
+        etag: Some(got.etag.clone()),
+        ..write.clone()
+    };
+    client
+        .update_map_item(universe_id, &store, &key, &next)
+        .expect("update map item");
+    assert!(matches!(
+        client.update_map_item(universe_id, &store, &key, &next),
+        Err(CloudError::Conflict { .. })
+    ));
+    let got = client
+        .get_map_item(universe_id, &store, &key)
+        .expect("reread map item");
+    assert_eq!(got.value, json!({"party": [1, 2, 3]}));
+    assert_eq!(got.sort_key, Some(SortKey::Text("b".into())));
+    client
+        .delete_map_item(universe_id, &store, &key)
+        .expect("delete map item");
+    assert!(client.get_map_item(universe_id, &store, &key).is_err());
+
+    client
+        .add_queue_item(universe_id, &store, &json!({"n": 1}), 0.0, 300)
+        .expect("add queue item");
+    let read = client.read_queue(universe_id, &store, 10, 5).expect("read");
+    assert_eq!(read.items, vec![json!({"n": 1})]);
+    client
+        .discard_queue_items(universe_id, &store, read.read_id.as_deref().unwrap())
+        .expect("discard");
+    let again = client
+        .read_queue(universe_id, &store, 10, 5)
+        .expect("reread");
+    assert!(again.items.is_empty(), "{again:?}");
 }

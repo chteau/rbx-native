@@ -48,6 +48,12 @@ pub enum CloudError {
     #[error("the API key lacks the {scope} permission ({message})")]
     MissingScope { scope: String, message: String },
 
+    /// Roblox's 403 on the signed-in data store and memory store routes:
+    /// the experience's Studio access to API services is off, or the
+    /// signed-in user can't edit it.
+    #[error("Roblox won't open this experience's data stores: Studio access to API services is off for it, or you can't edit it")]
+    ApiAccessOff,
+
     #[error("changed since it was read: {message}")]
     Conflict { message: String },
 
