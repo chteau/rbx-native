@@ -1,7 +1,7 @@
 //! `script_presence <place id> <script name> [secs]`: joins and shows the named script as open
 //! (Collaborator CurDocGUID + Status, plus the status signal) and holds the session.
 use rbx_dom::{Variant, WeakDom};
-use rbx_tc::{replica::Replica, session::BUILD_0_749};
+use rbx_tc::replica::Replica;
 use std::time::{Duration, Instant};
 
 fn pump(r: &mut Replica, dom: &mut WeakDom, secs: u64) {
@@ -23,7 +23,11 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let place: u64 = a[1].parse().unwrap();
     let cookie = rbx_cloud::keyring::stored_session().expect("no sign-in");
-    let mut r = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
+    let mut r = Replica::connect(
+        cookie.expose_secret().to_string(),
+        place,
+        rbx_tc::builds::Builds::compiled().attempts(None),
+    );
     let mut dom = WeakDom::new();
     while !r.is_ready() {
         pump(&mut r, &mut dom, 1);

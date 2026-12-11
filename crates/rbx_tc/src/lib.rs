@@ -4,6 +4,8 @@
 //! The join script comes from `gamejoin /v1/team-create` ([`joinscript`]).
 //! Tokens and keys are never logged.
 
+pub mod builds;
+pub mod capture;
 pub mod diff;
 pub mod encode;
 pub mod handshake;

@@ -21,13 +21,15 @@ read -r studio upload < <(curl -fsS https://clientsettingscdn.roblox.com/v2/clie
 [[ $upload == version-* ]] || { echo "unexpected Studio version: $upload" >&2; exit 1; }
 
 # Team Create: each Studio release needs its own handshake values in
-# crates/rbx_tc/src/builds/0.<minor>. Only a release newer than the newest we
-# have counts (a rollback doesn't).
+# crates/rbx_tc/builds.json (editors fetch it from dev at join time). Only a
+# release newer than the newest we have counts (a rollback doesn't).
 if [[ -n ${2:-} ]]; then
   live=$(cut -d. -f1,2 <<<"$studio")
-  have=$(ls crates/rbx_tc/src/builds | sort -V | tail -1)
+  manifest=crates/rbx_tc/builds.json
+  have=$(jq -r '.builds[].version' "$manifest" | sort -V | tail -1)
   tc_behind=false
-  if [[ ! -d crates/rbx_tc/src/builds/$live && $(printf '%s\n' "$have" "$live" | sort -V | tail -1) == "$live" ]]; then
+  if ! jq -e --arg v "$live" 'any(.builds[]; .version == $v)' "$manifest" >/dev/null &&
+    [[ $(printf '%s\n' "$have" "$live" | sort -V | tail -1) == "$live" ]]; then
     tc_behind=true
   fi
   echo "tc_behind=$tc_behind" >>"${GITHUB_OUTPUT:-/dev/null}"
@@ -36,14 +38,19 @@ if [[ -n ${2:-} ]]; then
 Daily check by \`scripts/local-run-watchdog.sh\` (\`.github/workflows/local-run-watchdog.yml\`). This issue is rewritten each run.
 
 - Live Studio: \`$studio\`
-- Newest handshake values in \`crates/rbx_tc/src/builds\`: \`$have\`
+- Newest handshake values in \`crates/rbx_tc/builds.json\`: \`$have\`
 
-Native Team Create keeps joining with the \`$have\` values, which often still work on a newer release. If the server refuses them, the editor tells the user Roblox updated Team Create's handshake and RbxNative needs an update.
+Native Team Create keeps joining with the \`$have\` values, which often still work on a newer release. If the server refuses them, the editor tells the user Roblox updated Team Create's handshake.
 
-**To do:** capture a real Studio \`$live\` join, then add \`crates/rbx_tc/src/builds/$live\` and its \`Build\` in \`session.rs\` (recipe: \`docs/research/team-create/README.md\`, "Per-build constants").
+**To do** (no app release needed, editors fetch \`builds.json\` from \`dev\` when they join):
+1. Capture a real Studio \`$live\` join with \`tools/tc-capture\` (relay with \`RBX_TC_TAP=<out>/tap.hex\`).
+2. \`cargo run -p rbx_tc --example build_entry -- <out> $live\` prints the entry.
+3. Append it to \`crates/rbx_tc/builds.json\`, run \`RBX_TC_CAPTURE_DIR=<out> cargo test -p rbx_tc\`, merge to \`dev\`. Delete \`<out>\` (it holds a live ticket).
+
+Recipe: \`docs/research/team-create/README.md\`, "Per-build constants".
 EOF
   else
-    printf 'Native Team Create has handshake values for live Studio `%s` (newest in `crates/rbx_tc/src/builds`: `%s`).\n' "$studio" "$have" >"$2"
+    printf 'Native Team Create has handshake values for live Studio `%s` (newest in `crates/rbx_tc/builds.json`: `%s`).\n' "$studio" "$have" >"$2"
   fi
 fi
 

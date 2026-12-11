@@ -3,7 +3,7 @@
 use rbx_tc::{
     encode,
     items::Item,
-    session::{Event, Session, BUILD_0_749},
+    session::{Event, Session},
     value::Value,
 };
 use std::time::Duration;
@@ -13,9 +13,13 @@ async fn main() {
     let a: Vec<String> = std::env::args().collect();
     let cookie = rbx_cloud::keyring::stored_session().expect("sign-in");
     let place = rbx_cloud::universe_root_place(&cookie, a[1].parse().unwrap()).unwrap();
-    let mut s = Session::join(cookie.expose_secret(), place, &BUILD_0_749)
-        .await
-        .unwrap();
+    let mut s = Session::join(
+        cookie.expose_secret(),
+        place,
+        rbx_tc::builds::Builds::compiled().newest(),
+    )
+    .await
+    .unwrap();
     let (mut schema, mut terrain, mut me, mut ready) = (None, None, None, false);
     let mut sent = encode::SharedSent::new();
     let end = tokio::time::Instant::now()

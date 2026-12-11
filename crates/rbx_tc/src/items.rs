@@ -557,7 +557,8 @@ fn skip_stats(r: &mut Reader) -> Result<()> {
     }
     if v >= 6 {
         r.take(8)?;
-        for _ in 0..2 {
+        // Version 9 (first seen with Studio 0.750) has two more name lists.
+        for _ in 0..if v >= 9 { 4 } else { 2 } {
             for _ in 0..r.u32()? {
                 str32(r)?;
                 r.take(8)?;

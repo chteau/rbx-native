@@ -25,7 +25,7 @@ is the join script: `MachineAddress`, `NetStackPort`, `NetStackTokenValue`
   `certHashes` is only the X.509 fallback for clients that do not ask for RPK.
 - Two private extensions: `0xff00` (8 bytes, capability bits, little-endian
   u64) and `0xff02` (58 bytes: the same 8 bytes, then fixed fields). The values
-  are per Roblox build (`transport::BUILD_0_749`). **Without them the server
+  are per Roblox build (`hello` in `crates/rbx_tc/builds.json`). **Without them the server
   gives a downgraded session** (`0x93` reply, no schema, then
   `ApplicationClose 0x100_00000106`). rustls cannot send them, hence
   `vendor/rustls`.
@@ -35,7 +35,7 @@ is the join script: `MachineAddress`, `NetStackPort`, `NetStackTokenValue`
 ## Opening, client to server (channel 4, lane 1)
 
 `a8` session-crypto hello (rebuilt byte for byte from `ClientTicket`), `90`
-protocol sync (flag-name list, player JSON, 20-byte digest), `92` place
+protocol sync (flag-name list, player JSON, per-build digest), `92` place
 verification, `8a` submit ticket (user id, ticket, per-build block, compacted
 `SessionId` JSON, 4-byte tail), `8f 00`. Control lane messages: `00 00`, then
 `02 <app> <u32 BE channel> <u32 BE wire>` to open unreliable channels.
@@ -70,22 +70,77 @@ session says why in its close code (`session::describe_close`).
 
 ## Per-build constants
 
-`crates/rbx_tc/src/builds/<version>/` and `transport::BUILD_*` hold what the
-server checks that changes with Roblox's client build: the ClientHello
-extension values, the flag list and digest in `90`, the block in `8a`, the
-`92` mask. They were identical across two sessions of one build. For a new
-build, capture a Studio join with `tools/tc-capture`, split `90` and `8a` at
-the length prefix of their JSON (take the prefix's own bytes out of the
-constant; it is a varint of one to three bytes) and add a `Build`.
+What the server checks that changes with Roblox's client build lives in
+`crates/rbx_tc/builds.json`, one entry per Studio release (`0.<minor>`):
 
-The editor asks clientsettings for the live Studio release before joining
-and uses that release's values when it has them, else the newest. A newer
-release often still accepts the newest values (seen with a faked `0.750`).
-When it doesn't, the server closes during the handshake (a ticket it refuses
-closes with `0x110`), and on a release newer than any `Build` the editor says
-Roblox updated Team Create's handshake instead of showing the code. The daily
-`local-run-watchdog` workflow keeps an issue labelled `team-create-watchdog`
-open while live Studio has no values here.
+| field | where it goes |
+|---|---|
+| `flags` | `90`: the synced flag names, in Studio's order. The bytes around them are fixed and rebuilt (`90 01`, protocol `u32` 36, `03 0e`, `u16` count, length-prefixed names) |
+| `sync_tail` | `90` after the player JSON (20 bytes on 0.749, 24 on 0.750) |
+| `key` | `8a`: the `<40 hex>!<32 hex>.` string; around it the fixed protocol `u32` 36, `Win32`, `01 3f` |
+| `mask` | `92` |
+| `hello` | ClientHello `0xff02` block; its first 8 bytes are also `0xff00` |
+
+The file is compiled in, and the editor also fetches it from `dev`
+(`raw.githubusercontent.com/chteau/rbx-native/dev/crates/rbx_tc/builds.json`,
+4 s timeout) each time it joins, caches a good copy under the asset cache
+(`team-create/`) for offline joins, and falls back to the compiled copy. A
+published entry wins over a compiled one for the same release.
+`RBX_TC_BUILDS_URL` points it at another URL or a local file. So a new Studio
+release only needs an entry merged into `builds.json`, no app release.
+
+It joins with the live release's values if known (live release from
+clientsettings), else the newest. If the server refuses them during the
+handshake (`0x106`, or `0x110` for a refused ticket block) and there are
+newer values, it tries once more with the newest before saying Roblox
+updated Team Create's handshake (that message only shows on a release newer
+than every entry). The daily `local-run-watchdog` workflow keeps an issue
+labelled `team-create-watchdog` open while live Studio has no entry.
+
+**New release, the manual step:** capture a Studio join with
+`tools/tc-capture` (relay run with `RBX_TC_TAP=<out>/tap.hex`), then
+`cargo run -p rbx_tc --example build_entry -- <out> 0.<minor>` prints the
+entry (it refuses a capture whose framing doesn't match the fixed parts, as
+then code has to change too). Append it, run
+`RBX_TC_CAPTURE_DIR=<out> cargo test -p rbx_tc` (rebuilds the captured
+`90`/`8a` byte for byte from the entry and the join reply), merge. Bytes
+26..29 of `hello` differ between connections even on one build; any
+captured value is accepted.
+
+### Can these be derived instead? (checked 2026-12-10, no)
+
+Tested against both builds (0.749 = `version-7f4fdf0456f844a4`, 0.750 =
+`version-1c723b482cbb4ba4`), public data only, nothing decompiled:
+
+- **Flag list.** The names are Studio's `SF*` (synced) flags without the
+  prefix. clientsettings (`v2/settings/application/PCStudioApp`, same for
+  `PCDesktopClient`) only publishes overridden flags: 20 of the 54 names on
+  0.750 (21 of 53 on 0.749) are there, 19 published `SF*` flags aren't in the
+  list (filters, flags dropped from the build like
+  `AnimGraphServerAuthorityNodeIndices` on 0.750), values don't matter (an
+  `SF` flag set to `False` is listed) and the order is Studio's own. Not
+  derivable.
+- **`key` in `8a` and the digest in `90`.** Neither half of the key is the
+  md5/sha1/sha256 of `RobloxStudioBeta.exe`, of any of its PE sections, of
+  the version string, the `version-` GUID, the flag list (several joins,
+  sorted or not, with or without `SFFlag`) or of each other; none of the
+  values appear in the exe or in `rbxPkgManifest.txt`. One real link: rows
+  0..2 of the 20-byte digest are the key's md5 half transposed as a 4x4 byte
+  matrix (`digest[4r+c] = md5[4c+r]`), on both builds. Row 3 and the last 4
+  bytes aren't. 0.750 also puts the digest's first row in front of it (the
+  4 extra bytes).
+- **`92` mask and `0xff00`.** No CRC32/CRC32C/Adler/FNV-1(a) 32/64,
+  xxHash32/64, Murmur3, djb2, or md5/sha prefix of any of the inputs above
+  (both endians), nor an XOR/sum fold of the key, digest or caps. The caps
+  look like a feature bitmask rather than a hash: 0.749 to 0.750 flips only
+  6 bits (`9e08f350c7db4d10` to `8c08f050c7d96d10`).
+
+So all of it stays in the manifest, and only the framing is computed.
+
+Live, 2026-12-10: zeroed caps in `hello` get `0x106` before the schema (and
+the retry with the next entry then joins). A key with one hex digit changed
+joined fine, so the server doesn't seem to check all of the key; not relied
+on.
 
 ## One account, two sessions
 

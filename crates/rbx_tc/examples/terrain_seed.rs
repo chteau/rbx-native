@@ -1,6 +1,6 @@
 //! `terrain_seed <universe id>`: joins, lays the saved place's terrain under the session's, prints sizes.
 use rbx_dom::{Variant, WeakDom};
-use rbx_tc::{replica::Replica, session::BUILD_0_749};
+use rbx_tc::replica::Replica;
 
 fn grid(dom: &WeakDom) -> Option<Vec<u8>> {
     let mut stack = dom.root_refs().to_vec();
@@ -21,7 +21,11 @@ fn main() {
     let u: u64 = std::env::args().nth(1).unwrap().parse().unwrap();
     let cookie = rbx_cloud::keyring::stored_session().expect("sign-in");
     let place = rbx_cloud::universe_root_place(&cookie, u).unwrap();
-    let mut rep = Replica::connect(cookie.expose_secret().to_string(), place, &BUILD_0_749);
+    let mut rep = Replica::connect(
+        cookie.expose_secret().to_string(),
+        place,
+        rbx_tc::builds::Builds::compiled().attempts(None),
+    );
     let mut dom = WeakDom::new();
     while !rep.is_ready() {
         std::thread::sleep(std::time::Duration::from_millis(100));

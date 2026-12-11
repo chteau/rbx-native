@@ -4,7 +4,7 @@
 //! | id | what |
 //! |---|---|
 //! | `0xa8` | session-crypto hello, from the `ClientTicket` |
-//! | `0x90` | protocol sync: synced flag names, the player JSON, a 20-byte digest |
+//! | `0x90` | protocol sync: synced flag names, the player JSON, a per-build digest |
 //! | `0x92` | place verification nonce |
 //! | `0x8a` | submit ticket |
 //! | `0x8f` | preferred spawn name (empty) |
@@ -130,8 +130,8 @@ pub fn player_json(s: &Value) -> String {
 }
 
 /// `0x90` from its three parts: everything before the JSON (header and flag
-/// names), the player JSON, and the 20 bytes after it.
-pub fn protocol_sync(head: &[u8], s: &Value, tail: &[u8; 20]) -> Vec<u8> {
+/// names), the player JSON, and the per-build bytes after it.
+pub fn protocol_sync(head: &[u8], s: &Value, tail: &[u8]) -> Vec<u8> {
     let mut m = head.to_vec();
     put_varstr(&mut m, player_json(s).as_bytes());
     m.extend_from_slice(tail);
@@ -200,65 +200,32 @@ mod tests {
             v => v.clone(),
         };
         let log = std::fs::read_to_string(format!("{dir}/relay.txt")).unwrap();
-        let msg = |id: u8| -> Vec<u8> {
-            log.lines()
-                .filter(|l| l.contains("C>S MSG 4 [0, 0, 0, 1]"))
-                .filter_map(|l| {
-                    let h = l.rsplit(' ').next()?;
-                    let b: Vec<u8> = (0..h.len() / 2)
-                        .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
-                        .collect();
-                    (b[0] == id).then_some(b)
-                })
-                .next()
-                .unwrap()
-        };
+        let msg = |id: u8| crate::capture::client_message(&log, id).unwrap();
         assert_eq!(
             hello(s["ClientTicket"].as_str().unwrap()).unwrap(),
             msg(0xa8)
         );
-        let sync = msg(0x90);
-        let j = sync
-            .windows(12)
-            .position(|w| w == b"{\"AccountAge")
-            .unwrap();
-        let (mut head_end, mut found) = (0, false);
-        for k in 1..=3 {
-            let mut p = j - k;
-            if let Some(n) = get_varint(&sync, &mut p) {
-                if p == j && j + n as usize + 20 == sync.len() {
-                    head_end = j - k;
-                    found = true;
-                }
-            }
-        }
-        assert!(found);
-        let tail: [u8; 20] = sync[sync.len() - 20..].try_into().unwrap();
+        // The capture's build is one `builds.json` has, value for value, and
+        // that entry rebuilds both messages byte for byte.
+        let (sync, ticket) = (msg(0x90), msg(0x8a));
+        let known = crate::builds::Builds::compiled();
+        let b = known
+            .all()
+            .iter()
+            .find(|k| {
+                crate::builds::Build::from_messages(&k.version, &sync, &ticket, &msg(0x92), k.hello)
+                    .as_ref()
+                    == Ok(k)
+            })
+            .expect("no Build matches this capture");
         assert_eq!(
-            protocol_sync(&sync[..head_end], &s, &tail),
+            protocol_sync(&b.sync_head(), &s, &b.sync_tail),
             sync,
             "0x90 differs"
         );
-        let t = msg(0x8a);
-        let ticket_end = {
-            let mut p = 1;
-            get_varint(&t, &mut p).unwrap();
-            let n = get_varint(&t, &mut p).unwrap() as usize;
-            p + n
-        };
-        let sj = t.windows(11).position(|w| w == b"{\"SessionId").unwrap();
-        let mid_end = (1..=3)
-            .find(|k| {
-                let mut p = sj - k;
-                get_varint(&t, &mut p).is_some()
-                    && p == sj
-                    && sj + (get_varint(&t, &mut (sj - k)).unwrap() as usize) + 4 == t.len()
-            })
-            .unwrap();
-        let tail: [u8; 4] = t[t.len() - 4..].try_into().unwrap();
         assert_eq!(
-            submit_ticket(&s, &t[ticket_end..sj - mid_end], &tail).unwrap(),
-            t,
+            submit_ticket(&s, &b.ticket_mid(), &crate::builds::TICKET_TAIL).unwrap(),
+            ticket,
             "0x8a differs"
         );
     }

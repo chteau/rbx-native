@@ -41,9 +41,10 @@ async fn main() {
     .unwrap();
     let s: serde_json::Value = serde_json::from_str(&settings).unwrap();
     let target = rbx_tc::joinscript::QuicTarget::parse(&settings).unwrap();
-    let (_ep, conn) = rbx_tc::transport::connect(&target, &rbx_tc::transport::BUILD_0_749)
-        .await
-        .unwrap();
+    let (_ep, conn) =
+        rbx_tc::transport::connect(&target, &rbx_tc::builds::Builds::compiled().newest().hello)
+            .await
+            .unwrap();
     println!("QUIC up");
 
     // capture: constants of the build
