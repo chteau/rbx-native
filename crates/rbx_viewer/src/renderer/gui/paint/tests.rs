@@ -49,6 +49,7 @@ fn a_rounded_stroked_shaded_element_draws_through_the_pipeline() {
             gradient: None,
         }],
         shadows: Vec::new(),
+        blur: None,
         gradient: Some(GuiGradient {
             color: ColorSequence {
                 keypoints: vec![ColorSequenceKeypoint {
@@ -162,6 +163,7 @@ fn a_half_transparent_black_quad_halves_the_encoded_pixel_under_it() {
         corner_radii: [0.0; 4],
         strokes: Vec::new(),
         shadows: Vec::new(),
+        blur: None,
         gradient: None,
         text: None,
         viewport: None,
@@ -235,7 +237,7 @@ fn a_half_transparent_black_quad_halves_the_encoded_pixel_under_it() {
 }
 
 /// An RGBA8 copy of `target`, one row of `size.0` pixels after another.
-fn read_back(
+pub(in crate::renderer::gui) fn read_back(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mut encoder: wgpu::CommandEncoder,

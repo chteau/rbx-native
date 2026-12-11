@@ -153,7 +153,7 @@ impl HomeWindow {
                         .child(games.len().to_string()),
                 ),
             )
-            .child(self.card_row(games, grid, cx))
+            .child(self.games_body(games, grid, true, cx))
     }
 
     /// A section's glyph and title, and "Updating…" while a cached list is
@@ -204,13 +204,20 @@ impl HomeWindow {
     ) -> impl IntoElement {
         let thumb = grid.card - 22.;
         let open = game.clone();
-        let whole = game.clone();
         let universe = game.universe_id;
         let (visibility, glyph) = visibility_label(&game.visibility);
-        // Offline, a game opens only from the copy on this computer; the
-        // picker hands the game over and downloads nothing.
-        let offline = crate::offline::blocked() && self.pick.is_none();
-        let cut_off = offline && crate::home::local_copy(game).is_none();
+        let shared = self.shared_entry(universe);
+        let blocked = self.open_block(game);
+        let byline = match shared {
+            Some(shared) => ui::text(11., 15.)
+                .truncate()
+                .text_color(tokens::text3())
+                .child(t!("launcher3-shared-by", owner = &shared.owner_name)),
+            None => ui::mono(10.5, 15.)
+                .truncate()
+                .text_color(tokens::text3())
+                .child(t!("launcher2-card-place", id = game.root_place_id)),
+        };
         v_flex()
             .id(SharedString::from(format!("game-{}", game.universe_id)))
             .w(px(grid.card))
@@ -220,12 +227,15 @@ impl HomeWindow {
             .border_1()
             .border_color(tokens::border())
             .bg(ui::panel2())
-            .map(|this| match cut_off {
-                true => this.opacity(0.5).cursor_not_allowed().tooltip(|window, cx| {
-                    crate::shell::tooltip::text(crate::offline::TIP, window, cx)
-                }),
-                false => this.cursor_pointer().hover(|this| {
-                    tokens::hover_fx(this).border_color(tokens::border2()).bg(tokens::secondary_hover())
+            .map(|this| match blocked {
+                Some(tip) => this
+                    .opacity(0.5)
+                    .cursor_not_allowed()
+                    .tooltip(move |window, cx| crate::shell::tooltip::text(tip, window, cx)),
+                None => this.cursor_pointer().hover(|this| {
+                    tokens::hover_fx(this)
+                        .border_color(tokens::border2())
+                        .bg(tokens::secondary_hover())
                 }),
             })
             .child(self.icon_box(game, thumb, 6.))
@@ -236,58 +246,24 @@ impl HomeWindow {
                     .justify_between()
                     .child(
                         h_flex()
+                            .min_w_0()
+                            .overflow_hidden()
                             .gap(px(6.))
                             .items_center()
                             .child(ui::pill(visibility, Some(glyph), false))
-                            .when(self.is_archived(universe), |this| {
-                                this.child(super::recent::archived_tag())
-                            }),
-                    )
-                    .child(h_flex().gap(px(2.)).child(
-                        h_flex()
-                            .id(SharedString::from(format!("game-all-{universe}")))
-                            .size(px(24.))
-                            .rounded(px(5.))
-                            .items_center()
-                            .justify_center()
-                            .text_color(tokens::text3())
-                            .child(ui::icon("layers", 12.))
-                            // Always a download: every place, fresh.
-                            .map(|this| match offline {
-                                true => this.opacity(0.5).cursor_not_allowed().tooltip(|window, cx| {
-                                    crate::shell::tooltip::text(crate::offline::TIP, window, cx)
-                                }),
-                                false => this
-                                    .hover(|this| tokens::hover_fx(this).bg(ui::wash()).text_color(tokens::text()))
-                                    .tooltip(|window, cx| {
-                                        crate::shell::tooltip::text(t!("launcher2-open-all-places"), window, cx)
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.open_whole_game(whole.clone(), cx);
-                                    })),
-                            }),
+                            .children(self.game_tags(game, true)),
                     )
                     .child(
                         h_flex()
-                            .id(SharedString::from(format!("game-more-{universe}")))
-                            .size(px(24.))
-                            .rounded(px(5.))
-                            .items_center()
-                            .justify_center()
-                            .text_color(tokens::text3())
-                            .hover(|this| tokens::hover_fx(this).bg(ui::wash()).text_color(tokens::text()))
-                            .tooltip(|window, cx| {
-                                crate::shell::tooltip::text(t!("launcher2-open-dashboard-tooltip"), window, cx)
-                            })
-                            .child(ui::icon("external-link", 12.))
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                cx.open_url(&format!(
-                                    "https://create.roblox.com/dashboard/creations/experiences/{universe}/overview"
-                                ))
-                            }),
-                    )),
+                            .flex_none()
+                            .gap(px(2.))
+                            .children(
+                                shared
+                                    .is_none_or(|s| s.can_edit)
+                                    .then(|| self.open_all_button(game, cx)),
+                            )
+                            .child(self.page_button(game)),
+                    ),
             )
             .child(
                 v_flex()
@@ -300,15 +276,12 @@ impl HomeWindow {
                             .text_color(tokens::text())
                             .child(game.name.clone()),
                     )
-                    .child(
-                        ui::mono(10.5, 15.)
-                            .truncate()
-                            .text_color(tokens::text3())
-                            .child(t!("launcher2-card-place", id = game.root_place_id)),
-                    ),
+                    .child(byline),
             )
-            .when(!cut_off, |this| {
-                this.on_click(cx.listener(move |this, _, _, cx| this.open_experience(open.clone(), cx)))
+            .when(blocked.is_none(), |this| {
+                this.on_click(
+                    cx.listener(move |this, _, _, cx| this.open_experience(open.clone(), cx)),
+                )
             })
     }
 
@@ -338,7 +311,11 @@ impl HomeWindow {
             })
     }
 
-    pub(super) fn skeleton_row(&self, grid: &Grid, count: usize) -> impl IntoElement {
+    /// Placeholder cards, or rows in the list layout, while a list loads.
+    pub(super) fn skeleton_row(&self, grid: &Grid, count: usize) -> AnyElement {
+        if self.list_layout {
+            return skeleton_rows(grid, count.min(6)).into_any_element();
+        }
         let thumb = grid.card - 22.;
         h_flex()
             .flex_wrap()
@@ -380,7 +357,38 @@ impl HomeWindow {
                             ),
                     )
             }))
+            .into_any_element()
     }
+}
+
+fn skeleton_rows(grid: &Grid, count: usize) -> impl IntoElement {
+    let name_w = super::game_list::name_width(grid.content);
+    v_flex()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(tokens::border())
+        .bg(ui::panel2())
+        .overflow_hidden()
+        .children((0..count).map(move |index| {
+            h_flex()
+                .h(px(44.))
+                .items_center()
+                .gap(px(10.))
+                .px(px(14.))
+                .when(index + 1 != count, |this| {
+                    this.border_b_1().border_color(tokens::border())
+                })
+                .child(div().size(px(28.)).rounded(px(5.)).bg(ui::wash_faint()))
+                .child(
+                    div()
+                        .w(px(name_w * 0.5))
+                        .h(px(10.))
+                        .rounded(px(3.))
+                        .bg(ui::wash()),
+                )
+                .child(div().flex_1())
+                .child(div().w(px(90.)).h(px(8.)).rounded(px(3.)).bg(ui::wash()))
+        }))
 }
 
 /// Roblox's listings only carry an experience's starting place, so that is

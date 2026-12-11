@@ -299,8 +299,24 @@ impl From<String> for OpenError {
 /// Downloads `experience`'s root place into [`places_dir`] and records it in
 /// Recent with its ids, so the editor can Save/Publish back to it.
 /// Blocking: call it off the UI thread.
+/// A place's saved file: through the web sign-in when `session` is given,
+/// for an experience shared with the user that the API key doesn't reach,
+/// else through the key.
+pub(crate) fn place_file(
+    client: &Client,
+    session: Option<&rbx_cloud::heartbeats::SessionCookie>,
+    place_id: u64,
+) -> Result<Vec<u8>, OpenError> {
+    match session {
+        Some(cookie) => client.download_place_as(cookie, place_id),
+        None => client.download_place(place_id),
+    }
+    .map_err(OpenError::from_cloud)
+}
+
 pub(crate) fn open_experience(
     client: &Client,
+    session: Option<&rbx_cloud::heartbeats::SessionCookie>,
     experience: &Experience,
     replace: bool,
 ) -> Result<Opened, OpenError> {
@@ -310,9 +326,7 @@ pub(crate) fn open_experience(
     let path = match existing.clone() {
         Some(path) if !replace => Opened::LocalCopy(path),
         _ => {
-            let bytes = client
-                .download_place(experience.root_place_id)
-                .map_err(OpenError::from_cloud)?;
+            let bytes = place_file(client, session, experience.root_place_id)?;
             let ext = match Format::sniff(&bytes) {
                 Format::Binary => "rbxl",
                 Format::Xml => "rbxlx",
