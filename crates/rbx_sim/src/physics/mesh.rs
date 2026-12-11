@@ -6,10 +6,10 @@
 //! world never waits on the network. A part whose geometry isn't available
 //! collides as its `Size` box.
 
-use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use rapier3d::parry::transformation::vhacd::VHACDParameters;
 use rapier3d::prelude::*;
@@ -46,12 +46,24 @@ impl Fidelity {
 
 type ShapeKey = (u64, [u32; 3], Fidelity);
 
-thread_local! {
-    static REGISTERED: RefCell<HashMap<Ref, Arc<Geometry>>> = RefCell::default();
-    static ASSETS: RefCell<HashMap<String, Option<Arc<Geometry>>>> = RefCell::default();
-    static SHAPES: RefCell<HashMap<ShapeKey, SharedShape>> = RefCell::default();
-    static PIECES: RefCell<HashMap<(u64, Fidelity), Arc<Pieces>>> = RefCell::default();
-    static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+type Cache<K, V> = LazyLock<Mutex<HashMap<K, V>>>;
+
+// Process-wide, so the geometry `warm` works out on other threads is what
+// the run's own thread finds.
+static REGISTERED: Cache<Ref, Arc<Geometry>> = LazyLock::new(Default::default);
+static ASSETS: Cache<String, Option<Arc<Geometry>>> = LazyLock::new(Default::default);
+static SHAPES: Cache<ShapeKey, SharedShape> = LazyLock::new(Default::default);
+static PIECES: Cache<(u64, Fidelity), Arc<Pieces>> = LazyLock::new(Default::default);
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// `key`'s entry in `cache`, made by `make` the first time. The lock isn't
+/// held while making, so a slow decomposition doesn't hold up others.
+fn cached<K: Hash + Eq, V: Clone>(cache: &Cache<K, V>, key: K, make: impl FnOnce() -> V) -> V {
+    if let Some(found) = cache.lock().unwrap().get(&key) {
+        return found.clone();
+    }
+    let made = make();
+    cache.lock().unwrap().entry(key).or_insert(made).clone()
 }
 
 /// A mesh's convex decomposition in its own space: each piece's hull
@@ -65,30 +77,32 @@ pub(crate) fn register(part: Ref, vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 
 
 /// Remembers one geometry for all of `parts`, decomposed once.
 pub(crate) fn share(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3]>) {
-    let id = NEXT_ID.with(|next| next.replace(next.get() + 1));
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let geometry = Arc::new(Geometry {
         id,
         vertices,
         triangles,
     });
-    REGISTERED.with(|all| {
-        let mut all = all.borrow_mut();
-        for part in parts {
-            all.insert(*part, geometry.clone());
-        }
-    });
+    let mut all = REGISTERED.lock().unwrap();
+    for part in parts {
+        all.insert(*part, geometry.clone());
+    }
 }
 
 /// A union's (or intersection's) carved mesh, in its own space at its
 /// `InitialSize`: the one a script made it with, or read back from its
 /// `MeshData2`, remembered either way so it decomposes once.
 pub(crate) fn operation(part: Ref, instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
-    if let Some(known) = REGISTERED.with(|all| all.borrow().get(&part).cloned()) {
+    if let Some(known) = registered(part) {
         return Some(known);
     }
     let (positions, indices) = rbx_lua::csg::local_mesh(instance)?;
     register(part, positions, indices.as_chunks::<3>().0.to_vec());
-    REGISTERED.with(|all| all.borrow().get(&part).cloned())
+    registered(part)
+}
+
+fn registered(part: Ref) -> Option<Arc<Geometry>> {
+    REGISTERED.lock().unwrap().get(&part).cloned()
 }
 
 /// Where a `MeshPart`'s mass sits in its own space: the middle of its
@@ -137,12 +151,7 @@ impl Geometry {
 }
 
 fn asset_geometry(mesh_id: &str) -> Option<Arc<Geometry>> {
-    if let Some(known) = ASSETS.with(|all| all.borrow().get(mesh_id).cloned()) {
-        return known;
-    }
-    let loaded = load_asset(mesh_id);
-    ASSETS.with(|all| all.borrow_mut().insert(mesh_id.to_owned(), loaded.clone()));
-    loaded
+    cached(&ASSETS, mesh_id.to_owned(), || load_asset(mesh_id))
 }
 
 fn load_asset(mesh_id: &str) -> Option<Arc<Geometry>> {
@@ -163,9 +172,7 @@ fn load_asset(mesh_id: &str) -> Option<Arc<Geometry>> {
 }
 
 fn geometry_of(part: &PartData) -> Option<Arc<Geometry>> {
-    REGISTERED
-        .with(|all| all.borrow().get(&part.referent).cloned())
-        .or_else(|| asset_geometry(&part.mesh_id))
+    registered(part.referent).or_else(|| asset_geometry(&part.mesh_id))
 }
 
 fn bounds(geometry: &Geometry) -> ([f32; 3], [f32; 3]) {
@@ -266,10 +273,12 @@ fn build(geometry: &Geometry, size: [f32; 3], fidelity: Fidelity) -> SharedShape
 /// decomposes it once (the swim game's first frame spent most of its time
 /// here). Like Roblox, whose collision geometry belongs to the mesh.
 fn pieces(geometry: &Geometry, fidelity: Fidelity) -> Arc<Pieces> {
-    let key = (geometry.id, fidelity);
-    if let Some(found) = PIECES.with(|all| all.borrow().get(&key).cloned()) {
-        return found;
-    }
+    cached(&PIECES, (geometry.id, fidelity), || {
+        Arc::new(decompose(geometry, fidelity))
+    })
+}
+
+fn decompose(geometry: &Geometry, fidelity: Fidelity) -> Pieces {
     let points: Vec<Vector> = geometry
         .vertices
         .iter()
@@ -297,19 +306,12 @@ fn pieces(geometry: &Geometry, fidelity: Fidelity) -> Arc<Pieces> {
         &geometry.triangles,
         true,
     );
-    let pieces = Arc::new(decomposed.compute_exact_convex_hulls(&points, &geometry.triangles));
-    PIECES.with(|all| all.borrow_mut().insert(key, pieces.clone()));
-    pieces
+    decomposed.compute_exact_convex_hulls(&points, &geometry.triangles)
 }
 
 fn shape(geometry: &Geometry, size: [f32; 3], fidelity: Fidelity) -> SharedShape {
     let key = (geometry.id, size.map(f32::to_bits), fidelity);
-    if let Some(found) = SHAPES.with(|all| all.borrow().get(&key).cloned()) {
-        return found;
-    }
-    let built = build(geometry, size, fidelity);
-    SHAPES.with(|all| all.borrow_mut().insert(key, built.clone()));
-    built
+    cached(&SHAPES, key, || build(geometry, size, fidelity))
 }
 
 /// The collider of a `MeshPart`; physics and spatial queries both build
@@ -321,6 +323,16 @@ pub(crate) fn collider(part: &PartData) -> ColliderBuilder {
         None => cuboid(size),
     };
     ColliderBuilder::new(shape)
+}
+
+/// Whether `part`'s collision shape is made already.
+#[cfg(test)]
+pub(crate) fn shape_made(part: &PartData) -> bool {
+    geometry_of(part).is_some_and(|geometry| {
+        let size = [part.size.x, part.size.y, part.size.z].map(f32::to_bits);
+        let key = (geometry.id, size, Fidelity::from_name(&part.fidelity));
+        SHAPES.lock().unwrap().contains_key(&key)
+    })
 }
 
 #[cfg(test)]
