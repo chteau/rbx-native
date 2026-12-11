@@ -4391,7 +4391,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
 | `Atmosphere.StartDistance` | Live: listed in Properties, negative writes store 0. Studio under Vinegar draws no Atmosphere haze on geometry at all (Density 0 to 1 changed no pixel), so there was nothing to compare against | Listed, and the haze starts that many studs further out. Unverified against pixels |
 | `TextChatCommand.MatchMode`, `DeliverMessage` | Live: listed in Properties, StartsWith and off by default | Listed; Local Run matches StartsWith/Exact/WholeWord, primary alias first, and a command with `DeliverMessage` on fires with its alias and lets the message through. A command under a `TextChannel` only hears that channel. The shortest alias Exact and WholeWord accept is unmeasured |
 | `ProximityPrompt.CollisionGroup` | Live, `Default` by default | Local Run's line-of-sight ray collides as that group |
-| `game.ServerRegion` | `""` outside a live server | `""` (was `Local`) |
+| `game.ServerRegion` | `""` in the edit Command Bar, a region on a live server | `""` in the Command Bar (was `Local`), still `Local` in Local Run |
 | `Lighting.AmbientOcclusionIntensity` | Live, default 1 | Round-trips. Nothing to scale: the renderer has no ambient occlusion pass |
 | 7 `ImageCombineType` modes (Darken to Difference) | Live now | Already here (EditableCombine golden) |
 | `SerializationService:SerializeValue` | Works from the Command Bar now | Not built: its output format is Roblox's own and undocumented |
