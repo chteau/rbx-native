@@ -2,6 +2,7 @@
 //! the small drawing helpers they share live here.
 
 mod dialogs;
+mod game_list;
 mod games;
 mod head;
 mod new_experience;
@@ -11,6 +12,7 @@ mod recent;
 mod recent_grid;
 mod recent_menu;
 mod recovered;
+mod shared;
 mod sidebar;
 mod templates;
 
@@ -126,11 +128,13 @@ impl HomeWindow {
             Page::Home => t!("launcher-page-home"),
             Page::Recent => t!("launcher-page-recent"),
             Page::MyGames => t!("launcher-page-games"),
+            Page::Shared => t!("launcher3-shared"),
         };
         let page = match self.page {
             Page::Home => self.home_page(&grid, cx),
             Page::Recent => self.recent_page(&grid, cx),
             Page::MyGames => self.games_page(&grid, cx),
+            Page::Shared => self.shared_page(&grid, cx),
         };
         let dialog = self.dialog_view(cx);
         let menu = self.recent_menu_view(cx);

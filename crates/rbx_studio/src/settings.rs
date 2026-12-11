@@ -188,8 +188,9 @@ pub(crate) struct Settings {
     /// Row A's editors whose tab was closed, by key (`shell::documents`),
     /// the document tabs' answer to [`SavedLayout::closed`].
     pub(crate) closed_documents: Vec<String>,
-    /// Whether Home lays Recent out as icons rather than the list.
-    pub(crate) recent_icons: bool,
+    /// Whether Home lays its experiences and places out as list rows
+    /// rather than the grid of cards.
+    pub(crate) home_list: bool,
     /// The in-game Escape menu's Settings (Local Run's `UserGameSettings`).
     pub(crate) game: crate::game_settings::GameSettings,
 }
@@ -300,7 +301,7 @@ impl Default for Settings {
             device_scaling: crate::device_sim::DisplayScaling::default(),
             device_keyboard_layout: crate::device_sim::KeyboardLayout::system(),
             closed_documents: Vec::new(),
-            recent_icons: false,
+            home_list: false,
             game: crate::game_settings::GameSettings::default(),
         }
     }
@@ -596,7 +597,7 @@ fn load_from(path: &Path) -> Settings {
                     .collect()
             })
             .unwrap_or_default(),
-        recent_icons: value["recent_icons"].as_bool().unwrap_or(false),
+        home_list: value["home_list"].as_bool().unwrap_or(false),
         game: crate::game_settings::GameSettings::read(&value),
     }
 }
@@ -881,7 +882,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
     value["offline"] = settings.offline.into();
     value["prepublish_skip"] = settings.prepublish_skip.clone().into();
     value["closed_documents"] = settings.closed_documents.clone().into();
-    value["recent_icons"] = settings.recent_icons.into();
+    value["home_list"] = settings.home_list.into();
     value["local_run_settings"] = settings.game.json();
     // A fixed-shape object always serializes; nothing here can fail.
     let bytes = serde_json::to_vec_pretty(&value).expect("settings JSON always serializes");
@@ -1539,17 +1540,17 @@ mod tests {
     }
 
     #[test]
-    fn recent_icons_round_trips_and_defaults_to_the_list() {
+    fn home_layout_round_trips_and_defaults_to_the_grid() {
         let path = temp_settings_path();
         let settings = Settings {
-            recent_icons: true,
+            home_list: true,
             ..Settings::default()
         };
         save_to(&settings, &path).expect("save settings");
-        assert!(load_from(&path).recent_icons);
+        assert!(load_from(&path).home_list);
 
         std::fs::write(&path, b"{}").expect("write settings");
-        assert!(!load_from(&path).recent_icons);
+        assert!(!load_from(&path).home_list);
     }
 
     #[test]

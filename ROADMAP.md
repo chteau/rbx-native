@@ -1320,7 +1320,15 @@ both the plain fetch failure and the silent fall back to a default
     universes" endpoint, and the Dashboard's own one is cookie-only,
     and any single one can be added by its place ID or link. Opening a
     game downloads it into a local copy without overwriting an existing
-    one unasked.
+    one unasked. Shared with me lists the experiences other creators
+    gave the signed-in account access to, from the universes search
+    Studio's start page uses (`apis.roblox.com/universes/v1/search`,
+    cookie only) with `creatorType=Team`, as the Creator Hub asks for
+    its Shared experiences, with edit or play-only access from
+    `develop.roblox.com/v1/universes/multiget/permissions`; a shared
+    game downloads through the sign-in and offers Team Create when it's
+    on. Every list switches between the grid of cards and list rows
+    (owner, visibility, last edited), remembered across launches.
   - **Roblox publishing**: the stored key's status and permissions,
     Check again, Replace key, Remove key.
 - [x] **Throttled render loop while the window is unfocused.** Losing OS
