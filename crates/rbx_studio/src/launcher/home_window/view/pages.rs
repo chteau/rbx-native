@@ -46,15 +46,15 @@ impl HomeWindow {
     }
 
     pub(super) fn home_page(&mut self, grid: &Grid, cx: &mut Context<Self>) -> AnyElement {
-        // The icons fill one row, as My Games' cards do.
-        let shown = if self.recent_icons { grid.columns } else { 5 };
+        // The cards fill one row; the list shows as many rows.
+        let shown = if self.list_layout { 5 } else { grid.columns };
         let recent: Vec<RecentPlace> = self.recent.iter().take(shown).cloned().collect();
         let games: Vec<Experience> = match &self.games {
             Games::Loaded(list) => list
                 .experiences
                 .iter()
                 .filter(|e| matches!(e.owner, rbx_cloud::Owner::User(_)))
-                .take(grid.columns)
+                .take(shown)
                 .cloned()
                 .collect(),
             _ => Vec::new(),
@@ -73,11 +73,7 @@ impl HomeWindow {
             )
             .children(self.recovered_section(cx))
             .when(!recent.is_empty(), |this| {
-                let tools = h_flex()
-                    .gap(px(8.))
-                    .items_center()
-                    .child(self.recent_view_toggle(cx))
-                    .child(self.see_all("recent-see-all", Page::Recent, cx));
+                let tools = self.see_all("recent-see-all", Page::Recent, cx);
                 this.child(
                     v_flex()
                         .gap(px(12.))
@@ -91,8 +87,8 @@ impl HomeWindow {
             .when(self.signed_in(), |this| {
                 let see_all = self.see_all("games-see-all", Page::MyGames, cx);
                 let body: AnyElement = match &self.games {
-                    Games::Loading => self.skeleton_row(grid, grid.columns).into_any_element(),
-                    _ => self.card_row(&games, grid, cx).into_any_element(),
+                    Games::Loading => self.skeleton_row(grid, grid.columns),
+                    _ => self.games_body(&games, grid, false, cx),
                 };
                 this.child(
                     v_flex()
@@ -104,6 +100,7 @@ impl HomeWindow {
                         .child(body),
                 )
             })
+            .children(self.shared_section(grid, cx))
             .into_any_element()
     }
 

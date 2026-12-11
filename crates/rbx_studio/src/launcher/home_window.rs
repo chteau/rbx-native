@@ -25,16 +25,19 @@ mod games;
 mod new_experience;
 mod open;
 mod recent_actions;
+mod shared;
 mod view;
 
 use capture::PAGE_VARIABLE;
 pub(super) use recent_actions::RecentMenu;
+use shared::Shared;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Page {
     Home,
     Recent,
     MyGames,
+    Shared,
 }
 
 /// What Home knows about the Roblox sign-in.
@@ -119,8 +122,13 @@ pub(crate) struct HomeWindow {
     pub(super) games: Games,
     pub(super) icons: HashMap<u64, Arc<RenderImage>>,
     pub(super) recent: Vec<RecentPlace>,
-    /// Recent as icons rather than the list; saved in settings.
-    pub(super) recent_icons: bool,
+    /// Every list of games and places as rows rather than the grid of
+    /// cards; saved in settings.
+    pub(super) list_layout: bool,
+    /// "Shared with me", listed for the signed-in account.
+    pub(super) shared: Shared,
+    /// A cached shared list is showing while the fresh one loads.
+    pub(super) shared_refreshing: bool,
     pub(super) recent_menu: Option<RecentMenu>,
     /// The user's saved place templates, listed after the built-in ones.
     pub(super) templates: Vec<crate::place_templates::PlaceTemplate>,
@@ -177,7 +185,7 @@ pub(crate) struct HomeWindow {
 /// The note, when there is one, is a warning to show beside the link.
 pub(crate) type Pick = Rc<dyn Fn(Experience, Option<String>, &mut App)>;
 
-/// `RBX_STUDIO_LAUNCHER_PAGE=home|recent|games` and
+/// `RBX_STUDIO_LAUNCHER_PAGE=home|recent|games|shared` and
 /// `RBX_STUDIO_LAUNCHER_DIALOG=localcopy|downloading|error|newexperience` (with
 /// `RBX_STUDIO_LAUNCHER_LINK=<text>|<text>@resolving|@notlink|@noplace|@noaccess`):
 impl HomeWindow {
@@ -235,16 +243,17 @@ impl HomeWindow {
                 },
             ),
         ];
-        let recent_icons = boot
-            .borrow()
-            .as_ref()
-            .is_some_and(|boot| boot.settings.recent_icons);
+        let list_layout = boot.borrow().as_ref().map_or_else(
+            || crate::settings::Settings::load().home_list,
+            |boot| boot.settings.home_list,
+        );
         let mut this = HomeWindow {
             boot,
             opening: false,
             page: match std::env::var(PAGE_VARIABLE).as_deref() {
                 Ok("recent") => Page::Recent,
                 Ok("games") => Page::MyGames,
+                Ok("shared") => Page::Shared,
                 _ => Page::Home,
             },
             account: SignIn::Missing,
@@ -252,7 +261,10 @@ impl HomeWindow {
             games: Games::Loading,
             icons: HashMap::new(),
             recent: home::recent(),
-            recent_icons,
+            list_layout,
+            // Until the sign-in check answers.
+            shared: Shared::Loading,
+            shared_refreshing: false,
             recent_menu: None,
             templates: Vec::new(),
             session: None,

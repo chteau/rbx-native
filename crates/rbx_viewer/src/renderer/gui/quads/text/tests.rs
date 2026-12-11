@@ -53,6 +53,7 @@ fn element(text: GuiText) -> GuiElement {
         corner_radii: [0.0; 4],
         strokes: Vec::new(),
         shadows: Vec::new(),
+        blur: None,
         gradient: None,
         text: Some(GuiTypeset {
             text,

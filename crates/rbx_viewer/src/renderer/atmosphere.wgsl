@@ -80,7 +80,9 @@ fn transmittance(studs: f32) -> vec3<f32> {
 fn fade(color: vec3<f32>, to_eye: vec3<f32>, distance: f32) -> vec3<f32> {
     var faded: vec3<f32>;
     if lighting.fog_color.w > 0.5 {
-        let clear = ATMOSPHERE_OFFSET_STUDS * lighting.fog_range.w;
+        // `Atmosphere.StartDistance` (`fog_range.x`) holds the haze back
+        // that many studs on top of what Offset clears.
+        let clear = ATMOSPHERE_OFFSET_STUDS * lighting.fog_range.w + lighting.fog_range.x;
         let visible = transmittance(max(distance - clear, 0.0));
         faded = mix(haze_color(-to_eye), color, visible);
     } else {

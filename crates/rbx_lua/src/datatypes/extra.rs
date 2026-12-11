@@ -5,7 +5,7 @@ pub(crate) mod curve_key;
 pub(crate) mod path2d;
 pub(crate) mod path_waypoint;
 mod random;
-mod tween_info;
+pub(crate) mod tween_info;
 
 use mlua::{
     Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, UserDataRef,
@@ -15,9 +15,9 @@ use rbx_dom::Vector3Data;
 use super::vector3::LuaVector3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct LuaRay {
-    origin: Vector3Data,
-    direction: Vector3Data,
+pub(crate) struct LuaRay {
+    pub(crate) origin: Vector3Data,
+    pub(crate) direction: Vector3Data,
 }
 
 fn dot(a: Vector3Data, b: Vector3Data) -> f32 {

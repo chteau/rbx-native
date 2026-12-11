@@ -19,6 +19,9 @@ const DECAL_ANCESTOR: &str = "Decal";
 /// rather than given a canvas of its own.
 const AD_GUI_CLASS: &str = "AdGui";
 
+/// `Enum.ResamplerMode.Pixelated`; `Default` (filtered) is 0.
+const PIXELATED: u32 = 1;
+
 /// Collects the face instances of one part, each projected onto the unit mesh
 /// `placement` describes.
 ///
@@ -229,6 +232,10 @@ fn painted(
             },
             alpha,
             base: scene::FALLBACK_COLOR,
+            pixelated: matches!(
+                properties.get("ResampleMode"),
+                Some(&Variant::Enum(PIXELATED))
+            ),
         },
     ))
 }
@@ -274,6 +281,7 @@ fn worn(dom: &WeakDom, referent: Ref, placement: &Placement) -> Vec<(AssetRef, F
                     tint: layer.tint.map(scene::srgb_to_linear),
                     alpha: 1.0,
                     base: scene::FALLBACK_COLOR,
+                    pixelated: false,
                 },
             ));
         }
@@ -331,6 +339,7 @@ fn advertised(
             tint: [1.0; 3],
             alpha: 1.0,
             base: scene::FALLBACK_COLOR,
+            pixelated: false,
         },
     ))
 }
@@ -500,6 +509,29 @@ mod tests {
         // 8-stud face for the texture.
         assert_eq!(drawn[0].1.projection.uv_scale[0], 1.0);
         assert!((drawn[1].1.projection.uv_scale[0] - 4.0).abs() < 1e-5);
+    }
+
+    /// `ResampleMode.Pixelated` on a Decal or Texture marks its face; the
+    /// default (and a file that never wrote it) stays filtered.
+    #[test]
+    fn resample_mode_pixelated_marks_the_face() {
+        let mut dom = WeakDom::new();
+        let workspace = dom.new_instance("Workspace", "Workspace", None);
+        let part = dom.new_instance("Part", "Wall", Some(workspace));
+        for (class, mode) in [("Decal", Some(1)), ("Texture", Some(0)), ("Texture", None)] {
+            let made = dom.new_instance(class, class, Some(part));
+            dom.set_property(made, "Texture", Variant::String("rbxassetid://9".into()))
+                .unwrap();
+            if let Some(mode) = mode {
+                dom.set_property(made, "ResampleMode", Variant::Enum(mode))
+                    .unwrap();
+            }
+        }
+        let database = ReflectionDatabase::embedded();
+
+        let drawn = faces(&dom, &database, part, &unit_placement());
+        let flags: Vec<bool> = drawn.iter().map(|(_, face)| face.pixelated).collect();
+        assert_eq!(flags, vec![true, false, false]);
     }
 
     /// A Decal showing a script's `EditableImage` through `TextureContent`

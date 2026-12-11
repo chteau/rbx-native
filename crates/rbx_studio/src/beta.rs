@@ -76,9 +76,9 @@ pub(crate) const FEATURES: &[Feature] = &[
         description: key!("beta-draggers-describe"),
     },
     Feature {
-        id: crate::explorer::insert::UI_PARTICLES_BETA_ID,
-        name: key!("beta-ui-particles-name"),
-        description: key!("beta-ui-particles-describe"),
+        id: crate::explorer::insert::UI_BLUR_BETA_ID,
+        name: key!("beta-ui-blur-name"),
+        description: key!("beta-ui-blur-describe"),
     },
     Feature {
         id: crate::shell::UGC_VISUAL_BETA_ID,
@@ -89,6 +89,11 @@ pub(crate) const FEATURES: &[Feature] = &[
         id: crate::properties::MATERIAL_VARIANT_ALPHA_MODE_BETA_ID,
         name: key!("beta-alpha-mode-name"),
         description: key!("beta-alpha-mode-describe"),
+    },
+    Feature {
+        id: crate::properties::PARTICLE_LAYERS_BETA_ID,
+        name: key!("beta-particle-layers-name"),
+        description: key!("beta-particle-layers-describe"),
     },
     Feature {
         id: crate::shell::VIDEO_UPLOADS_BETA_ID,
@@ -239,6 +244,8 @@ pub(crate) fn init() {
     rbx_viewer::set_variant_alpha_modes(
         choices.is_on(crate::properties::MATERIAL_VARIANT_ALPHA_MODE_BETA_ID),
     );
+    rbx_viewer::set_particle_layers(choices.is_on(crate::properties::PARTICLE_LAYERS_BETA_ID));
+    rbx_viewer::set_ui_blur(choices.is_on(crate::explorer::insert::UI_BLUR_BETA_ID));
     let _ = LAUNCH.set(choices);
 }
 

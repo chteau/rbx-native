@@ -5,6 +5,7 @@
 use glam::{Quat, Vec3};
 
 use super::emitter::Emitter;
+use super::layers::{Clocks, LayerState};
 use super::rng::Rng;
 use super::sequence::{eval_color, eval_number_spread};
 
@@ -23,6 +24,7 @@ struct Particle {
     rot_speed: f32,
     /// Where in its keypoints' envelopes this particle sits, in `[-1, 1]`.
     spread: f32,
+    clocks: Clocks,
 }
 
 /// One alive particle, resolved to whatever the renderer needs to draw it,
@@ -34,6 +36,8 @@ pub(crate) struct RenderParticle {
     pub(crate) rotation: f32,
     pub(crate) color: [f32; 3],
     pub(crate) alpha: f32,
+    /// All zero when the emitter has no layers.
+    pub(crate) layers: LayerState,
 }
 
 /// One emitter's live particles and its own spawn clock.
@@ -85,6 +89,11 @@ impl Simulation {
             particle.velocity = particle.velocity * half_life_factor + emitter.acceleration * dt;
             particle.position += particle.velocity * dt;
             particle.rotation += particle.rot_speed * dt;
+            if let Some(layers) = &emitter.layers {
+                particle
+                    .clocks
+                    .step(layers, particle.age / particle.lifetime, dt);
+            }
             particle.age += dt;
         }
         self.particles
@@ -152,6 +161,12 @@ impl Simulation {
                 .range(emitter.rot_speed_degrees.0, emitter.rot_speed_degrees.1)
                 .to_radians(),
             spread: self.rng.range(-1.0, 1.0),
+            clocks: emitter
+                .layers
+                .as_deref()
+                .map_or_else(Clocks::default, |layers| {
+                    Clocks::spawn(layers, &mut self.rng)
+                }),
         });
     }
 
@@ -181,6 +196,12 @@ impl Simulation {
                 alpha: 1.0
                     - eval_number_spread(&emitter.transparency, t, -particle.spread)
                         .clamp(0.0, 1.0),
+                layers: emitter
+                    .layers
+                    .as_deref()
+                    .map_or_else(LayerState::default, |layers| {
+                        LayerState::at(layers, &particle.clocks, t, particle.spread)
+                    }),
             }
         })
     }
@@ -274,6 +295,7 @@ mod tests {
             referent: rbx_dom::Ref::new(1),
             slot: 0,
             volume: Mat4::IDENTITY,
+            layers: None,
         }
     }
 

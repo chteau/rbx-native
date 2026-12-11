@@ -271,6 +271,13 @@ impl Shell {
                 |shell, _, cx| shell.copy_selected_paths(cx),
             ),
             row(
+                "copy-as-json",
+                IconName::FileCode,
+                t!("exploreredit-copy-as-json"),
+                live.clipboard,
+                |shell, _, cx| shell.copy_selected_as_json(cx),
+            ),
+            row(
                 "duplicate",
                 IconName::CopyPlus,
                 t!("exploreredit-duplicate"),

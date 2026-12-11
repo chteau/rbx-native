@@ -65,6 +65,9 @@ pub(crate) struct FaceInstance {
     /// The part's own `Color`, sRGB bytes: what the image is mixed over. The
     /// real client mixes the two gamma-encoded, see `textured.wgsl`.
     pub(crate) base: [u8; 3],
+    /// `ResampleMode.Pixelated`: sampled nearest instead of filtered, so its
+    /// image lands in a batch of its own (see `renderer::textured`).
+    pub(crate) pixelated: bool,
 }
 
 /// The real mesh a face is projected onto when one draws in place of its

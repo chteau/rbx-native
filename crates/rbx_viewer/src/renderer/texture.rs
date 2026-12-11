@@ -36,6 +36,35 @@ pub(super) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
+/// A particle's detail image, warp field, and the repeating sampler both
+/// scroll through (`scene::particles::layers`): group 2 of the 3D and the
+/// GUI particle pipelines.
+pub(super) fn layers_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let image = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("rbxview particle layers"),
+        entries: &[
+            image(0),
+            image(1),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
 /// Trilinear filtering, with as much anisotropy as the quality level allows.
 ///
 /// Highly-tiled textures (e.g., a 2048-stud baseplate with 8-stud tiles = 256
@@ -57,6 +86,25 @@ pub(super) fn sampler(
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
         anisotropy_clamp: anisotropy.max(1),
+        ..Default::default()
+    })
+}
+
+/// `ResampleMode.Pixelated`: the nearest texel, from the nearest mip, so a
+/// magnified image keeps hard texel edges. Nearest sampling has no direction
+/// to filter along, so no anisotropy either.
+pub(super) fn pixelated_sampler(
+    device: &wgpu::Device,
+    address: wgpu::AddressMode,
+) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("rbxview image sampler (pixelated)"),
+        address_mode_u: address,
+        address_mode_v: address,
+        address_mode_w: address,
+        mag_filter: wgpu::FilterMode::Nearest,
+        min_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
         ..Default::default()
     })
 }

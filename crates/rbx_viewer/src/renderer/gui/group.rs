@@ -135,6 +135,9 @@ fn local(run: &[GuiElement]) -> Vec<GuiElement> {
             clip: element.clip.map(|clip| shifted(&clip)),
             rotation: element.rotation - angle,
             particles: Vec::new(),
+            // Studio blurs nothing inside a CanvasGroup; the group's own
+            // UIBlur blurs the screen behind its composite instead.
+            blur: None,
             ..element.clone()
         })
         .collect();
