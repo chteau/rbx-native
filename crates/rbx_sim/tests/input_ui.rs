@@ -593,3 +593,114 @@ print("condition", query:GetCondition("MinSize").X, query:GetConditions().MinSiz
         "{lines:?}"
     );
 }
+
+#[test]
+fn chat_commands_follow_match_mode_and_deliver_message() {
+    let mut session = playing(
+        r#"
+local TextChatService = game:GetService("TextChatService")
+local general = TextChatService:WaitForChild("TextChannels"):WaitForChild("RBXGeneral")
+local function command(alias, mode, deliver, parent)
+	local c = Instance.new("TextChatCommand")
+	c.Name = alias
+	c.PrimaryAlias = alias
+	c.MatchMode = mode
+	c.DeliverMessage = deliver
+	c.Parent = parent or TextChatService
+	c.Triggered:Connect(function(_, text) print("fired", alias, text) end)
+end
+command("/exact", Enum.TextChatCommandMatchMode.Exact, false)
+command("boom", Enum.TextChatCommandMatchMode.WholeWord, true)
+command("/start", Enum.TextChatCommandMatchMode.StartsWith, true)
+command("/elsewhere", Enum.TextChatCommandMatchMode.StartsWith, false, Instance.new("TextChannel"))
+TextChatService.SendingMessage:Connect(function(m) print("said", m.Text) end)
+general:SendAsync("/EXACT")
+general:SendAsync("/exact please")
+general:SendAsync("a big BOOM!")
+general:SendAsync("kaboom")
+general:SendAsync("/start now")
+general:SendAsync("/started")
+general:SendAsync("/elsewhere")
+"#,
+    );
+    session.run_for(1.0);
+    let lines = output(&mut session);
+    for line in [
+        "fired /exact /EXACT",
+        "said /exact please",
+        "fired boom boom",
+        "said a big BOOM!",
+        "said kaboom",
+        "fired /start /start",
+        "said /start now",
+        "said /started",
+        "said /elsewhere",
+    ] {
+        assert!(lines.contains(&line.to_owned()), "{line}: {lines:?}");
+    }
+    for line in [
+        "said /EXACT",
+        "fired /exact /exact please",
+        "fired boom kaboom",
+    ] {
+        assert!(!lines.contains(&line.to_owned()), "{line}: {lines:?}");
+    }
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains("/started") && l.starts_with("fired")
+                || l.starts_with("fired /elsewhere")),
+        "{lines:?}"
+    );
+}
+
+// A prompt's sight line collides as its own CollisionGroup does: a wall in
+// a group that one doesn't collide with hides only the other prompt.
+#[test]
+fn a_prompts_sight_line_uses_its_collision_group() {
+    let mut dom = place(
+        r#"
+game:GetService("ProximityPromptService").PromptShown:Connect(function(p) print("shown", p.Name) end)
+local player = game:GetService("Players").LocalPlayer
+local root = (player.Character or player.CharacterAdded:Wait()):WaitForChild("HumanoidRootPart")
+local camera = workspace.CurrentCamera
+for _, name in { "See", "Default" } do
+	local at = root.Position + camera.CFrame.LookVector * 10 + camera.CFrame.RightVector * (name == "See" and 3 or -3)
+	local part = Instance.new("Part")
+	part.Anchored, part.CanCollide, part.Size, part.Position = true, false, Vector3.one, at
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name, prompt.CollisionGroup, prompt.MaxActivationDistance = name, name, 50
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+	prompt.Parent = part
+	part.Parent = workspace
+	local wall = Instance.new("Part")
+	wall.Anchored, wall.Size, wall.Position, wall.CollisionGroup = true, Vector3.one * 3, at, "Glass"
+	wall.Parent = workspace
+end
+"#,
+    );
+    // Groups are the server's to register; clients get them from it.
+    let service = dom.new_instance("ServerScriptService", "ServerScriptService", None);
+    let script = dom.new_instance("Script", "Groups", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local PhysicsService = game:GetService("PhysicsService")
+PhysicsService:RegisterCollisionGroup("Glass")
+PhysicsService:RegisterCollisionGroup("See")
+PhysicsService:CollisionGroupSetCollidable("Glass", "See", false)
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
+    let lines = output(&mut session);
+    assert!(lines.contains(&"shown See".to_owned()), "{lines:?}");
+    assert!(!lines.contains(&"shown Default".to_owned()), "{lines:?}");
+}

@@ -291,6 +291,7 @@ fn an_atmosphere_child_replaces_the_classic_fog() {
         &[
             ("Density", Variant::Float32(0.4)),
             ("Offset", Variant::Float32(0.25)),
+            ("StartDistance", Variant::Float32(150.0)),
         ],
     );
 
@@ -298,10 +299,14 @@ fn an_atmosphere_child_replaces_the_classic_fog() {
 
     match lighting.fog {
         Fog::Atmosphere {
-            density, offset, ..
+            density,
+            offset,
+            start,
+            ..
         } => {
             assert_eq!(density, 0.4);
             assert_eq!(offset, 0.25);
+            assert_eq!(start, 150.0);
         }
         other => panic!("expected an atmosphere, got {other:?}"),
     }

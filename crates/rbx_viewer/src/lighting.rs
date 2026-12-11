@@ -157,6 +157,9 @@ pub(crate) enum Fog {
         decay: Vec3,
         density: f32,
         offset: f32,
+        /// `Atmosphere.StartDistance`: studs of clear air before the haze
+        /// starts to build.
+        start: f32,
         /// `Atmosphere.Glare`: how much the sun's halo burns through the sky.
         glare: f32,
         /// `Atmosphere.Haze`: how thick the band along the horizon gets.
@@ -550,6 +553,9 @@ fn atmosphere(dom: &WeakDom, database: &ReflectionDatabase, lighting: rbx_dom::R
         decay: color(properties.get("Decay")).unwrap_or(Vec3::splat(srgb_to_linear(0.45))),
         density: number(properties.get("Density")).unwrap_or(0.3).max(0.0),
         offset: number(properties.get("Offset")).unwrap_or(0.0).max(0.0),
+        start: number(properties.get("StartDistance"))
+            .unwrap_or(0.0)
+            .max(0.0),
         // Both reach the sky shader rather than a screen-space pass: see
         // `lighting.wgsl`, where each is an approximation of what the property
         // visibly does rather than of how Roblox computes it.

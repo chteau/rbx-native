@@ -4376,6 +4376,34 @@ there. What each does live, and where it stands here:
 | Visualizing UGC Validation | Clicking a check's row draws it on the item: edges and dots on the flagged vertices, nothing for checks without per-vertex data; hovering draws nothing | Built behind a beta of the same name for the checks the validator here has (open edges, cage UVs, degenerate triangles, mesh outside cage, cage distance) |
 | Package Overrides, SLIM Debug Tints | Package and engine-debug tooling | Not built: see their items |
 
+#### Checked 2026-12-11: Studio 0.750, version-1c723b482cbb4ba4
+
+The API dump from 2026-11-17 (e1efbe3d) to 2026-12-10 (0065eeb0), release
+notes 748 to 750, the DevForum announcements since mid-November and Studio
+0.750's own Beta Features list, each tried in real Studio through Vinegar
+(Command Bar, Properties, the viewport) before anything was built here.
+
+| Item | In Studio | Here |
+|---|---|---|
+| `UIBlur` (Studio beta, 2026-12-09) | Draws in edit with the beta on: a Gaussian blur of what's behind the frame (sigma 5/10/20 px for Light/Medium/Heavy, the last two at half and quarter resolution), tinted by `Color` and blended at 1 − `Transparency` in encoded space, in the frame's `UICorner` shape, at most 10 blurs and 1.5 screens of them. Nothing on `SurfaceGui`/`BillboardGui`; games using it can't be published during the beta | Built behind a beta of the same name (PR #556) |
+| UI Particles (full release, 2026-12-09) | The beta is gone from Studio's list and `ParticleEmitter2D` is in Insert Object for everyone, though the dump still tags it `NotBrowsable` | Beta removed: always listed |
+| Animation Graph State Machines (full release, 2026-11-19) | Out of beta | Already here (Animation) |
+| `Atmosphere.StartDistance` | Live: listed in Properties, negative writes store 0. Studio under Vinegar draws no Atmosphere haze on geometry at all (Density 0 to 1 changed no pixel), so there was nothing to compare against | Listed, and the haze starts that many studs further out. Unverified against pixels |
+| `TextChatCommand.MatchMode`, `DeliverMessage` | Live: listed in Properties, StartsWith and off by default | Listed; Local Run matches StartsWith/Exact/WholeWord, primary alias first, and a command with `DeliverMessage` on fires with its alias and lets the message through. A command under a `TextChannel` only hears that channel. The shortest alias Exact and WholeWord accept is unmeasured |
+| `ProximityPrompt.CollisionGroup` | Live, `Default` by default | Local Run's line-of-sight ray collides as that group |
+| `game.ServerRegion` | `""` in the edit Command Bar, a region on a live server | `""` in the Command Bar (was `Local`), still `Local` in Local Run |
+| `Lighting.AmbientOcclusionIntensity` | Live, default 1 | Round-trips. Nothing to scale: the renderer has no ambient occlusion pass |
+| 7 `ImageCombineType` modes (Darken to Difference) | Live now | Already here (EditableCombine golden) |
+| `SerializationService:SerializeValue` | Works from the Command Bar now | Not built: its output format is Roblox's own and undocumented |
+| Pixelated `ResampleMode` on `Decal`, `Texture`, `SurfaceAppearance` (2026-11-24) | Live | Round-trips, draws smooth: 3D textures share one filtering sampler per asset, a per-instance one is its own change |
+| `DataModel.ClientMemoryPressureChanged` | An `RBXScriptSignal` | Never fires: no memory pressure to report offline |
+| Buffer attributes | `buffer is not a supported attribute type` | Nothing to build |
+| ParticleEmitter `Warp*`/`Detail*`/`AlphaErosion`, `StarterGui.InteractionMode` | Still not listed in Properties (the emitter layers are a beta) | Still hidden |
+| `TextChannelWindow.ShowAvatars`, `CustomFaceControls`, `AvatarAnimationRules` emote overrides, `Navigation*`, `LoadedFile`, `VirtualFileSystem`, sensor `KeyCode`s | In the dump, nothing Studio draws or lists for edit | Round-trip |
+| Betas: SoundAsAShim, Next Gen Physics Solver, AnimatedImages, High-Fidelity Motion, ParticleEmitter Detail/Warp, Fitting Maps, Acoustic Simulation, Grab/Throw Character Controller, Draft Status | Studio betas, off by default | Not built yet: each needs its own measuring pass |
+| Web Play, Cloud Play, Badges updates, Memory Stores hash maps, private servers, Spawn Effects, Team Test output | Roblox-hosted | Not built: they need Roblox's servers |
+| Copy/Paste instances as JSON (2026-11-18) | A Studio clipboard format | Not built: its JSON layout is unmeasured |
+
 #### Renderer
 - [ ] 📋 **New primitive shapes: Capsule, Cone, Disc and rounded
   primitives** (Early 2027). These are new `Enum.PartType` values, and
@@ -4486,6 +4514,8 @@ there. What each does live, and where it stands here:
   2026-11-19 ("UI Particles"). Measured with it on and built behind a "UI
   Particles" beta here (PR #397): screen GUI, UI Editor canvas,
   BillboardGui and SurfaceGui, every property, `Emit` and `Clear`.
+  Full release on 2026-12-09: the beta is gone here too, and
+  `ParticleEmitter2D` is always in Insert Object and the UI Editor's +.
 - [ ] 📋 **Input action label** (Early 2027): UI that shows the right
   hotkey or button hint for the player's device. In the viewer and the UI
   Editor, the device picked by the Screen setting (the one both of them
