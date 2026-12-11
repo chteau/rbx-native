@@ -18,10 +18,10 @@ File › Data Stores (also on Home's ribbon) browses the experience's data throu
 
 - Every write is confirmed by name, and live experiences need an explicit tick.
 - A stale edit shows you the newer copy instead of overwriting it.
-- A missing key permission names the scope to add.
+- Needs an Open Cloud key for now, Roblox has no signed-in route for data stores yet. A missing key permission names the scope to add.
 
 ## Compared to Studio
 
 - Studio has no DataStore browser, you'd need a plugin or the Creator Hub.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/#the-few-things-that-still-need-an-open-cloud-key). {.see}

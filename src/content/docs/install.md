@@ -88,7 +88,7 @@ Same editor everywhere, but each system has a few things to know.
 
 - Apple Silicon only (M1 and newer).
 - The app is signed but not notarized, so the first open from the disk image gets "can't check the app". Right-click RbxNative in Applications, Open, then Open again. The terminal install skips this.
-- After each update macOS asks once for your login password so RbxNative can read your saved Roblox key from the Keychain. Pick Always Allow and it stays quiet until the next version.
+- After each update macOS asks once for your login password so RbxNative can read your saved Roblox sign-in from the Keychain. Pick Always Allow and it stays quiet until the next version.
 - macOS can't put another app inside a window, so Legacy Play runs the game in the Roblox app next to the editor. F8 or the RbxNative button in the game opens the panel.
 - The network simulator asks for admin once, the first time you shape a Legacy Play.
 
