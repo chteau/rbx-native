@@ -71,23 +71,76 @@ local function incoming(channel, m)
 	end
 end
 
--- The enabled TextChatCommand whose PrimaryAlias or SecondaryAlias is
--- the message's first word (any case), if any.
-local function commandFor(text)
-	local word = string.lower(string.match(text, "^%s*(%S+)") or "")
-	if word == "" then
-		return nil
-	end
-	for _, command in TextChatService:GetDescendants() do
-		if command:IsA("TextChatCommand") and command.Enabled then
-			for _, alias in { command.PrimaryAlias, command.SecondaryAlias } do
-				if alias ~= "" and string.lower(alias) == word then
-					return command
+-- The alias of `command` that `text` matches under its MatchMode, the
+-- primary tried before the secondary, any case. StartsWith: the alias then
+-- the end or a space. Exact: the whole message. WholeWord: anywhere, with
+-- the start or a space before it and the end, a space or punctuation after.
+local function aliasOf(command, text)
+	local lowered = string.lower(text)
+	local mode = command.MatchMode.Name
+	for _, alias in { command.PrimaryAlias, command.SecondaryAlias } do
+		local wanted = string.lower(alias)
+		if wanted ~= "" then
+			local hit
+			if mode == "Exact" then
+				hit = lowered == wanted
+			elseif mode == "WholeWord" then
+				local from = 1
+				while not hit do
+					local first, last = string.find(lowered, wanted, from, true)
+					if not first then
+						break
+					end
+					local before = first == 1 or string.find(string.sub(lowered, first - 1, first - 1), "%s")
+					local after = string.sub(lowered, last + 1, last + 1)
+					hit = before and (after == "" or string.find(after, "[%s%p]") ~= nil)
+					from = first + 1
 				end
+			else
+				local trimmed = string.match(lowered, "^%s*(.*)$")
+				local after = string.sub(trimmed, #wanted + 1, #wanted + 1)
+				hit = string.sub(trimmed, 1, #wanted) == wanted and (after == "" or string.find(after, "%s") ~= nil)
+			end
+			if hit then
+				return alias
 			end
 		end
 	end
 	return nil
+end
+
+-- What `text` sent to `channel` triggers: each enabled TextChatCommand
+-- that matches it, under TextChatService or under that channel (one under
+-- another channel only hears its own), with the alias it matched. When
+-- any of them has DeliverMessage off, only those fire, with the whole
+-- text, and the message goes no further; otherwise all fire with their
+-- alias and the message is sent as well. Returns the triggers and whether
+-- the message still goes out.
+local function commandsFor(channel, text)
+	local held, passed = {}, {}
+	for _, command in TextChatService:GetDescendants() do
+		if command:IsA("TextChatCommand") and command.Enabled then
+			local home = command:FindFirstAncestorWhichIsA("TextChannel")
+			local alias = (home == nil or home == channel) and aliasOf(command, text)
+			if alias then
+				if command.DeliverMessage then
+					table.insert(passed, { command, alias })
+				else
+					table.insert(held, { command, text })
+				end
+			end
+		end
+	end
+	if #held > 0 then
+		return held, false
+	end
+	return passed, true
+end
+
+local function trigger(triggers, source)
+	for _, fired in triggers do
+		host.fire(fired[1], "Triggered", source, fired[2])
+	end
 end
 
 local function sendAsync(channel, text)
@@ -99,11 +152,11 @@ local function sendAsync(channel, text)
 	local source = player and sourceOf(channel, player.UserId)
 	local id = host.guid()
 	local m = message(channel, text, "Sending", source, id)
-	-- A command runs instead of being said: Triggered here, and on the
-	-- server once the text gets there.
-	local command = commandFor(text)
-	if command then
-		host.fire(command, "Triggered", source, text)
+	-- A command fires here, and on the server once the text gets there;
+	-- one that sinks the message keeps it from being said.
+	local triggers, deliver = commandsFor(channel, text)
+	trigger(triggers, source)
+	if not deliver then
 		host.send(channel, text, id)
 		return m
 	end
@@ -237,9 +290,9 @@ function M.fromClient(player, channel, text, id)
 	if sender and not sender.CanSend then
 		return
 	end
-	local command = commandFor(text)
-	if command then
-		host.fire(command, "Triggered", sender, text)
+	local triggers, deliver = commandsFor(channel, text)
+	trigger(triggers, sender)
+	if not deliver then
 		return
 	end
 	for _, to in channel:GetChildren() do

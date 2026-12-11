@@ -125,7 +125,7 @@ impl Shell {
         .chain(
             COMPONENTS
                 .into_iter()
-                .chain(explorer::insert::beta_classes())
+                .chain(explorer::insert::listed_classes())
                 .map(|class| {
                     let item = menu::item(class);
                     match target {
