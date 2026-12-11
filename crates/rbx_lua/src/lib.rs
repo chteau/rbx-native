@@ -33,6 +33,7 @@ pub mod profiler;
 mod property;
 pub use property::clock;
 mod runtime;
+mod serialize;
 pub mod server;
 mod studio;
 pub mod tape;

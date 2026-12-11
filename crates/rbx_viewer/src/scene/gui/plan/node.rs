@@ -10,11 +10,11 @@ use rbx_dom::Ref;
 use crate::scene::particles::flat::GuiEmitter;
 
 use super::viewport;
-use super::{Border, Fill, SizeAxes};
 use super::{
-    Constraints, Corner, FlexItem, Gradient, GroupTint, Layout, Scrolling, Shadow, Stroke, Text,
-    Viewport,
+    Blur, Constraints, Corner, FlexItem, Gradient, GroupTint, Layout, Scrolling, Shadow, Stroke,
+    Text, Viewport,
 };
+use super::{Border, Fill, SizeAxes};
 use crate::fonts::Face;
 
 /// One `UDim2`: a fraction of the parent box plus a pixel offset, per axis.
@@ -84,6 +84,8 @@ pub(in crate::scene::gui) struct Node {
     pub(in crate::scene::gui) strokes: Vec<Stroke>,
     /// Every enabled `UIShadow`, lowest `ZIndex` first.
     pub(in crate::scene::gui) shadows: Vec<Shadow>,
+    /// The active `UIBlur`, see `super::blur`.
+    pub(in crate::scene::gui) blur: Option<Blur>,
     pub(in crate::scene::gui) gradient: Option<Gradient>,
     /// Every `ParticleEmitter2D` child, in tree order, which is also the
     /// order their particles stack in.
@@ -112,6 +114,7 @@ impl Node {
             })
             || self.strokes.iter().any(|stroke| stroke.alpha > 0.0)
             || self.shadows.iter().any(|shadow| shadow.alpha > 0.0)
+            || self.blur.as_ref().is_some_and(|blur| blur.alpha > 0.0)
             || !self.particles.is_empty()
             || self.text.as_ref().is_some_and(Text::visible)
             // A fixed `CanvasSize` can overflow an empty frame, and the bar

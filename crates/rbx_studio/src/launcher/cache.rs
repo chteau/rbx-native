@@ -5,12 +5,15 @@
 //!
 //! One file per Roblox account (`launcher/games-<user id>.json` under the
 //! cache root), so switching keys between accounts never shows the other
-//! account's games. Disposable: anything unreadable is treated as empty.
+//! account's games. "Shared with me" is listed for the web sign-in, which
+//! can be another account than the key's, so it has its own file
+//! (`launcher/shared.json`) naming the account. Disposable: anything
+//! unreadable is treated as empty.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use rbx_cloud::{Experience, Experiences};
+use rbx_cloud::{Experience, Experiences, SharedExperience, UniverseFacts};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -23,9 +26,45 @@ pub(super) struct GamesCache {
     /// means a new icon to download.
     #[serde(default)]
     pub(super) icon_urls: HashMap<u64, String>,
-    /// Universe id → whether it is archived, for Recent and My Games.
+    /// Universe id → whether it is archived and when it was last edited,
+    /// for every page that lists it.
     #[serde(default)]
-    pub(super) archived: HashMap<u64, bool>,
+    pub(super) facts: HashMap<u64, UniverseFacts>,
+}
+
+/// "Shared with me" as last listed, and the signed-in account it was
+/// listed for.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(super) struct SharedCache {
+    pub(super) user_id: u64,
+    pub(super) experiences: Vec<SharedExperience>,
+}
+
+impl SharedCache {
+    fn file() -> Option<PathBuf> {
+        dir().map(|dir| dir.join("shared.json"))
+    }
+
+    pub(super) fn load() -> Option<SharedCache> {
+        Self::load_from(&Self::file()?)
+    }
+
+    fn load_from(path: &std::path::Path) -> Option<SharedCache> {
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    }
+
+    /// Best effort, as [`GamesCache::save`].
+    pub(super) fn save(&self) {
+        if let Some(path) = Self::file() {
+            self.save_to(&path);
+        }
+    }
+
+    fn save_to(&self, path: &std::path::Path) {
+        if let Ok(bytes) = serde_json::to_vec(self) {
+            let _ = write(path, &bytes);
+        }
+    }
 }
 
 fn dir() -> Option<PathBuf> {
@@ -150,13 +189,49 @@ mod tests {
             },
             group_games: HashMap::from([(7, vec![game])]),
             icon_urls: HashMap::from([(1, "https://t7.rbxcdn.com/x".into())]),
-            archived: HashMap::from([(1, true)]),
+            facts: HashMap::from([(
+                1,
+                UniverseFacts {
+                    archived: true,
+                    updated: Some("2026-11-16T16:43:30.443Z".into()),
+                },
+            )]),
         };
         let json = serde_json::to_vec(&cache).unwrap();
         let back: GamesCache = serde_json::from_slice(&json).unwrap();
         assert_eq!(back.listing, cache.listing);
-        assert_eq!(back.archived, cache.archived);
+        assert_eq!(back.facts, cache.facts);
         assert_eq!(back.group_games, cache.group_games);
         assert_eq!(back.icon_urls, cache.icon_urls);
+    }
+
+    #[test]
+    fn the_shared_list_round_trips_and_a_bad_file_is_none() {
+        let path = std::env::temp_dir().join(format!(
+            "rbxn-shared-cache-{}-{:?}.json",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let cache = SharedCache {
+            user_id: 5,
+            experiences: vec![SharedExperience {
+                experience: Experience {
+                    universe_id: 1,
+                    root_place_id: 2,
+                    name: "Shared".into(),
+                    visibility: Visibility::Private,
+                    owner: Owner::User(9),
+                },
+                owner_name: "Friend".into(),
+                updated: Some("2026-05-22T05:57:00Z".into()),
+                team_create: true,
+                can_edit: false,
+            }],
+        };
+        cache.save_to(&path);
+        assert_eq!(SharedCache::load_from(&path), Some(cache));
+        std::fs::write(&path, b"not json").unwrap();
+        assert_eq!(SharedCache::load_from(&path), None);
+        let _ = std::fs::remove_file(&path);
     }
 }

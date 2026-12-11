@@ -3,7 +3,7 @@
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use rbx_dom::{UDim, UDim2};
 
-use super::{from_userdata, number_arg};
+use super::from_userdata;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaUDim(pub(crate) UDim);
@@ -137,7 +137,7 @@ pub(crate) fn udim(lua: &Lua) -> Result<Table> {
         lua.create_function(|_, (scale, offset): (Option<f32>, Option<f64>)| {
             Ok(LuaUDim(UDim {
                 scale: scale.unwrap_or_default(),
-                offset: offset.unwrap_or_default() as i32,
+                offset: offset_of(offset.unwrap_or_default()),
             }))
         })?,
     )?;
@@ -163,27 +163,29 @@ pub(crate) fn udim2(lua: &Lua) -> Result<Table> {
                     return Ok(LuaUDim2(UDim2 { x: x.0, y }));
                 }
             }
-            let number = |index: usize| -> Result<f32> {
+            // Read as doubles: an offset of 2147483647 must survive, which
+            // an `f32` can't hold.
+            let number = |index: usize| -> Result<f64> {
                 match args.get(index) {
                     None | Some(Value::Nil) => Ok(0.0),
-                    Some(value) => number_arg(value).ok_or_else(|| {
-                        mlua::Error::runtime(format!(
-                            "UDim2.new: argument #{} expected a number, got {}",
-                            index + 1,
-                            value.type_name()
-                        ))
-                    }),
+                    Some(Value::Number(n)) => Ok(*n),
+                    Some(Value::Integer(n)) => Ok(*n as f64),
+                    Some(value) => Err(mlua::Error::runtime(format!(
+                        "UDim2.new: argument #{} expected a number, got {}",
+                        index + 1,
+                        value.type_name()
+                    ))),
                 }
             };
             // Roblox truncates a fractional offset rather than refusing it.
             Ok(LuaUDim2(UDim2 {
                 x: UDim {
-                    scale: number(0)?,
-                    offset: number(1)? as i32,
+                    scale: number(0)? as f32,
+                    offset: offset_of(number(1)?),
                 },
                 y: UDim {
-                    scale: number(2)?,
-                    offset: number(3)? as i32,
+                    scale: number(2)? as f32,
+                    offset: offset_of(number(3)?),
                 },
             }))
         })?,
@@ -211,11 +213,11 @@ pub(crate) fn udim2(lua: &Lua) -> Result<Table> {
             Ok(LuaUDim2(UDim2 {
                 x: UDim {
                     scale: 0.0,
-                    offset: x as i32,
+                    offset: offset_of(x),
                 },
                 y: UDim {
                     scale: 0.0,
-                    offset: y as i32,
+                    offset: offset_of(y),
                 },
             }))
         })?,
@@ -225,4 +227,16 @@ pub(crate) fn udim2(lua: &Lua) -> Result<Table> {
 
 pub(crate) fn register(_lua: &Lua) -> Result<()> {
     Ok(())
+}
+
+/// A script's number as an offset, cut the way Studio's x86 build cuts it:
+/// toward zero, and anything out of range (an infinity, a NaN) lands on
+/// `i32::MIN` instead of saturating. Measured: `UDim.new(0, 2^40)` holds
+/// -2147483648.
+fn offset_of(n: f64) -> i32 {
+    if n > -2_147_483_649.0 && n < 2_147_483_648.0 {
+        n as i32
+    } else {
+        i32::MIN
+    }
 }

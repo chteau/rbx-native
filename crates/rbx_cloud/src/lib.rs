@@ -37,6 +37,7 @@ pub mod quick_login;
 mod retry;
 mod scopes;
 mod security;
+mod shared;
 mod store_items;
 mod team_create;
 mod thumbnails;
@@ -47,7 +48,7 @@ pub mod video;
 mod web;
 
 pub use api_key::ApiKey;
-pub use archive::{archived_experiences, set_experience_archived};
+pub use archive::{set_experience_archived, universe_facts, UniverseFacts};
 pub use asset_metadata::AssetMetadata;
 pub use asset_owners::AssetOwners;
 pub use assets::{AssetContent, AssetPresence};
@@ -89,6 +90,7 @@ pub use scopes::{
     DASHBOARD_API_KEYS_URL, PERMISSIONS,
 };
 pub use security::{mesh_image_apis, set_mesh_image_apis_allowed, MeshImageApis};
+pub use shared::{shared_experiences, SharedExperience};
 pub use store_items::StoreItem;
 pub use team_create::{
     collaborators, grant_access, revoke_access, set_access, set_team_create_enabled,
