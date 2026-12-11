@@ -4246,19 +4246,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/gpui-pre-wgpu/gpui-pre-wgpu-0.3.4.crate",
-        "sha256": "567f1fb79e72c80001d9e358e9f552e2696d79ad71af76aab60da5684848fd98",
-        "dest": "cargo/vendor/gpui-pre-wgpu-0.3.4"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"567f1fb79e72c80001d9e358e9f552e2696d79ad71af76aab60da5684848fd98\", \"files\": {}}",
-        "dest": "cargo/vendor/gpui-pre-wgpu-0.3.4",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/gpui-pre-zlog/gpui-pre-zlog-0.3.4.crate",
         "sha256": "24609786bd3dd9291b440a97ad700003827bbf55b69223038253ea0b401b3c36",
         "dest": "cargo/vendor/gpui-pre-zlog-0.3.4"
