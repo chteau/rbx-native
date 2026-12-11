@@ -65,15 +65,14 @@ pub(super) fn mocked(which: &str) -> Result<u64, CloudError> {
     }
 }
 
-/// Blocking: one upload, signed in (a live publish still needs the key, see
-/// `rbx_cloud::Client::publish_place`).
+/// Blocking: one upload, signed in (see `rbx_cloud::Client::publish_place`).
 pub(super) fn upload(target: Target, bytes: &[u8], mode: PublishMode) -> Result<u64, Failure> {
     if let Some(which) = mock() {
         return upload_with(target, bytes, mode, |_, _, _, _| mocked(&which));
     }
     let client = Client::signed_in();
-    upload_with(target, bytes, mode, |universe, place, bytes, mode| {
-        client.publish_place(universe, place, bytes, mode)
+    upload_with(target, bytes, mode, |_, place, bytes, mode| {
+        client.publish_place(place, bytes, mode)
     })
 }
 
@@ -122,7 +121,6 @@ pub(super) fn describe(err: &CloudError) -> String {
             t!("robloxpublish2-busy")
         }
         (Some(409), _) => t!("robloxpublish2-wrong-experience"),
-        (_, CloudError::NoApiKey) => return t!("robloxpublish2-no-key").to_string(),
         (_, CloudError::NotSignedIn) => return t!("robloxpublish2-signed-out").to_string(),
         _ => return err.to_string(),
     };

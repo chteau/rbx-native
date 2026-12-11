@@ -154,7 +154,7 @@ pub(super) fn restore(
         version,
         mode,
         |place, version| client.download_place_version(place, version),
-        |universe, place, bytes, mode| client.publish_place(universe, place, bytes, mode),
+        |_, place, bytes, mode| client.publish_place(place, bytes, mode),
     )
 }
 

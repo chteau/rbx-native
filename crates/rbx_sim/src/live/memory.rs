@@ -1,6 +1,8 @@
-//! MemoryStoreService's sorted maps and queues and MessagingService's
-//! `PublishAsync`, live through Open Cloud. Values travel as the JSON text
-//! the Luau side encodes. Under the read-only guard a sorted map write is
+//! MemoryStoreService's sorted maps and queues, live in the experience's
+//! Studio memory stores (Studio's Play uses the same ones, kept apart from
+//! live servers' and gone when they expire), and MessagingService's
+//! `PublishAsync` through Open Cloud, the one route a non-server has, when
+//! an API key is set. Values travel as the JSON text the Luau side encodes. Under the read-only guard a sorted map write is
 //! kept in the run (reads see it) and queues and publishing stay local
 //! (the Luau side never sends them).
 
@@ -48,7 +50,7 @@ impl LiveStores {
                 .map(|read| {
                     json!({
                         "id": read.read_id,
-                        "values": read.items.iter().map(|i| i.data.to_string()).collect::<Vec<_>>(),
+                        "values": read.items.iter().map(Value::to_string).collect::<Vec<_>>(),
                     })
                 })
                 .map_err(|e| roblox_error(&e)),
@@ -60,11 +62,13 @@ impl LiveStores {
                 Err(err) if not_found(&err) => Ok(Value::Null),
                 Err(err) => Err(roblox_error(&err)),
             },
-            "publish" => self
-                .client
-                .publish_message(self.universe, text(0), text(1))
-                .map(|()| Value::Null)
-                .map_err(|e| roblox_error(&e)),
+            "publish" => match &self.messaging {
+                Some(client) => client
+                    .publish_message(self.universe, text(0), text(1))
+                    .map(|()| Value::Null)
+                    .map_err(|e| roblox_error(&e)),
+                None => Err("MessagingService can only be executed by game server: publishing from a Local Run needs an Open Cloud API key (RBX_API_KEY) with universe-messaging-service:publish".into()),
+            },
             _ => return None,
         })
     }
@@ -109,15 +113,11 @@ impl LiveStores {
             },
             etag: None,
         };
-        match self.client.update_map_item(self.universe, map, key, &write) {
-            Ok(_) => Ok(Value::Bool(true)),
-            Err(err) if not_found(&err) => self
-                .client
-                .create_map_item(self.universe, map, key, &write)
-                .map(|_| Value::Bool(false))
-                .map_err(|e| roblox_error(&e)),
-            Err(err) => Err(roblox_error(&err)),
-        }
+        let existed = !self.map_get(map, key)?.is_null();
+        self.client
+            .update_map_item(self.universe, map, key, &write)
+            .map(|_| Value::Bool(existed))
+            .map_err(|e| roblox_error(&e))
     }
 
     fn map_remove(&self, map: &str, key: &str) -> Result<Value, String> {

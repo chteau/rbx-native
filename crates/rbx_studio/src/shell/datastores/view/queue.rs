@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 use crate::launcher::ui::{self, Weight};
 use crate::shell::datastores::state::{ListId, Load};
-use crate::shell::datastores::view::common::{json_area, list_row, problem_panel, time_label};
+use crate::shell::datastores::view::common::{json_area, list_row, problem_panel};
 use crate::shell::datastores::view::entry::boxed;
 use crate::shell::datastores::{json_tree, DataStoresWindow};
 use crate::tokens;
@@ -150,23 +150,13 @@ impl DataStoresWindow {
                         .gap(px(12.))
                         .child(
                             div()
-                                .w(px(140.))
+                                .w(px(32.))
                                 .flex_none()
                                 .truncate()
                                 .font_family(tokens::font_mono())
                                 .text_size(px(11.5))
                                 .text_color(tokens::text3())
-                                .child(item.id.clone()),
-                        )
-                        .child(div().flex_none().text_color(tokens::text3()).child(t!(
-                            "datastores5-queue-item-priority",
-                            priority = item.priority
-                        )))
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(tokens::text3())
-                                .child(time_label(item.expire_time.as_deref())),
+                                .child(format!("#{}", i + 1)),
                         )
                         .child(
                             div()
@@ -176,7 +166,7 @@ impl DataStoresWindow {
                                 .text_ellipsis()
                                 .font_family(tokens::font_mono())
                                 .text_size(px(12.))
-                                .child(json_tree::short(&item.data, 120)),
+                                .child(json_tree::short(item, 120)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.select_row(ListId::QueueItems, i, cx)

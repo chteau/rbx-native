@@ -4,8 +4,8 @@
 //! server's sections are written to
 //! `conformance/goldens/streaming/<variant>.json`.
 //!
-//! Publishes only to the place given, which must be the sandbox place. The
-//! API key is read from the keyring (or `RBX_API_KEY`) and never printed.
+//! Publishes only to the place given, which must be the sandbox place,
+//! signed in with the session rbxstudio stored (never printed).
 //!
 //! ```text
 //! cargo run -p rbx_sim --example record_streaming -- \
@@ -48,12 +48,8 @@ fn main() {
     .start(channel.port(), Duration::from_secs(30))
     .expect("tunnel");
     wait_for_tunnel(&tunnel.public_url, &token, &say);
-    let key = rbx_cloud::ApiKey::from_env_or_config()
-        .or_else(rbx_cloud::keyring::stored_api_key)
-        .expect("no API key");
-    // Publishing live needs the key; restarting the servers signs in.
-    rbx_cloud::session::install_stored();
-    let client = rbx_cloud::Client::signed_in().with_api_key(key);
+    assert!(rbx_cloud::session::install_stored(), "not signed in");
+    let client = rbx_cloud::Client::signed_in();
     let database = rbx_reflection::ReflectionDatabase::shared();
     let mut failed = false;
 
@@ -75,7 +71,7 @@ fn main() {
         })
         .expect("serialize");
         let version = client
-            .publish_place(universe, place, &bytes, rbx_cloud::PublishMode::Published)
+            .publish_place(place, &bytes, rbx_cloud::PublishMode::Published)
             .expect("publish");
         say(&format!("{variant}: published version {version}"));
         if let Err(err) = client.restart_servers(universe, true) {

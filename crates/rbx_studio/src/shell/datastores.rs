@@ -1,12 +1,12 @@
 //! File › Data Stores…: browse and edit an experience's data stores from
-//! the editor, through Open Cloud (`rbx_cloud::datastores`), without a
-//! plugin or the Creator Hub page.
+//! the editor, signed in, on the routes Studio uses (`rbx_cloud::datastores`),
+//! without a plugin or the Creator Hub page.
 //!
 //! Three sections: standard data stores (stores, scopes, keys, the entry
 //! with its users, attributes and version history, rollback), ordered data
 //! stores (entries sorted by value), and the memory store (sorted maps and
-//! queues). Open Cloud lists neither ordered stores nor memory structures,
-//! so those are opened by name.
+//! queues, Studio's test ones). Roblox lists neither ordered stores nor
+//! memory structures, so those are opened by name.
 //!
 //! Every write is asked first, naming the key and the experience. The
 //! experience is the open place's link, else the Play sandbox, else one
@@ -14,8 +14,8 @@
 //! a write there also needs "I know this is live player data" ticked.
 //!
 //! `RBX_STUDIO_ROBLOX=datastores` opens it with the editor;
-//! `RBX_STUDIO_DATASTORE_MOCK` serves a fake universe from a local mock Open
-//! Cloud (see `fetch`), and `RBX_STUDIO_DATASTORE_OPEN` lands it on a given
+//! `RBX_STUDIO_DATASTORE_MOCK` serves a fake universe from a local mock of
+//! those routes (see `fetch`), and `RBX_STUDIO_DATASTORE_OPEN` lands it on a given
 //! state for captures (see `debug`).
 
 use gpui_kit::component::input::{InputState, TextareaState};
@@ -117,7 +117,6 @@ pub(crate) struct DataStoresWindow {
     section: Section,
     memory_kind: MemoryKind,
     stores: Listing<rbx_cloud::DataStoreInfo>,
-    show_deleted: bool,
     /// The selected standard store's name.
     store: Option<String>,
     keys: Listing<rbx_cloud::EntryRef>,
@@ -235,7 +234,6 @@ impl DataStoresWindow {
             section: Section::Standard,
             memory_kind: MemoryKind::SortedMap,
             stores: Listing::default(),
-            show_deleted: false,
             store: None,
             keys: Listing::default(),
             pane: EntryPane::default(),

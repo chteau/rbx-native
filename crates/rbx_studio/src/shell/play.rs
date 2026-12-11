@@ -24,8 +24,8 @@
 //! 4. `session::prepare` on a background task with a fresh `Token`, a
 //!    session id `play-<unix ms>`, and the tunnel URL; its warnings go to
 //!    Output as `Feedback::Warning`.
-//! 5. Publish with `rbx_cloud::Client::publish_place(…, Published)` (a
-//!    key-only route: `RBX_API_KEY` or an older build's key), then rename the sandbox place to
+//! 5. Publish with `rbx_cloud::Client::publish_place(…, Published)`
+//!    (signed in, as Studio's Publish to Roblox), then rename the sandbox place to
 //!    `copy_name::render(template, place name)` when that differs from the
 //!    name applied earlier this session, except that the sandbox Play made
 //!    keeps "RbxNative Sandbox"; a failed rename only warns.
@@ -679,19 +679,9 @@ impl Shell {
             let wanted = copy_name::render(&template, &place_name).filter(|name| *name != named);
             let published = cx
                 .background_spawn(async move {
-                    // Publishing live is a key-only route (no signed-in
-                    // one exists yet); restarting the servers signs in.
                     let client = Client::signed_in();
-                    if !client.has_api_key() {
-                        return Err(t!("play-fail-no-key").to_owned());
-                    }
                     client
-                        .publish_place(
-                            universe_id,
-                            place_id,
-                            &prepared.bytes,
-                            PublishMode::Published,
-                        )
+                        .publish_place(place_id, &prepared.bytes, PublishMode::Published)
                         .map_err(|err| t!("play-fail-publish", err = err))?;
                     // A server from an earlier Play still runs the old probe,
                     // whose token no longer opens the channel; joining it

@@ -1,118 +1,238 @@
-//! Standard data store calls.
+//! Standard data store calls, through `gamepersistence` v2 the way Studio
+//! makes them: the value travels as the raw body, its metadata in
+//! `Roblox-Object-*` headers.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
-use super::{
-    answer, parse_entry, parse_refs, parse_revisions, parse_stores, segment, DataStoreInfo, Entry,
-    EntryRef, EntryWrite, Page, Revision, StoreRef,
-};
-use crate::client::{Auth, Method};
+use super::wire::{content_md5, Verb};
+use super::{DataStoreInfo, Entry, EntryRef, EntryWrite, Page, Revision, StoreRef, ALL_SCOPES};
+use crate::client::RawResponse;
 use crate::{Client, CloudError};
 
-const LIST_STORES: &str = "universe-datastores.control:list";
-const LIST_ENTRIES: &str = "universe-datastores.objects:list";
-const READ: &str = "universe-datastores.objects:read";
-const CREATE: &str = "universe-datastores.objects:create";
-const UPDATE: &str = "universe-datastores.objects:update";
-const DELETE: &str = "universe-datastores.objects:delete";
-const LIST_REVISIONS: &str = "universe-datastores.versions:list";
+/// Keys listed per page; `gamepersistence` hands back a cursor even after
+/// the last page, so a short page is the end.
+const KEYS_PAGE: usize = 256;
+pub(super) const STORES_PAGE: usize = 100;
+pub(super) const REVISIONS_PAGE: usize = 100;
 
-fn user_paths(users: &[u64]) -> Vec<String> {
-    users.iter().map(|u| format!("users/{u}")).collect()
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
-fn filter_for(prefix: &str) -> Option<String> {
-    (!prefix.is_empty()).then(|| format!("id.startsWith(\"{}\")", prefix.replace('"', "\\\"")))
+fn list<'a>(body: &'a Value, field: &str) -> &'a [Value] {
+    body.get(field)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The cursor for the next page. Roblox's pages can come back short with
+/// more after them (seen live: one key a page), so only an empty cursor
+/// ends a listing, which costs one empty page at the end.
+fn cursor(body: &Value) -> Option<String> {
+    text(body, "lastReturnedKey").filter(|c| !c.is_empty())
+}
+
+fn object_key(at: &StoreRef, key: &str) -> String {
+    format!("{}/{key}", at.scope)
+}
+
+/// What a read or an increment answers: the value as the body, the rest in
+/// headers.
+fn entry_from(at: &StoreRef, key: &str, response: &RawResponse) -> Entry {
+    let header = |name| response.header(name).map(str::to_string);
+    let version = header("roblox-object-version-id").unwrap_or_default();
+    let users: Vec<u64> = header("roblox-object-userids")
+        .and_then(|u| serde_json::from_str(&u).ok())
+        .unwrap_or_default();
+    let attributes: Map<String, Value> = header("roblox-object-attributes")
+        .and_then(|a| serde_json::from_str(&a).ok())
+        .unwrap_or_default();
+    Entry {
+        scope: at.scope.clone(),
+        key: key.to_string(),
+        value: response.value(),
+        etag: version.clone(),
+        revision_id: version,
+        create_time: header("roblox-object-created-time"),
+        revision_create_time: header("roblox-object-version-created-time"),
+        deleted: false,
+        users,
+        attributes,
+    }
+}
+
+/// What a write answers: the new version, with the value and metadata that
+/// were sent.
+fn written(at: &StoreRef, key: &str, write: &EntryWrite, body: &Value) -> Entry {
+    let version = text(body, "version").unwrap_or_default();
+    Entry {
+        scope: at.scope.clone(),
+        key: key.to_string(),
+        value: write.value.clone(),
+        etag: version.clone(),
+        revision_id: version,
+        create_time: text(body, "objectCreatedTime"),
+        revision_create_time: text(body, "createdTime"),
+        deleted: false,
+        users: write.users.clone(),
+        attributes: write.attributes.clone(),
+    }
+}
+
+/// The `Roblox-Object-*` headers for users and attributes, when there are
+/// any: a write without them clears them, as `SetAsync` does.
+pub(super) fn metadata(
+    users: &[u64],
+    attributes: &Map<String, Value>,
+) -> Vec<(&'static str, String)> {
+    let mut headers = Vec::new();
+    if !users.is_empty() {
+        headers.push((
+            "Roblox-Object-Userids",
+            Value::from(users.to_vec()).to_string(),
+        ));
+    }
+    if !attributes.is_empty() {
+        headers.push((
+            "Roblox-Object-Attributes",
+            Value::Object(attributes.clone()).to_string(),
+        ));
+    }
+    headers
+}
+
+pub(super) fn parse_stores(body: &Value) -> Page<DataStoreInfo> {
+    let items: Vec<DataStoreInfo> = list(body, "datastores")
+        .iter()
+        .map(|store| DataStoreInfo {
+            id: text(store, "name").unwrap_or_default(),
+            create_time: text(store, "createdTime"),
+        })
+        .collect();
+    let next_page_token = cursor(body);
+    Page {
+        items,
+        next_page_token,
+    }
+}
+
+/// Keys come back as `scope/key`.
+pub(super) fn parse_keys(body: &Value, scope: &str) -> Page<EntryRef> {
+    let items: Vec<EntryRef> = list(body, "keys")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|id| match id.split_once('/') {
+            Some((s, k)) if scope == ALL_SCOPES || s == scope => EntryRef {
+                scope: s.to_string(),
+                key: k.to_string(),
+            },
+            _ => EntryRef {
+                scope: scope.to_string(),
+                key: id.to_string(),
+            },
+        })
+        .collect();
+    let next_page_token = cursor(body);
+    Page {
+        items,
+        next_page_token,
+    }
+}
+
+pub(super) fn parse_revisions(body: &Value) -> Page<Revision> {
+    let items: Vec<Revision> = list(body, "versions")
+        .iter()
+        .map(|v| {
+            let version = text(v, "version").unwrap_or_default();
+            Revision {
+                etag: version.clone(),
+                revision_id: version,
+                revision_create_time: text(v, "createdTime"),
+                deleted: v.get("deleted").and_then(Value::as_bool).unwrap_or(false),
+            }
+        })
+        .collect();
+    let next_page_token = cursor(body);
+    Page {
+        items,
+        next_page_token,
+    }
 }
 
 impl Client {
-    fn entries_url(&self, at: &StoreRef) -> String {
-        self.apis_url(&format!(
-            "/cloud/v2/universes/{}/data-stores/{}/scopes/{}/entries",
-            at.universe_id,
-            segment(&at.store),
-            segment(&at.scope)
-        ))
+    fn stores_url(&self, universe_id: u64, path: &str, pairs: &[(&str, &str)]) -> String {
+        self.persistence_url(
+            &format!("/v2/persistence/{universe_id}/datastores{path}"),
+            pairs,
+        )
     }
 
-    fn entry_url(&self, at: &StoreRef, key: &str) -> String {
-        format!("{}/{}", self.entries_url(at), segment(key))
+    fn object_url(&self, at: &StoreRef, key: &str, path: &str, extra: &[(&str, &str)]) -> String {
+        let object = object_key(at, key);
+        let mut pairs = vec![
+            ("datastore", at.store.as_str()),
+            ("objectKey", object.as_str()),
+        ];
+        pairs.extend_from_slice(extra);
+        self.stores_url(at.universe_id, &format!("/objects/object{path}"), &pairs)
     }
 
-    fn paged_get(
-        &self,
-        url: &str,
-        scope: &str,
-        max: u32,
-        filter: Option<String>,
-        page_token: Option<&str>,
-        extra: Option<(&str, &str)>,
-    ) -> Result<Value, CloudError> {
-        let response = self.get_with(url, Auth::Key, true, |req| {
-            let mut req = req.query("maxPageSize", max.to_string());
-            if let Some(t) = page_token {
-                req = req.query("pageToken", t);
-            }
-            if let Some(f) = &filter {
-                req = req.query("filter", f.as_str());
-            }
-            if let Some((k, v)) = extra {
-                req = req.query(k, v);
-            }
-            req
-        })?;
-        answer(url, response, scope)
+    fn read_json(&self, universe_id: u64, url: &str) -> Result<Value, CloudError> {
+        let response = self.game_call(Verb::Get, url, universe_id, &[], None)?;
+        Ok(serde_json::from_slice(&response.body)?)
     }
 
     pub fn list_data_stores(
         &self,
         universe_id: u64,
         prefix: &str,
-        show_deleted: bool,
         page_token: Option<&str>,
     ) -> Result<Page<DataStoreInfo>, CloudError> {
-        let url = self.apis_url(&format!("/cloud/v2/universes/{universe_id}/data-stores"));
-        let extra = show_deleted.then_some(("showDeleted", "true"));
-        let body = self.paged_get(
-            &url,
-            LIST_STORES,
-            100,
-            filter_for(prefix),
-            page_token,
-            extra,
-        )?;
-        parse_stores(&body)
+        let size = STORES_PAGE.to_string();
+        let mut pairs = vec![("prefix", prefix), ("maxItemsToReturn", size.as_str())];
+        if let Some(token) = page_token {
+            pairs.push(("exclusiveStartKey", token));
+        }
+        let url = self.stores_url(universe_id, "", &pairs);
+        Ok(parse_stores(&self.read_json(universe_id, &url)?))
     }
 
+    /// One scope's keys starting with `prefix`; across every scope
+    /// ([`ALL_SCOPES`]) the prefix matches `scope/key`.
     pub fn list_entries(
         &self,
         at: &StoreRef,
         prefix: &str,
         page_token: Option<&str>,
     ) -> Result<Page<EntryRef>, CloudError> {
-        let url = self.entries_url(at);
-        let body = self.paged_get(
-            &url,
-            LIST_ENTRIES,
-            256,
-            filter_for(prefix),
-            page_token,
-            None,
-        )?;
-        parse_refs(&body, &at.scope)
+        let size = KEYS_PAGE.to_string();
+        let scoped = if at.scope == ALL_SCOPES {
+            prefix.to_string()
+        } else {
+            object_key(at, prefix)
+        };
+        let mut pairs = vec![
+            ("datastore", at.store.as_str()),
+            ("prefix", scoped.as_str()),
+            ("maxItemsToReturn", size.as_str()),
+        ];
+        if let Some(token) = page_token {
+            pairs.push(("exclusiveStartKey", token));
+        }
+        let url = self.stores_url(at.universe_id, "/objects", &pairs);
+        Ok(parse_keys(
+            &self.read_json(at.universe_id, &url)?,
+            &at.scope,
+        ))
     }
 
-    fn fetch_entry(&self, at: &StoreRef, key: &str, url: String) -> Result<Entry, CloudError> {
-        let response = self.get_with(&url, Auth::Key, true, |req| req)?;
-        parse_entry(answer(&url, response, READ)?, &at.scope, key)
+    fn fetch_entry(&self, at: &StoreRef, key: &str, url: &str) -> Result<Entry, CloudError> {
+        let response = self.game_call(Verb::Get, url, at.universe_id, &[], None)?;
+        Ok(entry_from(at, key, &response))
     }
 
     pub fn get_entry(&self, at: &StoreRef, key: &str) -> Result<Entry, CloudError> {
-        let mut url = self.entry_url(at, key);
-        if key.contains('@') {
-            url.push_str("@latest");
-        }
-        self.fetch_entry(at, key, url)
+        self.fetch_entry(at, key, &self.object_url(at, key, "", &[]))
     }
 
     pub fn get_entry_revision(
@@ -121,65 +241,73 @@ impl Client {
         key: &str,
         revision_id: &str,
     ) -> Result<Entry, CloudError> {
-        let url = format!("{}@{}", self.entry_url(at, key), segment(revision_id));
-        self.fetch_entry(at, key, url)
+        let url = self.object_url(at, key, "", &[("version", revision_id)]);
+        self.fetch_entry(at, key, &url)
     }
 
+    /// Newest first.
     pub fn list_revisions(
         &self,
         at: &StoreRef,
         key: &str,
         page_token: Option<&str>,
     ) -> Result<Page<Revision>, CloudError> {
-        let url = format!("{}:listRevisions", self.entry_url(at, key));
-        let body = self.paged_get(&url, LIST_REVISIONS, 100, None, page_token, None)?;
-        parse_revisions(&body)
+        let size = REVISIONS_PAGE.to_string();
+        let mut extra = vec![
+            ("sortOrder", "Descending"),
+            ("maxItemsToReturn", size.as_str()),
+        ];
+        if let Some(token) = page_token {
+            extra.push(("exclusiveStartKey", token));
+        }
+        let url = self.object_url(at, key, "/versions", &extra);
+        Ok(parse_revisions(&self.read_json(at.universe_id, &url)?))
     }
 
-    fn write_entry(
+    fn set_entry(
         &self,
-        method: Method,
-        url: &str,
-        scope: &str,
         at: &StoreRef,
         key: &str,
-        body: &Value,
+        write: &EntryWrite,
+        condition: Option<(&'static str, String)>,
     ) -> Result<Entry, CloudError> {
-        let response = self.send_json(method, url, Some(body))?;
-        parse_entry(answer(url, response, scope)?, &at.scope, key)
+        let url = self.object_url(at, key, "", &[]);
+        let bytes = serde_json::to_vec(&write.value)?;
+        let mut headers = metadata(&write.users, &write.attributes);
+        headers.push(("Content-MD5", content_md5(&bytes)));
+        headers.extend(condition);
+        let body = Some(("application/octet-stream", &bytes[..]));
+        let response = self.game_call(Verb::Post, &url, at.universe_id, &headers, body)?;
+        Ok(written(
+            at,
+            key,
+            write,
+            &serde_json::from_slice(&response.body)?,
+        ))
     }
 
+    /// Writes a key that doesn't exist yet; an existing one is a `Conflict`.
     pub fn create_entry(
         &self,
         at: &StoreRef,
         key: &str,
         write: &EntryWrite,
     ) -> Result<Entry, CloudError> {
-        let url = format!("{}?id={}", self.entries_url(at), segment(key));
-        let body = json!({
-            "value": write.value,
-            "users": user_paths(&write.users),
-            "attributes": write.attributes,
-        });
-        self.write_entry(Method::Post, &url, CREATE, at, key, &body)
+        self.set_entry(at, key, write, Some(("If-None-Match", "*".to_string())))
     }
 
+    /// Writes a new version; with an etag, only over that version.
     pub fn update_entry(
         &self,
         at: &StoreRef,
         key: &str,
         write: &EntryWrite,
     ) -> Result<Entry, CloudError> {
-        let url = self.entry_url(at, key);
-        let mut body = json!({
-            "value": write.value,
-            "users": user_paths(&write.users),
-            "attributes": write.attributes,
-        });
-        if let Some(etag) = &write.etag {
-            body["etag"] = Value::String(etag.clone());
-        }
-        self.write_entry(Method::Patch, &url, UPDATE, at, key, &body)
+        let condition = write
+            .etag
+            .as_ref()
+            .map(|etag| ("If-Match", format!("\"{etag}\"")));
+        self.set_entry(at, key, write, condition)
     }
 
     pub fn increment_entry(
@@ -190,19 +318,17 @@ impl Client {
         users: &[u64],
         attributes: &Map<String, Value>,
     ) -> Result<Entry, CloudError> {
-        let url = format!("{}:increment", self.entry_url(at, key));
-        let body = json!({
-            "amount": amount,
-            "users": user_paths(users),
-            "attributes": attributes,
-        });
-        self.write_entry(Method::Post, &url, UPDATE, at, key, &body)
+        let by = amount.to_string();
+        let url = self.object_url(at, key, "/increment", &[("incrementBy", &by)]);
+        let headers = metadata(users, attributes);
+        let response = self.game_call(Verb::Post, &url, at.universe_id, &headers, None)?;
+        Ok(entry_from(at, key, &response))
     }
 
     pub fn delete_entry(&self, at: &StoreRef, key: &str) -> Result<(), CloudError> {
-        let url = self.entry_url(at, key);
-        let response = self.send_json(Method::Delete, &url, None)?;
-        answer(&url, response, DELETE).map(|_| ())
+        let url = self.object_url(at, key, "", &[]);
+        self.game_call(Verb::Delete, &url, at.universe_id, &[], None)
+            .map(|_| ())
     }
 
     /// Writes revision `revision_id`'s value, users and attributes as a new

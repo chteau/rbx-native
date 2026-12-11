@@ -17,34 +17,26 @@ use super::super::json_tree::{self, Kind};
 use super::super::state::{Load, Problem, TreeTarget, ValueView};
 use super::super::{fetch, DataStoresWindow};
 
-/// Creator Hub's API Keys page: data stores are a key-only route (no
-/// signed-in one exists yet), so the panel says where a key comes from.
-const API_KEYS_URL: &str = "https://create.roblox.com/dashboard/credentials";
-
 pub(super) fn problem_panel(problem: &Problem, cx: &mut Context<DataStoresWindow>) -> AnyElement {
-    let (title, detail, scope) = match problem {
-        Problem::MissingScope { scope } => (
-            t!("datastores2-problem-scope-title").to_string(),
-            t!("datastores2-problem-scope-detail").to_string(),
-            Some(scope.clone()),
+    let (title, detail) = match problem {
+        Problem::SignedOut => (
+            t!("datastores2-problem-signed-out-title").to_string(),
+            t!("datastores2-problem-signed-out-detail").to_string(),
         ),
-        Problem::NoKey => (
-            t!("datastores2-problem-no-key-title").to_string(),
-            t!("datastores2-problem-no-key-detail").to_string(),
-            None,
+        Problem::ApiAccessOff => (
+            t!("datastores2-problem-access-title").to_string(),
+            t!("datastores2-problem-access-detail").to_string(),
         ),
         Problem::RateLimited => (
             t!("datastores2-problem-rate-title").to_string(),
             t!("datastores2-problem-rate-detail").to_string(),
-            None,
         ),
         other => (
             t!("datastores2-problem-other-title").to_string(),
             fetch::describe(other),
-            None,
         ),
     };
-    let keyed = matches!(problem, Problem::MissingScope { .. } | Problem::NoKey);
+    let access_off = *problem == Problem::ApiAccessOff;
     v_flex()
         .p(px(16.))
         .gap(px(8.))
@@ -53,26 +45,26 @@ pub(super) fn problem_panel(problem: &Problem, cx: &mut Context<DataStoresWindow
                 .gap(px(8.))
                 .items_center()
                 .text_color(tokens::warning())
-                .child(ui::icon("triangle-alert", 16.))
-                .child(div().font_weight(FontWeight::BOLD).child(title)),
+                .child(div().flex_none().child(ui::icon("triangle-alert", 16.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(FontWeight::BOLD)
+                        .child(title),
+                ),
         )
         .child(div().text_color(tokens::text2()).child(detail))
-        .children(scope.map(|scope| {
-            div()
-                .font_family(tokens::font_mono())
-                .text_size(px(12.))
-                .child(scope)
-        }))
-        .when(keyed, |d| {
+        .when(access_off, |d| {
             d.child(
                 h_flex().gap(px(8.)).child(
                     ui::button(
-                        "ds-problem-dashboard",
-                        t!("datastores2-open-dashboard"),
-                        Weight::Ghost,
+                        "ds-problem-allow",
+                        t!("datastores2-turn-on-access"),
+                        Weight::Primary,
                         true,
                     )
-                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(API_KEYS_URL))),
+                    .on_click(cx.listener(|this, _, _, cx| this.allow_api_access(cx))),
                 ),
             )
         })

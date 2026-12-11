@@ -23,14 +23,9 @@ datastores2-empty-title = Aucune expérience à parcourir
 datastores2-empty-body = Cet emplacement n’est pas lié à Roblox et aucun bac à sable Play n’est défini (Paramètres › Compte). Choisissez une de vos expériences pour parcourir ses données.
 datastores2-choose-experience = Choisir une expérience…
 # Failure panels and lists
-datastores2-problem-scope-title = La clé API ne permet pas encore cette action
-datastores2-problem-scope-detail = Ajoutez l’autorisation sur le Creator Dashboard, ou donnez à la clé accès à cette expérience.
-datastores2-problem-no-key-title = Aucune clé Open Cloud
-datastores2-problem-no-key-detail = Roblox n’a pas encore de route connectée pour les magasins de données. Définissez RBX_API_KEY avec une clé Open Cloud pour les parcourir et les modifier.
 datastores2-problem-rate-title = Roblox limite les requêtes de cette expérience
 datastores2-problem-rate-detail = Patientez un instant, puis réessayez.
 datastores2-problem-other-title = Chargement impossible
-datastores2-open-dashboard = Ouvrir le Creator Dashboard
 datastores2-loading = Chargement…
 datastores2-load-more = Charger plus
 # Dialogs
@@ -42,3 +37,8 @@ datastores2-conflict-keep = Garder la version distante
 datastores2-conflict-overwrite = Écraser avec la mienne…
 datastores2-conflict-title = « { $key } » a changé depuis son ouverture
 datastores2-conflict-body = Roblox possède une version plus récente, probablement écrite par un serveur de jeu. La vôtre n’a pas été enregistrée.
+datastores2-problem-signed-out-title = Non connecté
+datastores2-problem-signed-out-detail = Connectez-vous à Roblox pour parcourir et modifier les magasins de données de cette expérience.
+datastores2-problem-access-title = L’accès de Studio aux services API est désactivé
+datastores2-problem-access-detail = Roblox n’ouvre les magasins de données et de mémoire à un éditeur que si cette option est activée dans Paramètres du jeu > Sécurité, et seulement pour les personnes qui peuvent modifier l’expérience.
+datastores2-turn-on-access = L’activer

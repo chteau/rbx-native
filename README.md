@@ -266,9 +266,11 @@ ever sent to `roblox.com` over https, and signing out wipes it.
 
 ### Open Cloud API key (only for a few routes)
 
-Roblox still has no signed-in route for publishing a place live
-(Published), Open Cloud data stores, ordered data stores, memory stores,
-messaging and Luau execution, so those still take an Open Cloud key. Make
+Publishing live, data stores, ordered data stores and memory stores go
+through the sign-in, on the routes Studio itself uses (data stores need
+Studio access to API services on, like in Studio). Roblox has no
+signed-in route for MessagingService's publish outside a game server or
+for Luau execution, so those two still take an Open Cloud key. Make
 one on the [Creator Dashboard](https://create.roblox.com/dashboard/credentials)
 with only the scopes you need, and lock it to your experiences or IP if
 you can.

@@ -259,17 +259,8 @@ fn default_listing_is_empty_and_idle() {
 }
 
 #[test]
-fn missing_scope_problem_names_the_scope() {
-    let err = CloudError::MissingScope {
-        scope: "universe-datastores.objects:read".into(),
-        message: "denied".into(),
-    };
-    let p = problem(&err);
-    assert_eq!(
-        p,
-        Problem::MissingScope {
-            scope: "universe-datastores.objects:read".into()
-        }
-    );
-    assert!(describe(&p).contains("universe-datastores.objects:read"));
+fn api_access_off_says_where_the_switch_is() {
+    let p = problem(&CloudError::ApiAccessOff);
+    assert_eq!(p, Problem::ApiAccessOff);
+    assert!(describe(&p).contains("Security"));
 }

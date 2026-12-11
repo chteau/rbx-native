@@ -23,14 +23,9 @@ datastores2-empty-title = Kein Erlebnis zum Durchsuchen
 datastores2-empty-body = Dieser Ort ist nicht mit Roblox verknüpft und es ist keine Play-Sandbox festgelegt (Einstellungen › Konto). Wählen Sie eines Ihrer Erlebnisse, um dessen Daten zu durchsuchen.
 datastores2-choose-experience = Erlebnis wählen…
 # Fehlerbereiche und Listen
-datastores2-problem-scope-title = Der API-Schlüssel darf das noch nicht
-datastores2-problem-scope-detail = Fügen Sie die Berechtigung im Creator Dashboard hinzu oder geben Sie dem Schlüssel Zugriff auf dieses Erlebnis.
-datastores2-problem-no-key-title = Kein Open Cloud-Schlüssel
-datastores2-problem-no-key-detail = Roblox hat für Data Stores noch keinen Weg mit Anmeldung. Setzen Sie RBX_API_KEY auf einen Open-Cloud-Schlüssel, um sie zu durchsuchen und zu bearbeiten.
 datastores2-problem-rate-title = Roblox drosselt die Anfragen für dieses Erlebnis
 datastores2-problem-rate-detail = Warten Sie kurz und versuchen Sie es erneut.
 datastores2-problem-other-title = Laden fehlgeschlagen
-datastores2-open-dashboard = Creator Dashboard öffnen
 datastores2-loading = Wird geladen…
 datastores2-load-more = Mehr laden
 # Dialoge
@@ -42,3 +37,8 @@ datastores2-conflict-keep = Fremde behalten
 datastores2-conflict-overwrite = Mit meiner überschreiben…
 datastores2-conflict-title = „{ $key }“ wurde seit dem Öffnen geändert
 datastores2-conflict-body = Roblox hat eine neuere Version, vermutlich von einem Spielserver geschrieben. Ihre wurde nicht gespeichert.
+datastores2-problem-signed-out-title = Nicht angemeldet
+datastores2-problem-signed-out-detail = Melden Sie sich bei Roblox an, um die Data Stores dieser Experience zu durchsuchen und zu bearbeiten.
+datastores2-problem-access-title = Studio-Zugriff auf API-Dienste ist aus
+datastores2-problem-access-detail = Roblox öffnet Data Stores und Memory Stores für einen Editor nur, wenn das unter Spieleinstellungen > Sicherheit eingeschaltet ist, und nur für Personen, die die Experience bearbeiten dürfen.
+datastores2-turn-on-access = Einschalten

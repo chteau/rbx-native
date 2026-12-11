@@ -82,7 +82,6 @@ pub(super) struct StoreMeta {
     pub name: String,
     pub deleted: bool,
     pub created: String,
-    pub expire: Option<String>,
 }
 
 pub(super) struct Rev {
@@ -106,17 +105,12 @@ pub(super) enum Sort {
 pub(super) struct MapItem {
     pub value: Value,
     pub etag: String,
-    pub ttl: u64,
-    pub expire_at: i64,
     pub sort: Option<Sort>,
 }
 
 pub(super) struct QueueItem {
-    pub id: String,
     pub data: Value,
     pub priority: f64,
-    pub ttl: u64,
-    pub expire_at: i64,
     pub hidden_until: Option<Instant>,
     pub read_id: Option<String>,
 }
@@ -179,12 +173,10 @@ impl State {
     }
 
     fn add_store(&mut self, name: &str, deleted: bool) {
-        let expire = deleted.then(|| iso(self.clock + 30 * 86_400));
         self.stores.push(StoreMeta {
             name: name.to_owned(),
             deleted,
             created: iso(self.clock - 90 * 86_400),
-            expire,
         });
     }
 
@@ -327,17 +319,12 @@ impl State {
     fn seed_memory(&mut self, rng: &mut Lcg) {
         const MODES: [&str; 3] = ["duos", "squads", "ranked"];
         const REGIONS: [&str; 3] = ["eu-west", "us-east", "ap-south"];
-        // Map items expire after every queue item (24 h) and well after the
-        // fixture clock, so a capture never shows an item that should be gone.
         let mut matchmaking = BTreeMap::new();
         for i in 0..25usize {
-            let ttl = 3600 * (25 + rng.below(24));
             let item = MapItem {
                 value: json!({"mode": MODES[i % 3], "region": REGIONS[i % 3],
                               "players": 2 + rng.below(6)}),
                 etag: self.new_id(),
-                ttl,
-                expire_at: self.clock + ttl as i64,
                 sort: Some(Sort::Num(rng.below(2000) as f64)),
             };
             matchmaking.insert(format!("match_{i:02}"), item);
@@ -350,8 +337,6 @@ impl State {
                 value: json!({"item": ITEMS[i % ITEMS.len()], "bid": 100 + rng.below(900),
                               "seller": NAMES[i]}),
                 etag: self.new_id(),
-                ttl: 129_600,
-                expire_at: self.clock + 129_600,
                 sort: Some(Sort::Text(format!(
                     "{}-{i:02}",
                     NAMES[(i * 5) % NAMES.len()]
@@ -363,12 +348,9 @@ impl State {
 
         let trades = (0..12usize)
             .map(|i| QueueItem {
-                id: self.new_id(),
                 data: json!({"tradeId": i, "from": NAMES[i], "to": NAMES[(i + 5) % NAMES.len()],
                              "offer": [ITEMS[i % ITEMS.len()]]}),
                 priority: (i % 5) as f64,
-                ttl: 86_400,
-                expire_at: self.clock + 86_400,
                 hidden_until: None,
                 read_id: None,
             })

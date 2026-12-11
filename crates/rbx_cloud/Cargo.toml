@@ -17,6 +17,9 @@ serde_json = "1"
 thiserror = "2"
 # Heartbeat session ids.
 getrandom = "0.3"
+# The Content-MD5 header data store writes need; both already in the workspace.
+md-5 = "0.10"
+base64 = "0.22"
 
 # `keyring::stored_api_key` reads the key rbxstudio stored in the keyring; same oo7 build GPUI
 # already pulls in, so nothing new in Cargo.lock.

@@ -32,24 +32,10 @@ impl DataStoresWindow {
         let mut list = v_flex();
         for (i, info) in self.stores.items.iter().enumerate() {
             let selected = self.store.as_deref() == Some(info.id.as_str());
-            let deleted = info.deleted;
             list = list.child(
                 list_row(SharedString::from(format!("ds-store-{i}")), selected)
                     .child(ui::icon("database", 13.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .when(deleted, |d| d.text_color(tokens::text3()))
-                            .child(info.id.clone()),
-                    )
-                    .when(deleted, |d| {
-                        d.child(ui::tag(
-                            t!("datastores5-stores-deleted"),
-                            tokens::text3(),
-                            tokens::hover(),
-                        ))
-                    })
+                    .child(div().min_w_0().truncate().child(info.id.clone()))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.select_row(ListId::Stores, i, cx)),
                     ),
@@ -69,7 +55,6 @@ impl DataStoresWindow {
                 cx.listener(|this, _, _, cx| this.load_more_stores(cx)),
             )
         });
-        let show_deleted = self.show_deleted;
         v_flex()
             .w(px(240.))
             .h_full()
@@ -86,24 +71,6 @@ impl DataStoresWindow {
                     .child(column_label(self.stores.items.len().to_string())),
             )
             .child(search_field(&self.inputs.store_search, "search"))
-            .child(
-                h_flex()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .gap(px(8.))
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(tokens::text2())
-                            .child(t!("datastores5-stores-show-deleted")),
-                    )
-                    .child(rows::checkbox(
-                        "ds-show-deleted",
-                        show_deleted,
-                        cx.listener(move |this, _, _, cx| this.set_show_deleted(!show_deleted, cx)),
-                    )),
-            )
             .child(
                 v_flex()
                     .id("ds-stores-scroll")

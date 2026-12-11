@@ -14,19 +14,9 @@ enum Command {
     Help,
     Whoami,
     List,
-    Download {
-        place_id: u64,
-        out: String,
-    },
-    Save {
-        universe_id: u64,
-        place_id: u64,
-        file: String,
-    },
-    Asset {
-        asset_id: u64,
-        out: String,
-    },
+    Download { place_id: u64, out: String },
+    Save { place_id: u64, file: String },
+    Asset { asset_id: u64, out: String },
 }
 
 fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command, String> {
@@ -40,7 +30,6 @@ fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command,
             out: args.next().ok_or("missing <out.rbxl> argument")?,
         }),
         "save" => Ok(Command::Save {
-            universe_id: next_u64_arg(&mut args, "universeId")?,
             place_id: next_u64_arg(&mut args, "placeId")?,
             file: args.next().ok_or("missing <file.rbxl> argument")?,
         }),
@@ -80,11 +69,7 @@ fn main() -> ExitCode {
         Command::Whoami => run_whoami(&client),
         Command::List => run_list(&client),
         Command::Download { place_id, out } => run_download(&client, place_id, &out),
-        Command::Save {
-            universe_id,
-            place_id,
-            file,
-        } => run_save(&client, universe_id, place_id, &file),
+        Command::Save { place_id, file } => run_save(&client, place_id, &file),
         Command::Asset { asset_id, out } => run_asset(&client, asset_id, &out),
     };
 
@@ -162,12 +147,12 @@ fn run_download(client: &Client, place_id: u64, out: &str) -> Result<(), String>
     Ok(())
 }
 
-/// `save <universeId> <placeId> <file>`: uploads `file` as a Saved version,
+/// `save <placeId> <file>`: uploads `file` as a Saved version,
 /// it does not go live, and prints the version number or Roblox's refusal.
-fn run_save(client: &Client, universe_id: u64, place_id: u64, file: &str) -> Result<(), String> {
+fn run_save(client: &Client, place_id: u64, file: &str) -> Result<(), String> {
     let bytes = std::fs::read(file).map_err(|err| format!("failed to read '{file}': {err}"))?;
     let version = client
-        .publish_place(universe_id, place_id, &bytes, PublishMode::Saved)
+        .publish_place(place_id, &bytes, PublishMode::Saved)
         .map_err(|err| err.to_string())?;
     println!("saved as version {version}");
     Ok(())
@@ -226,9 +211,7 @@ mod tests {
         assert!(parsed(&["download", "x", "o"])
             .unwrap_err()
             .contains("placeId"));
-        assert!(parsed(&["save", "1", "2"])
-            .unwrap_err()
-            .contains("file.rbxl"));
+        assert!(parsed(&["save", "1"]).unwrap_err().contains("file.rbxl"));
         assert!(parsed(&["asset", "5"]).unwrap_err().contains("<out>"));
     }
 }

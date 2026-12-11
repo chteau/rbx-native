@@ -23,14 +23,9 @@ datastores2-empty-title = C'hoari ebet da ergerzhout
 datastores2-empty-body = N’eo ket liammet al lec’h-mañ ouzh Roblox ha n’eus sandbox Play ebet (Arventennoù › Kont). Dibabit unan eus ho c’hoarioù evit ergerzhout e roadennoù.
 datastores2-choose-experience = Dibab ur c'hoari…
 # Panelloù fazi ha rolloù
-datastores2-problem-scope-title = N’hall ket an alc’hwez API ober kement-se c’hoazh
-datastores2-problem-scope-detail = Ouzhpennit an aotre war ar Creator Dashboard, pe roit ar c'hoari-mañ d'an alc'hwez.
-datastores2-problem-no-key-title = Alc'hwez Open Cloud ebet
-datastores2-problem-no-key-detail = N'en deus ket Roblox un hent kevreet evit an data stores c'hoazh. Lakait RBX_API_KEY gant un alc'hwez Open Cloud evit o furchal hag o c'hemmañ.
 datastores2-problem-rate-title = Roblox a vevenn feur ar c'hoari-mañ
 datastores2-problem-rate-detail = Gortozit ur pennadig, ha neuze adklaskit.
 datastores2-problem-other-title = N’eus ket bet gallet kargañ an dra-se
-datastores2-open-dashboard = Digeriñ ar Creator Dashboard
 datastores2-loading = O kargañ…
 datastores2-load-more = Kargañ muioc'h
 # Prenestroù emziviz
@@ -42,3 +37,8 @@ datastores2-conflict-keep = Mirout o hini
 datastores2-conflict-overwrite = Flastrañ gant ma hini…
 datastores2-conflict-title = Cheñchet eo “{ $key }” abaoe m’ho peus e zigoret
 datastores2-conflict-body = Un handelv nevesoc'h en deus Roblox, skrivet moarvat gant ur servijer c'hoari. N'eo ket bet enrollet ho hini.
+datastores2-problem-signed-out-title = N’oc’h ket kevreet
+datastores2-problem-signed-out-detail = Kevreit ouzh Roblox evit furchal hag kemmañ data stores an diskouezadeg-mañ.
+datastores2-problem-access-title = Moned Studio d’ar servijoù API zo lazhet
+datastores2-problem-access-detail = Ne zigor Roblox an data stores hag ar memory stores d’un embanner nemet pa vez gweredekaet e Arventennoù ar c’hoari > Surentez, ha nemet d’an dud a c’hall kemmañ an diskouezadeg.
+datastores2-turn-on-access = E weredekaat

@@ -9,8 +9,8 @@
 //! directions the client reported to `<out>/directions.json`.
 //!
 //! Publishes only to the place given, which must be the sandbox place from
-//! the editor's settings. The API key is read from the keyring (or
-//! `RBX_API_KEY`) and never printed. Sober is started with its graphics
+//! the editor's settings, signed in with the session rbxstudio stored
+//! (never printed). Sober is started with its graphics
 //! quality forced to the top level for the session only.
 //!
 //! ```text
@@ -104,12 +104,8 @@ mod linux {
         wait_for_tunnel(&tunnel.public_url, &token, &say);
 
         let database = rbx_reflection::ReflectionDatabase::shared();
-        let key = rbx_cloud::ApiKey::from_env_or_config()
-            .or_else(rbx_cloud::keyring::stored_api_key)
-            .expect("no API key: publishing live still needs RBX_API_KEY");
-        // Publishing live needs the key; restarting the servers signs in.
-        rbx_cloud::session::install_stored();
-        let client = rbx_cloud::Client::signed_in().with_api_key(key);
+        assert!(rbx_cloud::session::install_stored(), "not signed in");
+        let client = rbx_cloud::Client::signed_in();
         let launcher = if rest.iter().any(|a| a == "--roseline") {
             Launcher::Roseline
         } else {
@@ -139,7 +135,7 @@ mod linux {
             })
             .expect("serialize");
             let version = client
-                .publish_place(universe, place, &bytes, rbx_cloud::PublishMode::Published)
+                .publish_place(place, &bytes, rbx_cloud::PublishMode::Published)
                 .expect("publish");
             let names: Vec<&str> = group.iter().map(|s| s.name).collect();
             say(&format!(

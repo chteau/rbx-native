@@ -5,8 +5,8 @@
 //! written to `conformance/goldens/<Test>.json`.
 //!
 //! Publishes only to the place given, which must be the sandbox place from
-//! the editor's settings (`play_sandbox`). The API key is read from the
-//! keyring (or `RBX_API_KEY`) and never printed.
+//! the editor's settings (`play_sandbox`), signed in with the session
+//! rbxstudio stored (never printed).
 //!
 //! ```text
 //! cargo run -p rbx_sim --example record_goldens -- \
@@ -94,14 +94,10 @@ fn main() {
         database.stored_default(class, key).cloned()
     })
     .expect("serialize");
-    let key = rbx_cloud::ApiKey::from_env_or_config()
-        .or_else(rbx_cloud::keyring::stored_api_key)
-        .expect("no API key: publishing live still needs RBX_API_KEY");
-    // Publishing live needs the key; restarting the servers signs in.
-    rbx_cloud::session::install_stored();
-    let client = rbx_cloud::Client::signed_in().with_api_key(key);
+    assert!(rbx_cloud::session::install_stored(), "not signed in");
+    let client = rbx_cloud::Client::signed_in();
     let version = client
-        .publish_place(universe, place, &bytes, rbx_cloud::PublishMode::Published)
+        .publish_place(place, &bytes, rbx_cloud::PublishMode::Published)
         .expect("publish");
     say(&format!("published version {version}"));
     // A server still running the previous version would never run the suite.

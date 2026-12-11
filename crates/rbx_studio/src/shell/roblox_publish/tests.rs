@@ -56,7 +56,6 @@ fn a_refused_upload_says_why_in_roblox_terms_and_keeps_the_raw_error() {
         !network.unchanged,
         "a dropped connection may follow an upload that landed"
     );
-    assert!(describe(&CloudError::NoApiKey).contains("RBX_API_KEY"));
     assert!(describe(&CloudError::NotSignedIn).contains("Sign in"));
 
     // Roblox's own reason, when its answer has one, is in the message.

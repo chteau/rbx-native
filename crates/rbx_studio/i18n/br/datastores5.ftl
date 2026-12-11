@@ -1,7 +1,7 @@
 # Prenestr Data Stores › lostennad Memory Store
 datastores5-queue-title = LOSTENNAD
 datastores5-queue-name = Anv
-datastores5-queue-note = Open Cloud ne c’hall ket rollañ al lostennadoù, digorit unan dre e anv neuze.
+datastores5-queue-note = Ne c’hall ket Roblox rollañ ar steudadoù, digorit unan dre e anv. Memory stores amprouiñ Studio int, distag diouzh ar servijerioù war-eeun.
 datastores5-queue-empty = Digorit ul lostennad evit lenn ennañ.
 datastores5-queue-warning = Al lenn a gemer elfennoù e penn kentañ al lostennad hag o c’huzh ouzh ar servijerioù c’hoari e-pad ar prenestr diwelusted. Nemet ma tilamit anezho e teuont en-dro pa echu.
 datastores5-queue-items = Elfennoù
@@ -14,7 +14,6 @@ datastores5-queue-discard-two = Dilemel an { $n } elfenn-mañ…
 datastores5-queue-discard-few = Dilemel an { $n } elfenn-mañ…
 datastores5-queue-discard-many = Dilemel an { $n } a elfennoù-mañ…
 datastores5-queue-nothing = N’edo netra da lenn el lostennad.
-datastores5-queue-item-priority = tevet { $priority }
 datastores5-queue-data = Roadennoù (JSON)
 datastores5-queue-priority = Tevet
 datastores5-queue-expires = Diamzeriñ goude (eilennoù)
@@ -22,10 +21,8 @@ datastores5-queue-cancel = Nullañ
 datastores5-queue-review = Gwiriañ hag ouzhpennañ…
 
 # Rann Data Stores › bann ar staliadurioù
-datastores5-stores-deleted = Dilemet
 datastores5-stores-empty = Data store ebet c’hoazh. Ar servijerioù c’hoari a grou anezho er skrivadenn gentañ.
 datastores5-stores-title = DATA STORES
-datastores5-stores-show-deleted = Diskouez an dilemet
 
 # Rann Data Stores › bann an alc’hwezioù
 datastores5-keys-pick = Dibabit un data store.

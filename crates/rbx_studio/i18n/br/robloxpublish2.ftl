@@ -5,7 +5,6 @@ robloxpublish2-not-allowed = N'eo ket aotreet embann war al lec'h-mañ.
 robloxpublish2-not-found = N'eus ket eus al lec'h pe eus e c'hoari.
 robloxpublish2-busy = Ac'hubet eo Roblox gant al lec'h-mañ, peurliesañ un dalc'h Team Create digor. Klaskit en-dro a-benn un nebeut munutennoù.
 robloxpublish2-wrong-experience = N'emañ ket al lec'h er c'hoari-se.
-robloxpublish2-no-key = Ezhomm ez eus c'hoazh eus un alc'hwez API Open Cloud evit embann war-eeun: n'en deus ket Roblox un hent kevreet evit se c'hoazh. Lakait RBX_API_KEY, pe enrollit kentoc'h.
 robloxpublish2-saving = Oc'h enrollañ war Roblox
 robloxpublish2-saved = Enrollet war Roblox
 robloxpublish2-publishing = Oc'h embann war Roblox

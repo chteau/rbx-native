@@ -3,9 +3,9 @@
 //! signed request goes through `session`): universe/place metadata, game
 //! listings, asset delivery (anonymous first), asset uploads, saving
 //! places, place version history, experience and place settings,
-//! experience icons, Team Create's switch and members, and Open Cloud v2
-//! data stores (standard, ordered, and memory store sorted maps and queues)
-//! with a local mock server for them, which still take an Open Cloud key.
+//! experience icons, Team Create's switch and members, and data stores
+//! (standard, ordered, and memory store sorted maps and queues, through the
+//! routes Studio uses) with a local mock server for them.
 //! See `Client` for the entry point.
 
 mod account;
@@ -59,9 +59,9 @@ pub use client::Client;
 pub use create_asset::{FileContent, ModelFile};
 pub use datastores::{
     validate_entry, value_bytes, DataStoreInfo, Entry, EntryRef, EntryWrite, MapItem, MapItemWrite,
-    OrderedEntry, OrderedQuery, Page, QueueItem, QueueRead, Revision, SortKey, StoreRef,
-    ALL_SCOPES, MAX_ATTRIBUTES_CHARS, MAX_MEMORY_KEY_CHARS, MAX_MEMORY_TTL_SECONDS,
-    MAX_MEMORY_VALUE_BYTES, MAX_NAME_CHARS, MAX_ORDERED_KEY_CHARS, MAX_VALUE_BYTES,
+    OrderedEntry, OrderedQuery, Page, QueueRead, Revision, SortKey, StoreRef, ALL_SCOPES,
+    MAX_ATTRIBUTES_CHARS, MAX_MEMORY_KEY_CHARS, MAX_MEMORY_TTL_SECONDS, MAX_MEMORY_VALUE_BYTES,
+    MAX_NAME_CHARS, MAX_ORDERED_KEY_CHARS, MAX_VALUE_BYTES,
 };
 pub use error::{AssetRefusal, CloudError};
 pub use experience_access::{

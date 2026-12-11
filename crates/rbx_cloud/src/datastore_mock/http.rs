@@ -4,7 +4,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 
-use super::{respond, Shared};
+use super::{respond, Request, Shared};
 
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
@@ -38,7 +38,7 @@ pub(super) fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn read_request(stream: &TcpStream) -> Option<(String, String, Vec<u8>)> {
+fn read_request(stream: &TcpStream) -> Option<(String, Request)> {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
@@ -46,6 +46,7 @@ fn read_request(stream: &TcpStream) -> Option<(String, String, Vec<u8>)> {
     let method = parts.next()?.to_owned();
     let target = parts.next()?.to_owned();
     let mut length = 0usize;
+    let mut headers = Vec::new();
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header).ok()? == 0 {
@@ -59,6 +60,7 @@ fn read_request(stream: &TcpStream) -> Option<(String, String, Vec<u8>)> {
             if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().ok()?;
             }
+            headers.push((name.trim().to_owned(), value.trim().to_owned()));
         }
     }
     if length > MAX_BODY_BYTES {
@@ -66,30 +68,58 @@ fn read_request(stream: &TcpStream) -> Option<(String, String, Vec<u8>)> {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
-    Some((method, target, body))
+    let query = target
+        .split_once('?')
+        .map_or("", |(_, q)| q)
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            (decode(k), decode(v))
+        })
+        .collect();
+    Some((
+        target,
+        Request {
+            query,
+            headers,
+            method,
+            body,
+        },
+    ))
 }
 
 pub(super) fn serve(mut stream: TcpStream, shared: &Shared) {
-    let Some((method, target, body)) = read_request(&stream) else {
+    let Some((target, request)) = read_request(&stream) else {
         return;
     };
-    let ((status, payload), retry) = respond(shared, &method, &target, &body);
-    let reason = match status {
+    let reply = respond(shared, &target, &request);
+    let reason = match reply.status {
         200 => "OK",
+        204 => "No Content",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        412 => "Precondition Failed",
         429 => "Too Many Requests",
         _ => "Error",
     };
-    let payload = payload.to_string();
-    let retry_header = if retry { "retry-after: 1\r\n" } else { "" };
-    let head = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{retry_header}connection: close\r\n\r\n",
-        payload.len()
+    let content_type = if reply.raw {
+        "application/octet-stream"
+    } else {
+        "application/json"
+    };
+    let mut head = format!(
+        "HTTP/1.1 {} {reason}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n",
+        reply.status,
+        reply.body.len()
     );
+    for (name, value) in &reply.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("\r\n");
     let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(payload.as_bytes());
+    let _ = stream.write_all(&reply.body);
     let _ = stream.flush();
 }

@@ -1,16 +1,18 @@
 //! The window's network glue, blocking and run off the UI thread.
 //!
-//! `RBX_STUDIO_DATASTORE_MOCK=fixture[,live][,deny=<scope>]*[,throttle=<n>][,name=<text>]`
-//! serves a fake universe from a local mock Open Cloud
+//! `RBX_STUDIO_DATASTORE_MOCK=fixture[,live][,off][,throttle=<n>][,name=<text>]`
+//! serves a fake universe from a local mock of Studio's data store routes
 //! (`rbx_cloud::datastore_mock`), started once per process; nothing
-//! touches the network. `live` badges the universe as live, `deny=` makes
-//! the mock refuse a scope, `throttle=` answers every n-th request with a
-//! 429, and `name=` sets the experience name.
+//! touches the network. `live` badges the universe as live, `off` makes
+//! the mock answer as if Studio access to API services were off,
+//! `throttle=` answers every n-th request with a 429, and `name=` sets the
+//! experience name.
 
 use std::sync::OnceLock;
 
 use rbx_cloud::datastore_mock::{self, MockOptions, MOCK_UNIVERSE_ID};
-use rbx_cloud::{ApiKey, Client, CloudError};
+use rbx_cloud::heartbeats::SessionCookie;
+use rbx_cloud::{Client, CloudError};
 
 use super::state::{Problem, Universe, UniverseSource};
 
@@ -36,8 +38,8 @@ fn parse_mock(spec: &str) -> Option<MockSpec> {
     for item in items {
         if item == "live" {
             parsed.live = true;
-        } else if let Some(scope) = item.strip_prefix("deny=") {
-            parsed.options.denied_scopes.push(scope.to_string());
+        } else if item == "off" {
+            parsed.options.api_access_off = true;
         } else if let Some(n) = item.strip_prefix("throttle=") {
             parsed.options.throttle_every = n.parse().ok();
         } else if let Some(name) = item.strip_prefix("name=") {
@@ -51,22 +53,32 @@ fn mock_spec() -> Option<MockSpec> {
     parse_mock(&std::env::var(MOCK_VARIABLE).ok()?)
 }
 
-/// A client for the mock, or one with an Open Cloud key: data stores are a
-/// key-only route (`RBX_API_KEY`, or a key an older build stored).
+/// A client for the mock, or the signed-in one: data stores go through the
+/// sign-in, on the routes Studio uses.
 pub(super) fn client() -> Result<Client, Problem> {
     static ROOT: OnceLock<String> = OnceLock::new();
     if let Some(spec) = mock_spec() {
         let root = ROOT.get_or_init(|| datastore_mock::start(spec.options));
-        return Ok(Client::anonymous()
-            .with_api_key(ApiKey::new("mock"))
-            .with_apis_root(root.clone()));
+        return Ok(Client::with_session(SessionCookie::mock())
+            .with_apis_root(root.clone())
+            .with_web_root(root.clone()));
     }
     let client = Client::signed_in();
-    if client.has_api_key() {
+    if client.is_signed_in() {
         Ok(client)
     } else {
-        Err(Problem::NoKey)
+        Err(Problem::SignedOut)
     }
+}
+
+/// Turns Studio access to API services on for `universe` (Game Settings >
+/// Security), as the signed-in account.
+pub(super) fn allow_api_access(universe: u64) -> Result<(), Problem> {
+    if mock_spec().is_some() {
+        return Ok(());
+    }
+    let session = client()?.session().ok_or(Problem::SignedOut)?;
+    rbx_cloud::set_studio_api_access(&session, universe, true).map_err(|e| problem(&e))
 }
 
 pub(super) fn mock_universe() -> Option<Universe> {
@@ -84,9 +96,7 @@ pub(super) fn mock_universe() -> Option<Universe> {
 
 pub(super) fn problem(err: &CloudError) -> Problem {
     match err {
-        CloudError::MissingScope { scope, .. } => Problem::MissingScope {
-            scope: scope.clone(),
-        },
+        CloudError::ApiAccessOff => Problem::ApiAccessOff,
         CloudError::Conflict { message } => Problem::Conflict(message.clone()),
         CloudError::RateLimited { .. } => Problem::RateLimited,
         CloudError::Refused {
@@ -96,18 +106,17 @@ pub(super) fn problem(err: &CloudError) -> Problem {
         CloudError::Http { status: 404, .. } => {
             Problem::NotFound(t!("datastores-not-found").to_string())
         }
-        CloudError::NoApiKey => Problem::NoKey,
-        CloudError::Refused { status: 401, .. } | CloudError::Http { status: 401, .. } => {
-            Problem::Other(t!("datastores-key-refused").to_string())
-        }
+        CloudError::NotSignedIn
+        | CloudError::Refused { status: 401, .. }
+        | CloudError::Http { status: 401, .. } => Problem::SignedOut,
         _ => Problem::Other(err.to_string()),
     }
 }
 
 pub(super) fn describe(problem: &Problem) -> String {
     match problem {
-        Problem::MissingScope { scope } => t!("datastores-missing-scope", scope = scope),
-        Problem::NoKey => t!("datastores-no-key").to_string(),
+        Problem::SignedOut => t!("datastores-signed-out").to_string(),
+        Problem::ApiAccessOff => t!("datastores-api-access-off").to_string(),
         Problem::RateLimited => t!("datastores-rate-limited").to_string(),
         Problem::Conflict(message) => t!("datastores-changed-detail", message = message),
         Problem::NotFound(message) | Problem::Other(message) => message.clone(),
@@ -124,30 +133,22 @@ mod tests {
         assert!(parse_mock("").is_none());
         let plain = parse_mock("fixture").unwrap();
         assert!(!plain.live && plain.name.is_none());
-        assert!(plain.options.denied_scopes.is_empty());
+        assert!(!plain.options.api_access_off);
     }
 
     #[test]
     fn parse_mock_reads_every_option() {
-        let spec = parse_mock("fixture,live,deny=a:b,deny=c:d,throttle=3,name=My Game").unwrap();
+        let spec = parse_mock("fixture,live,off,throttle=3,name=My Game").unwrap();
         assert!(spec.live);
-        assert_eq!(spec.options.denied_scopes, vec!["a:b", "c:d"]);
+        assert!(spec.options.api_access_off);
         assert_eq!(spec.options.throttle_every, Some(3));
         assert_eq!(spec.name.as_deref(), Some("My Game"));
     }
 
     #[test]
     fn problem_sorts_errors() {
-        let scope = CloudError::MissingScope {
-            scope: "s:r".into(),
-            message: "no".into(),
-        };
-        assert_eq!(
-            problem(&scope),
-            Problem::MissingScope {
-                scope: "s:r".into()
-            }
-        );
+        assert_eq!(problem(&CloudError::ApiAccessOff), Problem::ApiAccessOff);
+        assert_eq!(problem(&CloudError::NotSignedIn), Problem::SignedOut);
         let conflict = CloudError::Conflict {
             message: "m".into(),
         };
@@ -161,11 +162,8 @@ mod tests {
 
     #[test]
     fn describe_is_one_sentence_per_problem() {
-        assert!(describe(&Problem::MissingScope {
-            scope: "x:y".into()
-        })
-        .contains("x:y"));
-        assert!(describe(&Problem::NoKey).starts_with("No Open Cloud API key"));
+        assert!(describe(&Problem::ApiAccessOff).contains("Studio access to API services"));
+        assert!(describe(&Problem::SignedOut).starts_with("Not signed in"));
         assert!(describe(&Problem::RateLimited).contains("rate limiting"));
         assert_eq!(
             describe(&Problem::Conflict("Retry.".into())),

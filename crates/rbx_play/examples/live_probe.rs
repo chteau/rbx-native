@@ -4,8 +4,8 @@
 //! print everything the probe sends until the player leaves.
 //!
 //! ```text
-//! RBX_API_KEY=… cargo run -p rbx_play --example live_probe -- \
-//!     <universe_id> <place_id> <base.rbxl> <cloudflared> [log file]
+//! cargo run -p rbx_play --example live_probe -- \
+//!     <place_id> <base.rbxl> <cloudflared> [log file]
 //! ```
 
 use std::io::Write;
@@ -19,14 +19,13 @@ use rbx_play::tunnel::TunnelProvider;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [universe, place, base, cloudflared, ..] = args.as_slice() else {
-        eprintln!("usage: live_probe <universe_id> <place_id> <base.rbxl> <cloudflared> [log]");
+    let [place, base, cloudflared, ..] = args.as_slice() else {
+        eprintln!("usage: live_probe <place_id> <base.rbxl> <cloudflared> [log]");
         std::process::exit(2);
     };
-    let universe: u64 = universe.parse().expect("universe id");
     let place: u64 = place.parse().expect("place id");
     let mut log = args
-        .get(4)
+        .get(3)
         .map(|p| std::fs::File::create(p).expect("log file"));
     let started = Instant::now();
     let mut say = |line: String| {
@@ -98,14 +97,10 @@ fn main() {
         say(format!("preflight: {warning:?}"));
     }
 
-    let key = rbx_cloud::ApiKey::from_env_or_config()
-        .or_else(rbx_cloud::keyring::stored_api_key)
-        .expect("no API key: publishing live still needs RBX_API_KEY");
-    // Publishing live needs the key; restarting the servers signs in.
-    rbx_cloud::session::install_stored();
-    let client = rbx_cloud::Client::signed_in().with_api_key(key);
+    assert!(rbx_cloud::session::install_stored(), "not signed in");
+    let client = rbx_cloud::Client::signed_in();
     let version = client
-        .publish_place(universe, place, &bytes, rbx_cloud::PublishMode::Published)
+        .publish_place(place, &bytes, rbx_cloud::PublishMode::Published)
         .expect("publish");
     say(format!(
         "published version {version} ({} bytes)",

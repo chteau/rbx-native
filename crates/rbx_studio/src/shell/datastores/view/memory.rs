@@ -9,9 +9,7 @@ use crate::tokens;
 
 use super::super::super::state::{ListId, Load, MemoryKind, TreeTarget, ValueView};
 use super::super::super::DataStoresWindow;
-use super::super::common::{
-    column_label, json_area, list_row, list_state, load_more, time_label, value_view,
-};
+use super::super::common::{column_label, json_area, list_row, list_state, load_more, value_view};
 use super::super::entry::boxed;
 use super::{segment, side_column, Click, SideColumn};
 
@@ -158,12 +156,6 @@ impl DataStoresWindow {
                             .text_color(tokens::text3())
                             .child(item.sort_key.as_ref().map(sort_label).unwrap_or_default()),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(tokens::text3())
-                            .child(time_label(item.expire_time.as_deref())),
-                    )
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.select_row(ListId::MapItems, i, cx)),
                     ),
@@ -290,10 +282,6 @@ impl DataStoresWindow {
                 .font_weight(FontWeight::BOLD)
                 .child(item.key.clone()),
         )
-        .child(div().text_color(tokens::text3()).child(t!(
-            "datastores4-expires",
-            time = time_label(item.expire_time.as_deref())
-        )))
         .child(
             h_flex()
                 .gap(px(8.))

@@ -1,7 +1,6 @@
-//! Open Cloud v2 data stores: standard entries here, ordered stores and memory
-//! stores in their submodules.
+//! Data stores, ordered data stores and memory stores, read and written as
+//! the signed-in user through the routes Studio uses (see `wire`).
 
-use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::client::RawResponse;
@@ -11,15 +10,10 @@ mod entries;
 mod memory;
 mod ordered;
 #[cfg(test)]
-pub(crate) mod tests;
-#[cfg(test)]
-mod tests_entries;
-#[cfg(test)]
-mod tests_errors;
-#[cfg(test)]
-mod tests_memory;
-#[cfg(test)]
-mod tests_more;
+mod tests;
+mod wire;
+
+pub(crate) use wire::content_md5;
 
 pub use memory::*;
 pub use ordered::*;
@@ -51,8 +45,6 @@ pub struct StoreRef {
 pub struct DataStoreInfo {
     pub id: String,
     pub create_time: Option<String>,
-    pub deleted: bool,
-    pub expire_time: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,137 +193,4 @@ pub(crate) fn answer(url: &str, response: RawResponse, scope: &str) -> Result<Va
             _ => Err(error::error_for_status(url, status, &response.headers)),
         },
     }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct RawEntry {
-    path: String,
-    create_time: Option<String>,
-    revision_id: String,
-    revision_create_time: Option<String>,
-    state: String,
-    etag: String,
-    value: Value,
-    users: Vec<String>,
-    attributes: Map<String, Value>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct RawStore {
-    create_time: Option<String>,
-    state: String,
-    expire_time: Option<String>,
-    id: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct RawRef {
-    id: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct RawRevision {
-    revision_id: String,
-    revision_create_time: Option<String>,
-    state: String,
-    etag: String,
-}
-
-fn scope_of_path(path: &str) -> Option<&str> {
-    let (_, rest) = path.split_once("/scopes/")?;
-    rest.split('/').next()
-}
-
-pub(super) fn parse_entry(
-    value: Value,
-    fallback_scope: &str,
-    key: &str,
-) -> Result<Entry, CloudError> {
-    let raw: RawEntry = serde_json::from_value(value)?;
-    Ok(Entry {
-        scope: scope_of_path(&raw.path)
-            .unwrap_or(fallback_scope)
-            .to_string(),
-        key: key.to_string(),
-        value: raw.value,
-        etag: raw.etag,
-        revision_id: raw.revision_id,
-        create_time: raw.create_time,
-        revision_create_time: raw.revision_create_time,
-        deleted: raw.state == "DELETED",
-        users: raw
-            .users
-            .iter()
-            .filter_map(|u| u.strip_prefix("users/")?.parse().ok())
-            .collect(),
-        attributes: raw.attributes,
-    })
-}
-
-fn next_token(value: &Value) -> Option<String> {
-    value
-        .get("nextPageToken")
-        .and_then(Value::as_str)
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
-}
-
-fn list_of<'a>(value: &'a Value, keys: &[&str]) -> &'a [Value] {
-    keys.iter()
-        .find_map(|k| value.get(*k)?.as_array())
-        .map_or(&[], Vec::as_slice)
-}
-
-pub(super) fn parse_stores(value: &Value) -> Result<Page<DataStoreInfo>, CloudError> {
-    let mut items = Vec::new();
-    for v in list_of(value, &["dataStores"]) {
-        let raw: RawStore = serde_json::from_value(v.clone())?;
-        items.push(DataStoreInfo {
-            id: raw.id,
-            create_time: raw.create_time,
-            deleted: raw.state == "DELETED",
-            expire_time: raw.expire_time,
-        });
-    }
-    Ok(Page {
-        items,
-        next_page_token: next_token(value),
-    })
-}
-
-pub(super) fn parse_refs(value: &Value, scope: &str) -> Result<Page<EntryRef>, CloudError> {
-    let mut items = Vec::new();
-    for v in list_of(value, &["dataStoreEntries", "entries"]) {
-        let raw: RawRef = serde_json::from_value(v.clone())?;
-        let (scope, key) = match raw.id.split_once('/') {
-            Some((s, k)) if scope == ALL_SCOPES => (s.to_string(), k.to_string()),
-            _ => (scope.to_string(), raw.id),
-        };
-        items.push(EntryRef { scope, key });
-    }
-    Ok(Page {
-        items,
-        next_page_token: next_token(value),
-    })
-}
-
-pub(super) fn parse_revisions(value: &Value) -> Result<Page<Revision>, CloudError> {
-    let mut items = Vec::new();
-    for v in list_of(value, &["dataStoreEntries"]) {
-        let raw: RawRevision = serde_json::from_value(v.clone())?;
-        items.push(Revision {
-            revision_id: raw.revision_id,
-            revision_create_time: raw.revision_create_time,
-            etag: raw.etag,
-            deleted: raw.state == "DELETED",
-        });
-    }
-    Ok(Page {
-        items,
-        next_page_token: next_token(value),
-    })
 }
