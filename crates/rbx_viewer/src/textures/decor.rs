@@ -24,6 +24,9 @@ pub(crate) struct Group {
     /// holds on the GPU from one it has to upload.
     pub(crate) reference: AssetRef,
     pub(crate) image: Arc<Image>,
+    /// Every face here is `ResampleMode.Pixelated`, or none is: one image
+    /// read both ways is two groups, each bound with its own sampler.
+    pub(crate) pixelated: bool,
     pub(crate) opaque: Vec<FaceInstance>,
     pub(crate) blended: Vec<FaceInstance>,
 }
@@ -79,7 +82,7 @@ impl Decor {
         meshes: &HashMap<Ref, MeshFace>,
     ) -> Self {
         let mut groups: Vec<Group> = Vec::new();
-        let mut index: HashMap<AssetRef, usize> = HashMap::new();
+        let mut index: HashMap<(AssetRef, bool), usize> = HashMap::new();
 
         for planned in &plan.faces {
             let mesh = match (drawn.contains_key(&planned.part), meshes.get(&planned.part)) {
@@ -90,10 +93,13 @@ impl Decor {
             let Some(image) = images.get(&planned.reference) else {
                 continue;
             };
-            let slot = *index.entry(planned.reference.clone()).or_insert_with(|| {
+            let pixelated = planned.face.pixelated;
+            let key = (planned.reference.clone(), pixelated);
+            let slot = *index.entry(key).or_insert_with(|| {
                 groups.push(Group {
                     reference: planned.reference.clone(),
                     image: image.clone(),
+                    pixelated,
                     opaque: Vec::new(),
                     blended: Vec::new(),
                 });
@@ -213,6 +219,7 @@ mod tests {
             tint: [1.0; 3],
             alpha,
             base: [255; 3],
+            pixelated: false,
         }
     }
 
@@ -230,6 +237,31 @@ mod tests {
         assert_eq!(decor.groups.len(), 2);
         assert_eq!(decor.groups[0].opaque.len(), 2);
         assert_eq!(decor.groups[1].opaque.len(), 1);
+    }
+
+    // One image on a `Pixelated` decal and a filtered one is two groups:
+    // the sampler is bound per group.
+    #[test]
+    fn a_pixelated_face_gets_a_group_of_its_own() {
+        let pixelated = FaceInstance {
+            pixelated: true,
+            ..instance(1.0)
+        };
+        let plan = plan_of(vec![
+            (AssetRef::Id(1), instance(1.0)),
+            (AssetRef::Id(1), pixelated),
+            (AssetRef::Id(1), pixelated),
+        ]);
+        let images = HashMap::from([(AssetRef::Id(1), image(255))]);
+
+        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+
+        let flags: Vec<(bool, usize)> = decor
+            .groups
+            .iter()
+            .map(|group| (group.pixelated, group.opaque.len()))
+            .collect();
+        assert_eq!(flags, vec![(false, 1), (true, 2)]);
     }
 
     // A part whose real mesh has landed since the plan was made no longer

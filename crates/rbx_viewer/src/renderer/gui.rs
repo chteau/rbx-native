@@ -17,6 +17,7 @@
 //! since a `UDim2`'s scale half is a fraction of the viewport.
 
 mod atlas;
+mod backdrop;
 mod gradient;
 mod group;
 mod paint;
@@ -163,7 +164,8 @@ impl Gui {
         let mut text = Typesetter::new();
         let viewport_layout = pipeline::viewport_layout(device);
         let screen_painter =
-            Painter::new(device, queue, format, &viewport_layout, &atlas.image_layout);
+            Painter::new(device, queue, format, &viewport_layout, &atlas.image_layout)
+                .with_backdrops(backdrop::Blurs::new(device, format, &atlas.image_layout));
         let mut viewports = Viewports::new(device, queue, material_layout, quality);
         let space = Space::new(
             device,
@@ -353,9 +355,10 @@ impl Gui {
         self.drawn = size;
         self.lay_out(device, queue, layout, None, materials);
         self.animate(device, queue);
-        self.screen.draw_scaled(
+        self.screen.draw_over(
+            device,
             encoder,
-            &pipeline::encoded_view(target),
+            target,
             wgpu::LoadOp::Load,
             &self.bindings,
             (layout, size),
@@ -479,12 +482,13 @@ impl Gui {
     ) {
         self.lay_out(device, queue, size, Some(only), materials);
         self.animate(device, queue);
-        self.screen.draw(
+        self.screen.draw_over(
+            device,
             encoder,
-            &pipeline::encoded_view(target),
+            target,
             wgpu::LoadOp::Clear(backdrop),
             &self.bindings,
-            size,
+            (size, size),
         );
     }
 
@@ -533,7 +537,7 @@ impl Gui {
                 self.sims.tick();
             }
             self.screen
-                .animate(device, queue, &mut self.sims, self.atlas.slot_of());
+                .animate(device, queue, &mut self.sims, &self.atlas);
         }
     }
 

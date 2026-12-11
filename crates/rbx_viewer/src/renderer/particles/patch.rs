@@ -53,6 +53,7 @@ fn carry_over(
         .iter()
         .filter_map(|emitter| {
             let texture = slot(&emitter.texture)?;
+            let layers = super::layer_key(emitter, &slot);
             let simulation = simulations.remove(&emitter.id()).unwrap_or_else(|| {
                 let mut simulation = Simulation::new(emitter.seed);
                 simulation.prewarm(emitter);
@@ -62,6 +63,7 @@ fn carry_over(
                 emitter: emitter.clone(),
                 simulation,
                 texture,
+                layers,
             })
         })
         .collect()
@@ -97,6 +99,7 @@ mod tests {
             emitter: emitter.clone(),
             simulation,
             texture: 3,
+            layers: (None, None),
         }];
 
         let edited = Emitter {
@@ -141,11 +144,13 @@ mod tests {
                 emitter: first,
                 simulation: Simulation::new(1),
                 texture: 0,
+                layers: (None, None),
             },
             Live {
                 emitter: second.clone(),
                 simulation: kept,
                 texture: 0,
+                layers: (None, None),
             },
         ];
 

@@ -12,8 +12,8 @@ use crate::lua_enum::LuaEnumItem;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaRegion3 {
-    min: Vector3Data,
-    max: Vector3Data,
+    pub(crate) min: Vector3Data,
+    pub(crate) max: Vector3Data,
 }
 
 impl LuaRegion3 {
@@ -96,7 +96,7 @@ fn enum_item_value(value: &Value, enum_name: &str) -> Option<u32> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct LuaFaces {
-    flags: [bool; 6],
+    pub(crate) flags: [bool; 6],
 }
 
 impl UserData for LuaFaces {
@@ -137,7 +137,7 @@ impl mlua::FromLua for LuaFaces {
 /// X, Y, Z.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct LuaAxes {
-    flags: [bool; 3],
+    pub(crate) flags: [bool; 3],
 }
 
 /// The axis each `Enum.NormalId` face lies on, indexed like [`FACE_NAMES`].

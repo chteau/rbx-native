@@ -48,6 +48,7 @@ fn main() -> ExitCode {
     };
 
     rbx_viewer::set_variant_alpha_modes(options.variant_alpha_modes());
+    rbx_viewer::set_ui_blur(options.ui_blur());
     if let Err(err) = rbx_viewer::run(&options) {
         eprintln!("error: {err}");
         return ExitCode::FAILURE;

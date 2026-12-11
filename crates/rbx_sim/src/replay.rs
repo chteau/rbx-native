@@ -138,6 +138,13 @@ pub struct ServicesSnapshot {
 
 type Blobs = Arc<Mutex<BTreeMap<String, Result<Vec<u8>, String>>>>;
 
+/// `place` as a recording keeps it.
+pub fn held(place: &WeakDom) -> Vec<u8> {
+    rbx_xml::serialize_as_held(place)
+        .unwrap_or_default()
+        .into_bytes()
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recording {
     pub engine: String,

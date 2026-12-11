@@ -196,7 +196,7 @@ impl Space {
             let Some((painter, size)) = &mut canvas.live else {
                 continue;
             };
-            painter.animate(device, queue, sims, atlas.slot_of());
+            painter.animate(device, queue, sims, atlas);
             let encoder = encoder.get_or_insert_with(|| {
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("rbxview gui canvas particles"),

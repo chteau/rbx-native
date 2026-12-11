@@ -29,6 +29,7 @@ fn element(rect: GuiRect, clip: Option<GuiRect>) -> GuiElement {
         corner_radii: [0.0; 4],
         strokes: Vec::new(),
         shadows: Vec::new(),
+        blur: None,
         gradient: None,
         text: None,
         viewport: None,

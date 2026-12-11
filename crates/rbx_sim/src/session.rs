@@ -485,9 +485,13 @@ impl Session {
                 }
             }
         }
-        let place = rbx_xml::serialize_as_held(&place)
-            .unwrap_or_default()
-            .into_bytes();
+        self.record_place(seed, crate::replay::held(&place));
+    }
+
+    /// [`Session::record`] with the place as [`crate::replay::held`] gave
+    /// it for the one this session was made from: a big place takes a
+    /// while to write, which can happen on another thread.
+    pub fn record_place(&mut self, seed: u64, place: Vec<u8>) {
         let trace = Trace::record(seed, place);
         // Assets come through the trace even with no fetcher (cache hits
         // included), so a replay never depends on this machine's cache.

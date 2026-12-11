@@ -57,14 +57,15 @@ pub(crate) use gui::{
     Screen as GuiScreen, ScrollWindow as GuiScrollWindow, ShadowPx as GuiShadow, SpaceGui,
     StrokePx as GuiStroke, Text as GuiText, TextMeasure as GuiTextMeasure, TextSpan as GuiTextSpan,
     Tile as GuiTile, Typeset as GuiTypeset, ViewCamera as GuiViewCamera, Viewport as GuiViewport,
+    BLUR_SIGMAS as GUI_BLUR_SIGMAS,
 };
 #[cfg(test)]
 pub(crate) use gui::{
-    plan as gui_plan, resolve_with as gui_layout_with, GroupTint as GuiGroupTint,
+    plan as gui_plan, resolve_with as gui_layout_with, BlurPx as GuiBlur, GroupTint as GuiGroupTint,
 };
 pub use gui::{
-    player_gui, pseudo_localize, rich_runs, set_player_gui, shows_screen, GuiScrolls, PseudoLocale,
-    RichRun, SafeInsets, ScrollTarget, ThumbGrab, Translations, NO_PLAYER_GUI,
+    player_gui, pseudo_localize, rich_runs, set_player_gui, set_ui_blur, shows_screen, GuiScrolls,
+    PseudoLocale, RichRun, SafeInsets, ScrollTarget, ThumbGrab, Translations, NO_PLAYER_GUI,
 };
 pub(crate) use highlight::{DepthMode, Highlight, MAX_HIGHLIGHTS};
 pub(crate) use identity::PartId;
@@ -79,7 +80,9 @@ pub(crate) use particles::flat::read as read_gui_emitter;
 #[cfg(test)]
 pub(crate) use particles::flat::{FlatFrame, GuiEmitter};
 pub(crate) use particles::flat::{FlatParticle, FlatSim};
+pub(crate) use particles::layers::{Layer as ParticleLayer, LayerFrame, LayerState};
 pub(crate) use particles::sequence::{eval_color, eval_number};
+pub use particles::set_particle_layers;
 pub(crate) use particles::{Emitter, Simulation};
 use resync::Standing;
 pub(crate) use resync::{Drawn, PartSync};

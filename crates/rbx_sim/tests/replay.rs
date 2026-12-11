@@ -140,3 +140,21 @@ fn a_play_here_run_replays_from_its_file() {
     ));
     replay_all(recording);
 }
+
+/// The editor writes the place for the recording on another thread, from
+/// the place it hands `Session::new` (which adds the services it lacks,
+/// as the replay's own session does again): the run replays with no
+/// divergence, as one `record` wrote does.
+#[test]
+fn a_place_written_ahead_replays() {
+    let dom = fixture("combat.rbxlx");
+    let mut session = Session::new(dom.clone()).unwrap();
+    session.record_place(7, rbx_sim::replay::held(&dom));
+    session.start();
+    session.join("Player1", 1, None).unwrap();
+    for _ in 0..120 {
+        session.step();
+    }
+    let replay = replay_all(session.recording().unwrap());
+    assert!(replay.errors().is_empty(), "{:?}", replay.errors());
+}

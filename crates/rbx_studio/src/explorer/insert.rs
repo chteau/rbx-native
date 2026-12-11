@@ -27,11 +27,16 @@
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
+/// Studio's "UIBlur" beta: `UIBlur` is `NotBrowsable` in the dump, and
+/// Studio lists and draws it only while the beta is on.
+pub(crate) const UI_BLUR_BETA_ID: &str = "ui-blur";
+
 /// The `NotBrowsable` classes Studio's Insert Object lists anyway:
 /// `ParticleEmitter2D` is still tagged so in the dump, but UI Particles left
-/// Studio's betas for good in 0.750.
+/// Studio's betas for good in 0.750; `UIBlur` only while its beta is on.
 pub(crate) fn listed_classes() -> impl Iterator<Item = &'static str> {
-    std::iter::once("ParticleEmitter2D")
+    let blur = crate::beta::enabled(UI_BLUR_BETA_ID).then_some("UIBlur");
+    std::iter::once("ParticleEmitter2D").chain(blur)
 }
 
 /// The one class that owns the services. Never a row in this Explorer, its
