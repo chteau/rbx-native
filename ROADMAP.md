@@ -1644,7 +1644,8 @@ both the plain fetch failure and the silent fall back to a default
   from the keyboard, the Edit menu's Copy/Paste/Paste Into/Duplicate items
   and the ribbon's Copy, Paste and Duplicate tiles (Cut, never part of
   this bullet, landed with the Explorer row editing above). Copy is a deep,
-  in-process clipboard, not the system one: descendants come along, a
+  in-process clipboard (it also puts Studio's JSON on the system one, see
+  "Checked 2026-12-11"): descendants come along, a
   `Ref`/`Content::Object` property pointing at something copied along with
   it is remapped to point at the copy instead, `Class.Instance:Clone()`'s
   own documented rule, and the copy is independent of the original. Paste
@@ -4410,7 +4411,7 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
 | `TextChannelWindow.ShowAvatars`, `CustomFaceControls`, `AvatarAnimationRules` emote overrides, `Navigation*`, `LoadedFile`, `VirtualFileSystem`, sensor `KeyCode`s | In the dump, nothing Studio draws or lists for edit | Round-trip |
 | Betas: SoundAsAShim, Next Gen Physics Solver, AnimatedImages, High-Fidelity Motion, ParticleEmitter Detail/Warp, Fitting Maps, Acoustic Simulation, Grab/Throw Character Controller, Draft Status | Studio betas, off by default | Not built yet: each needs its own measuring pass |
 | Web Play, Cloud Play, Badges updates, Memory Stores hash maps, private servers, Spawn Effects, Team Test output | Roblox-hosted | Not built: they need Roblox's servers |
-| Copy/Paste instances as JSON (2026-11-18) | A Studio clipboard format | Not built: its JSON layout is unmeasured |
+| Copy/Paste instances as JSON (2026-11-18) | Copy puts JSON on the system clipboard, Paste reads it back. Measured the layout, spellings and errors in Studio 0.750 | Built: Copy, Explorer › Copy as JSON and Paste speak Studio's JSON both ways (`shell/clipboard/json.rs`). Members come sorted rather than in Studio's hash order |
 
 #### Renderer
 - [ ] 📋 **New primitive shapes: Capsule, Cone, Disc and rounded

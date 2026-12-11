@@ -5,14 +5,14 @@
 //! it copies, so one Paste or Duplicate is one `Ctrl+Z`. Copy itself never
 //! touches `self.dom`, so it pushes nothing onto the undo stack.
 //!
-//! The clipboard (`Shell::clipboard`) is this window's own, not the system
-//! one: an instance has no text form worth putting on the OS clipboard the
-//! way `InputState`'s own Ctrl+C/V already do for a text field (`rbx_binary`/
-//! `rbx_xml` are file formats, not a clipboard payload, and Roblox's own
-//! Studio clipboard is a private format this project has no reason to
-//! reverse-engineer). It survives a selection change, copy something,
-//! click elsewhere, Paste still pastes what was copied, but not a window
-//! restart, which real Studio's own clipboard doesn't promise either.
+//! The clipboard (`Shell::clipboard`) is this window's own deep copy. Copy
+//! also puts the selection on the system clipboard as the JSON text Studio
+//! 0.750 writes (see [`json`]), and Paste reads JSON back from there when the
+//! system clipboard holds something other than what our last Copy put on it,
+//! so instances copied in Studio paste here and ours paste in Studio. Our
+//! own copy survives a selection change, copy something, click elsewhere,
+//! Paste still pastes what was copied, but not a window restart, which real
+//! Studio's own clipboard doesn't promise either.
 //!
 //! Real Studio's plain `Ctrl+V` always lands in `Workspace`, not wherever
 //! the selection happens to be (`studio/explorer.md`: "Pastes the clipboard
@@ -27,14 +27,16 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use gpui_kit::{Context, Keystroke, Modifiers};
+use gpui_kit::{ClipboardItem, Context, Keystroke, Modifiers};
 use rbx_dom::{Content, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::explorer::{self, insert};
 
 use super::Shell;
+use crate::command_bar::Feedback;
 
+mod json;
 mod lift;
 
 const WORKSPACE_NAME: &str = "Workspace";
@@ -364,11 +366,89 @@ impl Shell {
         if selected.is_empty() {
             return;
         }
+        let text = json::copy_text(&self.dom, &self.database, &selected);
         self.clipboard = selected
             .into_iter()
             .filter_map(|reference| snapshot(&self.dom, reference))
             .collect();
+        if let Some(text) = &text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        }
+        self.clipboard_text = text;
         cx.notify();
+    }
+
+    /// Copy As › Copy as JSON: only the text, as Studio does it, so a Paste
+    /// right after reads it back as JSON.
+    pub(super) fn copy_selected_as_json(&mut self, cx: &mut Context<Self>) {
+        let selected = copyable(&self.dom, &self.database, self.selected_all());
+        if let Some(text) = json::copy_text(&self.dom, &self.database, &selected) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.clipboard_text = None;
+        }
+    }
+
+    /// Pastes the system clipboard as JSON under each of `parents` when it
+    /// holds text our own last Copy didn't put there. Returns whether it
+    /// did (or refused it in Output), so the instance paste stays out.
+    fn paste_json(&mut self, parents: &[Option<Ref>], cx: &mut Context<Self>) -> bool {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return false;
+        };
+        if self.clipboard_text.as_deref() == Some(text.as_str()) {
+            return false;
+        }
+        let selected: Vec<Ref> = self
+            .selected_all()
+            .iter()
+            .copied()
+            .filter(|&reference| self.dom.get(reference).is_some())
+            .collect();
+        let classes: Vec<&str> = selected
+            .iter()
+            .filter_map(|&reference| Some(self.dom.get(reference)?.class()))
+            .collect();
+        let paste = match json::read(&self.database, &text, &classes) {
+            Ok(paste) => paste,
+            Err(message) => {
+                self.output
+                    .push(t!("clipjson-source"), Feedback::Error(message));
+                self.reveal_output(cx);
+                return true;
+            }
+        };
+        if matches!(paste, json::Paste::Override(_)) && selected.is_empty() {
+            return true;
+        }
+        self.push_history();
+        let mut dom = std::mem::replace(&mut self.dom, WeakDom::new());
+        let touched = match &paste {
+            json::Paste::Override(object) => {
+                for &reference in &selected {
+                    json::apply(&mut dom, &self.database, reference, object);
+                }
+                selected
+            }
+            json::Paste::Create(objects) => {
+                let mut made = Vec::new();
+                for &parent in parents {
+                    for (class, object) in objects {
+                        let reference = dom.new_instance(class, class, parent);
+                        json::apply(&mut dom, &self.database, reference, object);
+                        made.push(reference);
+                    }
+                }
+                made
+            }
+        };
+        self.dom = dom;
+        let changes = self.dom.take_changes();
+        self.rebuild_explorer(cx);
+        self.reselect(touched, cx);
+        self.reflect_changes(&changes, cx);
+        self.record_history_change(changes);
+        cx.notify();
+        true
     }
 
     /// Ctrl+X: Copy, then remove what was copied. Deliberately built out of
@@ -411,10 +491,10 @@ impl Shell {
             self.terrain_paste(false, cx);
             return;
         }
-        if self.clipboard.is_empty() {
+        let parent = explorer::find_by_name(&self.dom, WORKSPACE_NAME);
+        if self.paste_json(&[parent], cx) || self.clipboard.is_empty() {
             return;
         }
-        let parent = explorer::find_by_name(&self.dom, WORKSPACE_NAME);
         self.paste_under(&[parent], Landing::Clear, cx);
     }
 
@@ -451,7 +531,7 @@ impl Shell {
             .filter(|&reference| self.dom.get(reference).is_some())
             .map(Some)
             .collect();
-        if self.clipboard.is_empty() || parents.is_empty() {
+        if parents.is_empty() || self.paste_json(&parents, cx) || self.clipboard.is_empty() {
             return;
         }
         self.paste_under(&parents, landing, cx);
