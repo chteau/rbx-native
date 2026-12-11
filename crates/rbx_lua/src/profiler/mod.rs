@@ -31,8 +31,8 @@ pub struct ProfileLabel {
 }
 
 /// The CPU time this thread has used: what a script costs, however long
-/// the machine kept it off a core. Off Unix, the wall clock since the
-/// first call.
+/// the machine kept it off a core. Elsewhere than Unix and Windows, the
+/// wall clock since the first call.
 pub fn thread_cpu() -> Duration {
     #[cfg(unix)]
     {
@@ -45,8 +45,42 @@ pub fn thread_cpu() -> Duration {
             return Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32);
         }
     }
+    #[cfg(windows)]
+    if let Some(cpu) = windows_thread_cpu() {
+        return cpu;
+    }
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     START.get_or_init(Instant::now).elapsed()
+}
+
+/// This thread's cycles (`QueryThreadCycleTime`) over the cycle counter's
+/// rate. `GetThreadTimes` only moves in 15.6 ms ticks, too coarse for a
+/// frame, and the wall clock counts the time a busy CI runner keeps the
+/// thread waiting (FrameOverrun's busy waits read 0.29 for 0.25 there).
+#[cfg(windows)]
+fn windows_thread_cpu() -> Option<Duration> {
+    use windows_sys::Win32::System::Threading::GetCurrentThread;
+    use windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime;
+    let cycles = || {
+        let mut cycles = 0u64;
+        // SAFETY: the current thread's pseudo handle and a valid u64.
+        (unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) } != 0).then_some(cycles)
+    };
+    static HZ: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    let hz = (*HZ.get_or_init(|| {
+        // The counter's rate, from a few short spins against the wall
+        // clock: the thread losing the core only lowers a sample, so the
+        // highest one is the rate.
+        (0..5)
+            .filter_map(|_| {
+                let (wall, start) = (Instant::now(), cycles()?);
+                while wall.elapsed() < Duration::from_millis(2) {}
+                Some((cycles()? - start) as f64 / wall.elapsed().as_secs_f64())
+            })
+            .reduce(f64::max)
+            .filter(|hz| *hz > 0.0)
+    }))?;
+    Some(Duration::from_secs_f64(cycles()? as f64 / hz))
 }
 
 /// Roblox's sampling rates: the Developer Console offers 1 KHz (default)
