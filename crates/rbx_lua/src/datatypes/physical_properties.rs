@@ -97,14 +97,28 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
                     ))
                 })
             };
-            Ok(LuaPhysicalProperties(PhysicalProperties::Custom {
-                density: required(0)?,
-                friction: required(1)?,
-                elasticity: required(2)?,
-                friction_weight: number(3)?.unwrap_or(1.0),
-                elasticity_weight: number(4)?.unwrap_or(1.0),
-            }))
+            Ok(LuaPhysicalProperties(clamped([
+                required(0)?,
+                required(1)?,
+                required(2)?,
+                number(3)?.unwrap_or(1.0),
+                number(4)?.unwrap_or(1.0),
+            ])))
         })?,
     )?;
     Ok(table)
+}
+
+/// Custom physical properties held to the ranges Studio keeps them in, both
+/// when a script builds them and when `DeserializeValue` reads them back.
+pub(crate) fn clamped(
+    [density, friction, elasticity, friction_weight, elasticity_weight]: [f32; 5],
+) -> PhysicalProperties {
+    PhysicalProperties::Custom {
+        density: density.clamp(0.0001, 100.0),
+        friction: friction.clamp(0.0, 2.0),
+        elasticity: elasticity.clamp(0.0, 1.0),
+        friction_weight: friction_weight.clamp(0.0, 100.0),
+        elasticity_weight: elasticity_weight.clamp(0.0, 100.0),
+    }
 }

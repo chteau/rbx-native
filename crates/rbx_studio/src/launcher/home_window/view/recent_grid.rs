@@ -1,5 +1,5 @@
-//! Recent as icons, the list/icons switch, and the `…` button both views
-//! open the place's menu from.
+//! Recent as icons, Home's list/grid switch, and the `…` button both of
+//! Recent's views open the place's menu from.
 
 use std::sync::Arc;
 
@@ -14,16 +14,20 @@ use crate::launcher::ui::{self};
 use crate::tokens;
 
 impl HomeWindow {
-    pub(super) fn recent_view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let segment = |id: &'static str, glyph: &'static str, tip: &'static str, icons: bool| {
-            let on = self.recent_icons == icons;
+    /// Every page's list or grid switch; one choice for all of Home, kept
+    /// across launches. Each half is a Tab stop that Enter or Space picks.
+    pub(super) fn layout_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let segment = |id: &'static str, glyph: &'static str, tip: &'static str, list: bool| {
+            let on = self.list_layout == list;
             h_flex()
                 .id(id)
-                .size(px(24.))
+                .size(px(if tokens::large_targets() { 40. } else { 24. }))
                 .rounded(px(5.))
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .tab_index(0)
+                .focus_visible(|this| this.shadow(tokens::focus_ring_inset()))
                 .map(|this| {
                     if on {
                         this.bg(ui::wash()).text_color(tokens::text())
@@ -35,13 +39,13 @@ impl HomeWindow {
                 .tooltip(move |window, cx| crate::shell::tooltip::text(tip, window, cx))
                 .child(ui::icon(glyph, 13.))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.recent_icons != icons {
-                        this.set_recent_icons(icons, cx);
+                    if this.list_layout != list {
+                        this.set_list_layout(list, cx);
                     }
                 }))
         };
         h_flex()
-            .h(px(28.))
+            .flex_none()
             .p(px(1.))
             .gap(px(1.))
             .items_center()
@@ -50,15 +54,15 @@ impl HomeWindow {
             .border_color(tokens::border())
             .bg(ui::panel2())
             .child(segment(
-                "recent-view-list",
-                "list",
-                t!("launcher3-view-list"),
+                "home-layout-grid",
+                "layout-grid",
+                t!("launcher3-view-icons"),
                 false,
             ))
             .child(segment(
-                "recent-view-icons",
-                "layout-grid",
-                t!("launcher3-view-icons"),
+                "home-layout-list",
+                "list",
+                t!("launcher3-view-list"),
                 true,
             ))
     }

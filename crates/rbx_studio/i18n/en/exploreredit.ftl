@@ -2,6 +2,7 @@
 exploreredit-cut = Cut
 exploreredit-copy = Copy
 exploreredit-copy-path = Copy Path
+exploreredit-copy-as-json = Copy as JSON
 exploreredit-duplicate = Duplicate
 exploreredit-paste-into = Paste Into
 exploreredit-paste-into-original = Paste into at Original Location
@@ -49,3 +50,10 @@ exploreredit-increment-names = Increment names for new instances
 exploreredit-expand-on-select = Expand hierarchy when selecting
 exploreredit-insert-anchored = Insert parts anchored
 exploreredit-insert-here = Insert an object here (Ctrl+I)
+
+# Explorer › paste JSON (Studio's own Output lines)
+clipjson-source = Paste
+clipjson-not-json = Clipboard text is not valid JSON
+clipjson-needs-class = Each object in a pasted JSON array needs a ClassName
+clipjson-unknown-class = Unknown ClassName in pasted JSON: { $class }
+clipjson-service = Cannot create a service from pasted JSON: { $class }

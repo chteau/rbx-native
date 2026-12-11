@@ -2,6 +2,7 @@
 //! axes so a locked particle follows its parent for free.
 
 use super::super::emitter::{seed_of, PER_EMITTER_CAP};
+use super::super::layers::{Clocks, LayerState};
 use super::super::rng::Rng;
 use super::super::sequence::{eval_color, eval_number_spread};
 use super::{FlatFrame, FlipbookMode, GuiEmitter};
@@ -22,6 +23,7 @@ struct Particle {
     framerate: f32,
     first_frame: f32,
     seed: u64,
+    clocks: Clocks,
 }
 
 /// One particle as drawn: its centre on screen, its full width and height,
@@ -36,6 +38,8 @@ pub(crate) struct FlatParticle {
     pub(crate) alpha: f32,
     /// The frame shown, the next one, and how far towards it.
     pub(crate) frames: (u32, u32, f32),
+    /// All zero when the emitter has no layers.
+    pub(crate) layers: LayerState,
 }
 
 /// A particle system's state between frames.
@@ -94,6 +98,11 @@ impl FlatSim {
                 particle.position[axis] += particle.velocity[axis] * dt;
             }
             particle.rotation += particle.rot_speed * dt;
+            if let Some(layers) = &emitter.layers {
+                particle
+                    .clocks
+                    .step(layers, particle.age / particle.lifetime, dt);
+            }
             particle.age += dt;
         }
         self.particles
@@ -148,6 +157,10 @@ impl FlatSim {
                 false => 0.0,
             },
             seed: (rng.range(0.0, 1.0) * u32::MAX as f32) as u64,
+            clocks: emitter
+                .layers
+                .as_deref()
+                .map_or_else(Clocks::default, |layers| Clocks::spawn(layers, rng)),
         };
         if lifetime > 0.0 {
             self.particles.push(particle);
@@ -180,6 +193,12 @@ impl FlatSim {
                     - eval_number_spread(&emitter.transparency, t, -particle.spread)
                         .clamp(0.0, 1.0),
                 frames: frames(emitter, particle),
+                layers: emitter
+                    .layers
+                    .as_deref()
+                    .map_or_else(LayerState::default, |layers| {
+                        LayerState::at(layers, &particle.clocks, t, particle.spread)
+                    }),
             }
         })
     }

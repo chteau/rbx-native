@@ -476,7 +476,7 @@ impl Shell {
                 super::tooltip::text(t!("ribbon-end-session-tooltip"), window, cx)
             })
             .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
-        } else if local_active {
+        } else if local_active || self.play.live.local.starting {
             tile(nav, "ribbon-stop", IconName::Square, t!("ribbon-stop"), cx)
                 .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
         } else if idle {

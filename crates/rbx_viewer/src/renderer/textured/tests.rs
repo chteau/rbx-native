@@ -27,6 +27,7 @@ fn group(value: u8) -> Group {
             height: 1,
             pixels: vec![value, value, value, 255],
         }),
+        pixelated: false,
         opaque: Vec::new(),
         blended: Vec::new(),
     }
@@ -48,7 +49,7 @@ fn a_first_build_reuses_nothing() {
 /// uploads by.
 #[test]
 fn a_rebuild_takes_over_the_previous_upload_of_the_same_asset() {
-    let previous = [AssetRef::Id(1), AssetRef::Id(2), AssetRef::Id(3)];
+    let previous = [1, 2, 3].map(|id| (AssetRef::Id(id), false));
     // 3 moved up, 1 stayed, 2 left the scene and 9 joined it.
     let groups = [group(3), group(1), group(9)];
 
@@ -64,10 +65,26 @@ fn a_rebuild_takes_over_the_previous_upload_of_the_same_asset() {
 /// scene. It has to be re-queued instead.
 #[test]
 fn an_upload_still_queued_is_not_taken_over() {
-    let previous = [AssetRef::Id(1), AssetRef::Id(2)];
+    let previous = [1, 2].map(|id| (AssetRef::Id(id), false));
     let groups = [group(1), group(2)];
 
     assert_eq!(reuse_plan(&previous, &[1], &groups), vec![Some(0), None]);
+}
+
+/// The same image read `ResampleMode.Pixelated` is another slot, bound with
+/// the nearest sampler: a filtered upload is never taken over for it.
+#[test]
+fn a_pixelated_group_does_not_take_over_the_filtered_upload() {
+    let previous = [(AssetRef::Id(1), false)];
+    let pixelated = Group {
+        pixelated: true,
+        ..group(1)
+    };
+
+    assert_eq!(
+        reuse_plan(&previous, &[], &[pixelated, group(1)]),
+        vec![None, Some(0)]
+    );
 }
 
 /// `count` distinct, procedurally generated `side`x`side` images, no
@@ -87,6 +104,7 @@ fn synthetic_groups(count: usize, side: u32) -> Vec<Group> {
                     .map(|byte| ((index as u32 + byte) % 251) as u8)
                     .collect(),
             }),
+            pixelated: false,
             opaque: Vec::new(),
             blended: Vec::new(),
         })

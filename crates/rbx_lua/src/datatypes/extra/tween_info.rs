@@ -77,9 +77,15 @@ impl UserData for LuaTweenInfo {
             Ok(*this == *other)
         });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            // Studio 0.750's own spelling, booleans capitalised.
             Ok(format!(
-                "{}, {}, {}, {}, {}, {}",
-                this.time, this.style, this.direction, this.repeat_count, this.reverses, this.delay
+                "Time:{} DelayTime:{} RepeatCount:{} Reverses:{} EasingDirection:{} EasingStyle:{}",
+                this.time,
+                this.delay,
+                this.repeat_count,
+                if this.reverses { "True" } else { "False" },
+                this.direction,
+                this.style
             ))
         });
     }

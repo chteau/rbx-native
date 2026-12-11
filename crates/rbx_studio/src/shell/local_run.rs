@@ -37,11 +37,12 @@ mod remote;
 mod replay;
 mod sound;
 pub(crate) mod tabs;
+mod warm;
 pub(crate) mod windows;
 use crate::command_bar::Feedback;
 use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
-use crate::workspace_view::core_gui::loading::{Card, LoadingScreen};
+use crate::workspace_view::core_gui::loading::Card;
 use crate::workspace_view::core_gui::CoreAction;
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
@@ -122,8 +123,11 @@ struct Arriving {
 
 pub(crate) struct LocalRun {
     running: Option<Running>,
-    /// Play is fetching the avatar.
+    /// Play is fetching the avatar, or a run works out what it can off
+    /// this thread before it starts (see `warm`).
     pub(in crate::shell) starting: bool,
+    /// Set to call the start under way off.
+    cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Test › Players: how many local players Play starts with.
     pub(in crate::shell) players: usize,
     /// A teleport's landing, taken by the run it restarts.
@@ -162,6 +166,7 @@ impl Default for LocalRun {
         LocalRun {
             running: None,
             starting: false,
+            cancel: Arc::default(),
             players: 1,
             arriving: None,
             offline: offline::Offline::default(),
@@ -837,7 +842,8 @@ impl Shell {
 
     pub(crate) fn run_local(&mut self, cx: &mut Context<Self>) {
         if self.local_run_can_start() && !self.live_data_asks(live_prompt::Pending::Run, cx) {
-            self.start_local(None, None, cx);
+            let cancel = self.local_run_begin_start();
+            self.start_local_warm(cancel, None, None, cx);
         }
     }
 
@@ -896,7 +902,7 @@ impl Shell {
         {
             return;
         }
-        self.play.live.local.starting = true;
+        let cancel = self.local_run_begin_start();
         push_row(
             &mut self.output,
             Feedback::Info(t!("localrun-getting-avatar").to_owned()),
@@ -916,13 +922,16 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |shell, cx| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
                 shell.play.live.local.starting = false;
                 shell.play.live.local.card = Some(card);
                 if shell.local_run_can_start() {
                     shell
                         .viewport
                         .update(cx, |viewport, _| viewport.core_gui.badges = badges);
-                    shell.start_local(Some(player), windows, cx);
+                    shell.start_local_warm(cancel, Some(player), windows, cx);
                 }
             });
         })
@@ -933,13 +942,10 @@ impl Shell {
         &mut self,
         player: Option<(avatars::Player, avatars::StudioAvatars)>,
         windows: Option<usize>,
+        (place, held): (WeakDom, Vec<u8>),
         cx: &mut Context<Self>,
     ) {
         let arriving = self.play.live.local.arriving.take();
-        let place = arriving
-            .as_ref()
-            .and_then(|a| a.place.clone())
-            .unwrap_or_else(|| self.dom.clone());
         let mut session = match rbx_sim::Session::new(place) {
             Ok(session) => session,
             Err(why) => {
@@ -957,7 +963,7 @@ impl Shell {
             (None, None) => "Local Run started: Run".to_owned(),
         });
         // Every run is recorded, for Replay and Save recording.
-        session.record(replay::seed());
+        session.record_place(replay::seed(), held);
         session.set_network(local_network(&self.play.network.applied.conditions));
         // A frame scripts overrun stretches the next one's step, as on a
         // real server.
@@ -1117,13 +1123,7 @@ impl Shell {
             return;
         }
         if playing {
-            let card = self.play.live.local.card.clone().unwrap_or_else(|| {
-                let name = self.path.file_stem().unwrap_or_default();
-                Arc::new(Card::new(name.to_string_lossy().into_owned(), None, None))
-            });
-            self.viewport.update(cx, |viewport, _| {
-                viewport.core_gui.loading = Some(LoadingScreen::new(card));
-            });
+            self.show_loading_screen(cx);
         }
         // Play's player screens come once the player joins, none before.
         // Run has no player at all and draws StarterGui's screens, as
@@ -1409,6 +1409,10 @@ impl Shell {
         if self.remote_guest_leave(cx) {
             return;
         }
+        if self.play.live.local.starting {
+            self.local_run_cancel_start(cx);
+            return;
+        }
         let Some(run) = self.play.live.local.running.take() else {
             return;
         };
@@ -1551,7 +1555,8 @@ impl Shell {
         });
         self.local_run_stop(cx);
         let player = player.map(|p| (p, avatars::lookups()));
-        self.start_local(player, windows, cx);
+        let cancel = self.local_run_begin_start();
+        self.start_local_warm(cancel, player, windows, cx);
     }
 
     /// One tick of the frame loop: steps the frames due on the wall clock.

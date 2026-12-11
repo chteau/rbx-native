@@ -42,26 +42,45 @@ fn placeholder_image() -> Image {
 /// turn in [`Textured::upload_pending`], what they hold is the placeholder,
 /// not the asset, so they are not worth taking over.
 fn reuse_plan(
-    previous: &[AssetRef],
+    previous: &[ImageKey],
     still_pending: &[usize],
     groups: &[Group],
 ) -> Vec<Option<usize>> {
     let still_pending: HashSet<usize> = still_pending.iter().copied().collect();
-    // `or_insert`: a reference never sits in two slots (see `Decor::assemble`),
+    // `or_insert`: a key never sits in two slots (see `Decor::assemble`),
     // but were it to, the first is the one a linear search would have found.
-    let mut slot_of: HashMap<&AssetRef, usize> = HashMap::new();
-    for (slot, reference) in previous.iter().enumerate() {
-        slot_of.entry(reference).or_insert(slot);
+    let mut slot_of: HashMap<&ImageKey, usize> = HashMap::new();
+    for (slot, key) in previous.iter().enumerate() {
+        slot_of.entry(key).or_insert(slot);
     }
     groups
         .iter()
         .map(|group| {
             slot_of
-                .get(&group.reference)
+                .get(&key_of(group))
                 .copied()
                 .filter(|slot| !still_pending.contains(slot))
         })
         .collect()
+}
+
+/// What a slot holds: an image, and whether it is sampled
+/// `ResampleMode.Pixelated` (the sampler is part of the bind group).
+type ImageKey = (AssetRef, bool);
+
+fn key_of(group: &Group) -> ImageKey {
+    (group.reference.clone(), group.pixelated)
+}
+
+/// The filtered sampler and the pixelated one, in that order, indexed by a
+/// slot's [`ImageKey`] flag.
+fn samplers(device: &wgpu::Device, quality: &QualityProfile) -> [wgpu::Sampler; 2] {
+    // Repeat, because a Texture's whole point is tiling past its own edges.
+    let address = wgpu::AddressMode::Repeat;
+    [
+        texture::sampler(device, address, quality.anisotropy),
+        texture::pixelated_sampler(device, address),
+    ]
 }
 
 const INSTANCES_LABEL: &str = "rbxview decal instances";
@@ -196,10 +215,11 @@ pub(super) struct Textured {
     /// each tagged with which one it belongs to, see
     /// [`Textured::upload_pending`].
     pending: Pending<(usize, Arc<Image>)>,
-    /// Which asset each slot's image is, so a scene rebuild can take an
-    /// upload over from the slot the previous scene held it in (see
-    /// [`Textured::rebuild`]) rather than decode and upload it again.
-    references: Vec<AssetRef>,
+    /// Which asset each slot's image is and how it is sampled, so a scene
+    /// rebuild can take an upload over from the slot the previous scene held
+    /// it in (see [`Textured::rebuild`]) rather than decode and upload it
+    /// again.
+    references: Vec<ImageKey>,
     opaque: Batches,
     blended: Batches,
     meshes: DecalMeshes,
@@ -259,8 +279,7 @@ impl Textured {
             .filter_map(|face| Some(face.mesh?.key))
             .collect();
         self.meshes.rebuild(device, &keys, resolved);
-        // Repeat, because a Texture's whole point is tiling past its own edges.
-        let sampler = texture::sampler(device, wgpu::AddressMode::Repeat, quality.anisotropy);
+        let samplers = samplers(device, quality);
         let previous = std::mem::take(&mut self.references);
         let still_pending: Vec<usize> = self
             .pending
@@ -293,7 +312,7 @@ impl Textured {
                     self.images.push(upload.bind(
                         device,
                         &self.image_layout,
-                        &sampler,
+                        &samplers[usize::from(group.pixelated)],
                         quality.texture_max_size,
                     ));
                     self.image_alpha.push(group.image.has_alpha());
@@ -301,7 +320,7 @@ impl Textured {
                     pending.push((slot, group.image.clone()));
                 }
             }
-            self.references.push(group.reference.clone());
+            self.references.push(key_of(group));
             add_batches(device, &mut opaque, slot, &group.opaque);
             add_batches(device, &mut blended, slot, &group.blended);
         }
@@ -335,13 +354,13 @@ impl Textured {
         if self.pending.is_empty() {
             return;
         }
-        let sampler = texture::sampler(device, wgpu::AddressMode::Repeat, quality.anisotropy);
+        let samplers = samplers(device, quality);
         for (slot, image) in self.pending.take(budget) {
             let upload = texture::Uploaded::color(device, queue, &image);
             self.images[slot] = upload.bind(
                 device,
                 &self.image_layout,
-                &sampler,
+                &samplers[usize::from(self.references[slot].1)],
                 quality.texture_max_size,
             );
             self.uploads[slot] = upload;
@@ -369,7 +388,11 @@ impl Textured {
         face: &FaceInstance,
         resolved: &Resolved,
     ) -> bool {
-        let Some(image) = self.references.iter().position(|held| held == reference) else {
+        let Some(image) = self
+            .references
+            .iter()
+            .position(|(held, pixelated)| held == reference && *pixelated == face.pixelated)
+        else {
             return false;
         };
         if let Some(mesh) = face.mesh {
@@ -405,18 +428,19 @@ impl Textured {
         self.blended.flush(queue);
     }
 
-    /// Re-views every decal at the new texture cap and anisotropy: one sampler
-    /// and one bind group per image, with nothing decoded or uploaded again.
+    /// Re-views every decal at the new texture cap and anisotropy: one bind
+    /// group per image, with nothing decoded or uploaded again.
     pub(super) fn set_quality(&mut self, device: &wgpu::Device, quality: &QualityProfile) {
-        let sampler = texture::sampler(device, wgpu::AddressMode::Repeat, quality.anisotropy);
+        let samplers = samplers(device, quality);
         self.images = self
             .uploads
             .iter()
-            .map(|upload| {
+            .zip(&self.references)
+            .map(|(upload, (_, pixelated))| {
                 upload.bind(
                     device,
                     &self.image_layout,
-                    &sampler,
+                    &samplers[usize::from(*pixelated)],
                     quality.texture_max_size,
                 )
             })

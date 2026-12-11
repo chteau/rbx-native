@@ -256,3 +256,39 @@ fn studio_0749s_new_members_from_the_command_bar() {
         ]
     );
 }
+
+// Studio 0.750's Command Bar: an edit DataModel runs in no region.
+#[test]
+fn server_region_is_empty_in_edit() {
+    assert_eq!(
+        one("print(game.ServerRegion == '', typeof(game.ServerRegion))"),
+        "true string"
+    );
+}
+
+/// Studio 0.750 has `VirtualFileSystem` but none of its methods switched on.
+#[test]
+fn virtual_file_system_is_refused_like_studio() {
+    let got = run(r#"
+        local vfs = game:GetService("VirtualFileSystem")
+        print(pcall(function() return vfs:ExistsAsync("a.txt") end))
+        print(pcall(function() return vfs:GetMountsAsync() end))
+        print(pcall(function() return vfs:WriteAsync("cue.txt", buffer.fromstring("hi"), {}) end))
+        print(pcall(function() return vfs:ListAsync("") end))
+        print(pcall(function() return vfs:ExistsAsync() end))
+        print(pcall(function() return vfs:MountAsync("a", "b", {}) end))
+        print(pcall(function() return vfs:GetRealPathAsync("b") end))
+    "#);
+    assert_eq!(
+        got,
+        [
+            "false VirtualFileSystem:ExistsAsync is not yet enabled",
+            "false VirtualFileSystem:GetMountsAsync is not yet enabled",
+            "false VirtualFileSystem:WriteAsync is not yet enabled",
+            "false VirtualFileSystem:ListAsync is not yet enabled",
+            "false Argument 1 missing or nil",
+            "false The current thread cannot call 'MountAsync' (lacking capability RobloxScript)",
+            "false The current thread cannot call 'GetRealPathAsync' (lacking capability RobloxScript)",
+        ]
+    );
+}

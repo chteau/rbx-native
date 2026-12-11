@@ -44,6 +44,10 @@ impl HomeWindow {
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.page = page;
+                    // A sign-in made in Settings since Home opened.
+                    if page == Page::Shared {
+                        this.load_session(cx);
+                    }
                     cx.notify();
                 }))
         };
@@ -147,6 +151,13 @@ impl HomeWindow {
                 "gamepad-2",
                 t!("launcher3-my-games"),
                 Page::MyGames,
+                cx,
+            ))
+            .child(nav(
+                "nav-shared",
+                "users",
+                t!("launcher3-shared"),
+                Page::Shared,
                 cx,
             ))
             .child(div().flex_1())

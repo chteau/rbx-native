@@ -50,6 +50,7 @@ pub(super) fn emitter(texture: rbx_assets::AssetRef) -> Emitter {
         referent: Ref::new(1),
         slot: 0,
         volume: Mat4::IDENTITY,
+        layers: None,
     }
 }
 

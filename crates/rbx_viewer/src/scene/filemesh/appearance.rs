@@ -18,6 +18,8 @@ use crate::scene::material::property_of;
 const CLASS: &str = "SurfaceAppearance";
 /// `Enum.AlphaMode.Transparency`. The other value, 0, is `Overlay`.
 const TRANSPARENCY: u32 = 1;
+/// `Enum.ResamplerMode.Pixelated`; `Default` (filtered) is 0.
+const PIXELATED: u32 = 1;
 
 /// What the `ColorMap`'s alpha channel is taken to mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -43,6 +45,8 @@ pub(crate) struct Appearance {
     pub(crate) emissive_mask: Option<AssetRef>,
     /// `EmissiveTint` (linearized) times `EmissiveStrength`.
     pub(crate) emissive: [f32; 3],
+    /// `ResampleMode.Pixelated`: every map is sampled nearest.
+    pub(crate) pixelated: bool,
 }
 
 /// The emissive colour multiplier; a negative or non-finite strength glows
@@ -81,6 +85,7 @@ impl Appearance {
                 .clone()
                 .filter(|reference| images.contains_key(reference)),
             emissive: self.emissive,
+            pixelated: self.pixelated,
         }
     }
 
@@ -147,12 +152,28 @@ pub(crate) fn of(dom: &WeakDom, part: &Instance) -> Option<Appearance> {
             .get("EmissiveMaskContent")
             .and_then(super::parsed_asset_ref),
         emissive: emissive_color(emissive_tint, strength),
+        pixelated: matches!(
+            properties.get("ResampleMode"),
+            Some(&Variant::Enum(PIXELATED))
+        ),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resample_mode_pixelated_is_read() {
+        let mut dom = WeakDom::new();
+        let part = dom.new_instance("MeshPart", "Mesh", None);
+        let appearance = dom.new_instance(CLASS, CLASS, Some(part));
+        let read = |dom: &WeakDom| of(dom, dom.get(part).unwrap()).unwrap().pixelated;
+        assert!(!read(&dom));
+        dom.set_property(appearance, "ResampleMode", Variant::Enum(PIXELATED))
+            .unwrap();
+        assert!(read(&dom));
+    }
 
     #[test]
     fn strength_scales_the_tint() {

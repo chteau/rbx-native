@@ -27,6 +27,7 @@ fn gloomy() -> Lighting {
             decay: Vec3::ONE,
             density: 1.0,
             offset: 0.0,
+            start: 0.0,
             glare: 1.0,
             haze: 3.0,
         },

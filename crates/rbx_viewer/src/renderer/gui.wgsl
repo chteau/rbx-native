@@ -199,7 +199,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         alpha *= ramp.a;
     }
 
-    let sampled = textureSample(image, image_sampler, in.uv);
+    // A `UIBlur` (mode bit 6) reads its blurred copy under this very pixel,
+    // a copy at 1/`uv.x` of the screen's size, filtered back up the way
+    // Studio's smooth edges show it, opaque.
+    let backdrop = (in.mode & 64u) != 0u;
+    let reduced = max(in.uv.x, 1.0) * vec2<f32>(textureDimensions(image));
+    let uv = select(in.uv, in.clip_position.xy / reduced, backdrop);
+    let filtered = textureSample(image, image_sampler, uv);
+    let sampled = select(filtered, vec4<f32>(filtered.rgb, 1.0), backdrop);
     // Straight (non-premultiplied) alpha: the pipeline's blend state is
     // (SrcAlpha, OneMinusSrcAlpha), which is what Roblox's own
     // `BackgroundTransparency`/`ImageTransparency` compose as.

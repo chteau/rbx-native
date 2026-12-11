@@ -38,6 +38,7 @@ pub mod quick_login;
 mod retry;
 mod security;
 pub mod session;
+mod shared;
 mod store_items;
 mod team_create;
 mod thumbnails;
@@ -49,7 +50,7 @@ mod web;
 
 pub use account::Account;
 pub use api_key::ApiKey;
-pub use archive::{archived_experiences, set_experience_archived};
+pub use archive::{set_experience_archived, universe_facts, UniverseFacts};
 pub use asset_metadata::AssetMetadata;
 pub use asset_owners::AssetOwners;
 pub use assets::{AssetContent, AssetPresence};
@@ -86,6 +87,7 @@ pub use places::{
 pub use publish::PublishMode;
 pub use retry::rate_limit_waits;
 pub use security::{mesh_image_apis, set_mesh_image_apis_allowed, MeshImageApis};
+pub use shared::SharedExperience;
 pub use store_items::StoreItem;
 pub use team_create::{
     collaborators, grant_access, revoke_access, set_access, set_team_create_enabled,

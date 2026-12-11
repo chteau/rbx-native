@@ -417,6 +417,10 @@ pub(crate) struct Shell {
     /// This window's own copy/paste clipboard, replaced whole by every
     /// `Ctrl+C`: see `shell::clipboard`.
     clipboard: Vec<clipboard::Clipped>,
+    /// The JSON the last Copy put on the system clipboard. While the system
+    /// clipboard still holds it, Paste uses `clipboard` above; anything
+    /// else there is pasted as JSON, see `shell::clipboard::json`.
+    clipboard_text: Option<String>,
     /// The user's starter scripts, reloaded whenever their folder changes,
     /// see `crate::script_templates` and `shell::templates_live`.
     script_templates: crate::script_templates::ScriptTemplates,
@@ -810,7 +814,7 @@ impl Shell {
             device_scaling,
             device_keyboard_layout,
             closed_documents,
-            recent_icons: _,
+            home_list: _,
             game,
         } = settings;
         crate::game_settings::set(game);
@@ -1147,6 +1151,7 @@ impl Shell {
             selection: Selection::new(selected),
             range_anchor: None,
             clipboard: Vec::new(),
+            clipboard_text: None,
             script_templates: user.script_templates,
             templates_stamp: 0,
             palette: palette::Palette::default(),
@@ -2471,7 +2476,7 @@ impl Shell {
             device_keyboard_layout: self.device_sim.layout,
             closed_documents: self.documents.saved(),
             // Home's choice, which the editor never changes: keep the file's.
-            recent_icons: Settings::load().recent_icons,
+            home_list: Settings::load().home_list,
             game: crate::game_settings::get(),
         };
         if let Err(err) = settings.save() {

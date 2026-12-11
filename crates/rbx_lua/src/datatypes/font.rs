@@ -64,7 +64,12 @@ impl UserData for LuaFont {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaFont| Ok(*this == other));
+        // The cached face is a resolution detail: a face from `fromEnum`
+        // equals the same family, weight and style from `new`.
+        methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaFont| {
+            let (a, b) = (&this.0, &other.0);
+            Ok(a.family == b.family && a.weight == b.weight && a.style == b.style)
+        });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
             Ok(this.0.family.clone())
         });
@@ -124,42 +129,15 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
             },
         )?,
     )?;
-    // `fromName`/`fromId` build the family URI `new` takes; `fromEnum` maps
-    // a legacy `Enum.Font` onto its family and weight the way Roblox's own
-    // table does for the common faces (others keep their own name).
+    // `fromName`/`fromId` build the family URI `new` takes.
     let more: Table = lua
         .load(
             r#"
             local new = ...
-            local families = {
-                SourceSans = { "SourceSansPro" }, SourceSansBold = { "SourceSansPro", "Bold" },
-                SourceSansLight = { "SourceSansPro", "Light" }, SourceSansSemibold = { "SourceSansPro", "SemiBold" },
-                SourceSansItalic = { "SourceSansPro", nil, "Italic" },
-                Gotham = { "GothamSSm" }, GothamMedium = { "GothamSSm", "Medium" },
-                GothamBold = { "GothamSSm", "Bold" }, GothamBlack = { "GothamSSm", "Heavy" },
-                GothamSemibold = { "GothamSSm", "SemiBold" },
-                Arial = { "Arimo" }, ArialBold = { "Arimo", "Bold" }, Legacy = { "LegacyArial" },
-                Code = { "RobotoMono" }, Highway = { "HighwayGothic" },
-                BuilderSans = { "BuilderSans" }, BuilderSansBold = { "BuilderSans", "Bold" },
-                BuilderSansMedium = { "BuilderSans", "Medium" }, BuilderSansExtraBold = { "BuilderSans", "ExtraBold" },
-            }
             local function family(name) return "rbxasset://fonts/families/" .. name .. ".json" end
             return {
                 fromName = function(name, weight, style) return new(family(name), weight, style) end,
                 fromId = function(id, weight, style) return new("rbxassetid://" .. tostring(id), weight, style) end,
-                fromEnum = function(item)
-                    local name = item.Name
-                    local known = families[name]
-                    if known then
-                        return new(
-                            family(known[1]),
-                            known[2] and Enum.FontWeight[known[2]] or nil,
-                            known[3] and Enum.FontStyle[known[3]] or nil
-                        )
-                    end
-                    local bold = name:match("Bold$") and Enum.FontWeight.Bold or nil
-                    return new(family((name:gsub("Bold$", ""))), bold)
-                end,
             }
             "#,
         )
@@ -169,5 +147,95 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
         let (key, value) = pair?;
         table.set(key, value)?;
     }
+    table.set(
+        "fromEnum",
+        lua.create_function(|_, item: Value| from_enum(&item))?,
+    )?;
     Ok(table)
+}
+
+/// The face file each legacy `Enum.Font` resolves to, by enum value, read
+/// off Studio 0.750 (`Font.fromEnum` carries it as the cached face id).
+const LEGACY_FACES: [&str; 52] = [
+    "Arimo-Regular.ttf",
+    "Arimo-Regular.ttf",
+    "Arimo-Bold.ttf",
+    "SourceSansPro-Regular.ttf",
+    "SourceSansPro-Bold.ttf",
+    "SourceSansPro-Light.ttf",
+    "SourceSansPro-It.ttf",
+    "AccanthisADFStd-Regular.otf",
+    "Guru-Regular.otf",
+    "ComicNeue-Angular-Bold.ttf",
+    "Inconsolata-Regular.ttf",
+    "HWYGOTH.ttf",
+    "zekton_rg.ttf",
+    "PressStart2P-Regular.ttf",
+    "Balthazar-Regular.ttf",
+    "RomanAntique.otf",
+    "SourceSansPro-Semibold.ttf",
+    "Montserrat-Regular.ttf",
+    "Montserrat-Medium.ttf",
+    "Montserrat-Bold.ttf",
+    "Montserrat-Black.ttf",
+    "AmaticSC-Regular.ttf",
+    "Bangers-Regular.ttf",
+    "Creepster-Regular.ttf",
+    "DenkOne-Regular.ttf",
+    "Fondamento-Regular.ttf",
+    "FredokaOne-Regular.ttf",
+    "GrenzeGotisch-Regular.ttf",
+    "IndieFlower-Regular.ttf",
+    "JosefinSans-Regular.ttf",
+    "Jura-Regular.ttf",
+    "Kalam-Regular.ttf",
+    "LuckiestGuy-Regular.ttf",
+    "Merriweather-Regular.ttf",
+    "Michroma-Regular.ttf",
+    "Nunito-Regular.ttf",
+    "Oswald-Regular.ttf",
+    "PatrickHand-Regular.ttf",
+    "PermanentMarker-Regular.ttf",
+    "Roboto-Regular.ttf",
+    "RobotoCondensed-Regular.ttf",
+    "RobotoMono-Regular.ttf",
+    "Sarpanch-Regular.ttf",
+    "SpecialElite-Regular.ttf",
+    "TitilliumWeb-Regular.ttf",
+    "Ubuntu-Regular.ttf",
+    "BuilderSans-Regular.otf",
+    "BuilderSans-Medium.otf",
+    "BuilderSans-Bold.otf",
+    "BuilderSans-ExtraBold.otf",
+    "Arimo-Regular.ttf",
+    "Arimo-Bold.ttf",
+];
+
+/// `Font.fromEnum`: the legacy font's family, weight and style, and the
+/// face file it already resolved to, as Studio hands it back.
+fn from_enum(item: &Value) -> Result<LuaFont> {
+    let item = match item {
+        Value::UserData(data) if data.is::<LuaEnumItem>() => data.borrow::<LuaEnumItem>()?,
+        other => {
+            return Err(mlua::Error::runtime(format!(
+                "Font.fromEnum expected an Enum.Font, got {}",
+                other.type_name()
+            )))
+        }
+    };
+    let font = (item.enum_name() == "Font")
+        .then(|| Font::from_legacy(item.value()))
+        .flatten()
+        .ok_or_else(|| {
+            mlua::Error::runtime(format!(
+                "Enum.{}.{} can't be passed to Font.fromEnum",
+                item.enum_name(),
+                item.item_name()
+            ))
+        })?;
+    let face = LEGACY_FACES.get(item.value() as usize);
+    Ok(LuaFont(Font {
+        cached_face_id: face.map(|face| format!("rbxasset://fonts/{face}")),
+        ..font
+    }))
 }

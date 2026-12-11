@@ -64,6 +64,8 @@ pub(super) fn registry(lua: &Lua, key: &str) -> Result<Table> {
 /// Members of `game` itself.
 pub(crate) fn game_member(lua: &Lua, key: &str) -> Result<Option<Value>> {
     match key {
+        // Studio 0.750's Command Bar: no server, no region.
+        "ServerRegion" => Ok(Some(Value::String(lua.create_string("")?))),
         "PlaceId" | "GameId" => {
             let ids = registry(lua, "rbxn.place_ids")?;
             Ok(match ids.get::<Value>(key)? {

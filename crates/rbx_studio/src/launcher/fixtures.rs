@@ -3,6 +3,8 @@
 //!
 //! - `RBX_STUDIO_LAUNCHER_GAMES=list|loading|empty|signedout` answers My
 //!   Games, signed in as [`OWNER`] except for `signedout`.
+//! - `RBX_STUDIO_LAUNCHER_SHARED=list|loading|empty|signedout|failed`
+//!   answers Shared with me (see `home_window::shared`).
 //! - `RBX_STUDIO_LAUNCHER_FOLDER=<dir>` answers the folder picker.
 //!
 //! The data matches the design mock-ups, so a capture diffs against them.

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 use rbx_cloud::{Client, Experience, Experiences, Owner};
 
-use super::{decode_icon, fixtures, Games, HomeWindow, SignIn};
+use super::{decode_icon, fixtures, Games, HomeWindow, Shared, SignIn};
 use crate::home;
 use crate::launcher::cache::{self, GamesCache};
 
@@ -26,17 +26,18 @@ impl HomeWindow {
             .unwrap_or_default();
         if let Ok(which) = std::env::var(fixtures::GAMES_VARIABLE) {
             self.load_fixture(&which);
+            self.reload_shared(cx);
             return;
         }
         let linked = self.recent.iter().filter_map(|p| p.universe_id).collect();
-        self.refresh_archived(linked, cx);
+        self.refresh_facts(linked, cx);
         let client = Client::signed_in();
         if !client.is_signed_in() {
             self.account = SignIn::Missing;
             self.user_id = None;
             self.games = Games::Loaded(Experiences::default());
             self.set_groups(Vec::new());
-            cx.notify();
+            self.reload_shared(cx);
             return;
         }
         self.account = SignIn::Checking;
@@ -56,7 +57,7 @@ impl HomeWindow {
                 self.load_cached_icons(cx);
             }
         }
-        cx.notify();
+        self.reload_shared(cx);
         cx.spawn(async move |this, cx| {
             let checked = cx
                 .background_spawn({
@@ -68,6 +69,7 @@ impl HomeWindow {
                 let Some(who) = checked else {
                     this.account = SignIn::Unchecked;
                     this.refreshing = false;
+                    this.shared_unchecked();
                     cx.notify();
                     return None;
                 };
@@ -80,6 +82,7 @@ impl HomeWindow {
                     this.icons.clear();
                     this.owner = None;
                     this.user_id = Some(user_id);
+                    this.shared = Shared::Loading;
                     match GamesCache::load(user_id) {
                         Some(cached) => {
                             this.games = Games::Loaded(cached.listing.clone());
@@ -94,7 +97,7 @@ impl HomeWindow {
                     }
                 }
                 this.refreshing = true;
-                cx.notify();
+                this.reload_shared(cx);
                 Some(user_id)
             }) else {
                 return;
@@ -137,7 +140,7 @@ impl HomeWindow {
             });
             if let Ok(ids) = ids {
                 let _ = this.update(cx, |this, cx| {
-                    this.refresh_archived(ids.clone(), cx);
+                    this.refresh_facts(ids.clone(), cx);
                     this.refresh_icons(ids, cx);
                 });
             }
@@ -166,12 +169,24 @@ impl HomeWindow {
             }
             None => Games::Loading,
         };
+        // Last-edited times for the list layout, a day apart.
+        if let Games::Loaded(list) = &self.games {
+            for (day, game) in list.experiences.iter().enumerate() {
+                self.cache.facts.insert(
+                    game.universe_id,
+                    rbx_cloud::UniverseFacts {
+                        archived: false,
+                        updated: Some(format!("2026-12-{:02}T14:30:00Z", 10 - day.min(9))),
+                    },
+                );
+            }
+        }
     }
 
     /// Decodes the cached icons off the UI thread; cards show their
     /// placeholder until then.
     fn load_cached_icons(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<u64> = self
+        let ids = self
             .cache
             .listing
             .experiences
@@ -181,6 +196,11 @@ impl HomeWindow {
             // Recent's icon view shows linked places' icons too.
             .chain(self.recent.iter().filter_map(|p| p.universe_id))
             .collect();
+        self.load_icons_of(ids, cx);
+    }
+
+    /// The icons of `ids` cached on disk, decoded off the UI thread.
+    pub(super) fn load_icons_of(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let icons = cx.background_spawn(async move { cached_icons(&ids) }).await;
             let _ = this.update(cx, |this, cx| {
@@ -224,7 +244,7 @@ impl HomeWindow {
                     let ids: Vec<u64> = games.iter().map(|g| g.universe_id).collect();
                     this.cache.group_games.insert(group, games);
                     this.cache.save(user_id);
-                    this.refresh_archived(ids.clone(), cx);
+                    this.refresh_facts(ids.clone(), cx);
                     this.refresh_icons(ids, cx);
                 }
                 cx.notify();
@@ -236,14 +256,13 @@ impl HomeWindow {
     /// Asks for the current icon URLs of `ids` and downloads only those not
     /// already cached from the same URL, a few at a time, each batch shows
     /// and is saved as it lands, so a slow download never holds back the rest
-    /// and quitting halfway keeps what arrived.
-    fn refresh_icons(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
-        let Some(user_id) = self.user_id else {
-            return;
-        };
+    /// and quitting halfway keeps what arrived. Signed out, recent places'
+    /// icons still come: they are public.
+    pub(super) fn refresh_icons(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         if ids.is_empty() {
             return;
         }
+        let user_id = self.user_id;
         let known = self.cache.icon_urls.clone();
         let have: Vec<u64> = self.icons.keys().copied().collect();
         let client = Client::signed_in();
@@ -252,8 +271,13 @@ impl HomeWindow {
                 .background_spawn({
                     let client = client.clone();
                     async move {
+                        // Signed in, an experience without its own icon
+                        // gets Roblox's generated picture, as in Studio;
+                        // otherwise (or if that's refused) the placeholder.
                         client
-                            .game_icon_urls(&ids)
+                            .generated_game_icon_urls(&ids)
+                            .or_else(|_| client.game_icon_urls(&ids))
+                            .ok()
                             .unwrap_or_default()
                             .into_iter()
                             .filter(|(id, url)| known.get(id) != Some(url) || !have.contains(id))
@@ -271,7 +295,9 @@ impl HomeWindow {
                         this.cache.icon_urls.insert(universe_id, url);
                         this.icons.insert(universe_id, image);
                     }
-                    this.cache.save(user_id);
+                    if let Some(user_id) = user_id {
+                        this.cache.save(user_id);
+                    }
                     cx.notify();
                 });
                 if alive.is_err() {
