@@ -30,7 +30,6 @@ gamesettings3-sign-in-expired = { $err }. Yer Roblox sign-in has expired: sign i
 # Window
 gamesettings3-title = Game Articles
 gamesettings3-on-roblox = Over on Roblox
-gamesettings3-open-cloud-line = Stowed to the live experience through Open Cloud.
 gamesettings3-roblox-sign-in = Roblox sign-in, arr
 gamesettings3-sign-in-line = Stowed in the live experience with yer Roblox sign-in.
 gamesettings3-listing = Listin’

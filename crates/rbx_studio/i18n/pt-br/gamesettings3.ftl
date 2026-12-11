@@ -30,7 +30,6 @@ gamesettings3-sign-in-expired = { $err }. Seu login no Roblox expirou: entre nov
 # Janela
 gamesettings3-title = Configurações do jogo
 gamesettings3-on-roblox = No Roblox
-gamesettings3-open-cloud-line = Salvo na experiência ao vivo pelo Open Cloud.
 gamesettings3-roblox-sign-in = Login no Roblox
 gamesettings3-sign-in-line = Salvo na experiência ao vivo com a sua conexão do Roblox.
 gamesettings3-listing = Listagem

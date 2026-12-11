@@ -121,6 +121,7 @@ fn describe(err: &CloudError) -> String {
         _ => None,
     };
     let base = match (status, err) {
+        (_, CloudError::RateLimited { .. }) => return t!("gamesettings5-rate-limited").to_string(),
         (Some(401), _) | (_, CloudError::NotSignedIn) => t!("gamesettings3-signed-out").to_string(),
         (Some(403), _) => t!("gamesettings3-cant-edit").to_string(),
         (Some(404), _) => t!("gamesettings3-not-found").to_string(),
@@ -153,27 +154,28 @@ fn mock_save(
     let mut next = remote.clone();
     let e = &updates.experience;
     let x = &mut next.experience;
-    if let Some(v) = e.voice_chat_enabled {
-        x.voice_chat_enabled = v;
+    macro_rules! take {
+        ($($field:ident),*) => {
+            $(if let Some(v) = e.$field.clone() {
+                x.$field = v;
+            })*
+        };
     }
-    if let Some(v) = e.private_server_price_robux {
-        x.private_server_price_robux = v;
-    }
-    if let Some(v) = e.desktop_enabled {
-        x.desktop_enabled = v;
-    }
-    if let Some(v) = e.mobile_enabled {
-        x.mobile_enabled = v;
-    }
-    if let Some(v) = e.tablet_enabled {
-        x.tablet_enabled = v;
-    }
-    if let Some(v) = e.console_enabled {
-        x.console_enabled = v;
-    }
-    if let Some(v) = e.vr_enabled {
-        x.vr_enabled = v;
-    }
+    take!(
+        voice_chat_enabled,
+        camera_enabled,
+        chat_groups_api_enabled,
+        private_server_price_robux,
+        paid_access_price_robux,
+        third_party_sales,
+        third_party_teleports,
+        avatar_settings,
+        desktop_enabled,
+        mobile_enabled,
+        tablet_enabled,
+        console_enabled,
+        vr_enabled
+    );
     apply_place(&mut next.root_place, &updates.root_place);
     next.experience.display_name = next.root_place.display_name.clone();
     next.experience.description = next.root_place.description.clone();
@@ -195,6 +197,12 @@ fn apply_place(place: &mut rbx_cloud::PlaceSettings, update: &rbx_cloud::PlaceUp
     if let Some(v) = update.server_size {
         place.server_size = v;
     }
+    if let Some(v) = update.server_fill {
+        place.server_fill = v;
+    }
+    if let Some(v) = update.allow_copying {
+        place.allow_copying = v;
+    }
 }
 
 fn mock_failure(status: u16) -> String {
@@ -209,6 +217,8 @@ fn mock_remote() -> Remote {
         display_name: "Obby Rush".to_string(),
         description: "Race to the top of a tower of ever-meaner obstacles.".to_string(),
         server_size: 30,
+        server_fill: rbx_cloud::ServerFill::Automatic,
+        allow_copying: false,
         root: true,
     };
     Remote {
@@ -218,7 +228,14 @@ fn mock_remote() -> Remote {
             visibility: rbx_cloud::Visibility::Public,
             age_rating: Some("13_PLUS".to_string()),
             voice_chat_enabled: true,
+            camera_enabled: true,
+            chat_groups_api_enabled: false,
             private_server_price_robux: Some(100),
+            paid_access_price_robux: None,
+            friends_only: false,
+            third_party_sales: false,
+            third_party_teleports: false,
+            avatar_settings: "{ }".to_string(),
             desktop_enabled: true,
             mobile_enabled: true,
             tablet_enabled: true,

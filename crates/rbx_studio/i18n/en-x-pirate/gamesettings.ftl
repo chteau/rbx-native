@@ -11,13 +11,13 @@ gamesettings-tab-avatar = Avatar
 gamesettings-tab-security = Security
 gamesettings-tab-places = Places
 gamesettings-tab-basic-info-subtitle = How the experience be listed, and which devices can come aboard.
-gamesettings-tab-communication-subtitle = Voice chat, an’ the voice defaults this place sets up, arr.
+gamesettings-tab-communication-subtitle = Voice chat, spyglass an’ chat crews, an’ the voice defaults this place sets up, arr.
 gamesettings-tab-permissions-subtitle = Who can play, an’ who can edit.
-gamesettings-tab-monetization-subtitle = Private servers and paid passage.
+gamesettings-tab-monetization-subtitle = Private servers, paid passage, passes an’ developer products.
 gamesettings-tab-localization-subtitle = Tongues an’ automatic translation.
-gamesettings-tab-avatar-subtitle = The avatar defaults this place file be carryin’.
+gamesettings-tab-avatar-subtitle = The avatar defaults this place file be carryin’, an’ the voyage’s own.
 gamesettings-tab-security-subtitle = What scripts in this place be allowed to reach.
-gamesettings-tab-places-subtitle = The linked place's own name, description an’ crew size.
+gamesettings-tab-places-subtitle = The linked place’s name, description, crew size, crew fill an’ copyin’.
 
 # Cloud fields
 gamesettings-field-name = Name
@@ -38,7 +38,7 @@ gamesettings-field-name-describe = Written to the root place; Roblox lists the e
 gamesettings-field-age-rating-describe = Set by Roblox from the maturity questionnaire, matey.
 gamesettings-field-device-describe = Whether players on this device can come aboard.
 gamesettings-field-voice-chat-describe = Runnin’ servers keep their old settin’ till they restart.
-gamesettings-field-visibility-describe = Open Cloud only reads this. Sign in to Roblox (Settings › Account) to change it here, matey.
+gamesettings-field-visibility-describe = Who can find an’ board the voyage.
 gamesettings-field-private-servers-describe = Turnin’ ’em off scuttles every private server; a new price cancels their subscriptions.
 gamesettings-field-place-text-describe = For the root place, the same as Basic Info’s, arr.
 gamesettings-field-server-size-describe = Players per server. Voice chat needs 100 or fewer hands.

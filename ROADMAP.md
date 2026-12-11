@@ -2932,6 +2932,19 @@ both the plain fetch failure and the silent fall back to a default
   the switch. Live-tested on an unarchived private test experience, and
   real Studio's Manage Audience › Release publicly opens on that same
   questionnaire.
+- [x] **Game Settings live on the Roblox sign-in.** Camera, chat group
+  APIs, third party sales and teleports, the experience's
+  `engineAvatarSettings` (push from the place, or pull into it as one undo
+  step), paid access, server fill, Allow Copying, languages with automatic
+  translation, and editing existing passes and developer products. Every
+  write was live-tested on the sandbox and put back. Friends only (Roblox
+  ignores the flag) and group role permissions stay read-only.
+- [ ] 📋 **Paid access saved from the dialog**: the route is the one the
+  probe proved (25 in, back to free), but every UI attempt hit Roblox's
+  price-change rate limit, so the dialog's own save is still unchecked live.
+- [ ] 📋 **A pass's price and on-sale switch live**: the edit route took a
+  rename and a description change on the sandbox; price and on sale weren't
+  tried, since a pass can't go back to having no price.
 - [ ] 📋 **Going public from Game Settings once the gate passes**: the
   switch still calls `activate`/`deactivate` for an experience that's
   eligible or already public, but no test experience has answered the

@@ -30,7 +30,6 @@ gamesettings3-sign-in-expired = { $err }. Ihre Roblox-Anmeldung ist abgelaufen: 
 # Window
 gamesettings3-title = Spieleinstellungen
 gamesettings3-on-roblox = Auf Roblox
-gamesettings3-open-cloud-line = Wird über Open Cloud im Live-Erlebnis gespeichert.
 gamesettings3-roblox-sign-in = Roblox-Anmeldung
 gamesettings3-sign-in-line = Mit Ihrer Roblox-Anmeldung im Live-Erlebnis gespeichert.
 gamesettings3-listing = Eintrag

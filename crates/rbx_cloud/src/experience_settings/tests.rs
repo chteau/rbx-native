@@ -1,8 +1,10 @@
 //! Parsing and request tests over payloads seen live on the Play sandbox
 //! (2026-12-11).
 
+use super::body::*;
 use super::*;
 use crate::heartbeats::SessionCookie;
+use crate::universes::Visibility;
 use serde_json::json;
 
 fn universe() -> crate::Universe {
@@ -153,4 +155,98 @@ fn a_place_update_patches_develop_and_reads_the_answer() {
         "{request}"
     );
     assert!(request.ends_with(r#"{"maxPlayerCount":30}"#), "{request}");
+}
+
+const CONFIG_V2: &str = r#"{"allowPrivateServers":false,"isForSale":true,"price":25,"isFriendsOnly":false,"permissions":{"IsThirdPartyTeleportAllowed":true,"IsThirdPartyPurchaseAllowed":false},"engineAvatarSettings":"{ }","playableDevices":["Computer"]}"#;
+
+#[test]
+fn parses_the_v2_fields_and_voice_switches() {
+    let voice = json!({"isUniverseEnabledForVoice": false, "isUniverseEnabledForAvatarVideo": true, "isChatGroupsApiEnabled": true});
+    let s = parse_experience(universe(), config(CONFIG_V2), &voice, &Value::Null);
+    assert!(!s.voice_chat_enabled && s.camera_enabled && s.chat_groups_api_enabled);
+    assert_eq!(s.paid_access_price_robux, Some(25));
+    assert!(s.third_party_teleports && !s.third_party_sales);
+    assert_eq!(s.avatar_settings, "{ }");
+    assert!(!s.friends_only);
+}
+
+#[test]
+fn one_third_party_switch_sends_the_pair() {
+    let current = parse_experience(universe(), config(CONFIG_V2), &Value::Null, &Value::Null);
+    let update = ExperienceUpdate {
+        third_party_sales: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(
+        Value::Object(update.configuration(&current).unwrap()),
+        json!({"permissions": {"IsThirdPartyTeleportAllowed": true, "IsThirdPartyPurchaseAllowed": true}})
+    );
+}
+
+#[test]
+fn paid_access_and_avatar_settings_bodies() {
+    let current = parse_experience(universe(), config(CONFIG_V2), &Value::Null, &Value::Null);
+    let free = ExperienceUpdate {
+        paid_access_price_robux: Some(None),
+        avatar_settings: Some(r#"{"version":3}"#.into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        Value::Object(free.configuration(&current).unwrap()),
+        json!({"isForSale": false, "engineAvatarSettings": "{\"version\":3}"})
+    );
+    let paid = ExperienceUpdate {
+        paid_access_price_robux: Some(Some(100)),
+        ..Default::default()
+    };
+    assert_eq!(
+        Value::Object(paid.configuration(&current).unwrap()),
+        json!({"isForSale": true, "price": 100})
+    );
+}
+
+#[test]
+fn camera_and_chat_groups_have_their_own_routes() {
+    let update = ExperienceUpdate {
+        camera_enabled: Some(false),
+        chat_groups_api_enabled: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(
+        update.voice_switches(),
+        [("avatarvideo/", false), ("chat-group-api/", true)]
+    );
+}
+
+#[test]
+fn server_fill_and_copying_bodies() {
+    let body = |fill| {
+        Value::Object(
+            PlaceUpdate {
+                server_fill: Some(fill),
+                ..Default::default()
+            }
+            .body(),
+        )
+    };
+    assert_eq!(
+        body(ServerFill::Automatic),
+        json!({"socialSlotType": "Automatic"})
+    );
+    assert_eq!(
+        body(ServerFill::Maximum),
+        json!({"socialSlotType": "Empty"})
+    );
+    assert_eq!(
+        body(ServerFill::Reserve(7)),
+        json!({"socialSlotType": "Custom", "customSocialSlotsCount": 7})
+    );
+    let copy = PlaceUpdate {
+        allow_copying: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(Value::Object(copy.body()), json!({"allowCopying": true}));
+    let place = parse_place(json!({"name":"P","description":"","maxPlayerCount":30,"socialSlotType":"Custom","customSocialSlotsCount":4,"allowCopying":true,"isRootPlace":true})).unwrap();
+    assert_eq!(place.server_fill, ServerFill::Reserve(4));
+    assert!(place.allow_copying);
 }

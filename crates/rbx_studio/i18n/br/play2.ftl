@@ -44,12 +44,12 @@ play2-warn-prints = N'eus ket bet gallet prientiñ { $name } evit moullañ taole
 play2-warn-marks = N'eus ket bet gallet prientiñ { $name } evit merkoù amprouiñ ({ $err }); e c'halvoù rbxnative.mark a vez lammet en amprouadenn-mañ.
 play2-warn-touches = { $name } a implij UserInputService met n'eus ket bet gallet e brientiñ evit stokadennoù simulet ({ $err }); war ur benveg stok simulet e wel al logodenn en amprouadenn-mañ.
 play2-no-instances = N'eus skouer ebet el lec'h, neuze n'eus netra da c'hoari.
-play2-preflight-too-large = Al lec'h a ra { $size } MB; Roblox a zegemer { $max } MB d'ar muiañ dre Open Cloud.
-play2-preflight-incomplete-one = { $n } skouer { $class } a c'hallfe bezañ embannet diglok dre Open Cloud.
-play2-preflight-incomplete-other = { $n } skouer { $class } a c'hallfe bezañ embannet diglok dre Open Cloud.
-play2-preflight-incomplete-two = { $n } skouer { $class } a c'hallfe bezañ embannet diglok dre Open Cloud.
-play2-preflight-incomplete-few = { $n } skouer { $class } a c'hallfe bezañ embannet diglok dre Open Cloud.
-play2-preflight-incomplete-many = { $n } a skouerioù { $class } a c'hallfe bezañ embannet diglok dre Open Cloud.
+play2-preflight-too-large = Al lec'h a ra { $size } MB; Roblox a zegemer { $max } MB d'ar muiañ.
+play2-preflight-incomplete-one = { $n } skouer { $class } a c'hallfe bezañ embannet diglok.
+play2-preflight-incomplete-other = { $n } skouer { $class } a c'hallfe bezañ embannet diglok.
+play2-preflight-incomplete-two = { $n } skouer { $class } a c'hallfe bezañ embannet diglok.
+play2-preflight-incomplete-few = { $n } skouer { $class } a c'hallfe bezañ embannet diglok.
+play2-preflight-incomplete-many = { $n } a skouerioù { $class } a c'hallfe bezañ embannet diglok.
 
 # Dibenn C'hoari: linennoù Ec'hankad
 play2-connected = Kevreet ouzh ar server (handelv al lec'h { $version }).

@@ -155,6 +155,7 @@ impl GameSettingsWindow {
             self.team_create.web = web;
             self.load_team_create(cx);
             self.load_extras(cx);
+            self.load_lists(cx);
         }
     }
 

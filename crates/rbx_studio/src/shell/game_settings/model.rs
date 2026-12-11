@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use rbx_cloud::{ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate, Visibility};
+use rbx_cloud::{
+    ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate, ServerFill, Visibility,
+};
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -31,8 +33,12 @@ pub(super) enum CloudValue {
     Text(String),
     Bool(bool),
     Count(u32),
-    /// Private servers: `None` is off, `Some` their price in Robux.
+    /// Private servers and paid access: `None` is off, `Some` the price in
+    /// Robux.
     Price(Option<u32>),
+    Fill(ServerFill),
+    /// The experience's Avatar Settings, as the JSON text Roblox keeps.
+    Avatar(String),
     /// A read-only field, as words ("Public", "13+").
     Fixed(String),
 }
@@ -85,13 +91,21 @@ impl CloudDraft {
             CloudField::PlaceName => CloudValue::Text(remote.place.display_name.clone()),
             CloudField::PlaceDescription => CloudValue::Text(remote.place.description.clone()),
             CloudField::ServerSize => CloudValue::Count(remote.place.server_size),
+            CloudField::ServerFill => CloudValue::Fill(remote.place.server_fill),
+            CloudField::AllowCopying => CloudValue::Bool(remote.place.allow_copying),
             CloudField::Desktop => CloudValue::Bool(exp.desktop_enabled),
             CloudField::Mobile => CloudValue::Bool(exp.mobile_enabled),
             CloudField::Tablet => CloudValue::Bool(exp.tablet_enabled),
             CloudField::Console => CloudValue::Bool(exp.console_enabled),
             CloudField::Vr => CloudValue::Bool(exp.vr_enabled),
             CloudField::VoiceChat => CloudValue::Bool(exp.voice_chat_enabled),
+            CloudField::Camera => CloudValue::Bool(exp.camera_enabled),
+            CloudField::ChatGroups => CloudValue::Bool(exp.chat_groups_api_enabled),
+            CloudField::ThirdPartySales => CloudValue::Bool(exp.third_party_sales),
+            CloudField::ThirdPartyTeleports => CloudValue::Bool(exp.third_party_teleports),
             CloudField::PrivateServers => CloudValue::Price(exp.private_server_price_robux),
+            CloudField::PaidAccess => CloudValue::Price(exp.paid_access_price_robux),
+            CloudField::LiveAvatar => CloudValue::Avatar(exp.avatar_settings.clone()),
             CloudField::Visibility => CloudValue::Fixed(match &exp.visibility {
                 Visibility::Public => t!("gamesettings3-public").to_string(),
                 Visibility::Private => t!("gamesettings3-private").to_string(),
@@ -166,8 +180,24 @@ impl CloudDraft {
                 (CloudField::Console, CloudValue::Bool(b)) => exp.console_enabled = Some(*b),
                 (CloudField::Vr, CloudValue::Bool(b)) => exp.vr_enabled = Some(*b),
                 (CloudField::VoiceChat, CloudValue::Bool(b)) => exp.voice_chat_enabled = Some(*b),
+                (CloudField::Camera, CloudValue::Bool(b)) => exp.camera_enabled = Some(*b),
+                (CloudField::ChatGroups, CloudValue::Bool(b)) => {
+                    exp.chat_groups_api_enabled = Some(*b)
+                }
+                (CloudField::ThirdPartySales, CloudValue::Bool(b)) => {
+                    exp.third_party_sales = Some(*b)
+                }
+                (CloudField::ThirdPartyTeleports, CloudValue::Bool(b)) => {
+                    exp.third_party_teleports = Some(*b)
+                }
                 (CloudField::PrivateServers, CloudValue::Price(p)) => {
                     exp.private_server_price_robux = Some(*p)
+                }
+                (CloudField::PaidAccess, CloudValue::Price(p)) => {
+                    exp.paid_access_price_robux = Some(*p)
+                }
+                (CloudField::LiveAvatar, CloudValue::Avatar(text)) => {
+                    exp.avatar_settings = Some(text.clone())
                 }
                 _ => {}
             }
@@ -186,10 +216,22 @@ impl CloudDraft {
                     target.description.get_or_insert_with(|| t.clone());
                 }
                 (CloudField::ServerSize, CloudValue::Count(n)) => target.server_size = Some(*n),
+                (CloudField::ServerFill, CloudValue::Fill(f)) => target.server_fill = Some(*f),
+                (CloudField::AllowCopying, CloudValue::Bool(b)) => target.allow_copying = Some(*b),
                 _ => {}
             }
         }
         out
+    }
+}
+
+/// The most slots a place may keep free for friends, `size` being its
+/// server size: one short of full, and never past 20. Measured on the Play
+/// sandbox: Roblox stores 20 when asked for 29 slots of 30, and 9 of 10.
+pub(super) fn max_reserved_slots(size: Option<CloudValue>) -> u32 {
+    match size {
+        Some(CloudValue::Count(n)) => n.saturating_sub(1).min(20),
+        _ => 0,
     }
 }
 

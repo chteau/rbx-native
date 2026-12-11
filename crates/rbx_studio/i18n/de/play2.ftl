@@ -44,9 +44,9 @@ play2-warn-prints = { $name } konnte nicht darauf vorbereitet werden, Tabellen a
 play2-warn-marks = { $name } konnte nicht für Spieltest-Markierungen vorbereitet werden ({ $err }); seine rbxnative.mark-Aufrufe werden in diesem Test übersprungen.
 play2-warn-touches = { $name } verwendet UserInputService, konnte aber nicht für simulierte Berührungen vorbereitet werden ({ $err }); auf einem simulierten Touch-Gerät sieht es in diesem Test die Maus.
 play2-no-instances = Der Ort hat keine Instanzen, es gibt also nichts zu spielen.
-play2-preflight-too-large = Der Ort ist { $size } MB groß; Roblox akzeptiert über Open Cloud höchstens { $max } MB.
-play2-preflight-incomplete-one = { $n } { $class }-Instanz wird über Open Cloud möglicherweise unvollständig veröffentlicht.
-play2-preflight-incomplete-other = { $n } { $class }-Instanzen werden über Open Cloud möglicherweise unvollständig veröffentlicht.
+play2-preflight-too-large = Der Ort ist { $size } MB groß; Roblox akzeptiert höchstens { $max } MB.
+play2-preflight-incomplete-one = { $n } { $class }-Instanz wird möglicherweise unvollständig veröffentlicht.
+play2-preflight-incomplete-other = { $n } { $class }-Instanzen werden möglicherweise unvollständig veröffentlicht.
 
 # Play session: Output rows
 play2-connected = Mit dem Server verbunden (Ortsversion { $version }).

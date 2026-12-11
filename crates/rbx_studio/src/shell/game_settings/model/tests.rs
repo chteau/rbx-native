@@ -8,6 +8,8 @@ fn place(name: &str, root: bool) -> PlaceSettings {
         display_name: name.to_string(),
         description: format!("{name} description"),
         server_size: 50,
+        server_fill: rbx_cloud::ServerFill::Automatic,
+        allow_copying: false,
         root,
     }
 }
@@ -20,7 +22,14 @@ fn remote(place_id: u64) -> Remote {
             visibility: Visibility::Public,
             age_rating: Some("13_PLUS".to_string()),
             voice_chat_enabled: false,
+            camera_enabled: false,
+            chat_groups_api_enabled: false,
             private_server_price_robux: None,
+            paid_access_price_robux: None,
+            friends_only: false,
+            third_party_sales: false,
+            third_party_teleports: false,
+            avatar_settings: String::new(),
             desktop_enabled: true,
             mobile_enabled: true,
             tablet_enabled: true,

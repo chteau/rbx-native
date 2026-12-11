@@ -5,7 +5,8 @@
 //! place as one undo step. Team Create's switch and session list, and
 //! Security's Allow Mesh / Image APIs, run as the editor's Roblox sign-in
 //! instead (`team_create`), and so do the icon, thumbnails, genre,
-//! Playability and Studio's API access (`extras`).
+//! Playability and Studio's API access (`extras`), and the languages,
+//! passes and developer products (`lists`).
 //!
 //! Like Version History, the window keeps no copy of the link: it reads it
 //! from `links.json` when it opens and whenever `roblox.changes` moves.
@@ -28,6 +29,7 @@ mod catalog;
 mod extras;
 mod fetch;
 mod inputs;
+mod lists;
 mod media;
 mod model;
 mod save;
@@ -36,6 +38,7 @@ mod view;
 
 use catalog::{CloudField, Tab};
 use extras::Extras;
+use lists::{ItemPart, Lists};
 use model::{CloudDraft, CloudValue, LocalDraft};
 use team_create::TeamCreate;
 
@@ -44,9 +47,10 @@ const HEIGHT: f32 = 640.;
 const MIN_WIDTH: f32 = 640.;
 const MIN_HEIGHT: f32 = 440.;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 enum Loading {
     /// No link, or loaded.
+    #[default]
     Idle,
     Busy,
     Failed(String),
@@ -66,6 +70,8 @@ enum InputKey {
     Local(usize),
     /// Game Settings > Access's username box.
     Share,
+    /// A pass's or product's name, description or price.
+    Item(rbx_cloud::SaleKind, u64, ItemPart),
 }
 
 pub(crate) struct GameSettingsWindow {
@@ -81,6 +87,7 @@ pub(crate) struct GameSettingsWindow {
     generation: u64,
     team_create: TeamCreate,
     extras: Extras,
+    lists: Lists,
     inputs: BTreeMap<InputKey, Entity<InputState>>,
     /// Inputs whose text doesn't parse, with why; Save waits for none.
     invalid: BTreeMap<InputKey, String>,
@@ -219,6 +226,7 @@ impl GameSettingsWindow {
             generation: 0,
             team_create: TeamCreate::new(session),
             extras: Extras::default(),
+            lists: Lists::default(),
             inputs,
             invalid: BTreeMap::new(),
             reseed: true,
@@ -251,6 +259,7 @@ impl GameSettingsWindow {
     fn load(&mut self, cx: &mut Context<Self>) {
         self.load_team_create(cx);
         self.load_extras(cx);
+        self.load_lists(cx);
         self.generation += 1;
         let generation = self.generation;
         let Some(link) = self.link.clone() else {
@@ -302,5 +311,6 @@ impl GameSettingsWindow {
             || self.local.is_dirty()
             || self.team_create.is_dirty()
             || self.extras.is_dirty()
+            || self.lists.is_dirty()
     }
 }

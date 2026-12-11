@@ -30,6 +30,8 @@ mod games;
 pub mod heartbeats;
 mod inventory;
 pub mod keyring;
+mod localization;
+mod monetization;
 mod new_experience;
 mod parallel;
 mod places;
@@ -72,11 +74,18 @@ pub use experience_media::{
     delete_experience_thumbnail, experience_icon, experience_thumbnails, upload_experience_icon,
     upload_experience_thumbnail, ExperienceIcon, Thumbnail, MAX_THUMBNAILS,
 };
-pub use experience_settings::{ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate};
+pub use experience_settings::{
+    ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate, ServerFill,
+};
 pub use experiences::{Experience, Experiences, Group};
 pub use game_icon::{GameIcon, Moderation};
 pub use games::{Creator, CreatorKind, GameSummary};
 pub use inventory::{InventoryAsset, InventoryPage};
+pub use localization::{
+    creator_languages, localization, set_automatic_translation, set_source_language,
+    set_supported_languages, Language, Localization, SupportedLanguage,
+};
+pub use monetization::{sale_items, update_sale_item, SaleItem, SaleKind, SaleUpdate};
 pub use new_experience::{
     create_experience, creator_groups, name_experience, own_experiences, CreatedExperience,
     CreatorGroup, OwnExperience,

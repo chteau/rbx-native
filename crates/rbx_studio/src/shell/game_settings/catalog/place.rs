@@ -1,6 +1,6 @@
 //! The settings that aren't on the live experience: the instance
-//! properties of the open place file ([`LocalField`]) and the ones Open
-//! Cloud can't reach at all ([`Unreachable`]), each with the reason.
+//! properties of the open place file ([`LocalField`]) and the ones this
+//! window can't change at all ([`Unreachable`]), each with the reason.
 
 use super::Tab;
 
@@ -170,68 +170,15 @@ pub(in crate::shell::game_settings) struct Unreachable {
     pub(in crate::shell::game_settings) reason: &'static str,
 }
 
-const NO_FIELD: &str = key!("gamesettings2-reason-no-field");
-const COOKIE_ONLY: &str = key!("gamesettings2-reason-cookie-only");
-
 pub(in crate::shell::game_settings) const UNREACHABLE: &[Unreachable] = &[
-    Unreachable {
-        tab: Tab::Communication,
-        label: key!("gamesettings2-camera"),
-        reason: NO_FIELD,
-    },
-    Unreachable {
-        tab: Tab::Communication,
-        label: key!("gamesettings2-microphone"),
-        reason: NO_FIELD,
-    },
-    Unreachable {
-        tab: Tab::Communication,
-        label: key!("gamesettings2-groups-apis"),
-        reason: NO_FIELD,
-    },
-    Unreachable {
-        tab: Tab::Permissions,
-        label: key!("gamesettings2-collaborators"),
-        reason: key!("gamesettings2-collaborators-reason"),
-    },
     Unreachable {
         tab: Tab::Permissions,
         label: key!("gamesettings2-friends-only"),
-        reason: COOKIE_ONLY,
+        reason: key!("gamesettings5-friends-only-reason"),
     },
     Unreachable {
-        tab: Tab::Monetization,
-        label: key!("gamesettings2-paid-access"),
-        reason: COOKIE_ONLY,
-    },
-    Unreachable {
-        tab: Tab::Monetization,
-        label: key!("gamesettings2-passes"),
-        reason: key!("gamesettings2-passes-reason"),
-    },
-    Unreachable {
-        tab: Tab::Localization,
-        label: key!("gamesettings2-languages"),
-        reason: key!("gamesettings2-languages-reason"),
-    },
-    Unreachable {
-        tab: Tab::Localization,
-        label: key!("gamesettings2-translation"),
-        reason: key!("gamesettings2-translation-reason"),
-    },
-    Unreachable {
-        tab: Tab::Avatar,
-        label: key!("gamesettings2-live-avatar"),
-        reason: key!("gamesettings2-live-avatar-reason"),
-    },
-    Unreachable {
-        tab: Tab::Security,
-        label: key!("gamesettings2-third-party-sales"),
-        reason: NO_FIELD,
-    },
-    Unreachable {
-        tab: Tab::Places,
-        label: key!("gamesettings2-server-fill"),
-        reason: COOKIE_ONLY,
+        tab: Tab::Permissions,
+        label: key!("gamesettings5-group-roles"),
+        reason: key!("gamesettings5-group-roles-reason"),
     },
 ];

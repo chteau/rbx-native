@@ -11,13 +11,13 @@ gamesettings-tab-avatar = Avatar
 gamesettings-tab-security = Sicherheit
 gamesettings-tab-places = Orte
 gamesettings-tab-basic-info-subtitle = Wie das Erlebnis gelistet wird und welche Geräte beitreten können.
-gamesettings-tab-communication-subtitle = Voice-Chat und die Sprachvorgaben, die dieser Ort einrichtet.
+gamesettings-tab-communication-subtitle = Voice-Chat, Kamera und Chatgruppen, und die Sprachvorgaben, die dieser Ort einrichtet.
 gamesettings-tab-permissions-subtitle = Wer spielen und wer bearbeiten darf.
-gamesettings-tab-monetization-subtitle = Private Server und kostenpflichtiger Zugang.
+gamesettings-tab-monetization-subtitle = Private Server, kostenpflichtiger Zugang, Pässe und Entwicklerprodukte.
 gamesettings-tab-localization-subtitle = Sprachen und automatische Übersetzung.
-gamesettings-tab-avatar-subtitle = Die Avatar-Vorgaben, die diese Ortsdatei enthält.
+gamesettings-tab-avatar-subtitle = Die Avatar-Vorgaben dieser Ortsdatei, und die der Erfahrung.
 gamesettings-tab-security-subtitle = Worauf Skripte in diesem Ort zugreifen dürfen.
-gamesettings-tab-places-subtitle = Name, Beschreibung und Servergröße des verknüpften Orts.
+gamesettings-tab-places-subtitle = Name, Beschreibung, Servergröße, Serverfüllung und Kopieren des verknüpften Orts.
 
 # Cloud fields
 gamesettings-field-name = Name
@@ -38,7 +38,7 @@ gamesettings-field-name-describe = Wird in den Root-Ort geschrieben; Roblox list
 gamesettings-field-age-rating-describe = Wird von Roblox anhand des Fragebogens zur Alterseinstufung festgelegt.
 gamesettings-field-device-describe = Ob Spieler auf diesem Gerät beitreten können.
 gamesettings-field-voice-chat-describe = Laufende Server behalten die alte Einstellung bis zum Neustart.
-gamesettings-field-visibility-describe = Open Cloud kann dies nur lesen. Melden Sie sich bei Roblox an (Einstellungen › Konto), um es hier zu ändern.
+gamesettings-field-visibility-describe = Wer die Erfahrung finden und ihr beitreten kann.
 gamesettings-field-private-servers-describe = Das Deaktivieren schließt alle privaten Server; ein neuer Preis kündigt deren Abonnements.
 gamesettings-field-place-text-describe = Beim Root-Ort identisch mit den Basisinfos.
 gamesettings-field-server-size-describe = Spieler pro Server. Voice-Chat erfordert 100 oder weniger.

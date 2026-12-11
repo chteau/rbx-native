@@ -25,6 +25,9 @@ pub(super) fn default(name: &str) -> Variant {
             z: 1.0,
         }),
         "LimitBounds" => super::vector([0.0; 3]),
+        // Every Avatar Settings save Studio 0.750 sent carried these two.
+        "HitboxSize" => super::vector([2.0, 5.5, 1.0]),
+        "BodyPartsCollidableOnDeath" => Variant::Bool(true),
         "AvatarType" | "LegacyCollisionMode" | "LimitMethod" => Variant::Enum(1),
         _ if name.starts_with("Enable") || name == "KeepPlayerHead" => Variant::Bool(true),
         _ if name.ends_with("Enabled") => Variant::Bool(false),
