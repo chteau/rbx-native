@@ -29,6 +29,7 @@ mod game_icon;
 mod games;
 pub mod heartbeats;
 mod inventory;
+mod join_ticket;
 pub mod keyring;
 mod new_experience;
 mod parallel;
