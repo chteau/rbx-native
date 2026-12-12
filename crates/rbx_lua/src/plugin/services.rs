@@ -206,7 +206,7 @@ fn user_input_service(lua: &Lua, key: &str) -> Result<Value> {
                 y,
             }))
         }),
-        "IsKeyDown" => func(lua, |_, _: MultiValueRest| Ok(false)),
+        "IsKeyDown" | "IsModifierKeyDown" => func(lua, |_, _: MultiValueRest| Ok(false)),
         "IsMouseButtonPressed" => func(lua, |lua, (_, button): (Value, Value)| {
             let (_, pressed) = super::events::pointer_state(lua);
             let text = button.to_string()?;
@@ -389,7 +389,8 @@ fn run_service(lua: &Lua, key: &str) -> Result<Value> {
     match key {
         "BindToRenderStep" => render_step(lua, false),
         "UnbindFromRenderStep" => render_step(lua, true),
-        "Heartbeat" | "RenderStepped" | "Stepped" => signal(lua, "RunService", key),
+        "Heartbeat" | "RenderStepped" | "Stepped" | "PreRender" | "PreAnimation"
+        | "PreSimulation" | "PostSimulation" => signal(lua, "RunService", key),
         "Run" | "Pause" | "Stop" => {
             use crate::plugin::api::StudioAction;
             let action = match key {

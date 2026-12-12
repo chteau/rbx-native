@@ -213,7 +213,7 @@ fn parent_target(value: &Value) -> Result<Option<Ref>> {
 }
 
 /// An `Instance` argument as a referent; `nil` and non-instances give `None`.
-fn instance_arg(value: &Value) -> Result<Option<Ref>> {
+pub(crate) fn instance_arg(value: &Value) -> Result<Option<Ref>> {
     match value {
         Value::UserData(data) if data.is::<LuaInstance>() => {
             Ok(Some(data.borrow::<LuaInstance>()?.referent))
