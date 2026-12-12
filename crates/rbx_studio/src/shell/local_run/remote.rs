@@ -178,33 +178,6 @@ impl RemotePlay {
 }
 
 /// `shown` (a collaborator's tab on the host) as the frame their editor
-/// gets; the ops are the session's to fill in.
-pub(super) fn frame_of(shown: &Shown) -> Frame {
-    Frame {
-        camera: shown.camera,
-        mouse: shown.mouse,
-        player_gui: shown.player_gui,
-        core: shown.core.clone(),
-        chat: shown.chat.clone(),
-        notices: shown.notices.clone(),
-        dialog: shown.dialog.clone(),
-        bursts: shown.bursts.clone(),
-        rows: shown
-            .rows
-            .iter()
-            .flat_map(|(_, output)| {
-                output
-                    .lines()
-                    .iter()
-                    .zip(output.kinds())
-                    .map(|(line, kind)| (*kind, line.clone()))
-            })
-            .collect(),
-        paused: shown.paused,
-        ..Frame::default()
-    }
-}
-
 /// KB/s for `bytes` over `seconds`.
 fn rate(bytes: u64, seconds: f64) -> f64 {
     bytes as f64 / seconds.max(0.001) / 1000.0
@@ -353,8 +326,8 @@ impl Shell {
         if let Some(guest) = remote.guest.as_ref().filter(|g| g.joined()) {
             remote.send_up(guest.host, &Up::Resync);
         }
-        if let Some(run) = self.play.live.local.running.as_mut() {
-            run.remote.resync(None);
+        if let Some(run) = self.play.live.local.running.as_ref() {
+            run.worker.post(|side| side.remote.resync(None));
         }
     }
 
@@ -400,7 +373,41 @@ impl Shell {
             }
             return;
         };
-        match run.remote.receive(&mut run.session, from, up) {
+        let received = run.worker.ask(move |side| {
+            let event = side.remote.receive(&mut side.session, from, up);
+            if let Some(wire::Event::Purchase { player, bought }) = &event {
+                if side.prompts.front().is_some_and(|p| p.player == *player) {
+                    if let Some(prompt) = side.prompts.pop_front() {
+                        side.session.purchase_finished(&prompt, *bought);
+                    }
+                }
+            }
+            (event, side.status())
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok((event, status)) = received.await else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.remote_host_received(event, status, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// What a collaborator's message did to the session.
+    fn remote_host_received(
+        &mut self,
+        event: Option<wire::Event>,
+        status: super::Status,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        run.status.offers = status.offers;
+        run.status.afar = status.afar;
+        match event {
             Some(wire::Event::Offered(name)) => {
                 push_row(
                     &mut self.output,
@@ -419,15 +426,7 @@ impl Shell {
                 self.local_run_exit_player(player, cx);
                 self.local_run_notify_tabs(cx);
             }
-            Some(wire::Event::Purchase { player, bought })
-                if run.prompts.front().is_some_and(|p| p.player == player) =>
-            {
-                if let Some(prompt) = run.prompts.pop_front() {
-                    run.session.purchase_finished(&prompt, bought);
-                }
-            }
-            Some(wire::Event::Purchase { .. }) => {}
-            None => {}
+            Some(wire::Event::Purchase { .. }) | None => {}
         }
     }
 
@@ -437,13 +436,8 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_ref() else {
             return;
         };
-        let offers: Vec<(u64, String)> = run
-            .remote
-            .offers
-            .iter()
-            .map(|o| (o.from, o.name.clone()))
-            .collect();
-        let afar: Vec<Ref> = run.remote.guests.iter().map(|g| g.player).collect();
+        let offers = run.status.offers.clone();
+        let afar = run.status.afar.clone();
         for window in &run.windows {
             let Some(shell) = window.shell.upgrade() else {
                 continue;
@@ -474,15 +468,55 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        let accepted = if run.session.clients.len() >= MAX_PLAYERS {
-            run.remote.decline(from);
-            Err(tn!(MAX_PLAYERS, "localrun3-session-full"))
-        } else {
-            run.remote.accept(&mut run.session, from)
+        let full = run.status.clients.len() >= MAX_PLAYERS;
+        let accepted = run.worker.ask(move |side| {
+            let accepted = if full {
+                side.remote.decline(from);
+                Err(tn!(MAX_PLAYERS, "localrun3-session-full"))
+            } else {
+                side.remote
+                    .accept(&mut side.session, from)
+                    .map(|(i, welcome)| (side.session.clients[i].name.clone(), welcome))
+            };
+            if accepted.is_ok() {
+                for client in &mut side.session.clients {
+                    client.sim.watch_view_changes();
+                }
+            }
+            (accepted, side.status())
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok((accepted, status)) = accepted.await else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.local_run_accepted(from, accepted, status, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// A collaborator's offer accepted on the session's thread (or not).
+    fn local_run_accepted(
+        &mut self,
+        from: u64,
+        accepted: Result<(String, Down), String>,
+        status: super::Status,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
         };
+        // Newer frames may have shown already: only what the accept added.
+        for client in status.clients {
+            if !run.status.clients.contains(&client) {
+                run.status.clients.push(client);
+            }
+        }
+        run.status.offers = status.offers;
+        run.status.afar = status.afar;
         let answer = match accepted {
-            Ok((i, welcome)) => {
-                let name = run.session.clients[i].name.clone();
+            Ok((name, welcome)) => {
                 push_row(
                     &mut self.output,
                     Feedback::Info(t!("localrun3-joined-remote", name = name)),
@@ -510,15 +544,14 @@ impl Shell {
         cx.notify();
     }
 
-    /// After a teleport: the collaborators who came along join the new
-    /// session, each welcomed into it on the connection they still have,
-    /// in a tab of their own again.
-    pub(super) fn local_run_arrive_remote(&mut self, cx: &mut Context<Self>) {
-        let Some(run) = self.play.live.local.running.as_mut() else {
-            return;
-        };
-        let carried = std::mem::take(&mut run.carried);
-        let arrived = run.remote.arrive(&mut run.session, carried);
+    /// After a teleport: the collaborators who came along joined the new
+    /// session, each welcomed into it on the connection they still have
+    /// (`arrived`), in a tab of their own again.
+    pub(super) fn local_run_arrive_remote(
+        &mut self,
+        arrived: Vec<(u64, Down)>,
+        cx: &mut Context<Self>,
+    ) {
         for (to, down) in &arrived {
             let line = match down {
                 Down::Welcome { name, .. } => {
@@ -550,9 +583,22 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        let no = run.remote.decline(from);
-        self.play.live.local.remote.send_down(from, &no);
-        self.local_run_notify_tabs(cx);
+        let declined = run
+            .worker
+            .ask(move |side| (side.remote.decline(from), side.status()));
+        cx.spawn(async move |this, cx| {
+            let Ok((no, status)) = declined.await else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| {
+                if let Some(run) = shell.play.live.local.running.as_mut() {
+                    run.status.offers = status.offers;
+                }
+                shell.play.live.local.remote.send_down(from, &no);
+                shell.local_run_notify_tabs(cx);
+            });
+        })
+        .detach();
     }
 
     // --- The collaborator's side ---
@@ -755,7 +801,11 @@ impl Shell {
         } else if reset {
             let dom = guest.viewer.dom_rc().borrow().clone();
             if let Some(shell) = guest.shell.upgrade() {
-                shell.update(cx, |shell, cx| shell.local_run_resync(&dom, true, cx));
+                shell.update(cx, |shell, cx| {
+                    let changes = super::changes_between(&shell.dom, &dom);
+                    let snapshots = dom.snapshot(&changes);
+                    shell.local_run_resync(dom, changes, snapshots, true, cx);
+                });
             }
         }
         let traffic = self.play.live.local.remote.traffic();
@@ -814,10 +864,12 @@ impl Shell {
                 ..Default::default()
             }
         });
+        let changes = super::dedupe(changes);
+        let snapshots = super::frame::snapshots(&guest.viewer.dom_rc().borrow(), &changes);
         let view = Shown {
             perf,
             authority: None,
-            dom: guest.viewer.dom_rc(),
+            snapshots,
             changes,
             input: true,
             client: true,

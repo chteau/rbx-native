@@ -3,7 +3,6 @@
 //! the input tools playing the player's client. The legacy client's
 //! equivalents go through its probe (`shell::play`).
 
-use std::cell::Ref as CellRef;
 use std::sync::mpsc;
 
 use gpui_kit::Context;
@@ -65,7 +64,7 @@ impl Shell {
     /// The peer MCP's Client means: the shown player, else the first.
     fn local_run_mcp_client(&self) -> Option<Peer> {
         let run = self.play.live.local.running.as_ref()?;
-        if !run.playing || run.session.clients.is_empty() {
+        if !run.playing || run.status.clients.is_empty() {
             return None;
         }
         Some(match run.view {
@@ -75,14 +74,18 @@ impl Shell {
     }
 
     /// The Client (`client`) or Server tree of the Local Run, for the tree
-    /// tools.
-    pub(in crate::shell) fn local_run_mcp_dom(&self, client: bool) -> Option<CellRef<'_, WeakDom>> {
+    /// tools: the one this window shows, else the session's copy of it as
+    /// of the last frame.
+    pub(in crate::shell) fn local_run_mcp_dom(&self, client: bool) -> Option<&WeakDom> {
         let peer = match client {
             true => self.local_run_mcp_client()?,
             false => Peer::Server,
         };
         let run = self.play.live.local.running.as_ref()?;
-        run.session.sim(peer).map(|sim| sim.dom())
+        if !run.windowed && run.view == peer {
+            return Some(&self.dom);
+        }
+        run.mcp.iter().find(|(p, _)| *p == peer).map(|(_, dom)| dom)
     }
 
     /// execute_luau on the Local Run's client or server.
@@ -90,17 +93,48 @@ impl Shell {
         &mut self,
         client: bool,
         code: &str,
+        cx: &mut Context<Self>,
     ) -> Result<rbx_lua::Reported, String> {
         let peer = match client {
             true => self.local_run_mcp_client(),
             false => Some(Peer::Server),
         };
-        let run = self.play.live.local.running.as_ref();
-        let sim = peer.zip(run).and_then(|(peer, run)| run.session.sim(peer));
-        let sim = sim.ok_or_else(|| "the game is not running".to_owned())?;
-        Ok(sim
-            .vm()
-            .start_reported(code, rbx_play::exec::PROBE_SERIALIZE))
+        let peer = peer.ok_or_else(|| "the game is not running".to_owned())?;
+        self.local_run_start_reported(peer, code, rbx_play::exec::PROBE_SERIALIZE, cx)
+            .ok_or_else(|| "the game is not running".to_owned())
+    }
+
+    /// Starts `code` in `peer` on the session's thread; what it reports
+    /// lands in the returned slot, now if it finished at once, else with
+    /// the frame it finishes on.
+    fn local_run_start_reported(
+        &mut self,
+        peer: Peer,
+        code: &str,
+        serialize: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<rbx_lua::Reported> {
+        let run = self.play.live.local.running.as_mut()?;
+        let reported = rbx_lua::Reported::default();
+        let id = run.next_ask;
+        run.next_ask += 1;
+        run.asks.insert(id, reported.clone());
+        let code = code.to_owned();
+        let started = run
+            .worker
+            .ask(move |side| side.start_reported(id, peer, &code, serialize));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Some(answer)) = started.await {
+                let _ = this.update(cx, |shell, _| {
+                    let run = shell.play.live.local.running.as_mut();
+                    if let Some(reported) = run.and_then(|run| run.asks.remove(&id)) {
+                        *reported.borrow_mut() = Some(answer);
+                    }
+                });
+            }
+        })
+        .detach();
+        Some(reported)
     }
 
     /// The input tools' way into the player shown in this window's 3D view.
@@ -191,9 +225,8 @@ impl Shell {
                 Err(err) => return Some(Err(err)),
             };
             let peer = self.local_run_mcp_client()?;
-            let run = self.play.live.local.running.as_ref()?;
-            let sim = run.session.sim(peer)?;
-            return Some(Ok(Some(sim.vm().start_reported(&source, TOSTRING))));
+            let reported = self.local_run_start_reported(peer, &source, TOSTRING, cx)?;
+            return Some(Ok(Some(reported)));
         }
         let answer = self.viewport.update(cx, |viewport, cx| match step {
             LocalStep::Size => {

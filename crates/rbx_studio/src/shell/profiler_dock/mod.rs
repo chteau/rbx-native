@@ -36,7 +36,7 @@ use report::{report, Report};
 pub(crate) struct OpenMicroProfiler;
 
 /// Frames the chart shows, the newest on the right.
-const SHOWN: usize = 240;
+pub(crate) const SHOWN: usize = 240;
 /// One 60 Hz frame, the chart's guide line.
 const BUDGET_MS: f64 = 1000.0 / 60.0;
 const CHART_H: f32 = 96.0;
@@ -164,53 +164,67 @@ impl Shell {
         if let Some(held) = &self.profiler.held {
             return held.clone();
         }
-        self.local_run_session()
-            .map(|s| {
-                let frames = s.frames();
-                frames
-                    .iter()
-                    .skip(frames.len().saturating_sub(SHOWN))
-                    .cloned()
-                    .collect()
-            })
+        self.local_run_status()
+            .map(|s| s.frames.clone())
             .unwrap_or_default()
     }
 
-    fn profiler_poll(&mut self) {
-        let peer = self.profiler.peer;
+    /// The picked peer, and whether its ScriptProfiler report is due again
+    /// (the session thread hands it back with a frame).
+    pub(in crate::shell) fn profiler_ask(&self) -> (Peer, bool) {
         let due = self.profiler.polled.is_none_or(|t| t.elapsed() >= POLL);
-        let Some(sim) = self.local_run_session().and_then(|s| s.sim(peer)) else {
-            return;
-        };
-        let profiler = sim.profiler();
-        let profiler = profiler.borrow();
-        if profiler.profiling() && due {
-            self.profiler.report = report(&profiler.data());
-            self.profiler.polled = Some(Instant::now());
-        }
+        (self.profiler.peer, due)
+    }
+
+    /// The picked peer's ScriptProfiler data, from the session's thread.
+    pub(in crate::shell) fn profiler_report(&mut self, data: &str) {
+        self.profiler.report = report(data);
+        self.profiler.polled = Some(Instant::now());
     }
 
     fn profiler_set_running(&mut self, on: bool, cx: &mut Context<Self>) {
         let (peer, frequency) = (self.profiler.peer, self.profiler.frequency);
-        let Some(sim) = self.local_run_session().and_then(|s| s.sim(peer)) else {
+        let Some(worker) = self.local_run_worker() else {
             return;
         };
-        let profiler = sim.profiler();
-        let mut profiler = profiler.borrow_mut();
+        let data = worker.ask(move |side| {
+            let profiler = side.session.sim(peer)?.profiler();
+            let mut profiler = profiler.borrow_mut();
+            if on {
+                profiler.start(frequency);
+                None
+            } else {
+                profiler.stop();
+                Some(profiler.data())
+            }
+        });
         if on {
-            profiler.start(frequency);
             self.profiler.polled = None;
-        } else {
-            profiler.stop();
-            self.profiler.report = report(&profiler.data());
         }
-        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let Ok(data) = data.await else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| {
+                if let Some(data) = data {
+                    shell.profiler_report(&data);
+                }
+                // The figures the button reads come with the next frame.
+                if let Some(status) = shell.local_run_status_mut() {
+                    if let Some(p) = status.peers.iter_mut().find(|p| p.peer == peer) {
+                        p.profiling = on;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn profiler_running(&self) -> bool {
-        self.local_run_session()
-            .and_then(|s| s.sim(self.profiler.peer))
-            .is_some_and(|sim| sim.profiler().borrow().profiling())
+        self.local_run_status()
+            .and_then(|s| s.peer(self.profiler.peer))
+            .is_some_and(|p| p.profiling)
     }
 
     pub(in crate::shell) fn micro_profiler_dock(
@@ -229,7 +243,7 @@ impl Shell {
             self.move_items(Panel::MicroProfiler),
             cx,
         );
-        if self.local_run_session().is_none() {
+        if self.local_run_status().is_none() {
             self.profiler.held = None;
             let empty = div()
                 .p(px(12.))
@@ -241,7 +255,6 @@ impl Shell {
                 Some(empty.into_any_element()),
             );
         }
-        self.profiler_poll();
         let frames = self.profiler_frames();
         let picked = self
             .profiler
@@ -276,12 +289,8 @@ impl Shell {
         let held = self.profiler.held.is_some();
         let running = self.profiler_running();
         let peers: Vec<Peer> = self
-            .local_run_session()
-            .map(|s| {
-                std::iter::once(Peer::Server)
-                    .chain((0..s.clients.len()).map(Peer::Client))
-                    .collect()
-            })
+            .local_run_status()
+            .map(|s| s.peers_list())
             .unwrap_or_default();
         h_flex()
             .px(px(8.))
@@ -358,16 +367,14 @@ impl Shell {
     }
 
     fn profiler_memory(&self) -> impl IntoElement {
-        let Some(session) = self.local_run_session() else {
+        let Some(status) = self.local_run_status() else {
             return v_flex();
         };
-        let peers =
-            std::iter::once(Peer::Server).chain((0..session.clients.len()).map(Peer::Client));
-        let rows = peers.filter_map(|peer| {
-            let sim = session.sim(peer)?;
-            let heap = sim.heap_bytes() as f64 / (1024.0 * 1024.0);
+        let rows = status.peers.iter().map(|figures| {
+            let peer = figures.peer;
+            let heap = figures.heap as f64 / (1024.0 * 1024.0);
             let heap = format!("{heap:.2}");
-            let line = match sim.profiler().borrow().memory_category() {
+            let line = match &figures.category {
                 Some(category) => t!(
                     "profilerdock-heap-category",
                     peer = peer_label(peer),
@@ -376,7 +383,7 @@ impl Shell {
                 ),
                 None => t!("profilerdock-heap", peer = peer_label(peer), heap = heap),
             };
-            Some(small(line))
+            small(line)
         });
         v_flex()
             .px(px(8.))

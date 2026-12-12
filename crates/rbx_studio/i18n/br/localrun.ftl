@@ -38,6 +38,7 @@ localrun-purchase-text = { $who } a fell dezhañ prenañ { $what }. Un amprou eo
 # Kemennadennoù an ec'hankad
 localrun-getting-avatar = C'hoari: o tapout hoc'h avatar…
 localrun-start-failed = N’eus ket bet gallet loc'hañ Local Run: { $why }
+localrun-session-lost = Paouezet eo an dalc’h Local Run da labourat, echu eo ar c’hoari
 localrun-clients-started = Servijer & Kliantoù loc'het
 localrun-play-started = C'hoari loc'het
 localrun-run-started = Local Run loc'het
