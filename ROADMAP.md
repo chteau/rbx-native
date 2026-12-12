@@ -3607,6 +3607,21 @@ Roséline"), and stays until 1.0.0.
     Sober (the probe, live tree, stats and the new Output line). Whether
     the server `fps` metric (a `Heartbeat` count) stays meaningful under
     `UseFixedSimulation` is likewise unchecked.
+- [x] **Multiple client views**: Test › Players picks one or two clients
+  for the sandbox Play. The second joins the first one's server (its JobId
+  from the probe's hello) as another account signed in under Settings ›
+  Account, through a join ticket (`auth.roblox.com/v1/authentication-ticket`
+  and a `roblox-player:` launch with `RequestGameJob`), in Roséline beside
+  Sober. Both embed in the 3D view's place and Test › Players switches
+  which one shows; client prints carry the player, so Output tags them
+  Client 1 and Client 2 and the context picker filters each; Stop closes
+  both. Measured 2026-12-12: Sober refuses a second copy ("An instance of
+  Sober is already running"), so two is the most this machine's clients
+  run, while one client on a baseplate took 0.8 of a core and 0.95 GB.
+  Live-checked with one client and one account (numbered Output, the
+  filter, the "needs another account" warning, Stop); the second client's
+  live join waits on a second signed-in account and on Roséline being free
+  to test (see `docs/research/play-sandbox/multi-instance.md`).
 
 ### Local Run (`rbx_sim`, `rbx_lua::server`, `shell::local_run`)
 Our own Roblox runtime, written from scratch. It graduated out of Beta
@@ -4621,14 +4636,12 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   and virtual texturing are renderer work.
 
 #### Play / Test
-- [ ] ⚠️ **Multiple client views** (Late 2026), **Teleports in Studio** and
-  **on-device testing** (both Early 2027), and **early testing** with up to
-  10 friends (Late 2026). All four ride on the
-  [sandbox Play](#play--test-workflow). Locally, Local Run already covers
-  the first two (Server & Clients with up to 8 players, teleports between
-  mapped places) and collaborators joining a run as players.
-  - Multiple clients means several real clients joined to the same sandbox
-    server. Each mirror `LocalScript` already reports its own state.
+- [ ] ⚠️ **Teleports in Studio** and **on-device testing** (both Early
+  2027), and **early testing** with up to 10 friends (Late 2026). All three
+  ride on the [sandbox Play](#play--test-workflow), like its multiple
+  client views (see "What's been implemented" → Play / Test). Locally,
+  Local Run already covers teleports between mapped places and
+  collaborators joining a run as players.
   - Teleports need a second sandbox place in the same universe.
   - On-device testing works because the sandbox is already a real published
     place a phone can join. Debugging it from the editor goes through the
