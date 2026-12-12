@@ -411,6 +411,7 @@ fn log(side: Side, level: LogLevel, time: f64) -> Uplink {
         time,
         parts: vec![],
         origin: None,
+        user_id: None,
     }
 }
 

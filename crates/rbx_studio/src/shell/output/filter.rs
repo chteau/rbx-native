@@ -66,6 +66,9 @@ pub(crate) enum ContextFilter {
     Server,
     Client,
     UserPlugin,
+    /// One of several sandbox clients, by its number (see
+    /// `game::GameMessage::client`).
+    ClientNumber(u8),
 }
 
 impl ContextFilter {
@@ -91,11 +94,20 @@ impl ContextFilter {
                 Some(game::Context::Client | game::Context::LocalRun)
             ),
             ContextFilter::UserPlugin => entry.is_plugin(),
+            ContextFilter::ClientNumber(n) => entry.client() == Some(n),
         }
     }
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> String {
         match self {
+            ContextFilter::ClientNumber(n) => client_label(n),
+            fixed => fixed.fixed_label().to_owned(),
+        }
+    }
+
+    fn fixed_label(self) -> &'static str {
+        match self {
+            ContextFilter::ClientNumber(_) => t!("output-context-client"),
             ContextFilter::All => t!("output-context-all"),
             ContextFilter::Edit => t!("output-context-edit"),
             ContextFilter::Server => t!("output-context-server"),
@@ -103,4 +115,9 @@ impl ContextFilter {
             ContextFilter::UserPlugin => t!("output-context-user-plugin"),
         }
     }
+}
+
+/// "Client 2": a numbered sandbox client, as its rows and the picker name it.
+pub(crate) fn client_label(n: u8) -> String {
+    t!("output-context-client-n", n = n)
 }

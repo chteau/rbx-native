@@ -202,10 +202,11 @@ fn game_row(
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tag_color)
-                .child(match context {
-                    game::Context::Server => t!("output-context-server"),
-                    game::Context::Client => t!("output-context-client"),
-                    game::Context::LocalRun => t!("output-context-local-run"),
+                .child(match (context, message.client) {
+                    (game::Context::Client, Some(n)) => super::filter::client_label(n),
+                    (game::Context::Server, _) => t!("output-context-server").to_owned(),
+                    (game::Context::Client, None) => t!("output-context-client").to_owned(),
+                    (game::Context::LocalRun, _) => t!("output-context-local-run").to_owned(),
                 }),
         );
     }

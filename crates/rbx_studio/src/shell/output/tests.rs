@@ -434,6 +434,28 @@ fn the_context_filter_splits_edit_server_and_client() {
     assert_eq!(client.context(), Some(game::Context::Client));
 }
 
+#[test]
+fn each_sandbox_client_gets_its_own_context() {
+    let mut log = OutputLog::default();
+    log.push_game(game::Context::Server, output("server"), Vec::new(), None);
+    for (client, text) in [(1, "one"), (2, "two"), (2, "two again")] {
+        let context = game::Context::Client;
+        log.push_client_game(context, Some(client), output(text), Vec::new(), None);
+    }
+    assert_eq!(log.clients(), 2);
+    let texts = |context| {
+        log.filtered(OutputFilter::All, context, "")
+            .map(|entry| entry.label().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(ContextFilter::ClientNumber(1)), ["one"]);
+    assert_eq!(texts(ContextFilter::ClientNumber(2)), ["two", "two again"]);
+    assert_eq!(texts(ContextFilter::Client).len(), 3);
+    assert_eq!(ContextFilter::ClientNumber(2).label(), "Client 2");
+    log.clear();
+    assert_eq!(log.clients(), 0);
+}
+
 fn table_print() -> Vec<Vec<rbx_lua::PrintPart>> {
     vec![vec![rbx_lua::PrintPart::Table(rbx_lua::TableDump {
         address: "0x1".into(),

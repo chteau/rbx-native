@@ -43,7 +43,7 @@ mod tables;
 
 pub(crate) use entry::OutputEntry;
 use entry::{truncate, LABEL_MAX_LEN};
-pub(crate) use filter::{ContextFilter, OutputFilter};
+pub(crate) use filter::{client_label, ContextFilter, OutputFilter};
 #[cfg(test)]
 use {entry::SOURCE_MAX_LEN, row_kind::RowKind};
 
@@ -73,6 +73,9 @@ pub(crate) struct OutputLog {
     /// indices from the printed table down). Flipping the default then
     /// flips every untouched table and keeps what was clicked clicked.
     flipped: HashSet<(u64, Vec<u32>)>,
+    /// The highest sandbox client number any entry carries: the context
+    /// picker offers each client up to it.
+    clients: u8,
 }
 
 impl OutputLog {
@@ -165,6 +168,19 @@ impl OutputLog {
         printed: Vec<PrintPart>,
         origin: Option<game::Location>,
     ) {
+        self.push_client_game(context, None, feedback, printed, origin);
+    }
+
+    /// [`Self::push_game`] for a message one numbered sandbox client printed
+    /// (`client`, see `game::GameMessage::client`).
+    pub(crate) fn push_client_game(
+        &mut self,
+        context: game::Context,
+        client: Option<u8>,
+        feedback: Feedback,
+        printed: Vec<PrintPart>,
+        origin: Option<game::Location>,
+    ) {
         let text = match &feedback {
             Feedback::Output(text)
             | Feedback::Info(text)
@@ -175,6 +191,10 @@ impl OutputLog {
         let mut message = game::parse(context, text);
         if message.location.is_none() {
             message.location = origin;
+        }
+        message.client = client;
+        if let Some(n) = client {
+            self.clients = self.clients.max(n);
         }
         let has_table = printed
             .iter()
@@ -200,6 +220,12 @@ impl OutputLog {
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.flipped.clear();
+        self.clients = 0;
+    }
+
+    /// See [`OutputLog::clients`].
+    pub(crate) fn clients(&self) -> u8 {
+        self.clients
     }
 
     pub(crate) fn is_empty(&self) -> bool {

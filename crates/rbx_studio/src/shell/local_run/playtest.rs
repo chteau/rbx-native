@@ -272,6 +272,7 @@ pub(super) fn output_logs(time: f64, output: &[(Peer, rbx_lua::Output)]) -> Vec<
                         time,
                         parts: Vec::new(),
                         origin: None,
+                        user_id: None,
                     })
                 })
         })

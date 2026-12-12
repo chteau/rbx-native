@@ -75,6 +75,11 @@ impl OutputEntry {
         self.game.as_ref().map(|message| message.context)
     }
 
+    /// See `game::GameMessage::client`.
+    pub(crate) fn client(&self) -> Option<u8> {
+        self.game.as_ref().and_then(|message| message.client)
+    }
+
     pub(crate) fn is_error(&self) -> bool {
         self.feedback.is_error()
     }

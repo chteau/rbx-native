@@ -31,6 +31,7 @@ fn log(side: Side, level: LogLevel) -> Uplink {
         time: 0.0,
         parts: Vec::new(),
         origin: None,
+        user_id: None,
     }
 }
 

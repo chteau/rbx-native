@@ -115,6 +115,7 @@ impl Shell {
         let current = self.output_context;
         let items = ContextFilter::ALL
             .into_iter()
+            .chain((1..=self.output.clients()).map(ContextFilter::ClientNumber))
             .map(|context| {
                 menu::item(context.label())
                     .checked(context == current)

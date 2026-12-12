@@ -103,6 +103,9 @@ pub(crate) struct GameMessage {
     /// else its first stack frame.
     pub(crate) location: Option<Location>,
     pub(crate) frames: Vec<Frame>,
+    /// Which of the sandbox Play's clients printed it, numbered from 1, when
+    /// several play at once; `None` for the server and a lone client.
+    pub(crate) client: Option<u8>,
 }
 
 /// `Script 'ServerScriptService.Main', Line 2 - function f`.
@@ -152,6 +155,7 @@ pub(crate) fn parse(context: Context, message: &str) -> GameMessage {
         text,
         location,
         frames,
+        client: None,
     }
 }
 
