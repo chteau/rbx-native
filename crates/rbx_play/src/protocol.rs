@@ -138,6 +138,9 @@ pub enum Uplink {
         /// game script (`crate::print`); `None` for everything else.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<Origin>,
+        /// The player whose client printed it; `None` from the server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user_id: Option<u64>,
     },
     /// Result of a command: `ok` plus a printable value or error text.
     Ack { id: u64, ok: bool, result: String },

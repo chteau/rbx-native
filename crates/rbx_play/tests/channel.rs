@@ -89,6 +89,7 @@ fn ingest_two_uplinks_returns_204_and_events_arrive_in_order() {
             time: 1.5,
             parts: Vec::new(),
             origin: None,
+            user_id: None,
         },
         Uplink::Hello {
             session: "s1".to_owned(),

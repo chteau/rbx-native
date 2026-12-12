@@ -11,8 +11,10 @@ use crate::sober_config::SoberConfigOverlay;
 
 mod client_log;
 mod handoff;
+mod ticket;
 mod update;
 pub use client_log::{fatal_treatment, ClientWatch};
+pub use ticket::ticket_join_uri;
 
 /// Everything outside `A-Z a-z 0-9 - _ . ~` is escaped.
 const LAUNCH_DATA_SET: &AsciiSet = &NON_ALPHANUMERIC
@@ -153,6 +155,20 @@ impl Launcher {
     /// The client to try when this one can't join games: Roséline for
     /// Sober, when it is installed. Blocking (runs `flatpak info`).
     pub fn fallback(self) -> Option<Self> {
+        (self == Launcher::Sober
+            && !crate::sandbox::is_flatpak()
+            && flatpak_installed(ROSELINE_APP_ID))
+        .then_some(Launcher::Roseline)
+    }
+
+    /// The client a second client opens in, beside this one, as another
+    /// account ([`ticket_join_uri`]): Roséline beside Sober, when installed.
+    /// Sober runs one copy at a time ("An instance of Sober is already
+    /// running", measured 2026-12-12), and Roséline signs in with the
+    /// ticket the way roblox.com's Play button uses it. `None` anywhere
+    /// else: Roblox's own clients run one copy each. Blocking (runs
+    /// `flatpak info`).
+    pub fn beside(self) -> Option<Self> {
         (self == Launcher::Sober
             && !crate::sandbox::is_flatpak()
             && flatpak_installed(ROSELINE_APP_ID))
@@ -314,6 +330,9 @@ pub struct ClientProcess {
     pub launcher: Launcher,
     watch: ClientWatch,
     overlay: Option<SoberConfigOverlay>,
+    /// Dropping it kills only the process it started, not every instance
+    /// of its app: one of several clients of one app in the same Play.
+    instance_only: bool,
 }
 
 impl ClientProcess {
@@ -353,7 +372,17 @@ impl ClientProcess {
             launcher,
             watch: ClientWatch::new(launcher, child),
             overlay,
+            instance_only: false,
         })
+    }
+
+    /// [`ClientProcess::spawn`] for one more client beside others of the
+    /// same app: dropping it ends only its own `flatpak run` (whose sandbox
+    /// dies with it), so the other clients keep playing.
+    pub fn spawn_instance(launcher: Launcher, uri: &str) -> std::io::Result<Self> {
+        let mut client = Self::spawn(launcher, uri)?;
+        client.instance_only = launcher.tracks_client();
+        Ok(client)
     }
 
     /// `try_wait` reports an exit and the launcher tracks the client.
@@ -384,6 +413,7 @@ impl Drop for ClientProcess {
             let _ = child.wait();
         }
         let kill = match self.launcher {
+            _ if self.instance_only => None,
             Launcher::Sober | Launcher::Roseline => Some((
                 "flatpak",
                 vec!["kill", self.launcher.app_id().expect("a flatpak client")],

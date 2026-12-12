@@ -97,13 +97,15 @@ local levels = {
 	[Enum.MessageType.MessageError] = "error",
 }
 
-local function push(side, level, message, time, parts, origin)
+-- `userId`: the player whose client printed it; nil for the server.
+local function push(side, level, message, time, parts, origin, userId)
 	local log = {
 		type = "log",
 		side = side,
 		level = level,
 		message = message,
 		time = time,
+		user_id = userId,
 	}
 	if parts ~= nil and #parts > 0 then
 		log.parts = parts
@@ -201,7 +203,7 @@ remote.OnServerEvent:Connect(function(player, payload)
 			if type(eo) == "table" and type(eo.script) == "string" and type(eo.line) == "number" then
 				origin = { script = eo.script, line = eo.line }
 			end
-			push("client", level, entry.message, tonumber(entry.time) or 0, parts, origin)
+			push("client", level, entry.message, tonumber(entry.time) or 0, parts, origin, player.UserId)
 		end
 	end
 end)
