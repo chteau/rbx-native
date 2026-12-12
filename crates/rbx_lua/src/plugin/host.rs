@@ -38,7 +38,15 @@ pub struct PluginHost {
     pub(crate) undo: Rc<RefCell<super::undo::UndoPoint>>,
 }
 
-const FRAME_EVENTS: [&str; 3] = ["Heartbeat", "RenderStepped", "Stepped"];
+const FRAME_EVENTS: [&str; 7] = [
+    "Heartbeat",
+    "RenderStepped",
+    "Stepped",
+    "PreRender",
+    "PreAnimation",
+    "PreSimulation",
+    "PostSimulation",
+];
 
 impl PluginHost {
     /// `settings_dir`: where `plugin:SetSetting` persists (none = memory only).

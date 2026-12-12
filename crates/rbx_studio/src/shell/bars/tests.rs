@@ -7,7 +7,7 @@ use crate::shell::Panel;
 use crate::transform::Tool;
 
 fn all() -> Vec<Command> {
-    registry(&menus(&[]), Panel::ALL)
+    registry(&menus(&[], &[]), Panel::ALL)
 }
 
 /// A toolbar stores palette labels, so every row the palette lists has to

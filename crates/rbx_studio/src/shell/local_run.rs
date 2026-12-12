@@ -7,11 +7,14 @@
 //! `avatars`) walks on WASD, jumps on Space, and the camera follows it,
 //! turned by right-drag and zoomed by the wheel.
 //!
+//! The session runs on a thread of its own (see `worker`): this thread
+//! never steps it, it posts jobs and shows the frames they hand back.
+//!
 //! While it runs `Shell::dom` holds a mirror of the simulation's DOM and the
 //! edited place sits in the run's stash (see `play::live` for the same swap
-//! during Play). Each frame's changes are copied from the simulation's DOM
-//! into the mirror; edits made to the mirror are copied the other way into
-//! the simulation, logged, so it routes them on its next step.
+//! during Play). Each frame brings the mirror the instances its changes
+//! name (see `frame`); edits made to the mirror are copied the other way
+//! into the simulation, logged, so it routes them on its next step.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -28,6 +31,7 @@ mod avatars;
 pub(crate) mod badges;
 pub(crate) mod data;
 mod experience;
+mod frame;
 mod live_prompt;
 pub(in crate::shell) mod mcp;
 mod offline;
@@ -39,13 +43,17 @@ mod sound;
 pub(crate) mod tabs;
 mod warm;
 pub(crate) mod windows;
+mod worker;
 use crate::command_bar::Feedback;
 use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
 use crate::workspace_view::core_gui::loading::Card;
 use crate::workspace_view::core_gui::CoreAction;
+use frame::{Frame, Step, View, ViewAsk};
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
+pub(crate) use worker::Status;
+use worker::{Slot, Worker};
 
 const FRAME_HZ: f64 = 60.0;
 /// Frames one tick may step, so a slow frame never spirals.
@@ -60,7 +68,10 @@ struct Stash {
 }
 
 struct Running {
-    session: rbx_sim::Session,
+    /// The session's thread.
+    worker: Worker,
+    /// The session as of the last frame.
+    status: Status,
     /// Which peer's DataModel the Explorer, Properties and viewport show;
     /// a client view gets the keys and moves the camera.
     view: rbx_sim::Peer,
@@ -79,9 +90,6 @@ struct Running {
     joining: bool,
     /// What the viewed peer hears.
     sound: sound::Mixer,
-    /// Purchase prompts waiting for the test purchase dialog, the shown
-    /// one first.
-    prompts: std::collections::VecDeque<rbx_lua::server::PurchasePrompt>,
     /// Who Play (local) plays as, for a teleport's restart.
     player: Option<avatars::Player>,
     /// `rbx_dom::editable::generation` as of the last frame shown.
@@ -90,9 +98,8 @@ struct Running {
     pad: Option<rbx_play::gamepad::PadState>,
     /// Playing a recording back instead of taking input.
     replay: Option<replay::ReplayState>,
-    /// What the Playtests dock records of the run; `None` in a replay and
-    /// with recording off.
-    playtest: Option<playtest::Sampler>,
+    /// The Playtests dock records the run (the session thread samples it).
+    playtest: bool,
     /// Server & Clients: the session shows in a test window, a tab per
     /// peer (see `windows`), this window keeps the edited place.
     windowed: bool,
@@ -101,14 +108,123 @@ struct Running {
     /// The player whose window last had input: what the run plays aloud
     /// and the Controller Emulator drives.
     audible: Option<Ref>,
-    /// Server & Clients: players from collaborators' editors.
-    remote: rbx_sim::remote::Host,
-    /// Collaborators a teleport brought, to join once the local players
-    /// have.
-    carried: Vec<rbx_sim::remote::Offer>,
+    /// Server & Clients: the tabs to open, on their peer's DataModel as
+    /// the next frame has it.
+    opening: Vec<windows::Home>,
     /// What the Remote inspector captured, shared with every test tab's
     /// dock.
     remotes: crate::shell::remote_inspector::Shared,
+    /// The main view starts over on its peer's DataModel next frame.
+    resync: bool,
+    /// MCP's Client and Server trees while its server runs, as of the last
+    /// frame.
+    mcp: Vec<(rbx_sim::Peer, WeakDom)>,
+    /// MCP questions on their way, by id: their answers go here.
+    asks: HashMap<u64, rbx_lua::Reported>,
+    next_ask: u64,
+}
+
+impl Running {
+    fn new(worker: Worker, status: Status, view: rbx_sim::Peer, stash: Stash) -> Running {
+        Running {
+            worker,
+            clock: status.time,
+            status,
+            view,
+            stash,
+            paused: false,
+            step_once: false,
+            last: Instant::now(),
+            task: None,
+            playing: false,
+            joining: false,
+            sound: sound::Mixer::new(),
+            editables: rbx_dom::editable::generation(),
+            player: None,
+            pad: None,
+            replay: None,
+            playtest: false,
+            windowed: false,
+            windows: Vec::new(),
+            test_window: None,
+            audible: None,
+            opening: Vec::new(),
+            remotes: Default::default(),
+            resync: false,
+            mcp: Vec::new(),
+            asks: HashMap::new(),
+            next_ask: 0,
+        }
+    }
+
+    fn act(&self, peer: rbx_sim::Peer, action: Action) {
+        self.worker.post(move |side| side.session.act(peer, action));
+    }
+
+    fn input(&self, index: usize, input: rbx_sim::Input) {
+        self.worker
+            .post(move |side| side.session.input(index, input));
+    }
+
+    /// Client `index` leaves; it's gone from the status at once, so what
+    /// this thread sends next names the clients as the session will.
+    fn leave(&mut self, index: usize) {
+        if index < self.status.clients.len() {
+            self.status.clients.remove(index);
+        }
+        self.worker.post(move |side| side.session.leave(index));
+    }
+
+    /// The first purchase prompt waiting is answered.
+    fn purchased(&self, bought: bool) {
+        self.worker.post(move |side| {
+            if let Some(prompt) = side.prompts.pop_front() {
+                side.session.purchase_finished(&prompt, bought);
+            }
+        });
+    }
+}
+
+/// What the session thread hands back once its session started: its
+/// status, the shown peer's DataModel and what turns the edited place into
+/// it, and what scripts printed meanwhile.
+struct Started {
+    status: Status,
+    shown: WeakDom,
+    changes: Vec<Change>,
+    snapshots: Vec<rbx_dom::Snapshot>,
+    output: Vec<(rbx_sim::Peer, rbx_lua::Output)>,
+}
+
+/// A reply on its way from the session thread.
+type Pending<T> = futures::channel::oneshot::Receiver<Result<T, String>>;
+
+/// What a start keeps for when its session is up.
+struct Plan {
+    playing: bool,
+    windows: Option<usize>,
+    /// Who the players play as, for the Output.
+    note: Option<String>,
+    player: Option<avatars::Player>,
+}
+
+/// What the session thread hands back once its session ended.
+struct Stopped {
+    recording: Option<rbx_sim::replay::Recording>,
+    seconds: f64,
+    output: Vec<(rbx_sim::Peer, rbx_lua::Output)>,
+    /// Collaborators coming along on a teleport, and the ones told the
+    /// session ended.
+    carried: Vec<rbx_sim::remote::Offer>,
+    ended: Vec<u64>,
+}
+
+/// What follows a stop once the session has ended.
+enum AfterStop {
+    /// A teleport's run starts, as `player` with `windows`.
+    Teleport(Option<avatars::Player>, Option<usize>),
+    /// Replay plays this recording, or the stopped run's.
+    Replay(Option<rbx_sim::replay::Recording>),
 }
 
 /// What the next run starts from after a teleport: the place it lands in
@@ -151,6 +267,10 @@ pub(crate) struct LocalRun {
     pub(in crate::shell) remote: remote::RemotePlay,
     /// A start waiting on the live DataStores question (see `live_prompt`).
     live_prompt: Option<live_prompt::Pending>,
+    /// A stopped session is still shutting down on its thread; the next
+    /// starts once it has.
+    stopping: bool,
+    after_stop: Option<AfterStop>,
     /// Play Here: the editor camera's position and look when it was
     /// pressed, for the next start's first character.
     here: Option<([f32; 3], [f32; 3])>,
@@ -177,6 +297,8 @@ impl Default for LocalRun {
             shown_gui: None,
             remote: remote::RemotePlay::default(),
             live_prompt: None,
+            stopping: false,
+            after_stop: None,
             here: None,
             mcp: mcp::Mcp::default(),
             card: None,
@@ -252,64 +374,17 @@ fn pad_inputs(
     out
 }
 
-/// The Server Authority visualizer's Clear passed on, and its numbers for
-/// `peer`'s client while it's up (`Some(None)` off Server Authority).
-pub(super) fn authority_viz(
+/// The Server Authority visualizer as `peer`'s next frame wants it: its
+/// Clear pressed since, and whether it shows (off a client: neither).
+pub(super) fn authority_ask(
     viewport: &mut crate::workspace_view::WorkspaceView,
-    session: &mut rbx_sim::Session,
     peer: rbx_sim::Peer,
-) -> Option<Option<rbx_sim::AuthorityStats>> {
-    let rbx_sim::Peer::Client(i) = peer else {
-        return None;
-    };
+) -> (bool, bool) {
+    if !matches!(peer, rbx_sim::Peer::Client(_)) {
+        return (false, false);
+    }
     let viz = &mut viewport.core_gui.authority;
-    if std::mem::take(&mut viz.clear) {
-        session.clear_authority_stats(i);
-    }
-    viz.shown().then(|| session.authority_stats(i))
-}
-
-/// Performance Stats' reading of `peer` in `session`: the process's
-/// memory, the last quarter second's simulation and render time a frame,
-/// the client's replication rates (`Stats`) and its ping.
-pub(super) fn perf_sample(
-    session: &rbx_sim::Session,
-    peer: rbx_sim::Peer,
-) -> crate::workspace_view::core_gui::PerfSample {
-    let ms = |d: Duration| d.as_secs_f32() * 1000.;
-    let recent: Vec<_> = session.frames().iter().rev().take(15).collect();
-    let n = recent.len().max(1) as f32;
-    let cpu = recent
-        .iter()
-        .map(|f| ms(f.script + f.physics + f.replication + f.other))
-        .sum::<f32>()
-        / n;
-    let gpu = recent.iter().map(|f| ms(f.render)).sum::<f32>() / n;
-    let (sent, recv, ping) = session.sim(peer).map_or((0., 0., 0.), |sim| {
-        let dom = sim.dom();
-        let stats = dom
-            .root_refs()
-            .iter()
-            .filter_map(|r| dom.get(*r))
-            .find(|i| i.class() == "Stats");
-        let rate = |name: &str| match stats.and_then(|s| s.properties().get(name)) {
-            Some(rbx_dom::Variant::Float32(v)) => *v,
-            _ => 0.,
-        };
-        (
-            rate("DataSendKbps"),
-            rate("DataReceiveKbps"),
-            sim.network_ping() as f32 * 1000.,
-        )
-    });
-    crate::workspace_view::core_gui::PerfSample {
-        mem: rbx_sim::loadtest::resident_mb() as f32,
-        cpu,
-        gpu,
-        sent,
-        recv,
-        ping,
-    }
+    (std::mem::take(&mut viz.clear), viz.shown())
 }
 
 /// The pad's inputs as the game gets them past the core GUI: Start and,
@@ -607,7 +682,7 @@ pub(in crate::shell) fn editable_bindings(dom: &WeakDom) -> Vec<Change> {
 
 /// The changes that turn `from` into `to`, matched by referent: what the
 /// viewport needs to go back from the run to the edited place.
-fn changes_between(from: &WeakDom, to: &WeakDom) -> Vec<Change> {
+pub(super) fn changes_between(from: &WeakDom, to: &WeakDom) -> Vec<Change> {
     let mut changes = Vec::new();
     for referent in all_refs(from) {
         if to.get(referent).is_none() {
@@ -695,13 +770,13 @@ fn push_rows(
 }
 
 /// The name a view goes by: Server, or the player's.
-pub(crate) fn view_label(session: &rbx_sim::Session, view: rbx_sim::Peer) -> String {
+pub(crate) fn view_label(status: &Status, view: rbx_sim::Peer) -> String {
     match view {
         rbx_sim::Peer::Server => t!("localrun-view-server").to_owned(),
-        rbx_sim::Peer::Client(i) => session
+        rbx_sim::Peer::Client(i) => status
             .clients
             .get(i)
-            .map_or_else(|| format!("Player{}", i + 1), |c| c.name.clone()),
+            .map_or_else(|| format!("Player{}", i + 1), |(_, name)| name.clone()),
     }
 }
 
@@ -827,7 +902,9 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return false;
         };
-        run.session.set_network(local_network(conditions));
+        let network = local_network(conditions);
+        run.worker
+            .post(move |side| side.session.set_network(network));
         true
     }
 
@@ -837,7 +914,11 @@ impl Shell {
     }
 
     fn local_run_can_start(&self) -> bool {
-        !self.local_run_active() && !self.play.live.local.starting && self.play.phase == Phase::Idle
+        let local = &self.play.live.local;
+        !self.local_run_active()
+            && !local.starting
+            && !local.stopping
+            && self.play.phase == Phase::Idle
     }
 
     pub(crate) fn run_local(&mut self, cx: &mut Context<Self>) {
@@ -938,37 +1019,16 @@ impl Shell {
         .detach();
     }
 
+    /// Starts the session on its thread, from the warmed place; what the
+    /// start keeps for when it's up comes back with the thread.
     fn start_local(
         &mut self,
         player: Option<(avatars::Player, avatars::StudioAvatars)>,
         windows: Option<usize>,
         (place, held): (WeakDom, Vec<u8>),
-        cx: &mut Context<Self>,
-    ) {
+    ) -> (Worker, Pending<Started>, Plan) {
         let arriving = self.play.live.local.arriving.take();
-        let mut session = match rbx_sim::Session::new(place) {
-            Ok(session) => session,
-            Err(why) => {
-                push_row(
-                    &mut self.output,
-                    Feedback::Error(t!("localrun-start-failed", why = why)),
-                );
-                cx.notify();
-                return;
-            }
-        };
-        crate::activity::info(match (&player, windows) {
-            (_, Some(players)) => format!("Local Run started: Server & Clients, {players} players"),
-            (Some(_), None) => "Local Run started: Play".to_owned(),
-            (None, None) => "Local Run started: Run".to_owned(),
-        });
-        // Every run is recorded, for Replay and Save recording.
-        session.record_place(replay::seed(), held);
-        session.set_network(local_network(&self.play.network.applied.conditions));
-        // A frame scripts overrun stretches the next one's step, as on a
-        // real server.
-        session.set_wall_clock(true);
-        session.set_fetcher(Arc::new(Fetcher(rbx_cloud::Client::signed_in())));
+        let network = local_network(&self.play.network.applied.conditions);
         rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
         let mode = data::mode(&self.path);
         let mut services = data::services(&self.path, mode);
@@ -991,131 +1051,182 @@ impl Shell {
             };
         }
         let mut carried = Vec::new();
+        let mut guis = Vec::new();
         if let Some(arriving) = arriving {
             services.arrivals = arriving.arrivals;
-            for (user, gui) in arriving.guis {
-                session.set_arriving_gui(user, gui);
-            }
+            guis = arriving.guis;
             carried = arriving.carried;
         }
-        session.set_services(services);
-        session.set_join_after(rbx_sim::JOIN_AFTER);
-        session.start();
-        // The player's own settings, for every client that joins.
-        session.act(
-            rbx_sim::Peer::Client(0),
-            Action::UserSettings(crate::game_settings::get().user_settings()),
-        );
+        let user_settings = crate::game_settings::get().user_settings();
         let playing = player.is_some();
         let here = self.play.live.local.here.take();
-        if let Some((position, look)) = here.filter(|_| playing && windows.is_none()) {
-            session.act(rbx_sim::Peer::Server, Action::SpawnHere { position, look });
-        }
+        let spawn_here = here.filter(|_| playing && windows.is_none());
+        let players = self.play.live.local.players;
         let kept = player.as_ref().map(|(p, _)| p.clone());
-        let mut note = None;
-        if let Some((player, avatars)) = player {
-            session.set_avatars(std::rc::Rc::new(avatars));
-            match windows {
-                // Studio's test players, every one wearing your avatar.
-                Some(count) => {
-                    for n in 1..=count {
-                        session.join_later(
-                            &format!("Player{n}"),
-                            -(n as i64),
-                            player.character.clone(),
-                        );
-                    }
-                }
-                None => queue_players(
-                    &mut session,
-                    &player.name,
-                    player.user_id,
-                    player.character,
-                    self.play.live.local.players,
-                ),
+        let note = player.as_ref().map(|(player, _)| match windows {
+            Some(count) => test_players_note(count, &player.name, &player.note),
+            None => player.note.clone(),
+        });
+        let windowed = windows.is_some();
+        let rate = self.playtests.rate_hz;
+        let edited = (!windowed).then(|| self.dom.clone());
+        let fetcher = Arc::new(Fetcher(rbx_cloud::Client::signed_in()));
+        let seed = replay::seed();
+        let (worker, started) = Worker::spawn(move || {
+            let mut session = rbx_sim::Session::new(place)?;
+            // Every run is recorded, for Replay and Save recording.
+            session.record_place(seed, held);
+            session.set_network(network);
+            // A frame scripts overrun stretches the next one's step, as on
+            // a real server.
+            session.set_wall_clock(true);
+            session.set_fetcher(fetcher);
+            for (user, gui) in guis {
+                session.set_arriving_gui(user, gui);
             }
-            note = Some(match windows {
-                Some(count) => test_players_note(count, &player.name, &player.note),
-                None => player.note,
-            });
-        }
+            session.set_services(services);
+            session.set_join_after(rbx_sim::JOIN_AFTER);
+            session.start();
+            // The player's own settings, for every client that joins.
+            session.act(
+                rbx_sim::Peer::Client(0),
+                Action::UserSettings(user_settings),
+            );
+            if let Some((position, look)) = spawn_here {
+                session.act(rbx_sim::Peer::Server, Action::SpawnHere { position, look });
+            }
+            if let Some((player, avatars)) = player {
+                session.set_avatars(std::rc::Rc::new(avatars));
+                match windows {
+                    // Studio's test players, every one wearing your avatar.
+                    Some(count) => {
+                        for n in 1..=count {
+                            session.join_later(
+                                &format!("Player{n}"),
+                                -(n as i64),
+                                player.character.clone(),
+                            );
+                        }
+                    }
+                    None => queue_players(
+                        &mut session,
+                        &player.name,
+                        player.user_id,
+                        player.character,
+                        players,
+                    ),
+                }
+            }
+            session.server.watch_view_changes();
+            let output = session.take_output();
+            let mut side = worker::Side::new(session);
+            side.sampler = playtest::Sampler::new(rate);
+            side.carried = carried;
+            side.joining = playing;
+            // Play (local) shows the server under the loading screen until
+            // its players joined; Server & Clients opens its Server tab.
+            let slot = match windowed {
+                true => Slot::Tab(windows::Home::Server),
+                false => Slot::Main,
+            };
+            side.slots = vec![(slot, rbx_sim::Peer::Server)];
+            let shown = side.shown(rbx_sim::Peer::Server);
+            // What the run has that the edited place hasn't, its `Terrain`
+            // and whatever its scripts did before the first tick, reaches
+            // the viewport at once: nothing would report it later.
+            let changes = edited.map_or_else(Vec::new, |edited| changes_between(&edited, &shown));
+            let snapshots = shown.snapshot(&changes);
+            let started = Started {
+                status: side.status(),
+                shown,
+                changes,
+                snapshots,
+                output,
+            };
+            Ok((side, started))
+        });
+        let plan = Plan {
+            playing,
+            windows,
+            note,
+            player: kept,
+        };
+        (worker, started, plan)
+    }
+
+    /// The session is up on its thread (or couldn't start): the run shows.
+    fn local_run_started(
+        &mut self,
+        worker: Worker,
+        plan: Plan,
+        started: Result<Started, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let started = match started {
+            Ok(started) => started,
+            Err(why) => {
+                push_row(
+                    &mut self.output,
+                    Feedback::Error(t!("localrun-start-failed", why = why)),
+                );
+                cx.notify();
+                return;
+            }
+        };
+        let Plan {
+            playing,
+            windows,
+            note,
+            player,
+        } = plan;
+        crate::activity::info(match (playing, windows) {
+            (_, Some(players)) => format!("Local Run started: Server & Clients, {players} players"),
+            (true, None) => "Local Run started: Play".to_owned(),
+            (false, None) => "Local Run started: Run".to_owned(),
+        });
         let windowed = windows.is_some();
         // Every Play records for the Playtests dock, as the legacy one does.
         self.playtests_session_start();
-        // Play (local) shows the server under the loading screen until
-        // its players joined; Server & Clients opens their windows then.
-        let view = rbx_sim::Peer::Server;
-        session.server.watch_view_changes();
-        let output = session.take_output();
+        let Started {
+            status,
+            shown,
+            changes,
+            snapshots,
+            output,
+        } = started;
         // Server & Clients leaves this window on the edited place.
         let (dom, history, selection) = if windowed {
             (WeakDom::default(), History::new(DEFAULT_CAP), Vec::new())
         } else {
-            let mut shown = session
-                .sim(view)
-                .map(|s| s.dom().clone())
-                .unwrap_or_default();
-            shown.take_changes();
             let history = std::mem::replace(&mut self.history, History::new(DEFAULT_CAP));
             let selection = self.selected_all().to_vec();
             self.deselect(cx);
-            let edited = stash_edited(&mut self.dom, shown);
-            // What the run has that the edited place hasn't, its `Terrain`
-            // and whatever its scripts did before the first tick, reaches
-            // the viewport now: nothing would report it later.
-            let changes = changes_between(&edited, &self.dom);
+            let edited = stash_edited(&mut self.dom, shown.clone());
             if !changes.is_empty() {
-                let snapshots = self.dom.snapshot(&changes);
                 self.viewport
                     .update(cx, |viewport, _| viewport.apply_changes(snapshots, changes));
             }
             (edited, history, selection)
         };
-        let task = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(TICK).await;
-            if this
-                .update(cx, |shell, cx| shell.local_run_tick(cx))
-                .is_err()
-            {
-                break;
-            }
-        });
-        self.play.live.local.running = Some(Running {
-            session,
-            view,
-            stash: Stash {
-                dom,
-                history,
-                selection,
-            },
-            paused: false,
-            step_once: false,
-            clock: 0.0,
-            last: Instant::now(),
-            task: Some(task),
-            playing,
-            joining: playing,
-            sound: sound::Mixer::new(),
-            prompts: std::collections::VecDeque::new(),
-            editables: rbx_dom::editable::generation(),
-            player: kept,
-            pad: None,
-            replay: None,
-            playtest: playtest::Sampler::new(self.playtests.rate_hz),
-            windowed,
-            windows: Vec::new(),
-            test_window: None,
-            audible: None,
-            remote: rbx_sim::remote::Host::default(),
-            carried,
-            remotes: Default::default(),
-        });
+        let stash = Stash {
+            dom,
+            history,
+            selection,
+        };
+        let mut run = Running::new(worker, status, rbx_sim::Peer::Server, stash);
+        run.task = Some(self.local_run_loop(cx));
+        run.playing = playing;
+        run.joining = playing;
+        run.player = player;
+        run.playtest = self.playtests.rate_hz > 0.0;
+        run.windowed = windowed;
+        self.play.live.local.running = Some(run);
         if windowed {
             push_row(
                 &mut self.output,
                 Feedback::Info(t!("localrun-clients-started").to_owned()),
             );
-            self.local_run_open_windows(output, cx);
+            self.local_run_open_windows(shown, output, cx);
             if let Some(note) = note {
                 self.local_run_server_note(note, cx);
             }
@@ -1142,6 +1253,38 @@ impl Shell {
         }
         push_rows(&mut self.output, output, playing);
         cx.notify();
+    }
+
+    /// The frame loop: every tick, the frames due are asked of the session
+    /// thread and shown once it hands them back; this thread never waits
+    /// on it. One step job at a time, so frames show in order.
+    fn local_run_loop(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(TICK).await;
+            let Ok(asked) = this.update(cx, |shell, cx| shell.local_run_tick(cx)) else {
+                break;
+            };
+            let Some(asked) = asked else {
+                continue;
+            };
+            let shown = match asked.await {
+                Ok(frame) => this.update(cx, |shell, cx| shell.local_run_take_frame(frame, cx)),
+                // The thread is gone: its session panicked.
+                Err(_) => this.update(cx, |shell, cx| shell.local_run_lost(cx)),
+            };
+            if shown.is_err() {
+                break;
+            }
+        })
+    }
+
+    /// The session's thread died under the run: it stops, saying so.
+    fn local_run_lost(&mut self, cx: &mut Context<Self>) {
+        push_row(
+            &mut self.output,
+            Feedback::Error(t!("localrun-session-lost").to_owned()),
+        );
+        self.local_run_stop(cx);
     }
 
     /// The view the run shows, while one runs.
@@ -1174,7 +1317,7 @@ impl Shell {
     fn local_run_act(&mut self, peer: rbx_sim::Peer, action: Action) -> bool {
         match self.play.live.local.running.as_mut() {
             Some(run) if run.replay.is_none() => {
-                run.session.act(peer, action);
+                run.act(peer, action);
                 true
             }
             _ => false,
@@ -1184,7 +1327,7 @@ impl Shell {
     pub(crate) fn local_run_view(&self) -> Option<(rbx_sim::Peer, String)> {
         let run = self.play.live.local.running.as_ref()?;
         (!run.windowed && (run.playing || run.replay.is_some()))
-            .then(|| (run.view, view_label(&run.session, run.view)))
+            .then(|| (run.view, view_label(&run.status, run.view)))
     }
 
     /// Test › View during Play (local): the next of the server and each
@@ -1193,22 +1336,23 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        let count = run.session.clients.len();
-        let view = match run.view {
+        let count = run.status.clients.len();
+        run.view = match run.view {
             rbx_sim::Peer::Server if count > 0 => rbx_sim::Peer::Client(0),
             rbx_sim::Peer::Client(i) if i + 1 < count => rbx_sim::Peer::Client(i + 1),
             _ => rbx_sim::Peer::Server,
         };
-        self.local_run_show(view, cx);
+        cx.notify();
     }
 
-    /// Play (local)'s players joined (on a frame `local_run_tick` ran):
-    /// the run shows the first one's client, or stops when a join failed.
-    fn local_run_joined(&mut self, cx: &mut Context<Self>) {
+    /// Play (local)'s players joined (on a frame `local_run_tick` asked
+    /// for): the run shows the first one's client, or stops when a join
+    /// failed.
+    fn local_run_joined(&mut self, failures: Vec<String>, cx: &mut Context<Self>) {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if let Some(why) = run.session.take_join_failures().into_iter().next() {
+        if let Some(why) = failures.into_iter().next() {
             push_row(
                 &mut self.output,
                 Feedback::Error(t!("localrun-play-failed", why = why)),
@@ -1216,14 +1360,11 @@ impl Shell {
             self.local_run_stop(cx);
             return;
         }
-        for client in &mut run.session.clients {
-            client.sim.watch_view_changes();
-        }
         if run.windowed {
             self.local_run_open_player_windows(cx);
             return;
         }
-        self.local_run_show(rbx_sim::Peer::Client(0), cx);
+        run.view = rbx_sim::Peer::Client(0);
         self.viewport.update(cx, |viewport, _| {
             if let Some(loading) = viewport.core_gui.loading.as_mut() {
                 loading.joined(Instant::now());
@@ -1231,26 +1372,27 @@ impl Shell {
         });
     }
 
-    /// The shown tree becomes `view`'s.
-    fn local_run_show(&mut self, view: rbx_sim::Peer, cx: &mut Context<Self>) {
+    /// The shown tree becomes `view`'s whole DataModel, as the session
+    /// thread copied it; `changes` turn what showed into it.
+    fn local_run_show(&mut self, view: View, cx: &mut Context<Self>) {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        run.view = view;
-        let client = matches!(run.view, rbx_sim::Peer::Client(_));
-        let Some(sim) = run.session.sim_mut(run.view) else {
+        let Some(shown) = view.reset else {
             return;
         };
-        sim.take_view_changes();
-        let shown = sim.dom().clone();
+        // A replay shows whoever its session has; a run, who was asked for.
+        if run.replay.is_some() {
+            run.view = view.peer;
+        }
+        let client = matches!(view.peer, rbx_sim::Peer::Client(_));
         if !client {
             self.show_player_gui(Some(rbx_viewer::NO_PLAYER_GUI), cx);
         }
         self.deselect(cx);
-        let changes = changes_between(&self.dom, &shown);
         self.dom = shown;
         self.dom.take_changes();
-        let snapshots = self.dom.snapshot(&changes);
+        let (snapshots, changes) = (view.snapshots, view.changes);
         self.viewport.update(cx, |viewport, _| {
             viewport.apply_changes(snapshots, changes);
             viewport.set_play_local(client);
@@ -1293,18 +1435,18 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        let count = run.session.clients.len();
+        let count = run.status.clients.len();
         if count < 2 {
             return;
         }
-        let name = run.session.clients[count - 1].name.clone();
+        let name = run.status.clients[count - 1].1.clone();
         if run.view == rbx_sim::Peer::Client(count - 1) {
             self.local_run_next_view(cx);
         }
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        run.session.leave(count - 1);
+        run.leave(count - 1);
         push_row(
             &mut self.output,
             Feedback::Info(t!("localrun-player-left", name = name)),
@@ -1315,7 +1457,7 @@ impl Shell {
     /// How many local players the running game has.
     pub(crate) fn local_run_player_count(&self) -> Option<usize> {
         let run = self.play.live.local.running.as_ref()?;
-        (run.playing && !run.windowed).then_some(run.session.clients.len())
+        (run.playing && !run.windowed).then_some(run.status.clients.len())
     }
 
     /// Test › Players: 1 to [`MAX_PLAYERS`], for the next Play (local).
@@ -1353,13 +1495,9 @@ impl Shell {
         if !run.paused {
             return;
         }
+        // The next tick steps one frame, then pauses again as it shows it.
         run.step_once = true;
         run.paused = false;
-        self.local_run_tick(cx);
-        if let Some(run) = self.play.live.local.running.as_mut() {
-            run.paused = true;
-            run.step_once = false;
-        }
         cx.notify();
     }
 
@@ -1392,9 +1530,8 @@ impl Shell {
             run.sound.apply(&settings);
             if run.replay.is_none() {
                 let user = settings.user_settings();
-                for i in 0..run.session.clients.len() {
-                    run.session
-                        .act(rbx_sim::Peer::Client(i), Action::UserSettings(user.clone()));
+                for i in 0..run.status.clients.len() {
+                    run.act(rbx_sim::Peer::Client(i), Action::UserSettings(user.clone()));
                 }
             }
         }
@@ -1418,44 +1555,59 @@ impl Shell {
         };
         crate::activity::info("Local Run stopped");
         let Running {
-            mut session,
+            worker,
             stash,
             task,
             playing,
             replay,
             windowed,
             test_window,
-            mut remote,
             ..
         } = run;
         drop(task);
-        let bye = Down::Ended(t!("localrun-session-ended", name = self.presence_name()));
-        for to in remote.end() {
-            self.play.live.local.remote.send_down(to, &bye);
-        }
-        if let Some(note) = self.play.live.local.remote.hosting_note() {
-            push_row(&mut self.output, Feedback::Info(note));
-        }
-        if replay.is_none() {
-            self.play.live.local.recording = session.recording();
+        let live = replay.is_none();
+        let carry = matches!(
+            self.play.live.local.after_stop,
+            Some(AfterStop::Teleport(..))
+        );
+        // The session ends on its thread (`BindToClose`, the recording);
+        // the editor is back on the edited place meanwhile, and starts
+        // nothing new until it has.
+        let stopped = worker.ask(move |side| {
+            let recording = if live { side.session.recording() } else { None };
+            let carried = if carry {
+                side.remote.carry()
+            } else {
+                Vec::new()
+            };
+            let ended = side.remote.end();
+            let seconds = side.session.time();
+            side.session.shutdown();
+            Stopped {
+                recording,
+                seconds,
+                output: side.session.take_output(),
+                carried,
+                ended,
+            }
+        });
+        drop(worker);
+        self.play.live.local.stopping = true;
+        cx.spawn(async move |this, cx| {
+            let stopped = stopped.await.ok();
+            let _ = this.update(cx, |shell, cx| {
+                shell.local_run_stopped(stopped, playing, windowed, cx)
+            });
+        })
+        .detach();
+        if live {
             self.playtests_session_end(cx);
         }
-        let seconds = session.time();
-        session.shutdown();
-        let output = session.take_output();
-        drop(session);
         if windowed {
             // End Session: the test window closes with it.
             if let Some(test_window) = test_window {
                 test_window.close(cx);
             }
-            push_row(
-                &mut self.output,
-                Feedback::Info(t!(
-                    "localrun-clients-ended",
-                    seconds = format!("{seconds:.1}")
-                )),
-            );
             cx.notify();
             return;
         }
@@ -1476,21 +1628,77 @@ impl Shell {
         self.properties = Properties::new(self.database.clone());
         self.rebuild_explorer(cx);
         self.reselect(stash.selection, cx);
-        push_rows(&mut self.output, output, playing);
-        push_row(
-            &mut self.output,
-            Feedback::Info(t!(
-                "localrun-run-stopped",
-                seconds = format!("{seconds:.1}")
-            )),
-        );
+        cx.notify();
+    }
+
+    /// The stopped session ended on its thread (`None`: the thread had
+    /// died): what it printed last, how long it ran, its recording, then
+    /// whatever was to follow the stop.
+    fn local_run_stopped(
+        &mut self,
+        stopped: Option<Stopped>,
+        playing: bool,
+        windowed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.play.live.local.stopping = false;
+        let after = self.play.live.local.after_stop.take();
+        let mut carried = Vec::new();
+        if let Some(stopped) = stopped {
+            let bye = Down::Ended(t!("localrun-session-ended", name = self.presence_name()));
+            for to in stopped.ended {
+                self.play.live.local.remote.send_down(to, &bye);
+            }
+            if let Some(note) = self.play.live.local.remote.hosting_note() {
+                push_row(&mut self.output, Feedback::Info(note));
+            }
+            if stopped.recording.is_some() {
+                self.play.live.local.recording = stopped.recording;
+            }
+            let seconds = format!("{:.1}", stopped.seconds);
+            if windowed {
+                push_row(
+                    &mut self.output,
+                    Feedback::Info(t!("localrun-clients-ended", seconds = seconds)),
+                );
+            } else {
+                push_rows(&mut self.output, stopped.output, playing);
+                push_row(
+                    &mut self.output,
+                    Feedback::Info(t!("localrun-run-stopped", seconds = seconds)),
+                );
+            }
+            carried = stopped.carried;
+        }
+        match after {
+            Some(AfterStop::Teleport(player, windows)) => {
+                if let Some(arriving) = self.play.live.local.arriving.as_mut() {
+                    arriving.carried = carried;
+                }
+                let player = player.map(|p| (p, avatars::lookups()));
+                let cancel = self.local_run_begin_start();
+                self.start_local_warm(cancel, player, windows, cx);
+            }
+            Some(AfterStop::Replay(recording)) => {
+                if let Some(recording) =
+                    recording.or_else(|| self.play.live.local.recording.clone())
+                {
+                    self.local_run_replay_recording(recording, cx);
+                }
+            }
+            None => {}
+        }
         cx.notify();
     }
 
     /// A script teleported players into a place this run can reload into:
-    /// the run stops and starts again there, each player bringing their
-    /// TeleportData and teleport GUI.
-    fn local_run_teleport(&mut self, teleport: rbx_sim::Teleport, cx: &mut Context<Self>) {
+    /// the run stops and starts again there, each player (`users`) bringing
+    /// their TeleportData and teleport GUI.
+    fn local_run_teleport(
+        &mut self,
+        (teleport, users): (rbx_sim::Teleport, Vec<i64>),
+        cx: &mut Context<Self>,
+    ) {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
@@ -1512,17 +1720,9 @@ impl Shell {
             },
             None => None,
         };
-        let dom = run.session.server.dom();
         let mut arrivals = std::collections::HashMap::new();
         let mut guis = Vec::new();
-        for player in &teleport.request.players {
-            let Some(Variant::Int64(user)) = dom
-                .get(*player)
-                .and_then(|p| p.properties().get("UserId"))
-                .cloned()
-            else {
-                continue;
-            };
+        for user in users {
             arrivals.insert(
                 user,
                 rbx_lua::server::Arrival {
@@ -1535,14 +1735,15 @@ impl Shell {
                 guis.push((user, gui.clone()));
             }
         }
-        drop(dom);
         let player = run.player.clone();
         // Collaborators come along as they are, on their own connections;
         // the test players are started again.
-        let carried = run.remote.carry();
-        let windows = run
-            .windowed
-            .then_some(run.session.clients.len().saturating_sub(carried.len()));
+        let windows = run.windowed.then_some(
+            run.status
+                .clients
+                .len()
+                .saturating_sub(run.status.afar.len()),
+        );
         push_row(
             &mut self.output,
             Feedback::Info(t!("localrun-teleporting", place = place)),
@@ -1551,18 +1752,20 @@ impl Shell {
             place: target,
             arrivals,
             guis,
-            carried,
+            carried: Vec::new(),
         });
+        self.play.live.local.after_stop = Some(AfterStop::Teleport(player, windows));
         self.local_run_stop(cx);
-        let player = player.map(|p| (p, avatars::lookups()));
-        let cancel = self.local_run_begin_start();
-        self.start_local_warm(cancel, player, windows, cx);
     }
 
-    /// One tick of the frame loop: steps the frames due on the wall clock.
-    fn local_run_tick(&mut self, cx: &mut Context<Self>) {
+    /// One tick of the frame loop: the input since the last, posted to the
+    /// session, then a step job for the frames due on the wall clock (the
+    /// loop shows what it hands back). `None` when nothing is due.
+    fn local_run_tick(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<futures::channel::oneshot::Receiver<Frame>> {
         let showing = self.is_panel_showing(crate::shell::layout::Panel::RemoteInspector);
-        self.leak_finder_keep_alive();
         // The MicroProfiler row says whether its dock shows, shut by hand
         // or not.
         let profiler = self.is_panel_showing(crate::shell::layout::Panel::MicroProfiler);
@@ -1571,144 +1774,190 @@ impl Shell {
             settings.micro_profiler = profiler;
             crate::game_settings::set(settings);
         }
-        let Some(run) = self.play.live.local.running.as_mut() else {
-            return;
-        };
+        let profiler = profiler.then(|| self.profiler_ask());
+        let leaks = self.leak_finder_open();
+        let slow = self.play.live.local.remote.slow();
+        let mcp = self.mcp.is_some();
+        let run = self.play.live.local.running.as_mut()?;
         // Only while a Remote inspector shows does the session log remotes.
         let capture = showing || run.remotes.borrow().watched();
-        run.session.capture_remotes(capture);
         let now = Instant::now();
         let elapsed = now.duration_since(run.last).as_secs_f64();
         run.last = now;
         let seeking = run.replay.as_ref().and_then(|r| r.seek);
         if run.paused && seeking.is_none() {
             run.sound.update(Vec::new(), Vec::new(), false);
-            return;
+            return None;
         }
         let speed = run.replay.as_ref().map_or(1.0, |r| r.speed);
         run.clock += elapsed * speed;
         if run.step_once {
-            run.clock = run.session.time() + 1.0 / FRAME_HZ;
+            run.clock = run.status.time + 1.0 / FRAME_HZ;
         }
+        let mut restart = false;
         if let Some(target) = seeking {
-            if target < run.session.server.frame() {
-                self.local_run_restart_replay(cx);
-            }
-            let Some(run) = self.play.live.local.running.as_mut() else {
-                return;
-            };
+            restart = target < run.status.frame;
             run.clock = target as f64 / FRAME_HZ;
         }
-        let Some(run) = self.play.live.local.running.as_mut() else {
-            return;
-        };
-        let due =
-            ((run.clock * FRAME_HZ).floor() as u64).saturating_sub(run.session.server.frame());
-        if due == 0 {
+        let target = (run.clock * FRAME_HZ).floor() as u64;
+        if target <= run.status.frame && !restart {
             if let Some(replay) = run.replay.as_mut() {
                 replay.seek = None;
             }
-            return;
+            return None;
         }
         let most = match (&run.replay, seeking) {
             (Some(_), Some(_)) => replay::SEEK_FRAMES_PER_TICK,
             (Some(_), None) => MAX_FRAMES_PER_TICK * speed.ceil() as u64,
             _ => MAX_FRAMES_PER_TICK,
         };
-        let steps = due.min(most);
         let viewing_client = matches!(run.view, rbx_sim::Peer::Client(_));
         let follows = run.playing || run.replay.is_some();
-        if run.windowed && run.replay.is_none() {
-            let pad = self.controller_pad.get();
-            windows::take_inputs(run, pad, cx);
-        } else if run.playing && viewing_client && run.replay.is_none() {
-            let (inputs, size, safe) = self.viewport.update(cx, |viewport, _| {
-                (
-                    viewport.play.as_mut().map(|p| p.take()),
-                    viewport.play_viewport_size(),
-                    viewport.play_safe_insets(),
-                )
-            });
-            if let rbx_sim::Peer::Client(i) = run.view {
-                run.session.act(run.view, Action::Viewport(size));
-                run.session.act(run.view, Action::SafeInsets(safe));
-                for input in inputs.unwrap_or_default() {
-                    run.session.input(i, input);
-                }
-                // The Controller Emulator is the client's gamepad while
-                // its window is open.
+        let mut audible = None;
+        let views = if run.windowed {
+            if run.replay.is_none() {
                 let pad = self.controller_pad.get();
-                let inputs = pad_inputs(run.pad, pad);
-                let inputs = self.viewport.update(cx, |viewport, cx| {
-                    let kept = pad_through_menu(inputs, &mut viewport.core_gui);
-                    cx.notify();
-                    kept
-                });
-                for input in inputs {
-                    run.session.input(i, input);
-                }
-                run.pad = pad;
+                windows::take_inputs(run, pad, cx);
             }
-        }
-        let viewed_player = match run.view {
-            rbx_sim::Peer::Client(i) => run.session.clients.get(i).map(|c| c.player),
+            audible = (run.audible)
+                .and_then(|p| run.status.index_of(p))
+                .map(rbx_sim::Peer::Client);
+            windows::asks(run, cx)
+        } else {
+            if run.playing && viewing_client && run.replay.is_none() {
+                let (inputs, size, safe) = self.viewport.update(cx, |viewport, _| {
+                    (
+                        viewport.play.as_mut().map(|p| p.take()),
+                        viewport.play_viewport_size(),
+                        viewport.play_safe_insets(),
+                    )
+                });
+                if let rbx_sim::Peer::Client(i) = run.view {
+                    run.act(run.view, Action::Viewport(size));
+                    run.act(run.view, Action::SafeInsets(safe));
+                    for input in inputs.unwrap_or_default() {
+                        run.input(i, input);
+                    }
+                    // The Controller Emulator is the client's gamepad while
+                    // its window is open.
+                    let pad = self.controller_pad.get();
+                    let inputs = pad_inputs(run.pad, pad);
+                    let inputs = self.viewport.update(cx, |viewport, cx| {
+                        let kept = pad_through_menu(inputs, &mut viewport.core_gui);
+                        cx.notify();
+                        kept
+                    });
+                    for input in inputs {
+                        run.input(i, input);
+                    }
+                    run.pad = pad;
+                }
+            }
+            let shown = follows && viewing_client;
+            if shown {
+                audible = Some(run.view);
+            }
+            let (clear_authority, authority) = match shown {
+                true => self
+                    .viewport
+                    .update(cx, |viewport, _| authority_ask(viewport, run.view)),
+                false => (false, false),
+            };
+            vec![ViewAsk {
+                slot: Slot::Main,
+                peer: run.view,
+                reset: std::mem::take(&mut run.resync),
+                input: shown,
+                perf: shown && crate::game_settings::get().performance_stats,
+                clear_authority,
+                authority,
+                leaks: false,
+            }]
+        };
+        let mcp = if mcp { mcp_peers(run) } else { Vec::new() };
+        let step = Step {
+            target,
+            most,
+            restart,
+            views,
+            mcp,
+            capture,
+            audible,
+            profiler,
+            leaks,
+            slow,
+            paused: run.paused,
+        };
+        Some(run.worker.ask(move |side| side.step(step)))
+    }
+
+    /// The frame a step job handed back, shown.
+    fn local_run_take_frame(&mut self, mut frame: Frame, cx: &mut Context<Self>) {
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        // What showing the frame costs the editor, the profiler's render.
+        let render_started = Instant::now();
+        let viewed = match run.view {
+            rbx_sim::Peer::Client(i) => run.status.clients.get(i).map(|(p, _)| *p),
             rbx_sim::Peer::Server => None,
         };
-        let kicked_before = run.session.kicked.len();
-        let mut changes = Vec::new();
-        let mut by_peer = Vec::new();
-        let mut diverged = None;
-        for _ in 0..steps {
-            match run.replay.as_mut() {
-                Some(replay) => {
-                    if run.session.server.frame() >= replay.playback.frame_count() {
-                        run.paused = true;
-                        replay.seek = None;
-                        break;
-                    }
-                    // Pauses on the first divergence only; played on from
-                    // there, the rest no longer compares.
-                    if let Err(divergence) = replay.playback.step(&mut run.session) {
-                        if replay.divergence.is_none() {
-                            replay.seek = None;
-                            run.paused = true;
-                            diverged = Some(divergence);
-                        }
-                    }
-                    for client in &mut run.session.clients {
-                        client.sim.watch_view_changes();
-                    }
+        run.status = std::mem::take(&mut frame.status);
+        for (id, answer) in std::mem::take(&mut frame.answers) {
+            if let Some(reported) = run.asks.remove(&id) {
+                *reported.borrow_mut() = Some(answer);
+            }
+        }
+        run.mcp = std::mem::take(&mut frame.mcp);
+        if let Some(report) = frame.report.take() {
+            self.profiler_report(&report);
+        }
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        if run.playtest {
+            playtest::feed(
+                &mut self.playtests.recorder,
+                std::mem::take(&mut frame.uplinks),
+            );
+        }
+        let events = std::mem::take(&mut frame.remotes);
+        run.remotes.borrow_mut().take(events, run.status.time);
+        if frame.ended {
+            run.paused = true;
+        }
+        if frame.divergence.is_some() || frame.ended {
+            if let Some(replay) = run.replay.as_mut() {
+                replay.seek = None;
+            }
+        }
+        if frame.divergence.is_some() {
+            run.paused = true;
+        }
+        if run.step_once {
+            run.step_once = false;
+            run.paused = true;
+        }
+        if frame.behind || run.paused {
+            run.clock = run.status.time;
+        }
+        if let Some(restarted) = frame.restarted.take() {
+            match (run.replay.as_mut(), restarted) {
+                (Some(replay), Ok(first)) => replay.divergence = first,
+                (Some(replay), Err(why)) => {
+                    replay.seek = None;
+                    push_row(
+                        &mut self.output,
+                        Feedback::Error(t!("localrun3-replay-restart-failed", why = why)),
+                    );
                 }
-                None => run.session.step(),
-            }
-            for peer in std::iter::once(rbx_sim::Peer::Server)
-                .chain((0..run.session.clients.len()).map(rbx_sim::Peer::Client))
-            {
-                let Some(sim) = run.session.sim_mut(peer) else {
-                    continue;
-                };
-                let seen = sim.take_view_changes();
-                if run.windowed {
-                    windows::collect(&mut by_peer, peer, seen);
-                } else if peer == run.view {
-                    changes.extend(seen);
-                }
-            }
-            if diverged.is_some() {
-                break;
+                (None, _) => {}
             }
         }
-        if let Some(sampler) = run.playtest.as_mut() {
-            playtest::feed(&mut self.playtests.recorder, sampler.take(&run.session));
-        }
-        if capture {
-            let events = run.session.take_remote_events();
-            run.remotes.borrow_mut().take(events, run.session.time());
-        }
-        if due > steps || run.paused {
-            run.clock = run.session.time();
-        }
-        if let Some(divergence) = diverged {
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        if let Some(divergence) = frame.divergence.take() {
             push_row(
                 &mut self.output,
                 Feedback::Error(t!("localrun-replay-divergence", divergence = divergence)),
@@ -1717,67 +1966,74 @@ impl Shell {
                 replay.divergence = Some(divergence);
             }
         }
-        if run.joining && !run.session.joining() {
-            run.joining = false;
-            let windowed = run.windowed;
-            self.local_run_joined(cx);
-            // The test windows still show this frame (the server's new
-            // players are in it).
-            if !windowed {
-                return;
+        if let Some(failures) = frame.joined.take() {
+            if run.joining {
+                run.joining = false;
+                self.local_run_joined(failures, cx);
             }
         }
-        if self
-            .play
-            .live
-            .local
-            .running
-            .as_ref()
-            .is_some_and(|run| !run.carried.is_empty() && !run.session.joining())
-        {
-            self.local_run_arrive_remote(cx);
+        if !frame.arrived.is_empty() {
+            self.local_run_arrive_remote(std::mem::take(&mut frame.arrived), cx);
+        }
+        if let Some(teleport) = frame.teleport.take() {
+            self.local_run_teleport(teleport, cx);
+            return;
         }
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        // What showing the frame costs the editor, the profiler's render.
-        let render_started = Instant::now();
-        run.prompts.extend(run.session.take_prompts());
-        let teleports = run.session.take_teleports();
-        if let Some(teleport) = teleports.into_iter().next() {
-            self.local_run_teleport(teleport, cx);
-            return;
+        for (to, message) in std::mem::take(&mut frame.outgoing) {
+            self.play.live.local.remote.send_down(to, &message);
         }
         if run.windowed {
-            let kicked = run.session.kicked[kicked_before..].to_vec();
-            self.local_run_present_windows(by_peer, kicked, cx);
+            self.local_run_present_windows(frame, cx);
             return;
         }
-        let notices: Vec<(String, String)> = run
-            .session
-            .take_notices()
-            .into_iter()
-            .filter(|n| n.player.is_none() || n.player == viewed_player)
-            .map(|n| (n.title, n.text))
+        self.local_run_show_main(frame, viewed, cx);
+        if let Some(run) = self.play.live.local.running.as_mut() {
+            let render = render_started.elapsed();
+            run.worker
+                .post(move |side| side.session.set_render_time(render));
+        }
+    }
+
+    /// Play (local)'s, Run's or a replay's frame in this window; `viewed`
+    /// is the player shown when it was asked for.
+    fn local_run_show_main(
+        &mut self,
+        mut frame: Frame,
+        viewed: Option<Ref>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        let Some(view) = frame.views.pop() else {
+            return;
+        };
+        let follows = run.playing || run.replay.is_some();
+        let notices: Vec<(String, String)> = (frame.notices.iter())
+            .filter(|n| n.player.is_none() || n.player == viewed)
+            .map(|n| (n.title.clone(), n.text.clone()))
             .collect();
-        let dialog = run
-            .prompts
-            .front()
-            .map(|prompt| purchase_text(&run.session, prompt));
+        let dialog = frame.dialog.take().map(|(_, text)| text);
         // Someone kicked: the Output says so; the viewed player's own view
         // keeps their last frame under the message, the run goes on.
-        let kicked: Vec<(String, String)> = run.session.kicked[kicked_before..].to_vec();
-        for (name, message) in &kicked {
+        for (name, message) in &frame.kicked {
             push_row(
                 &mut self.output,
                 Feedback::Info(t!("localrun-player-kicked", name = name, message = message)),
             );
         }
-        if let Some(player) = viewed_player {
-            match run.session.clients.iter().position(|c| c.player == player) {
+        if let Some(player) = viewed {
+            match run.status.index_of(player) {
                 Some(i) => run.view = rbx_sim::Peer::Client(i),
                 None => {
-                    let message = kicked.last().map(|(_, m)| m.clone()).unwrap_or_default();
+                    let message = frame
+                        .kicked
+                        .last()
+                        .map(|(_, m)| m.clone())
+                        .unwrap_or_default();
                     run.view = rbx_sim::Peer::Server;
                     self.viewport.update(cx, |viewport, _| {
                         viewport.play = None;
@@ -1789,35 +2045,24 @@ impl Shell {
                 }
             }
         }
-        // Chat each client showed (only the viewed one's is drawn), and
-        // what the player asked of the core GUI.
-        let mut chat = Vec::new();
-        for i in 0..run.session.clients.len() {
-            if let Some(sim) = run.session.sim_mut(rbx_sim::Peer::Client(i)) {
-                let lines = sim.take_chat();
-                if let Some(sampler) = &run.playtest {
-                    let said = sampler.chat(&run.session, i, &lines);
-                    playtest::feed(&mut self.playtests.recorder, said);
-                }
-                if run.view == rbx_sim::Peer::Client(i) {
-                    chat = lines;
-                }
-            }
+        let viewing_client = matches!(view.peer, rbx_sim::Peer::Client(_));
+        if view.reset.is_some() {
+            self.local_run_show(view, cx);
+            return;
         }
-        // `Emit`/`Clear` the viewed peer made, and the server's, which
-        // every client sees.
-        let mut bursts = Vec::new();
-        for peer in std::iter::once(rbx_sim::Peer::Server)
-            .chain((0..run.session.clients.len()).map(rbx_sim::Peer::Client))
-        {
-            let shown = peer == run.view || peer == rbx_sim::Peer::Server;
-            if let Some(sim) = run.session.sim_mut(peer) {
-                let taken = windows::bursts(sim);
-                if shown {
-                    bursts.extend(taken);
-                }
-            }
-        }
+        let View {
+            mut changes,
+            mut snapshots,
+            camera,
+            mouse,
+            player_gui,
+            core,
+            chat,
+            bursts,
+            perf,
+            authority,
+            ..
+        } = view;
         let (actions, menu_open) = self.viewport.update(cx, |viewport, _| {
             viewport.particle_bursts(bursts);
             viewport.core_gui.push_chat(chat);
@@ -1845,21 +2090,17 @@ impl Shell {
         let actions = if run.replay.is_some() {
             Vec::new()
         } else {
-            run.session.act(run.view, Action::MenuOpen(menu_open));
+            run.act(run.view, Action::MenuOpen(menu_open));
             actions
         };
         for action in actions {
             match action {
-                CoreAction::Say(text) => run.session.act(run.view, Action::Chat(text)),
-                CoreAction::Reset => run.session.act(run.view, Action::Reset),
-                CoreAction::EmotesMenu(open) => run.session.act(run.view, Action::EmotesMenu(open)),
-                CoreAction::PlayEmote(slot) => run.session.act(run.view, Action::PlayEmote(slot)),
+                CoreAction::Say(text) => run.act(run.view, Action::Chat(text)),
+                CoreAction::Reset => run.act(run.view, Action::Reset),
+                CoreAction::EmotesMenu(open) => run.act(run.view, Action::EmotesMenu(open)),
+                CoreAction::PlayEmote(slot) => run.act(run.view, Action::PlayEmote(slot)),
                 CoreAction::Settings(_) => {}
-                CoreAction::Purchase(bought) => {
-                    if let Some(prompt) = run.prompts.pop_front() {
-                        run.session.purchase_finished(&prompt, bought);
-                    }
-                }
+                CoreAction::Purchase(bought) => run.purchased(bought),
                 CoreAction::Leave => {
                     self.local_run_stop(cx);
                     return;
@@ -1869,55 +2110,27 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
+        let (voices, graph) = frame.sound.take().unwrap_or_default();
+        run.sound
+            .update(voices, graph, follows && !run.paused && viewing_client);
+        frame::mirror_shown(&mut self.dom, &mut snapshots);
         let generation = rbx_dom::editable::generation();
         if generation != run.editables {
             run.editables = generation;
-            changes.extend(editable_bindings(&self.dom));
+            let painted = editable_bindings(&self.dom);
+            snapshots.extend(self.dom.snapshot(&painted));
+            changes = dedupe([changes, painted].concat());
         }
-        let changes = dedupe(changes);
-        let Some(viewed) = run.session.sim(run.view) else {
-            return;
-        };
-        run.sound.update(
-            viewed.voices(),
-            viewed.take_audio(),
-            follows && !run.paused && viewing_client,
-        );
-        mirror(&viewed.dom(), &mut self.dom, &changes);
-        let output = run.session.take_output();
-        if run.playtest.is_some() {
-            let logs = playtest::output_logs(run.session.time(), &output);
+        let output = std::mem::take(&mut frame.output);
+        if run.playtest {
+            let logs = playtest::output_logs(run.status.time, &output);
             playtest::feed(&mut self.playtests.recorder, logs);
         }
-        self.dom.take_changes();
         push_rows(&mut self.output, output, run.playing);
         if follows && viewing_client {
-            let Some(viewed) = run.session.sim(run.view) else {
-                return;
-            };
-            let mouse = viewed.mouse_behavior();
-            let camera = viewed.camera();
-            let projection = play_projection(&viewed.dom());
-            let player_gui = viewed.local_player().and_then(|(player, _)| {
-                let dom = viewed.dom();
-                dom.get(player)?
-                    .children()
-                    .iter()
-                    .copied()
-                    .find(|c| dom.get(*c).is_some_and(|i| i.class() == "PlayerGui"))
-            });
-            let perf = crate::game_settings::get()
-                .performance_stats
-                .then(|| perf_sample(&run.session, run.view));
-            let authority = self.viewport.update(cx, |viewport, _| {
-                authority_viz(viewport, &mut run.session, run.view)
-            });
-            let viewed_dom = run.session.sim(run.view).map(|v| v.dom_rc());
-            let core = run
-                .session
-                .sim_mut(run.view)
-                .map(rbx_sim::Simulation::core_gui);
+            let projection = play_projection(&self.dom);
             self.show_player_gui(player_gui, cx);
+            let dom = &self.dom;
             self.viewport.update(cx, |viewport, _| {
                 if let Some(mut core) = core {
                     core.notifications.extend(notices);
@@ -1929,9 +2142,7 @@ impl Shell {
                 if let Some(stats) = authority {
                     viewport.core_gui.authority.push(stats);
                 }
-                if let Some(dom) = &viewed_dom {
-                    viewport.translate_gui(&dom.borrow());
-                }
+                viewport.translate_gui(dom);
                 if let Some(play) = viewport.play.as_mut() {
                     play.mouse = mouse;
                 }
@@ -1946,7 +2157,6 @@ impl Shell {
                 .update(cx, |viewport, _| viewport.end_play_projection());
         }
         if !changes.is_empty() {
-            let snapshots = self.dom.snapshot(&changes);
             let sent = changes.clone();
             self.viewport
                 .update(cx, |viewport, _| viewport.apply_changes(snapshots, sent));
@@ -1955,15 +2165,22 @@ impl Shell {
                 self.rebuild_explorer(cx);
             }
         }
-        if let Some(run) = self.play.live.local.running.as_mut() {
-            run.session.set_render_time(render_started.elapsed());
-        }
         cx.notify();
     }
 
-    /// The running Local Run session, for the MicroProfiler dock.
-    pub(crate) fn local_run_session(&self) -> Option<&rbx_sim::Session> {
-        self.play.live.local.running.as_ref().map(|r| &r.session)
+    /// The running Local Run session as of its last frame, for the
+    /// MicroProfiler, Leak Finder and Remote inspector docks.
+    pub(crate) fn local_run_status(&self) -> Option<&Status> {
+        self.play.live.local.running.as_ref().map(|r| &r.status)
+    }
+
+    pub(in crate::shell) fn local_run_status_mut(&mut self) -> Option<&mut Status> {
+        self.play.live.local.running.as_mut().map(|r| &mut r.status)
+    }
+
+    /// The running session's thread, for a dock's jobs.
+    pub(in crate::shell) fn local_run_worker(&self) -> Option<&Worker> {
+        self.play.live.local.running.as_ref().map(|r| &r.worker)
     }
 
     /// The Remote inspector's captures: this window's run's, or in a
@@ -1980,11 +2197,8 @@ impl Shell {
     /// of a StarterPlayerScripts script maps back to it).
     pub(in crate::shell) fn remote_caller_script(&self, script: &str) -> Option<Ref> {
         let path: Vec<String> = script.split('.').map(str::to_owned).collect();
-        let players: Vec<String> = self
-            .local_run_session()?
-            .clients
-            .iter()
-            .map(|c| c.name.clone())
+        let players: Vec<String> = (self.local_run_status()?.clients.iter())
+            .map(|(_, name)| name.clone())
             .collect();
         let place = self.edit_dom();
         crate::shell::play::live::place_paths(&path, &players)
@@ -1993,23 +2207,31 @@ impl Shell {
     }
 
     /// Edits made to the shown copy during the run: written into the
-    /// simulation's DOM (logged, so it routes them) and shown right away.
+    /// simulation's DOM on its thread (logged, so it routes them) and shown
+    /// right away.
     pub(super) fn local_run_reflect(&mut self, changes: &[Change], cx: &mut Context<Self>) {
-        let sim_dom = match &self.play.live.local.peer {
-            Some(peer) => peer.shown_dom(cx),
-            None => self
-                .play
-                .live
-                .local
-                .running
-                .as_ref()
-                .and_then(|run| run.session.sim(run.view))
-                .map(rbx_sim::Simulation::dom_rc),
+        let target = match &self.play.live.local.peer {
+            Some(peer) => peer.host().map(|host| (host, peer.view)),
+            None => Some((cx.entity(), self.local_run_view_peer())),
         };
-        if let Some(sim_dom) = sim_dom {
-            mirror(&self.dom, &mut sim_dom.borrow_mut(), changes);
+        if let Some((host, peer)) = target {
+            let from = self.dom.clone();
+            let changes = changes.to_vec();
+            let post = move |host: &mut Shell| {
+                if let Some(run) = host.play.live.local.running.as_ref() {
+                    run.worker.post(move |side| {
+                        if let Some(sim) = side.session.sim(peer) {
+                            mirror(&from, &mut sim.dom_rc().borrow_mut(), &changes);
+                        }
+                    });
+                }
+            };
+            if host == cx.entity() {
+                post(self);
+            } else {
+                host.update(cx, |host, _| post(host));
+            }
         }
-
         let snapshots = self.dom.snapshot(changes);
         let sent = changes.to_vec();
         self.viewport
@@ -2017,6 +2239,31 @@ impl Shell {
         self.properties.dom_changed(changes);
         cx.notify();
     }
+
+    /// The peer this window's run shows.
+    fn local_run_view_peer(&self) -> rbx_sim::Peer {
+        self.play
+            .live
+            .local
+            .running
+            .as_ref()
+            .map_or(rbx_sim::Peer::Server, |run| run.view)
+    }
+}
+
+/// The peers MCP's tree tools read while its server runs, besides the one
+/// this window shows: the Server and the Client (the shown player, else
+/// the first).
+fn mcp_peers(run: &Running) -> Vec<rbx_sim::Peer> {
+    let mut peers = vec![rbx_sim::Peer::Server];
+    if run.playing && !run.status.clients.is_empty() {
+        peers.push(match run.view {
+            rbx_sim::Peer::Client(i) if !run.windowed => rbx_sim::Peer::Client(i),
+            _ => rbx_sim::Peer::Client(0),
+        });
+    }
+    peers.retain(|p| run.windowed || *p != run.view);
+    peers
 }
 
 /// The game camera's eye and a point straight ahead of it (its -Z).
@@ -2099,7 +2346,7 @@ mod tests {
         }
 
         let mut names = Vec::new();
-        for menu in crate::menu_bar::menus(&[]) {
+        for menu in crate::menu_bar::menus(&[], &[]) {
             menu_names(&menu.items, &mut names);
         }
         // Studio's Test session entries, all Local Run by default.

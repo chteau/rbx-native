@@ -39,7 +39,11 @@ impl Shell {
                 let back = net.offline() && !now.offline();
                 net = now;
                 let followed = this.update(cx, |shell, cx| {
-                    crate::menu_bar::follow_network(shell.script_templates.extras(), cx);
+                    crate::menu_bar::follow_network(
+                        shell.script_templates.extras(),
+                        &shell.plugins.menus,
+                        cx,
+                    );
                     if back {
                         shell.viewport.read(cx).refetch_assets();
                         shell.toolbox_back_online(cx);

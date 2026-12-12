@@ -7,17 +7,16 @@
 //! directory for `examples/replay.rs` or a later session.
 
 use std::path::Path;
-use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::{h_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_dom::WeakDom;
 use rbx_sim::replay::{Divergence, Playback, Recording};
 
-use super::{changes_between, push_row, stash_edited, Running, Stash, TICK};
+use super::worker::{Side, Slot, Worker};
+use super::{changes_between, push_row, stash_edited, Running, Started, Stash};
 use crate::command_bar::Feedback;
 use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
@@ -31,7 +30,9 @@ const SPEEDS: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 
 /// A replay in progress.
 pub(super) struct ReplayState {
-    pub(super) playback: Playback,
+    /// What plays back (the session thread has its playback).
+    pub(super) recording: Recording,
+    pub(super) frames: u64,
     pub(super) speed: f64,
     /// Where it first left the recording.
     pub(super) divergence: Option<Divergence>,
@@ -58,13 +59,28 @@ fn begin(recording: Recording) -> Result<(rbx_sim::Session, Playback, Option<Div
     Ok((session, playback, first))
 }
 
-fn shown(session: &rbx_sim::Session, view: rbx_sim::Peer) -> WeakDom {
-    let mut dom = session
-        .sim(view)
-        .map(|s| s.dom().clone())
-        .unwrap_or_default();
-    dom.take_changes();
-    dom
+/// On the session thread: the replay back to the recording's first frame,
+/// re-simulated (a scrub back starts there); its divergence there.
+pub(super) fn restart(side: &mut Side) -> Result<Option<Divergence>, String> {
+    let Some(playback) = side.playback.as_ref() else {
+        return Ok(None);
+    };
+    let (session, playback, first) = begin(playback.recording().clone())?;
+    side.session = session;
+    side.playback = Some(playback);
+    side.diverged = first.is_some();
+    Ok(first)
+}
+
+/// The peer a replay shows: `view` while the session has it, else the
+/// first player, else the server.
+pub(super) fn view_in(side: &Side, view: rbx_sim::Peer) -> rbx_sim::Peer {
+    let count = side.session.clients.len();
+    match view {
+        rbx_sim::Peer::Client(i) if i < count => view,
+        _ if count > 0 => rbx_sim::Peer::Client(0),
+        _ => rbx_sim::Peer::Server,
+    }
 }
 
 impl Shell {
@@ -77,14 +93,12 @@ impl Shell {
             .is_some_and(|run| run.replay.is_some())
     }
 
-    /// The recording Replay and Save recording would take: the running
-    /// run's, else the last one's.
+    /// The recording Replay and Save recording would take, when this
+    /// thread has it: the replay's, else the last run's. A live run's is
+    /// on the session's thread.
     fn local_run_current_recording(&self) -> Option<Recording> {
         match &self.play.live.local.running {
-            Some(run) => match &run.replay {
-                Some(replay) => Some(replay.playback.recording().clone()),
-                None => run.session.recording(),
-            },
+            Some(run) => run.replay.as_ref().map(|replay| replay.recording.clone()),
             None => self.play.live.local.recording.clone(),
         }
     }
@@ -99,9 +113,29 @@ impl Shell {
     /// Save recording: into the user's data directory, named after the
     /// place and the time.
     pub(crate) fn local_run_save_recording(&mut self, cx: &mut Context<Self>) {
-        let Some(recording) = self.local_run_current_recording() else {
+        if let Some(run) = self
+            .play
+            .live
+            .local
+            .running
+            .as_ref()
+            .filter(|run| run.replay.is_none())
+        {
+            let recording = run.worker.ask(|side| side.session.recording());
+            cx.spawn(async move |this, cx| {
+                if let Ok(Some(recording)) = recording.await {
+                    let _ = this.update(cx, |shell, cx| shell.local_run_save(recording, cx));
+                }
+            })
+            .detach();
             return;
-        };
+        }
+        if let Some(recording) = self.local_run_current_recording() {
+            self.local_run_save(recording, cx);
+        }
+    }
+
+    fn local_run_save(&mut self, recording: Recording, cx: &mut Context<Self>) {
         let row = match rbx_sim::replay::default_dir() {
             Some(dir) => {
                 let stem = self
@@ -126,15 +160,17 @@ impl Shell {
     }
 
     /// Replay: the run in progress stops (keeping its recording) and its
-    /// recording, or the last one, plays back.
+    /// recording, or the last one, plays back once it has.
     pub(crate) fn local_run_replay(&mut self, cx: &mut Context<Self>) {
-        let Some(recording) = self.local_run_current_recording() else {
-            return;
-        };
         if self.local_run_active() {
+            let recording = self.local_run_current_recording();
+            self.play.live.local.after_stop = Some(super::AfterStop::Replay(recording));
             self.local_run_stop(cx);
+            return;
         }
-        self.local_run_replay_recording(recording, cx);
+        if let Some(recording) = self.local_run_current_recording() {
+            self.local_run_replay_recording(recording, cx);
+        }
     }
 
     /// `RBX_STUDIO_LOCAL_RUN=replay:<file>`: plays a saved recording back
@@ -162,11 +198,63 @@ impl Shell {
         self.local_run_replay_recording(opened.recording, cx);
     }
 
-    fn local_run_replay_recording(&mut self, recording: Recording, cx: &mut Context<Self>) {
-        let frames = recording.frame_count();
-        let engine = recording.engine.clone();
-        let (session, playback, first) = match begin(recording) {
-            Ok(begun) => begun,
+    /// Plays `recording` back: its session starts on a thread of its own,
+    /// then shows here.
+    pub(super) fn local_run_replay_recording(
+        &mut self,
+        recording: Recording,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.local_run_can_start() {
+            return;
+        }
+        let cancel = self.local_run_begin_start();
+        let kept = recording.clone();
+        let edited = self.dom.clone();
+        let (worker, started) = Worker::spawn(move || {
+            let (session, playback, first) = begin(recording)?;
+            let mut side = Side::new(session);
+            side.playback = Some(playback);
+            side.diverged = first.is_some();
+            let view = view_in(&side, rbx_sim::Peer::Client(0));
+            side.slots = vec![(Slot::Main, view)];
+            let shown = side.shown(view);
+            let changes = changes_between(&edited, &shown);
+            let snapshots = shown.snapshot(&changes);
+            let started = Started {
+                status: side.status(),
+                shown,
+                changes,
+                snapshots,
+                output: Vec::new(),
+            };
+            Ok((side, (started, view, first)))
+        });
+        cx.spawn(async move |this, cx| {
+            let started = started
+                .await
+                .unwrap_or_else(|_| Err(t!("localrun-session-lost").to_owned()));
+            let _ = this.update(cx, |shell, cx| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                shell.play.live.local.starting = false;
+                shell.local_run_replay_started(worker, kept, started, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// A replay's session is up on its thread (or couldn't start).
+    fn local_run_replay_started(
+        &mut self,
+        worker: Worker,
+        recording: Recording,
+        started: Result<(Started, rbx_sim::Peer, Option<Divergence>), String>,
+        cx: &mut Context<Self>,
+    ) {
+        let (started, view, first) = match started {
+            Ok(started) => started,
             Err(why) => {
                 push_row(
                     &mut self.output,
@@ -176,71 +264,36 @@ impl Shell {
                 return;
             }
         };
-        let view = if session.clients.is_empty() {
-            rbx_sim::Peer::Server
-        } else {
-            rbx_sim::Peer::Client(0)
-        };
-        let shown = shown(&session, view);
+        let frames = recording.frame_count();
+        let engine = recording.engine.clone();
         let history = std::mem::replace(&mut self.history, History::new(DEFAULT_CAP));
         let selection = self.selected_all().to_vec();
         self.deselect(cx);
-        let back = changes_between(&self.dom, &shown);
-        let dom = stash_edited(&mut self.dom, shown);
-        let snapshots = self.dom.snapshot(&back);
+        let dom = stash_edited(&mut self.dom, started.shown);
+        let (snapshots, back) = (started.snapshots, started.changes);
         self.viewport
             .update(cx, |viewport, _| viewport.apply_changes(snapshots, back));
-        let task = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(TICK).await;
-            if this
-                .update(cx, |shell, cx| shell.local_run_tick(cx))
-                .is_err()
-            {
-                break;
-            }
-        });
         if let Some(divergence) = &first {
             push_row(
                 &mut self.output,
                 Feedback::Error(t!("localrun3-replay-divergence", divergence = divergence)),
             );
         }
-        let clock = session.time();
-        self.play.live.local.running = Some(Running {
-            session,
-            view,
-            stash: Stash {
-                dom,
-                history,
-                selection,
-            },
-            paused: false,
-            step_once: false,
-            clock,
-            last: Instant::now(),
-            task: Some(task),
-            playing: false,
-            joining: false,
-            sound: super::sound::Mixer::new(),
-            prompts: std::collections::VecDeque::new(),
-            editables: rbx_dom::editable::generation(),
-            player: None,
-            pad: None,
-            replay: Some(ReplayState {
-                playback,
-                speed: 1.0,
-                divergence: first,
-                seek: None,
-            }),
-            playtest: None,
-            windowed: false,
-            remote: rbx_sim::remote::Host::default(),
-            carried: Vec::new(),
-            windows: Vec::new(),
-            test_window: None,
-            audible: None,
-            remotes: Default::default(),
+        let stash = Stash {
+            dom,
+            history,
+            selection,
+        };
+        let mut run = Running::new(worker, started.status, view, stash);
+        run.task = Some(self.local_run_loop(cx));
+        run.replay = Some(ReplayState {
+            recording,
+            frames,
+            speed: 1.0,
+            divergence: first,
+            seek: None,
         });
+        self.play.live.local.running = Some(run);
         self.properties = Properties::new(self.database.clone());
         self.rebuild_explorer(cx);
         let seconds = format!("{:.1}", frames as f64 / super::FRAME_HZ);
@@ -257,47 +310,6 @@ impl Shell {
         };
         push_row(&mut self.output, Feedback::Info(line));
         cx.notify();
-    }
-
-    /// Back to the recording's first frame, re-simulated: a scrub back
-    /// starts here.
-    pub(super) fn local_run_restart_replay(&mut self, cx: &mut Context<Self>) {
-        let Some(run) = self.play.live.local.running.as_mut() else {
-            return;
-        };
-        let Some(replay) = run.replay.as_mut() else {
-            return;
-        };
-        let (session, playback, first) = match begin(replay.playback.recording().clone()) {
-            Ok(begun) => begun,
-            Err(why) => {
-                replay.seek = None;
-                push_row(
-                    &mut self.output,
-                    Feedback::Error(t!("localrun3-replay-restart-failed", why = why)),
-                );
-                return;
-            }
-        };
-        let view = match run.view {
-            rbx_sim::Peer::Client(i) if i < session.clients.len() => run.view,
-            _ if !session.clients.is_empty() => rbx_sim::Peer::Client(0),
-            _ => rbx_sim::Peer::Server,
-        };
-        let shown = shown(&session, view);
-        replay.playback = playback;
-        replay.divergence = first;
-        run.session = session;
-        run.view = view;
-        run.clock = run.session.time();
-        self.deselect(cx);
-        let back = changes_between(&self.dom, &shown);
-        self.dom = shown;
-        let snapshots = self.dom.snapshot(&back);
-        self.viewport
-            .update(cx, |viewport, _| viewport.apply_changes(snapshots, back));
-        self.properties = Properties::new(self.database.clone());
-        self.rebuild_explorer(cx);
     }
 
     fn local_run_replay_speed(&mut self, cx: &mut Context<Self>) {
@@ -325,9 +337,8 @@ impl Shell {
             .as_mut()
             .and_then(|r| r.replay.as_mut())
         {
-            let frames = replay.playback.frame_count();
+            let frames = replay.frames;
             replay.seek = Some((f64::from(fraction) * frames as f64).round() as u64);
-            self.local_run_tick(cx);
             cx.notify();
         }
     }
@@ -355,8 +366,8 @@ impl Shell {
     ) -> Option<AnyElement> {
         let run = self.play.live.local.running.as_ref()?;
         let replay = run.replay.as_ref()?;
-        let frames = replay.playback.frame_count().max(1);
-        let frame = run.session.server.frame().min(frames);
+        let frames = replay.frames.max(1);
+        let frame = run.status.frame.min(frames);
         let (paused, speed, seek) = (run.paused, replay.speed, replay.seek);
         let seeking = seek.is_some();
         let divergence = replay.divergence.clone();

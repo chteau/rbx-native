@@ -401,7 +401,7 @@ impl Shell {
     /// Opens the edited place's copy of `caller`'s script at its line, in
     /// the window running the session.
     fn remote_reveal(&mut self, caller: Caller, window: &mut Window, cx: &mut Context<Self>) {
-        if self.local_run_session().is_none() {
+        if self.local_run_status().is_none() {
             if let Some(host) = self.play.live.local.peer.as_ref().and_then(|p| p.host()) {
                 host.update(cx, |host, cx| {
                     host.remote_inspector.reveal = Some(caller);

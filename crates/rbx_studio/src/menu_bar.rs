@@ -193,14 +193,31 @@ pub(crate) struct MenuInsertTemplate {
     pub(crate) index: usize,
 }
 
+/// Plugins' entry for one plugin toolbar button, by the id the plugin host
+/// gave it: clicking it is clicking the button on the ribbon.
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, gpui_kit::Action)]
+#[action(namespace = menu_bar, no_json)]
+pub(crate) struct MenuPluginButton {
+    pub(crate) id: u32,
+}
+
+/// One plugin toolbar as the Plugins menu lists it: Studio 0.750 gives each
+/// toolbar a submenu named after it, holding its buttons by their text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PluginMenu {
+    pub(crate) toolbar: String,
+    /// Each button's id, text and whether it is enabled.
+    pub(crate) buttons: Vec<(u32, String, bool)>,
+}
+
 /// Builds the menu bar and registers its `Action` handlers against `shell`.
 /// Returns the entity `Shell` holds and mounts as the first child of its
 /// render tree (see [`MenuBar::bar`]).
 pub(crate) fn build(shell: Entity<Shell>, templates: &[Template], cx: &mut App) -> Entity<MenuBar> {
     actions::install(&shell, cx);
     #[cfg(target_os = "macos")]
-    native::set(templates, cx);
-    MenuBar::new(menus(templates), cx)
+    native::set(templates, &[], cx);
+    MenuBar::new(menus(templates, &[]), cx)
 }
 
 /// The commands that work before any editor exists: Quit, and on macOS the
@@ -220,23 +237,28 @@ pub(crate) fn home_bar(cx: &mut App) -> Entity<MenuBar> {
     MenuBar::new(vec![menus::help_menu()], cx)
 }
 
-/// Rebuilds the menus after the user's templates changed on disk: Model's
+/// Rebuilds the menus after the user's templates changed on disk (Edit's
 /// template items carry an index into the list, so the old ones would now
-/// point at the wrong template.
-pub(crate) fn refresh(bar: &Entity<MenuBar>, templates: &[Template], cx: &mut App) {
-    bar.update(cx, |bar, cx| bar.set_menus(menus(templates), cx));
+/// point at the wrong template) or a plugin's toolbars changed.
+pub(crate) fn refresh(
+    bar: &Entity<MenuBar>,
+    templates: &[Template],
+    plugins: &[PluginMenu],
+    cx: &mut App,
+) {
+    bar.update(cx, |bar, cx| bar.set_plugin_menus(templates, plugins, cx));
     #[cfg(target_os = "macos")]
-    native::set(templates, cx);
+    native::set(templates, plugins, cx);
 }
 
 /// The system menu bar again after the network came or went: its items
 /// that need Roblox are greyed out offline (the in-window bar reads the
 /// status each time a menu opens).
-pub(crate) fn follow_network(templates: &[Template], cx: &mut App) {
+pub(crate) fn follow_network(templates: &[Template], plugins: &[PluginMenu], cx: &mut App) {
     #[cfg(target_os = "macos")]
-    native::set(templates, cx);
+    native::set(templates, plugins, cx);
     #[cfg(not(target_os = "macos"))]
-    let _ = (templates, cx);
+    let _ = (templates, plugins, cx);
 }
 
 /// The bar as it sits under the title bar: the frame's own strip, painted
@@ -260,6 +282,9 @@ pub(crate) fn bar(menu_bar: &Entity<MenuBar>) -> impl IntoElement {
         .child(menu_bar.clone())
 }
 
+#[cfg(test)]
+#[path = "menu_bar/plugin_tests.rs"]
+mod plugin_tests;
 #[cfg(test)]
 #[path = "menu_bar/tests.rs"]
 mod tests;

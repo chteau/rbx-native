@@ -118,8 +118,10 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   inputs; the place's DOM is lent to it per input, and its own instances
   (script tree, widgets, `CoreGui` adornments) are parked outside the
   place so they never reach the Explorer, the file or the undo history.
-  Widgets are drawn by the editor's own GUI renderer in a Plugin Widgets
-  dock, not pixel-faithful Studio chrome (see Explicitly impossible),
+  Widgets are drawn by the editor's own GUI renderer, each in a dock of
+  its own placed by its `DockWidgetPluginGuiInfo` and remembered per
+  plugin and widget, with each toolbar's buttons in the Plugins menu as
+  Studio lists them; not pixel-faithful Studio chrome (see Explicitly impossible),
   with clicks, hover, wheel and `TextBox` input sent back. A Manage
   Plugins dialog switches each plugin on or off.
 - [x] **Making those handles interactive.** A plugin's `Handles`,
@@ -3825,6 +3827,15 @@ and written down as goldens. Plan and status in
   not Roblox's, so a game that's slow here shrinks it at its own pace;
   the stitch id is ours (class, source, frame and call order per script),
   Roblox's isn't documented.
+- [x] **The session runs on its own thread**: the server, the clients
+  and their Luau VMs are made and stepped on a `local-run` thread
+  (`shell::local_run::worker`), and the editor only posts jobs to it and
+  shows the frames it answers with: the shown peer's changes as
+  `rbx_dom` snapshots, a whole tree when a view switches, output, sound,
+  the docks' figures (`shell::local_run::frame`). Play on Gluttany went
+  from a 214 ms hitch at start, 182 at the join and 494 when the map
+  reaches the client to 40 at most. Not moved: building a Server &
+  Clients window's renderer, which is still on the editor's thread.
 - [ ] 📋 **Still open**: the off conformance rows (buoyancy, terrain
   edges, BallSocket drift, jump apex; pathfinding is down to one cost that
   depends on where Roblox's navmesh tiles fall), plugins inside a run, and

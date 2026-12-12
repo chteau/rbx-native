@@ -33,7 +33,7 @@ pub(super) fn install(cx: &mut App) {
         KeyBinding::new("alt-cmd-h", MenuHideOthers, None),
     ]);
     name_process();
-    set(&[], cx);
+    set(&[], &[], cx);
 }
 
 /// AppKit titles the app menu (and Force Quit, the Dock's tooltip for an
@@ -44,8 +44,8 @@ fn name_process() {
 }
 
 /// Rebuilt with the in-window bar, whose Edit menu lists the user's
-/// templates.
-pub(super) fn set(templates: &[Template], cx: &App) {
+/// templates and whose Plugins menu lists the plugins' toolbars.
+pub(super) fn set(templates: &[Template], plugins: &[super::PluginMenu], cx: &App) {
     let app = Menu::new("RbxNative").items([
         MenuItem::action(t!("menubar-about"), MenuAbout),
         MenuItem::separator(),
@@ -59,7 +59,7 @@ pub(super) fn set(templates: &[Template], cx: &App) {
         MenuItem::separator(),
         MenuItem::action(t!("menubar-app-quit"), MenuQuit),
     ]);
-    cx.set_menus(std::iter::once(app).chain(menus(templates).into_iter().map(menu)));
+    cx.set_menus(std::iter::once(app).chain(menus(templates, plugins).into_iter().map(menu)));
 }
 
 fn menu(owned: OwnedMenu) -> Menu {

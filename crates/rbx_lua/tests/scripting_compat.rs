@@ -107,6 +107,18 @@ fn ancestor_and_class_finds() {
 }
 
 #[test]
+fn game_is_the_ancestor_of_everything_in_the_place() {
+    let out = lines(
+        r#"
+        local part = Instance.new("Part", workspace)
+        print(game:IsAncestorOf(workspace), game:IsAncestorOf(part), game:IsAncestorOf(Instance.new("Part")))
+        print(game:IsAncestorOf(game), game:IsDescendantOf(workspace))
+        "#,
+    );
+    assert_eq!(out, ["true true false", "false false"]);
+}
+
+#[test]
 fn typeof_names_roblox_types() {
     let out = lines(
         r#"

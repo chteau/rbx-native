@@ -7,9 +7,9 @@
 //! viewport, Explorer, Properties and Output, built with
 //! `Launch::test_peer` so it starts nothing of its own. They are views on
 //! the session, never copies of it: the starting window owns the session
-//! and its one frame loop, steps it, and hands each tab its peer's changes,
-//! camera, core GUI and printed lines ([`Shown`]); the keys and mouse go to
-//! the shown player tab's client alone. Edits made in a tab go to its
+//! (on its thread, see `worker`) and its one frame loop, and hands each tab
+//! its peer's changes, camera, core GUI and printed lines ([`Shown`]); the
+//! keys and mouse go to the shown player tab's client alone. Edits made in a tab go to its
 //! peer's DataModel, as a Play (local) edit does.
 //!
 //! Studio's controls: Pause / Step Forward, End Session (closes the test
@@ -18,22 +18,20 @@
 //! can show the first player's client (Current: Client), as older Studio's
 //! server toggle did.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use rbx_dom::{CFrameData, Change, Ref, WeakDom};
 use rbx_lua::server::ChatLine;
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
-use rbx_sim::{MouseBehavior, Peer, Session, Simulation};
+use rbx_sim::{MouseBehavior, Peer};
 
-use super::remote;
+use super::frame::{Frame, View, ViewAsk};
 use super::tabs::TestWindow;
+use super::worker::Slot;
 use super::{
-    changes_between, dedupe, editable_bindings, eye_and_target, mirror, pad_inputs,
-    play_projection, push_row, push_rows, structural, Running, MAX_PLAYERS,
+    dedupe, editable_bindings, eye_and_target, pad_inputs, play_projection, push_row, push_rows,
+    structural, Running, MAX_PLAYERS,
 };
 use crate::command_bar::Feedback;
 use crate::properties::Properties;
@@ -147,18 +145,12 @@ impl PeerLink {
     pub(in crate::shell) fn shown_peer(&self) -> (WeakEntity<Shell>, Peer) {
         (self.host.clone(), self.view)
     }
-
-    /// The shown peer's DataModel, where an edit made here goes.
-    pub(super) fn shown_dom(&self, cx: &App) -> Option<Rc<RefCell<WeakDom>>> {
-        let host = self.host.upgrade()?;
-        let run = host.read(cx).play.live.local.running.as_ref()?;
-        run.session.sim(self.view).map(Simulation::dom_rc)
-    }
 }
 
 /// One frame of a peer, for its window.
 pub(super) struct Shown {
-    pub(super) dom: Rc<RefCell<WeakDom>>,
+    /// What the tab's copy needs after `changes` (see `frame::snapshots`).
+    pub(super) snapshots: Vec<rbx_dom::Snapshot>,
     pub(super) changes: Vec<Change>,
     /// A player window: its client's core GUI and input.
     pub(super) input: bool,
@@ -191,32 +183,6 @@ fn take_rows(
     mine
 }
 
-fn index_of(session: &Session, player: Ref) -> Option<usize> {
-    session.clients.iter().position(|c| c.player == player)
-}
-
-/// A frame's view changes, kept per peer.
-pub(super) fn collect(by_peer: &mut Vec<(Peer, Vec<Change>)>, peer: Peer, seen: Vec<Change>) {
-    match by_peer.iter_mut().find(|(p, _)| *p == peer) {
-        Some((_, changes)) => changes.extend(seen),
-        None => by_peer.push((peer, seen)),
-    }
-}
-
-/// `Emit` (`Some`) and `Clear` (`None`) calls the simulation made.
-pub(super) fn bursts(sim: &mut Simulation) -> Vec<(Ref, Option<u32>)> {
-    sim.take_bursts()
-        .into_iter()
-        .map(|(emitter, burst)| {
-            let burst = match burst {
-                rbx_sim::Burst::Emit(n) => Some(n),
-                rbx_sim::Burst::Clear => None,
-            };
-            (emitter, burst)
-        })
-        .collect()
-}
-
 /// The shown player tab's keys and mouse to that player's client, every
 /// player's screen size to theirs; the Controller Emulator's pad to the
 /// player whose tab last had input.
@@ -230,12 +196,11 @@ pub(super) fn take_inputs(
         let Home::Player(player) = window.home else {
             continue;
         };
-        let (Some(i), Some(shell)) = (index_of(&run.session, player), window.shell.upgrade())
-        else {
+        let (Some(i), Some(shell)) = (run.status.index_of(player), window.shell.upgrade()) else {
             continue;
         };
         // A collaborator's player takes their own editor's input.
-        if window.kicked || run.remote.guest(player).is_some() {
+        if window.kicked || run.status.afar.contains(&player) {
             continue;
         }
         let (inputs, size, safe) = shell.update(cx, |shell, cx| {
@@ -247,8 +212,8 @@ pub(super) fn take_inputs(
                 )
             })
         });
-        run.session.act(Peer::Client(i), Action::Viewport(size));
-        run.session.act(Peer::Client(i), Action::SafeInsets(safe));
+        run.act(Peer::Client(i), Action::Viewport(size));
+        run.act(Peer::Client(i), Action::SafeInsets(safe));
         if target != Some(player) {
             continue;
         }
@@ -256,11 +221,11 @@ pub(super) fn take_inputs(
             run.audible = Some(player);
         }
         for input in inputs {
-            run.session.input(i, input);
+            run.input(i, input);
         }
     }
     if let Some(player) = run.audible {
-        let Some(i) = index_of(&run.session, player) else {
+        let Some(i) = run.status.index_of(player) else {
             return;
         };
         let mut inputs = pad_inputs(run.pad, pad);
@@ -279,10 +244,74 @@ pub(super) fn take_inputs(
             });
         }
         for input in inputs {
-            run.session.input(i, input);
+            run.input(i, input);
         }
         run.pad = pad;
     }
+}
+
+/// The peer a tab shows now: its player's client, or the server (its
+/// first player's client with Current: Client); `None` once the player is
+/// gone.
+fn peer_of(run: &Running, home: Home, client_view: bool) -> Option<Peer> {
+    match home {
+        Home::Server if client_view && !run.status.clients.is_empty() => Some(Peer::Client(0)),
+        Home::Server => Some(Peer::Server),
+        Home::Player(player) => run.status.index_of(player).map(Peer::Client),
+    }
+}
+
+/// What each tab's next frame needs: its peer's changes, and for a player
+/// tab their core GUI and figures; tabs still to open get their peer's
+/// whole DataModel.
+pub(super) fn asks(run: &mut Running, cx: &mut Context<Shell>) -> Vec<ViewAsk> {
+    let perf = crate::game_settings::get().performance_stats;
+    let mut out = Vec::new();
+    for k in 0..run.windows.len() {
+        let window = &run.windows[k];
+        let Some(shell) = window.shell.upgrade() else {
+            continue;
+        };
+        if window.kicked {
+            continue;
+        }
+        let Some(peer) = peer_of(run, window.home, window.client_view) else {
+            continue;
+        };
+        let input = matches!(window.home, Home::Player(_));
+        let (clear_authority, authority) = match input {
+            true => {
+                let viewport = shell.read(cx).viewport.clone();
+                viewport.update(cx, |viewport, _| super::authority_ask(viewport, peer))
+            }
+            false => (false, false),
+        };
+        out.push(ViewAsk {
+            slot: Slot::Tab(window.home),
+            peer,
+            reset: std::mem::take(&mut run.windows[k].resync),
+            input,
+            perf: input && perf,
+            clear_authority,
+            authority,
+            leaks: shell.read(cx).leak_finder_open(),
+        });
+    }
+    for home in &run.opening {
+        if let Some(peer) = peer_of(run, *home, false) {
+            out.push(ViewAsk {
+                slot: Slot::Tab(*home),
+                peer,
+                reset: true,
+                input: false,
+                perf: false,
+                clear_authority: false,
+                authority: false,
+                leaks: false,
+            });
+        }
+    }
+    out
 }
 
 impl Shell {
@@ -336,14 +365,16 @@ impl Shell {
         true
     }
 
-    /// Opens the test window on the Server's tab, a tab per player already
-    /// in, then shows each what its peer printed so far.
+    /// Opens the test window on the Server's tab (`server`, the server's
+    /// DataModel), a tab per player already in, then shows each what its
+    /// peer printed so far.
     pub(super) fn local_run_open_windows(
         &mut self,
+        server: WeakDom,
         output: Vec<(Peer, rbx_lua::Output)>,
         cx: &mut Context<Self>,
     ) {
-        self.local_run_open_window(Home::Server, cx);
+        self.local_run_open_window(Home::Server, server, cx);
         self.local_run_open_player_windows(cx);
         self.local_run_route_rows(output, cx);
     }
@@ -368,41 +399,35 @@ impl Shell {
     }
 
     /// A tab for each player who has none: the test players once they
-    /// joined.
-    pub(super) fn local_run_open_player_windows(&mut self, cx: &mut Context<Self>) {
-        let Some(run) = self.play.live.local.running.as_ref() else {
+    /// joined. They open on the next frame, which brings their DataModel.
+    pub(super) fn local_run_open_player_windows(&mut self, _cx: &mut Context<Self>) {
+        let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        let new: Vec<Ref> = run
-            .session
-            .clients
-            .iter()
-            .map(|c| c.player)
-            .filter(|p| !run.windows.iter().any(|w| w.home == Home::Player(*p)))
+        let new: Vec<Home> = (run.status.clients.iter())
+            .map(|(player, _)| Home::Player(*player))
+            .filter(|home| !run.windows.iter().any(|w| w.home == *home))
+            .filter(|home| !run.opening.contains(home))
             .collect();
-        for player in new {
-            self.local_run_open_window(Home::Player(player), cx);
-        }
+        run.opening.extend(new);
     }
 
-    fn local_run_open_window(&mut self, home: Home, cx: &mut Context<Self>) {
+    /// `home`'s tab, on `dom`, its peer's DataModel.
+    fn local_run_open_window(&mut self, home: Home, mut dom: WeakDom, cx: &mut Context<Self>) {
         let pose = self.viewport.read(cx).pose();
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
+        run.opening.retain(|h| *h != home);
         let (peer, name) = match home {
             Home::Server => (Peer::Server, "Server".to_owned()),
             Home::Player(player) => {
-                let Some(i) = index_of(&run.session, player) else {
+                let Some(i) = run.status.index_of(player) else {
                     return;
                 };
-                (Peer::Client(i), run.session.clients[i].name.clone())
+                (Peer::Client(i), run.status.clients[i].1.clone())
             }
         };
-        let Some(sim) = run.session.sim(peer) else {
-            return;
-        };
-        let mut dom = sim.dom().clone();
         // The server's free camera starts where the edit view's is, as
         // Studio's Server window does.
         if home == Home::Server {
@@ -624,7 +649,7 @@ impl Shell {
         for window in &run.windows {
             let home = match window.home {
                 Home::Server => Some(Peer::Server),
-                Home::Player(player) => index_of(&run.session, player).map(Peer::Client),
+                Home::Player(player) => run.status.index_of(player).map(Peer::Client),
             };
             let rows = take_rows(&mut output, home);
             if let (false, Some(shell)) = (rows.is_empty(), window.shell.upgrade()) {
@@ -639,19 +664,11 @@ impl Shell {
     /// One frame of the session to every test window: each its peer's
     /// changes, camera, core GUI and lines; then what each player did in
     /// their core GUI goes to their client.
-    pub(super) fn local_run_present_windows(
-        &mut self,
-        by_peer: Vec<(Peer, Vec<Change>)>,
-        kicked: Vec<(String, String)>,
-        cx: &mut Context<Self>,
-    ) {
-        // A link behind on what it sends gets its collaborators' frames
-        // merged until it catches up.
-        let slow = self.play.live.local.remote.slow();
+    pub(super) fn local_run_present_windows(&mut self, mut frame: Frame, cx: &mut Context<Self>) {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        for (name, message) in &kicked {
+        for (name, message) in &frame.kicked {
             push_row(
                 &mut self.output,
                 Feedback::Info(t!("localrun3-kicked", name = name, message = message)),
@@ -660,44 +677,37 @@ impl Shell {
         let generation = rbx_dom::editable::generation();
         let editables = generation != run.editables;
         run.editables = generation;
-        let players: Vec<Ref> = run.session.clients.iter().map(|c| c.player).collect();
-        let notices = run.session.take_notices();
-        let mut output = run.session.take_output();
-        let server_bursts = bursts(&mut run.session.server);
-        let mut chat = Vec::new();
-        let mut client_bursts = Vec::new();
-        for client in &mut run.session.clients {
-            chat.push(client.sim.take_chat());
-            client_bursts.push(bursts(&mut client.sim));
-        }
-        if let Some(sampler) = &run.playtest {
-            let mut said = super::playtest::output_logs(run.session.time(), &output);
-            for (i, lines) in chat.iter().enumerate() {
-                said.extend(sampler.chat(&run.session, i, lines));
-            }
+        if run.playtest {
+            let said = super::playtest::output_logs(run.status.time, &frame.output);
             super::playtest::feed(&mut self.playtests.recorder, said);
+            super::playtest::feed(
+                &mut self.playtests.recorder,
+                std::mem::take(&mut frame.uplinks),
+            );
         }
-        // One client is heard: the one last played.
-        let audible = run
-            .audible
-            .and_then(|p| players.iter().position(|q| *q == p));
-        let mut heard = false;
-        for (i, client) in run.session.clients.iter().enumerate() {
-            let audio = client.sim.take_audio();
-            if Some(i) == audible {
-                run.sound.update(client.sim.voices(), audio, !run.paused);
-                heard = true;
-            }
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        match frame.sound.take() {
+            Some((voices, graph)) => run.sound.update(voices, graph, !run.paused),
+            None => run.sound.update(Vec::new(), Vec::new(), false),
         }
-        if !heard {
-            run.sound.update(Vec::new(), Vec::new(), false);
-        }
+        // Tabs opening on this frame's copy of their peer's DataModel.
+        let opened: Vec<(Home, WeakDom)> = frame
+            .views
+            .iter_mut()
+            .filter_map(|view| match view.slot {
+                Slot::Tab(home) if run.opening.contains(&home) => {
+                    view.reset.take().map(|dom| (home, dom))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut output = std::mem::take(&mut frame.output);
         let mut done = Vec::new();
         let mut closed = Vec::new();
-        // Frames for collaborators' editors, and goodbyes.
-        let mut outgoing = Vec::new();
+        let mut dropped = Vec::new();
         for k in 0..run.windows.len() {
-            let resync = std::mem::take(&mut run.windows[k].resync);
             let window = &run.windows[k];
             let Some(shell) = window.shell.upgrade() else {
                 closed.push(k);
@@ -706,24 +716,16 @@ impl Shell {
             if window.kicked {
                 continue;
             }
-            let (home, peer) = match window.home {
-                Home::Server => {
-                    let peer = match (window.client_view, players.is_empty()) {
-                        (true, false) => Peer::Client(0),
-                        _ => Peer::Server,
-                    };
-                    (Peer::Server, peer)
-                }
-                Home::Player(player) => match players.iter().position(|q| *q == player) {
-                    Some(i) => (Peer::Client(i), Peer::Client(i)),
+            let home = match window.home {
+                Home::Server => Peer::Server,
+                Home::Player(player) => match run.status.index_of(player) {
+                    Some(i) => Peer::Client(i),
                     None => {
-                        match kicked.iter().find(|(name, _)| *name == window.name) {
+                        match frame.kicked.iter().find(|(name, _)| *name == window.name) {
                             Some((_, message)) => {
-                                let message = message.clone();
-                                if let Some(to) = run.remote.drop_player(player) {
-                                    outgoing.push((to, Down::Ended(message.clone())));
-                                }
+                                dropped.push((player, message.clone()));
                                 run.windows[k].kicked = true;
+                                let message = message.clone();
                                 shell.update(cx, |shell, cx| shell.local_run_kicked(message, cx));
                             }
                             None => closed.push(k),
@@ -732,126 +734,54 @@ impl Shell {
                     }
                 },
             };
+            let Some(view) = frame
+                .views
+                .iter()
+                .position(|v| v.slot == Slot::Tab(window.home))
+            else {
+                continue;
+            };
+            let view = frame.views.swap_remove(view);
             let input = matches!(window.home, Home::Player(_));
-            let player = match peer {
-                Peer::Client(i) => Some(players[i]),
+            let player = match view.peer {
+                Peer::Client(i) => run.status.clients.get(i).map(|(p, _)| *p),
                 Peer::Server => None,
             };
             let rows = take_rows(&mut output, Some(home));
-            let dialog = run
-                .prompts
-                .front()
-                .filter(|prompt| input && Some(prompt.player) == player)
-                .map(|prompt| super::purchase_text(&run.session, prompt));
-            let notices = notices
-                .iter()
+            let dialog = (frame.dialog.as_ref())
+                .filter(|(p, _)| input && Some(*p) == player)
+                .map(|(_, text)| text.clone());
+            let notices = (frame.notices.iter())
                 .filter(|n| input && (n.player.is_none() || n.player == player))
                 .map(|n| (n.title.clone(), n.text.clone()))
                 .collect();
-            let (chat, mut bursts) = match peer {
-                Peer::Client(i) => (chat[i].clone(), client_bursts[i].clone()),
-                Peer::Server => (Vec::new(), Vec::new()),
-            };
-            bursts.extend(server_bursts.iter().copied());
-            let perf = (input && crate::game_settings::get().performance_stats)
-                .then(|| super::perf_sample(&run.session, peer));
-            let authority = if input {
-                let viewport = shell.read(cx).viewport.clone();
-                viewport.update(cx, |v, _| super::authority_viz(v, &mut run.session, peer))
-            } else {
-                None
-            };
-            let Some(sim) = run.session.sim_mut(peer) else {
-                continue;
-            };
-            if shell.read(cx).leak_finder_open() {
-                sim.keep_leak_tracking();
-                shell.update(cx, |shell, cx| shell.leak_feed(sim, cx));
-            }
-            let client = player.is_some();
-            let changes = if resync {
-                let dom = sim.dom().clone();
-                shell.update(cx, |shell, cx| {
-                    if let Some(link) = shell.play.live.local.peer.as_mut() {
-                        link.view = peer;
-                    }
-                    shell.local_run_resync(&dom, client, cx);
-                });
-                Vec::new()
-            } else {
-                by_peer
-                    .iter()
-                    .find(|(p, _)| *p == peer)
-                    .map(|(_, c)| c.clone())
-                    .unwrap_or_default()
-            };
-            let player_gui = player.and_then(|player| {
-                let dom = sim.dom();
-                dom.get(player)?
-                    .children()
-                    .iter()
-                    .copied()
-                    .find(|c| dom.get(*c).is_some_and(|i| i.class() == "PlayerGui"))
+            let afar = player.filter(|p| input && run.status.afar.contains(p));
+            let paused = run.paused;
+            let (actions, menu_open) = shell.update(cx, |shell, cx| {
+                shell.local_run_tab_frame(view, input, rows, dialog, notices, editables, paused, cx)
             });
-            let shown = Shown {
-                dom: sim.dom_rc(),
-                changes,
-                input,
-                client,
-                camera: if client { sim.camera() } else { None },
-                mouse: sim.mouse_behavior(),
-                player_gui,
-                core: input.then(|| sim.core_gui()),
-                perf,
-                authority,
-                chat,
-                notices,
-                dialog,
-                bursts,
-                rows,
-                editables,
-                paused: run.paused,
-            };
-            let remote = player.filter(|p| input && run.remote.guest(*p).is_some());
-            if let Some(player) = remote {
-                let frame = remote::frame_of(&shown);
-                let dom = shown.dom.borrow();
-                let shot = rbx_sim::remote::Shot {
-                    dom: &dom,
-                    changes: &shown.changes,
-                    sounds: sim.sound_clocks(),
-                    time: sim.time(),
-                };
-                outgoing.extend(run.remote.frame(player, shot, frame, slow));
-            }
-            let (actions, menu_open) =
-                shell.update(cx, |shell, cx| shell.local_run_show_frame(shown, cx));
             // What the host does in a collaborator's tab stays there: their
             // own editor plays them.
-            if let (true, Some(player), None) = (input, player, remote) {
+            if let (true, Some(player), None) = (input, player, afar) {
                 done.push((player, actions, menu_open));
             }
         }
         let mut leaving = Vec::new();
         let mut changed = None;
         for (player, actions, menu_open) in done {
-            let Some(i) = index_of(&run.session, player) else {
+            let Some(i) = run.status.index_of(player) else {
                 continue;
             };
             let peer = Peer::Client(i);
-            run.session.act(peer, Action::MenuOpen(menu_open));
+            run.act(peer, Action::MenuOpen(menu_open));
             for action in actions {
                 match action {
-                    CoreAction::Say(text) => run.session.act(peer, Action::Chat(text)),
-                    CoreAction::Reset => run.session.act(peer, Action::Reset),
-                    CoreAction::EmotesMenu(open) => run.session.act(peer, Action::EmotesMenu(open)),
-                    CoreAction::PlayEmote(slot) => run.session.act(peer, Action::PlayEmote(slot)),
+                    CoreAction::Say(text) => run.act(peer, Action::Chat(text)),
+                    CoreAction::Reset => run.act(peer, Action::Reset),
+                    CoreAction::EmotesMenu(open) => run.act(peer, Action::EmotesMenu(open)),
+                    CoreAction::PlayEmote(slot) => run.act(peer, Action::PlayEmote(slot)),
                     CoreAction::Settings(settings) => changed = Some(settings),
-                    CoreAction::Purchase(bought) => {
-                        if let Some(prompt) = run.prompts.pop_front() {
-                            run.session.purchase_finished(&prompt, bought);
-                        }
-                    }
+                    CoreAction::Purchase(bought) => run.purchased(bought),
                     CoreAction::Leave => leaving.push(player),
                 }
             }
@@ -859,19 +789,26 @@ impl Shell {
         for k in closed.into_iter().rev() {
             let window = run.windows.remove(k);
             if let Home::Player(player) = window.home {
-                if let Some(to) = run.remote.drop_player(player) {
-                    outgoing.push((to, Down::Ended(t!("localrun3-you-left").into())));
+                let index = run.status.index_of(player);
+                if let Some(i) = index {
+                    run.status.clients.remove(i);
                 }
-                if let Some(i) = index_of(&run.session, player) {
-                    run.session.leave(i);
-                }
+                dropped.push((player, t!("localrun3-you-left").into()));
+                run.worker.post(move |side| {
+                    if let Some(i) = side.index_of(player) {
+                        side.session.leave(i);
+                    }
+                });
             }
             if let Some(test_window) = &run.test_window {
                 test_window.remove(window.home, cx);
             }
         }
-        for (to, message) in outgoing {
-            self.play.live.local.remote.send_down(to, &message);
+        for (player, message) in dropped {
+            self.local_run_drop_remote(player, message, cx);
+        }
+        for (home, dom) in opened {
+            self.local_run_open_window(home, dom, cx);
         }
         if let Some(settings) = changed {
             self.local_run_settings(settings, cx);
@@ -879,9 +816,86 @@ impl Shell {
         for player in leaving {
             self.local_run_exit_player(player, cx);
         }
-        if !kicked.is_empty() {
+        if !frame.kicked.is_empty() {
             cx.notify();
         }
+    }
+
+    /// A collaborator's player is out of the session: their editor hears
+    /// `message`.
+    pub(super) fn local_run_drop_remote(
+        &mut self,
+        player: Ref,
+        message: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(run) = self.play.live.local.running.as_ref() else {
+            return;
+        };
+        if !run.status.afar.contains(&player) {
+            return;
+        }
+        let gone = run.worker.ask(move |side| side.remote.drop_player(player));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Some(to)) = gone.await {
+                let _ = this.update(cx, |shell, _| {
+                    shell
+                        .play
+                        .live
+                        .local
+                        .remote
+                        .send_down(to, &Down::Ended(message));
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// A test tab shows one frame of its peer (`view`); what its player did
+    /// in the core GUI, and whether its menu is open.
+    #[allow(clippy::too_many_arguments)]
+    fn local_run_tab_frame(
+        &mut self,
+        view: View,
+        input: bool,
+        rows: Vec<(Peer, rbx_lua::Output)>,
+        dialog: Option<(String, String)>,
+        notices: Vec<(String, String)>,
+        editables: bool,
+        paused: bool,
+        cx: &mut Context<Self>,
+    ) -> (Vec<CoreAction>, bool) {
+        let client = matches!(view.peer, Peer::Client(_));
+        if let Some(dom) = view.reset {
+            if let Some(link) = self.play.live.local.peer.as_mut() {
+                link.view = view.peer;
+            }
+            self.local_run_resync(dom, view.changes, view.snapshots, client, cx);
+            return (Vec::new(), false);
+        }
+        let shown = Shown {
+            snapshots: view.snapshots,
+            changes: view.changes,
+            input,
+            client,
+            camera: view.camera,
+            mouse: view.mouse,
+            player_gui: view.player_gui,
+            core: view.core,
+            chat: view.chat,
+            notices,
+            dialog,
+            bursts: view.bursts,
+            rows,
+            editables,
+            paused,
+            perf: view.perf,
+            authority: view.authority,
+        };
+        if let Some(leaks) = view.leaks {
+            self.leak_feed(leaks, cx);
+        }
+        self.local_run_show_frame(shown, cx)
     }
 
     /// A test window shows one frame of its peer; what its player did in
@@ -892,7 +906,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> (Vec<CoreAction>, bool) {
         let Shown {
-            dom,
+            snapshots,
             changes,
             input,
             client,
@@ -916,17 +930,18 @@ impl Shell {
             peer.paused = paused;
         }
         push_rows(&mut self.output, rows, true);
-        let mut changes = changes;
+        let (mut changes, mut snapshots) = (changes, snapshots);
+        super::frame::mirror_shown(&mut self.dom, &mut snapshots);
         if editables {
-            changes.extend(editable_bindings(&self.dom));
+            let painted = editable_bindings(&self.dom);
+            snapshots.extend(self.dom.snapshot(&painted));
+            changes = dedupe([changes, painted].concat());
         }
-        let changes = dedupe(changes);
-        mirror(&dom.borrow(), &mut self.dom, &changes);
-        self.dom.take_changes();
         if client {
             self.show_player_gui(player_gui, cx);
         }
-        let projection = client.then(|| play_projection(&dom.borrow())).flatten();
+        let projection = client.then(|| play_projection(&self.dom)).flatten();
+        let dom = &self.dom;
         let taken = self.viewport.update(cx, |viewport, _| {
             viewport.particle_bursts(bursts);
             if let Some((cframe, fov)) = camera {
@@ -955,7 +970,7 @@ impl Shell {
             if let Some(stats) = authority {
                 viewport.core_gui.authority.push(stats);
             }
-            viewport.translate_gui(&dom.borrow());
+            viewport.translate_gui(dom);
             if let Some(play) = viewport.play.as_mut() {
                 play.mouse = mouse;
             }
@@ -963,7 +978,6 @@ impl Shell {
         });
         if !changes.is_empty() {
             repaint = true;
-            let snapshots = self.dom.snapshot(&changes);
             let sent = changes.clone();
             self.viewport
                 .update(cx, |viewport, _| viewport.apply_changes(snapshots, sent));
@@ -989,16 +1003,21 @@ impl Shell {
     }
 
     /// Shows `dom` (a peer's whole DataModel) instead of what this window
-    /// showed.
-    pub(super) fn local_run_resync(&mut self, dom: &WeakDom, client: bool, cx: &mut Context<Self>) {
+    /// showed; `changes` and `snapshots` turn one into the other.
+    pub(super) fn local_run_resync(
+        &mut self,
+        dom: WeakDom,
+        changes: Vec<Change>,
+        snapshots: Vec<rbx_dom::Snapshot>,
+        client: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.deselect(cx);
-        let changes = changes_between(&self.dom, dom);
-        self.dom = dom.clone();
+        self.dom = dom;
         self.dom.take_changes();
         if !client {
             self.show_player_gui(Some(rbx_viewer::NO_PLAYER_GUI), cx);
         }
-        let snapshots = self.dom.snapshot(&changes);
         self.viewport
             .update(cx, |viewport, _| viewport.apply_changes(snapshots, changes));
         self.properties = Properties::new(self.database.clone());
@@ -1014,7 +1033,7 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if run.session.clients.is_empty() {
+        if run.status.clients.is_empty() {
             return;
         }
         let Some(window) = run.windows.iter_mut().find(|w| w.home == Home::Server) else {
@@ -1032,24 +1051,43 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if !run.windowed || run.session.clients.len() >= MAX_PLAYERS {
+        if !run.windowed || run.status.clients.len() >= MAX_PLAYERS {
             return;
         }
         let template = run.player.as_ref().and_then(|p| p.character.clone());
-        let joined = run.session.join_test_players(1, template.as_ref());
-        let Ok([i]) = joined.as_deref() else {
-            if let Err(why) = joined {
-                push_row(
-                    &mut self.output,
-                    Feedback::Error(t!("localrun3-add-clients-failed", why = why)),
-                );
-            }
-            return;
-        };
-        let client = &mut run.session.clients[*i];
-        client.sim.watch_view_changes();
-        let player = client.player;
-        self.local_run_open_window(Home::Player(player), cx);
+        let joined = run.worker.ask(move |side| {
+            let joined = side.session.join_test_players(1, template.as_ref())?;
+            let [i] = joined.as_slice() else {
+                return Err(String::new());
+            };
+            let client = &mut side.session.clients[*i];
+            client.sim.watch_view_changes();
+            Ok((client.player, client.name.clone()))
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(joined) = joined.await else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| match joined {
+                Ok((player, name)) => {
+                    if let Some(run) = shell.play.live.local.running.as_mut() {
+                        if run.status.index_of(player).is_none() {
+                            run.status.clients.push((player, name));
+                        }
+                        run.opening.push(Home::Player(player));
+                    }
+                }
+                Err(why) if !why.is_empty() => {
+                    push_row(
+                        &mut shell.output,
+                        Feedback::Error(t!("localrun3-add-clients-failed", why = why)),
+                    );
+                    cx.notify();
+                }
+                Err(_) => {}
+            });
+        })
+        .detach();
     }
 
     /// A player tab's Exit (or its close): that player leaves and the tab
@@ -1073,21 +1111,26 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if let Some(to) = run.remote.drop_player(player) {
-            let bye = Down::Ended(t!("localrun3-host-removed-you").into());
-            self.play.live.local.remote.send_down(to, &bye);
-        }
-        let Some(run) = self.play.live.local.running.as_mut() else {
-            return;
-        };
-        if let Some(i) = index_of(&run.session, player) {
-            let name = run.session.clients[i].name.clone();
-            run.session.leave(i);
+        let afar = run.status.afar.contains(&player);
+        if let Some(i) = run.status.index_of(player) {
+            let name = run.status.clients[i].1.clone();
+            run.status.clients.remove(i);
+            run.worker.post(move |side| {
+                if let Some(i) = side.index_of(player) {
+                    side.session.leave(i);
+                }
+            });
             push_row(
                 &mut self.output,
                 Feedback::Info(t!("localrun3-left-game", name = name)),
             );
         }
+        if afar {
+            self.local_run_drop_remote(player, t!("localrun3-host-removed-you").into(), cx);
+        }
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
         if let Some(k) = run
             .windows
             .iter()

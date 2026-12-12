@@ -14,7 +14,7 @@ use crate::shell::Panel;
 use crate::transform::Tool;
 
 fn all() -> Vec<Command> {
-    registry(&menus(&[]), Panel::ALL)
+    registry(&menus(&[], &[]), Panel::ALL)
 }
 
 fn labels(commands: &[Command], rows: &[usize]) -> Vec<String> {
@@ -52,7 +52,7 @@ fn the_rows_that_need_roblox_are_the_cloud_commands() {
 #[test]
 fn every_live_menu_item_is_a_row_and_no_placeholder_is() {
     let commands = all();
-    let menus = menus(&[]);
+    let menus = menus(&[], &[]);
     // A command in a submenu is a palette row too, filed under the
     // top-level menu's name.
     fn check(items: &[gpui_kit::OwnedMenuItem], category: &str, commands: &[Command]) {
@@ -106,7 +106,7 @@ fn tools_and_docks_are_rows_too() {
         assert!(matches!(row.run, Run::Focus(listed) if listed == panel));
     }
     // A dock the document cannot show is not offered.
-    let without_argon = registry(&menus(&[]), [Panel::Explorer]);
+    let without_argon = registry(&menus(&[], &[]), [Panel::Explorer]);
     assert!(without_argon
         .iter()
         .all(|command| command.label != "View: Focus Argon"));
@@ -119,7 +119,7 @@ fn a_users_template_is_listed_under_edit() {
         class: "ModuleScript",
         source: String::new(),
     };
-    let commands = registry(&menus(&[template]), []);
+    let commands = registry(&menus(&[template], &[]), []);
     find(&commands, "Edit: Insert Service (ModuleScript)");
 }
 
@@ -421,4 +421,19 @@ fn studios_action_prefix_is_ignored() {
         filter(&commands, "> undo", &[]),
         filter(&commands, "undo", &[])
     );
+}
+
+#[test]
+fn a_plugin_toolbar_button_is_listed_under_plugins() {
+    let plugins = [crate::menu_bar::PluginMenu {
+        toolbar: "Tag Editor".into(),
+        buttons: vec![
+            (7, "Tag Window".into(), true),
+            (8, "World View".into(), false),
+        ],
+    }];
+    let commands = registry(&menus(&[], &plugins), []);
+    find(&commands, "Plugins: Tag Window");
+    // A button its plugin disabled can't be run from the palette either.
+    assert!(commands.iter().all(|c| c.label != "Plugins: World View"));
 }

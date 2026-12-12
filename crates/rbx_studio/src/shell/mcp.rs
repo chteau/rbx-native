@@ -129,8 +129,8 @@ impl Shell {
                 let local_server = self.local_run_mcp_dom(false);
                 let mut session = Session::new(self.edit_dom(), &self.properties, &studio);
                 session.permissions = Some(&policy);
-                session.client = local_client.as_deref().or(self.live_dom(View::Client));
-                session.server = local_server.as_deref().or(self.live_dom(View::Server));
+                session.client = local_client.or(self.live_dom(View::Client));
+                session.server = local_server.or(self.live_dom(View::Server));
                 session.play = play.clone();
                 session.selection = self.selected_all().to_vec();
                 let reply = mcp::protocol::handle(request.line(), &mut session);

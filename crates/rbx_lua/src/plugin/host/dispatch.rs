@@ -433,10 +433,18 @@ fn tick(host: &mut PluginHost) {
     for (lua, env) in all {
         fresh_budget(&env);
         report(&env, scheduler::tick(&lua, now));
-        report(
-            &env,
-            signal::fire(&lua, &run_service("Heartbeat"), &[Arg::Number(dt)]),
-        );
+        // The newer names fire beside the old ones they stand for:
+        // PostSimulation is Heartbeat, PreSimulation is Stepped and
+        // PreRender is RenderStepped.
+        let dt_only = |events: &[&str]| {
+            for event in events {
+                report(
+                    &env,
+                    signal::fire(&lua, &run_service(event), &[Arg::Number(dt)]),
+                );
+            }
+        };
+        dt_only(&["Heartbeat", "PostSimulation"]);
         report(
             &env,
             signal::fire(
@@ -445,10 +453,12 @@ fn tick(host: &mut PluginHost) {
                 &[Arg::Number(now), Arg::Number(dt)],
             ),
         );
-        report(
-            &env,
-            signal::fire(&lua, &run_service("RenderStepped"), &[Arg::Number(dt)]),
-        );
+        dt_only(&[
+            "PreSimulation",
+            "PreAnimation",
+            "RenderStepped",
+            "PreRender",
+        ]);
     }
 }
 

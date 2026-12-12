@@ -1,7 +1,7 @@
 //! A run's slow start, off the editor's thread: the place's collision
 //! geometry (a big map's mesh decompositions take seconds) is worked out
 //! on threads of its own while the loading screen plays, then the session
-//! starts here, its Luau VMs made on the thread that runs them.
+//! starts on its own thread (see `worker`), its Luau VMs made there.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -13,6 +13,15 @@ use super::{avatars, TICK};
 use crate::shell::Shell;
 use crate::workspace_view::core_gui::loading::{Card, LoadingScreen};
 use crate::workspace_view::core_gui::CoreAction;
+
+/// One tick of a start under way: the loading screen's actions. False
+/// once the start was called off or the window went.
+fn shell_ticks(this: &WeakEntity<Shell>, cancel: &AtomicBool, cx: &mut AsyncApp) -> bool {
+    !cancel.load(Ordering::Relaxed)
+        && this
+            .update(cx, |shell, cx| shell.local_run_start_actions(cx))
+            .is_ok()
+}
 
 impl Shell {
     /// A start is under way; Stop sets what this returns to call it off.
@@ -61,11 +70,25 @@ impl Shell {
                 if let Either::Left((warmed, _)) = select(warm.as_mut(), tick).await {
                     break warmed;
                 }
-                if cancel.load(Ordering::Relaxed)
-                    || this
-                        .update(cx, |shell, cx| shell.local_run_start_actions(cx))
-                        .is_err()
-                {
+                if !shell_ticks(&this, &cancel, cx) {
+                    return;
+                }
+            };
+            let begun = this.update(cx, |shell, _| {
+                (!cancel.load(Ordering::Relaxed))
+                    .then(|| shell.start_local(player, windows, warmed))
+            });
+            let Ok(Some((worker, mut started, plan))) = begun else {
+                return;
+            };
+            // The world builds and the server runs its first frame on the
+            // session's thread; the loading screen plays on meanwhile.
+            let started = loop {
+                let tick = cx.background_executor().timer(TICK);
+                if let Either::Left((started, _)) = select(&mut started, tick).await {
+                    break started.unwrap_or_else(|_| Err(t!("localrun-session-lost").to_owned()));
+                }
+                if !shell_ticks(&this, &cancel, cx) {
                     return;
                 }
             };
@@ -74,7 +97,7 @@ impl Shell {
                     return;
                 }
                 shell.play.live.local.starting = false;
-                shell.start_local(player, windows, warmed, cx);
+                shell.local_run_started(worker, plan, started, cx);
             });
         })
         .detach();
