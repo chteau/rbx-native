@@ -1,0 +1,573 @@
+//! One step job on the session thread: the frames due, then everything the
+//! editor shows of them, read off the session in the order the editor used
+//! to read it after stepping it itself. The editor's copies of a peer's
+//! DataModel come up to date through `rbx_dom`'s snapshots (instances
+//! shared copy-on-write), never by reading the session's tree.
+
+use std::time::Duration;
+
+use rbx_dom::{CFrameData, Change, Ref, WeakDom};
+use rbx_sim::remote::Down;
+use rbx_sim::{MouseBehavior, Peer, Session};
+
+use super::worker::{PeerStatus, Side, Slot, Status};
+use crate::workspace_view::core_gui::PerfSample;
+
+/// What the editor asks of one step job.
+#[derive(Default)]
+pub(super) struct Step {
+    /// Steps until the server is on this frame, at most `most` of them.
+    pub(super) target: u64,
+    pub(super) most: u64,
+    /// A replay goes back to its first frame first (a scrub back).
+    pub(super) restart: bool,
+    pub(super) views: Vec<ViewAsk>,
+    /// MCP's trees: these peers' whole DataModels, every frame.
+    pub(super) mcp: Vec<Peer>,
+    /// The Remote inspector shows: the session logs remotes.
+    pub(super) capture: bool,
+    /// The client heard (its sounds and audio graph come back).
+    pub(super) audible: Option<Peer>,
+    /// The MicroProfiler shows; its picked peer's report is due.
+    pub(super) profiler: Option<(Peer, bool)>,
+    /// The Leak Finder is open in the window owning the run.
+    pub(super) leaks: bool,
+    /// Collaborators' frames: their link is behind, and the run is paused.
+    pub(super) slow: bool,
+    pub(super) paused: bool,
+}
+
+/// One slot's view of a peer.
+pub(super) struct ViewAsk {
+    pub(super) slot: Slot,
+    pub(super) peer: Peer,
+    /// Start the slot's copy over (a resync).
+    pub(super) reset: bool,
+    /// A player's own view: their core GUI, chat and purchase dialog.
+    pub(super) input: bool,
+    pub(super) perf: bool,
+    /// The Server Authority visualizer: its Clear was pressed, it shows.
+    pub(super) clear_authority: bool,
+    pub(super) authority: bool,
+    /// The slot's window has the Leak Finder open.
+    pub(super) leaks: bool,
+}
+
+/// What one step job did, for the editor to show.
+#[derive(Default)]
+pub(super) struct Frame {
+    pub(super) status: Status,
+    /// More frames were due than were stepped.
+    pub(super) behind: bool,
+    /// A replay ran out of frames.
+    pub(super) ended: bool,
+    /// A replay's first divergence (it pauses there).
+    pub(super) divergence: Option<rbx_sim::replay::Divergence>,
+    /// A replay went back to its first frame, and its divergence there
+    /// (or why it couldn't).
+    pub(super) restarted: Option<Result<Option<rbx_sim::replay::Divergence>, String>>,
+    /// Play's players joined: why any couldn't.
+    pub(super) joined: Option<Vec<String>>,
+    pub(super) kicked: Vec<(String, String)>,
+    pub(super) output: Vec<(Peer, rbx_lua::Output)>,
+    /// A script teleported players: the request and their user ids.
+    pub(super) teleport: Option<(rbx_sim::Teleport, Vec<i64>)>,
+    pub(super) notices: Vec<rbx_lua::server::Notice>,
+    /// The test purchase dialog for the first prompt waiting: whose it
+    /// is, its title and line.
+    pub(super) dialog: Option<(Ref, (String, String))>,
+    pub(super) uplinks: Vec<rbx_play::protocol::Uplink>,
+    pub(super) remotes: Vec<rbx_sim::remote_log::Event>,
+    pub(super) views: Vec<View>,
+    pub(super) mcp: Vec<(Peer, WeakDom)>,
+    /// The heard client's sounds and audio graph.
+    pub(super) sound: Option<(Vec<rbx_sim::audio::Voice>, Vec<[f32; 2]>)>,
+    /// Messages for collaborators' editors.
+    pub(super) outgoing: Vec<(u64, Down)>,
+    /// Collaborators a teleport brought, welcomed (or not) into this run.
+    pub(super) arrived: Vec<(u64, Down)>,
+    /// MCP questions that answered.
+    pub(super) answers: Vec<(u64, Result<String, String>)>,
+    /// The MicroProfiler's picked peer's ScriptProfiler data.
+    pub(super) report: Option<String>,
+}
+
+/// One frame of a peer, for the slot showing it.
+pub(super) struct View {
+    pub(super) slot: Slot,
+    pub(super) peer: Peer,
+    /// The peer's whole DataModel, when the slot starts over; `changes`
+    /// then turn what it showed into this.
+    pub(super) reset: Option<WeakDom>,
+    pub(super) changes: Vec<Change>,
+    pub(super) snapshots: Vec<rbx_dom::Snapshot>,
+    pub(super) camera: Option<(CFrameData, f32)>,
+    pub(super) mouse: MouseBehavior,
+    pub(super) player_gui: Option<Ref>,
+    pub(super) core: Option<rbx_sim::gui::CoreGui>,
+    pub(super) chat: Vec<rbx_lua::server::ChatLine>,
+    pub(super) bursts: Vec<(Ref, Option<u32>)>,
+    pub(super) perf: Option<PerfSample>,
+    pub(super) authority: Option<Option<rbx_sim::AuthorityStats>>,
+    pub(super) leaks: Option<Vec<rbx_lua::leaks::Sample>>,
+}
+
+/// What a copy of `dom` needs after `changes`, as `WeakDom::snapshot` has
+/// it, with whatever left the game's tree (parented to nil, or under
+/// something that is) taken out of the copy rather than hung at its root.
+pub(super) fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snapshot> {
+    dom.snapshot(changes)
+        .into_iter()
+        .map(|snapshot| {
+            let at = snapshot.referent();
+            let hidden = !dom.root_refs().contains(&at) && !dom.in_tree(at);
+            if hidden {
+                rbx_dom::Snapshot::absent(at)
+            } else {
+                snapshot
+            }
+        })
+        .collect()
+}
+
+/// `snapshots` as the copy `dom` takes them: what a script made at the
+/// root level (an `InputObject`, a service it asked for) or parented to
+/// nil stays out, as the old in-thread mirror kept it, unless the copy
+/// already has it there.
+pub(super) fn mirror_shown(dom: &mut WeakDom, snapshots: &mut [rbx_dom::Snapshot]) {
+    for snapshot in snapshots.iter_mut() {
+        let at = snapshot.referent();
+        let rooted =
+            dom.get(at).is_some() && dom.parent(at).is_none() && dom.root_refs().contains(&at);
+        if snapshot.at_root() && !rooted {
+            *snapshot = rbx_dom::Snapshot::absent(at);
+        }
+    }
+    dom.mirror(snapshots.to_vec());
+}
+
+/// `Emit` (`Some`) and `Clear` (`None`) calls the simulation made.
+fn bursts(sim: &mut rbx_sim::Simulation) -> Vec<(Ref, Option<u32>)> {
+    sim.take_bursts()
+        .into_iter()
+        .map(|(emitter, burst)| {
+            let burst = match burst {
+                rbx_sim::Burst::Emit(n) => Some(n),
+                rbx_sim::Burst::Clear => None,
+            };
+            (emitter, burst)
+        })
+        .collect()
+}
+
+/// Performance Stats' reading of `peer` in `session`: the process's
+/// memory, the last quarter second's simulation and render time a frame,
+/// the client's replication rates (`Stats`) and its ping.
+pub(super) fn perf_sample(session: &Session, peer: Peer) -> PerfSample {
+    let ms = |d: Duration| d.as_secs_f32() * 1000.;
+    let recent: Vec<_> = session.frames().iter().rev().take(15).collect();
+    let n = recent.len().max(1) as f32;
+    let cpu = recent
+        .iter()
+        .map(|f| ms(f.script + f.physics + f.replication + f.other))
+        .sum::<f32>()
+        / n;
+    let gpu = recent.iter().map(|f| ms(f.render)).sum::<f32>() / n;
+    let (sent, recv, ping) = session.sim(peer).map_or((0., 0., 0.), |sim| {
+        let dom = sim.dom();
+        let stats = dom
+            .root_refs()
+            .iter()
+            .filter_map(|r| dom.get(*r))
+            .find(|i| i.class() == "Stats");
+        let rate = |name: &str| match stats.and_then(|s| s.properties().get(name)) {
+            Some(rbx_dom::Variant::Float32(v)) => *v,
+            _ => 0.,
+        };
+        (
+            rate("DataSendKbps"),
+            rate("DataReceiveKbps"),
+            sim.network_ping() as f32 * 1000.,
+        )
+    });
+    PerfSample {
+        mem: rbx_sim::loadtest::resident_mb() as f32,
+        cpu,
+        gpu,
+        sent,
+        recv,
+        ping,
+    }
+}
+
+/// `peer`'s Leak Finder samples, the newest `shown`.
+fn leak_history(sim: &rbx_sim::Simulation, shown: usize) -> Vec<rbx_lua::leaks::Sample> {
+    sim.leak_tracker()
+        .map(|t| {
+            let t = t.borrow();
+            let skip = t.history().len().saturating_sub(shown);
+            t.history().iter().skip(skip).cloned().collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The `PlayerGui` of `sim`'s local player, if it has one.
+fn player_gui(sim: &rbx_sim::Simulation) -> Option<Ref> {
+    let (player, _) = sim.local_player()?;
+    let dom = sim.dom();
+    dom.get(player)?
+        .children()
+        .iter()
+        .copied()
+        .find(|c| dom.get(*c).is_some_and(|i| i.class() == "PlayerGui"))
+}
+
+impl Side {
+    /// The frames due, and what the editor shows of them.
+    pub(super) fn step(&mut self, mut step: Step) -> Frame {
+        let mut frame = Frame::default();
+        self.session.capture_remotes(step.capture);
+        // A restart starts every slot over, from what it showed of the old
+        // session.
+        let before = step.restart.then(|| {
+            (self.slots.iter())
+                .map(|(slot, peer)| (*slot, self.shown(*peer)))
+                .collect()
+        });
+        if step.restart {
+            frame.restarted = Some(super::replay::restart(self));
+        }
+        if self.playback.is_some() {
+            for ask in &mut step.views {
+                ask.peer = super::replay::view_in(self, ask.peer);
+            }
+        }
+        let resets = self.resets(&step.views, before);
+        let kicked_before = self.session.kicked.len();
+        let due = step.target.saturating_sub(self.session.server.frame());
+        let steps = due.min(step.most);
+        let mut by_peer: Vec<(Peer, Vec<Change>)> = Vec::new();
+        for _ in 0..steps {
+            let mut stop = false;
+            match self.playback.as_mut() {
+                Some(playback) => {
+                    if self.session.server.frame() >= playback.frame_count() {
+                        frame.ended = true;
+                        break;
+                    }
+                    // Pauses on the first divergence only; played on from
+                    // there, the rest no longer compares.
+                    if let Err(divergence) = playback.step(&mut self.session) {
+                        if !self.diverged {
+                            self.diverged = true;
+                            frame.divergence = Some(divergence);
+                            stop = true;
+                        }
+                    }
+                    for client in &mut self.session.clients {
+                        client.sim.watch_view_changes();
+                    }
+                }
+                None => self.session.step(),
+            }
+            let peers: Vec<Peer> = self.peers().collect();
+            for peer in peers {
+                if let Some(sim) = self.session.sim_mut(peer) {
+                    let seen = sim.take_view_changes();
+                    match by_peer.iter_mut().find(|(p, _)| *p == peer) {
+                        Some((_, changes)) => changes.extend(seen),
+                        None => by_peer.push((peer, seen)),
+                    }
+                }
+            }
+            if stop {
+                break;
+            }
+        }
+        frame.behind = due > steps;
+        if let Some(sampler) = self.sampler.as_mut() {
+            frame.uplinks = sampler.take(&self.session);
+        }
+        if step.capture {
+            frame.remotes = self.session.take_remote_events();
+        }
+        if self.joining && !self.session.joining() {
+            self.joining = false;
+            let failures = self.session.take_join_failures();
+            if failures.is_empty() {
+                for client in &mut self.session.clients {
+                    client.sim.watch_view_changes();
+                }
+            }
+            frame.joined = Some(failures);
+        }
+        if !self.carried.is_empty() && !self.session.joining() {
+            let carried = std::mem::take(&mut self.carried);
+            frame.arrived = self.remote.arrive(&mut self.session, carried);
+            for client in &mut self.session.clients {
+                client.sim.watch_view_changes();
+            }
+        }
+        let prompts = self.session.take_prompts();
+        self.prompts.extend(prompts);
+        // A teleport ends the run: what else this frame had is the stop's.
+        if let Some(teleport) = self.session.take_teleports().into_iter().next() {
+            let dom = self.session.server.dom();
+            let users = (teleport.request.players.iter())
+                .filter_map(|p| match dom.get(*p)?.properties().get("UserId") {
+                    Some(rbx_dom::Variant::Int64(user)) => Some(*user),
+                    _ => None,
+                })
+                .collect();
+            drop(dom);
+            frame.teleport = Some((teleport, users));
+            frame.status = self.status();
+            return frame;
+        }
+        frame.kicked = self.session.kicked[kicked_before..].to_vec();
+        frame.notices = self.session.take_notices();
+        frame.dialog = (self.prompts.front())
+            .map(|prompt| (prompt.player, super::purchase_text(&self.session, prompt)));
+        frame.output = self.session.take_output();
+        self.show(&step, resets, by_peer, &mut frame);
+        frame.answers = self.answers();
+        let (frames, peers) = self.figures(&step, &mut frame.report);
+        frame.status = Status {
+            frames,
+            peers,
+            ..self.status()
+        };
+        frame
+    }
+
+    /// The slots `asks` wants started over (new ones, ones showing another
+    /// peer now, resyncs; every one after a restart, `before` holding what
+    /// each showed), with what each showed until now. Slots no longer
+    /// asked for are dropped.
+    fn resets(
+        &mut self,
+        asks: &[ViewAsk],
+        before: Option<Vec<(Slot, WeakDom)>>,
+    ) -> Vec<(Slot, Option<WeakDom>)> {
+        let mut out = Vec::new();
+        for ask in asks {
+            let was = self
+                .slots
+                .iter()
+                .find(|(s, _)| *s == ask.slot)
+                .map(|(_, p)| *p);
+            let shown = match &before {
+                Some(before) => Some(
+                    before
+                        .iter()
+                        .find(|(s, _)| *s == ask.slot)
+                        .map(|(_, d)| d.clone()),
+                ),
+                None if ask.reset || was != Some(ask.peer) => Some(was.map(|p| self.shown(p))),
+                None => None,
+            };
+            if let Some(shown) = shown {
+                out.push((ask.slot, shown));
+            }
+        }
+        self.slots = asks.iter().map(|a| (a.slot, a.peer)).collect();
+        out
+    }
+
+    /// Chat, bursts, sound and each slot's view of the frame.
+    fn show(
+        &mut self,
+        step: &Step,
+        resets: Vec<(Slot, Option<WeakDom>)>,
+        by_peer: Vec<(Peer, Vec<Change>)>,
+        frame: &mut Frame,
+    ) {
+        let time = self.session.time();
+        let mut chat = Vec::new();
+        let mut client_bursts = Vec::new();
+        for i in 0..self.session.clients.len() {
+            let sim = &mut self.session.clients[i].sim;
+            let lines = sim.take_chat();
+            client_bursts.push(bursts(sim));
+            if let Some(sampler) = &self.sampler {
+                frame.uplinks.extend(sampler.chat(&self.session, i, &lines));
+            }
+            chat.push(lines);
+        }
+        let server_bursts = bursts(&mut self.session.server);
+        for (i, client) in self.session.clients.iter().enumerate() {
+            let audio = client.sim.take_audio();
+            if step.audible == Some(Peer::Client(i)) {
+                frame.sound = Some((client.sim.voices(), audio));
+            }
+        }
+        let changes_of = |peer: Peer| {
+            super::dedupe(
+                by_peer
+                    .iter()
+                    .find(|(p, _)| *p == peer)
+                    .map(|(_, c)| c.clone())
+                    .unwrap_or_default(),
+            )
+        };
+        for ask in &step.views {
+            let reset = resets.iter().find(|(s, _)| *s == ask.slot);
+            let (reset, changes) = match reset {
+                Some((_, before)) => {
+                    let dom = self.shown(ask.peer);
+                    let changes = match before {
+                        Some(before) => super::changes_between(before, &dom),
+                        None => Vec::new(),
+                    };
+                    (Some(dom), changes)
+                }
+                None => (None, changes_of(ask.peer)),
+            };
+            if let (true, Peer::Client(i)) = (ask.clear_authority, ask.peer) {
+                self.session.clear_authority_stats(i);
+            }
+            let authority = match ask.peer {
+                Peer::Client(i) if ask.authority => Some(self.session.authority_stats(i)),
+                _ => None,
+            };
+            let perf = ask.perf.then(|| perf_sample(&self.session, ask.peer));
+            let Some(sim) = self.session.sim_mut(ask.peer) else {
+                continue;
+            };
+            let client = matches!(ask.peer, Peer::Client(_));
+            let snapshots = match &reset {
+                Some(dom) => dom.snapshot(&changes),
+                None => snapshots(&sim.dom(), &changes),
+            };
+            let leaks = ask.leaks.then(|| {
+                sim.keep_leak_tracking();
+                leak_history(sim, crate::shell::leak_finder::SHOWN)
+            });
+            let (chat, mut bursts) = match ask.peer {
+                Peer::Client(i) => (chat[i].clone(), client_bursts[i].clone()),
+                Peer::Server => (Vec::new(), Vec::new()),
+            };
+            bursts.extend(server_bursts.iter().copied());
+            frame.views.push(View {
+                slot: ask.slot,
+                peer: ask.peer,
+                reset,
+                changes,
+                snapshots,
+                camera: if client { sim.camera() } else { None },
+                mouse: sim.mouse_behavior(),
+                player_gui: if client { player_gui(sim) } else { None },
+                core: (ask.input && client).then(|| sim.core_gui()),
+                chat,
+                bursts,
+                perf,
+                authority,
+                leaks,
+            });
+        }
+        // Collaborators' editors get their player's frame.
+        let guests: Vec<Ref> = self.remote.guests.iter().map(|g| g.player).collect();
+        for player in guests {
+            let Some(i) = self.index_of(player) else {
+                continue;
+            };
+            let peer = Peer::Client(i);
+            let changes = changes_of(peer);
+            let rows = (frame.output.iter())
+                .filter(|(p, _)| *p == peer)
+                .flat_map(|(_, output)| {
+                    let lines = output.lines().iter().cloned();
+                    output.kinds().iter().copied().zip(lines)
+                })
+                .collect();
+            let dialog = (frame.dialog.as_ref())
+                .filter(|(p, _)| *p == player)
+                .map(|(_, text)| text.clone());
+            let core = Some(self.session.clients[i].sim.core_gui());
+            let sim = &self.session.clients[i].sim;
+            let notices = (frame.notices.iter())
+                .filter(|n| n.player.is_none() || n.player == Some(player))
+                .map(|n| (n.title.clone(), n.text.clone()))
+                .collect();
+            let mut bursts = client_bursts[i].clone();
+            bursts.extend(server_bursts.iter().copied());
+            let remote = rbx_sim::remote::Frame {
+                camera: sim.camera(),
+                mouse: sim.mouse_behavior(),
+                player_gui: player_gui(sim),
+                core,
+                chat: chat[i].clone(),
+                notices,
+                dialog,
+                bursts,
+                rows,
+                paused: step.paused,
+                ..rbx_sim::remote::Frame::default()
+            };
+            let dom = sim.dom();
+            let shot = rbx_sim::remote::Shot {
+                dom: &dom,
+                changes: &changes,
+                sounds: sim.sound_clocks(),
+                time,
+            };
+            if let Some(out) = self.remote.frame(player, shot, remote, step.slow) {
+                frame.outgoing.push(out);
+            }
+        }
+        frame.mcp = step.mcp.iter().map(|p| (*p, self.shown(*p))).collect();
+    }
+
+    /// The MicroProfiler's and Leak Finder's figures, while they show: the
+    /// newest frame profiles and each peer's; `report` gets the picked
+    /// peer's ScriptProfiler data when due.
+    fn figures(
+        &self,
+        step: &Step,
+        report: &mut Option<String>,
+    ) -> (Vec<rbx_sim::profile::FrameProfile>, Vec<PeerStatus>) {
+        let mut peers = Vec::new();
+        if step.profiler.is_none() && !step.leaks {
+            return (Vec::new(), peers);
+        }
+        let frames = self.session.frames();
+        let frames = frames
+            .iter()
+            .skip(
+                frames
+                    .len()
+                    .saturating_sub(crate::shell::profiler_dock::SHOWN),
+            )
+            .cloned()
+            .collect();
+        for peer in self.peers() {
+            let Some(sim) = self.session.sim(peer) else {
+                continue;
+            };
+            if step.leaks {
+                sim.keep_leak_tracking();
+            }
+            let profiler = sim.profiler();
+            let profiler = profiler.borrow();
+            if step.profiler == Some((peer, true)) && profiler.profiling() {
+                *report = Some(profiler.data());
+            }
+            peers.push(PeerStatus {
+                peer,
+                heap: sim.heap_bytes(),
+                profiling: profiler.profiling(),
+                category: profiler.memory_category().map(str::to_owned),
+                leaks: if step.leaks {
+                    leak_history(sim, crate::shell::leak_finder::SHOWN)
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+        (frames, peers)
+    }
+}
+
+#[cfg(test)]
+#[path = "frame_tests.rs"]
+mod tests;

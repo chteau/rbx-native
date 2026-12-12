@@ -35,6 +35,7 @@ localrun-purchase-text = { $who } wants to buy { $what }. This be a test: no dou
 # Output messages
 localrun-getting-avatar = Play: fetchin’ yer avatar…
 localrun-start-failed = Local Run couldn’t set sail: { $why }
+localrun-session-lost = Local Run’s session went down with the ship, so the voyage be over
 localrun-clients-started = Server & Clients set sail
 localrun-play-started = Play set sail
 localrun-run-started = Local Run set sail

@@ -16,7 +16,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rbx_lua::leaks::{self, Kind, Sample, Site, Suspect};
-use rbx_sim::{Peer, Simulation};
+use rbx_sim::Peer;
 
 use super::chrome;
 use super::layout::{Home, Panel};
@@ -27,7 +27,7 @@ use crate::launcher::ui;
 use crate::tokens;
 
 /// Samples the timelines show: three minutes.
-const SHOWN: usize = 90;
+pub(crate) const SHOWN: usize = 90;
 const CHART_H: f32 = 28.0;
 /// Snapshots kept per peer.
 const SNAPSHOTS: usize = 8;
@@ -166,26 +166,11 @@ impl Shell {
         !matches!(self.layout.home_of(Panel::LeakFinder), Home::Closed)
     }
 
-    /// Each frame of the session this window owns: its dock tracks every
-    /// peer while open.
-    pub(in crate::shell) fn leak_finder_keep_alive(&self) {
-        if !self.leak_finder_open() {
-            return;
-        }
-        if let Some(session) = self.local_run_session() {
-            for peer in session_peers(session) {
-                if let Some(sim) = session.sim(peer) {
-                    sim.keep_leak_tracking();
-                }
-            }
-        }
-    }
-
     /// The peers this dock can show: every one of the session this window
     /// owns, else the one its test tab is on.
     fn leak_peers(&self) -> Vec<Peer> {
-        if let Some(session) = self.local_run_session() {
-            return session_peers(session);
+        if let Some(status) = self.local_run_status() {
+            return status.peers_list();
         }
         match &self.play.live.local.peer {
             Some(link) => vec![link.shown_peer().1],
@@ -196,8 +181,8 @@ impl Shell {
     /// `peer`'s recent samples: read off the session this window owns, or
     /// what the owner last handed this test tab. `None` with no session.
     fn leak_history(&self, peer: Peer) -> Option<Vec<Sample>> {
-        if let Some(session) = self.local_run_session() {
-            return session.sim(peer).map(recent);
+        if let Some(status) = self.local_run_status() {
+            return status.peer(peer).map(|p| p.leaks.clone());
         }
         self.play.live.local.peer.as_ref()?;
         Some(self.leaks.fed.clone())
@@ -205,12 +190,10 @@ impl Shell {
 
     /// From the session's owner, each frame: a test tab's peer's samples,
     /// when newer than what it has.
-    pub(in crate::shell) fn leak_feed(&mut self, sim: &Simulation, cx: &mut Context<Self>) {
-        let newest = sim
-            .leak_tracker()
-            .and_then(|t| t.borrow().history().back().map(|s| s.time));
+    pub(in crate::shell) fn leak_feed(&mut self, samples: Vec<Sample>, cx: &mut Context<Self>) {
+        let newest = samples.last().map(|s| s.time);
         if newest != self.leaks.fed.last().map(|s| s.time) {
-            self.leaks.fed = recent(sim);
+            self.leaks.fed = samples;
             cx.notify();
         }
     }
@@ -218,31 +201,28 @@ impl Shell {
     /// Take snapshot: right here in the window owning the session; a test
     /// tab asks the owner, which hands the sample back.
     fn leak_take_snapshot(&mut self, peer: Peer, cx: &mut Context<Self>) {
-        if let Some(session) = self.local_run_session() {
-            if let Some(sim) = session.sim(peer) {
-                let sample = sim.leak_sample();
-                self.leak_keep_snapshot(peer, sample, cx);
-            }
-            return;
-        }
-        let Some(link) = &self.play.live.local.peer else {
+        let worker = match &self.play.live.local.peer {
+            Some(link) => link.host(),
+            None => Some(cx.entity()),
+        };
+        let Some(host) = worker else {
             return;
         };
-        let host = link.shown_peer().0;
         let tab = cx.weak_entity();
         // Later: the owner may be mid-update (it is drawing this frame).
         cx.defer(move |cx| {
-            let sample = host
-                .read_with(cx, |host, _| {
-                    host.local_run_session()
-                        .and_then(|s| s.sim(peer))
-                        .map(Simulation::leak_sample)
-                })
-                .ok()
-                .flatten();
-            if let Some(sample) = sample {
-                let _ = tab.update(cx, |tab, cx| tab.leak_keep_snapshot(peer, sample, cx));
-            }
+            let sample = host.read(cx).local_run_worker().map(|worker| {
+                worker.ask(move |side| side.session.sim(peer).map(|sim| sim.leak_sample()))
+            });
+            let Some(sample) = sample else {
+                return;
+            };
+            cx.spawn(async move |cx| {
+                if let Ok(Some(sample)) = sample.await {
+                    let _ = tab.update(cx, |tab, cx| tab.leak_keep_snapshot(peer, sample, cx));
+                }
+            })
+            .detach();
         });
     }
 
@@ -624,21 +604,4 @@ impl Shell {
             .gap(px(2.))
             .children(notes.into_iter().map(small))
     }
-}
-
-/// The last [`SHOWN`] samples of `sim`.
-fn recent(sim: &Simulation) -> Vec<Sample> {
-    sim.leak_tracker()
-        .map(|t| {
-            let t = t.borrow();
-            let skip = t.history().len().saturating_sub(SHOWN);
-            t.history().iter().skip(skip).cloned().collect()
-        })
-        .unwrap_or_default()
-}
-
-fn session_peers(session: &rbx_sim::Session) -> Vec<Peer> {
-    std::iter::once(Peer::Server)
-        .chain((0..session.clients.len()).map(Peer::Client))
-        .collect()
 }

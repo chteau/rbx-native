@@ -173,10 +173,10 @@ impl Shell {
                 let wait = match datamodel {
                     DataModel::Edit => Ok(Wait::Luau(self.run_command_reported(&code, cx))),
                     DataModel::Client if local => {
-                        self.local_run_mcp_exec(true, &code).map(Wait::Luau)
+                        self.local_run_mcp_exec(true, &code, cx).map(Wait::Luau)
                     }
                     DataModel::Server if local => {
-                        self.local_run_mcp_exec(false, &code).map(Wait::Luau)
+                        self.local_run_mcp_exec(false, &code, cx).map(Wait::Luau)
                     }
                     DataModel::Client => self.mcp_exec(Side::Client, &code),
                     DataModel::Server => self.mcp_exec(Side::Server, &code),

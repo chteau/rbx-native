@@ -31,6 +31,26 @@ pub struct Snapshot {
     instance: Option<Arc<Instance>>,
 }
 
+impl Snapshot {
+    /// `referent` as gone: a mirror takes it out with what hangs under it.
+    pub fn absent(referent: Ref) -> Snapshot {
+        Snapshot {
+            referent,
+            parent: None,
+            instance: None,
+        }
+    }
+
+    pub fn referent(&self) -> Ref {
+        self.referent
+    }
+
+    /// Whether it hangs at the root level (and isn't gone).
+    pub fn at_root(&self) -> bool {
+        self.instance.is_some() && self.parent.is_none()
+    }
+}
+
 impl WeakDom {
     /// What a mirror of this DOM has to be handed to come back in step after
     /// `changes` (see [`WeakDom::mirror`]), each referent once: every
