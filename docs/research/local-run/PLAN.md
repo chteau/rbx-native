@@ -104,7 +104,7 @@ The docs list the events but not where waits resume, and they say `Stepped` and 
 | Cylinder | cylinder along X | exact |
 | Wedge | convex hull, vertical face at +Z | exact |
 | CornerWedge | convex hull, apex above +X -Z | vertex layout read off the docs, not yet checked against Studio |
-| Capsule (Shape) | capsule along X | the docs don't give the axis, X like the cylinder is a guess |
+| Capsule (Shape) | cuboid | Studio 0.750 still treats it as its Block (mass, raycasts, spatial queries), checked 2026-12-12 |
 | MeshPart | per `CollisionFidelity`: Box = the mesh's bounding box, Hull = convex hull, Default = V-HACD (resolution 32, up to 16 hulls), PreciseConvexDecomposition = V-HACD (resolution 64, concavity 0.0025, up to 64 hulls) | geometry from an `EditableMesh` (`AssetService:CreateEditableMesh` / `CreateMeshPartAsync`) or `MeshId` from the local asset cache, never the network; without geometry it's its `Size` box. Roblox's own decomposition parameters aren't documented, so ours are picked to keep the MeshCollision golden's gap (Default and Precise leave the gap between two cubes open, Box and Hull fill it) |
 | UnionOperation, Terrain | `Size` box / not simulated | union geometry decoding lives inside `rbx_viewer` (Milestone 3); terrain from `rbx_terrain` (phase 3) |
 | HingeConstraint (free, Motor, Servo, limits) | Rapier revolute joint on the attachments' X axes, velocity motor, 60 Hz softness | a servo turns at `AngularSpeed` straight to its target (HingeServo golden) |
