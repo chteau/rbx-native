@@ -211,6 +211,7 @@ impl Shell {
             })
             .collect();
         self.sync_plugin_docks(&opened, cx);
+        self.sync_plugin_menus(cx);
         for (id, revision, size) in stale {
             self.request_widget_render(id, revision, size, cx);
         }

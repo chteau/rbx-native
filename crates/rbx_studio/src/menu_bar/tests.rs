@@ -15,7 +15,7 @@ use crate::script_templates::Template;
 #[test]
 fn a_placeholder_item_is_exactly_the_set_of_disabled_items() {
     let placeholder = MenuPlaceholder.name();
-    for menu in menus(&[]) {
+    for menu in menus(&[], &[]) {
         for item in menu.items {
             let OwnedMenuItem::Action {
                 name,
@@ -41,7 +41,7 @@ fn a_placeholder_item_is_exactly_the_set_of_disabled_items() {
 /// here changes what F10 lands on, so it is worth being deliberate about.
 #[test]
 fn the_bar_holds_studios_seven_titles_in_order() {
-    let names: Vec<String> = menus(&[])
+    let names: Vec<String> = menus(&[], &[])
         .iter()
         .map(|menu| menu.name.to_string())
         .collect();
@@ -82,7 +82,7 @@ fn help_opens_the_docs_the_forum_the_logs_and_about() {
 /// starts with one would quietly lose it rather than fail.
 #[test]
 fn no_menu_opens_or_closes_on_a_separator() {
-    for menu in menus(&[]) {
+    for menu in menus(&[], &[]) {
         let separator =
             |item: Option<&OwnedMenuItem>| matches!(item, Some(OwnedMenuItem::Separator));
         assert!(
@@ -142,7 +142,7 @@ fn file_opens_the_auto_saves_folder() {
 /// Close Place is live and sits under the opens, where Studio files it.
 #[test]
 fn file_closes_the_place_under_open() {
-    let file = menus(&[])
+    let file = menus(&[], &[])
         .into_iter()
         .find(|menu| menu.name == "File")
         .expect("a File menu");
@@ -238,7 +238,7 @@ fn the_users_templates_close_the_edit_menu() {
             source: String::new(),
         },
     ];
-    let edit = menus(&templates)
+    let edit = menus(&templates, &[])
         .into_iter()
         .find(|menu| menu.name == "Edit")
         .expect("an Edit menu");
@@ -295,7 +295,7 @@ fn the_primary_menu_rows_lay_out_at_least_44_tall(cx: &mut gpui_kit::TestAppCont
         .map(|(name, _)| &*Box::leak(format!("menu-row-{name}").into_boxed_str()))
         .collect();
     let mut found = 0;
-    for menu in menus(&[]) {
+    for menu in menus(&[], &[]) {
         let items = menu.items.clone();
         let sizes = crate::probe::bounds_of(cx, &selectors, 900., move |window, cx| {
             gpui_kit::div().child(super::popup::dropdown(&items, None, window, cx))
@@ -322,7 +322,7 @@ fn the_primary_menu_rows_lay_out_at_least_44_tall(cx: &mut gpui_kit::TestAppCont
 #[gpui_kit::test]
 fn file_new_and_open_show_their_registry_shortcut(cx: &mut gpui_kit::TestAppContext) {
     use gpui_kit::ParentElement as _;
-    let file = menus(&[])
+    let file = menus(&[], &[])
         .into_iter()
         .find(|menu| menu.name == "File")
         .unwrap();
@@ -354,7 +354,7 @@ fn file_new_and_open_show_their_registry_shortcut(cx: &mut gpui_kit::TestAppCont
 }
 
 fn menu(name: &str) -> gpui_kit::OwnedMenu {
-    menus_with(&[], ALL_BETAS)
+    menus_with(&[], &[], ALL_BETAS)
         .into_iter()
         .find(|menu| menu.name == name)
         .unwrap_or_else(|| panic!("no {name} menu"))
@@ -480,7 +480,7 @@ const IN_VIEW_AND_WINDOW: [&str; 3] = ["Remote Inspector", "Leak Finder", "Micro
 #[test]
 fn no_item_is_in_two_menus() {
     let mut seen = std::collections::HashSet::new();
-    for menu in menus_with(&[], ALL_BETAS) {
+    for menu in menus_with(&[], &[], ALL_BETAS) {
         for name in action_names(&menu) {
             let shared = IN_VIEW_AND_WINDOW.contains(&name.as_str())
                 && ["View", "Window"].contains(&menu.name.as_ref());
@@ -509,7 +509,7 @@ fn view_holds_the_debugging_tools_too() {
 /// items are always there, beta or no beta.
 #[test]
 fn beta_items_stay_out_with_their_beta_off() {
-    let off: Vec<String> = menus_with(&[], Betas::default())
+    let off: Vec<String> = menus_with(&[], &[], Betas::default())
         .iter()
         .flat_map(action_names)
         .collect();
@@ -550,7 +550,7 @@ fn beta_items_stay_out_with_their_beta_off() {
 /// The commands that left the old Model menu are all still in the bar.
 #[test]
 fn the_old_model_menu_items_all_have_a_new_home() {
-    let all: Vec<String> = menus_with(&[], ALL_BETAS)
+    let all: Vec<String> = menus_with(&[], &[], ALL_BETAS)
         .iter()
         .flat_map(action_names)
         .collect();

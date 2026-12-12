@@ -58,6 +58,8 @@ pub(crate) struct Plugins {
     pub(super) found: Vec<discover::Found>,
     /// The host's UI as of its last change.
     pub(super) ui: Ui,
+    /// Its toolbars as the menu bar's Plugins menu last listed them.
+    pub(super) menus: Vec<crate::menu_bar::PluginMenu>,
     /// The poll loop (`Input::Tick` while the host wants ticks).
     pub(super) poll: Option<Task<()>>,
     /// Set while an outcome is being applied, so the edits it reflects are

@@ -247,7 +247,7 @@ impl Shell {
                 .filter(move |p| !hidden.contains(p))
                 .chain(self.plugin_dock_panels())
         };
-        let menus = crate::menu_bar::menus(self.script_templates.extras());
+        let menus = crate::menu_bar::menus(self.script_templates.extras(), &self.plugins.menus);
         commands::registry(&menus, panels)
     }
 

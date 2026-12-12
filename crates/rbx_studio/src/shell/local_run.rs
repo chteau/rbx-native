@@ -2099,7 +2099,7 @@ mod tests {
         }
 
         let mut names = Vec::new();
-        for menu in crate::menu_bar::menus(&[]) {
+        for menu in crate::menu_bar::menus(&[], &[]) {
             menu_names(&menu.items, &mut names);
         }
         // Studio's Test session entries, all Local Run by default.

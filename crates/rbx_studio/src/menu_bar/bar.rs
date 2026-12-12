@@ -68,6 +68,8 @@ pub(crate) const MENU_VARIABLE: &str = "RBX_STUDIO_MENU";
 
 pub(crate) struct MenuBar {
     menus: Vec<OwnedMenu>,
+    /// What the Plugins menu lists, kept for a rebuild.
+    plugins: Vec<super::PluginMenu>,
     /// One focus handle per title, created once and kept: a title holding
     /// focus *is* "the keyboard is in the menu bar", so these are also what
     /// [`MenuBar::entered`] reads.
@@ -95,6 +97,7 @@ impl MenuBar {
         cx.new(|cx| MenuBar {
             handles: menus.iter().map(|_| cx.focus_handle()).collect(),
             menus,
+            plugins: Vec::new(),
             current: 0,
             open: None,
             popup: None,
@@ -111,12 +114,22 @@ impl MenuBar {
         if self.menus.len() == 1 {
             vec![super::menus::help_menu()]
         } else {
-            super::menus(ScriptTemplates::load().extras())
+            super::menus(ScriptTemplates::load().extras(), &self.plugins)
         }
     }
 
+    pub(super) fn set_plugin_menus(
+        &mut self,
+        templates: &[crate::script_templates::Template],
+        plugins: &[super::PluginMenu],
+        cx: &mut Context<Self>,
+    ) {
+        self.plugins = plugins.to_vec();
+        self.set_menus(super::menus(templates, plugins), cx);
+    }
+
     /// Swaps in rebuilt items; an open dropdown closes rather than go stale.
-    pub(crate) fn set_menus(&mut self, menus: Vec<OwnedMenu>, cx: &mut Context<Self>) {
+    fn set_menus(&mut self, menus: Vec<OwnedMenu>, cx: &mut Context<Self>) {
         debug_assert_eq!(menus.len(), self.handles.len());
         self.menus = menus;
         self.popup = None;

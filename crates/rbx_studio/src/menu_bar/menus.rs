@@ -23,8 +23,8 @@ use crate::script_templates::Template;
 ///
 /// Also the command palette's source (`shell::palette`): every enabled item
 /// here is a palette row, so the two cannot list different commands.
-pub(crate) fn menus(templates: &[Template]) -> Vec<OwnedMenu> {
-    menus_with(templates, Betas::current())
+pub(crate) fn menus(templates: &[Template], plugins: &[PluginMenu]) -> Vec<OwnedMenu> {
+    menus_with(templates, plugins, Betas::current())
 }
 
 /// The beta switches that add menu items. Local Run, Pseudo-localization
@@ -43,7 +43,11 @@ impl Betas {
     }
 }
 
-pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu> {
+pub(super) fn menus_with(
+    templates: &[Template],
+    plugins: &[PluginMenu],
+    betas: Betas,
+) -> Vec<OwnedMenu> {
     vec![
         Menu::new(t!("menubar-file"))
             .items(file_menu(betas))
@@ -53,13 +57,7 @@ pub(super) fn menus_with(templates: &[Template], betas: Betas) -> Vec<OwnedMenu>
             .owned(),
         Menu::new(t!("menubar-view")).items(view_menu()).owned(),
         Menu::new(t!("menubar-plugins"))
-            .items(vec![
-                MenuItem::action(t!("menubar-manage-plugins"), MenuManagePlugins),
-                MenuItem::action(t!("menubar-plugins-folder"), MenuPluginsFolder),
-                MenuItem::separator(),
-                MenuItem::action(t!("menubar-popular-plugins"), MenuPopularPlugins),
-                MenuItem::action(t!("menubar-reload-plugins"), MenuReloadPlugins),
-            ])
+            .items(plugins_menu(plugins))
             .owned(),
         Menu::new(t!("menubar-test")).items(test_menu()).owned(),
         Menu::new(t!("menubar-window")).items(window_menu()).owned(),
@@ -351,6 +349,34 @@ fn view_menu() -> Vec<MenuItem> {
         MenuItem::action("MicroProfiler", MenuToggleMicroProfiler),
     ]);
     view
+}
+
+/// Studio 0.750's Plugins menu: its own commands, then one submenu per
+/// plugin toolbar, in the order the toolbars were made, holding the
+/// toolbar's buttons by their text. A button runs as its ribbon tile does,
+/// greyed while the plugin has it disabled, and with no check mark, since
+/// Studio shows none for an active button either.
+fn plugins_menu(plugins: &[PluginMenu]) -> Vec<MenuItem> {
+    let mut items = vec![
+        MenuItem::action(t!("menubar-manage-plugins"), MenuManagePlugins),
+        MenuItem::action(t!("menubar-plugins-folder"), MenuPluginsFolder),
+        MenuItem::separator(),
+        MenuItem::action(t!("menubar-popular-plugins"), MenuPopularPlugins),
+        MenuItem::action(t!("menubar-reload-plugins"), MenuReloadPlugins),
+    ];
+    let toolbars = plugins.iter().filter(|toolbar| !toolbar.buttons.is_empty());
+    for (index, toolbar) in toolbars.enumerate() {
+        if index == 0 {
+            items.push(MenuItem::separator());
+        }
+        let buttons = toolbar.buttons.iter().map(|(id, text, enabled)| {
+            MenuItem::action(text.clone(), MenuPluginButton { id: *id }).disabled(!enabled)
+        });
+        items.push(MenuItem::submenu(
+            Menu::new(toolbar.toolbar.clone()).items(buttons),
+        ));
+    }
+    items
 }
 
 fn test_menu() -> Vec<MenuItem> {

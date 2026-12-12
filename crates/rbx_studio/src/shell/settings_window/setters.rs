@@ -184,7 +184,12 @@ impl Shell {
             self.output
                 .push_warning(&t!("core-language-not-saved", err = err));
         }
-        crate::menu_bar::refresh(&self.menu_bar, self.script_templates.extras(), cx);
+        crate::menu_bar::refresh(
+            &self.menu_bar,
+            self.script_templates.extras(),
+            &self.plugins.menus,
+            cx,
+        );
         cx.refresh_windows();
     }
 

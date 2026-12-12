@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::component::{v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_lua::plugin::Input;
+use rbx_lua::plugin::{Input, UiId};
 
+use crate::menu_bar::PluginMenu;
 use crate::shell::Shell;
 use crate::tokens;
 
@@ -184,6 +185,39 @@ impl Shell {
     /// Plugins › Plugins Folder.
     pub(crate) fn menu_plugins_folder(&self, cx: &mut Context<Self>) {
         open_plugins_folder(cx);
+    }
+
+    /// A toolbar button picked from its Plugins submenu.
+    pub(crate) fn menu_plugin_button(&mut self, id: UiId, cx: &mut Context<Self>) {
+        self.plugin_input(Input::ButtonClicked(id), cx);
+    }
+
+    /// What the Plugins menu lists for the plugins' toolbars now.
+    fn plugin_menus(&self) -> Vec<PluginMenu> {
+        self.plugins
+            .ui
+            .toolbars
+            .iter()
+            .map(|toolbar| PluginMenu {
+                toolbar: toolbar.name.clone(),
+                buttons: toolbar
+                    .buttons
+                    .iter()
+                    .map(|b| (b.id, b.text.clone(), b.enabled))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// Rebuilds the menu bar when the plugins' toolbars no longer match
+    /// what its Plugins menu lists, which is rarely: a button's active
+    /// look changing, or a widget repainting, leaves it alone.
+    pub(super) fn sync_plugin_menus(&mut self, cx: &mut Context<Self>) {
+        let menus = self.plugin_menus();
+        if menus != self.plugins.menus {
+            crate::menu_bar::refresh(&self.menu_bar, self.script_templates.extras(), &menus, cx);
+            self.plugins.menus = menus;
+        }
     }
 
     /// Plugins › Reload Plugins.
