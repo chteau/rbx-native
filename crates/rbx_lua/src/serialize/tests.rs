@@ -55,7 +55,12 @@ fn scalars_and_strings_match_studio() {
         ("0", "060000000000000000"),
         ("-1", "06000000000000f0bf"),
         ("math.pi", "06182d4454fb210940"),
-        ("0/0", "06000000000000f8ff"),
+        // Studio on x86 printed this for `0/0`; the sign of a fresh NaN is
+        // the CPU's (ARM gives it positive), so build the same bits by hand.
+        (
+            "buffer.readf64(buffer.fromstring('\\0\\0\\0\\0\\0\\0\\248\\255'), 0)",
+            "06000000000000f8ff",
+        ),
         ("-0", "060000000000000080"),
         ("math.huge", "06000000000000f07f"),
         ("''", "0200000000"),
