@@ -33,7 +33,7 @@ pub(super) fn install(cx: &mut App) {
         KeyBinding::new("alt-cmd-h", MenuHideOthers, None),
     ]);
     name_process();
-    set(&[], cx);
+    set(&[], &[], cx);
 }
 
 /// AppKit titles the app menu (and Force Quit, the Dock's tooltip for an
