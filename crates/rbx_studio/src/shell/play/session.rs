@@ -415,7 +415,7 @@ pub(crate) enum Follow {
 #[derive(Debug, Default)]
 pub(crate) struct Presence {
     /// The first `Joined` after launch.
-    own_user: Option<u64>,
+    pub(in crate::shell::play) own_user: Option<u64>,
     /// Its joins minus its leaves: 2 while a teleport's new server sees it
     /// before the old one reports it gone.
     servers: u32,

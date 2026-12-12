@@ -257,6 +257,15 @@ pub(crate) async fn sign_out(cx: &mut AsyncApp) -> anyhow::Result<()> {
     delete_if_there(SESSION_URL, cx).await
 }
 
+/// A stored account's own session, without making it the signed-in one:
+/// a second client of a sandbox Play joins as it.
+pub(crate) async fn account_session(
+    id: u32,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<Option<SessionCookie>> {
+    read_session_at(&accounts::slot_url(id), cx).await
+}
+
 /// Makes a stored account the signed-in one.
 pub(crate) async fn switch(id: u32, cx: &mut AsyncApp) -> anyhow::Result<rbx_cloud::Account> {
     let cookie = read_session_at(&accounts::slot_url(id), cx)

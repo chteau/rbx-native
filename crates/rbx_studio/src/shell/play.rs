@@ -53,6 +53,7 @@
 //! step failing stops with `StopReason::Failed`.
 
 mod client_options;
+pub(in crate::shell) mod clients;
 pub(in crate::shell) mod cloudflared;
 pub(crate) mod copy_name;
 pub(crate) mod debug;
@@ -212,6 +213,8 @@ pub(super) struct Play {
     pub(super) job_id: Option<String>,
     /// The Client/Server views of the running game (`play::live`).
     pub(super) live: live::Live,
+    /// The clients after the first (`play::clients`).
+    pub(super) clients: clients::Clients,
     /// The scripts debugged in this test (`play::debug`).
     pub(super) debug: debug::PlayDebug,
     /// The Network Simulator (`play::network`).
@@ -272,6 +275,7 @@ impl Play {
             main_window: None,
             gpui_window: None,
             live: live::Live::new(),
+            clients: clients::Clients::default(),
             debug: debug::PlayDebug::default(),
             window_handle: None,
             stats: PlayStats::default(),
@@ -477,6 +481,7 @@ impl Shell {
         self.play.phase = Phase::Starting(t!("play-step-checking"));
         cx.notify();
         let sober_down = self.play.sober_down;
+        let several = self.play_opens_extra_clients();
         cx.spawn(async move |this, cx| {
             let launcher = cx
                 .background_spawn(async move {
@@ -491,7 +496,10 @@ impl Shell {
                 return;
             }
             let running = cx
-                .background_spawn(async move { launcher.client_running() })
+                .background_spawn(async move {
+                    launcher.client_running()
+                        || (several && launcher.beside().is_some_and(|b| b.client_running()))
+                })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 if shell.play.attempt != attempt {
@@ -574,13 +582,21 @@ impl Shell {
         let record_hz = self.playtests.rate_hz;
         let device = self.device_probe(cx);
         self.playtests_session_start();
+        self.play_clients_begin();
+        let several = self.play_opens_extra_clients();
         cx.spawn(async move |this, cx| {
             if close_first {
                 if !step(&this, cx, attempt, t!("play-step-closing")) {
                     return;
                 }
                 let closed = cx
-                    .background_spawn(async move { launcher.close_running_client() })
+                    .background_spawn(async move {
+                        launcher.close_running_client()?;
+                        match launcher.beside() {
+                            Some(beside) if several => beside.close_running_client(),
+                            _ => Ok(()),
+                        }
+                    })
                     .await;
                 if let Err(err) = closed {
                     return fail(&this, cx, attempt, t!("play-fail-close", err = err));
@@ -1087,14 +1103,17 @@ impl Shell {
                         side,
                         parts,
                         origin,
+                        user_id,
                         ..
                     } => {
                         let context = match side {
                             Side::Server => super::output::game::Context::Server,
                             Side::Client => super::output::game::Context::Client,
                         };
-                        self.output.push_game(
+                        let first = self.play.session.as_ref().and_then(|s| s.presence.own_user);
+                        self.output.push_client_game(
                             context,
+                            self.play.clients.number(*user_id, first),
                             row,
                             super::output::game::print_parts(parts),
                             origin.as_ref().map(|o| super::output::game::Location {
@@ -1128,6 +1147,7 @@ impl Shell {
                 None => {}
             }
         }
+        self.play_clients_tick(cx);
         // The game replaces the 3D view only: another document hides it.
         #[cfg(any(target_os = "linux", windows))]
         let on_viewport = self.document == super::chrome::Document::Viewport;
@@ -1341,6 +1361,7 @@ impl Shell {
         self.playtests_session_end(cx);
         #[cfg(any(target_os = "linux", windows))]
         self.play.holes.clear();
+        self.play_clients_end();
         if let Some(running) = self.play.session.take() {
             // Tell that session's server to close, so the next Play can't be
             // matched into it; its probe still holds the current token.

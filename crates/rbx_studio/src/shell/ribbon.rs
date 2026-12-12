@@ -712,8 +712,17 @@ impl Shell {
             key!("ribbon-players-7"),
             key!("ribbon-players-8"),
         ];
-        let count = self.play.live.local.players;
-        let label = crate::i18n::text(LABELS[count.clamp(1, LABELS.len()) - 1]);
+        let legacy = self.play.client == super::PlayClient::Legacy;
+        if legacy && self.play.clients.wanted > 1 && self.play.phase == Phase::Running {
+            return self.client_switch_tile(cx);
+        }
+        // The real client's Play runs fewer clients than Local Run players.
+        let most = match legacy {
+            true => super::play::clients::MAX_CLIENTS,
+            false => LABELS.len(),
+        };
+        let count = self.play.live.local.players.clamp(1, most);
+        let label = crate::i18n::text(LABELS[count - 1]);
         // Server & Clients: a player window's Exit, Add Clients elsewhere.
         match self.local_run_role() {
             Some(Role::Player) => {
@@ -784,7 +793,7 @@ impl Shell {
             label,
             cx,
         );
-        let items = (1..=LABELS.len())
+        let items = (1..=most)
             .map(|players| {
                 menu::item(crate::i18n::text(LABELS[players - 1]))
                     .checked(players == count)
@@ -1366,3 +1375,43 @@ fn separator() -> AnyElement {
 #[cfg(test)]
 #[path = "ribbon_tests.rs"]
 mod tests;
+
+impl Shell {
+    /// Test › Players during a real-client Play with several clients: which
+    /// client the 3D view shows.
+    fn client_switch_tile(&self, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.play.clients.shown;
+        let trigger = self.ribbon_nav.claim(
+            base_tile(
+                "ribbon-players",
+                IconName::Users,
+                super::output::client_label(shown),
+                true,
+            ),
+            cx,
+        );
+        let items = self
+            .play
+            .clients
+            .entries(self.play_first_client_label())
+            .into_iter()
+            .map(|(number, name)| {
+                let label = match name.is_empty() {
+                    true => super::output::client_label(number),
+                    false => format!("{} · {name}", super::output::client_label(number)),
+                };
+                menu::item(label)
+                    .checked(number == shown)
+                    .on_click(move |shell, cx| shell.play_show_client(number, cx))
+            })
+            .collect();
+        menu::dropdown_in_group(
+            self,
+            MenuId::TestPlayers,
+            super::chrome::Trigger::new(trigger).tooltip(t!("ribbon-client-switch-tooltip")),
+            items,
+            cx,
+        )
+        .into_any_element()
+    }
+}
