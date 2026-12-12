@@ -8,7 +8,7 @@ use mlua::{IntoLua, MetaMethod, UserData, UserDataFields, UserDataMethods, Value
 use rbx_dom::{Ref, WeakDom};
 
 use crate::ctx::Ctx;
-use crate::instance::{instance_list, tree, LuaInstance};
+use crate::instance::{instance_arg, instance_list, tree, LuaInstance};
 use crate::lua_enum::LuaEnumItem;
 
 pub(crate) struct LuaGame {
@@ -225,6 +225,21 @@ impl UserData for LuaGame {
                 "DataModel" | "ServiceProvider" | "Instance"
             ))
         });
+        // Everything in the place is under `game`, and `game` is under
+        // nothing. Services and unparented instances are both DOM roots: an
+        // instance is in the place when its topmost ancestor is a service.
+        either(methods, "IsAncestorOf", |_, this, other: Value| {
+            let Some(mut top) = instance_arg(&other)? else {
+                return Ok(false);
+            };
+            let dom = this.ctx.dom();
+            while let Some(parent) = tree::parent_of(&dom, top) {
+                top = parent;
+            }
+            let db = this.ctx.database();
+            Ok(dom.get(top).is_some_and(|i| db.is_service(i.class())))
+        });
+        either(methods, "IsDescendantOf", |_, _, _other: Value| Ok(false));
         // Every service is already there, so nothing is waited for.
         either(
             methods,

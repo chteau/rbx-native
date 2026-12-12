@@ -118,8 +118,10 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   inputs; the place's DOM is lent to it per input, and its own instances
   (script tree, widgets, `CoreGui` adornments) are parked outside the
   place so they never reach the Explorer, the file or the undo history.
-  Widgets are drawn by the editor's own GUI renderer in a Plugin Widgets
-  dock, not pixel-faithful Studio chrome (see Explicitly impossible),
+  Widgets are drawn by the editor's own GUI renderer, each in a dock of
+  its own placed by its `DockWidgetPluginGuiInfo` and remembered per
+  plugin and widget, with each toolbar's buttons in the Plugins menu as
+  Studio lists them; not pixel-faithful Studio chrome (see Explicitly impossible),
   with clicks, hover, wheel and `TextBox` input sent back. A Manage
   Plugins dialog switches each plugin on or off.
 - [x] **Making those handles interactive.** A plugin's `Handles`,

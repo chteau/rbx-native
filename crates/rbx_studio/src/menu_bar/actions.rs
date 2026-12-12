@@ -148,6 +148,10 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
     on(cx, |_: &MenuOpenAutoSaves, cx| {
         crate::recovery::open_folder(cx)
     });
+    on(cx, move |action: &MenuPluginButton, cx| {
+        let id = action.id;
+        let _ = shell.update(cx, |shell, cx| shell.menu_plugin_button(id, cx));
+    });
     on(cx, {
         move |action: &MenuInsertTemplate, cx| {
             let index = action.index;

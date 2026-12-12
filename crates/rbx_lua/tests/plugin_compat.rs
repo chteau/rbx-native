@@ -347,3 +347,44 @@ fn a_view_not_laid_out_yet_still_has_a_size() {
     let out = h.send(Input::SelectionChanged);
     assert_eq!(prints(&out), ["true true"]);
 }
+
+/// UI Labs asks whether Ctrl or Shift is held as a story is clicked; the
+/// editor reports no key held, as it does for `IsKeyDown`.
+#[test]
+fn modifier_keys_read_as_released() {
+    let (_h, out) = run(
+        "modifiers",
+        r#"
+        local uis = game:GetService("UserInputService")
+        print(uis:IsModifierKeyDown(Enum.ModifierKey.Ctrl), uis:IsKeyDown(Enum.KeyCode.LeftShift))
+        "#,
+    );
+    assert_eq!(out, ["false false"]);
+}
+
+/// React-based plugins (UI Labs) schedule on `PreRender`; the newer frame
+/// events fire with the old ones they stand for.
+#[test]
+fn the_newer_run_service_frame_events_fire() {
+    let (mut h, out) = run(
+        "frames",
+        r#"
+        local rs = game:GetService("RunService")
+        for _, name in { "PreRender", "PreAnimation", "PreSimulation", "PostSimulation" } do
+            rs[name]:Connect(function(dt) print(name, typeof(dt)) end)
+        end
+        "#,
+    );
+    assert!(out.is_empty());
+    let mut lines = prints(&h.send(Input::Tick));
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "PostSimulation number",
+            "PreAnimation number",
+            "PreRender number",
+            "PreSimulation number"
+        ]
+    );
+}

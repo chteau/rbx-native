@@ -37,7 +37,7 @@ impl Shell {
         let templates = ScriptTemplates::load();
         self.templates_stamp = templates_stamp(&templates);
         if templates != self.script_templates {
-            crate::menu_bar::refresh(&self.menu_bar, templates.extras(), cx);
+            crate::menu_bar::refresh(&self.menu_bar, templates.extras(), &self.plugins.menus, cx);
             self.script_templates = templates;
         }
         cx.notify();
