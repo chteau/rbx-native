@@ -30,7 +30,6 @@ gamesettings3-sign-in-expired = { $err }. Echu eo ho kevreadenn Roblox: kevreit 
 # Prenestr
 gamesettings3-title = Arventennoù ar c'hoari
 gamesettings3-on-roblox = War Roblox
-gamesettings3-open-cloud-line = Enrollet er c'hoari war-eeun dre Open Cloud.
 gamesettings3-roblox-sign-in = Kevreañ ouzh Roblox
 gamesettings3-sign-in-line = Enrollet en esperiañs war-eeun gant ho kevreañ Roblox.
 gamesettings3-listing = Fichenn

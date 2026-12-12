@@ -30,7 +30,6 @@ gamesettings3-sign-in-expired = { $err }. Tu sesión de Roblox expiró: vuelve a
 # Ventana
 gamesettings3-title = Configuración del juego
 gamesettings3-on-roblox = En Roblox
-gamesettings3-open-cloud-line = Se guarda en la experiencia publicada mediante Open Cloud.
 gamesettings3-roblox-sign-in = Sesión de Roblox
 gamesettings3-sign-in-line = Se guarda en la experiencia en vivo con tu sesión de Roblox.
 gamesettings3-listing = Publicación

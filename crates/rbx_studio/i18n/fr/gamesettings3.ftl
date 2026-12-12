@@ -30,7 +30,6 @@ gamesettings3-sign-in-expired = { $err }. Votre connexion Roblox a expiré : re
 # Window
 gamesettings3-title = Paramètres du jeu
 gamesettings3-on-roblox = Sur Roblox
-gamesettings3-open-cloud-line = Enregistré dans l’expérience en ligne via Open Cloud.
 gamesettings3-roblox-sign-in = Connexion Roblox
 gamesettings3-sign-in-line = Enregistré dans l’expérience en ligne avec votre connexion Roblox.
 gamesettings3-listing = Fiche

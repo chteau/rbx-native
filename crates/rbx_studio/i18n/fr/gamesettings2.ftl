@@ -29,25 +29,7 @@ gamesettings2-third-party-assets = Autoriser les ressources tierces
 gamesettings2-third-party-assets-describe = Permet aux scripts d’insérer des ressources que le propriétaire de l’expérience ne possède pas.
 
 # Game Settings › settings out of reach
-gamesettings2-reason-no-field = Open Cloud n’a aucun champ pour ce réglage ; définissez-le sur le Creator Hub.
-gamesettings2-reason-cookie-only = Roblox l’écrit via une API du site web qu’une clé API ne peut pas appeler ; définissez-le sur le Creator Hub.
-gamesettings2-camera = Activer la caméra
-gamesettings2-microphone = Activer le microphone
-gamesettings2-groups-apis = API de groupes de discussion et vocaux
-gamesettings2-collaborators = Collaborateurs et rôles de groupe
-gamesettings2-collaborators-reason = Open Cloud permet seulement de les lire, via un ancien point d’accès expérimental ; modifiez-les sur le Creator Hub.
 gamesettings2-friends-only = Amis uniquement
-gamesettings2-paid-access = Accès payant
-gamesettings2-passes = Passes et produits développeur
-gamesettings2-passes-reason = Les points d’accès Open Cloud correspondants sont en bêta et ne sont pas utilisés ici ; gérez-les sur le Creator Hub.
-gamesettings2-languages = Langue source et langues prises en charge
-gamesettings2-languages-reason = Seuls d’anciens points d’accès expérimentaux (legacy-universe:manage) y donnent accès ; définissez-les sur le Creator Hub.
-gamesettings2-translation = Traduction automatique
-gamesettings2-translation-reason = Seuls d’anciens points d’accès expérimentaux (legacy-universe:manage) y donnent accès ; définissez-la sur le Creator Hub.
-gamesettings2-live-avatar = Réglages d’avatar en ligne
-gamesettings2-live-avatar-reason = L’échelle, le corps, les vêtements, les animations et la collision sont stockés sur Roblox, derrière une API du site web qu’une clé API ne peut pas appeler. Les lignes ci-dessus sont les copies du fichier de cet emplacement.
-gamesettings2-third-party-sales = Autoriser les ventes et téléportations tierces
-gamesettings2-server-fill = Remplissage des serveurs et copie autorisée
 
 # Image pickers
 gamesettings2-choose-icon = Choisir une icône

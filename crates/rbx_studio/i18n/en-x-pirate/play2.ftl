@@ -44,9 +44,9 @@ play2-warn-prints = { $name } couldn’t be readied to print tables as trees ({ 
 play2-warn-marks = { $name } couldn’t be readied fer playtest marks ({ $err }); its rbxnative.mark calls be skipped in this test.
 play2-warn-touches = { $name } uses UserInputService but couldn’t be readied fer simulated touches ({ $err }); on a simulated touch device it sees the mouse in this test.
 play2-no-instances = The place has no instances, so there be nothin’ to play.
-play2-preflight-too-large = The place be { $size } MB; Roblox accepts at most { $max } MB through Open Cloud.
-play2-preflight-incomplete-one = { $n } { $class } instance may publish incomplete through Open Cloud, arr.
-play2-preflight-incomplete-other = { $n } { $class } instances may publish incomplete through Open Cloud, arr.
+play2-preflight-too-large = The place be { $size } MB; Roblox accepts at most { $max } MB.
+play2-preflight-incomplete-one = { $n } { $class } instance may publish incomplete, arr.
+play2-preflight-incomplete-other = { $n } { $class } instances may publish incomplete, arr.
 
 # Play session: Output rows
 play2-connected = Boarded the server (place version { $version }).

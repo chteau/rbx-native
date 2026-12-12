@@ -11,10 +11,12 @@
 
 use rbx_dom::{NumberRange, Ref, Variant, Vector3Data, WeakDom};
 
+mod engine;
 mod presets;
 mod ranges;
 mod schema;
 
+pub(crate) use engine::{engine_is_set, engine_matches, engine_writes, to_engine_json};
 pub(crate) use presets::*;
 pub(crate) use ranges::{write_height, BUILD_RANGES, HEIGHT_RANGE, WORLD_HEIGHT};
 pub(crate) use schema::{

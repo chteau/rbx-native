@@ -29,25 +29,7 @@ gamesettings2-third-party-assets = Allow Loadin’ Third Party Booty
 gamesettings2-third-party-assets-describe = Lets scripts insert assets this experience’s owner don’t own.
 
 # Game Settings › settings out of reach
-gamesettings2-reason-no-field = Open Cloud has no field fer it; set it on the Creator Hub.
-gamesettings2-reason-cookie-only = Roblox writes it through a website API an API key can’t hail; set it on the Creator Hub.
-gamesettings2-camera = Enable Spyglass Camera
-gamesettings2-microphone = Enable Speakin’ Horn
-gamesettings2-groups-apis = Chat an’ voice crew APIs
-gamesettings2-collaborators = Shipmates an’ crew roles
-gamesettings2-collaborators-reason = Open Cloud only reads ’em, through an experimental legacy endpoint; edit ’em on the Creator Hub.
 gamesettings2-friends-only = Mateys only
-gamesettings2-paid-access = Paid boardin’
-gamesettings2-passes = Passes an’ developer wares
-gamesettings2-passes-reason = Open Cloud’s endpoints fer ’em be in beta an’ not used here; manage ’em on the Creator Hub.
-gamesettings2-languages = Source an’ supported tongues
-gamesettings2-languages-reason = Only experimental legacy endpoints (legacy-universe:manage) reach ’em; set ’em on the Creator Hub.
-gamesettings2-translation = Automatic translatin’
-gamesettings2-translation-reason = Only experimental legacy endpoints (legacy-universe:manage) can reach it; set it on the Creator Hub, matey.
-gamesettings2-live-avatar = Live avatar riggin’
-gamesettings2-live-avatar-reason = Scale, body, garb, animation an’ collision live on Roblox behind a website API an API key can’t hail. The rows above be this place file’s copies.
-gamesettings2-third-party-sales = Allow Third Party Sales an’ Teleports
-gamesettings2-server-fill = Server fillin’ an’ Allow Copyin’
 
 # Image pickers
 gamesettings2-choose-icon = Pick yer icon

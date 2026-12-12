@@ -29,25 +29,7 @@ gamesettings2-third-party-assets = Aotren danvezioù trede tud
 gamesettings2-third-party-assets-describe = Lezel a ra ar skriptoù da enlakaat danvezioù n’int ket da berc’henn ar c’hoari-mañ.
 
 # Arventennoù ar c'hoari › arventennoù dic'hrataer
-gamesettings2-reason-no-field = N’eus maezienn ebet evit se en Open Cloud; lakait anezhañ war Creator Hub.
-gamesettings2-reason-cookie-only = Roblox a skriv anezhañ dre un API lec’hienn ha n’hall ket un alc’hwez API gervel; lakait anezhañ war Creator Hub.
-gamesettings2-camera = Gweredekaat ar c'hamera
-gamesettings2-microphone = Gweredekaat ar mikro
-gamesettings2-groups-apis = API strolladoù flap ha mouezh
-gamesettings2-collaborators = Kenlabourerien ha rolloù strollad
-gamesettings2-collaborators-reason = Open Cloud ne ra nemet o lenn, dre ur poent-termen kozh hag arnodel; kemmit anezho war Creator Hub.
 gamesettings2-friends-only = Mignoned hepken
-gamesettings2-paid-access = Mont-tre paeüs
-gamesettings2-passes = Tremenoù ha produioù diorroer
-gamesettings2-passes-reason = Poentoù-termen Open Cloud evito a zo e beta ha n’int ket implijet amañ; merit anezho war Creator Hub.
-gamesettings2-languages = Yezh orin ha yezhoù skoret
-gamesettings2-languages-reason = Poentoù-termen kozh hag arnodel hepken (legacy-universe:manage) a dizh anezho; lakait anezho war Creator Hub.
-gamesettings2-translation = Troidigezh emgefreek
-gamesettings2-translation-reason = Poentoù-termen kozh hag arnodel hepken (legacy-universe:manage) a dizh anezhi; lakait anezhi war Creator Hub.
-gamesettings2-live-avatar = Arventennoù avatar war-eeun
-gamesettings2-live-avatar-reason = Skeul, korf, dilhad, fiñvskeudenn ha stokadenn a zo war Roblox a-dreñv un API lec’hienn ha n’hall ket un alc’hwez API gervel. Al linennoù a-us a zo eilennoù restr al lec’h-mañ.
-gamesettings2-third-party-sales = Aotren gwerzhioù ha pellzougen trede tud
-gamesettings2-server-fill = Leuniañ ar servijer hag Aotren an eilañ
 
 # Dibaberien skeudennoù
 gamesettings2-choose-icon = Dibab un arlun

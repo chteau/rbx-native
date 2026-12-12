@@ -29,25 +29,7 @@ gamesettings2-third-party-assets = Laden von Drittanbieter-Assets erlauben
 gamesettings2-third-party-assets-describe = Lässt Skripte Assets einfügen, die dem Besitzer dieses Erlebnisses nicht gehören.
 
 # Game Settings › settings out of reach
-gamesettings2-reason-no-field = Open Cloud hat dafür kein Feld; legen Sie es im Creator Hub fest.
-gamesettings2-reason-cookie-only = Roblox schreibt dies über eine Website-API, die ein API-Schlüssel nicht aufrufen kann; legen Sie es im Creator Hub fest.
-gamesettings2-camera = Kamera aktivieren
-gamesettings2-microphone = Mikrofon aktivieren
-gamesettings2-groups-apis = APIs für Chat- und Sprachgruppen
-gamesettings2-collaborators = Mitwirkende und Gruppenrollen
-gamesettings2-collaborators-reason = Open Cloud kann sie nur lesen, über einen experimentellen Legacy-Endpunkt; bearbeiten Sie sie im Creator Hub.
 gamesettings2-friends-only = Nur Freunde
-gamesettings2-paid-access = Kostenpflichtiger Zugang
-gamesettings2-passes = Pässe und Entwicklerprodukte
-gamesettings2-passes-reason = Die Open-Cloud-Endpunkte dafür sind in der Beta und werden hier nicht verwendet; verwalten Sie sie im Creator Hub.
-gamesettings2-languages = Ausgangs- und unterstützte Sprachen
-gamesettings2-languages-reason = Nur experimentelle Legacy-Endpunkte (legacy-universe:manage) erreichen sie; legen Sie sie im Creator Hub fest.
-gamesettings2-translation = Automatische Übersetzung
-gamesettings2-translation-reason = Nur experimentelle Legacy-Endpunkte (legacy-universe:manage) erreichen sie; legen Sie sie im Creator Hub fest.
-gamesettings2-live-avatar = Live-Avatar-Einstellungen
-gamesettings2-live-avatar-reason = Skalierung, Körper, Kleidung, Animation und Kollision liegen bei Roblox hinter einer Website-API, die ein API-Schlüssel nicht aufrufen kann. Die Zeilen oben sind die Kopien dieser Ortsdatei.
-gamesettings2-third-party-sales = Drittanbieter-Verkäufe und -Teleports erlauben
-gamesettings2-server-fill = Serverbelegung und Kopieren erlauben
 
 # Image pickers
 gamesettings2-choose-icon = Symbol wählen

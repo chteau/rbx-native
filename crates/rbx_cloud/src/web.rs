@@ -19,6 +19,21 @@ pub(crate) enum Method<'a> {
     DeleteJson(&'a serde_json::Value),
     /// A multipart POST of one image, as the website's upload forms send it.
     Image(&'a Image<'a>),
+    /// A multipart PATCH of plain text fields, as the Creator Hub's
+    /// pass and product forms send them.
+    Form(&'a [(&'a str, String)]),
+}
+
+/// `fields` as a `multipart/form-data` body between `boundary` lines.
+pub(crate) fn form(fields: &[(&str, String)], boundary: &str) -> Vec<u8> {
+    let mut body = String::new();
+    for (name, value) in fields {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        ));
+    }
+    body.push_str(&format!("--{boundary}--\r\n"));
+    body.into_bytes()
 }
 
 /// One file part of a multipart upload.
@@ -108,6 +123,21 @@ pub(crate) fn send(
                         format!("multipart/form-data; boundary={boundary}"),
                     )
                     .send(&image.multipart(&boundary)[..])
+            }
+            Method::Form(fields) => {
+                let body = fields
+                    .iter()
+                    .map(|(_, v)| v.as_bytes())
+                    .collect::<Vec<_>>()
+                    .concat();
+                let boundary = crate::create_asset::boundary(&body);
+                sign(cookie, url, agent.patch(url))?
+                    .query_pairs(query.iter().copied())
+                    .header(
+                        "Content-Type",
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .send(&form(fields, &boundary)[..])
             }
         }
         .map_err(|err| CloudError::Transport(err.to_string()))?;

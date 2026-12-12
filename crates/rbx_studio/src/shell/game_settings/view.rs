@@ -1,7 +1,9 @@
 //! The window's drawing: the tab sidebar, the page of rows grouped by
 //! where they live, and the Save/Cancel footer.
 
+mod avatar;
 mod extras;
+mod lists;
 mod playability;
 mod rows;
 mod team_create;
@@ -92,15 +94,23 @@ impl GameSettingsWindow {
 
     fn page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tab;
-        let cloud_rows = self.cloud_rows(cx);
+        let mut cloud_rows = self.cloud_rows(cx);
         let local_rows = self.local_rows(cx);
         let team_create_rows = match tab {
             Tab::BasicInfo => self.team_create_rows(cx),
-            Tab::Security => {
-                let mut rows = self.mesh_apis_rows(cx);
-                rows.extend(self.security_extras(cx));
-                rows
-            }
+            _ => Vec::new(),
+        };
+        // Security's switches all live on Roblox: one section, like Studio's tab.
+        if tab == Tab::Security {
+            cloud_rows.extend(self.mesh_apis_rows(cx));
+            cloud_rows.extend(self.security_extras(cx));
+        }
+        let language_rows = match tab {
+            Tab::Localization => self.language_rows(cx),
+            _ => Vec::new(),
+        };
+        let sale_sections = match tab {
+            Tab::Monetization => self.sale_sections(cx),
             _ => Vec::new(),
         };
         let extras_rows = match tab {
@@ -150,18 +160,14 @@ impl GameSettingsWindow {
             .when(!cloud_rows.is_empty(), |d| {
                 d.child(section(
                     t!("gamesettings3-on-roblox"),
-                    Some("Roblox"),
-                    t!("gamesettings3-open-cloud-line"),
+                    Some(t!("gamesettings3-roblox-sign-in")),
+                    t!("gamesettings3-sign-in-line"),
                     cloud_rows,
                 ))
             })
             .when(!team_create_rows.is_empty(), |d| {
                 d.child(section(
-                    if tab == Tab::Security {
-                        t!("gamesettings3-on-roblox")
-                    } else {
-                        "Team Create"
-                    },
+                    "Team Create",
                     Some(t!("gamesettings3-roblox-sign-in")),
                     t!("gamesettings3-sign-in-line"),
                     team_create_rows,
@@ -179,6 +185,22 @@ impl GameSettingsWindow {
                     extras_rows,
                 ))
             })
+            .when(!language_rows.is_empty(), |d| {
+                d.child(section(
+                    t!("gamesettings5-languages"),
+                    Some(t!("gamesettings3-roblox-sign-in")),
+                    t!("gamesettings3-sign-in-line"),
+                    language_rows,
+                ))
+            })
+            .children(sale_sections.into_iter().map(|(title, rows)| {
+                section(
+                    title,
+                    Some(t!("gamesettings3-roblox-sign-in")),
+                    t!("gamesettings3-sign-in-line"),
+                    rows,
+                )
+            }))
             .when(!local_rows.is_empty(), |d| {
                 d.child(section(
                     t!("gamesettings3-in-place-file"),

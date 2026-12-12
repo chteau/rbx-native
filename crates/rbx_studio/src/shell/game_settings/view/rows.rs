@@ -5,6 +5,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rbx_cloud::ServerFill;
 use rbx_dom::Variant;
 
 use std::collections::HashSet;
@@ -140,26 +141,84 @@ impl GameSettingsWindow {
             )
             .into_any_element(),
             CloudValue::Text(_) | CloudValue::Count(_) => self.field_box(key, 260.),
-            CloudValue::Price(price) => h_flex()
-                .gap(px(10.))
-                .items_center()
-                .when(price.is_some(), |d| d.child(self.field_box(key, 110.)))
-                .child(kit::toggle(
-                    id("gs-cloud", format!("{field:?}")),
-                    price.is_some(),
-                    cx.listener(move |this, _, _, cx| {
-                        let next = if price.is_some() { None } else { Some(100) };
-                        this.invalid.remove(&key);
-                        this.reseed = true;
-                        this.set_cloud(field, CloudValue::Price(next), cx);
-                    }),
-                ))
-                .into_any_element(),
+            CloudValue::Price(price) if field == CloudField::PaidAccess => {
+                self.price_control(field, price, 25, cx)
+            }
+            CloudValue::Price(price) => self.price_control(field, price, 100, cx),
+            CloudValue::Fill(fill) => self.fill_control(fill, cx),
+            CloudValue::Avatar(text) => self.live_avatar_control(&text, cx),
             CloudValue::Fixed(text) => kit::text(12.5, 18.)
                 .text_color(tokens::text2())
                 .child(text)
                 .into_any_element(),
         }
+    }
+
+    /// A switch, and the price box beside it while on; `start` is the
+    /// price the switch turns on at.
+    fn price_control(
+        &self,
+        field: CloudField,
+        price: Option<u32>,
+        start: u32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = InputKey::Cloud(field);
+        h_flex()
+            .gap(px(10.))
+            .items_center()
+            .when(price.is_some(), |d| d.child(self.field_box(key, 110.)))
+            .child(kit::toggle(
+                id("gs-cloud", format!("{field:?}")),
+                price.is_some(),
+                cx.listener(move |this, _, _, cx| {
+                    let next = if price.is_some() { None } else { Some(start) };
+                    this.invalid.remove(&key);
+                    this.reseed = true;
+                    this.set_cloud(field, CloudValue::Price(next), cx);
+                }),
+            ))
+            .into_any_element()
+    }
+
+    /// Server fill's three choices, and the slot count while reserving.
+    fn fill_control(&self, fill: ServerFill, cx: &mut Context<Self>) -> AnyElement {
+        let key = InputKey::Cloud(CloudField::ServerFill);
+        let me = cx.entity();
+        let reserved = match fill {
+            ServerFill::Reserve(n) => n,
+            _ => 0,
+        };
+        let picks = [
+            (t!("gamesettings5-fill-auto"), ServerFill::Automatic),
+            (t!("gamesettings5-fill-max"), ServerFill::Maximum),
+            (
+                t!("gamesettings5-fill-reserve"),
+                ServerFill::Reserve(reserved),
+            ),
+        ]
+        .into_iter()
+        .map(|(label, choice)| {
+            let me = me.clone();
+            let pick: Pick = Rc::new(move |_, cx| {
+                me.update(cx, |this, cx| {
+                    this.invalid.remove(&key);
+                    this.reseed = true;
+                    this.set_cloud(CloudField::ServerFill, CloudValue::Fill(choice), cx)
+                })
+            });
+            let on = std::mem::discriminant(&choice) == std::mem::discriminant(&fill);
+            (label, on, pick)
+        })
+        .collect();
+        h_flex()
+            .gap(px(10.))
+            .items_center()
+            .when(matches!(fill, ServerFill::Reserve(_)), |d| {
+                d.child(self.field_box(key, 70.))
+            })
+            .child(kit::segmented("gs-fill", 26., picks))
+            .into_any_element()
     }
 
     pub(super) fn field_box(&self, key: InputKey, width: f32) -> AnyElement {
@@ -275,7 +334,7 @@ pub(super) fn plain_row() -> Div {
 }
 
 pub(super) fn row(
-    label: &'static str,
+    label: impl IntoElement,
     description: impl IntoElement,
     edited: bool,
     control: AnyElement,
