@@ -18,8 +18,6 @@ pub enum Shape {
     Cylinder,
     Wedge,
     CornerWedge,
-    /// Along X like the cylinder (an assumption: the docs don't say).
-    Capsule,
     /// A `MeshPart`: collides per its `CollisionFidelity`, see `mesh.rs`.
     Mesh,
     /// A union's convex pieces, in its space as made, and the size it was
@@ -125,7 +123,9 @@ impl PartData {
                 Some(Variant::Enum(2)) => Shape::Cylinder,
                 Some(Variant::Enum(3)) => Shape::Wedge,
                 Some(Variant::Enum(4)) => Shape::CornerWedge,
-                Some(Variant::Enum(5)) => Shape::Capsule,
+                // Capsule (5): Studio 0.750 still treats it as its Block
+                // ("PartType.Capsule is not available yet"), mass and
+                // queries included.
                 _ => Shape::Block,
             },
             _ => Shape::Block,
@@ -164,7 +164,7 @@ impl PartData {
     }
 
     /// The part's volume as Roblox counts it for `Mass`: exact for blocks,
-    /// wedges, balls; the cylinder and capsule as their solid of revolution.
+    /// wedges, balls; the cylinder as its solid of revolution.
     /// A `MeshPart` counts as its `Size` box whatever its fidelity: the
     /// mesh's own volume is not computed.
     pub(super) fn volume(&self) -> f64 {
@@ -184,11 +184,6 @@ impl PartData {
             Shape::Cylinder => {
                 let r = y.min(z) / 2.0;
                 PI * r * r * x
-            }
-            Shape::Capsule => {
-                let r = y.min(z) / 2.0;
-                let body = (x - 2.0 * r).max(0.0);
-                PI * r * r * body + 4.0 / 3.0 * PI * r * r * r
             }
         }
     }
@@ -216,7 +211,7 @@ impl PartData {
                     Mat3::from_diagonal(Vector::splat(0.4 * mass * r * r)),
                 )
             }
-            Shape::Cylinder | Shape::Capsule => {
+            Shape::Cylinder => {
                 let r = y.min(z) / 2.0;
                 let side = mass * (3.0 * r * r + x * x) / 12.0;
                 (
@@ -310,13 +305,6 @@ impl PartData {
             Shape::Ball => ColliderBuilder::ball(hx.min(hy).min(hz)),
             Shape::Cylinder => {
                 ColliderBuilder::compound(vec![(along_x, SharedShape::cylinder(hx, hy.min(hz)))])
-            }
-            Shape::Capsule => {
-                let r = hy.min(hz);
-                ColliderBuilder::compound(vec![(
-                    along_x,
-                    SharedShape::capsule_y((hx - r).max(0.0), r),
-                )])
             }
             Shape::Wedge => hull(&[
                 [-hx, -hy, -hz],
