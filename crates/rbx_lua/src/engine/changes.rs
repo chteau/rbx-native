@@ -306,7 +306,6 @@ fn destroy_tree(lua: &Lua, ctx: &Ctx, root: Ref, gone: &mut Vec<Ref>) -> Result<
         // A model losing its `PrimaryPart` keeps the pivot it had.
         crate::pivot::keep_pivots(&mut dom, ctx.database(), &[root])
             .map_err(mlua::Error::runtime)?;
-        ctx.bury(&dom, root);
     }
     let engine = lua
         .app_data_ref::<std::rc::Rc<super::Engine>>()
@@ -332,7 +331,7 @@ fn destroy_tree(lua: &Lua, ctx: &Ctx, root: Ref, gone: &mut Vec<Ref>) -> Result<
             }
         }
     }
-    ctx.dom_mut().remove(root);
+    ctx.remove(&mut ctx.dom_mut(), root);
     gone.push(root);
     Ok(())
 }

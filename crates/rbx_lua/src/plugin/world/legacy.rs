@@ -118,7 +118,7 @@ fn world_to_view(lua: &Lua, ctx: &Ctx, camera: Ref, point: &Value) -> Result<(Va
 fn camera_pose(ctx: &Ctx, camera: Ref) -> Result<(CFrameData, f32)> {
     let dom = ctx.dom();
     let instance = dom
-        .get(camera)
+        .get_or_destroyed(camera)
         .ok_or_else(crate::property::missing_instance)?;
     let frame = match instance.properties().get("CFrame") {
         Some(Variant::CFrame(frame)) => *frame,
@@ -138,7 +138,7 @@ fn screen_ray(lua: &Lua, ctx: &Ctx, camera: Ref, point: [f32; 2], depth: f32) ->
     let (frame, fov) = {
         let dom = ctx.dom();
         let instance = dom
-            .get(camera)
+            .get_or_destroyed(camera)
             .ok_or_else(crate::property::missing_instance)?;
         let frame = match instance.properties().get("CFrame") {
             Some(Variant::CFrame(frame)) => *frame,
