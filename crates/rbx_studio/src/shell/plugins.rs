@@ -4,7 +4,8 @@
 //! (`plugin.toml` with a Luau or WASM entry; WASM runs under `rbx_wasm`).
 //!
 //! Every input reaches the host through [`Shell::plugin_input`], which lends
-//! it `self.dom` for the call and applies the `Outcome`: the change log
+//! it the edited place for the call (`self.dom`, or a Local Run's stash while
+//! `self.dom` is the running copy) and applies the `Outcome`: the change log
 //! (reflected like any other edit, one undo step for a user-initiated
 //! input), the selection, Output lines, requests (undo/redo, prompts,
 //! opening a script, debugger control) and UI changes.
@@ -258,17 +259,30 @@ impl Shell {
         let context = self.plugin_context();
         // Everything logged so far was already reflected; the host reports
         // its own edits in the outcome.
-        self.dom.take_changes();
         let Some(host) = self.plugins.host.as_mut() else {
             return;
         };
-        let mut outcome = host.dispatch(&mut self.dom, context, input);
-        self.dom.take_changes();
+        let mut stash = self.play.live.local.stash_mut();
+        let mut outcome = {
+            let dom = stash.as_mut().map_or(&mut self.dom, |s| &mut s.dom);
+            dom.take_changes();
+            let outcome = host.dispatch(dom, context, input);
+            dom.take_changes();
+            outcome
+        };
         step::extend(
             &mut self.plugins.step,
             outcome.before.take(),
             &outcome.changes,
         );
+        if let Some(stash) = stash {
+            // The panels show the run, so there is nothing to reflect: the
+            // edits and the selection are there when it stops.
+            outcome.changes.clear();
+            if let Some(selection) = outcome.selection.take() {
+                stash.selection = selection;
+            }
+        }
         self.apply_plugin_outcome(outcome, cx);
         self.reflect_editables(cx);
         if commit_after {
@@ -288,7 +302,11 @@ impl Shell {
     /// every other history push, undo and redo too, so the step lands below
     /// whatever comes after it.
     pub(super) fn commit_plugin_step(&mut self) {
-        if step::commit(&mut self.plugins.step, &mut self.history) {
+        let history = match self.play.live.local.stash_mut() {
+            Some(stash) => &mut stash.history,
+            None => &mut self.history,
+        };
+        if step::commit(&mut self.plugins.step, history) {
             self.recovery.changed();
         }
     }
@@ -303,7 +321,10 @@ impl Shell {
     /// From `selection_changed`: `Input::SelectionChanged` when the
     /// selection differs from `last_selection`.
     pub(super) fn plugins_selection_changed(&mut self, cx: &mut Context<Self>) {
-        if self.selected_all() == self.plugins.last_selection.as_slice() {
+        // During a Local Run the panels select in the running copy.
+        if self.play.live.local.edited().is_some()
+            || self.selected_all() == self.plugins.last_selection.as_slice()
+        {
             return;
         }
         self.plugins.last_selection = self.selected_all().to_vec();
@@ -313,7 +334,7 @@ impl Shell {
     /// From `reflect_changes`: `Input::DomChanged` when not `applying` and
     /// `PluginHost::watches(changes)`.
     pub(super) fn plugins_dom_changed(&mut self, changes: &[Change], cx: &mut Context<Self>) {
-        if self.plugins.applying {
+        if self.plugins.applying || self.play.live.local.edited().is_some() {
             return;
         }
         let watched = self
@@ -347,12 +368,17 @@ impl Shell {
     }
 
     fn plugin_context(&self) -> rbx_lua::plugin::Context {
+        let stash = self.play.live.local.stash();
+        // What the cursor is on in a run is the running copy's.
+        let mouse = self.plugins.mouse.filter(|_| stash.is_none());
         rbx_lua::plugin::Context {
             now: self.plugins_now(),
-            selection: self.selected_all().to_vec(),
+            selection: stash
+                .map_or(self.selected_all(), |stash| &stash.selection)
+                .to_vec(),
             debugger: self.plugin_debugger_view(),
-            mouse_target: self.plugins.mouse.map(|(part, _)| part),
-            mouse_hit: self.plugins.mouse.map(|(_, hit)| hit),
+            mouse_target: mouse.map(|(part, _)| part),
+            mouse_hit: mouse.map(|(_, hit)| hit),
             user_id: self.presence_user_id(),
             mouse_position: self.plugins.mouse_position,
             viewport_size: self
