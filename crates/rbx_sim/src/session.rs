@@ -621,23 +621,29 @@ impl Session {
         &mut self,
         name: &str,
         user_id: i64,
-        template: Option<WeakDom>,
+        mut template: Option<WeakDom>,
     ) -> Result<usize, String> {
         while self.server.time() < self.join_after {
             self.step();
         }
         let frame = self.server.frame();
         if let Some(trace) = self.trace.as_mut().filter(|t| t.recording()) {
-            let template = template
+            let kept = template
                 .as_ref()
                 .and_then(|t| rbx_binary::serialize(t).ok());
+            // The run wears the character the recording keeps: a binary
+            // model writes out, at its default, a property only some
+            // instances of a class store, so the replay's had more set.
+            if let Some(read) = kept.as_ref().and_then(|b| rbx_binary::deserialize(b).ok()) {
+                template = Some(read);
+            }
             trace.log(
                 frame,
                 Peer::Server,
                 Action::Join {
                     name: name.into(),
                     user_id,
-                    template,
+                    template: kept,
                 },
             );
         }

@@ -7,7 +7,7 @@
 #[path = "../examples/support/smoke.rs"]
 mod smoke;
 
-use rbx_dom::Variant;
+use rbx_dom::{Variant, WeakDom};
 use rbx_sim::replay::{Action, Recording, Replay};
 use rbx_sim::{conformance, Input, Peer, Session};
 
@@ -157,4 +157,33 @@ fn a_place_written_ahead_replays() {
     }
     let replay = replay_all(session.recording().unwrap());
     assert!(replay.errors().is_empty(), "{:?}", replay.errors());
+}
+
+/// A signed-in player's avatar: two parts of one class that don't store the
+/// same properties, which a binary model can't keep apart (it writes the
+/// missing one out at its default).
+fn uneven_avatar() -> WeakDom {
+    let mut dom = WeakDom::new();
+    let model = dom.new_instance("Model", "Avatar", None);
+    let root = dom.new_instance("Part", "HumanoidRootPart", Some(model));
+    let head = dom.new_instance("Part", "Head", Some(model));
+    let _ = dom.set_property(root, "Transparency", Variant::Float32(1.0));
+    let _ = dom.set_property(head, "Reflectance", Variant::Float32(0.5));
+    dom.new_instance("Humanoid", "Humanoid", Some(model));
+    let _ = dom.set_property(model, "PrimaryPart", Variant::Ref(root));
+    dom.take_changes();
+    dom
+}
+
+#[test]
+fn a_player_wearing_their_own_avatar_replays_exactly() {
+    let mut session = Session::new(fixture("combat.rbxlx")).unwrap();
+    session.record(7);
+    session.start();
+    session.join("Builder", 1, Some(uneven_avatar())).unwrap();
+    for _ in 0..120 {
+        session.step();
+    }
+    let recording = session.recording().expect("recorded");
+    replay_all(recording);
 }
