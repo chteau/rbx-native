@@ -102,6 +102,7 @@ impl DataStoresWindow {
     fn map_main(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let descending = self.map.descending;
         let toolbar = h_flex()
+            .flex_wrap()
             .px(px(12.))
             .py(px(8.))
             .gap(px(8.))
