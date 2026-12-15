@@ -103,6 +103,9 @@ gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # Same alpha blending fix for Windows (DirectX): `vendor/gpui-pre-windows`.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+# OpenGL on NVIDIA: `vendor/wgpu-hal` is wgpu-hal 30.0.1 unchanged but for
+# the marked EGL context version request (see `vendor/README.md`).
+wgpu-hal = { path = "vendor/wgpu-hal" }
 # Luau as live Roblox ships it (see `vendor/README.md` and
 # `rbx_lua::LUAU_VERSION`): mlua's unreleased master is the first with the
 # Luau 0.747 C API (the `integer` type is gone, so the type tags moved), and
