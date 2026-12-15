@@ -234,14 +234,27 @@ fn local_read_uses_the_property_else_the_default() {
 }
 
 #[test]
-fn local_fields_of_a_missing_service_are_none_and_ignore_edits() {
+fn local_fields_of_a_missing_service_edit_from_its_defaults() {
     let db = ReflectionDatabase::embedded();
-    let dom = dom_with("Players", &[]);
+    let mut dom = dom_with("Players", &[]);
     let mut d = LocalDraft::read(&dom, &db);
-    let i = index_of("HttpEnabled");
-    assert_eq!(d.value(i), None);
-    d.set(i, Variant::Bool(true));
-    assert!(!d.is_dirty());
+    // Studio has every service, so no row is out of reach in any place.
+    for (i, field) in LOCAL_FIELDS.iter().enumerate() {
+        assert!(d.value(i).is_some(), "{}.{}", field.class, field.property);
+    }
+    let i = index_of("EnableDefaultVoice");
+    assert_eq!(d.value(i), Some(&Variant::Bool(true)));
+    d.set(i, Variant::Bool(false));
+    assert_eq!(d.writes().len(), 1);
+
+    let made = ensure_service(&mut dom, "VoiceChatService");
+    assert_eq!(ensure_service(&mut dom, "VoiceChatService"), made);
+    dom.set_property(made, "EnableDefaultVoice", Variant::Bool(false))
+        .unwrap();
+    assert_eq!(
+        LocalDraft::read(&dom, &db).value(i),
+        Some(&Variant::Bool(false))
+    );
 }
 
 #[test]
