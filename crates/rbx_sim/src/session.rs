@@ -409,6 +409,15 @@ impl Session {
                 dom.new_instance("Terrain", "Terrain", Some(workspace));
             }
         }
+        // Every place Studio saves now has this on its Terrain, which no
+        // XML holds: a recording's place comes back without it (see
+        // `replay::held`), so the run starts without it too. Nothing here
+        // reads it.
+        if let Some(terrain) = crate::terrain::find(&dom) {
+            if let Some(terrain) = dom.get_mut(terrain) {
+                terrain.properties_mut().remove("VoxelGridAssetContentMap");
+            }
+        }
         let mut server = Simulation::new(dom)?;
         server.make_server();
         // Clients copy the server's `Stats`, so their own items under it

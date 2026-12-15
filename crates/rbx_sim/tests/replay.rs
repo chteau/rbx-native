@@ -187,3 +187,39 @@ fn a_player_wearing_their_own_avatar_replays_exactly() {
     let recording = session.recording().expect("recorded");
     replay_all(recording);
 }
+
+/// Every place Studio saves now has this on its Terrain, and the place a
+/// recording keeps can't hold it.
+#[test]
+fn a_place_with_a_terrain_content_map_replays() {
+    let mut dom = fixture("combat.rbxlx");
+    let workspace = *dom
+        .root_refs()
+        .iter()
+        .find(|r| dom.get(**r).unwrap().class() == "Workspace")
+        .unwrap();
+    let terrain = dom
+        .get(workspace)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).unwrap().class() == "Terrain")
+        .unwrap_or_else(|| dom.new_instance("Terrain", "Terrain", Some(workspace)));
+    let map = Variant::Unknown {
+        type_id: 0x23,
+        raw: vec![2, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    dom.set_property(terrain, "VoxelGridAssetContentMap", map)
+        .unwrap();
+    dom.take_changes();
+    let held = rbx_sim::replay::held(&dom);
+    let mut session = Session::new(dom).unwrap();
+    session.record_place(7, held);
+    session.start();
+    session.join("Player1", 1, None).unwrap();
+    for _ in 0..120 {
+        session.step();
+    }
+    replay_all(session.recording().unwrap());
+}
