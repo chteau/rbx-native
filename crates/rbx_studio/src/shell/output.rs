@@ -170,7 +170,7 @@ impl OutputLog {
             | Feedback::Info(text)
             | Feedback::Error(text)
             | Feedback::Warning(text) => text,
-            Feedback::Idle => return,
+            Feedback::Idle | Feedback::Silent => return,
         };
         let mut message = game::parse(context, text);
         if message.location.is_none() {

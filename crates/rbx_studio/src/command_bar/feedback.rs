@@ -13,6 +13,9 @@ const MAX_LEN: usize = 200;
 pub(crate) enum Feedback {
     #[default]
     Idle,
+    /// A run that finished without printing anything. Not an empty
+    /// [`Feedback::Output`]: `print("")` printed a line, an empty one.
+    Silent,
     Output(String),
     Error(String),
     /// A warning pushed by something other than a Command Bar run, see
@@ -34,6 +37,7 @@ impl Feedback {
     #[cfg(test)]
     pub(crate) fn from_run(result: Result<Vec<String>, String>) -> Self {
         match result {
+            Ok(lines) if lines.is_empty() => Feedback::Silent,
             Ok(lines) => Feedback::Output(lines.join("\n")),
             Err(message) => Feedback::Error(message),
         }
@@ -63,9 +67,7 @@ impl Feedback {
     pub(crate) fn label_within(&self, max_len: usize) -> SharedString {
         match self {
             Feedback::Idle => SharedString::default(),
-            Feedback::Output(text) if text.is_empty() => {
-                SharedString::from(t!("misc1-command-no-output"))
-            }
+            Feedback::Silent => SharedString::from(t!("misc1-command-no-output")),
             Feedback::Output(text) | Feedback::Info(text) => truncate(text, max_len),
             Feedback::Error(text) => truncate(&t!("misc1-command-error", text = text), max_len),
             Feedback::Warning(text) => truncate(&t!("misc1-command-warning", text = text), max_len),
@@ -115,6 +117,14 @@ mod tests {
         let feedback = Feedback::from_run(Ok(Vec::new()));
         assert!(!feedback.is_error());
         assert_eq!(feedback.label(), SharedString::from("(no output)"));
+    }
+
+    // Studio prints an empty line for `print("")`, not a note that nothing
+    // was printed.
+    #[test]
+    fn an_empty_print_is_an_empty_line() {
+        let feedback = Feedback::from_run(Ok(vec![String::new()]));
+        assert_eq!(feedback.label(), SharedString::default());
     }
 
     #[test]
