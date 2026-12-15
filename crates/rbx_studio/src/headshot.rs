@@ -1,7 +1,7 @@
-//! The signed-in account's round Roblox headshot, for Settings › Account
-//! and Home's account card. Fetched once per user per run and kept for
-//! every window; until it arrives, or when it can't, callers draw the
-//! initial they drew before.
+//! Round Roblox headshots: the signed-in account's for Settings › Account
+//! and Home's account card, and Team Create's collaborators. Fetched once
+//! per user per run and kept for every window; until it arrives, or when it
+//! can't, callers draw the initial they drew before.
 
 use std::collections::HashMap;
 use std::sync::Arc;
