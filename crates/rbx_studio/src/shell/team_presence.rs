@@ -328,9 +328,10 @@ fn quick_tunnel() -> rbx_presence::client::Hosting {
     }))
 }
 
-/// An API key arrived after editors opened (a Keychain prompt answered after
-/// startup stopped waiting, or a key saved from Home): every editor retries
-/// the presence it could not start without it.
+/// A sign-in or a key arrived after editors opened (a Keychain prompt
+/// answered after startup stopped waiting, or a sign-in from Home): every
+/// editor follows the sign-in, so Settings › Account says who it is, and
+/// retries the presence it could not start without it.
 pub(crate) fn key_arrived(cx: &mut App) {
     for window in cx.windows() {
         let Some(root) = window.downcast::<gpui_kit::component::Root>() else {
@@ -339,7 +340,13 @@ pub(crate) fn key_arrived(cx: &mut App) {
         let _ = root.update(cx, |root, _, cx| {
             let view = crate::window_blur::content(root.view(), cx);
             if let Ok(shell) = view.downcast::<Shell>() {
-                shell.update(cx, |shell, cx| shell.retry_presence_after_key(cx));
+                shell.update(cx, |shell, cx| {
+                    // A test window's tabs start nothing of their own.
+                    if shell.play.live.local.peer.is_none() {
+                        shell.restore_roblox_session(cx);
+                    }
+                    shell.retry_presence_after_key(cx);
+                });
             }
         });
     }
