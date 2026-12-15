@@ -2,6 +2,7 @@
 
 ## v0.3.5
 
+- **A place keeps its camera, here and in Studio.** A file saved without a `Camera` opened on a view that circled the map and never stopped, `workspace.CurrentCamera` was nil, and saving it left it without one again. It opens now where Studio opens it, at a new camera's spot (0, 20, 20) looking down, standing still. And the camera we saved only had its `CFrame` right: Studio looks from the camera at its `Focus`, and ours stayed wherever it was before, so our saves opened in Studio facing another way. The `Focus` follows the view now. (@chteau)
 - **`game:FindFirstChildOfClass` and `game:FindFirstChildWhichIsA` work.** They said "is not a valid member of game" in the Command Bar and in plugins, while every other instance had them. `game:FindFirstChildOfClass("VoiceChatService")` finds the service or gives nil now, like in Studio. (@chteau)
 - **A new UIBlur has all its properties.** Inserting one only showed the rows you'd already changed, so there was no `Strength`, `Color`, `Transparency` or `Enabled` to set, and a script read `Enabled` as false while the blur was drawing. They're there now with Studio's defaults: on, Heavy, white, 0. (@chteau)
 - **The DataStores window's toolbars wrap when it's narrow.** At the window's usual size the ordered store's Apply and New entry buttons slid under the side panel, and the "All scopes" switch stuck out of its column onto the next one (worse in French, the words are longer). They go to a second line now, same for the memory store toolbars. (@chteau)

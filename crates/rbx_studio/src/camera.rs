@@ -2,15 +2,18 @@
 //! `Workspace.CurrentCamera`, the `CFrame` of the `Camera` it points at, and
 //! that same instance's `FieldOfView`. [`write_pose`] is the other direction,
 //! mirroring the render thread's live free-flight pose back into the same two
-//! properties, the way Studio's own Explorer/Properties stay live as the
-//! camera flies, so this module owns both the read Studio opens with and the
-//! write Ctrl+S later picks back up.
+//! properties (and the `Focus` ahead of them), the way Studio's own
+//! Explorer/Properties stay live as the camera flies, so this module owns
+//! both the read Studio opens with and the write Ctrl+S later picks back up.
 
 use rbx_dom::{CFrameData, Change, Instance, Ref, Variant, Vector3Data, WeakDom};
 use rbx_viewer::{OrthoAxis, Pose};
 
 /// Roblox's own default when a `Camera` names no `FieldOfView` at all, in degrees.
 const DEFAULT_FOV_DEGREES: f32 = 70.0;
+/// How far ahead a camera with no `Focus` yet gets one, in studs: what Studio
+/// saves for a view that orbits nothing.
+const DEFAULT_FOCUS_DEPTH: f32 = 2.0;
 /// A new `Camera`'s `OrthographicSize` in Studio 0.748, in studs.
 const DEFAULT_ORTHO_SIZE: f32 = 35.0;
 /// Studio's "Orthographic Camera" beta: the edit camera follows the place
@@ -187,10 +190,10 @@ fn existing_camera(dom: &WeakDom, workspace: Ref) -> Option<Ref> {
     (camera.class() == "Camera").then_some(*referent)
 }
 
-/// Mirrors a free-flight [`Pose`] into `Workspace.CurrentCamera.CFrame` and
-/// `FieldOfView` on the live DOM the editor holds, called a few times a
-/// second while the user flies the camera (see `workspace_view::PoseSynced`),
-/// never through `Shell::push_history`/`History::push`: a mouse-look frame is
+/// Mirrors a free-flight [`Pose`] into `Workspace.CurrentCamera`'s `CFrame`,
+/// `Focus` and `FieldOfView` on the live DOM the editor holds, called a few
+/// times a second while the user flies the camera (see
+/// `workspace_view::PoseSynced`), never through `Shell::push_history`/`History::push`: a mouse-look frame is
 /// not an edit, and letting this land on the 50-entry undo stack would blow
 /// the whole thing on camera movement alone.
 ///
@@ -212,9 +215,61 @@ pub(crate) fn write_pose(dom: &mut WeakDom, pose: Pose) {
     // write for [`moved_by`] to turn back into a camera move.
     if let Some(instance) = dom.get_mut(camera) {
         let properties = instance.properties_mut();
+        let focus = focus_ahead(properties.get("CFrame"), properties.get("Focus"), pose);
+        properties.insert("Focus".into(), Variant::CFrame(focus));
         properties.insert("CFrame".into(), Variant::CFrame(cframe_from_pose(pose)));
         properties.insert("FieldOfView".into(), Variant::Float32(pose.fov_degrees));
     }
+}
+
+/// The `Focus` that goes with `pose`: straight ahead, as far off as the old
+/// `Focus` was from the old `CFrame`. Studio opens a place looking from the
+/// camera's position at its `Focus` and ignores the `CFrame`'s rotation, so
+/// one left where the view was before turned the place's camera away.
+fn focus_ahead(cframe: Option<&Variant>, focus: Option<&Variant>, pose: Pose) -> CFrameData {
+    let depth = match (cframe, focus) {
+        (Some(Variant::CFrame(eye)), Some(Variant::CFrame(focus))) => {
+            let at = |p: &Vector3Data| glam::Vec3::new(p.x, p.y, p.z);
+            at(&eye.position).distance(at(&focus.position))
+        }
+        _ => DEFAULT_FOCUS_DEPTH,
+    };
+    let depth = if depth.is_finite() && depth > 0.01 {
+        depth
+    } else {
+        DEFAULT_FOCUS_DEPTH
+    };
+    let at = pose.position + glam::Vec3::from(free_flight_direction(pose.yaw, pose.pitch)) * depth;
+    CFrameData {
+        position: Vector3Data {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        },
+        rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    }
+}
+
+/// Gives a place that names no usable camera the one Studio opens it with: a
+/// new `Camera`'s own pose, (0, 20, 20) looking 45 degrees down. Without one
+/// the view had no pose at all, so it orbited the place, `CurrentCamera` read
+/// nil and a save left the file without a camera again. A file with no
+/// `Workspace` keeps framing its own bounds.
+pub(crate) fn ensure(dom: &mut WeakDom) {
+    if PlaceCamera::from_dom(dom).is_some() {
+        return;
+    }
+    write_pose(
+        dom,
+        Pose {
+            position: glam::Vec3::new(0.0, 20.0, 20.0),
+            yaw: 0.0,
+            pitch: std::f32::consts::FRAC_PI_4,
+            fov_degrees: DEFAULT_FOV_DEGREES,
+            // Never written to the DOM, see `write_pose`.
+            ortho_scale: DEFAULT_ORTHO_SIZE / 2.0,
+        },
+    );
 }
 
 /// Mirrors the orthographic view's zoom into the current camera's
