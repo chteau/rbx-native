@@ -79,7 +79,7 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
 /// recorded default for, where that isn't its type's zero or its enum's
 /// item 0 (measured in its Command Bar).
 fn engine_default(ctx: &Ctx, class: &str, name: &str) -> Option<Variant> {
-    use rbx_dom::{Color3Data, UDim};
+    use rbx_dom::UDim;
     let database = ctx.database();
     let is = |base: &str| database.is_subclass_of(class, base);
     let item =
@@ -89,12 +89,6 @@ fn engine_default(ctx: &Ctx, class: &str, name: &str) -> Option<Variant> {
         "TeamColor" if is("Player") => Some(Variant::BrickColor(1)),
         "CollisionFidelity" if is("TriangleMeshPart") => item("CollisionFidelity", "Box"),
         "FloorMaterial" if is("Humanoid") => item("Material", "Air"),
-        "Strength" if is("UIBlur") => item("UIBlurStrength", "Heavy"),
-        "Color" if is("UIBlur") => Some(Variant::Color3(Color3Data {
-            r: 1.0,
-            g: 1.0,
-            b: 1.0,
-        })),
         "CornerRadius" if is("UICorner") => Some(Variant::UDim(UDim {
             scale: 0.0,
             offset: 8,

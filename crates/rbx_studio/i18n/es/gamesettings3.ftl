@@ -21,7 +21,6 @@ gamesettings3-enter-one-of = Ingresa uno de: { $names }.
 gamesettings3-saved-roblox = Guardado en Roblox.
 gamesettings3-saved-both = Guardado en este lugar y en Roblox.
 gamesettings3-saved-place-refused = Guardado en este lugar; Roblox lo rechazó: { $why }
-gamesettings3-no-service = Este lugar no tiene { $class }.
 gamesettings3-set-failed = No se pudo establecer { $property }: { $error }
 gamesettings3-saved-place = Guardado en este lugar.
 # Inicio de sesión de Roblox
