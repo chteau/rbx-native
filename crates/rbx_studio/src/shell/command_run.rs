@@ -80,7 +80,7 @@ impl Shell {
         // During a local run the line is the game's, as in Studio's Play:
         // its output comes back tagged with the peer it ran on.
         if self.local_run_command(source, cx) {
-            let echo = Feedback::Output(String::new());
+            let echo = Feedback::Silent;
             self.output.push_run(source, echo.clone(), Vec::new());
             self.command_bar.set_feedback(echo);
             cx.notify();
@@ -239,7 +239,7 @@ impl Shell {
             RunState::Finished => {
                 if !self.command_run.emitted {
                     // A silent success still says it ran.
-                    let feedback = Feedback::Output(String::new());
+                    let feedback = Feedback::Silent;
                     self.output.push_run(&source, feedback.clone(), Vec::new());
                     self.command_bar.set_feedback(feedback);
                 }

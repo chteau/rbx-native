@@ -289,7 +289,9 @@ impl SwitchDraft {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct LocalDraft {
     /// The value when read: the property if the service sets it, else the
-    /// reflection default; `None` when the place has no such service.
+    /// reflection default, also for a service the file doesn't hold (a live
+    /// place has every service, so a save leaves out the untouched ones).
+    /// `None` only for a property with no known default.
     original: Vec<Option<Variant>>,
     edits: BTreeMap<usize, Variant>,
 }
@@ -299,11 +301,9 @@ impl LocalDraft {
         let original = LOCAL_FIELDS
             .iter()
             .map(|f| {
-                let instance = dom.get(service(dom, f.class)?)?;
-                match instance.properties().get(f.property) {
-                    Some(v) => Some(v.clone()),
-                    None => db.default_value(f.class, f.property).cloned(),
-                }
+                service(dom, f.class)
+                    .and_then(|r| dom.get(r)?.properties().get(f.property).cloned())
+                    .or_else(|| db.default_value(f.class, f.property).cloned())
             })
             .collect();
         Self {
@@ -334,7 +334,7 @@ impl LocalDraft {
     }
 
     /// Records an edit; one equal to the original is forgotten instead.
-    /// Ignored for a field whose service is missing.
+    /// Ignored for a field that couldn't be read.
     pub(super) fn set(&mut self, index: usize, value: Variant) {
         let Some(Some(original)) = self.original.get(index) else {
             return;
@@ -369,6 +369,12 @@ pub(super) fn service(dom: &WeakDom, class: &str) -> Option<Ref> {
         .iter()
         .copied()
         .find(|&r| dom.get(r).is_some_and(|i| i.class() == class))
+}
+
+/// [`service`], made at the root when the place has none yet, as
+/// `game:GetService(class)` would.
+pub(super) fn ensure_service(dom: &mut WeakDom, class: &str) -> Ref {
+    service(dom, class).unwrap_or_else(|| dom.new_instance(class, class, None))
 }
 
 /// `text` as `field`'s value, or why it isn't one: a float in the field's
