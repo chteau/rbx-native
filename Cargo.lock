@@ -7474,6 +7474,7 @@ dependencies = [
  "glam 0.33.7",
  "harfrust",
  "js-sys",
+ "naga 30.0.1",
  "png 0.18.1",
  "pollster 1.0.1",
  "rbx_assets",

@@ -995,6 +995,7 @@ impl Renderer {
         // a colour attachment of both. A no-op in a place with no glass,
         // which has no copy to take.
         targets.capture_refraction(&mut encoder);
+        targets.capture_depth(&mut encoder);
         self.translucent_pass(&mut encoder, targets, &cull);
         self.overlay_pass(&mut encoder, targets);
         // Everything from here to the highlights is the place's ribbons,

@@ -300,7 +300,7 @@ fn array(
     let levels = mip_levels(resolution);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("rbxview material array"),
-        size: extent(layers, resolution),
+        size: extent(crate::gpu::array_layers(device, layers), resolution),
         mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,

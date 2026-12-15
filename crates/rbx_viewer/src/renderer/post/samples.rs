@@ -11,7 +11,12 @@ use super::HDR_FORMAT;
 /// the colour format is guaranteed resolvable with it, so in practice this returns
 /// what it was given; it exists so a backend that guarantees less degrades to a
 /// plain single-sampled frame instead of failing to create a pipeline.
+/// One where the device does not multisample at all (see
+/// `gpu::multisamples`).
 pub(super) fn supported(device: &wgpu::Device, wanted: u32) -> u32 {
+    if !crate::gpu::multisamples(device) {
+        return 1;
+    }
     let flags =
         |format: wgpu::TextureFormat| format.guaranteed_format_features(device.features()).flags;
 

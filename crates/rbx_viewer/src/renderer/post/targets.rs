@@ -27,6 +27,7 @@ pub(super) struct Sources<'a> {
     /// alongside the blurred frame, and WGSL types a multisampled depth texture
     /// differently from a single-sampled one.
     pub(super) blur_layout: &'a wgpu::BindGroupLayout,
+    pub(super) depth_copier: Option<&'a scene_depth::Copier>,
 }
 
 /// One level of a downsample chain (bloom's or the full-frame blur's): its own
@@ -67,8 +68,10 @@ pub(in crate::renderer) struct Targets {
     /// share one group because a WebGPU device is only guaranteed four of them.
     pub(super) blur_depth: wgpu::BindGroup,
     /// `depth` again, for the blended surfaces to read while the translucent
-    /// pass holds it read-only, see `renderer::scene_depth`.
+    /// pass holds it read-only, see `renderer::scene_depth`, or `depth_copy`
+    /// where it cannot be read there.
     scene_depth: wgpu::BindGroup,
+    depth_copy: Option<scene_depth::DepthCopy>,
     /// The depth-tested adornments, premultiplied, in the space Studio blends
     /// them in before its tone curve; the resolve lays it over the frame (see
     /// `renderer::adornment`). Single-sampled, like the frame it lands on.
@@ -102,6 +105,9 @@ impl Targets {
         let depth = attachment(device, "rbxview depth", size, DEPTH_FORMAT, samples);
         let blur_chain = build_chain(device, sources, size, blur_levels, "rbxview blur");
         let adornment_depth = attachment(device, "rbxview adornment depth", size, DEPTH_FORMAT, 1);
+        let depth_copy = sources
+            .depth_copier
+            .map(|copier| copier.target(device, &depth, size));
         let adornment_layer = attachment(
             device,
             "rbxview adornment layer",
@@ -124,7 +130,14 @@ impl Targets {
                 &depth,
                 &adornment_layer,
             ),
-            scene_depth: scene_depth::bind(device, &depth, samples),
+            scene_depth: scene_depth::bind(
+                device,
+                depth_copy
+                    .as_ref()
+                    .map_or(&depth, scene_depth::DepthCopy::view),
+                samples,
+            ),
+            depth_copy,
             depth,
             adornment_layer,
             adornment_depth_read: [
@@ -197,6 +210,15 @@ impl Targets {
                 depth_or_array_layers: 1,
             },
         );
+    }
+
+    /// Copies the depth buffer out for the blended surfaces, where they read
+    /// a copy (see `renderer::scene_depth::copy`). Between the opaque pass,
+    /// which writes it, and the first that reads it.
+    pub(in crate::renderer) fn capture_depth(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(copy) = &self.depth_copy {
+            copy.run(encoder);
+        }
     }
 
     /// Whether these targets are still the ones the frame wants.

@@ -95,3 +95,7 @@ console_error_panic_hook = "0.1"
 tempfile = "3"
 # wgpu's no-op device, for building a `Headless` in tests without a GPU.
 wgpu = { version = "30.0", features = ["noop"] }
+# Writes every shader the OpenGL path builds out as GLSL, the way wgpu's GL
+# backend does, so a shader GL can't take fails without a GPU; already in
+# `Cargo.lock` through wgpu.
+naga = { version = "30.0", features = ["wgsl-in", "glsl-out"] }

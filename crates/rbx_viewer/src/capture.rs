@@ -16,7 +16,7 @@ use crate::quality::QualityProfile;
 use crate::renderer::{Fill, Renderer, Segment, World};
 use crate::scene::{Bounds, Scene};
 use crate::view::View;
-use readback::{Pending, Target, FORMAT};
+use readback::{Pending, Target};
 
 /// A finished frame and where its time went.
 ///
@@ -145,7 +145,7 @@ impl Offscreen {
         quality: &QualityProfile,
         view: &View,
     ) -> Self {
-        let renderer = Renderer::new(&device, &queue, FORMAT, world, quality);
+        let renderer = Renderer::new(&device, &queue, readback::format(&device), world, quality);
 
         let mut offscreen = Offscreen {
             device,
@@ -383,7 +383,11 @@ impl Offscreen {
             .is_none_or(|target| target.size() != size)
         {
             self.discard();
-            self.target = Some(Target::new(&self.device, size));
+            self.target = Some(Target::new(
+                &self.device,
+                size,
+                readback::format(&self.device),
+            ));
         }
         // Just assigned above when it was missing or stale.
         let Some(target) = &mut self.target else {
@@ -442,7 +446,11 @@ impl Offscreen {
         }
         let target = match &mut self.canvas {
             Some(target) if target.size() == size => target,
-            canvas => canvas.insert(Target::new(&self.device, size)),
+            canvas => canvas.insert(Target::new(
+                &self.device,
+                size,
+                readback::format(&self.device),
+            )),
         };
         let [r, g, b] = backdrop.map(f64::from);
         self.renderer.draw_gui_canvas(
@@ -484,7 +492,7 @@ impl Offscreen {
             Some(texture) => {
                 let target = match &mut self.frame {
                     Some(target) if target.size() == size => target,
-                    slot => slot.insert(Target::new(&self.device, size)),
+                    slot => slot.insert(Target::new(&self.device, size, texture.format())),
                 };
                 let mut encoder =
                     self.device
