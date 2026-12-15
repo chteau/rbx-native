@@ -2,6 +2,7 @@
 
 ## v0.3.5
 
+- **`game:FindFirstChildOfClass` and `game:FindFirstChildWhichIsA` work.** They said "is not a valid member of game" in the Command Bar and in plugins, while every other instance had them. `game:FindFirstChildOfClass("VoiceChatService")` finds the service or gives nil now, like in Studio. (@chteau)
 - **A new UIBlur has all its properties.** Inserting one only showed the rows you'd already changed, so there was no `Strength`, `Color`, `Transparency` or `Enabled` to set, and a script read `Enabled` as false while the blur was drawing. They're there now with Studio's defaults: on, Heavy, white, 0. (@chteau)
 - **The DataStores window's toolbars wrap when it's narrow.** At the window's usual size the ordered store's Apply and New entry buttons slid under the side panel, and the "All scopes" switch stuck out of its column onto the next one (worse in French, the words are longer). They go to a second line now, same for the memory store toolbars. (@chteau)
 - **The Server Authority visualizer fits its text.** In French the left numbers ran under the right ones and the longer lines stuck out of the panel, which had a fixed width. The panels grow with their text now. And on a Mac its shortcuts take Cmd as well as Ctrl, pausing the timeline was already Cmd+P while the rest only listened to Ctrl. (@chteau)
