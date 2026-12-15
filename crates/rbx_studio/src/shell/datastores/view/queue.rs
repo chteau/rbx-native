@@ -70,6 +70,7 @@ impl DataStoresWindow {
                 .child(t!("datastores5-queue-warning")),
         );
         let toolbar = h_flex()
+            .flex_wrap()
             .px(px(16.))
             .py(px(8.))
             .gap(px(8.))

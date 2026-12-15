@@ -21,7 +21,6 @@ gamesettings3-enter-one-of = Roit unan eus: { $names }.
 gamesettings3-saved-roblox = Enrollet war Roblox.
 gamesettings3-saved-both = Enrollet el lec'h-mañ ha war Roblox.
 gamesettings3-saved-place-refused = Enrollet el lec'h-mañ; nac'het gant Roblox: { $why }
-gamesettings3-no-service = N’eus { $class } ebet el lec’h-mañ.
 gamesettings3-set-failed = Dibosupl termeniñ { $property }: { $error }
 gamesettings3-saved-place = Enrollet el lec'h-mañ.
 # Kevreañ ouzh Roblox

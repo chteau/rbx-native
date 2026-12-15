@@ -21,7 +21,6 @@ gamesettings3-enter-one-of = Enter one o’ these: { $names }.
 gamesettings3-saved-roblox = Stowed on Roblox.
 gamesettings3-saved-both = Stowed in this place an’ on Roblox.
 gamesettings3-saved-place-refused = Stowed in this place; Roblox refused: { $why }
-gamesettings3-no-service = This place be havin’ no { $class }.
 gamesettings3-set-failed = Couldn’t set { $property }: { $error }
 gamesettings3-saved-place = Stowed in this place.
 # Roblox sign-in

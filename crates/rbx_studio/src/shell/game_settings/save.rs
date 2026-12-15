@@ -28,19 +28,12 @@ impl GameSettingsWindow {
         if self.local.is_dirty() {
             let writes = self.local.writes();
             let (wrote, reread) = self.shell.update(cx, |shell, cx| {
-                let mut targets = Vec::new();
-                for (field, value) in writes {
-                    match model::service(&shell.dom, field.class) {
-                        Some(target) => targets.push((target, field.property, value)),
-                        None => shell
-                            .output
-                            .push_warning(&t!("gamesettings3-no-service", class = field.class)),
-                    }
-                }
-                let wrote = !targets.is_empty();
+                let wrote = !writes.is_empty();
                 if wrote {
                     shell.push_history();
-                    for (target, property, value) in targets {
+                    for (field, value) in writes {
+                        let target = model::ensure_service(&mut shell.dom, field.class);
+                        let property = field.property;
                         if let Err(e) = shell.dom.set_property(target, property, value) {
                             shell.output.push_warning(&t!(
                                 "gamesettings3-set-failed",

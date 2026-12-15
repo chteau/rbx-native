@@ -263,6 +263,64 @@ fn write_pose_creates_a_camera_when_the_place_has_none() {
     assert_eq!(camera.eye, [1.0, 2.0, 3.0]);
 }
 
+// Studio opens a place looking from the camera at its `Focus`, whatever the
+// `CFrame`'s rotation says, so the two have to agree in a saved file.
+#[test]
+fn write_pose_keeps_the_focus_straight_ahead() {
+    let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let mut dom = place("Camera", Some(cframe([0.0, 5.0, 0.0], identity)));
+    let camera = current_camera(&dom).expect("a CurrentCamera");
+    set(
+        &mut dom,
+        camera,
+        "Focus",
+        cframe([0.0, 5.0, -20.0], identity),
+    );
+
+    // Looking along -X from somewhere else: the focus keeps its 20 studs.
+    let turned = pose([1.0, 8.0, 3.0], std::f32::consts::FRAC_PI_2, 0.0, 70.0);
+    write_pose(&mut dom, turned);
+    let focus = |dom: &WeakDom| match dom.get(camera).unwrap().properties().get("Focus") {
+        Some(Variant::CFrame(focus)) => [focus.position.x, focus.position.y, focus.position.z],
+        other => panic!("{other:?}"),
+    };
+    for (got, want) in focus(&dom).iter().zip([-19.0, 8.0, 3.0]) {
+        assert!((got - want).abs() < 1e-4, "{:?}", focus(&dom));
+    }
+}
+
+// Studio opens a place with no camera at a new Camera's pose and points
+// `CurrentCamera` at it, so the view stands still and a save keeps it.
+#[test]
+fn a_place_without_a_camera_opens_at_studios_default() {
+    let mut dom = WeakDom::new();
+    let workspace = insert(&mut dom, 1, "Workspace");
+    ensure(&mut dom);
+
+    let camera = PlaceCamera::from_dom(&dom).expect("a camera of its own");
+    assert_eq!(camera.eye, [0.0, 20.0, 20.0]);
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let look: Vec<f32> = (0..3).map(|i| camera.look_at[i] - camera.eye[i]).collect();
+    for (got, want) in look.iter().zip([0.0, -half, -half]) {
+        assert!((got - want).abs() < 1e-5, "{look:?}");
+    }
+    assert!(existing_camera(&dom, workspace).is_some());
+}
+
+#[test]
+fn a_places_own_camera_is_left_alone() {
+    let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let mut dom = place("Camera", Some(cframe([0.0, 5.0, 0.0], identity)));
+    let before = PlaceCamera::from_dom(&dom);
+    ensure(&mut dom);
+    assert_eq!(PlaceCamera::from_dom(&dom), before);
+
+    // A model file has no Workspace to hold one.
+    let mut dom = WeakDom::new();
+    ensure(&mut dom);
+    assert_eq!(dom.root_refs().len(), 0);
+}
+
 // No `Workspace` at all (a model file, say): nowhere to attach a camera, so
 // this must not panic or insert one at the DOM's root.
 #[test]

@@ -83,7 +83,8 @@ impl AuthorityViz {
     /// the visualizer's.
     pub(crate) fn key(&mut self, keystroke: &Keystroke) -> bool {
         let m = keystroke.modifiers;
-        if !m.control || m.alt {
+        // Cmd too on a Mac, where Ctrl+P below is already Cmd+P.
+        if !(m.control || m.secondary()) || m.alt {
             return false;
         }
         match (m.shift, keystroke.key.as_str()) {
@@ -290,6 +291,14 @@ mod tests {
         assert!(viz.key(&key("f7", true)) && viz.clear);
         assert!(!viz.key(&key("q", false)));
         assert!(viz.key(&key("f6", true)) && !viz.shown());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_keys_take_cmd_on_a_mac() {
+        let mut viz = AuthorityViz::default();
+        assert!(viz.key(&Keystroke::parse("cmd-shift-f6").unwrap()) && viz.shown());
+        assert!(!viz.key(&Keystroke::parse("shift-f6").unwrap()));
     }
 
     #[test]
