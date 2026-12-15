@@ -91,6 +91,7 @@ pub(super) fn play_action(start: bool, phase: &Phase) -> PlayAction {
 fn feedback_text(feedback: &Feedback) -> Option<&str> {
     match feedback {
         Feedback::Idle => None,
+        Feedback::Silent => Some(""),
         Feedback::Output(text)
         | Feedback::Error(text)
         | Feedback::Warning(text)
