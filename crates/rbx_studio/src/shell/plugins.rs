@@ -224,12 +224,10 @@ impl Shell {
     /// undo step (see `step`); a user input (button, action, prompt answer,
     /// widget GUI press, handle, widget closed) commits the step before and
     /// after it, so it is one step of its own, and a left press in the 3D
-    /// view commits before it, its release after it. Does nothing while
-    /// this window shows a running game instead of the edited place (the
-    /// plugins would run against the game's copy, where nothing they made
-    /// exists) or before start.
+    /// view commits before it, its release after it. Does nothing during
+    /// Play (`live_shown`) or before start.
     pub(super) fn plugin_input(&mut self, input: Input, cx: &mut Context<Self>) {
-        if self.live_shown() || self.local_run_shown() || self.plugins.host.is_none() {
+        if self.live_shown() || self.plugins.host.is_none() {
             return;
         }
         let (commit_before, commit_after) = match &input {
