@@ -390,6 +390,8 @@ Lighting.LightAttenuationMode|true|Enum.LightAttenuationMode.Legacy
 RunService.RunState|true|Enum.RunState.Stopped
 UIBlur.Strength|true|Enum.UIBlurStrength.Heavy
 UIBlur.Color|true|1, 1, 1
+UIBlur.Enabled|true|true
+UIBlur.Transparency|true|0
 UICorner.CornerRadius|true|0, 8
 BodyColors.HeadColor|true|Cool yellow
 BodyColors.TorsoColor|true|Dark green
@@ -437,6 +439,8 @@ p("Lighting.LightAttenuationMode", function() return game:GetService("Lighting")
 p("RunService.RunState", function() return game:GetService("RunService").RunState end)
 p("UIBlur.Strength", function() return new("UIBlur").Strength end)
 p("UIBlur.Color", function() return new("UIBlur").Color end)
+p("UIBlur.Enabled", function() return new("UIBlur").Enabled end)
+p("UIBlur.Transparency", function() return new("UIBlur").Transparency end)
 p("UICorner.CornerRadius", function() return new("UICorner").CornerRadius end)
 p("BodyColors.HeadColor", function() return new("BodyColors").HeadColor end)
 p("BodyColors.TorsoColor", function() return new("BodyColors").TorsoColor end)
