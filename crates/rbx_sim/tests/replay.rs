@@ -223,3 +223,34 @@ fn a_place_with_a_terrain_content_map_replays() {
     }
     replay_all(session.recording().unwrap());
 }
+
+/// In the editor a slow frame stretches the next one's step. The replay
+/// takes the same steps however fast it runs, and a frame's state stays at
+/// its number though some steps move the server several frames.
+#[test]
+fn a_run_with_slow_frames_replays() {
+    let mut session = Session::new(fixture("combat.rbxlx")).unwrap();
+    session.record(7);
+    session.set_wall_clock(true);
+    session.start();
+    session.join("Player1", 1, None).unwrap();
+    for peer in [Peer::Server, Peer::Client(0)] {
+        session.act(
+            peer,
+            Action::Command(
+                "for _ = 1, 3 do task.wait(0.2) local t = os.clock() \
+                 while os.clock() - t < 0.06 do end end"
+                    .into(),
+            ),
+        );
+    }
+    for _ in 0..120 {
+        session.step();
+    }
+    let frames = session.server.frame();
+    assert!(frames > 120, "no step was stretched");
+    let recording = Recording::from_bytes(&session.recording().unwrap().to_bytes()).unwrap();
+    assert_eq!(recording.frame_count(), frames);
+    let replay = replay_all(recording);
+    assert_eq!(replay.frame(), frames);
+}

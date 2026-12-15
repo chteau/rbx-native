@@ -813,10 +813,17 @@ impl Session {
         if let Some(trace) = &self.trace {
             trace.set_frame(self.server.frame());
         }
+        let before = self.server.frame();
         self.step_peers();
         if let Some(trace) = &mut self.trace {
             let (hash, last) = replay::hash_frame(&mut self.server, &mut self.clients);
-            trace.frames.push(hash);
+            // A step after one that overran moves the server several
+            // frames on: they all end as it did, so a frame's hash stays
+            // at its number.
+            let frames = self.server.frame().saturating_sub(before).max(1);
+            for _ in 0..frames {
+                trace.frames.push(hash.clone());
+            }
             trace.last = last;
         }
     }
