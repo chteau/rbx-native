@@ -69,7 +69,7 @@ impl RowKind {
             // `push_warning` always logs `Warning`: there's no path that
             // logs `Idle`. Folded into `Success` rather than given its own
             // unreachable case.
-            Feedback::Idle | Feedback::Output(_) => RowKind::Success,
+            Feedback::Idle | Feedback::Silent | Feedback::Output(_) => RowKind::Success,
         }
     }
 
