@@ -500,7 +500,16 @@ impl Shell {
     /// every frame would fight the compositor, and re-activating the main
     /// window afterwards is what keeps the keyboard where the click put
     /// it.
+    ///
+    /// Skipped where the platform already keeps them up (see
+    /// [`platform_keeps_panels_up`]). There the shuffle only costs: the
+    /// rising edge is the press that brought the editor back, and on
+    /// Windows activating the panels between that press and its release
+    /// takes the mouse capture away, so the click never lands.
     pub(super) fn raise_panel_windows(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if platform_keeps_panels_up() {
+            return;
+        }
         let active = window.is_window_active();
         if active == self.window_was_active {
             return;
@@ -602,6 +611,14 @@ impl Shell {
             }
         });
     }
+}
+
+/// Whether the platform itself keeps a torn-out dock above the editor.
+/// Windows makes it an owned window, which always sits above its owner,
+/// and macOS gives `WindowKind::Floating` the floating level. Only an X11
+/// or Wayland window manager may ignore the hint.
+const fn platform_keeps_panels_up() -> bool {
+    cfg!(any(target_os = "windows", target_os = "macos"))
 }
 
 #[cfg(test)]
