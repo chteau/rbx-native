@@ -1,0 +1,12 @@
+{
+	"name": "headless-tests",
+	"tree": {
+		"$className": "DataModel",
+		"Workspace": { "$className": "Workspace" },
+		"Players": { "$className": "Players" },
+		"ServerScriptService": {
+			"$className": "ServerScriptService",
+			"Game": { "$path": "src/server" }
+		}
+	}
+}

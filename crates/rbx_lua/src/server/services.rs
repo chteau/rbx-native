@@ -1245,6 +1245,18 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
             Ok(())
         })?,
     )?;
+    host.set(
+        "fault",
+        lua.create_function(|lua, method: String| {
+            Ok(match super::faults::take(lua, &method) {
+                Some(fault) => {
+                    let (kind, seconds) = fault.parts();
+                    (Some(kind), seconds)
+                }
+                None => (None, None),
+            })
+        })?,
+    )?;
     let r = runtime.clone();
     host.set(
         "api_access",

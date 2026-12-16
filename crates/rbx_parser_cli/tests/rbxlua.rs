@@ -495,3 +495,107 @@ fn test_rejects_an_unknown_network_profile() {
         "{stderr}"
     );
 }
+
+fn headless(args: &[&str]) -> (Option<i32>, String) {
+    let root = fixture("headless_tests");
+    let mut all = vec!["test", root.to_str().unwrap()];
+    all.extend_from_slice(args);
+    let output = Command::new(env!("CARGO_BIN_EXE_rbxlua"))
+        .current_dir(&root)
+        .args(&all)
+        .output()
+        .expect("run rbxlua");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    (output.status.code(), stdout)
+}
+
+#[test]
+fn test_files_pass_with_fault_injection_and_are_named_by_path() {
+    let (code, stdout) = headless(&[
+        "tests/datastore.test.luau",
+        "tests/clock.test.luau",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        (value["passed"].as_u64(), value["failed"].as_u64()),
+        (Some(7), Some(0)),
+        "{value}"
+    );
+    assert_eq!(value["failedSeeds"], serde_json::json!([]));
+    let files = value["files"].as_array().unwrap();
+    assert_eq!(files[0]["file"], "tests/datastore.test.luau");
+    assert_eq!(files[0]["seed"], 0);
+    assert_eq!(
+        files[1]["tests"][0]["path"],
+        serde_json::json!([
+            "the simulated clock",
+            "gets through a minute of waiting at once"
+        ])
+    );
+}
+
+#[test]
+fn players_join_every_session_with_their_clients() {
+    let (code, stdout) = headless(&["tests/players.test.luau", "--players", "2"]);
+    assert_eq!(code, Some(0), "{stdout}");
+    assert!(stdout.contains("3 passed, 0 failed"), "{stdout}");
+    let (code, stdout) = headless(&["tests/players.test.luau"]);
+    assert_eq!(code, Some(1), "{stdout}");
+}
+
+#[test]
+fn failing_test_files_exit_one_and_repeats_say_which_seeds_failed() {
+    let (code, stdout) = headless(&[
+        "failing",
+        "--repeat",
+        "4",
+        "--timeout",
+        "20",
+        "--jobs",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let files = value["files"].as_array().unwrap();
+    let seeds: Vec<_> = files.iter().map(|f| f["seed"].as_u64().unwrap()).collect();
+    assert_eq!(seeds, [0, 1, 2, 3]);
+    assert_eq!(value["failedSeeds"], serde_json::json!([0, 1, 2, 3]));
+    let flaky: Vec<_> = files
+        .iter()
+        .map(|f| f["tests"][1]["status"].as_str().unwrap().to_string())
+        .collect();
+    assert!(flaky.contains(&"passed".to_string()), "{flaky:?}");
+    assert!(flaky.contains(&"failed".to_string()), "{flaky:?}");
+    assert_eq!(
+        files[0]["tests"][2]["message"],
+        "still waiting after 20 s of simulated time"
+    );
+    assert_eq!(
+        files[0]["tests"][0]["location"]["script"],
+        "failing/broken.test.luau"
+    );
+
+    let (_, human) = headless(&["failing", "--repeat", "4", "--timeout", "20"]);
+    let flaky_seeds: Vec<_> = files
+        .iter()
+        .filter(|f| f["tests"][1]["status"] == "failed")
+        .map(|f| f["seed"].to_string())
+        .collect();
+    let line = format!(
+        "  failing/broken.test.luau › broken on purpose › fails on one seed in four: {}",
+        flaky_seeds.join(", ")
+    );
+    assert!(human.contains("Failed seeds:"), "{human}");
+    assert!(human.contains(&line), "{human}");
+}
+
+#[test]
+fn test_rejects_a_zero_repeat_and_a_missing_test_folder() {
+    let (code, _) = headless(&["--repeat", "0"]);
+    assert_eq!(code, Some(2));
+    let (code, _) = headless(&["no-such-folder"]);
+    assert_eq!(code, Some(1));
+}

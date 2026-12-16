@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use serde_json::json;
 
-use super::{Report, Status, TestResult};
+use super::{FileReport, Report, Status, TestResult};
 
 /// The test's name for a report: its describes and its own, or a
 /// stand-in for an error loading the file.
@@ -30,7 +30,7 @@ fn status_name(status: Status) -> &'static str {
 pub fn human(report: &Report) -> String {
     let mut out = String::new();
     for file in &report.files {
-        let _ = writeln!(out, "{}", file.file.name);
+        let _ = writeln!(out, "{}", heading(file));
         for result in &file.results {
             let mark = match result.status {
                 Status::Passed => "+",
@@ -52,7 +52,7 @@ pub fn human(report: &Report) -> String {
         .filter(|(_, r)| r.status == Status::Failed)
         .collect();
     for (file, result) in &failures {
-        let _ = writeln!(out, "\nFAIL {} › {}", file.file.name, title(result));
+        let _ = writeln!(out, "\nFAIL {} › {}", heading(file), title(result));
         if let Some(message) = &result.message {
             let _ = writeln!(out, "  {message}");
         }
@@ -73,7 +73,44 @@ pub fn human(report: &Report) -> String {
         report.count(Status::Skipped),
         report.files.len()
     );
+    // Each failed test once, with every seed it failed on.
+    let mut seeded: Vec<(String, Vec<String>)> = Vec::new();
+    for (file, result) in &failures {
+        let Some(seed) = file.seed else { continue };
+        let name = format!("{} › {}", file.file.name, title(result));
+        match seeded.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, seeds)) => seeds.push(seed.to_string()),
+            None => seeded.push((name, vec![seed.to_string()])),
+        }
+    }
+    if !seeded.is_empty() {
+        let _ = writeln!(out, "Failed seeds:");
+        for (name, seeds) in seeded {
+            let _ = writeln!(out, "  {name}: {}", seeds.join(", "));
+        }
+    }
     out
+}
+
+/// A file's name, and its seed when a Local Run session ran it.
+fn heading(file: &FileReport) -> String {
+    match file.seed {
+        Some(seed) => format!("{} (seed {seed})", file.file.name),
+        None => file.file.name.clone(),
+    }
+}
+
+/// The seeds of the sessions a test failed on, each once, in order.
+fn failed_seeds(report: &Report) -> Vec<u64> {
+    let mut seeds: Vec<u64> = report
+        .files
+        .iter()
+        .filter(|f| f.results.iter().any(|r| r.status == Status::Failed))
+        .filter_map(|f| f.seed)
+        .collect();
+    seeds.sort_unstable();
+    seeds.dedup();
+    seeds
 }
 
 pub fn json(report: &Report) -> String {
@@ -100,6 +137,7 @@ pub fn json(report: &Report) -> String {
                 .collect();
             json!({
                 "file": file.file.name,
+                "seed": file.seed,
                 "durationMs": file.duration.as_secs_f64() * 1000.0,
                 "output": file.output.lines(),
                 "tests": tests,
@@ -110,6 +148,7 @@ pub fn json(report: &Report) -> String {
         "passed": report.count(Status::Passed),
         "failed": report.count(Status::Failed),
         "skipped": report.count(Status::Skipped),
+        "failedSeeds": failed_seeds(report),
         "files": files,
     });
     serde_json::to_string_pretty(&value).unwrap_or_default()
@@ -153,6 +192,12 @@ pub fn junit(report: &Report) -> String {
             count(Status::Skipped),
             file.duration.as_secs_f64()
         );
+        if let Some(seed) = file.seed {
+            let _ = writeln!(
+                out,
+                "    <properties><property name=\"seed\" value=\"{seed}\"/></properties>"
+            );
+        }
         for result in &file.results {
             let _ = write!(
                 out,
