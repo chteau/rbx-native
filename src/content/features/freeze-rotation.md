@@ -19,6 +19,6 @@ Right-click in the Explorer › Freeze Rotation sets the instance's `Orientation
 
 ## Limits
 
-- Baking a MeshPart needs your Open Cloud key, since it uploads a new mesh.
+- Baking a MeshPart needs you signed in, since it uploads a new mesh.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}

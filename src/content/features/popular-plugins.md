@@ -18,7 +18,7 @@ Manage Plugins › Popular plugins (also Plugins › Popular on the ribbon) list
 
 ## Limits
 
-- Downloads need your Open Cloud key, Roblox refuses anonymous plugin downloads.
+- Downloads need you signed in, Roblox refuses anonymous plugin downloads.
 - Paid plugins are never offered. No plugin code ships with RbxNative, the catalog is just ids.
 
 More in the docs: [Plugins](/docs/plugins/). {.see}

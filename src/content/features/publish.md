@@ -16,6 +16,6 @@ File › Save to Roblox and Publish to Roblox upload the open place as a new sav
 
 ## Limits
 
-- Needs your Open Cloud key. A refused upload says why in Roblox's own words.
+- Saving and publishing live need you signed in, nothing else. A refused upload says why in Roblox's own words.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}

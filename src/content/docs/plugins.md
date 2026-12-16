@@ -10,7 +10,7 @@ RbxNative runs real Roblox Studio plugins, and its own native ones in Luau or We
 
 Open Manage Plugins, Popular plugins (also Plugins, Popular on the ribbon). It lists free Creator Store plugins verified to run here. Install downloads it and starts it right away, Uninstall stops it and deletes the file.
 
-The search finds any other free plugin, those just weren't tested. Downloads need your [Open Cloud key](/docs/open-cloud/), Roblox refuses anonymous plugin downloads. Paid plugins are never offered.
+The search finds any other free plugin, those just weren't tested. Downloads need you [signed in](/docs/open-cloud/), Roblox refuses anonymous plugin downloads. Paid plugins are never offered.
 
 ## Where they load from
 

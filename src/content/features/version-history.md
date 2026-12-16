@@ -21,4 +21,4 @@ File › Version History lists the linked place's saved and published versions, 
 
 - Search only covers the pages already loaded. Load more goes further back.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}

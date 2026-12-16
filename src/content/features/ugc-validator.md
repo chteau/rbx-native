@@ -21,4 +21,4 @@ Avatar › Upload Item uploads the item as a Model through Open Cloud, spells ou
 
 - Roblox has no API for the paid avatar item step, so that part is on the Creator Hub.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}

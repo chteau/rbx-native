@@ -16,6 +16,6 @@ In the UI Editor, the canvas's `+` menu › Import from Figma. Connect once thro
 
 ## Limits
 
-- You need a Figma account, and image fills get uploaded as decals with your Open Cloud key.
+- You need a Figma account, and image fills get uploaded as decals with your Roblox sign-in.
 - Figma sign-in needs the app's secret built in. Release builds don't have it yet, so for now it only works in a build made with `RBX_FIGMA_CLIENT_SECRET` set, and it tells you so otherwise.
 - Uncertain guesses are listed for review before the import lands.

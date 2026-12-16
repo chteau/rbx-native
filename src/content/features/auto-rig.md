@@ -19,4 +19,4 @@ Animation Editor › Rigging › Auto-rig a mesh takes an FBX, OBJ, glTF, `.rbxm
 
 - An empty model, an already rigged one, or one with unions is refused with a clear message.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}

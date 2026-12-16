@@ -102,7 +102,7 @@ Then ask your assistant something like "list the scripts in ServerScriptService"
 | Scripts | Read, search and grep every script, edit them (one undo step per edit) |
 | Run Luau | In the edited place, or a playtest's client or server |
 | Playtest | Start and stop Play, read the Output, screenshot the viewport, walk the character, type and click |
-| Assets | Search the Creator Store, insert models, upload images (needs your [Open Cloud key](/docs/open-cloud/)) |
+| Assets | Search the Creator Store, insert models, upload images (needs you [signed in](/docs/open-cloud/)) |
 | Docs and guides | Roblox's creator docs, plus built-in guides on scripting, UI style, monetization, performance and more |
 | Save | Save, or Save As to a new file |
 

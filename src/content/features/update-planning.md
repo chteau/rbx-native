@@ -18,10 +18,10 @@ File › Update Planning lists your experiences. For one, pick the current icon,
 
 ## Limits
 
-- The icon swap needs your key's `legacy-universe:manage` permission, and hasn't been tried against Roblox for real yet.
+- The icon swap needs you signed in, and hasn't been tried against Roblox for real yet.
 
 ## Credit
 
 Concept by MiniDev.
 
-More in the docs: [Roblox key](/docs/open-cloud/). {.see}
+More in the docs: [Signing in](/docs/open-cloud/). {.see}
