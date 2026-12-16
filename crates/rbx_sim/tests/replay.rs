@@ -7,7 +7,7 @@
 #[path = "../examples/support/smoke.rs"]
 mod smoke;
 
-use rbx_dom::Variant;
+use rbx_dom::{Variant, WeakDom};
 use rbx_sim::replay::{Action, Recording, Replay};
 use rbx_sim::{conformance, Input, Peer, Session};
 
@@ -157,4 +157,100 @@ fn a_place_written_ahead_replays() {
     }
     let replay = replay_all(session.recording().unwrap());
     assert!(replay.errors().is_empty(), "{:?}", replay.errors());
+}
+
+/// A signed-in player's avatar: two parts of one class that don't store the
+/// same properties, which a binary model can't keep apart (it writes the
+/// missing one out at its default).
+fn uneven_avatar() -> WeakDom {
+    let mut dom = WeakDom::new();
+    let model = dom.new_instance("Model", "Avatar", None);
+    let root = dom.new_instance("Part", "HumanoidRootPart", Some(model));
+    let head = dom.new_instance("Part", "Head", Some(model));
+    let _ = dom.set_property(root, "Transparency", Variant::Float32(1.0));
+    let _ = dom.set_property(head, "Reflectance", Variant::Float32(0.5));
+    dom.new_instance("Humanoid", "Humanoid", Some(model));
+    let _ = dom.set_property(model, "PrimaryPart", Variant::Ref(root));
+    dom.take_changes();
+    dom
+}
+
+#[test]
+fn a_player_wearing_their_own_avatar_replays_exactly() {
+    let mut session = Session::new(fixture("combat.rbxlx")).unwrap();
+    session.record(7);
+    session.start();
+    session.join("Builder", 1, Some(uneven_avatar())).unwrap();
+    for _ in 0..120 {
+        session.step();
+    }
+    let recording = session.recording().expect("recorded");
+    replay_all(recording);
+}
+
+/// Every place Studio saves now has this on its Terrain, and the place a
+/// recording keeps can't hold it.
+#[test]
+fn a_place_with_a_terrain_content_map_replays() {
+    let mut dom = fixture("combat.rbxlx");
+    let workspace = *dom
+        .root_refs()
+        .iter()
+        .find(|r| dom.get(**r).unwrap().class() == "Workspace")
+        .unwrap();
+    let terrain = dom
+        .get(workspace)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).unwrap().class() == "Terrain")
+        .unwrap_or_else(|| dom.new_instance("Terrain", "Terrain", Some(workspace)));
+    let map = Variant::Unknown {
+        type_id: 0x23,
+        raw: vec![2, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    dom.set_property(terrain, "VoxelGridAssetContentMap", map)
+        .unwrap();
+    dom.take_changes();
+    let held = rbx_sim::replay::held(&dom);
+    let mut session = Session::new(dom).unwrap();
+    session.record_place(7, held);
+    session.start();
+    session.join("Player1", 1, None).unwrap();
+    for _ in 0..120 {
+        session.step();
+    }
+    replay_all(session.recording().unwrap());
+}
+
+/// In the editor a slow frame stretches the next one's step. The replay
+/// takes the same steps however fast it runs, and a frame's state stays at
+/// its number though some steps move the server several frames.
+#[test]
+fn a_run_with_slow_frames_replays() {
+    let mut session = Session::new(fixture("combat.rbxlx")).unwrap();
+    session.record(7);
+    session.set_wall_clock(true);
+    session.start();
+    session.join("Player1", 1, None).unwrap();
+    for peer in [Peer::Server, Peer::Client(0)] {
+        session.act(
+            peer,
+            Action::Command(
+                "for _ = 1, 3 do task.wait(0.2) local t = os.clock() \
+                 while os.clock() - t < 0.06 do end end"
+                    .into(),
+            ),
+        );
+    }
+    for _ in 0..120 {
+        session.step();
+    }
+    let frames = session.server.frame();
+    assert!(frames > 120, "no step was stretched");
+    let recording = Recording::from_bytes(&session.recording().unwrap().to_bytes()).unwrap();
+    assert_eq!(recording.frame_count(), frames);
+    let replay = replay_all(recording);
+    assert_eq!(replay.frame(), frames);
 }

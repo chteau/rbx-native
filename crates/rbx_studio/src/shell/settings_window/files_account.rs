@@ -641,10 +641,19 @@ impl SettingsWindow {
 
     /// The signed-in account's card: who, and Sign in or Sign out.
     fn account_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let studio_presence = &self.shell.read(cx).studio_presence;
-        let signed_in = studio_presence.session.is_some();
         let index = key_store::accounts();
         let active = index.active_account();
+        let user_id = {
+            let presence = &self.shell.read(cx).studio_presence;
+            presence
+                .session
+                .is_some()
+                .then(|| presence.user_id.or(active.map(|account| account.user_id)))
+                .flatten()
+        };
+        let headshot = user_id.and_then(|id| crate::headshot::headshot(id, cx));
+        let studio_presence = &self.shell.read(cx).studio_presence;
+        let signed_in = studio_presence.session.is_some();
         let name: SharedString = match (&studio_presence.user_names, active) {
             _ if !signed_in => t!("settingswindow3-signed-out").into(),
             (Some((name, display)), _) => key_store::accounts::label(name, display).into(),
@@ -703,10 +712,10 @@ impl SettingsWindow {
             .text_color(tokens::check_on())
             .text_size(px(14.))
             .font_weight(FontWeight::BOLD);
-        let avatar = if signed_in {
-            avatar.child(initial)
-        } else {
-            avatar.child(icon("user-round", 17.))
+        let avatar = match (signed_in, headshot) {
+            (true, Some(image)) => avatar.child(img(image).size_full().rounded_full()),
+            (true, None) => avatar.child(initial),
+            (false, _) => avatar.child(icon("user-round", 17.)),
         };
         let old_key = self.recovery.old_key.as_ref().map(|state| {
             div().px(px(16.)).pb(px(12.)).child(old_key::note(
