@@ -656,7 +656,7 @@ fn local_map(device: &wgpu::Device, cap: usize) -> (wgpu::TextureView, Vec<wgpu:
         size: wgpu::Extent3d {
             width: LOCAL_SIZE,
             height: LOCAL_SIZE,
-            depth_or_array_layers: layers,
+            depth_or_array_layers: crate::gpu::array_layers(device, layers),
         },
         mip_level_count: 1,
         sample_count: 1,

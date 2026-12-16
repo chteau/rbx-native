@@ -273,6 +273,10 @@ impl HomeWindow {
             .unwrap_or('?')
             .to_uppercase()
             .to_string();
+        let headshot = crate::key_store::accounts()
+            .active_account()
+            .map(|account| account.user_id)
+            .and_then(|id| crate::headshot::headshot(id, cx));
         h_flex()
             .id("sidebar-account")
             .items_center()
@@ -297,7 +301,10 @@ impl HomeWindow {
                     .line_height(px(16.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(ui::accent())
-                    .child(initial),
+                    .map(|this| match headshot {
+                        Some(image) => this.child(img(image).size_full().rounded_full()),
+                        None => this.child(initial),
+                    }),
             )
             .child(
                 v_flex()

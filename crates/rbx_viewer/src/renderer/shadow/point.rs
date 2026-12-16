@@ -114,7 +114,7 @@ pub(in crate::renderer) fn map(
         size: wgpu::Extent3d {
             width: SIDE,
             height: SIDE,
-            depth_or_array_layers: layers,
+            depth_or_array_layers: crate::gpu::array_layers(device, layers),
         },
         mip_level_count: 1,
         sample_count: 1,

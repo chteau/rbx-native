@@ -55,7 +55,7 @@ impl Gpu {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
+                    sample_type: crate::gpu::depth_read_sample_type(device),
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled,
                 },

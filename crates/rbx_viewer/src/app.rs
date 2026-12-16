@@ -149,14 +149,24 @@ impl Viewer<'_> {
             .ok_or_else(|| "the GPU adapter cannot present to this window".to_string())?;
         // Shading happens on linear values, so an sRGB target is preferred: the hardware
         // re-encodes on write instead of the image coming out washed out.
-        let capabilities = surface.get_capabilities(&adapter);
-        if let Some(srgb) = capabilities.formats.iter().find(|f| f.is_srgb()) {
-            config.format = *srgb;
-        }
         // The GUI overlay attaches the non-sRGB twin of that format so it can
         // composite in encoded space (see `renderer::gui::pipeline::encoded`),
         // and a view of a format the configuration never listed is rejected.
-        config.view_formats = vec![config.format.remove_srgb_suffix()];
+        // Where a surface has no such views (OpenGL) it stays non-sRGB and
+        // the resolve encodes instead (see `renderer::post`).
+        let capabilities = surface.get_capabilities(&adapter);
+        let views = adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS);
+        if views {
+            if let Some(srgb) = capabilities.formats.iter().find(|f| f.is_srgb()) {
+                config.format = *srgb;
+            }
+            config.view_formats = vec![config.format.remove_srgb_suffix()];
+        } else {
+            config.format = config.format.remove_srgb_suffix();
+        }
         // A `UIBlur` copies the frame painted so far; without a copyable
         // surface it draws nothing.
         if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {

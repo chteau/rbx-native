@@ -489,7 +489,7 @@ impl Shell {
 
         let mut list = v_flex().w_full();
         for who in &self.team_presence.collaborators {
-            let image = self.team_presence.avatars.get(&who.user_id).cloned();
+            let image = self.collaborator_headshot(who.user_id, cx);
             list = list.child(collaborator_row(who, image));
         }
 
@@ -624,7 +624,7 @@ impl Shell {
                 shell.set_panel_open(Panel::Collaborators, true, cx);
             }));
         for (i, who) in sending.iter().take(MAX).enumerate() {
-            let image = self.team_presence.avatars.get(&who.user_id).cloned();
+            let image = self.collaborator_headshot(who.user_id, cx);
             let label = SharedString::from(format!("{} \u{b7} {}", who.name, who.status.label()));
             strip = strip.child(
                 div()

@@ -1372,6 +1372,10 @@ impl Simulation {
         self.overran = length
             .map(|l| l.as_secs_f64())
             .filter(|l| *l > 1.0 / FRAME_HZ);
+        // A replay's frames last what the recorded ones did.
+        if let Some(tape) = &self.shared.borrow().players.tape {
+            self.overran = tape.overran(self.overran);
+        }
     }
 
     /// Frames paced by the wall clock, as in the editor: a frame scripts

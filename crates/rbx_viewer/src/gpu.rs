@@ -6,6 +6,14 @@ use std::sync::{Arc, Mutex};
 
 use crate::quality::QualityLevel;
 
+mod gl;
+#[cfg(test)]
+pub(crate) use gl::tests as gl_tests;
+pub(crate) use gl::{
+    array_layers, depth_read_sample_type, multisamples, reads_attached_depth, reads_depth_as_float,
+    views_other_formats,
+};
+
 pub(crate) fn instance() -> wgpu::Instance {
     instance_for(backend_order()[0])
 }
@@ -61,6 +69,10 @@ pub(crate) fn instance_for(backends: wgpu::Backends) -> wgpu::Instance {
 fn new_instance(backends: wgpu::Backends) -> wgpu::Instance {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
     descriptor.backends = backends;
+    #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+    if backends.contains(wgpu::Backends::GL) {
+        descriptor.display = gl::x11_display();
+    }
     // Tests never need GL, and bringing up an EGL display per thread is what
     // crashes the NVIDIA driver.
     #[cfg(test)]
@@ -400,18 +412,23 @@ pub(crate) fn release(device: &wgpu::Device, queue: &wgpu::Queue) {
 /// derivative per 2x2 quad either way.
 ///
 /// On a device that cannot take the full surface shader (see
-/// [`overflows_on_surface_shader`]) local lights are left unshadowed.
+/// [`overflows_on_surface_shader`]) local lights are left unshadowed, and on
+/// OpenGL depth buffers are read as floats (see [`gl::float_depth_reads`]).
 pub(crate) fn shader(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
-    let source = if overflows_on_surface_shader(&device.adapter_info()) {
+    let mut source = if overflows_on_surface_shader(&device.adapter_info()) {
         source.replace(LOCAL_SHADOW_LOOKUP, "1.0")
     } else {
         source.to_owned()
     };
+    if reads_depth_as_float(device) {
+        source = gl::float_depth_reads(&source);
+    }
+    let source = format!("diagnostic(off, derivative_uniformity);\n{source}");
+    #[cfg(test)]
+    gl::tests::record(device, &source);
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(
-            format!("diagnostic(off, derivative_uniformity);\n{source}").into(),
-        ),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     })
 }
 
@@ -527,7 +544,7 @@ impl std::fmt::Display for Unavailable {
         write!(
             f,
             "Your graphics driver doesn't support what the 3D view needs \
-             (DirectX 12, Vulkan or Metal). Found: {found}."
+             (DirectX 12, Vulkan, Metal or OpenGL 4.3). Found: {found}."
         )?;
         if !self.reason.is_empty() {
             write!(f, " ({})", self.reason)?;
