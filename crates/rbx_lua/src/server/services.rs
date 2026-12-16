@@ -12,6 +12,7 @@
 //! requests made off the script thread, and the purchase prompts handed to
 //! the editor.
 
+pub(crate) mod snapshot;
 mod store;
 mod stream;
 mod web;

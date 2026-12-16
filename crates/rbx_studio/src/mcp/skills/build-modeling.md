@@ -14,6 +14,7 @@ Pull `build-color-and-materials` for colours and `build-modular-kits` when the p
 - Build with `execute_luau`, `datamodel_type: "Edit"`. One call per object keeps each one a single undo step and a short script you can rerun.
 - Look at it with `screen_capture` (`camera_position` and `look_at_position` in studs, both or neither), from at least two angles: a 3/4 view from above and a player's eye view about 5 studs up.
 - Find what exists with `search_game_tree` (`path: "Workspace"`, `instance_type: "Model"`) and check one with `inspect_instance` before editing it.
+- Before a big or risky step, take a `snapshot` (`name` it after the step). `restore` puts the place back as one undo step if the result is wrong, and you can compare two takes by restoring between them.
 - Save with `save_place` when the user is happy.
 
 ## Shape language

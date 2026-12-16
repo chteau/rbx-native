@@ -39,6 +39,7 @@ pub(in crate::shell) mod owners;
 mod playtest;
 mod remote;
 mod replay;
+pub(in crate::shell) mod snapshots;
 mod sound;
 pub(crate) mod tabs;
 mod warm;

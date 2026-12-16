@@ -108,6 +108,7 @@ Detect where code is running with `RunService:IsStudio()`, `IsServer()`, `IsClie
 - Prefix or namespace store names in Studio (for example `"Test_" .. name` when `RunService:IsStudio()`) so a mistake cannot touch production.
 - MemoryStore data is isolated between Studio and production, so Studio playtests do not touch live memory stores (source: https://create.roblox.com/docs/en-us/cloud-services/memory-stores).
 - Delete test data when finished (Data Stores Manager).
+- In this editor's Local Run the data stores are local to the place, and the MCP `snapshot` and `restore` tools put them back together with the game: snapshot before a save path, run it, check the stored value, restore, and run the failure case from the same starting data.
 
 ## 6. Testing purchases
 

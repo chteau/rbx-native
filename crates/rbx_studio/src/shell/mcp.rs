@@ -22,6 +22,7 @@ use super::{clipboard, Shell};
 
 mod capture;
 mod jobs;
+mod snapshots;
 #[cfg(test)]
 mod tests;
 
