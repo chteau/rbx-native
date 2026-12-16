@@ -161,9 +161,10 @@ randomness (`math.random`, `Random.new()`, GUIDs) comes from the run's
 seed, so a place and spec run the same way every time. Nothing goes
 online: DataStores are the run's own and start empty, avatars are the
 default character, and live DataStores are never touched. Only the wall
-clock reads (`os.time()`, `os.clock()`, `tick()`) stay real. A file
-still running after 300 simulated seconds fails the test it is in with
-"still waiting after 300 s of simulated time".
+clock reads (`os.time()`, `os.clock()`, `tick()`) stay real. A test
+still running after 300 simulated seconds (`--timeout` changes it) fails
+with "still waiting after 300 s of simulated time", and the rest of its
+file doesn't run.
 
 ```lua
 -- ServerStorage/Specs/Coins.integration.spec.luau
@@ -208,7 +209,7 @@ rbxlua test place.rbxl --seed 42 --network 4g   # another seed; start on a 4G li
 ```
 
 ```text
-ServerStorage.Specs.Coins.integration.spec
+ServerStorage.Specs.Coins.integration.spec (seed 0)
   + coin pickup › starts both players on 0 coins (0 ms)
   + coin pickup › gives the coin to the player who walks into it (722 ms)
   ...
@@ -224,6 +225,65 @@ prints shows in the test's output marked with the player's name
 
 In the editor, the Tests dock lists integration specs and runs them in
 Local Run, next to the unit specs.
+
+## Test files on disk
+
+Tests don't have to live in the place. Name a file `*.test.luau`, keep it
+next to your code, and pass the folder (or the files) after the place:
+
+```sh
+rbxlua test place.rbxl tests/                       # every *.test.luau under tests/
+rbxlua test place.rbxl tests/shop.test.luau --players 2
+rbxlua test place.rbxl tests/ --repeat 20 --jobs 4 --json
+```
+
+Each file runs like an integration spec, in a fresh Local Run session of
+its own: it goes into the place as a ModuleScript in
+`ServerStorage.RbxNativeTests`, and gets `describe`/`it`/`expect`,
+`LocalRun` and `rbxnative`. When you pass test files, the place's own
+specs don't run. Reports name each file by its path.
+
+| Flag | What it does |
+|---|---|
+| `--players <n>` | `n` players join every session before the file runs, each with a client running the place's client scripts (`Player1`, `Player2`...). |
+| `--timeout <s>` | Each test's limit in simulated seconds (300). |
+| `--seed <s>` | The seed of every VM's `math.random`, `Random.new()` without a seed and GUIDs (0). |
+| `--repeat <k>` | Every file runs `k` times, on seeds `s`, `s + 1`... The text report ends with each failed test and the seeds it failed on; the JSON has `seed` on each file and `failedSeeds`. |
+| `--jobs <n>` | Runs `n` sessions at once, each on a thread of its own. The report comes out in the same order. |
+| `--json` | Same as `--format json`. |
+
+The clock is simulated, so `task.wait`, `wait`, `task.delay`, `delay` and
+Heartbeat all run on it and retry logic doesn't cost real time. A 60
+second `task.wait` takes about 45 ms with no players. Players cost more,
+since their characters, physics and client scripts step every frame: in
+the example game the same minute takes about 2 s with one player and 8 s
+with two.
+
+`rbxnative.datastore` breaks the session's DataStores on purpose, so you
+can test the code that handles it:
+
+| Call | What it does |
+|---|---|
+| `failNext(method, count?, kind?)` | The next `count` (1) calls of `method` (`"SetAsync"`, `"GetAsync"`, `"UpdateAsync"`...) fail. `kind` `"error"` (the default) raises Roblox's "502: API Services rejected request with error. Error code: 0 Reason: An internal server error occurred.", `"throttle"` drops the call with the 30x "request dropped. Request was throttled, but throttled request queue was full." error a real server gives. |
+| `throttleNext(method, count?, seconds?)` | The next calls warn that they were queued and wait `seconds` (as long as the budget takes to refill, by default) before going through. |
+| `reset()` | Forgets what's still queued. |
+
+```lua
+-- tests/datastore.test.luau
+local PlayerData = require(game.ServerScriptService.Game.PlayerData)
+
+describe("PlayerData", function()
+	it("retries past two failures", function()
+		rbxnative.datastore.failNext("SetAsync", 2)
+		expect(PlayerData.save(2, 20)).to.equal(3)
+	end)
+end)
+```
+
+Only test sessions get `rbxnative`. Local Run and Play never do, and
+their DataStores never fail on purpose. `assets/tests/headless_tests` is
+a full example: `tests/` passes (`players.test.luau` wants `--players 2`),
+`failing/` fails on purpose, one of its tests only on some seeds.
 
 ## In GitHub Actions
 

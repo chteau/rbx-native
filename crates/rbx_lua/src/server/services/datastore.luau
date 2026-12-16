@@ -131,25 +131,33 @@ local function budget(name)
 	return entry
 end
 
+local function drop(name)
+	local dropped = DROPPED[name] or { 301, name }
+	fail(
+		string.format(
+			"%d: %s request dropped. Request was throttled, but throttled request queue was full.",
+			dropped[1],
+			dropped[2]
+		)
+	)
+end
+
+local function warnQueued(key)
+	warn(
+		"DataStore request was added to queue. If request queue fills, further requests will be dropped. Try sending fewer requests.Key = "
+			.. tostring(key)
+	)
+end
+
 local function spend(kinds, key)
 	for _, name in kinds do
 		local entry = budget(name)
 		if entry.left < 1 then
 			local waiting = queued[name] or 0
 			if waiting >= QUEUE_LIMIT then
-				local dropped = DROPPED[name] or { 301, name }
-				fail(
-					string.format(
-						"%d: %s request dropped. Request was throttled, but throttled request queue was full.",
-						dropped[1],
-						dropped[2]
-					)
-				)
+				drop(name)
 			end
-			warn(
-				"DataStore request was added to queue. If request queue fills, further requests will be dropped. Try sending fewer requests.Key = "
-					.. tostring(key)
-			)
+			warnQueued(key)
 			queued[name] = waiting + 1
 			while budget(name).left < 1 do
 				task.wait(0.1)
@@ -161,13 +169,33 @@ local function spend(kinds, key)
 	end
 end
 
--- Every request: Studio's API access switch, the budget, then a frame's
--- round trip.
-local function request(kinds, key)
+-- A fault a test queued for this call of `method` (`rbxnative.datastore`
+-- in a headless test session; never in Local Run): the rejection and
+-- drop messages are the measured ones above, the rejection's reason is
+-- the creator docs' InternalServerError text (not seen live). A throttled
+-- call waits in the queue as long as one request's budget takes to
+-- refill, unless the test said how long.
+local function injected(kinds, key, method)
+	local kind, seconds = host.fault(method)
+	if kind == "error" then
+		rejected(0, "An internal server error occurred.")
+	elseif kind == "dropped" then
+		drop(kinds[1])
+	elseif kind == "throttle" then
+		warnQueued(key)
+		local rate = RATES[kinds[1]]
+		task.wait(seconds or 60 / (rate[2] + rate[3] * players()))
+	end
+end
+
+-- Every request: Studio's API access switch, a test's fault, the budget,
+-- then a frame's round trip.
+local function request(kinds, key, method)
 	if not host.api_access() then
 		fail("StudioAccessToApisNotAllowed: Studio access to APIs is not allowed.")
 	end
 	host.count_request(kinds[1])
+	injected(kinds, key, method)
 	spend(kinds, key)
 	task.wait()
 end
@@ -367,7 +395,7 @@ local STORE = {}
 
 function STORE.GetAsync(self, key)
 	local bucket, name = locate(self, key)
-	request(kinds(self, { "GetAsync", "StandardRead" }, { "GetAsync", "OrderedRead" }), name)
+	request(kinds(self, { "GetAsync", "StandardRead" }, { "GetAsync", "OrderedRead" }), name, "GetAsync")
 	local entry = ds("get", bucket, name)
 	if not entry then
 		return nil, nil
@@ -400,7 +428,7 @@ function STORE.BatchGetAsync(self, keys)
 	local out = {}
 	for _, key in keys do
 		local bucket, name = locate(self, key)
-		request({ "GetAsync", "OrderedRead" }, name)
+		request({ "GetAsync", "OrderedRead" }, name, "BatchGetAsync")
 		local entry = ds("get", bucket, name)
 		if entry then
 			out[name] = { value = decode(entry.value) }
@@ -429,7 +457,7 @@ function STORE.SetAsync(self, key, value, ids, options)
 	local text = self.ordered and orderedValue(value) or encode(value)
 	local users = self.ordered and "[]" or userIds(ids)
 	local meta = self.ordered and "{}" or metadata(options)
-	request(kinds(self, { "SetIncrementAsync", "StandardWrite" }, { "SetIncrementSortedAsync", "OrderedWrite" }), name)
+	request(kinds(self, { "SetIncrementAsync", "StandardWrite" }, { "SetIncrementSortedAsync", "OrderedWrite" }), name, "SetAsync")
 	local entry = ds("put", bucket, name, text, users, meta)
 	if self.ordered then
 		return nil
@@ -440,7 +468,7 @@ end
 function STORE.UpdateAsync(self, key, transform)
 	local bucket, name = locate(self, key)
 	func(transform)
-	request(kinds(self, { "UpdateAsync", "StandardWrite" }, { "UpdateAsync", "OrderedWrite" }), name)
+	request(kinds(self, { "UpdateAsync", "StandardWrite" }, { "UpdateAsync", "OrderedWrite" }), name, "UpdateAsync")
 	local entry = ds("get", bucket, name)
 	local old = entry and decode(entry.value)
 	local value, ids, meta
@@ -475,7 +503,7 @@ function STORE.IncrementAsync(self, key, delta, ids, options)
 	delta = delta == nil and 1 or int(delta, "int")
 	local users = self.ordered and "[]" or userIds(ids)
 	local meta = self.ordered and "{}" or metadata(options)
-	request(kinds(self, { "SetIncrementAsync", "StandardWrite" }, { "SetIncrementSortedAsync", "OrderedWrite" }), name)
+	request(kinds(self, { "SetIncrementAsync", "StandardWrite" }, { "SetIncrementSortedAsync", "OrderedWrite" }), name, "IncrementAsync")
 	local entry = ds("get", bucket, name)
 	local old = entry and decode(entry.value) or 0
 	if type(old) ~= "number" or old ~= math.floor(old) then
@@ -490,7 +518,7 @@ end
 
 function STORE.RemoveAsync(self, key)
 	local bucket, name = locate(self, key)
-	request(kinds(self, { "SetIncrementAsync", "StandardRemove" }, { "SetIncrementSortedAsync", "OrderedRemove" }), name)
+	request(kinds(self, { "SetIncrementAsync", "StandardRemove" }, { "SetIncrementSortedAsync", "OrderedRemove" }), name, "RemoveAsync")
 	local entry = ds("remove", bucket, name)
 	if not entry then
 		return nil, nil
@@ -514,7 +542,7 @@ function STORE.GetSortedAsync(self, ascending, pageSize, minValue, maxValue)
 	if minValue and maxValue and minValue > maxValue then
 		fail("107: MaxValue must be greater than or equal to MinValue.")
 	end
-	request({ "GetSortedAsync", "OrderedList" }, "")
+	request({ "GetSortedAsync", "OrderedList" }, "", "GetSortedAsync")
 	local entries = {}
 	for _, item in ds("entries", host.bucket(true, self.name, self.scope)) do
 		local value = decode(item.value)
@@ -542,7 +570,7 @@ end
 function STORE.ListKeysAsync(self, prefix, pageSize, _cursor, excludeDeleted)
 	prefix = prefix == nil and "" or str(prefix, 1)
 	pageSize = pageSize == nil and 0 or int(pageSize, "int")
-	request({ "ListAsync", "StandardList" }, prefix)
+	request({ "ListAsync", "StandardList" }, prefix, "ListKeysAsync")
 	local keys = ds("keys", self.name, not self.allScopes and self.scope or nil, prefix, excludeDeleted ~= true)
 	return pages("DataStoreKeyPages", keys, pageSize, function(name)
 		local item, id = host.new("DataStoreKey", "DataStoreKey")
@@ -562,7 +590,7 @@ function STORE.ListVersionsAsync(self, key, direction, minDate, maxDate, pageSiz
 	minDate = minDate and int(minDate, "int64") or 0
 	maxDate = maxDate and int(maxDate, "int64") or 0
 	pageSize = pageSize and int(pageSize, "int") or 0
-	request({ "ListAsync", "StandardList" }, name)
+	request({ "ListAsync", "StandardList" }, name, "ListVersionsAsync")
 	local list = {}
 	for _, v in ds("versions", bucket, name) do
 		if v.created >= minDate and (maxDate <= 0 or v.created <= maxDate) then
@@ -581,7 +609,7 @@ end
 function STORE.GetVersionAsync(self, key, version)
 	local bucket, name = locate(self, key)
 	version = str(version, 2)
-	request({ "GetVersionAsync", "StandardRead" }, name)
+	request({ "GetVersionAsync", "StandardRead" }, name, "GetVersionAsync")
 	local entry = ds("version", bucket, name, version)
 	if not entry then
 		rejected(25, "The provided version is not valid.")
@@ -598,7 +626,7 @@ function STORE.GetVersionAtTimeAsync(self, key, timestamp)
 	if timestamp <= 0 or timestamp > host.now_ms() + 600000 then
 		fail("InvalidTimestamp: Timestamp must be positive and not more than ten minutes in the future.")
 	end
-	request({ "GetVersionAsync", "StandardRead" }, name)
+	request({ "GetVersionAsync", "StandardRead" }, name, "GetVersionAtTimeAsync")
 	local entry = ds("version_at", bucket, name, timestamp)
 	if not entry or entry.deleted then
 		return nil, nil
@@ -609,7 +637,7 @@ end
 function STORE.RemoveVersionAsync(self, key, version)
 	local bucket, name = locate(self, key)
 	version = str(version, 2)
-	request({ "RemoveVersionAsync", "StandardRemove" }, name)
+	request({ "RemoveVersionAsync", "StandardRemove" }, name, "RemoveVersionAsync")
 	if not ds("remove_version", bucket, name, version) then
 		rejected(25, "The provided version is not valid.")
 	end
@@ -661,7 +689,7 @@ end
 function SERVICE.ListDataStoresAsync(_, prefix, pageSize)
 	prefix = prefix == nil and "" or str(prefix, 1)
 	pageSize = pageSize == nil and 0 or int(pageSize, "int")
-	request({ "ListAsync", "StandardList" }, prefix)
+	request({ "ListAsync", "StandardList" }, prefix, "ListDataStoresAsync")
 	return pages("DataStoreListingPages", ds("stores", prefix), pageSize, function(s)
 		local item, id = host.new("DataStoreInfo", "DataStoreInfo")
 		objects[id] = { kind = "storeInfo", CreatedTime = s.created, DataStoreName = s.name, UpdatedTime = s.updated }

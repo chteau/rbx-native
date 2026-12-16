@@ -1,17 +1,18 @@
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_lua::test_runner::{discover, discover_integration, Report, Status, TestResult};
 
+use super::network::{net, way};
 use super::*;
 use crate::conformance::bare_place;
 
-fn service(dom: &WeakDom, class: &str) -> Ref {
+pub(super) fn service(dom: &WeakDom, class: &str) -> Ref {
     *dom.root_refs()
         .iter()
         .find(|r| dom.get(**r).is_some_and(|i| i.class() == class))
         .expect("bare_place has it")
 }
 
-fn add(dom: &mut WeakDom, parent: Ref, class: &str, name: &str, source: &str) {
+pub(super) fn add(dom: &mut WeakDom, parent: Ref, class: &str, name: &str, source: &str) {
     let made = dom.new_instance(class, name, Some(parent));
     if !source.is_empty() {
         dom.set_property(made, "Source", Variant::String(source.into()))
@@ -21,7 +22,7 @@ fn add(dom: &mut WeakDom, parent: Ref, class: &str, name: &str, source: &str) {
 
 /// The bare place with an `Add` RemoteFunction the server answers, and
 /// `spec` as `ServerStorage.Game.integration.spec`.
-fn place(spec: &str) -> WeakDom {
+pub(super) fn place(spec: &str) -> WeakDom {
     let mut dom = bare_place();
     let storage = service(&dom, "ReplicatedStorage");
     add(&mut dom, storage, "RemoteFunction", "Add", "");
@@ -44,7 +45,7 @@ fn place(spec: &str) -> WeakDom {
     dom
 }
 
-fn run_with(dom: &WeakDom, config: &Config) -> Report {
+pub(super) fn run_with(dom: &WeakDom, config: &Config) -> Report {
     let files = discover_integration(dom, &[]).unwrap();
     assert_eq!(files.len(), 1);
     run(
@@ -56,7 +57,7 @@ fn run_with(dom: &WeakDom, config: &Config) -> Report {
     )
 }
 
-fn result<'a>(report: &'a Report, name: &str) -> &'a TestResult {
+pub(super) fn result<'a>(report: &'a Report, name: &str) -> &'a TestResult {
     report
         .results()
         .find(|r| r.path.last().map(String::as_str) == Some(name))

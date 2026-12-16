@@ -631,6 +631,7 @@ pub fn run_file(dom: &WeakDom, file: &SpecFile, options: &Options) -> FileReport
                 results: vec![result(file, Vec::new(), Status::Failed, Some(error), None)],
                 output: Output::default(),
                 duration: started.elapsed(),
+                seed: None,
             }
         }
     };
@@ -708,6 +709,7 @@ pub fn run_file(dom: &WeakDom, file: &SpecFile, options: &Options) -> FileReport
         results,
         output: printed,
         duration: started.elapsed(),
+        seed: None,
     }
 }
 
