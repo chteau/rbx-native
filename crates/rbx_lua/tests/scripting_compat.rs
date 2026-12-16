@@ -119,6 +119,20 @@ fn game_is_the_ancestor_of_everything_in_the_place() {
 }
 
 #[test]
+fn game_finds_its_children_by_class() {
+    let out = lines(
+        r#"
+        local seat = Instance.new("Seat", workspace)
+        local loose = Instance.new("Folder")
+        print(game:FindFirstChildOfClass("Workspace") == workspace, game:FindFirstChildOfClass("WorldRoot"))
+        print(game:FindFirstChildWhichIsA("WorldRoot") == workspace, game:FindFirstChildWhichIsA("Seat"))
+        print(game:FindFirstChildWhichIsA("Seat", true) == seat, game:FindFirstChildOfClass("Folder"))
+        "#,
+    );
+    assert_eq!(out, ["true nil", "true nil", "true nil"]);
+}
+
+#[test]
 fn typeof_names_roblox_types() {
     let out = lines(
         r#"

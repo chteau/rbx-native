@@ -11,7 +11,8 @@ fn panel() -> Div {
     div()
         .flex()
         .flex_col()
-        .w(px(320.))
+        .min_w(px(320.))
+        .whitespace_nowrap()
         .p(px(4.))
         .bg(rgba(PANEL))
         .font_family(crate::tokens::font_mono())
@@ -25,12 +26,16 @@ fn title(text: &'static str) -> Div {
     div().mb(px(5.)).child(text)
 }
 
-/// Two columns, as Studio pairs its numbers.
-fn pair(left: String, right: String) -> Div {
+/// Two columns, as Studio pairs its numbers. The left one is as wide as
+/// Studio's and grows with a longer translation instead of running under
+/// the right one.
+fn pairs<const N: usize>(rows: [(String, String); N]) -> Div {
+    let (left, right): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
     div()
         .flex()
-        .child(div().w(px(170.)).child(left))
-        .child(div().child(right))
+        .gap(px(8.))
+        .child(div().min_w(px(162.)).flex_none().children(left))
+        .child(div().flex_none().children(right))
 }
 
 fn hint(text: &'static str) -> Div {
@@ -57,22 +62,24 @@ pub(super) fn main_panel(viz: &AuthorityViz) -> Div {
         .child(title(t!("authorityviz-title")))
         .when(!on, |p| p.child(t!("authorityviz-off")))
         .when(on, |p| {
-            p.child(pair(
-                t!("authorityviz-prediction", rate = percent(s.prediction)),
-                t!("authorityviz-input-accept", rate = percent(s.input_accept)),
-            ))
-            .child(pair(
-                t!("authorityviz-step-offset", n = s.step_offset),
-                t!("authorityviz-resim", n = s.resim_steps),
-            ))
-            .child(pair(
-                t!("authorityviz-input-latency", n = s.input_latency),
-                t!("authorityviz-max-resim", n = s.max_resim_steps),
-            ))
-            .child(pair(
-                t!("authorityviz-predicted", n = s.predicted),
-                t!("authorityviz-fps", fps = format!("{:.1}", viz.fps)),
-            ))
+            p.child(pairs([
+                (
+                    t!("authorityviz-prediction", rate = percent(s.prediction)),
+                    t!("authorityviz-input-accept", rate = percent(s.input_accept)),
+                ),
+                (
+                    t!("authorityviz-step-offset", n = s.step_offset),
+                    t!("authorityviz-resim", n = s.resim_steps),
+                ),
+                (
+                    t!("authorityviz-input-latency", n = s.input_latency),
+                    t!("authorityviz-max-resim", n = s.max_resim_steps),
+                ),
+                (
+                    t!("authorityviz-predicted", n = s.predicted),
+                    t!("authorityviz-fps", fps = format!("{:.1}", viz.fps)),
+                ),
+            ]))
             .child(t!(
                 "authorityviz-radius",
                 studs = format!("{:.0}", s.radius)

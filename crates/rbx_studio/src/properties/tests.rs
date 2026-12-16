@@ -1336,3 +1336,21 @@ fn studio_0750s_unswitched_members_get_no_row_but_its_new_ones_do() {
         .expect("Studio lists AudioRecorder.Layout under State");
     assert_eq!(layout.value, "1 (Stereo)");
 }
+
+// A fresh one has nothing stored, so each row comes from the recorded
+// default: without one the sheet showed none of them.
+#[test]
+fn a_new_ui_blur_lists_its_properties_at_studios_defaults() {
+    let mut dom = WeakDom::new();
+    let blur = dom.new_instance("UIBlur", "UIBlur", None);
+    let rows = Properties::new(ReflectionDatabase::embedded()).rows(&dom, &[blur], None);
+    let value = |name: &str| {
+        rows.iter()
+            .find(|row| row.name == name)
+            .map(|row| row.value.as_str())
+    };
+    assert_eq!(value("Enabled"), Some("true"));
+    assert_eq!(value("Strength"), Some("2 (Heavy)"));
+    assert_eq!(value("Color"), Some("(255, 255, 255)"));
+    assert_eq!(value("Transparency"), Some("0"));
+}

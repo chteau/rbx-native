@@ -153,6 +153,7 @@ mod figma_store;
 mod folder_colors;
 mod freeze;
 mod game_settings;
+mod headshot;
 mod history;
 mod home;
 mod input_actions;
@@ -1056,7 +1057,8 @@ fn load_viewed(
             Format::Xml => "XML",
         }
     ));
-    let dom = rbx_viewer::read_place(path)?;
+    let mut dom = rbx_viewer::read_place(path)?;
+    camera::ensure(&mut dom);
     let database = ReflectionDatabase::embedded();
 
     let mut folder_colors = FolderColors::load();
