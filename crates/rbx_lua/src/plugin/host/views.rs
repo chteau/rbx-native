@@ -23,6 +23,17 @@ pub(super) fn widget_dom(host: &PluginHost, widget: UiId) -> Option<WeakDom> {
     }
     let mut out = WeakDom::new();
     let mut top = Instance::new(root, "ScreenGui", title);
+    // Left out, the renderer reads `ScreenGui`'s default, `Global`, whatever
+    // the plugin set on its widget.
+    if let Some(order) = host
+        .lot
+        .parked
+        .get(root)
+        .and_then(|gui| gui.properties().get("ZIndexBehavior"))
+    {
+        top.properties_mut()
+            .insert("ZIndexBehavior".into(), order.clone());
+    }
     if overlay {
         if let Some(gui) = host.lot.parked.get(root) {
             top = Instance::new(root, gui.class(), gui.name());
