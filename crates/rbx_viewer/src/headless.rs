@@ -25,6 +25,8 @@ use crate::scene::{Bounds, ScrollTarget};
 use crate::view::View;
 
 mod assets;
+#[cfg(test)]
+mod gl_tests;
 mod park;
 #[cfg(test)]
 mod tests;

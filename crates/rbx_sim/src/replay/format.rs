@@ -194,6 +194,13 @@ pub fn encode(rec: &Recording) -> Vec<u8> {
         w.s(key);
         w.res(blob, |w, b| w.bytes(b));
     }
+    // Last, so recordings made before these were kept still read.
+    for reel in &rec.reels {
+        w.list(&reel.overruns, |w, (step, length)| {
+            w.u(*step);
+            w.f64(*length);
+        });
+    }
     head.bytes(&lz4_flex::compress_prepend_size(&w.0));
     head.0
 }
@@ -227,11 +234,16 @@ pub fn decode(bytes: &[u8]) -> R<Recording> {
             })
         })?))
     })?;
-    let reels = r.list(read_reel)?;
+    let mut reels = r.list(read_reel)?;
     let mut blobs = BTreeMap::new();
     for _ in 0..r.n()? {
         let key = r.s()?;
         blobs.insert(key, r.res(|r| r.bytes())?);
+    }
+    if !r.0.is_empty() {
+        for reel in &mut reels {
+            reel.overruns = r.list(|r| Ok((r.u()?, r.f64()?)))?;
+        }
     }
     Ok(Recording {
         engine,
@@ -770,6 +782,7 @@ fn read_reel(r: &mut In) -> R<Reel> {
         answers,
         assets,
         loads,
+        overruns: Vec::new(),
     })
 }
 

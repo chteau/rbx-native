@@ -13,6 +13,7 @@
 use super::atlas::Atlas;
 use super::paint::Painter;
 use super::text::Typesetter;
+use super::twin::{Converter, Twin};
 use crate::scene::{GuiElement, GuiGroup, GuiRect};
 
 /// The textures one overlay's groups were flattened into, kept alive beside
@@ -20,6 +21,8 @@ use crate::scene::{GuiElement, GuiGroup, GuiRect};
 pub(super) struct Baked {
     sampler: wgpu::Sampler,
     textures: Vec<(wgpu::Texture, wgpu::BindGroup)>,
+    /// Kept between bakes where one is needed, see `twin`.
+    converter: Option<Converter>,
 }
 
 impl Baked {
@@ -38,6 +41,7 @@ impl Baked {
                 ..Default::default()
             }),
             textures: Vec::new(),
+            converter: None,
         }
     }
 
@@ -155,28 +159,10 @@ fn texture_size(device: &wgpu::Device, rect: &GuiRect) -> (u32, u32) {
 }
 
 /// The one place a group texture is created, so its format and usage are
-/// switched in one place should the compositing colour space move.
-fn offscreen(
-    device: &wgpu::Device,
-    size: (u32, u32),
-    format: wgpu::TextureFormat,
-) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rbxview gui group"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        // Painted through its encoded twin, like every other GUI target,
-        // see `pipeline::encoded`.
-        view_formats: &[super::pipeline::encoded(format)],
-    })
+/// switched in one place should the compositing colour space move. Painted
+/// in encoded space, like every other GUI target, see `twin`.
+fn offscreen(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> Twin {
+    Twin::new(device, "rbxview gui group", size, format)
 }
 
 impl Bake<'_> {
@@ -184,8 +170,8 @@ impl Bake<'_> {
     /// the spot so the overlay's own pass can sample it, and returns the slot
     /// the texture answers to.
     fn paint(&mut self, elements: &[GuiElement], size: (u32, u32)) -> usize {
-        let texture = offscreen(self.device, size, self.format);
-        let view = super::pipeline::encoded_view(&texture);
+        let twin = offscreen(self.device, size, self.format);
+        let view = twin.paint_view();
 
         self.painter.prepare(
             self.device,
@@ -212,13 +198,16 @@ impl Bake<'_> {
             &bindings,
             size,
         );
+        twin.finish(self.device, &mut encoder, &mut self.baked.converter);
         self.queue.submit(std::iter::once(encoder.finish()));
 
         // Sampled through the texture's own sRGB view, which decodes, like
         // every other image: the encoded view hands back the bytes as they
         // are, and the overlay encoded them a second time (a flattened red
         // child came out pink, `gui_canvas_groups`).
-        let sampled = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let sampled = twin
+            .texture()
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rbxview gui group"),
             layout: &self.atlas.image_layout,
@@ -233,7 +222,9 @@ impl Bake<'_> {
                 },
             ],
         });
-        self.baked.textures.push((texture, bind_group));
+        self.baked
+            .textures
+            .push((twin.texture().clone(), bind_group));
         bindings.len()
     }
 }

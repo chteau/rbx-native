@@ -20,7 +20,7 @@ use glam::Vec2;
 use crate::camera::DepthRange;
 use crate::lighting::Effects;
 use crate::quality::{NeonGlow, QualityProfile};
-use pipelines::{attachment, blur_layout, fullscreen, sample_layout};
+use pipelines::{attachment, blur_layout, fullscreen, resolve_source, sample_layout};
 use samples::supported;
 use targets::Sources;
 pub(super) use targets::{Targets, ADORNMENT_LAYER_FORMAT};
@@ -100,6 +100,9 @@ pub(super) struct Post {
     /// frame has none, a bind group entry cannot be left empty, and most
     /// places hold no glass to copy the scene for.
     empty_refraction: wgpu::TextureView,
+    /// What takes the depth copy the blended surfaces read, where they
+    /// cannot read the depth buffer itself (see `scene_depth::copy`).
+    depth_copier: Option<super::scene_depth::Copier>,
     /// What the resolve writes, which is not always the target's own format:
     /// a browser canvas is only ever `*8unorm`, and the sRGB encode is had
     /// through a view of its `-srgb` twin instead (see `web`).
@@ -156,14 +159,15 @@ impl Post {
                 Some(blur),
             ]
         };
-        let shader = crate::gpu::shader(device, "rbxview post", SHADER);
+        let source = resolve_source(format);
+        let shader = crate::gpu::shader(device, "rbxview post", &source);
         // The same shader with the depth binding retyped: WGSL has no
         // `textureLoad` that takes both, and a multisampled texture cannot be
         // declared as a plain `texture_depth_2d` at all.
         let multisampled_shader = crate::gpu::shader(
             device,
             "rbxview post (msaa depth)",
-            &SHADER.replace(DEPTH_BINDING, MULTISAMPLED_DEPTH_BINDING),
+            &source.replace(DEPTH_BINDING, MULTISAMPLED_DEPTH_BINDING),
         );
 
         Post {
@@ -230,6 +234,7 @@ impl Post {
             samples: supported(device, quality.msaa_samples),
             targets: None,
             format,
+            depth_copier: super::scene_depth::Copier::new(device),
             empty_refraction: attachment(
                 device,
                 "rbxview refraction (none)",
@@ -392,6 +397,7 @@ impl Post {
             } else {
                 &self.blur_layout
             },
+            depth_copier: self.depth_copier.as_ref(),
         }
     }
 }

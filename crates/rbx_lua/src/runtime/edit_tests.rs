@@ -73,9 +73,68 @@ fn a_destroyed_instance_has_its_parent_locked() {
         printed,
         [
             "false The Parent property of Part is locked, current parent: NULL, new parent Workspace",
-            "false The Parent property of Part is locked, current parent: NULL, new parent NULL",
+            "true",
         ]
     );
+}
+
+#[test]
+fn a_destroyed_instance_stays_readable_and_writable() {
+    let printed = lines(
+        "local p = Instance.new('Part') p.Name = 'A' p.Parent = workspace \
+         local c = Instance.new('Folder', p) p:Destroy() \
+         print(p.Name, p.Parent, c.Parent, #p:GetChildren()) \
+         p.Name = 'x' p.Transparency = 0.5 print(p.Name, p.Transparency, p:GetFullName()) \
+         print(pcall(function() p.Parent = workspace end)) \
+         print(p:FindFirstChild('Folder'), p:IsDescendantOf(game)) \
+         print(pcall(function() p:ClearAllChildren() end)) \
+         local copy = p:Clone() print(copy.Name, copy.Transparency, copy.Parent)",
+    );
+    assert_eq!(
+        printed,
+        [
+            "A nil nil 0",
+            "x 0.5 x",
+            "false The Parent property of x is locked, current parent: NULL, new parent Workspace",
+            "nil false",
+            "true",
+            "x 0.5 nil",
+        ]
+    );
+}
+
+#[test]
+fn clear_all_children_keeps_a_held_child_as_destroy_does() {
+    let printed = lines(
+        "local f = Instance.new('Folder', workspace) local k = Instance.new('Part', f) \
+         f:ClearAllChildren() k.Name = 'K' print(k.Name, k.Parent, #f:GetChildren()) \
+         print(pcall(function() k.Parent = workspace end))",
+    );
+    assert_eq!(
+        printed,
+        [
+            "K nil 0",
+            "false The Parent property of K is locked, current parent: NULL, new parent Workspace",
+        ]
+    );
+}
+
+#[test]
+fn a_destroyed_instance_is_let_go_with_its_last_handle() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let mut runtime = Runtime::new(dom, ReflectionDatabase::embedded()).unwrap();
+    runtime
+        .run("_G.p = Instance.new('Part', workspace)")
+        .unwrap();
+    let part = runtime.dom().get(workspace).unwrap().children()[0];
+    runtime.run("_G.p:Destroy()").unwrap();
+    assert!(runtime.dom().get(part).is_none());
+    assert!(runtime.dom().destroyed(part).is_some());
+    runtime.run("_G.p = nil").unwrap();
+    runtime.lua.gc_collect().unwrap();
+    runtime.lua.gc_collect().unwrap();
+    assert!(runtime.dom().destroyed(part).is_none());
 }
 
 #[test]

@@ -463,7 +463,7 @@ pub(crate) fn sample(lua: &Lua, now: f64) -> Sample {
     // reached. A whole walk tells exactly; a cut-short one falls back on
     // the handles not collected yet, which garbage keeps for a while.
     {
-        let remains = ctx.remains();
+        let held = ctx.held();
         let tracker = shared.as_ref().map(|t| t.borrow());
         let site_of_ref = |r: Ref| tracker.as_ref().and_then(|t| t.sites.get(&r).cloned());
         let reached: Box<dyn Fn(&Ref) -> bool> = match walked.truncated {
@@ -471,7 +471,7 @@ pub(crate) fn sample(lua: &Lua, now: f64) -> Sample {
             true => Box::new(|_| true),
         };
         let mut held_tops = HashSet::new();
-        for &r in remains.held().filter(|r| reached(r)) {
+        for &r in held.iter().filter(|r| reached(r)) {
             let mut top = r;
             while let Some(parent) = dom.parent(top) {
                 top = parent;
@@ -491,7 +491,11 @@ pub(crate) fn sample(lua: &Lua, now: f64) -> Sample {
                 false => entry.1 += 1,
             }
         }
-        for (r, instance) in remains.kept().filter(|(r, _)| reached(r)) {
+        for (r, instance) in held
+            .iter()
+            .filter(|r| reached(r))
+            .filter_map(|r| Some((r, dom.destroyed(*r)?)))
+        {
             let site = site_of_ref(*r);
             groups
                 .entry((instance.class().to_string(), site.map(|s| s.0), true))
@@ -521,11 +525,10 @@ pub(crate) fn sample(lua: &Lua, now: f64) -> Sample {
     // no call site any more.
     if let Some(tracker) = &shared {
         let dom = ctx.dom();
-        let remains = ctx.remains();
         tracker
             .borrow_mut()
             .sites
-            .retain(|r, _| dom.get(*r).is_some() || remains.get(*r).is_some());
+            .retain(|r, _| dom.get_or_destroyed(*r).is_some());
     }
 
     out.scripts = by_script.into_values().collect();

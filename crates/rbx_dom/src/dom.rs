@@ -1,5 +1,6 @@
 //! Weak reference-based instance tree.
 
+mod destroyed;
 mod mirror;
 mod version;
 
@@ -46,6 +47,8 @@ pub struct WeakDom {
     mutations: u64,
     // See [`WeakDom::version`].
     version: u64,
+    // See [`WeakDom::remove_keeping`].
+    destroyed: HashMap<Ref, Arc<Instance>>,
 }
 
 impl WeakDom {
@@ -85,16 +88,12 @@ impl WeakDom {
         name: &str,
         value: Variant,
     ) -> Result<Option<Variant>, DomError> {
-        let instance = self
-            .instances
-            .get_mut(&referent)
-            .map(Arc::make_mut)
-            .ok_or(DomError::UnknownInstance(referent))?;
+        let (instance, live) = self.writable(referent)?;
         let old = instance.properties_mut().insert(name.to_string(), value);
         // Writing back what was already there changes nothing, so it must not
         // read as an edit: editors push an undo step (clearing redo) for every
         // logged change.
-        if old.as_ref() != instance.properties().get(name) {
+        if live && old.as_ref() != instance.properties().get(name) {
             self.log(Change::Property {
                 referent,
                 name: name.to_string(),
@@ -113,13 +112,9 @@ impl WeakDom {
         referent: Ref,
         name: &str,
     ) -> Result<Option<Variant>, DomError> {
-        let instance = self
-            .instances
-            .get_mut(&referent)
-            .map(Arc::make_mut)
-            .ok_or(DomError::UnknownInstance(referent))?;
+        let (instance, live) = self.writable(referent)?;
         let old = instance.properties_mut().remove(name);
-        if old.is_some() {
+        if live && old.is_some() {
             self.log(Change::Property {
                 referent,
                 name: name.to_string(),
@@ -132,15 +127,14 @@ impl WeakDom {
     /// `set_property` is: see `Change::Property`'s doc comment for why a rename is
     /// reported under that variant instead of a dedicated one.
     pub fn set_name(&mut self, referent: Ref, name: &str) -> Result<String, DomError> {
-        let instance = self
-            .instances
-            .get_mut(&referent)
-            .map(Arc::make_mut)
-            .ok_or(DomError::UnknownInstance(referent))?;
+        let (instance, live) = self.writable(referent)?;
         let old = instance.name().to_string();
         // Like `set_property`: the same name again is no edit.
         if old != name {
             instance.set_name(name);
+            if !live {
+                return Ok(old);
+            }
             self.log(Change::Property {
                 referent,
                 name: "Name".to_string(),
@@ -171,22 +165,7 @@ impl WeakDom {
     /// from the root list) first. Returns every removed referent, root included; the
     /// order within that list is unspecified beyond that guarantee.
     pub fn remove(&mut self, referent: Ref) -> Vec<Ref> {
-        if !self.instances.contains_key(&referent) {
-            return Vec::new();
-        }
-        self.detach(referent);
-
-        let mut removed = Vec::new();
-        let mut stack = vec![referent];
-        while let Some(current) = stack.pop() {
-            if let Some(instance) = self.instances.remove(&current) {
-                stack.extend_from_slice(instance.children());
-                self.parents.remove(&current);
-                removed.push(current);
-                self.log(Change::Removed(current));
-            }
-        }
-        removed
+        self.remove_keeping(referent, |_| false)
     }
 
     /// Moves the subtrees under `roots` into `into`, each becoming a root

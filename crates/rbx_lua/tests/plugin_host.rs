@@ -470,6 +470,26 @@ fn wait_resolves_on_tick_after_time_passes() {
         .any(|t| t.contains("woke")));
 }
 
+// Dropped, the renderer fell back to `Global` and drew what the plugin put
+// behind its boxes over them.
+#[test]
+fn a_widgets_copy_keeps_its_zindex_behavior() {
+    let src = r#"
+        local info = DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, true, false, 200, 100, 100, 50)
+        plugin:CreateDockWidgetPluginGui("w", info).ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    "#;
+    let (f, _) = started("widget_zindex", src);
+    let widget = f.host.ui().widgets[0].clone();
+    let wdom = f.host.widget_dom(widget.id).unwrap();
+    let order = wdom
+        .get(widget.root)
+        .unwrap()
+        .properties()
+        .get("ZIndexBehavior")
+        .cloned();
+    assert_eq!(order, Some(Variant::Enum(1)));
+}
+
 #[test]
 fn widget_dom_and_gui_click() {
     let src = r#"

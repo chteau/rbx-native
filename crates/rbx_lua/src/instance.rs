@@ -116,7 +116,7 @@ impl LuaInstance {
         let found = self
             .ctx
             .dom()
-            .get(self.referent)
+            .get_or_destroyed(self.referent)
             .map(|i| i.class().to_string());
         found
             .or_else(|| self.ctx.tombstone(self.referent).map(|(class, _)| class))
@@ -169,7 +169,7 @@ impl LuaInstance {
         let found = self
             .ctx
             .dom()
-            .get(self.referent)
+            .get_or_destroyed(self.referent)
             .map(|i| i.name().to_string());
         found
             .or_else(|| self.ctx.tombstone(self.referent).map(|(_, name)| name))
@@ -379,13 +379,12 @@ impl UserData for LuaInstance {
             let children = this
                 .ctx
                 .dom()
-                .get(this.referent)
+                .get_or_destroyed(this.referent)
                 .map(|instance| instance.children().to_vec())
                 .ok_or_else(property::missing_instance)?;
             let mut dom = this.ctx.dom_mut();
             for child in children {
-                this.ctx.bury(&dom, child);
-                dom.remove(child);
+                this.ctx.remove(&mut dom, child);
             }
             Ok(())
         });
@@ -393,7 +392,7 @@ impl UserData for LuaInstance {
             let children = this
                 .ctx
                 .dom()
-                .get(this.referent)
+                .get_or_destroyed(this.referent)
                 .map(|instance| instance.children().to_vec())
                 .ok_or_else(property::missing_instance)?;
             instance_list(lua, &this.ctx, children)
@@ -689,8 +688,12 @@ impl UserData for LuaInstance {
                         let target = parent_target(&value)?;
                         this.ctx.check_write(this.referent)?;
                         if this.ctx.dom().get(this.referent).is_none() {
-                            // Roblox locks a destroyed instance's Parent.
+                            // Roblox locks a destroyed instance's Parent;
+                            // setting it to nil again is no change.
                             let dom = this.ctx.dom();
+                            if target.is_none() && dom.destroyed(this.referent).is_some() {
+                                return Ok(());
+                            }
                             let new = target
                                 .and_then(|p| dom.get(p))
                                 .map_or("NULL", |p| p.name());
