@@ -2,6 +2,28 @@
 //! its source through, the attachments the frame is drawn into, and the
 //! full-screen pipeline each entry point of `post.wgsl` becomes.
 
+/// The end of the resolve, and what it becomes for a target that does not
+/// encode sRGB on write (see `capture::readback::format`): the same encode,
+/// done by the shader.
+const RESOLVE_END: &str = "        mapped = pow(saturate(display), vec3<f32>(DISPLAY_GAMMA));
+    }
+
+    return vec4<f32>(mapped, 1.0);";
+const ENCODING_RESOLVE_END: &str =
+    "        mapped = pow(saturate(display), vec3<f32>(DISPLAY_GAMMA));
+    }
+
+    return vec4<f32>(encode_srgb(mapped.r), encode_srgb(mapped.g), encode_srgb(mapped.b), 1.0);";
+
+/// `post.wgsl` for a resolve into `format`.
+pub(super) fn resolve_source(format: wgpu::TextureFormat) -> String {
+    if format.is_srgb() {
+        super::SHADER.to_owned()
+    } else {
+        super::SHADER.replace(RESOLVE_END, ENCODING_RESOLVE_END)
+    }
+}
+
 /// One full-screen pass: three vertices, no buffers, one colour attachment.
 pub(super) fn pass(
     encoder: &mut wgpu::CommandEncoder,
@@ -99,7 +121,7 @@ pub(super) fn blur_layout(device: &wgpu::Device, multisampled: bool) -> wgpu::Bi
                 binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
+                    sample_type: crate::gpu::depth_read_sample_type(device),
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled,
                 },

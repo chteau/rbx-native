@@ -13,6 +13,9 @@
 //! and `RUN_PLUGIN_DUMP_UI=1` prints each widget's instance tree.
 //! `RUN_PLUGIN_CHANGES=1` prints every place change a dispatch reports,
 //! with the instance's path, and whether it armed an undo step.
+//! `RUN_PLUGIN_UNDO=<text>` puts back the place as it was opened right
+//! after clicking the toolbar button so labelled, as the editor's undo or
+//! Stop installs a whole earlier copy, then ticks for two simulated seconds.
 
 use std::path::Path;
 
@@ -131,6 +134,7 @@ fn main() {
         mouse: [640.0, 360.0],
     };
 
+    let opened = run.dom.clone();
     run.step(Input::Start);
     for _ in 0..60 {
         run.tick();
@@ -146,6 +150,13 @@ fn main() {
         println!("-- click {text}");
         run.step(Input::ButtonClicked(id));
         run.tick();
+        if std::env::var("RUN_PLUGIN_UNDO").is_ok_and(|undo| undo == text) {
+            println!("-- undo to the opened place");
+            run.dom = opened.clone();
+            for _ in 0..40 {
+                run.tick();
+            }
+        }
     }
     let ui = run.host.ui();
     println!(

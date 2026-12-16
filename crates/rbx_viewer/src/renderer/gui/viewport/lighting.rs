@@ -67,8 +67,14 @@ impl StandIns {
             // sampled here anyway with both environment scales at 0.
             env: EnvMap::new(device, queue, None, quality),
             shadow: depth("rbxview viewport frame shadow stand-in", 1),
-            local_shadow: depth("rbxview viewport frame local shadow stand-in", 1),
-            point_shadow: depth("rbxview viewport frame point shadow stand-in", 1),
+            local_shadow: depth(
+                "rbxview viewport frame local shadow stand-in",
+                crate::gpu::array_layers(device, 1),
+            ),
+            point_shadow: depth(
+                "rbxview viewport frame point shadow stand-in",
+                crate::gpu::array_layers(device, 1),
+            ),
             point_faces: shadow::point::faces_stand_in(device),
             refraction: device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("rbxview viewport frame refraction stand-in"),

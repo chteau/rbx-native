@@ -344,7 +344,7 @@ pub(crate) fn compile_in(lua: &Lua, module: &Value, fallback: Table) -> Result<F
     let (source, name) = {
         let dom = ctx.dom();
         let instance = dom
-            .get(referent)
+            .get_or_destroyed(referent)
             .ok_or_else(crate::property::missing_instance)?;
         let source = match instance.properties().get("Source") {
             Some(Variant::String(text)) => text.clone(),

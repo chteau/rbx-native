@@ -6,6 +6,7 @@ mod args;
 mod dom_io;
 mod loadtest;
 mod test;
+mod test_files;
 
 use std::process::ExitCode;
 

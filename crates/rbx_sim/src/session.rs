@@ -411,6 +411,15 @@ impl Session {
                 dom.new_instance("Terrain", "Terrain", Some(workspace));
             }
         }
+        // Every place Studio saves now has this on its Terrain, which no
+        // XML holds: a recording's place comes back without it (see
+        // `replay::held`), so the run starts without it too. Nothing here
+        // reads it.
+        if let Some(terrain) = crate::terrain::find(&dom) {
+            if let Some(terrain) = dom.get_mut(terrain) {
+                terrain.properties_mut().remove("VoxelGridAssetContentMap");
+            }
+        }
         let mut server = Simulation::new(dom)?;
         server.make_server();
         // Clients copy the server's `Stats`, so their own items under it
@@ -623,23 +632,29 @@ impl Session {
         &mut self,
         name: &str,
         user_id: i64,
-        template: Option<WeakDom>,
+        mut template: Option<WeakDom>,
     ) -> Result<usize, String> {
         while self.server.time() < self.join_after {
             self.step();
         }
         let frame = self.server.frame();
         if let Some(trace) = self.trace.as_mut().filter(|t| t.recording()) {
-            let template = template
+            let kept = template
                 .as_ref()
                 .and_then(|t| rbx_binary::serialize(t).ok());
+            // The run wears the character the recording keeps: a binary
+            // model writes out, at its default, a property only some
+            // instances of a class store, so the replay's had more set.
+            if let Some(read) = kept.as_ref().and_then(|b| rbx_binary::deserialize(b).ok()) {
+                template = Some(read);
+            }
             trace.log(
                 frame,
                 Peer::Server,
                 Action::Join {
                     name: name.into(),
                     user_id,
-                    template,
+                    template: kept,
                 },
             );
         }
@@ -800,10 +815,17 @@ impl Session {
         if let Some(trace) = &self.trace {
             trace.set_frame(self.server.frame());
         }
+        let before = self.server.frame();
         self.step_peers();
         if let Some(trace) = &mut self.trace {
             let (hash, last) = replay::hash_frame(&mut self.server, &mut self.clients);
-            trace.frames.push(hash);
+            // A step after one that overran moves the server several
+            // frames on: they all end as it did, so a frame's hash stays
+            // at its number.
+            let frames = self.server.frame().saturating_sub(before).max(1);
+            for _ in 0..frames {
+                trace.frames.push(hash.clone());
+            }
             trace.last = last;
         }
     }

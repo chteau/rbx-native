@@ -19,6 +19,7 @@ use super::atlas::Atlas;
 use super::paint::Painter;
 use super::particles::Sims;
 use super::text::Typesetter;
+use super::twin::{Converter, Twin};
 use super::viewport::Viewports;
 use crate::renderer::pipeline::Target;
 use crate::renderer::post::Targets;
@@ -34,7 +35,7 @@ const CANVAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// One baked canvas, kept alive beside the bind group that views it.
 struct Canvas {
     bind_group: wgpu::BindGroup,
-    texture: wgpu::Texture,
+    twin: Twin,
     /// A canvas with particles: its own painter, still holding the tree, and
     /// the canvas' pixel size.
     live: Option<(Painter, (u32, u32))>,
@@ -62,6 +63,8 @@ pub(super) struct Space {
     /// one never pays for its pipeline, and one that has some keeps it across
     /// every rebuild rather than compiling it again per reload.
     painter: Option<Painter>,
+    /// Kept between bakes where one is needed, see `twin`.
+    converter: Option<Converter>,
     canvases: Vec<Canvas>,
     items: Vec<Item>,
     vertices: Option<wgpu::Buffer>,
@@ -109,6 +112,7 @@ impl Space {
             camera_bind_group,
             image_layout,
             painter: None,
+            converter: None,
             canvases: Vec::new(),
             items: Vec::new(),
             vertices: None,
@@ -161,14 +165,14 @@ impl Space {
             let (canvas, live) = bake(
                 device,
                 queue,
-                (&mut painter, viewport_layout),
+                (&mut painter, viewport_layout, &mut self.converter),
                 (atlas, fonts, viewports),
                 (materials, index),
                 gui,
             );
             self.canvases.push(Canvas {
-                bind_group: self.bind(device, &canvas, &sampler),
-                texture: canvas,
+                bind_group: self.bind(device, canvas.texture(), &sampler),
+                twin: canvas,
                 live,
             });
             self.items.push(Item {
@@ -204,11 +208,12 @@ impl Space {
             });
             painter.draw(
                 encoder,
-                &super::pipeline::encoded_view(&canvas.texture),
+                &canvas.twin.paint_view(),
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 atlas.groups(),
                 *size,
             );
+            canvas.twin.finish(device, encoder, &mut self.converter);
         }
         if let Some(encoder) = encoder {
             queue.submit(std::iter::once(encoder.finish()));
@@ -381,31 +386,22 @@ impl Space {
 fn bake(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    (shared, viewport_layout): (&mut Painter, &wgpu::BindGroupLayout),
+    (shared, viewport_layout, converter): (
+        &mut Painter,
+        &wgpu::BindGroupLayout,
+        &mut Option<Converter>,
+    ),
     (atlas, fonts, viewports): (&mut Atlas, &mut Typesetter, &mut Viewports),
     (materials, index): (&wgpu::BindGroup, usize),
     gui: &SpaceGui,
-) -> (wgpu::Texture, Option<(Painter, (u32, u32))>) {
+) -> (Twin, Option<(Painter, (u32, u32))>) {
     let size = (gui.canvas[0].max(1.0) as u32, gui.canvas[1].max(1.0) as u32);
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rbxview gui canvas"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: CANVAS_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        // Painted through the non-sRGB twin so the tree composites onto itself
-        // in encoded space, exactly as the screen overlay does; the bytes that
-        // land are still the sRGB encoding this format promises, so the
-        // in-world pass sampling the canvas decodes them as before.
-        view_formats: &[super::pipeline::encoded(CANVAS_FORMAT)],
-    });
-    let view = super::pipeline::encoded_view(&texture);
+    // Painted in encoded space so the tree composites onto itself exactly as
+    // the screen overlay does; the bytes that land are still the sRGB
+    // encoding this format promises, so the in-world pass sampling the canvas
+    // decodes them as before (see `twin`).
+    let twin = Twin::new(device, "rbxview gui canvas", size, CANVAS_FORMAT);
+    let view = twin.paint_view();
 
     let mut elements = gui_canvas_layout_with(gui, fonts);
     viewports.bake_all(
@@ -443,6 +439,7 @@ fn bake(
         atlas.groups(),
         size,
     );
+    twin.finish(device, &mut encoder, converter);
     queue.submit(std::iter::once(encoder.finish()));
-    (texture, own.map(|painter| (painter, size)))
+    (twin, own.map(|painter| (painter, size)))
 }

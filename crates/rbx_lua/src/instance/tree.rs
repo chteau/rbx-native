@@ -16,7 +16,7 @@ pub(crate) fn full_name(dom: &WeakDom, target: Ref) -> Option<String> {
     let mut names = Vec::new();
     let mut at = Some(target);
     while let Some(current) = at {
-        names.push(dom.get(current)?.name().to_string());
+        names.push(dom.get_or_destroyed(current)?.name().to_string());
         at = parent_of(dom, current);
     }
     names.reverse();
@@ -134,7 +134,7 @@ pub(crate) fn deep_clone(
 /// instance without a parent, its children left out.
 pub(crate) fn copy_one(dom: &mut WeakDom, source: Ref) -> Option<Ref> {
     let (class, name, properties) = {
-        let instance = dom.get(source)?;
+        let instance = dom.get_or_destroyed(source)?;
         (
             instance.class().to_string(),
             instance.name().to_string(),
@@ -155,7 +155,7 @@ fn copy_tree(
     copies: &mut std::collections::HashMap<Ref, Ref>,
 ) -> Option<Ref> {
     let (class, name, properties, children) = {
-        let instance = dom.get(source)?;
+        let instance = dom.get_or_destroyed(source)?;
         (
             instance.class().to_string(),
             instance.name().to_string(),

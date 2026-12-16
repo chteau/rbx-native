@@ -34,6 +34,9 @@ pub struct Reel {
     /// The frame each background asset load (a sound, an animation, a
     /// video, by key) landed.
     pub loads: BTreeMap<String, u64>,
+    /// The steps that took longer than a frame (by number, from 0) and how
+    /// long, in seconds: each stretches the step after it.
+    pub overruns: Vec<(u64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +52,8 @@ struct State {
     entropy: usize,
     polls: u64,
     answer: usize,
+    steps: u64,
+    overrun: usize,
     /// Replay: answers worked out again here, which win over the kept
     /// ones (a download's token is this process's).
     local: BTreeMap<u32, Result<serde_json::Value, String>>,
@@ -93,6 +98,8 @@ impl Tape {
             entropy: 0,
             polls: 0,
             answer: 0,
+            steps: 0,
+            overrun: 0,
             local: BTreeMap::new(),
             rng: None,
         })))
@@ -154,6 +161,25 @@ impl Tape {
                 let at = s.entropy;
                 s.entropy += 1;
                 s.reel.entropy.get(at).copied().unwrap_or_else(real)
+            }
+        }
+    }
+
+    /// How long the step that just ended ran over its frame, if it did:
+    /// `real` kept, or what it was when recording.
+    pub fn overran(&self, real: Option<f64>) -> Option<f64> {
+        let mut s = self.state();
+        let step = s.steps;
+        s.steps += 1;
+        match s.mode {
+            Mode::Record => {
+                s.reel.overruns.extend(real.map(|length| (step, length)));
+                real
+            }
+            Mode::Replay => {
+                let (_, length) = *s.reel.overruns.get(s.overrun).filter(|o| o.0 == step)?;
+                s.overrun += 1;
+                Some(length)
             }
         }
     }

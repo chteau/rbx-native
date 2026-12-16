@@ -1,9 +1,10 @@
 -- `LocalRun`, what an integration spec gets beside TestEZ's names, on the
 -- server. Rust passes `native`: `join(name?)`, `leave(name)`,
 -- `act(name, input)`, `network(profile)`, `eval(name, source, ...) -> id`,
--- `poll(id)` (nothing yet, or `true, values...`, or `false, message`) and
--- `finish(ok, message?)`. Requests are carried out after the frame they
--- were made in, so every call here that waits for its effect yields.
+-- `poll(id)` (nothing yet, or `true, values...`, or `false, message`),
+-- `finish(ok, message?)` and `players`, how many join before the spec.
+-- Requests are carried out after the frame they were made in, so every
+-- call here that waits for its effect yields.
 local native = ...
 
 local Players = game:GetService("Players")
@@ -187,9 +188,15 @@ function LocalRun.setNetwork(profile)
 	task.wait()
 end
 
--- Runs the harness, then tells Rust it returned.
+-- Joins the players the run asked for, runs the harness, then tells Rust
+-- it returned.
 local function main(harness, ...)
-	local ok, err = pcall(harness, ...)
+	local ok, err = pcall(function(...)
+		for _ = 1, native.players do
+			LocalRun.addPlayer()
+		end
+		harness(...)
+	end, ...)
 	native.finish(ok, if ok then nil else tostring(err))
 end
 

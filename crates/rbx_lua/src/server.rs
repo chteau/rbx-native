@@ -11,6 +11,8 @@ mod authority;
 mod chat;
 mod csg;
 mod curves;
+mod faults;
+pub use faults::install as install_test_api;
 mod hooks;
 pub(crate) use hooks::wait_for_child;
 mod input;

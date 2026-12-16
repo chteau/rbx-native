@@ -318,3 +318,23 @@ capabilities). Native Team Create (`crates/rbx_tc`) needs them: without them
 the Team Create server answers a downgraded handshake and hangs up. Unset, it
 changes nothing. Drop this once rustls can send arbitrary ClientHello
 extensions.
+
+## `wgpu-hal` (30.0.1, MIT/Apache-2.0, `gfx-rs/wgpu`)
+
+Unmodified crates.io source (its `examples/` dropped, and their Cargo entries
+with them), patched in through the root `Cargo.toml`'s `[patch.crates-io]`,
+plus two changes marked "rbx-native addition". In `src/gles/egl.rs`, the
+desktop OpenGL context is asked for as 4.5, then 4.3, then 3.3, where
+upstream asks for 3.3 only. Mesa answers a 3.3 request with its newest
+version, but the NVIDIA driver gives exactly 3.3, so naga wrote GLSL 330 for
+it, which has no storage buffers, while the adapter still reported compute
+shaders through `GL_ARB_compute_shader`. wgpu-core's indirect-call
+validation then failed to build its compute pipelines and every
+`request_device` on NVIDIA's OpenGL failed with "Parent device is lost"
+(issue #575). The 3D view also reads storage buffers in its fragment shaders,
+which GLSL 330 can't do either. In `src/gles/adapter.rs`, float formats
+count as renderable on any desktop GL, which has had them in core since 3.0:
+upstream only looks for the extension, which Mesa's llvmpipe doesn't list in
+a core profile, so `R32Float` (the depth copy the 3D view reads on OpenGL)
+couldn't be drawn to there. Both are still the same in wgpu-hal 31.0.1; drop
+each once upstream has it.
