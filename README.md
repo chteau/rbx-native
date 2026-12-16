@@ -52,40 +52,37 @@ still approximated or missing though.
 [ROADMAP.md](ROADMAP.md) has the full list of what's done, what's faked and
 what's out of scope on purpose.
 
-### New in 0.3.0
+### New in 0.4.0
 
 ![Play: the noob in a place running on our own runtime, with the Core GUI and player list](docs/screenshots/readme/local-run.webp)
 
-- **Local Run.** Test › Play plays your place right in the 3D view
-  on our own runtime, written from scratch. No Roblox client, no Studio, no
-  sandbox publish, and it works offline. Play Here, Run and Server &
-  Clients are there too, on Studio's keys. It's the default Play now; the
-  old Sober / Roséline client is still in Settings › Files & recovery › Play client as
-  "Legacy" until 1.0.0
-- **Offline mode.** With no internet the whole app keeps working from the
-  cache, and what needs Roblox is greyed out and says so. Test › Offline ›
-  Make available offline packs a place's assets so it plays with no network
-- **Script Sync**, Studio's built-in one. Right-click a folder in the
-  Explorer, Sync with Directory, and the scripts stay synced both ways with
-  plain `.luau` files on disk. No Rojo or Argon project needed
-- **Team Presence is on by default.** You see who else is in the place,
-  their camera, selection and open script. Live co-editing stays a beta
-- **A Roblox Studio Dark theme**, Studio's own colours read straight from
-  Studio, next to Default, Light and High contrast
-- **Every Home and Model button from Studio 0.748.** Attachment,
-  Constraint and Weld tools you click into the scene, the Geometric and
-  Physical dragger modes, Texture, and an Asset Manager dock with every
-  asset the place uses
-- **Menus like Studio 0.748**, with File, Edit and Window folded into
-  Studio's own submenus
-- **EditableMesh and EditableImage for real**, in Play, the Command
-  Bar and plugins, and the 3D view redraws whatever a script changes
-- **One permission model for AI assistants and plugins.** Settings ›
-  Permissions shows what each one may do, and plugins ask before they put
-  scripts in your place, like in Studio
-- **A lot of Windows and macOS fixes** from the 0.3.0 test runs
-
-![Model › Constraint: the Attachment, Constraint and Weld tiles, and a rope just made between a beam and a ball](docs/screenshots/readme/model-tools.webp)
+- **Sign in with Roblox, no more API key.** First run shows a code and a
+  QR, you approve it on roblox.com, done. Opening, saving, publishing,
+  Game Settings, data stores, Toolbox, uploads and Team Create all go
+  through that sign-in now. Settings › Account shows who you are and
+  switches accounts
+- **Play doesn't freeze the editor anymore.** Local Run lives on its own
+  thread, and the heavy bits of joining run while the loading screen
+  plays. On a big map like Gluttany that's a 14 second hang gone
+- **Server Authority runs in Local Run**, prediction and rollback
+  included, measured against the real client
+- **Plugins feel like Studio's.** Every plugin widget is its own dock,
+  toolbars sit in the Plugins menu like Studio 0.750, and more real
+  plugins run (Tag Editor, VFX Editor, UI Labs). `GetLogHistory`, the
+  undo history and its signals work for them too
+- **Run your game's tests from a terminal or CI.** `rbxlua test` runs your
+  `*.test.luau` files on Local Run with no window, on a simulated clock,
+  with seeds you can repeat and DataStore failures you can force. See
+  [`docs/testing.md`](docs/testing.md)
+- **MCP snapshots.** An AI assistant can save the place or a running game,
+  try something, and go back to where it was
+- **The 3D view works on OpenGL**, so older GPUs without Vulkan or
+  DirectX 12 can run it
+- **Home has Shared with me**, the experiences other people invited you to
+- **Luau 0.749 and Studio 0.750's Team Create**, and a new Studio release
+  doesn't need a new RbxNative for Team Create anymore
+- **UIBlur, pixelated `ResampleMode`, copy and paste as JSON with Studio**,
+  and a lot of Windows and macOS fixes from the 0.4.0 test runs
 
 [CHANGELOG.md](CHANGELOG.md) has the rest.
 
@@ -104,6 +101,7 @@ something's broken anyway, open an issue.
 | Windows | **Supported, the editor runs.** CI runs clippy, the build and the tests on `windows-latest` for every change. Known gaps are listed under [Platform](ROADMAP.md#platform) in the roadmap. If something breaks on your machine, please open an issue. |
 | macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (Local Run) runs in the 3D view like everywhere else, since it's our own runtime. The legacy Play with the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
 | Wayland | Works, but without pointer lock (the cursor isn't captured). |
+| Graphics | DirectX 12, Vulkan, Metal or OpenGL 4.3. OpenGL is the fallback for older cards; MSAA is off there for now. |
 
 ## Installing
 
@@ -159,7 +157,7 @@ That builds everything. The binaries you get:
 | Binary | Crate | What it does |
 |---|---|---|
 | `rbxdump` | `rbx_parser_cli` | Prints the instance tree of a `.rbxm`/`.rbxl`/`.rbxlx`/`.rbxmx` file. `--roundtrip <file>` writes the file back out and diffs it against the original. |
-| `rbxlua` | `rbx_parser_cli` | Runs a Luau script against a place file (`rbxlua place.rbxl script.luau [--out out.rbxl] [--print-changes]`), or runs the place's TestEZ specs (`rbxlua test place.rbxl [--junit out.xml]`, see [`docs/testing.md`](docs/testing.md)). |
+| `rbxlua` | `rbx_parser_cli` | Runs a Luau script against a place file (`rbxlua place.rbxl script.luau [--out out.rbxl] [--print-changes]`), or runs tests headless on Local Run: the place's TestEZ specs or your `*.test.luau` files (`rbxlua test place.rbxl [tests/] [--players N] [--repeat K] [--json]`, see [`docs/testing.md`](docs/testing.md)). Exits 1 if a test fails. |
 | `rbxaudit` | `rbx_parser_cli` | Checks a place's scripts for remote security problems (`rbxaudit place.rbxl`), or runs the whole [pre-publish check](docs/prepublish-check.md) (`rbxaudit --prepublish [--offline] [--json] place.rbxl`). Prints one line per finding (or JSON) and exits 1 if any is High, so you can use it in CI. |
 | `rbxview` | `rbx_viewer` | A standalone 3D viewer (`rbxview place.rbxl [--screenshot out.png]`), and the server for the browser build (`rbxview --serve`, see below). |
 | `rbxstudio` | `rbx_studio` | The editor (`rbxstudio [--select <name-or-path>] [--run <script.luau>] [--verbose] <place>`, `--help` for the rest). |
@@ -204,7 +202,7 @@ on top of the same dev dependencies.
 | `rbx_xml` | Reads and writes XML `.rbxlx`/`.rbxmx`. |
 | `rbx_reflection` | The class, property and enum database, built from Roblox's API dump (CI syncs it daily). |
 | `rbx_mesh` | Parses Roblox `.mesh` files, versions `1.00` to `7.00`. |
-| `rbx_lua` | A sandboxed Luau runtime over a DOM, like Studio's command bar. No scheduler, no events, no yielding. |
+| `rbx_lua` | The Luau runtime: the Command Bar, the plugin host, and the scripts Local Run runs. |
 | `rbx_bytecode` | What Luau compiles a script into: the bytecode listing, the compiler's remarks, and native IR and assembly for x64 and ARM64. A small C++ shim over the Luau mlua already builds. |
 | `rbx_assets` | Resolves, caches and decodes the assets a place uses (`rbxassetid://`, `rbxasset://`, old URLs). The network side comes from `rbx_cloud`. |
 | `rbx_materials` | The texture packs (colour, normal, metalness, roughness) behind each `Enum.Material`. |
@@ -257,8 +255,8 @@ committed here.
 Most of this works without any Roblox account. Public assets (meshes,
 textures, materials) are downloaded anonymously. For your own games,
 saving, publishing, Team Create and the rest, `rbxstudio` signs in with
-Roblox's Quick Log In: it shows a code, you approve it on a device that's
-already signed in, done. No cookie pasting, no API key. The session goes
+Roblox's Quick Log In: it shows a code and a QR, you approve it on a device
+that's already signed in, done. No cookie pasting, no API key. The session goes
 in your OS keyring (one entry per account) and nowhere else, it's only
 ever sent to `roblox.com` over https, and signing out wipes it.
 
