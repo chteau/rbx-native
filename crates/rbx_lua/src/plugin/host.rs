@@ -126,11 +126,26 @@ impl PluginHost {
             // while this says so, so a sleeping `task.wait` would never wake.
             !queue.timers.is_empty() || scheduler::wants_tick(&queue, now) || {
                 let signals = env.engine.signals.borrow();
+                // A `MessageOut` connection hears the editor's own lines too,
+                // which arrive with no dispatch of their own.
                 FRAME_EVENTS
                     .iter()
                     .any(|event| signals.has(&SignalKey::new(Owner::Service("RunService"), *event)))
+                    || signals
+                        .connections
+                        .iter()
+                        .any(|(key, list)| !list.is_empty() && key.event == "MessageOut")
             }
         })
+    }
+
+    /// Shares `history` as the plugins' `LogService:GetLogHistory()`, the
+    /// edit DataModel's lines; what plugins print is recorded in it, and
+    /// `MessageOut` fires for every line it takes, whoever printed it.
+    pub fn set_log_history(&mut self, history: crate::LogHistory) {
+        let mut shared = self.shared.borrow_mut();
+        shared.log_seen = history.pushed();
+        shared.history = history;
     }
 
     /// Whether `Input::DomChanged(changes)` would reach any connection.

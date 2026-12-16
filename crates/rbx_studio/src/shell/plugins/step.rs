@@ -19,6 +19,13 @@ pub(crate) struct Step {
     changes: Vec<Change>,
 }
 
+impl Step {
+    /// The place before the step and what it changed since.
+    pub(crate) fn into_parts(self) -> (WeakDom, Vec<Change>) {
+        (self.before, self.changes)
+    }
+}
+
 /// Folds one dispatch's place changes into the open step, opening one from
 /// `before` when none is. An edit with no `before` (a write the host could
 /// not see coming) and no open step cannot be undone.

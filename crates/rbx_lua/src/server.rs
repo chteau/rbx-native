@@ -46,6 +46,7 @@ use crate::engine::{self, engine, scheduler, Engine, Host};
 use crate::hooks::HookSlot;
 use crate::instance::tree::full_name;
 use crate::instance::LuaInstance;
+use crate::log_history::LogHistory;
 use crate::output::{LineKind, Output};
 pub use crate::plugin::api::Arg;
 use crate::runtime::{install_globals, install_require, install_shared};
@@ -314,19 +315,19 @@ struct ServerHost {
     now: Cell<f64>,
     next_id: Cell<u32>,
     physics: Rc<dyn Physics>,
-    /// Lines output since `LogService.MessageOut` last fired.
-    logged: RefCell<Vec<(LineKind, String)>>,
-    /// `MessageOut` handlers are running: what they print isn't fired
-    /// again.
-    logging: Cell<bool>,
+    /// This VM's DataModel's `GetLogHistory`: every line its scripts and
+    /// the engine output, which `LogService.MessageOut` fires for too.
+    history: LogHistory,
+    /// How many of the history's lines `MessageOut` has gone through.
+    fired: Cell<u64>,
 }
 
 impl ServerHost {
-    /// Fires `LogService.MessageOut` (message, `Enum.MessageType`) for each
-    /// line output since the last call; nothing when no script asked for
-    /// `LogService`.
+    /// Fires `LogService.MessageOut` (message, `Enum.MessageType`, context)
+    /// for each line output since the last call; nothing when no script
+    /// asked for `LogService`. What the handlers print is not fired again.
     fn fire_logs(&self, lua: &Lua) -> mlua::Result<()> {
-        let lines = std::mem::take(&mut *self.logged.borrow_mut());
+        let lines = self.history.since(self.fired.get());
         if lines.is_empty() {
             return Ok(());
         }
@@ -338,31 +339,24 @@ impl ServerHost {
                 .copied()
                 .find(|r| dom.get(*r).is_some_and(|i| i.class() == "LogService"))
         };
-        let Some(log) = log else {
-            return Ok(());
-        };
-        let key = instance_key(log, "MessageOut");
-        self.logging.set(true);
         let mut fired = Ok(());
-        for (kind, text) in lines {
-            let item = match kind {
-                LineKind::Print => "MessageOutput",
-                LineKind::Warn => "MessageWarning",
-                LineKind::Error => "MessageError",
-            };
-            let args = [
-                Arg::String(text),
-                Arg::Enum {
-                    enum_name: "MessageType".into(),
-                    item: item.into(),
-                },
-            ];
-            fired = signal::fire(lua, &key, &args);
-            if fired.is_err() {
-                break;
+        if let Some(log) = log {
+            let key = instance_key(log, "MessageOut");
+            for line in lines {
+                // Studio passes a third argument, the line's structured-log
+                // context: an empty table for a plain line.
+                let args = [
+                    Arg::String(line.message),
+                    line.kind.arg(),
+                    Arg::Table(Vec::new()),
+                ];
+                fired = signal::fire(lua, &key, &args);
+                if fired.is_err() {
+                    break;
+                }
             }
         }
-        self.logging.set(false);
+        self.fired.set(self.history.pushed());
         fired
     }
 }
@@ -392,10 +386,12 @@ impl Host for ServerHost {
     }
 
     fn output(&self, kind: LineKind, text: String) {
-        if !self.logging.get() {
-            self.logged.borrow_mut().push((kind, text.clone()));
-        }
+        self.history.push(kind.into(), text.clone());
         self.output.borrow_mut().push_text(kind, text);
+    }
+
+    fn log_history(&self) -> Option<LogHistory> {
+        Some(self.history.clone())
     }
 
     fn reparented(
@@ -442,9 +438,10 @@ impl ServerVm {
             now: Cell::new(0.0),
             next_id: Cell::new(0),
             physics: physics.clone(),
-            logged: RefCell::default(),
-            logging: Cell::new(false),
+            history: LogHistory::default(),
+            fired: Cell::new(0),
         });
+        ctx.record_log(host.history.clone());
         let groups = Rc::new(RefCell::new(CollisionGroups::default()));
         let lua = crate::luau::new_vm();
         // See `Runtime::build`: DOM-backed globals and `pcall`/`xpcall` must

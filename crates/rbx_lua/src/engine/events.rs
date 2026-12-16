@@ -53,7 +53,9 @@ pub(crate) fn is_signal(db: &ReflectionDatabase, class: &str, key: &str) -> bool
 /// - `BindableEvent`: `Event`, `Fire(...)`; `BindableFunction`:
 ///   `Invoke(...)` (calls `OnInvoke`, which may yield);
 /// - `RemoteEvent` / `RemoteFunction`: with no network to cross, a remote
-///   is a bindable with a player argument (`nil` for the server's view).
+///   is a bindable with a player argument (`nil` for the server's view);
+/// - `LogService`: `MessageOut`, `GetLogHistory()`, `ClearOutput()` (see
+///   `log_history`).
 pub(crate) fn index(
     lua: &Lua,
     ctx: &Ctx,
@@ -70,7 +72,34 @@ pub(crate) fn index(
     if let Some(value) = attribute_function(lua, ctx, referent, key)? {
         return Ok(Some(value));
     }
+    if class == "LogService" {
+        if let Some(value) = log_function(lua, key)? {
+            return Ok(Some(value));
+        }
+    }
     bindable_function(lua, db, referent, class, key)
+}
+
+/// `LogService:GetLogHistory()` over the host's history (empty when it
+/// keeps none) and `ClearOutput()`, which empties it.
+fn log_function(lua: &Lua, key: &str) -> Result<Option<Value>> {
+    let f = match key {
+        "GetLogHistory" => lua.create_function(|lua, _: MultiValue| {
+            let engine = super::engine(lua);
+            match engine.host.log_history() {
+                Some(history) => history.to_lua(lua, &engine.ctx),
+                None => lua.create_table(),
+            }
+        })?,
+        "ClearOutput" => lua.create_function(|lua, _: MultiValue| {
+            if let Some(history) = super::engine(lua).host.log_history() {
+                history.clear();
+            }
+            Ok(())
+        })?,
+        _ => return Ok(None),
+    };
+    Ok(Some(Value::Function(f)))
 }
 
 /// `instance[key] = value` for the callbacks Roblox keeps outside

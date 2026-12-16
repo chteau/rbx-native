@@ -115,6 +115,7 @@ impl Runtime {
         let output = Rc::new(RefCell::new(Output::default()));
         let ctx = Ctx::new(dom.clone(), Rc::new(database), output.clone());
         let host = Rc::new(CommandBar::new(output.clone()));
+        ctx.record_log(host.history.borrow().clone());
         let lua = crate::luau::new_vm();
         // Luau's import optimization resolves and caches `a.b.c` chains rooted at a
         // global once per chunk, which would make `workspace.Part.Size` return a
@@ -175,6 +176,15 @@ impl Runtime {
     /// runtime was made, by default.
     pub fn set_clock(&mut self, clock: impl Fn() -> Duration + 'static) {
         self.host.set_clock(Box::new(clock));
+    }
+
+    /// Shares `history` as `LogService:GetLogHistory()`'s, the edit
+    /// DataModel's lines; what runs here is recorded in it.
+    pub fn set_log_history(&mut self, history: crate::LogHistory) {
+        crate::engine::engine(&self.lua)
+            .ctx
+            .record_log(history.clone());
+        *self.host.history.borrow_mut() = history;
     }
 
     /// Runs a script and every thread it starts to completion, sleeping

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use gpui_kit::{Context, Task, Window};
 use rbx_dom::{Change, Ref, WeakDom};
+use rbx_lua::plugin::{Arg, HistorySignal};
 use rbx_lua::{RunState, Runtime, Step};
 
 use crate::command_bar::{failure, stream, Feedback, RunUndo};
@@ -34,7 +35,14 @@ pub(super) struct CommandRun {
     source: String,
     /// Whether the newest run has put a row in the Output panel yet.
     emitted: bool,
+    /// The identifier of the recording the newest run is, while it runs
+    /// (see `begin_recording`), and how many there were.
+    recording: Option<String>,
+    recordings: u64,
 }
+
+/// What Studio 0.751 calls a Command Bar run's recording and undo step.
+const COMMAND_BAR_RUN: &str = "Command Bar Run";
 
 impl Shell {
     /// Ctrl+Enter in the Command Bar: runs the input's text and leaves it
@@ -128,10 +136,14 @@ impl Shell {
         ));
         self.command_run.source = source.to_owned();
         self.command_run.emitted = false;
+        self.begin_recording(cx);
 
         if self.command_run.runtime.is_none() {
             match Runtime::lent(&mut self.dom, self.database.clone()) {
-                Ok(runtime) => self.command_run.runtime = Some(runtime),
+                Ok(mut runtime) => {
+                    runtime.set_log_history(self.output.log_history());
+                    self.command_run.runtime = Some(runtime);
+                }
                 Err(err) => {
                     let message = err.to_string();
                     self.show_run_error(&message);
@@ -154,6 +166,36 @@ impl Shell {
         Ok(())
     }
 
+    /// Studio makes each Command Bar run a `ChangeHistoryService`
+    /// recording, which plugins hear start and finish. A run still going
+    /// when the next starts is finished first.
+    fn begin_recording(&mut self, cx: &mut Context<Self>) {
+        self.end_recording(false, cx);
+        self.command_run.recordings += 1;
+        self.command_run.recording = Some(format!("recording_{}", self.command_run.recordings));
+        let started = HistorySignal::RecordingStarted {
+            name: COMMAND_BAR_RUN.to_owned(),
+            display_name: None,
+        };
+        self.plugins_history(started, cx);
+    }
+
+    /// Finishes the run's recording: `Commit`, or `Cancel` when the run
+    /// failed, with the empty options table Studio passes.
+    fn end_recording(&mut self, failed: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.command_run.recording.take() else {
+            return;
+        };
+        let finished = HistorySignal::RecordingFinished {
+            name: COMMAND_BAR_RUN.to_owned(),
+            display_name: None,
+            id,
+            operation: if failed { "Cancel" } else { "Commit" }.to_owned(),
+            options: Arg::Table(Vec::new()),
+        };
+        self.plugins_history(finished, cx);
+    }
+
     /// Stops whatever a run left waiting: its sleeping threads, timers and
     /// event connections. Called when the place closes.
     pub(super) fn cancel_command_run(&mut self) {
@@ -162,6 +204,7 @@ impl Shell {
         }
         self.command_run.timer = None;
         self.command_run.undo = None;
+        self.command_run.recording = None;
     }
 
     /// Sleeps `wait` and resumes, again and again until nothing is left
@@ -234,6 +277,7 @@ impl Shell {
             self.command_run.emitted = true;
         }
 
+        let failed = matches!(step.state, RunState::Failed(_));
         let wait = match step.state {
             RunState::Pending { wake_in } => Some(wake_in.max(FRAME)),
             RunState::Finished => {
@@ -257,6 +301,7 @@ impl Shell {
         }
         if wait.is_none() {
             self.command_run.undo = None;
+            self.end_recording(failed, cx);
         }
         cx.notify();
         wait
@@ -290,6 +335,7 @@ impl Shell {
             .and_then(RunUndo::take_before)
         {
             self.push_history_snapshot(before);
+            self.history.name_last(COMMAND_BAR_RUN);
             let revision = self.history.revision();
             if let Some(undo) = self.command_run.undo.as_mut() {
                 undo.opened(revision);

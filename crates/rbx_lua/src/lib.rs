@@ -20,6 +20,7 @@ mod game;
 mod hooks;
 mod instance;
 pub mod leaks;
+mod log_history;
 mod lua_enum;
 mod luau;
 mod not_creatable;
@@ -42,6 +43,7 @@ mod unreleased;
 mod unsimulated;
 
 pub use debugger::{Breakpoint, Frame, Paused, Resume, Variable, STOPPED};
+pub use log_history::{LogEntry, LogHistory, MessageType, LOG_HISTORY_CAP};
 pub use luau::{
     linked_version as luau_linked_version, set_if_local, IF_LOCAL_FFLAGS, LUAU_VERSION,
 };

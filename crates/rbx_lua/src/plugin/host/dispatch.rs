@@ -22,6 +22,9 @@ use crate::plugin::{debugger_api, events, loader, plugin_object, script_document
 
 #[path = "overlays.rs"]
 mod overlays;
+#[path = "signals.rs"]
+mod signals;
+use signals::{fire_history, fire_log_lines};
 
 const BUDGET: Duration = Duration::from_secs(5);
 const ROUNDS: usize = 8;
@@ -38,6 +41,7 @@ pub(super) fn run(
     std::mem::swap(&mut *host.dom.borrow_mut(), dom);
     let (debugger_before, scripts_before) = {
         let mut shared = host.shared.borrow_mut();
+        shared.pending_step = context.step_open;
         let before = std::mem::replace(&mut shared.context, context);
         shared.deadline = Some(Instant::now() + BUDGET);
         (before.debugger, before.scripts)
@@ -56,6 +60,7 @@ pub(super) fn run(
         report(&env, crate::studio::set_theme(&lua, &theme));
         report(&env, script_document::sync(&lua, &scripts_before, &scripts));
     }
+    fire_log_lines(host);
     handle(host, input, &debugger_before);
     // A plugin another one's `Activate` displaced hears `Deactivation`.
     let displaced = std::mem::take(&mut host.shared.borrow_mut().displaced);
@@ -63,6 +68,17 @@ pub(super) fn run(
         if displaced.contains(&env.plugin) {
             let key = SignalKey::new(Owner::Plugin, "Deactivation");
             report(&env, signal::fire(&lua, &key, &[]));
+        }
+    }
+    // `ChangeHistoryService` signals are deferred, as in Studio; a handler
+    // may queue more.
+    for _ in 0..4 {
+        let queued = std::mem::take(&mut host.shared.borrow_mut().history_signals);
+        if queued.is_empty() {
+            break;
+        }
+        for signal in queued {
+            fire_history(host, &signal);
         }
     }
     // Roblox fires `SelectionChanged` for every listener, the plugin that
@@ -233,6 +249,7 @@ fn handle(host: &mut PluginHost, input: Input, debugger_before: &DebuggerView) {
             }
         }
         Input::Layout(boxes) => apply_layout(host, &boxes),
+        Input::History(signal) => fire_history(host, &signal),
         Input::Unload(id) => {
             {
                 let mut shared = host.shared.borrow_mut();

@@ -64,10 +64,40 @@ pub(crate) fn action_for(key: &str, modifiers: Modifiers) -> Option<Action> {
 struct Entry {
     dom: WeakDom,
     changes: Vec<Change>,
+    /// What `ChangeHistoryService` calls the step: a plugin's waypoint or
+    /// recording, "Command Bar Run", or one told from the changes (see
+    /// [`told_name`]); `None` until either is known.
+    name: Option<String>,
 }
 
-/// A bounded stack of DOM snapshots either side of the current state: `undo`
-/// holds what came before, `redo` holds what an undo just stepped back from.
+impl Entry {
+    fn name(&self) -> String {
+        self.name.clone().unwrap_or_else(|| "Edit".to_string())
+    }
+}
+
+/// A name for one of the editor's own steps, which carry none, told from
+/// what it changed, with the names Studio 0.751 gives the commonest:
+/// "Insert" for the Part button, "DeleteSelectedAction" for Delete.
+/// Anything else is an "Edit".
+fn told_name(changes: &[Change]) -> &'static str {
+    let only = |f: fn(&Change) -> bool| !changes.is_empty() && changes.iter().all(f);
+    if changes.iter().any(|c| matches!(c, Change::Added(_)))
+        && only(|c| {
+            matches!(
+                c,
+                Change::Added(_) | Change::Parent { .. } | Change::Property { .. }
+            )
+        })
+    {
+        "Insert"
+    } else if only(|c| matches!(c, Change::Removed(_) | Change::Parent { .. })) {
+        "DeleteSelectedAction"
+    } else {
+        "Edit"
+    }
+}
+
 pub(crate) struct History {
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -107,9 +137,34 @@ impl History {
         self.undo.push(Entry {
             dom,
             changes: Vec::new(),
+            name: None,
         });
         self.redo.clear();
         self.revision += 1;
+    }
+
+    /// Names the newest step.
+    pub(crate) fn name_last(&mut self, name: impl Into<String>) {
+        if let Some(entry) = self.undo.last_mut() {
+            entry.name = Some(name.into());
+        }
+    }
+
+    /// Every step's name, oldest first, on the undo and the redo stack:
+    /// the last of each is what an undo or a redo would step over.
+    pub(crate) fn names(&self) -> (Vec<String>, Vec<String>) {
+        let names = |stack: &[Entry]| stack.iter().map(Entry::name).collect();
+        (names(&self.undo), names(&self.redo))
+    }
+
+    /// The name of the step [`History::undo`] would take back.
+    pub(crate) fn next_undo(&self) -> Option<String> {
+        self.undo.last().map(Entry::name)
+    }
+
+    /// The name of the step [`History::redo`] would put back.
+    pub(crate) fn next_redo(&self) -> Option<String> {
+        self.redo.last().map(Entry::name)
     }
 
     pub(crate) fn revision(&self) -> u64 {
@@ -122,6 +177,9 @@ impl History {
     /// costs nothing to guard).
     pub(crate) fn record_changes(&mut self, changes: Vec<Change>) {
         if let Some(entry) = self.undo.last_mut() {
+            if entry.name.is_none() {
+                entry.name = Some(told_name(&changes).to_string());
+            }
             entry.changes = changes;
         }
     }
@@ -137,6 +195,7 @@ impl History {
         self.redo.push(Entry {
             dom: current,
             changes: previous.changes.clone(),
+            name: previous.name.clone(),
         });
         Some((previous.dom, previous.changes))
     }
@@ -151,6 +210,7 @@ impl History {
         self.undo.push(Entry {
             dom: current,
             changes: next.changes.clone(),
+            name: next.name.clone(),
         });
         Some((next.dom, next.changes))
     }
@@ -159,6 +219,37 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steps_keep_their_names_across_undo_and_redo() {
+        let mut history = History::new(DEFAULT_CAP);
+        assert_eq!(history.next_undo(), None);
+        history.push(named("Before"));
+        history.record_changes(vec![Change::Added(rbx_dom::Ref::new(1))]);
+        history.push(named("Moved"));
+        history.name_last("Move");
+        assert_eq!(
+            history.names(),
+            (vec!["Insert".to_string(), "Move".to_string()], vec![])
+        );
+        let (undone, _) = history.undo(named("Now")).unwrap();
+        assert_eq!(history.next_undo().as_deref(), Some("Insert"));
+        assert_eq!(history.next_redo().as_deref(), Some("Move"));
+        history.redo(undone).unwrap();
+        assert_eq!(history.next_undo().as_deref(), Some("Move"));
+        assert_eq!(history.next_redo(), None);
+    }
+
+    #[test]
+    fn unnamed_steps_are_told_from_their_changes() {
+        let mut history = History::new(DEFAULT_CAP);
+        history.push(named("a"));
+        history.record_changes(vec![Change::Removed(rbx_dom::Ref::new(1))]);
+        assert_eq!(history.next_undo().as_deref(), Some("DeleteSelectedAction"));
+        history.push(named("b"));
+        history.record_changes(vec![Change::Class(rbx_dom::Ref::new(1))]);
+        assert_eq!(history.next_undo().as_deref(), Some("Edit"));
+    }
 
     fn named(name: &str) -> WeakDom {
         let mut dom = WeakDom::new();

@@ -67,6 +67,10 @@ const SEARCH_MIN_WIDTH: f32 = 140.0;
 #[derive(Default)]
 pub(crate) struct OutputLog {
     entries: Vec<OutputEntry>,
+    /// The edit DataModel's `LogService:GetLogHistory()`, shared with the
+    /// plugin host and the Command Bar, which record their own lines in it;
+    /// [`OutputLog::push`] records the editor's.
+    history: rbx_lua::LogHistory,
     next_id: u64,
     /// Printed tables whose open state is the opposite of the default (see
     /// `OutputDisplay::tables_expanded`), as (entry id, path of entry
@@ -81,9 +85,29 @@ impl OutputLog {
         &self.entries
     }
 
+    pub(crate) fn log_history(&self) -> rbx_lua::LogHistory {
+        self.history.clone()
+    }
+
+    /// [`OutputLog::append`] for a line of the editor's own, which the
+    /// edit DataModel's history takes too.
+    pub(crate) fn push(&mut self, source: &str, feedback: Feedback) {
+        let line = match &feedback {
+            Feedback::Output(text) => Some((rbx_lua::MessageType::Output, text)),
+            Feedback::Info(text) => Some((rbx_lua::MessageType::Info, text)),
+            Feedback::Warning(text) => Some((rbx_lua::MessageType::Warning, text)),
+            Feedback::Error(text) => Some((rbx_lua::MessageType::Error, text)),
+            Feedback::Idle | Feedback::Silent => None,
+        };
+        if let Some((kind, text)) = line {
+            self.history.push(kind, text.clone());
+        }
+        self.append(source, feedback);
+    }
+
     /// Appends one run, dropping the oldest entry first if the log is
     /// already at [`CAP`], same drop-oldest shape as `History::push`.
-    pub(crate) fn push(&mut self, source: &str, feedback: Feedback) {
+    fn append(&mut self, source: &str, feedback: Feedback) {
         if self.entries.len() >= CAP {
             let dropped = self.entries.remove(0).id;
             self.flipped.retain(|(id, _)| *id != dropped);
@@ -93,24 +117,25 @@ impl OutputLog {
         self.next_id += 1;
     }
 
-    /// [`OutputLog::push`] for a line a plugin printed, `source` being the
-    /// plugin's name.
+    /// [`OutputLog::append`] for a line a plugin printed, `source` being
+    /// the plugin's name: the plugin host has recorded it already.
     pub(crate) fn push_plugin(&mut self, source: &str, feedback: Feedback) {
-        self.push(source, feedback);
+        self.append(source, feedback);
         if let Some(entry) = self.entries.last_mut() {
             entry.plugin = true;
         }
     }
 
-    /// [`OutputLog::push`] for a Command Bar run, keeping its `print` calls'
-    /// structure when one of them printed a table.
+    /// [`OutputLog::append`] for a Command Bar run, keeping its `print`
+    /// calls' structure when one of them printed a table. The Command Bar
+    /// recorded its lines already.
     pub(crate) fn push_run(
         &mut self,
         source: &str,
         feedback: Feedback,
         printed: Vec<Vec<PrintPart>>,
     ) {
-        self.push(source, feedback);
+        self.append(source, feedback);
         if let Some(entry) = self.entries.last_mut() {
             entry.code = true;
         }
@@ -179,7 +204,9 @@ impl OutputLog {
         let has_table = printed
             .iter()
             .any(|part| matches!(part, PrintPart::Table(_)));
-        self.push(context.label(), feedback);
+        // A Play peer's lines are its own DataModel's history, not the
+        // edit session's.
+        self.append(context.label(), feedback);
         if let Some(entry) = self.entries.last_mut() {
             entry.game = Some(message);
             if has_table {

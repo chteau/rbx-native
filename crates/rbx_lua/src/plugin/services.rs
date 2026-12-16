@@ -6,7 +6,7 @@
 mod http_service;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::{
@@ -15,7 +15,7 @@ use mlua::{
 };
 use rbx_dom::Ref;
 
-use super::api::{Answer, Capability, Request, UiId};
+use super::api::{Answer, Capability, UiId};
 use super::env::env;
 use super::http::HttpRequest;
 use crate::engine::scheduler::AwaitId;
@@ -37,7 +37,6 @@ const SERVICES: [&str; 9] = [
 /// Per-VM service bookkeeping, kept as app data.
 #[derive(Default)]
 struct State {
-    recordings: HashSet<String>,
     modes: HashMap<AwaitId, http_service::Mode>,
     /// Prompt id → (host, requests waiting on the answer).
     prompts: HashMap<UiId, (String, Vec<(AwaitId, HttpRequest)>)>,
@@ -102,8 +101,7 @@ pub(crate) fn marketplace_member(lua: &Lua, key: &str) -> Result<Option<Value>> 
 ///   longer in the DOM); writes it back and sets `Shared::selection_written`.
 ///   Nothing fires from inside the write: the host fires `SelectionChanged`
 ///   once the input is handled, so a `Set` inside a handler cannot re-enter.
-/// - `ChangeHistoryService`: waypoints and undo/redo as [`Request`]s;
-///   recordings are tracked per VM.
+/// - `ChangeHistoryService`: see `change_history`.
 /// - `HttpService`: see `http_service`. A Roblox plugin's first request to a
 ///   host waits on a prompt (an rbx-native plugin's manifest lists its hosts).
 /// - `RunService`: edit-mode flags and the frame signals the host fires.
@@ -149,7 +147,7 @@ fn no_member(service: &str, key: &str) -> mlua::Error {
 fn index(lua: &Lua, service: &'static str, key: &str) -> Result<Value> {
     match service {
         "Selection" => selection(lua, key),
-        "ChangeHistoryService" => change_history(lua, key),
+        "ChangeHistoryService" => super::change_history::member(lua, key),
         "HttpService" => http_service::index(lua, key),
         "RunService" => run_service(lua, key),
         "StudioService" => studio_service(lua, key),
@@ -306,50 +304,6 @@ fn selection(lua: &Lua, key: &str) -> Result<Value> {
     }
 }
 
-fn push_request(lua: &Lua, request: Request) {
-    env(lua).shared.borrow_mut().requests.push(request);
-}
-
-fn change_history(lua: &Lua, key: &str) -> Result<Value> {
-    match key {
-        "SetWaypoint" => func(lua, |lua, (_, name): (Value, String)| {
-            push_request(lua, Request::Waypoint(name));
-            Ok(())
-        }),
-        "TryBeginRecording" => func(lua, |lua, (_, name): (Value, String)| {
-            let id = format!("{}:{name}", env(lua).shared.borrow_mut().next_id());
-            state(lua).borrow_mut().recordings.insert(id.clone());
-            Ok(id)
-        }),
-        "FinishRecording" => func(lua, |lua, (_, id, _op): (Value, String, MultiValueRest)| {
-            state(lua).borrow_mut().recordings.remove(&id);
-            let name = id
-                .split_once(':')
-                .map_or(id.as_str(), |(_, n)| n)
-                .to_string();
-            push_request(lua, Request::Waypoint(name));
-            Ok(())
-        }),
-        "Undo" => func(lua, |lua, _: Value| {
-            push_request(lua, Request::Undo);
-            Ok(())
-        }),
-        "Redo" => func(lua, |lua, _: Value| {
-            push_request(lua, Request::Redo);
-            Ok(())
-        }),
-        "GetCanUndo" | "GetCanRedo" => func(lua, |_, _: Value| Ok(true)),
-        "IsRecordingInProgress" => func(lua, |lua, _: MultiValueRest| {
-            Ok(!state(lua).borrow().recordings.is_empty())
-        }),
-        "ResetWaypoints" | "SetEnabled" => func(lua, |_, _: MultiValueRest| Ok(())),
-        "OnUndo" | "OnRedo" | "OnRecordingStarted" | "OnRecordingFinished" => {
-            signal(lua, "ChangeHistoryService", key)
-        }
-        _ => Err(no_member("ChangeHistoryService", key)),
-    }
-}
-
 type MultiValueRest = mlua::Variadic<Value>;
 
 /// `BindToRenderStep(name, priority, fn)` / `UnbindFromRenderStep(name)`:
@@ -470,7 +424,7 @@ mod tests {
 
     use super::*;
     use crate::engine::scheduler;
-    use crate::plugin::api::OutputKind;
+    use crate::plugin::api::{OutputKind, Request};
     use crate::plugin::testing::test_vm;
 
     fn vm(dom: WeakDom) -> (Lua, Rc<crate::plugin::env::Env>) {
@@ -556,31 +510,6 @@ mod tests {
         env.ctx.dom_mut().remove(a);
         run(&lua, "n = #Selection:Get()");
         assert_eq!(lua.globals().get::<f64>("n").unwrap(), 0.0);
-    }
-
-    #[test]
-    fn change_history_requests() {
-        let (lua, env) = vm(WeakDom::new());
-        run(
-            &lua,
-            "ChangeHistoryService:SetWaypoint('Move') ChangeHistoryService:Undo() ChangeHistoryService:Redo()
-             local id = ChangeHistoryService:TryBeginRecording('Rec')
-             recording = ChangeHistoryService:IsRecordingInProgress()
-             ChangeHistoryService:FinishRecording(id, nil)
-             after = ChangeHistoryService:IsRecordingInProgress()",
-        );
-        no_errors(&env);
-        assert_eq!(
-            env.shared.borrow().requests,
-            vec![
-                Request::Waypoint("Move".into()),
-                Request::Undo,
-                Request::Redo,
-                Request::Waypoint("Rec".into())
-            ]
-        );
-        assert!(lua.globals().get::<bool>("recording").unwrap());
-        assert!(!lua.globals().get::<bool>("after").unwrap());
     }
 
     #[test]

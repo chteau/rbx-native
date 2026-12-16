@@ -20,6 +20,7 @@
 
 pub(crate) mod api;
 pub(crate) mod arg;
+mod change_history;
 mod debugger_api;
 pub(crate) mod env;
 mod events;

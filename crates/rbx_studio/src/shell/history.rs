@@ -21,6 +21,7 @@
 
 use gpui_kit::Context;
 use rbx_dom::{Change, WeakDom};
+use rbx_lua::plugin::HistorySignal;
 
 use crate::history;
 
@@ -126,9 +127,13 @@ impl Shell {
         self.commit_plugin_step();
         self.flush_script_edits(cx);
         let (current, gone) = self.history_copy();
+        let name = self.history.next_undo();
         if let Some((previous, changes)) = self.history.undo(current) {
             self.install(previous, &[changes, gone].concat(), cx);
             self.autorig_follow_history(cx);
+            if let Some(name) = name {
+                self.plugins_history(HistorySignal::Undo(name), cx);
+            }
         }
     }
 
@@ -141,9 +146,13 @@ impl Shell {
         self.commit_plugin_step();
         self.flush_script_edits(cx);
         let (current, gone) = self.history_copy();
+        let name = self.history.next_redo();
         if let Some((next, changes)) = self.history.redo(current) {
             self.install(next, &[changes, gone].concat(), cx);
             self.autorig_follow_history(cx);
+            if let Some(name) = name {
+                self.plugins_history(HistorySignal::Redo(name), cx);
+            }
         }
     }
 
@@ -166,7 +175,7 @@ impl Shell {
     /// selected rather than just its anchor. The selection settles before
     /// the viewport is told, since what the viewport refreshes on this side
     /// depends on it.
-    fn install(&mut self, dom: WeakDom, changes: &[Change], cx: &mut Context<Self>) {
+    pub(super) fn install(&mut self, dom: WeakDom, changes: &[Change], cx: &mut Context<Self>) {
         // Instances allocated after `dom` was copied may live on outside it
         // (a plugin's parked widgets, see `shell::plugins`): its allocator
         // must never hand their referents out again.

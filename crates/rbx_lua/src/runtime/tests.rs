@@ -796,3 +796,32 @@ fn a_cyclic_export_errors_while_its_module_still_loads() {
         error.output.lines()
     );
 }
+
+/// The Command Bar reads the edit DataModel's history, shared with the
+/// editor, and records what it prints in it.
+#[test]
+fn get_log_history_reads_the_shared_edit_history() {
+    let mut runtime = runtime();
+    let history = crate::LogHistory::default();
+    history.push(crate::MessageType::Info, "from the editor");
+    runtime.set_log_history(history.clone());
+    let output = runtime
+        .run(
+            "print('mine')
+             for i, e in game:GetService('LogService'):GetLogHistory() do
+                 print(i, e.message, e.messageType.Name)
+             end",
+        )
+        .unwrap();
+    assert_eq!(
+        output.lines(),
+        [
+            "mine",
+            "1 from the editor MessageInfo",
+            "2 mine MessageOutput"
+        ]
+    );
+    let messages: Vec<String> = history.entries().into_iter().map(|e| e.message).collect();
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[3], "2 mine MessageOutput");
+}
