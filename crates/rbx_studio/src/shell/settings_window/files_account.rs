@@ -682,8 +682,13 @@ impl SettingsWindow {
                 ui::Weight::Secondary,
                 true,
             )
+            // Signing out puts the sign-in window straight back up, so the
+            // next account is one code away; closing it stays signed out.
             .on_click(cx.listener(|this, _, _, cx| {
-                this.shell.update(cx, |shell, cx| shell.roblox_sign_out(cx));
+                this.shell.update(cx, |shell, cx| {
+                    shell.roblox_sign_out(cx);
+                    shell.open_roblox_login(cx);
+                });
             }))
         } else {
             ui::button(
