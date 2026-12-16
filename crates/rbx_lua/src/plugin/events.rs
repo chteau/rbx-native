@@ -279,7 +279,7 @@ fn instance_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<O
             move |lua, (_this, name, timeout): (Value, String, Option<f64>)| {
                 let (found, parent_name) = {
                     let dom = ctx.dom();
-                    let instance = dom.get(referent).ok_or_else(crate::property::missing_instance)?;
+                    let instance = dom.get_or_destroyed(referent).ok_or_else(crate::property::missing_instance)?;
                     let found = instance
                         .children()
                         .iter()

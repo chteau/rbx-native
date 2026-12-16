@@ -61,10 +61,10 @@ const MAX_FRAMES_PER_TICK: u64 = 4;
 const TICK: Duration = Duration::from_millis(8);
 
 /// The edited place's state while the simulation's copy is shown.
-struct Stash {
-    dom: WeakDom,
-    history: History,
-    selection: Vec<Ref>,
+pub(in crate::shell) struct Stash {
+    pub(in crate::shell) dom: WeakDom,
+    pub(in crate::shell) history: History,
+    pub(in crate::shell) selection: Vec<Ref>,
 }
 
 struct Running {
@@ -488,10 +488,24 @@ impl LocalRun {
 
     /// The edited place, while the simulation's copy is shown.
     pub(in crate::shell) fn edited(&self) -> Option<&WeakDom> {
+        self.stash().map(|stash| &stash.dom)
+    }
+
+    /// [`LocalRun::edited`] with its history and selection.
+    pub(in crate::shell) fn stash(&self) -> Option<&Stash> {
         self.running
             .as_ref()
             .filter(|run| !run.windowed)
-            .map(|run| &run.stash.dom)
+            .map(|run| &run.stash)
+    }
+
+    /// [`LocalRun::stash`] for the plugins, which go on working on the edited
+    /// place during a run.
+    pub(in crate::shell) fn stash_mut(&mut self) -> Option<&mut Stash> {
+        self.running
+            .as_mut()
+            .filter(|run| !run.windowed)
+            .map(|run| &mut run.stash)
     }
 
     /// This window shows a peer of a running session rather than the

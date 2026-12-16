@@ -42,6 +42,9 @@ pub(super) fn run(
         shared.deadline = Some(Instant::now() + BUDGET);
         (before.debugger, before.scripts)
     };
+    for (_, env) in vms(host) {
+        env.ctx.readmit(&mut host.dom.borrow_mut());
+    }
     let merge = host.lot.merge(&mut host.dom.borrow_mut());
     let place_roots = merge.place_roots.clone();
     host.undo.borrow_mut().arm(place_roots.clone());
@@ -101,6 +104,9 @@ pub(super) fn run(
     overlays::sync(host);
     mark_views(host, &log, &place_roots);
     let changes = host.lot.split(&mut host.dom.borrow_mut(), merge, log);
+    for (_, env) in vms(host) {
+        env.ctx.note_held(&host.dom.borrow());
+    }
     let before = host.undo.borrow_mut().disarm();
     std::mem::swap(&mut *host.dom.borrow_mut(), dom);
 

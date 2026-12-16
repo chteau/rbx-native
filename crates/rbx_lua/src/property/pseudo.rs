@@ -44,7 +44,9 @@ fn vector3_arg(name: &str, value: &Value) -> Result<Vector3Data> {
 /// identity frame, matching a fresh Part's default (see `crate::defaults`).
 fn cframe(ctx: &Ctx, referent: Ref) -> Result<Option<CFrameData>> {
     let dom = ctx.dom();
-    let instance = dom.get(referent).ok_or_else(missing_instance)?;
+    let instance = dom
+        .get_or_destroyed(referent)
+        .ok_or_else(missing_instance)?;
     if ctx
         .database()
         .resolve_property(instance.class(), "CFrame")
@@ -130,7 +132,9 @@ fn vec_data(v: V3) -> Vector3Data {
 
 fn is_attachment(ctx: &Ctx, referent: Ref) -> Result<bool> {
     let dom = ctx.dom();
-    let instance = dom.get(referent).ok_or_else(missing_instance)?;
+    let instance = dom
+        .get_or_destroyed(referent)
+        .ok_or_else(missing_instance)?;
     Ok(ctx
         .database()
         .is_subclass_of(instance.class(), "Attachment"))
@@ -293,7 +297,9 @@ fn is_script(ctx: &Ctx, referent: Ref) -> Result<bool> {
 
 fn is_class(ctx: &Ctx, referent: Ref, class: &str) -> Result<bool> {
     let dom = ctx.dom();
-    let instance = dom.get(referent).ok_or_else(missing_instance)?;
+    let instance = dom
+        .get_or_destroyed(referent)
+        .ok_or_else(missing_instance)?;
     Ok(ctx.database().is_subclass_of(instance.class(), class))
 }
 
@@ -349,7 +355,7 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
         "Terrain" => {
             let dom = ctx.dom();
             let is_workspace =
-                dom.get(referent).ok_or_else(missing_instance)?.class() == "Workspace";
+                dom.get_or_destroyed(referent).ok_or_else(missing_instance)?.class() == "Workspace";
             let found = is_workspace
                 .then(|| {
                     dom.get(referent)?
@@ -397,7 +403,9 @@ fn brick_color_target(ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<(St
         return Ok(None);
     };
     let dom = ctx.dom();
-    let instance = dom.get(referent).ok_or_else(missing_instance)?;
+    let instance = dom
+        .get_or_destroyed(referent)
+        .ok_or_else(missing_instance)?;
     Ok(ctx
         .database()
         .stored_or_default(instance, &color)
@@ -424,7 +432,9 @@ fn text_fit_set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<b
     };
     let has_both = {
         let dom = ctx.dom();
-        let instance = dom.get(referent).ok_or_else(missing_instance)?;
+        let instance = dom
+            .get_or_destroyed(referent)
+            .ok_or_else(missing_instance)?;
         ctx.database()
             .resolve_property(instance.class(), coupled)
             .is_some()
@@ -478,7 +488,9 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
         // Unassigning a model's `PrimaryPart` resets its pivot.
         "PrimaryPart" if value.is_nil() => {
             let mut dom = ctx.dom_mut();
-            let model = dom.get(referent).ok_or_else(super::missing_instance)?;
+            let model = dom
+                .get_or_destroyed(referent)
+                .ok_or_else(super::missing_instance)?;
             if !ctx.database().is_subclass_of(model.class(), "Model") {
                 return Ok(false);
             }

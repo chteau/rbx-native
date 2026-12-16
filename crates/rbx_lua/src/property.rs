@@ -24,11 +24,9 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
 
     let (value_type, stored) = {
         let dom = ctx.dom();
-        let remains = ctx.remains();
         // A destroyed instance still reads as it was when it went.
         let instance = dom
-            .get(referent)
-            .or_else(|| remains.get(referent))
+            .get_or_destroyed(referent)
             .ok_or_else(missing_instance)?;
         let Some(descriptor) = ctx.database().resolve_property(instance.class(), name) else {
             return Ok(None);
@@ -136,7 +134,9 @@ pub(crate) fn reset(ctx: &Ctx, referent: Ref, name: &str) -> Result<bool> {
     ctx.check_write(referent)?;
     let keys: Vec<String> = {
         let dom = ctx.dom();
-        let instance = dom.get(referent).ok_or_else(missing_instance)?;
+        let instance = dom
+            .get_or_destroyed(referent)
+            .ok_or_else(missing_instance)?;
         let database = ctx.database();
         if database.resolve_property(instance.class(), name).is_none() {
             return Ok(false);
@@ -165,11 +165,9 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
 
     let (value_type, key, existing) = {
         let dom = ctx.dom();
-        let remains = ctx.remains();
         // A destroyed instance still reads as it was when it went.
         let instance = dom
-            .get(referent)
-            .or_else(|| remains.get(referent))
+            .get_or_destroyed(referent)
             .ok_or_else(missing_instance)?;
         let Some(descriptor) = ctx.database().resolve_property(instance.class(), name) else {
             return Ok(false);

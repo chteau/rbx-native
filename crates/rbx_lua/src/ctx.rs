@@ -1,6 +1,7 @@
 //! State shared between every binding.
 
 use std::cell::{RefCell, RefMut};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rbx_dom::{Ref, WeakDom};
@@ -26,9 +27,8 @@ pub(crate) struct Ctx {
     /// Class and name of instances scripts destroyed: Roblox keeps a
     /// destroyed instance readable (`Parent` nil), so a handler that gets
     /// one late can still ask what it was.
-    tombstones: Rc<RefCell<std::collections::HashMap<Ref, (String, String)>>>,
-    /// The properties the most recently destroyed instances had, for a
-    /// script still holding one to read (`Remains`).
+    tombstones: Rc<RefCell<HashMap<Ref, (String, String)>>>,
+    /// What scripts hold; see `Remains`.
     remains: Rc<RefCell<Remains>>,
     /// Lets host objects that are instances in Roblox but handles here fill
     /// an `Instance` property; see [`HandleBridge`].
@@ -124,40 +124,107 @@ impl Ctx {
         }
     }
 
-    /// Notes `root` and its descendants as destroyed; call before removing.
-    pub(crate) fn bury(&self, dom: &WeakDom, root: Ref) {
-        let mut tombstones = self.tombstones.borrow_mut();
-        let mut remains = self.remains.borrow_mut();
-        let mut stack = vec![root];
-        while let Some(r) = stack.pop() {
-            if let Some(i) = dom.get(r) {
-                tombstones.insert(r, (i.class().to_string(), i.name().to_string()));
-                if remains.held.contains(&r) {
-                    remains.kept.insert(r, i.clone());
+    /// Removes `root` and its subtree from `dom`, as every removal a script
+    /// may see must: each instance a script holds is kept destroyed (see
+    /// `WeakDom::remove_keeping`), as Roblox keeps one readable and
+    /// writable for as long as something refers to it.
+    pub(crate) fn remove(&self, dom: &mut WeakDom, root: Ref) {
+        {
+            let mut tombstones = self.tombstones.borrow_mut();
+            let mut stack = vec![root];
+            while let Some(r) = stack.pop() {
+                if let Some(i) = dom.get(r) {
+                    tombstones.insert(r, (i.class().to_string(), i.name().to_string()));
+                    stack.extend_from_slice(i.children());
                 }
-                stack.extend_from_slice(i.children());
             }
         }
+        let mut remains = self.remains.borrow_mut();
+        remains.settle(dom);
+        dom.remove_keeping(root, |r| remains.held.contains(&r));
     }
 
     /// A script now holds `referent` (its one userdata was made).
     pub(crate) fn hold(&self, referent: Ref) {
-        self.remains.borrow_mut().held.insert(referent);
+        let mut remains = self.remains.borrow_mut();
+        if let Ok(mut dom) = self.dom.try_borrow_mut() {
+            remains.settle(&mut dom);
+        }
+        remains.held.insert(referent);
     }
 
     /// No script holds `referent` any more (its userdata was collected):
-    /// what it was, if it was destroyed, can go.
+    /// what it was, if it was destroyed, can go. The DOM may be borrowed
+    /// mid-collection; it goes at the next `hold` or `remove` then.
     pub(crate) fn let_go(&self, referent: Ref) {
         if let Ok(mut remains) = self.remains.try_borrow_mut() {
             remains.held.remove(&referent);
-            remains.kept.remove(&referent);
+            match self.dom.try_borrow_mut() {
+                Ok(mut dom) => dom.forget(referent),
+                Err(_) => remains.unheld.push(referent),
+            }
         }
     }
 
-    /// What a destroyed instance was when it went, while it is among the
-    /// most recent ones.
-    pub(crate) fn remains(&self) -> std::cell::Ref<'_, Remains> {
-        self.remains.borrow()
+    /// Every instance a script holds.
+    pub(crate) fn held(&self) -> Vec<Ref> {
+        self.remains.borrow().held.iter().copied().collect()
+    }
+
+    /// Notes the instances scripts hold in `dom` as it leaves their hands
+    /// (the plugin host gives the place back to the editor between
+    /// dispatches), for [`Ctx::readmit`].
+    pub(crate) fn note_held(&self, dom: &WeakDom) {
+        let mut remains = self.remains.borrow_mut();
+        let seen = remains
+            .held
+            .iter()
+            .filter_map(|&r| {
+                let instance = dom.shared(r)?;
+                let seen = Seen {
+                    parent: dom.parent(r),
+                    destroyed: dom.get(r).is_none(),
+                    instance,
+                };
+                Some((r, seen))
+            })
+            .collect();
+        remains.seen = seen;
+    }
+
+    /// Brings back each held instance [`Ctx::note_held`] saw that `dom`
+    /// lacks now (the editor deleted it, an undo or Stop put back a copy
+    /// without it), as Studio leaves one its Explorer deleted or an undo
+    /// took out: parented to nil, under the instance it hung under if that
+    /// comes back too. A destroyed one stays destroyed.
+    pub(crate) fn readmit(&self, dom: &mut WeakDom) {
+        let seen = std::mem::take(&mut self.remains.borrow_mut().seen);
+        let gone: Vec<(Ref, Seen)> = seen
+            .into_iter()
+            .filter(|(r, _)| dom.get_or_destroyed(*r).is_none())
+            .collect();
+        let back: HashSet<Ref> = gone
+            .iter()
+            .filter(|(_, seen)| !seen.destroyed)
+            .map(|(r, _)| *r)
+            .collect();
+        for (r, seen) in &gone {
+            if seen.destroyed {
+                dom.keep_destroyed(seen.instance.clone());
+                continue;
+            }
+            let mut instance =
+                rbx_dom::Instance::new(*r, seen.instance.class(), seen.instance.name());
+            *instance.properties_mut() = seen.instance.properties().clone();
+            dom.insert(instance);
+        }
+        for (r, seen) in &gone {
+            match seen.parent.filter(|p| back.contains(p)) {
+                Some(parent) => dom.set_parent(*r, Some(parent)),
+                None if back.contains(r) => dom.unparent(*r),
+                None => {}
+            }
+        }
     }
 
     /// The class and name a destroyed instance had.
@@ -182,29 +249,32 @@ impl Ctx {
     }
 }
 
-/// Destroyed instances as they were, for as long as a script holds them,
-/// as Roblox keeps them readable: kept when destroyed while held, let go
-/// when the script's handle is collected, so a game that destroys parts
-/// all session long keeps only what it still refers to.
+/// The instances scripts hold, so a removal keeps them (see
+/// [`Ctx::remove`]); a destroyed one is let go when its handle is
+/// collected, so a game that destroys parts all session long keeps only
+/// what it still refers to.
 #[derive(Default)]
 pub(crate) struct Remains {
-    kept: std::collections::HashMap<Ref, rbx_dom::Instance>,
-    /// Instances a script holds a handle to.
-    held: std::collections::HashSet<Ref>,
+    held: HashSet<Ref>,
+    /// Let go while the DOM was borrowed: still to forget.
+    unheld: Vec<Ref>,
+    /// See [`Ctx::note_held`].
+    seen: HashMap<Ref, Seen>,
+}
+
+/// A held instance as [`Ctx::note_held`] saw it.
+struct Seen {
+    instance: std::sync::Arc<rbx_dom::Instance>,
+    parent: Option<Ref>,
+    destroyed: bool,
 }
 
 impl Remains {
-    pub(crate) fn get(&self, referent: Ref) -> Option<&rbx_dom::Instance> {
-        self.kept.get(&referent)
-    }
-
-    /// Destroyed instances a script still holds.
-    pub(crate) fn kept(&self) -> impl Iterator<Item = (&Ref, &rbx_dom::Instance)> {
-        self.kept.iter()
-    }
-
-    /// Every instance a script holds a handle to.
-    pub(crate) fn held(&self) -> impl Iterator<Item = &Ref> {
-        self.held.iter()
+    fn settle(&mut self, dom: &mut WeakDom) {
+        for r in self.unheld.drain(..) {
+            if !self.held.contains(&r) {
+                dom.forget(r);
+            }
+        }
     }
 }
