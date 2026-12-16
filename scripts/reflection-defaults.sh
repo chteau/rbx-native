@@ -97,7 +97,11 @@ curl -fsSL "$URL" | jq -r --arg rev "$RBX_DOM_REV" '
       SpreadAngle: {Float32: 0.0}, Squash: {NumberSequence: seq(0.0)},
       TextureContent: {Content: {Uri: "rbxasset://textures/particles/sparkles_main.dds"}},
       TimeScale: {Float32: 1.0}, Transparency: {NumberSequence: seq(0.0)}, ZIndex: {Int32: 1}
-    })}
+    })},
+    # Read in Studio 0.750 with its UIBlur beta off.
+    UIBlur: {Defaults: {
+      Color: {Color3: [1.0, 1.0, 1.0]}, Enabled: {Bool: true}, Strength: {Enum: 2}, Transparency: {Float32: 0.0}
+    }}
   };
   # Properties the pinned rbx-dom predates on classes it has, as a new
   # Camera and the camera Play makes read them back in Studio 0.748, Orthographic

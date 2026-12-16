@@ -1,10 +1,16 @@
 name: CI
 
-# No branch filter on `push`: every branch is checked, not just main/PRs,
-# a broken branch should be visible before it becomes a PR, not after.
+# Pushes to a PR branch already run through `pull_request`, so `push` only
+# covers dev and main: one run per commit instead of two.
 on:
   push:
+    branches: [dev, main]
   pull_request:
+
+# A newer commit on the same branch or PR cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
