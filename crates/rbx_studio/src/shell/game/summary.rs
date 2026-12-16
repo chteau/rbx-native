@@ -51,7 +51,7 @@ fn state_of(feedback: &Feedback) -> State {
         Feedback::Output(text) | Feedback::Warning(text) | Feedback::Info(text) => {
             State::Done(text.clone())
         }
-        Feedback::Idle => State::Done(String::new()),
+        Feedback::Idle | Feedback::Silent => State::Done(String::new()),
     }
 }
 

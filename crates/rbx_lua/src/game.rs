@@ -60,6 +60,29 @@ impl LuaGame {
             .copied()
             .find(|referent| dom.get(*referent).is_some_and(|i| i.name() == name))
     }
+
+    /// The first of `game`'s children that passes `test`, then anything below
+    /// them when `recursive`. An instance with no parent is a DOM root as well
+    /// but no child of `game`, so only services are looked at.
+    fn find_child(
+        &self,
+        recursive: bool,
+        test: impl Fn(&rbx_dom::Instance) -> bool,
+    ) -> Option<Ref> {
+        let dom = self.ctx.dom();
+        let db = self.ctx.database();
+        let services = || {
+            dom.root_refs()
+                .iter()
+                .copied()
+                .filter(|root| dom.get(*root).is_some_and(|i| db.is_service(i.class())))
+        };
+        let direct = services().find(|root| dom.get(*root).is_some_and(&test));
+        if direct.is_some() || !recursive {
+            return direct;
+        }
+        services().find_map(|root| tree::find_child_where(&dom, root, true, &test))
+    }
 }
 
 /// Registers a `game` method that also works when a script calls it on
@@ -118,6 +141,25 @@ impl UserData for LuaGame {
                         .iter()
                         .find_map(|root| tree::find_child(&dom, *root, &name, true));
                 }
+                Ok(found.map(|referent| LuaInstance::new(referent, this.ctx.clone())))
+            },
+        );
+        either(
+            methods,
+            "FindFirstChildOfClass",
+            |_, this, class: String| {
+                let found = this.find_child(false, |i| i.class() == class);
+                Ok(found.map(|referent| LuaInstance::new(referent, this.ctx.clone())))
+            },
+        );
+        either(
+            methods,
+            "FindFirstChildWhichIsA",
+            |_, this, (class, recursive): (String, Option<bool>)| {
+                let db = this.ctx.database();
+                let found = this.find_child(recursive.unwrap_or(false), |i| {
+                    db.is_subclass_of(i.class(), &class)
+                });
                 Ok(found.map(|referent| LuaInstance::new(referent, this.ctx.clone())))
             },
         );

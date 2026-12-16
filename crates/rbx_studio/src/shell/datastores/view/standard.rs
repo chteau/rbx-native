@@ -173,6 +173,7 @@ impl DataStoresWindow {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .px(px(12.))
                     .pb(px(8.))
                     .gap(px(8.))
@@ -184,16 +185,25 @@ impl DataStoresWindow {
                     )
                     .child(boxed(&self.inputs.scope, 120.))
                     .child(div().flex_1())
+                    // One piece, so a narrow column moves both down together.
                     .child(
-                        div()
-                            .text_color(tokens::text2())
-                            .child(t!("datastores5-keys-all-scopes")),
-                    )
-                    .child(rows::checkbox(
-                        "ds-all-scopes",
-                        all_scopes,
-                        cx.listener(move |this, _, _, cx| this.set_all_scopes(!all_scopes, cx)),
-                    )),
+                        h_flex()
+                            .flex_none()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_color(tokens::text2())
+                                    .child(t!("datastores5-keys-all-scopes")),
+                            )
+                            .child(rows::checkbox(
+                                "ds-all-scopes",
+                                all_scopes,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.set_all_scopes(!all_scopes, cx)
+                                }),
+                            )),
+                    ),
             )
             .child(search_field(&self.inputs.key_search, "key-round"))
             .child(
