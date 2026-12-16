@@ -9,6 +9,10 @@
 //! [`NONE`] in its place, so its shader still links against `scene_depth`
 //! and simply never finds anything there.
 
+mod copy;
+
+pub(super) use copy::{Copier, DepthCopy};
+
 /// A stand-in with nothing behind it: depth 0 is the cleared far plane under
 /// reversed-Z, so everything measures as infinitely far from the scene.
 const NONE: &str = "fn scene_depth(texel: vec2<i32>) -> f32 { return 0.0; }\n";
@@ -46,7 +50,7 @@ pub(super) fn layout(device: &wgpu::Device, samples: u32) -> wgpu::BindGroupLayo
             binding: 0,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
+                sample_type: crate::gpu::depth_read_sample_type(device),
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: samples > 1,
             },

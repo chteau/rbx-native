@@ -9,7 +9,18 @@
 
 use std::sync::mpsc::{self, Receiver};
 
-pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// What frames are drawn into: sRGB, with the GUI overlay compositing through
+/// its non-sRGB twin (see `renderer::gui::pipeline::encoded`). A device that
+/// cannot view a texture as another format (OpenGL) gets the twin alone, and
+/// the resolve encodes in its shader instead (see `renderer::post`). The
+/// bytes read back are the same encoded sRGB either way.
+pub(super) fn format(device: &wgpu::Device) -> wgpu::TextureFormat {
+    if crate::gpu::views_other_formats(device) {
+        wgpu::TextureFormat::Rgba8UnormSrgb
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    }
+}
 const BYTES_PER_PIXEL: u32 = 4;
 const SLOTS: usize = 2;
 
@@ -38,22 +49,34 @@ pub(super) struct Pending {
 }
 
 impl Target {
-    pub(super) fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+    /// A target of `format`, [`format`]'s for a frame or the format of
+    /// a picture copied in whole.
+    pub(super) fn new(
+        device: &wgpu::Device,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let twins = [format.remove_srgb_suffix()];
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rbxview offscreen"),
             size: extent(size),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
+            format,
             // `COPY_DST` for a picture drawn elsewhere and only read back
             // through here, a `ViewportFrame`'s bake (`Offscreen::viewport_frame`).
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             // The GUI overlay composites through the non-sRGB twin of this
-            // format (see `renderer::gui::pipeline::encoded`).
-            view_formats: &[FORMAT.remove_srgb_suffix()],
+            // format (see `renderer::gui::pipeline::encoded`), where the
+            // device has views of another format at all.
+            view_formats: if crate::gpu::views_other_formats(device) {
+                &twins
+            } else {
+                &[]
+            },
         });
         let bytes = u64::from(padded_row(size.0 * BYTES_PER_PIXEL)) * u64::from(size.1);
         let readback = std::array::from_fn(|_| {
