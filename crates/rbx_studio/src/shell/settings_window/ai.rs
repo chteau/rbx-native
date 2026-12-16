@@ -392,8 +392,8 @@ fn install_line(installed: &Result<Installed, String>) -> Div {
 }
 
 /// The tools, grouped by what a user would ask for, with how many each
-/// group holds (30 in all, as `tools/list` answers).
-const GROUPS: [(&str, &str, &str, usize); 8] = [
+/// group holds (34 in all, as `tools/list` answers).
+const GROUPS: [(&str, &str, &str, usize); 9] = [
     (
         key!("settingswindow-ai-group-explore"),
         "search",
@@ -429,6 +429,12 @@ const GROUPS: [(&str, &str, &str, usize); 8] = [
         "book-open",
         key!("settingswindow-ai-group-docs-describe"),
         2,
+    ),
+    (
+        key!("settingswindow-ai-group-snapshots"),
+        "git-branch",
+        key!("settingswindow-ai-group-snapshots-describe"),
+        4,
     ),
     (
         key!("settingswindow-ai-group-helpers"),

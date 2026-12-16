@@ -14,6 +14,11 @@
 //! and spec run the same way every time. Nothing is rendered and nothing
 //! goes online: DataStores are the run's own, in memory, and avatars are
 //! the default character.
+//!
+//! [`Config`] also joins players before the spec runs, limits each test's
+//! simulated time, reruns every file over consecutive seeds and spreads
+//! the sessions over worker threads. The spec gets `rbxnative` too, whose
+//! `datastore` queues DataStore failures (`rbx_lua::server::install_test_api`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -27,59 +32,57 @@ use rbx_lua::test_runner::{self, FileReport, Harness, Options, Report, SpecFile,
 use rbx_lua::{LineKind, Output};
 use rbx_reflection::ReflectionDatabase;
 
-use crate::link::{Network, Way};
+use crate::link::Network;
 use crate::replay::Action;
 use crate::{Input, Peer, Session};
 
+mod jobs;
+mod network;
+
+use jobs::in_parallel;
+use network::network;
+pub use network::{profile, PROFILES};
+
 const LIBRARY: &str = include_str!("integration.luau");
 
-/// Simulated seconds one file may run in all.
+/// Simulated seconds one test may run, by default.
 pub const TIME_LIMIT: f64 = 300.0;
 
 /// UserIds for players `addPlayer` names itself count down from here
 /// (`Player1` and the rest take -1, -2...).
 const NAMED_USER_IDS: i64 = -1000;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Config {
     /// Seeds every VM's `math.random`, `Random.new()` and clock reads.
     pub seed: u64,
     /// The link every client has from the start.
     pub network: Network,
+    /// Players who join (as `LocalRun.addPlayer()`) before the spec runs.
+    pub players: usize,
+    /// Simulated seconds a test may run before it fails.
+    pub timeout: f64,
+    /// Every file runs this many times, on `seed`, `seed + 1`...
+    pub repeat: u64,
+    /// Sessions run at once, each on a thread of its own.
+    pub jobs: usize,
 }
 
-/// The Network Simulator's presets (`rbx_play::netsim::PRESETS`, as the
-/// editor turns them into Local Run's link), by short name, and `none`.
-pub const PROFILES: &[(&str, Network)] = &[
-    ("none", net(way(0.0, 0.0, 0.0), way(0.0, 0.0, 0.0))),
-    ("fiber", net(way(8.0, 0.0, 0.0), way(8.0, 0.0, 0.0))),
-    ("broadband", net(way(25.0, 3.0, 0.0), way(25.0, 3.0, 0.0))),
-    ("wifi", net(way(30.0, 12.0, 0.2), way(30.0, 15.0, 0.3))),
-    ("4g", net(way(45.0, 20.0, 0.4), way(55.0, 30.0, 0.5))),
-    ("3g", net(way(150.0, 70.0, 0.5), way(180.0, 90.0, 0.5))),
-];
-
-const fn way(latency_ms: f64, jitter_ms: f64, loss_percent: f64) -> Way {
-    Way {
-        latency: latency_ms / 1000.0,
-        jitter: jitter_ms / 1000.0,
-        loss: loss_percent / 100.0,
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            seed: 0,
+            network: Network::default(),
+            players: 0,
+            timeout: TIME_LIMIT,
+            repeat: 1,
+            jobs: 1,
+        }
     }
 }
 
-const fn net(down: Way, up: Way) -> Network {
-    Network { down, up }
-}
-
-/// A profile by name, any case.
-pub fn profile(name: &str) -> Option<Network> {
-    PROFILES
-        .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case(name))
-        .map(|(_, network)| *network)
-}
-
-/// Runs every file, honouring `FOCUS` across them as the plain runner does.
+/// Runs every file once per seed of [`Config::repeat`], seed by seed,
+/// honouring `FOCUS` across them as the plain runner does.
 pub fn run(
     dom: &WeakDom,
     files: &[SpecFile],
@@ -90,11 +93,17 @@ pub fn run(
     let focus = files
         .iter()
         .any(|f| test_runner::plan(dom, f, database).focus);
+    let runs: Vec<(&SpecFile, u64)> = (0..config.repeat.max(1))
+        .flat_map(|k| files.iter().map(move |f| (f, config.seed.wrapping_add(k))))
+        .collect();
     Report {
-        files: files
-            .iter()
-            .map(|f| run_file(dom, f, options, focus, config))
-            .collect(),
+        files: in_parallel(&runs, config.jobs, |&(file, seed)| {
+            let config = Config {
+                seed,
+                ..config.clone()
+            };
+            run_file(dom, file, options, focus, &config)
+        }),
     }
 }
 
@@ -134,7 +143,9 @@ pub fn run_file(
 ) -> FileReport {
     let mut session = match Session::new(dom.clone()) {
         Ok(session) => session,
-        Err(error) => return broken(file, format!("the place does not run: {error}")),
+        Err(error) => {
+            return broken(file, config, format!("the place does not run: {error}"));
+        }
     };
     session.record(config.seed);
     session.set_services(Services::default());
@@ -148,15 +159,17 @@ pub fn run_file(
         let pending = vm.pending_output();
         let seen = printed.clone();
         let count = move || seen.get() + pending.borrow().lines().len();
-        start(vm, file, options, focus, count, state.clone())
+        start(vm, file, options, focus, config, count, state.clone())
     };
     let harness = match harness {
         Ok(harness) => harness,
-        Err(error) => return broken(file, error.to_string()),
+        Err(error) => return broken(file, config, error.to_string()),
     };
 
     let mut output = Output::default();
     let mut names: Vec<String> = Vec::new();
+    // How many tests had started, and when the last of them did.
+    let mut test = (0, 0.0);
     let unfinished = loop {
         session.step();
         collect(&mut session, &names, &mut output);
@@ -164,8 +177,12 @@ pub fn run_file(
         if let Some(error) = state.finished.borrow_mut().take() {
             break error.unwrap_or_default();
         }
-        if session.time() > TIME_LIMIT {
-            break format!("still waiting after {TIME_LIMIT} s of simulated time");
+        let started = harness.tests_started();
+        if started != test.0 {
+            test = (started, session.time());
+        }
+        if session.time() - test.1 > config.timeout {
+            break format!("still waiting after {} s of simulated time", config.timeout);
         }
         names = session.clients.iter().map(|c| c.name.clone()).collect();
         let requests = state.requests.take();
@@ -173,7 +190,10 @@ pub fn run_file(
             carry_out(&mut session, request, &state.replies, &mut output);
         }
     };
-    harness.report(dom, file, output, unfinished)
+    FileReport {
+        seed: Some(config.seed),
+        ..harness.report(dom, file, output, unfinished)
+    }
 }
 
 /// Starts the harness over `file` on the server's VM, `LocalRun` in the
@@ -183,16 +203,18 @@ fn start(
     file: &SpecFile,
     options: &Options,
     focus: bool,
+    config: &Config,
     printed: impl Fn() -> usize + 'static,
     state: Rc<State>,
 ) -> mlua::Result<Harness> {
     let lua = vm.lua();
-    let (local_run, main): (Table, Function) = lua
-        .load(LIBRARY)
-        .set_name("=LocalRun")
-        .call(native(lua, state)?)?;
+    let native = native(lua, state)?;
+    native.set("players", config.players)?;
+    let (local_run, main): (Table, Function) =
+        lua.load(LIBRARY).set_name("=LocalRun").call(native)?;
     let globals = lua.create_table()?;
     globals.set("LocalRun", local_run)?;
+    globals.set("rbxnative", rbx_lua::server::install_test_api(lua)?)?;
     let (harness, chunk, args) = Harness::new(lua, file, options, focus, printed, globals)?;
     let mut call = MultiValue::from_vec(vec![Value::Function(chunk)]);
     call.extend(args);
@@ -321,44 +343,6 @@ fn action(input: &Table) -> mlua::Result<Action> {
     Err(mlua::Error::runtime("LocalRun.act: unknown action"))
 }
 
-/// `LocalRun.setNetwork`'s argument: a profile's name, or `{latency,
-/// jitter, loss}` for both ways, or `{down = {...}, up = {...}}`.
-fn network(value: &Value) -> mlua::Result<Network> {
-    let way = |t: &Table| -> mlua::Result<Way> {
-        let get = |key| t.get::<Option<f64>>(key).map(Option::unwrap_or_default);
-        Ok(Way {
-            latency: get("latency")?,
-            jitter: get("jitter")?,
-            loss: get("loss")?.clamp(0.0, 1.0),
-        })
-    };
-    match value {
-        Value::String(name) => {
-            let name = name.to_str()?.to_string();
-            profile(&name).ok_or_else(|| {
-                let names: Vec<_> = PROFILES.iter().map(|(n, _)| *n).collect();
-                mlua::Error::runtime(format!(
-                    "LocalRun.setNetwork: no profile named '{name}' (one of {})",
-                    names.join(", ")
-                ))
-            })
-        }
-        Value::Table(t) => match (
-            t.get::<Option<Table>>("down")?,
-            t.get::<Option<Table>>("up")?,
-        ) {
-            (None, None) => Ok(net(way(t)?, way(t)?)),
-            (down, up) => Ok(Network {
-                down: down.as_ref().map(way).transpose()?.unwrap_or_default(),
-                up: up.as_ref().map(way).transpose()?.unwrap_or_default(),
-            }),
-        },
-        _ => Err(mlua::Error::runtime(
-            "LocalRun.setNetwork expects a profile name or a table",
-        )),
-    }
-}
-
 fn carry_out(session: &mut Session, request: Request, replies: &Replies, output: &mut Output) {
     let index = |session: &Session, name: &str| session.clients.iter().position(|c| c.name == name);
     match request {
@@ -475,7 +459,7 @@ fn collect(session: &mut Session, before: &[String], output: &mut Output) {
 }
 
 /// A file that could not start: one failure saying why.
-fn broken(file: &SpecFile, message: String) -> FileReport {
+fn broken(file: &SpecFile, config: &Config, message: String) -> FileReport {
     FileReport {
         file: file.clone(),
         results: vec![test_runner::TestResult {
@@ -489,8 +473,11 @@ fn broken(file: &SpecFile, message: String) -> FileReport {
         }],
         output: Output::default(),
         duration: Duration::ZERO,
+        seed: Some(config.seed),
     }
 }
 
+#[cfg(test)]
+mod headless_tests;
 #[cfg(test)]
 mod tests;

@@ -172,6 +172,18 @@ pub(crate) enum Job {
     Capture {
         camera: Option<([f32; 3], [f32; 3])>,
     },
+    /// `snapshot`, `restore`, `list_snapshots`, `delete_snapshot`, ours.
+    Snapshot(SnapshotJob),
+}
+
+/// What a snapshot tool asks the shell for. A snapshot is named by its id
+/// or its name.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SnapshotJob {
+    Take { name: Option<String> },
+    Restore(String),
+    List,
+    Delete(String),
 }
 
 /// MCP `content` blocks, or the error text (answered with `isError: true`).

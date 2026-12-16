@@ -10,6 +10,7 @@ mod luau;
 mod permissions;
 mod scripts;
 mod skills;
+mod snapshots;
 mod studio;
 mod tree;
 mod values;
@@ -131,6 +132,9 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
         luau::CONSOLE_OUTPUT => luau::console(session),
         luau::SCREEN_CAPTURE => luau::capture(arguments, session),
         luau::SAVE_PLACE => luau::save(arguments, session),
+        snapshots::SNAPSHOT | snapshots::RESTORE | snapshots::LIST | snapshots::DELETE => {
+            snapshots::run(name, arguments, session)
+        }
         _ => match assets::run(name, arguments, session) {
             Some(outcome) => outcome,
             None => return Err((INVALID_PARAMS, format!("unknown tool: {name}"))),

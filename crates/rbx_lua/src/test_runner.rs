@@ -103,6 +103,8 @@ pub struct FileReport {
     /// What the file's tests printed.
     pub output: Output,
     pub duration: Duration,
+    /// The seed a Local Run session ran the file with.
+    pub seed: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -371,6 +373,7 @@ fn assemble(
         results,
         output,
         duration: started.elapsed(),
+        seed: None,
     }
 }
 
@@ -409,6 +412,15 @@ impl Harness {
             started: Instant::now(),
         };
         Ok((harness, chunk, args))
+    }
+
+    /// How many tests have started so far.
+    pub fn tests_started(&self) -> usize {
+        self.events
+            .borrow()
+            .iter()
+            .filter(|(event, _)| matches!(event, Event::Start(_)))
+            .count()
     }
 
     /// The file's report, from what the harness reported and what the run

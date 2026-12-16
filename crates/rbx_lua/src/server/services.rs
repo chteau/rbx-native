@@ -12,6 +12,7 @@
 //! requests made off the script thread, and the purchase prompts handed to
 //! the editor.
 
+pub(crate) mod snapshot;
 mod store;
 mod stream;
 mod web;
@@ -1243,6 +1244,18 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
         lua.create_function(move |_, kind: String| {
             *r.requests.borrow_mut().entry(kind).or_default() += 1;
             Ok(())
+        })?,
+    )?;
+    host.set(
+        "fault",
+        lua.create_function(|lua, method: String| {
+            Ok(match super::faults::take(lua, &method) {
+                Some(fault) => {
+                    let (kind, seconds) = fault.parts();
+                    (Some(kind), seconds)
+                }
+                None => (None, None),
+            })
         })?,
     )?;
     let r = runtime.clone();

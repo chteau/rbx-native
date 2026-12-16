@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// its scope, separated by `\u{1}`.
 const SEP: char = '\u{1}';
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Data {
     #[serde(default)]
     stores: BTreeMap<String, Bucket>,
@@ -29,7 +29,7 @@ pub(crate) struct Data {
     file: Option<PathBuf>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Bucket {
     created: i64,
     updated: i64,
@@ -81,6 +81,15 @@ impl Data {
         if std::fs::write(&partial, text).is_ok() {
             let _ = std::fs::rename(&partial, file);
         }
+    }
+
+    /// Takes `kept`'s stores and purchases, keeping this store's own file,
+    /// which it writes.
+    pub fn restore(&mut self, kept: &Data) {
+        self.stores = kept.stores.clone();
+        self.owned = kept.owned.clone();
+        self.serial = kept.serial;
+        self.save();
     }
 
     pub fn file(&self) -> Option<&Path> {

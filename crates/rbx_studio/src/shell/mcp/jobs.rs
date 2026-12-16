@@ -18,6 +18,7 @@ use super::super::play::session::PLAY_SOURCE;
 use super::super::play::Phase;
 use super::super::Shell;
 use super::capture;
+use super::snapshots::{Answer, Snapshots};
 
 const LUAU_DEADLINE: Duration = Duration::from_secs(100);
 const PLAY_DEADLINE: Duration = Duration::from_secs(200);
@@ -56,6 +57,8 @@ pub(in crate::shell) struct Jobs {
     pending: Vec<Pending>,
     /// Acks of waited-on commands, kept until the next poll takes them.
     pub(super) acks: HashMap<u64, Result<String, String>>,
+    /// The edit snapshots (see `super::snapshots`).
+    pub(super) snapshots: Snapshots,
 }
 
 impl Jobs {
@@ -204,6 +207,16 @@ impl Shell {
                         "Start play hasn't finished yet",
                     )
                 }
+            },
+            Job::Snapshot(job) => match self.mcp_snapshot(job, cx) {
+                Answer::Now(result) => {
+                    return request.answer(Some(job_reply(id, text_outcome(result))));
+                }
+                Answer::Later(reported) => (
+                    Wait::Luau(reported),
+                    LUAU_DEADLINE,
+                    "the Local Run didn't answer within 100 s",
+                ),
             },
             Job::Capture { camera } => match self.capture_begin(camera, cx) {
                 Ok(step) => (

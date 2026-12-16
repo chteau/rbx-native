@@ -11,6 +11,8 @@ mod authority;
 mod chat;
 mod csg;
 mod curves;
+mod faults;
+pub use faults::install as install_test_api;
 mod hooks;
 pub(crate) use hooks::wait_for_child;
 mod input;
@@ -56,6 +58,7 @@ pub use input::VirtualInput;
 pub use query::{QueryFilter, QueryHit, QueryShape};
 pub use remote::{decode_all, encode_args, Caller, Outgoing, Packet, To, Wire};
 pub(crate) use services::product_info;
+pub use services::snapshot::{Stores, StoresRestored};
 pub use services::{
     set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators, Device,
     LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,

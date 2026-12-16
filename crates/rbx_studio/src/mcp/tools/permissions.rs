@@ -5,7 +5,7 @@
 use rbx_permissions::Capability;
 use serde_json::Value;
 
-use super::{input, luau, text_argument, Session};
+use super::{input, luau, snapshots, text_argument, Session};
 
 /// What `name` called with `arguments` needs. Tools that only describe
 /// the editor, read Roblox's own documentation or catalogue, or refuse
@@ -20,8 +20,12 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | "script_search"
         | "script_grep"
         | luau::CONSOLE_OUTPUT
-        | luau::SCREEN_CAPTURE => vec![ReadPlace],
+        | luau::SCREEN_CAPTURE
+        | snapshots::SNAPSHOT
+        | snapshots::LIST
+        | snapshots::DELETE => vec![ReadPlace],
         "multi_edit" => vec![EditScripts],
+        snapshots::RESTORE => vec![EditPlace],
         luau::EXECUTE_LUAU
         | luau::START_STOP_PLAY
         | input::NAVIGATION
