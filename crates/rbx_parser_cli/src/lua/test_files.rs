@@ -80,7 +80,8 @@ pub fn rename(report: &mut Report, files: &[(SpecFile, PathBuf)]) {
         let Some((spec, path)) = files.iter().find(|(s, _)| s.module == file.file.module) else {
             continue;
         };
-        let path = path.display().to_string();
+        // `/` on every OS, so reports read the same in CI everywhere.
+        let path = path.display().to_string().replace('\\', "/");
         file.file.name = path.clone();
         for result in &mut file.results {
             for text in [&mut result.message, &mut result.stack]
