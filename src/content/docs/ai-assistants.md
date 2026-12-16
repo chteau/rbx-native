@@ -104,6 +104,7 @@ Then ask your assistant something like "list the scripts in ServerScriptService"
 | Playtest | Start and stop Play, read the Output, screenshot the viewport, walk the character, type and click |
 | Assets | Search the Creator Store, insert models, upload images (needs you [signed in](/docs/open-cloud/)) |
 | Docs and guides | Roblox's creator docs, plus built-in guides on scripting, UI style, monetization, performance and more |
+| Snapshots | Save the place or a running Local Run, try something, then go back to it. Editing, a restore is one undo step. In Local Run it puts back the server and client trees, DataStores and MemoryStores, but not what scripts only keep in Luau, and it says so |
 | Save | Save, or Save As to a new file |
 
 Tool names match Roblox Studio's own MCP server, so prompts written for Studio work here too. Studio's AI generation tools are listed but can't run, Roblox has no public API for them, and they say so. With several windows open, the assistant picks one by its studio id (`list_roblox_studios`).

@@ -16,6 +16,7 @@ RbxNative has an MCP server like the one built into Roblox Studio. Point your AI
 - Start and stop Play, read the console, grab screenshots of the viewport or the running game.
 - Walk the character and send real mouse and keyboard input during Play.
 - Search and insert Creator Store assets, upload images, read Roblox's docs and pull best-practice skills.
+- Snapshot the place or a running Local Run, try something, and restore it to try something else.
 - With several editors open, each one gets a studio ID so the client can pick.
 
 ## Compared to Studio
