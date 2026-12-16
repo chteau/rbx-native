@@ -70,7 +70,8 @@ impl Shell {
         match request {
             Request::Undo => self.undo(cx),
             Request::Redo => self.redo(cx),
-            Request::Waypoint(_) => self.commit_plugin_step(),
+            Request::Waypoint(name) => self.commit_plugin_step_named(Some(name)),
+            Request::CancelRecording => self.cancel_plugin_step(cx),
             Request::Prompt { id, plugin, kind } => self.plugin_prompt(id, plugin, kind, cx),
             Request::OpenScript { script, .. } => self.plugin_open_script(script, cx),
             Request::Debugger(request) => self.plugin_debugger_request(request, cx),

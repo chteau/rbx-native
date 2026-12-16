@@ -55,6 +55,12 @@ pub(crate) trait Host {
 
     fn output(&self, kind: LineKind, text: String);
 
+    /// The DataModel's `LogService:GetLogHistory()` lines; `None` keeps
+    /// none.
+    fn log_history(&self) -> Option<crate::LogHistory> {
+        None
+    }
+
     /// `thread` raised `error` while the scheduler resumed it outside the
     /// runner (a script's main chunk, a raw coroutine that waited).
     fn thread_failed(&self, _thread: &Thread, error: mlua::Error) {

@@ -132,6 +132,13 @@ pub struct Context {
     pub theme: String,
     /// The scripts open in the editor's tabs, in tab order.
     pub scripts: Vec<Ref>,
+    /// The undo stack's step names, oldest first: the last is what
+    /// `ChangeHistoryService:GetCanUndo()` names.
+    pub undo: Vec<String>,
+    /// The redo stack's, likewise: the last is the next redo.
+    pub redo: Vec<String>,
+    /// Plugin edits wait for a waypoint to become a step.
+    pub step_open: bool,
 }
 
 impl Context {
@@ -196,6 +203,74 @@ pub enum Input {
     /// The 3D view's mouse while a plugin is activated (`plugin:Activate`):
     /// its `PluginMouse` fires the matching signal.
     Mouse(MouseInput),
+    /// The editor undid or redid a step, or ran a recording of its own (the
+    /// Command Bar's): every plugin's `ChangeHistoryService` hears it.
+    History(HistorySignal),
+}
+
+/// A `ChangeHistoryService` signal, with the arguments Studio 0.751 passes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HistorySignal {
+    /// `OnUndo(waypoint)`.
+    Undo(String),
+    /// `OnRedo(waypoint)`.
+    Redo(String),
+    /// `OnRecordingStarted(name, displayName)`: `nil` when none was given.
+    RecordingStarted {
+        name: String,
+        display_name: Option<String>,
+    },
+    /// `OnRecordingFinished(name, displayName, identifier, operation,
+    /// finalOptions)`: here the display name falls back to the name.
+    RecordingFinished {
+        name: String,
+        display_name: Option<String>,
+        id: String,
+        /// `Enum.FinishRecordingOperation`'s item: `Commit`, `Cancel` or
+        /// `Append`.
+        operation: String,
+        /// `nil` when `FinishRecording` got none.
+        options: Arg,
+    },
+}
+
+impl HistorySignal {
+    pub(crate) fn event(&self) -> &'static str {
+        match self {
+            HistorySignal::Undo(_) => "OnUndo",
+            HistorySignal::Redo(_) => "OnRedo",
+            HistorySignal::RecordingStarted { .. } => "OnRecordingStarted",
+            HistorySignal::RecordingFinished { .. } => "OnRecordingFinished",
+        }
+    }
+
+    pub(crate) fn args(&self) -> Vec<Arg> {
+        match self {
+            HistorySignal::Undo(name) | HistorySignal::Redo(name) => {
+                vec![Arg::String(name.clone())]
+            }
+            HistorySignal::RecordingStarted { name, display_name } => vec![
+                Arg::String(name.clone()),
+                display_name.clone().map_or(Arg::Nil, Arg::String),
+            ],
+            HistorySignal::RecordingFinished {
+                name,
+                display_name,
+                id,
+                operation,
+                options,
+            } => vec![
+                Arg::String(name.clone()),
+                Arg::String(display_name.clone().unwrap_or_else(|| name.clone())),
+                Arg::String(id.clone()),
+                Arg::Enum {
+                    enum_name: "FinishRecordingOperation".into(),
+                    item: operation.clone(),
+                },
+                options.clone(),
+            ],
+        }
+    }
 }
 
 /// One drawn `GuiObject` rectangle.
@@ -395,8 +470,12 @@ pub enum OutputKind {
 pub enum Request {
     Undo,
     Redo,
-    /// `ChangeHistoryService:SetWaypoint`: the edits so far are one step.
+    /// `ChangeHistoryService:SetWaypoint`: the edits so far are one step,
+    /// named this.
     Waypoint(String),
+    /// `FinishRecording(_, Cancel)`: the plugin edits not yet a step are
+    /// put back.
+    CancelRecording,
     /// Ask the user; answer with [`Input::PromptAnswered`].
     Prompt {
         id: UiId,

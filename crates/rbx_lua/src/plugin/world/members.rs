@@ -1,12 +1,10 @@
 //! Class members plugins commonly reach for that need no engine behind
-//! them: `Players` name lookups, the legacy GUI tweens, translators, and
-//! `LogService`.
+//! them: `Players` name lookups, the legacy GUI tweens and translators.
 
 use mlua::{Lua, MultiValue, Result, Table, Value};
 use rbx_dom::Ref;
 
 use crate::ctx::Ctx;
-use crate::engine::signal::{LuaSignal, Owner, SignalKey};
 
 pub(super) fn member(
     lua: &Lua,
@@ -46,13 +44,6 @@ pub(super) fn member(
         ("LocalizationService", "RobloxLocaleId" | "SystemLocaleId") => {
             Ok(Some(Value::String(lua.create_string("en-us")?)))
         }
-        ("LogService", "MessageOut") => {
-            let signal = LuaSignal(SignalKey::new(Owner::Instance(referent), key));
-            Ok(Some(Value::UserData(lua.create_userdata(signal)?)))
-        }
-        ("LogService", "GetLogHistory") => Ok(Some(Value::Function(
-            lua.create_function(|lua, _: MultiValue| lua.create_table())?,
-        ))),
         _ => Ok(None),
     }
 }

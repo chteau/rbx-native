@@ -148,3 +148,44 @@ fn instances_made_round_after_round_are_not_re_entrancy() {
     vm.resume();
     assert_eq!(vm.take_output().lines(), ["heard 12"]);
 }
+
+/// A Play server keeps its own `GetLogHistory` (Studio 0.751: it starts
+/// without the edit session's lines), and `MessageOut` hands handlers the
+/// line's context table as a third argument.
+#[test]
+fn log_history_is_this_vms_output() {
+    let (dom, refs) = place(&[(
+        "Script",
+        "S",
+        "local L = game:GetService('LogService')
+         L.MessageOut:Connect(function(m, t, context)
+             if m == 'a' then print('heard', t.Name, typeof(context)) end
+         end)
+         print('a') warn('b')
+         task.wait()
+         for i, e in L:GetLogHistory() do
+             print(i, e.message, e.messageType.Name, typeof(e.timestamp))
+         end
+         L:ClearOutput()
+         print('cleared', #L:GetLogHistory())",
+    )]);
+    let mut vm = vm(dom);
+    vm.start_script(refs[0]).unwrap();
+    vm.resume();
+    for frame in 1..=3 {
+        vm.set_time(frame as f64 / 60.0);
+        vm.fire(Event::RunService("Heartbeat", vec![1.0 / 60.0]));
+        vm.resume();
+    }
+    let output = vm.take_output();
+    let lines = output.lines();
+    for expected in [
+        "heard MessageOutput table",
+        "1 a MessageOutput number",
+        "2 b MessageWarning number",
+        "3 heard MessageOutput table MessageOutput number",
+        "cleared 0",
+    ] {
+        assert!(lines.iter().any(|l| l == expected), "{expected}: {lines:?}");
+    }
+}

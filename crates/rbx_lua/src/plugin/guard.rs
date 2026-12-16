@@ -39,7 +39,25 @@ const SCRIPT_CLASSES: [&str; 3] = ["Script", "LocalScript", "ModuleScript"];
 /// a subtree holding a script into it; scripts outside the place (the
 /// plugin's own, a loose one it builds) need nothing. A plugin not answered
 /// for yet gets the write refused and the user asked, once, as Studio asks.
+///
+/// A write it lets into the place leaves an undo step pending
+/// (`Shared::pending_step`).
 pub(crate) fn writes(
+    plugin: PluginId,
+    profile: PluginProfile,
+    shared: Rc<RefCell<Shared>>,
+) -> impl Fn(&WeakDom, Ref, Option<Ref>) -> Result<(), String> {
+    let check = checks(plugin, profile, shared.clone());
+    move |dom, referent, child| {
+        let allowed = check(dom, referent, child);
+        if allowed.is_ok() && in_place(dom, referent) {
+            shared.borrow_mut().pending_step = true;
+        }
+        allowed
+    }
+}
+
+fn checks(
     plugin: PluginId,
     profile: PluginProfile,
     shared: Rc<RefCell<Shared>>,

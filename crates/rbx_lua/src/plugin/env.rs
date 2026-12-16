@@ -14,12 +14,14 @@ use mlua::Lua;
 use rbx_dom::Ref;
 
 use super::api::{
-    Context, Manifest, OutputKind, OutputLine, PluginId, PluginProfile, Request, Ui, UiId,
+    Context, HistorySignal, Manifest, OutputKind, OutputLine, PluginId, PluginProfile, Request, Ui,
+    UiId,
 };
 use super::http::Http;
 use crate::ctx::Ctx;
 use crate::engine::{Engine, Host};
 use crate::output::LineKind;
+use crate::LogHistory;
 
 /// One plugin's VM-side state.
 pub(crate) struct Env {
@@ -89,6 +91,14 @@ pub(crate) struct Shared {
     pub(crate) permissions: rbx_permissions::Shared,
     /// Script injection prompts waiting for an answer, by plugin.
     pub(crate) script_prompts: HashMap<PluginId, UiId>,
+    /// The edit DataModel's `GetLogHistory`, shared with the editor.
+    pub(crate) history: LogHistory,
+    /// How many of the history's lines `MessageOut` has gone through.
+    pub(crate) log_seen: u64,
+    /// `ChangeHistoryService` signals waiting for the input to be handled.
+    pub(crate) history_signals: Vec<HistorySignal>,
+    /// The place was edited since the last waypoint (see `change_history`).
+    pub(crate) pending_step: bool,
 }
 
 /// Where HTTP answers used to live in a plugin's settings.
@@ -228,10 +238,12 @@ impl Shared {
     }
 
     pub(crate) fn push_output(&mut self, source: &str, kind: OutputKind, text: impl Into<String>) {
+        let text = text.into();
+        self.history.push(kind.into(), text.clone());
         self.output.push(OutputLine {
             source: source.to_string(),
             kind,
-            text: text.into(),
+            text,
         });
     }
 }
@@ -265,6 +277,10 @@ impl Host for PluginThreads {
             LineKind::Error => OutputKind::Error,
         };
         self.shared.borrow_mut().push_output(&self.name, kind, text);
+    }
+
+    fn log_history(&self) -> Option<crate::LogHistory> {
+        Some(self.shared.borrow().history.clone())
     }
 
     fn is_parked(&self, root: Ref) -> bool {

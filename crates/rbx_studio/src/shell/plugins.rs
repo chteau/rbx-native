@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use rbx_dom::{Change, Ref};
-use rbx_lua::plugin::{GuiEventKind, Input, MouseInput, PluginHost, Ui};
+use rbx_lua::plugin::{GuiEventKind, HistorySignal, Input, MouseInput, PluginHost, Ui};
 
 use super::Shell;
 use crate::command_bar::Feedback;
@@ -93,6 +93,10 @@ pub(crate) struct Plugins {
     /// Plugins found but not run because RbxNative does their job itself
     /// (see `built_in`).
     pub(super) built_in: HashSet<std::path::PathBuf>,
+    /// A dispatch's outcome is being applied: an undo it asked for tells
+    /// the plugins once it is over (see `plugins_history`).
+    dispatching: bool,
+    history_signals: Vec<HistorySignal>,
 }
 
 impl Shell {
@@ -154,6 +158,7 @@ impl Shell {
             super::local_run::owners::cache_dir(),
         );
         host.set_permissions(self.permissions.clone());
+        host.set_log_history(self.output.log_history());
         let mut wasm = Vec::new();
         self.plugins.built_in.clear();
         for plugin in &found {
@@ -251,6 +256,7 @@ impl Shell {
             Input::Mouse(MouseInput::Up(1)) => (false, true),
             _ => (false, false),
         };
+        self.plugins.dispatching = true;
         if commit_before {
             self.commit_plugin_step();
             // A plugin reading a `ScriptDocument` reads the text as typed.
@@ -296,18 +302,53 @@ impl Shell {
             .is_some_and(|host| host.active_plugin().is_some());
         self.viewport
             .update(cx, |view, _| view.set_plugin_mouse(owned));
+        self.plugins.dispatching = false;
+        for signal in std::mem::take(&mut self.plugins.history_signals) {
+            self.plugin_input(Input::History(signal), cx);
+        }
     }
 
     /// Pushes the open plugin undo step, if any (see `step`). Called before
     /// every other history push, undo and redo too, so the step lands below
     /// whatever comes after it.
     pub(super) fn commit_plugin_step(&mut self) {
+        self.commit_plugin_step_named(None);
+    }
+
+    /// [`Shell::commit_plugin_step`] under `name`, a plugin's waypoint.
+    pub(super) fn commit_plugin_step_named(&mut self, name: Option<String>) {
         let history = match self.play.live.local.stash_mut() {
             Some(stash) => &mut stash.history,
             None => &mut self.history,
         };
         if step::commit(&mut self.plugins.step, history) {
+            if let Some(name) = name {
+                history.name_last(name);
+            }
             self.recovery.changed();
+        }
+    }
+
+    /// `FinishRecording(_, Cancel)`: puts back the plugin edits that are
+    /// not a step yet.
+    pub(super) fn cancel_plugin_step(&mut self, cx: &mut Context<Self>) {
+        let Some((before, changes)) = self.plugins.step.take().map(step::Step::into_parts) else {
+            return;
+        };
+        match self.play.live.local.stash_mut() {
+            Some(stash) => stash.dom = before,
+            None => self.install(before, &changes, cx),
+        }
+    }
+
+    /// Tells every plugin's `ChangeHistoryService` that the editor undid,
+    /// redid or recorded something. While an outcome is being applied (a
+    /// plugin's own `:Undo()`), once it is, as Studio defers these too.
+    pub(super) fn plugins_history(&mut self, signal: HistorySignal, cx: &mut Context<Self>) {
+        if self.plugins.dispatching {
+            self.plugins.history_signals.push(signal);
+        } else {
+            self.plugin_input(Input::History(signal), cx);
         }
     }
 
@@ -371,6 +412,7 @@ impl Shell {
         let stash = self.play.live.local.stash();
         // What the cursor is on in a run is the running copy's.
         let mouse = self.plugins.mouse.filter(|_| stash.is_none());
+        let (undo, redo) = stash.map_or(&self.history, |stash| &stash.history).names();
         rbx_lua::plugin::Context {
             now: self.plugins_now(),
             selection: stash
@@ -392,6 +434,9 @@ impl Shell {
             }
             .to_owned(),
             scripts: self.scripts.tabs.all().to_vec(),
+            undo,
+            redo,
+            step_open: self.plugins.step.is_some(),
         }
     }
 

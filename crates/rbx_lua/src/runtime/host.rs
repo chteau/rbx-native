@@ -28,6 +28,7 @@ pub(super) struct CommandBar {
     pub(super) mains: RefCell<Vec<Thread>>,
     /// The first main-thread error since the last resume reported one.
     pub(super) failure: RefCell<Option<LuaError>>,
+    pub(super) history: RefCell<crate::LogHistory>,
 }
 
 impl CommandBar {
@@ -39,6 +40,7 @@ impl CommandBar {
             next_id: Cell::new(0),
             mains: RefCell::default(),
             failure: RefCell::default(),
+            history: RefCell::default(),
         }
     }
 
@@ -46,8 +48,15 @@ impl CommandBar {
         *self.clock.borrow_mut() = clock;
     }
 
+    /// The run's own error, which the editor prints, so it is the history's
+    /// too.
     pub(super) fn fail(&self, error: LuaError) {
-        self.failure.borrow_mut().get_or_insert(error);
+        let mut failure = self.failure.borrow_mut();
+        if failure.is_none() {
+            let text = error.to_string();
+            self.history.borrow().push(crate::MessageType::Error, text);
+            *failure = Some(error);
+        }
     }
 }
 
@@ -62,7 +71,12 @@ impl Host for CommandBar {
     }
 
     fn output(&self, kind: LineKind, text: String) {
+        self.history.borrow().push(kind.into(), text.clone());
         self.output.borrow_mut().push_text(kind, text);
+    }
+
+    fn log_history(&self) -> Option<crate::LogHistory> {
+        Some(self.history.borrow().clone())
     }
 
     fn thread_failed(&self, thread: &Thread, error: LuaError) {

@@ -33,6 +33,9 @@ pub(crate) struct Ctx {
     /// Lets host objects that are instances in Roblox but handles here fill
     /// an `Instance` property; see [`HandleBridge`].
     handles: Rc<RefCell<Option<Rc<dyn HandleBridge>>>>,
+    /// Where `print`/`warn` lines are recorded for `GetLogHistory`, when
+    /// the VM keeps a history (see `log_history`).
+    log: Rc<RefCell<Option<crate::LogHistory>>>,
 }
 
 /// Stands host handles in for instances in `Instance`-typed properties
@@ -121,7 +124,13 @@ impl Ctx {
             tombstones: Rc::default(),
             remains: Rc::default(),
             handles: Rc::default(),
+            log: Rc::default(),
         }
+    }
+
+    /// Records every printed line in `history` from now on.
+    pub(crate) fn record_log(&self, history: crate::LogHistory) {
+        *self.log.borrow_mut() = Some(history);
     }
 
     /// Removes `root` and its subtree from `dom`, as every removal a script
@@ -245,6 +254,9 @@ impl Ctx {
     }
 
     pub(crate) fn print(&self, kind: LineKind, parts: Vec<PrintPart>) {
+        if let Some(history) = &*self.log.borrow() {
+            history.push(kind.into(), crate::printed::text(&parts));
+        }
         self.output.borrow_mut().push(kind, parts);
     }
 }
