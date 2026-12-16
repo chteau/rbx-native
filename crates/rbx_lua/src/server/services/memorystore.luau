@@ -402,6 +402,60 @@ function SERVICE.GetQueue(_, name, timeout)
 	})
 end
 
+-- Snapshots (the MCP `snapshot` and `restore` tools): every structure's
+-- items, queue serial and pending reads, by kind and name.
+local saved = {}
+
+-- A deep copy; `seen` keeps shared tables shared (a queue's pending reads
+-- are keyed by its items).
+local function copy(value, seen)
+	if type(value) ~= "table" then
+		return value
+	end
+	if seen[value] then
+		return seen[value]
+	end
+	local out = {}
+	seen[value] = out
+	for k, v in value do
+		out[copy(k, seen)] = copy(v, seen)
+	end
+	return out
+end
+
+function M.save(name)
+	local all = {}
+	for key, instance in byName do
+		local object = objects[host.id(instance)]
+		all[key] = copy({ items = object.items, reads = object.reads, serial = object.serial }, {})
+	end
+	saved[name] = all
+end
+
+-- Puts `name`'s items back, each expiry and invisibility moved `by`
+-- seconds later so an item has the time left it had then. A structure made
+-- since starts empty again.
+function M.restore(name, by)
+	local all = saved[name] or {}
+	for key, instance in byName do
+		local object = objects[host.id(instance)]
+		local was = copy(all[key] or { items = {}, reads = object.reads and {}, serial = object.serial and 0 }, {})
+		for _, item in was.items do
+			item.expires += by
+			if item.hidden then
+				item.hidden += by
+			end
+		end
+		object.items = was.items
+		object.reads = was.reads
+		object.serial = was.serial
+	end
+end
+
+function M.forget(name)
+	saved[name] = nil
+end
+
 local SORTED_ONLY = { GetRangeAsync = true }
 local HASH_ONLY = { ListItemsAsync = true }
 

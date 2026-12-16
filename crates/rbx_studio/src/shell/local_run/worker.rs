@@ -100,6 +100,8 @@ pub(in crate::shell) struct Side {
     pub(super) slots: Vec<(Slot, Peer)>,
     /// MCP's `execute_luau` and probe questions still running.
     pub(super) asks: Vec<(u64, rbx_lua::Reported)>,
+    /// MCP's snapshots of this run, oldest first.
+    pub(super) snapshots: Vec<super::snapshots::Kept>,
 }
 
 impl Side {
@@ -115,6 +117,7 @@ impl Side {
             joining: false,
             slots: Vec::new(),
             asks: Vec::new(),
+            snapshots: Vec::new(),
         }
     }
 

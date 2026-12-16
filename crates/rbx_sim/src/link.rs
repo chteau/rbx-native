@@ -128,6 +128,11 @@ impl<T> Pipe<T> {
         Ok(())
     }
 
+    /// Drops everything still on the way.
+    pub(crate) fn drop_in_flight(&mut self) {
+        self.flight.clear();
+    }
+
     /// What has arrived by frame `now`, in arrival order.
     pub(crate) fn due(&mut self, now: u64) -> Vec<T> {
         if self.flight.iter().all(|(due, ..)| *due > now) {

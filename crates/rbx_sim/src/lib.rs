@@ -62,5 +62,6 @@ mod video;
 pub use input::{Input, MouseBehavior, Phase, Sensor};
 pub use players::Avatars;
 pub use rbx_lua::{LineKind, Output};
+pub use session::snapshot::{Restored, Snapshot};
 pub use session::{Peer, Session, Teleport, JOIN_AFTER};
 pub use sim::{asset_source, Pacing, Role, Simulation, FRAME_HZ};

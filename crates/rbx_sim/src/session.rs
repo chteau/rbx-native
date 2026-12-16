@@ -24,6 +24,8 @@
 //!   default: what a frame sends is snapshotted as it leaves, so a client
 //!   behind a slow link sees the server's world as it was.
 
+pub mod snapshot;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};

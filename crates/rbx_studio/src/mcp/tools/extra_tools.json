@@ -81,5 +81,115 @@
       "idempotentHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "snapshot",
+    "title": "Snapshot",
+    "description": "rbx-native's own tool, not one of Studio's. Saves the current state under a name and answers with its id, so you can try something and go back with restore. While editing, it's the edited place. During a Local Run playtest (Play or Run), it's the running game: the server's and every client's DataModel, the local DataStores and test purchases, and the MemoryStores. Running Luau threads (their locals, upvalues, connections and waits) can't be saved; see restore for what that means. A Local Run snapshot lasts as long as the run, an edit snapshot until the editor closes. A name already used by a snapshot of the same kind is replaced. Snapshots of a game in the Roblox client aren't possible, use Local Run.",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "description": "What to call it, like \"before boss fight\". Defaults to its id.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Snapshot",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "restore",
+    "title": "Restore Snapshot",
+    "description": "rbx-native's own tool, not one of Studio's. Puts back a snapshot taken with the snapshot tool, by id or name; it can be restored again later. An edit snapshot comes back as one undo step, so Ctrl+Z undoes the restore. A Local Run snapshot is laid over the running game and nothing is re-run: every DataModel, the DataStores and the MemoryStores go back, instances keep their ids (one destroyed since comes back as the same object), scripts keep running and see the restore as ordinary changes (Changed, ChildAdded), and what was in flight between server and clients is dropped. Not restored: state kept only in Luau (a module's tables, a loop's counter, waiting threads), the game clock (it keeps counting; MemoryStore items get back the time to live they had), the experience's live DataStores when Test > Data is Live, and anything outside the game (Output). It needs the same players in the game as when it was taken. The answer lists what was and wasn't restored.",
+    "inputSchema": {
+      "properties": {
+        "snapshot": {
+          "description": "The snapshot's id (from snapshot or list_snapshots) or its name.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id",
+        "snapshot"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Restore Snapshot",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_snapshots",
+    "title": "List Snapshots",
+    "description": "rbx-native's own tool, not one of Studio's. Lists the snapshots you can restore now: edit snapshots, and during a Local Run that run's own, each with its id, name and kind (edit or play); a play snapshot also gives the game time it was taken at and its player count.",
+    "inputSchema": {
+      "properties": {
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "List Snapshots",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_snapshot",
+    "title": "Delete Snapshot",
+    "description": "rbx-native's own tool, not one of Studio's. Forgets a snapshot, by id or name. The place and the game are left as they are.",
+    "inputSchema": {
+      "properties": {
+        "snapshot": {
+          "description": "The snapshot's id (from snapshot or list_snapshots) or its name.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id",
+        "snapshot"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Delete Snapshot",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
   }
 ]

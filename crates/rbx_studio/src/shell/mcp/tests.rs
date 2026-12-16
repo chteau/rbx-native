@@ -67,3 +67,45 @@ fn play_answers() {
     );
     assert_eq!(play_action(false, &Phase::Running), PlayAction::Stop);
 }
+
+/// An edit restore puts back what was changed, removed and added since,
+/// under the same ids, and undoes as one step.
+#[test]
+fn an_edit_restore_is_one_undo_step() {
+    use rbx_dom::{Variant, WeakDom};
+
+    use super::snapshots::lay;
+    use crate::history::{History, DEFAULT_CAP};
+
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let door = dom.new_instance("Part", "Door", Some(workspace));
+    dom.set_property(door, "Transparency", Variant::Float32(0.0))
+        .unwrap();
+    dom.take_changes();
+    let kept = dom.clone();
+
+    dom.set_property(door, "Transparency", Variant::Float32(0.5))
+        .unwrap();
+    let crate_box = dom.new_instance("Folder", "Crate", Some(workspace));
+    dom.remove(door);
+    dom.take_changes();
+    let edited = dom.clone();
+
+    let mut history = History::new(DEFAULT_CAP);
+    history.push(dom.clone());
+    let changes = lay(&mut dom, &kept);
+    assert!(!changes.is_empty());
+    history.record_changes(changes);
+    assert_eq!(
+        dom.get(door).unwrap().properties().get("Transparency"),
+        Some(&Variant::Float32(0.0))
+    );
+    assert_eq!(dom.parent(door), Some(workspace));
+    assert!(dom.get(crate_box).is_none());
+
+    let (previous, _) = history.undo(dom.clone()).expect("one step to undo");
+    assert!(previous.get(door).is_none());
+    assert_eq!(previous.parent(crate_box), edited.parent(crate_box));
+    assert!(history.undo(previous).is_none(), "the restore was one step");
+}
