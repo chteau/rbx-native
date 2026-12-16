@@ -17,7 +17,13 @@ trap 'rm -rf "$work"' EXIT
 curl -fsSL -o "$work/windivert.zip" \
   "https://github.com/basil00/WinDivert/releases/download/v$version/WinDivert-$version-A.zip"
 echo "$sha256  $work/windivert.zip" | sha256sum -c -
-unzip -q "$work/windivert.zip" -d "$work"
+# windows-latest's Git Bash has no unzip anymore; 7z is there (package.sh
+# zips with it too).
+if command -v unzip >/dev/null; then
+  unzip -q "$work/windivert.zip" -d "$work"
+else
+  7z x -y -bso0 -o"$work" "$work/windivert.zip"
+fi
 src="$work/WinDivert-$version-A"
 mkdir -p "$dest"
 cp "$src/x64/WinDivert.dll" "$src/x64/WinDivert64.sys" "$dest/"
