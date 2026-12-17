@@ -828,7 +828,7 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
 
 /// A run's hook called from a method: Luau hands the script the hook's own
 /// message, without the traceback mlua adds on the way through Rust.
-fn untraced(error: mlua::Error) -> mlua::Error {
+pub(crate) fn untraced(error: mlua::Error) -> mlua::Error {
     match error {
         mlua::Error::RuntimeError(message) => mlua::Error::RuntimeError(
             message

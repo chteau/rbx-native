@@ -25,3 +25,23 @@ fn cframe_round_trips_through_a_pose() {
         );
     }
 }
+
+#[test]
+fn a_weld_constraint_saved_off_does_not_weld() {
+    use rbx_dom::{Variant, WeakDom};
+    use rbx_reflection::ReflectionDatabase;
+
+    let db = ReflectionDatabase::embedded();
+    let mut dom = WeakDom::new();
+    let a = dom.new_instance("Part", "A", None);
+    let b = dom.new_instance("Part", "B", None);
+    let weld = dom.new_instance("WeldConstraint", "Weld", None);
+    dom.set_property(weld, "Part0", Variant::Ref(a)).unwrap();
+    dom.set_property(weld, "Part1", Variant::Ref(b)).unwrap();
+    let read = |dom: &WeakDom| super::Joint::read(dom, &db, dom.get(weld).unwrap()).is_some();
+
+    dom.set_property(weld, "State", Variant::Int32(3)).unwrap();
+    assert!(read(&dom));
+    dom.set_property(weld, "State", Variant::Int32(0)).unwrap();
+    assert!(!read(&dom));
+}

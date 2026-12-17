@@ -50,7 +50,12 @@ pub fn pivot(dom: &WeakDom, db: &ReflectionDatabase, reference: Ref) -> Option<C
     if let Some(primary) = primary_part(dom, db, reference) {
         return pivot(dom, db, primary);
     }
-    if let Some(Variant::CFrame(world)) = instance.properties().get(WORLD_PIVOT) {
+    // A file saves it as `WorldPivotData`, an edit here as `WorldPivot`.
+    if let Some(Variant::CFrame(world) | Variant::OptionalCFrame(Some(world))) = instance
+        .properties()
+        .get(WORLD_PIVOT)
+        .or_else(|| instance.properties().get("WorldPivotData"))
+    {
         return Some(*world);
     }
     bounds_centre(dom, db, reference, &IDENTITY.rotation)
