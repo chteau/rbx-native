@@ -343,3 +343,56 @@ fn resolved_maps_change_when_a_material_joins_the_scene() {
 
 #[path = "tests/alpha.rs"]
 mod alpha;
+
+// `SetBaseMaterialOverride(Wood, "Rocky")` with `Rocky` based on Rock leaves
+// wood alone in Studio 0.751; only a variant of the overridden material counts.
+#[test]
+fn a_substitution_only_takes_a_variant_of_its_own_material() {
+    let dom = service_dom(
+        &[
+            ("WoodName", Variant::String("Rocky".into())),
+            ("RockName", Variant::String("Rocky".into())),
+        ],
+        &[("Rocky", variant_maps())],
+    );
+    let mut catalog = built(&dom);
+
+    let wood = slot(&mut catalog, &material_of("Wood"));
+    let rock = slot(&mut catalog, &material_of("Rock"));
+
+    assert_eq!(rock.studs_per_tile, 9.1);
+    assert_ne!(wood.studs_per_tile, 9.1);
+    assert_ne!(wood.layer, rock.layer);
+}
+
+// Studio finds the variant through a `Folder` under the service too.
+#[test]
+fn a_substitution_finds_a_variant_nested_under_the_service() {
+    let mut dom = service_dom(&[("RockName", Variant::String("Deep".into()))], &[]);
+    let service = dom.root_refs()[0];
+    let folder = dom.new_instance("Folder", "Folder", Some(service));
+    let deep = dom.new_instance(MATERIAL_VARIANT, "Deep", Some(folder));
+    for (name, value) in variant_maps() {
+        dom.set_property(deep, name, value).unwrap();
+    }
+    let mut catalog = built(&dom);
+
+    assert_eq!(slot(&mut catalog, &material_of("Rock")).studs_per_tile, 9.1);
+}
+
+// A part naming a variant that isn't there still gets the service's one.
+#[test]
+fn a_part_naming_a_missing_variant_falls_back_to_the_substitution() {
+    let dom = service_dom(
+        &[("RockName", Variant::String("Rocky".into()))],
+        &[("Rocky", variant_maps())],
+    );
+    let mut catalog = built(&dom);
+    let mut properties = material_of("Rock");
+    properties.insert(
+        "MaterialVariantSerialized".to_string(),
+        Variant::String("Missing".to_string()),
+    );
+
+    assert_eq!(slot(&mut catalog, &properties).studs_per_tile, 9.1);
+}

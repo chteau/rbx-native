@@ -172,6 +172,10 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
         let Some(descriptor) = ctx.database().resolve_property(instance.class(), name) else {
             return Ok(false);
         };
+        // Hidden from scripts both ways, as `get` has it.
+        if descriptor.tags.iter().any(|tag| tag == "NotScriptable") {
+            return Ok(false);
+        }
         if !descriptor.script_writable {
             return Err(mlua::Error::runtime(format!(
                 "The current thread cannot write '{}' (lacking capability NotAccessible)",

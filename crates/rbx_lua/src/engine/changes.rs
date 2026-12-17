@@ -167,7 +167,7 @@ impl Firing<'_> {
         }
         // The log holds the spelling a file stores (`size`,
         // `Color3uint8`); a script hears `Size`, `Color`.
-        let (name, value_object) = {
+        let (name, value_object, hidden) = {
             let dom = ctx.dom();
             let instance = dom.get(referent);
             let name = instance.map_or_else(
@@ -176,8 +176,16 @@ impl Firing<'_> {
             );
             let value_object =
                 instance.is_some_and(|i| ctx.database().is_subclass_of(i.class(), "ValueBase"));
-            (name, value_object)
+            // A property scripts can't see (`MaterialService.BrickName`,
+            // which `SetBaseMaterialOverride` writes) fires no `Changed`.
+            let hidden = instance
+                .and_then(|i| ctx.database().resolve_property(i.class(), &name))
+                .is_some_and(|d| d.tags.iter().any(|tag| tag == "NotScriptable"));
+            (name, value_object, hidden)
         };
+        if hidden {
+            return Ok(());
+        }
         // A value object's `Changed` passes the new `Value` instead of a
         // property name, and fires for nothing else.
         if value_object {
