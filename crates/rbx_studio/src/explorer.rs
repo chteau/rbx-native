@@ -62,6 +62,11 @@ const UI_ROOT_CLASSES: [&str; 3] = ["ScreenGui", "BillboardGui", "SurfaceGui"];
 struct Node {
     id: u32,
     class: String,
+    /// `explorer_order` of `class`, looked up once here rather than on
+    /// every comparison of a sort: a run that adds or removes an instance
+    /// rebuilds the tree, and on a big place those lookups were a quarter
+    /// of it.
+    order: i32,
     name: String,
     /// This instance's own `crate::folder_colors::path_of`: computed once
     /// here rather than re-walked per row, since only `items` (building the
@@ -404,6 +409,7 @@ fn node(dom: &WeakDom, reference: Ref, parent_path: &str) -> Option<Node> {
     };
     Some(Node {
         id: reference.value(),
+        order: explorer_order(instance.class()),
         class: instance.class().to_string(),
         name,
         children,
@@ -464,8 +470,8 @@ fn explorer_order(class: &str) -> i32 {
 /// real Studio's Explorer on one place holding each of these.
 fn sort_children(children: &mut [Node]) {
     children.sort_by(|left, right| {
-        explorer_order(&left.class)
-            .cmp(&explorer_order(&right.class))
+        left.order
+            .cmp(&right.order)
             .then_with(|| left.name.as_bytes().cmp(right.name.as_bytes()))
     });
 }

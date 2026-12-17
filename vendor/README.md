@@ -273,9 +273,12 @@ frame, read back from the viewer's own GPU device):
   the start of the next draw: one more whole-frame copy per frame. Writes
   are queue-ordered, so they still land before the frame that draws them.
 
-Tested in the file's own test module (`a_whole_frame_replaced_reuses_its_texture`),
-which runs on a GPU outside the workspace (`cargo test` in a copy of the
-crate). Re-apply both when upgrading with `gpui-pre`.
+Tested in the file's own test module (`a_whole_frame_replaced_reuses_its_texture`).
+The crate's tests don't run in the workspace, and as published its other
+test modules don't build (they want a font file and `naga` it doesn't
+ship), so run them in a copy of the crate with those modules cut off and
+a `[workspace]` table added: `cargo test --lib wgpu_atlas`, on a machine
+with a GPU. Re-apply both when upgrading with `gpui-pre`.
 
 ## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
 
