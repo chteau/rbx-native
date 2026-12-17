@@ -383,3 +383,66 @@ fn explosion_hits_breaks_and_goes() {
         &["hits A@2 B@3 true true", "gone true"],
     );
 }
+
+/// An R15-shaped rig whose Motor6Ds are swapped for AnimationConstraint
+/// muscles over limited BallSocketConstraints, its limbs overlapping at
+/// every joint as an R15's do, stands on a baseplate: nothing launches
+/// (it went 190 studs up when the jointed parts collided).
+#[test]
+fn an_active_ragdoll_rig_stands() {
+    expect(
+        r#"
+        local function part(name, size, y, x)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = name, size, Vector3.new(x or 0, y, 0)
+            p.Anchored = name == "Base"
+            p.Parent = workspace
+            return p
+        end
+        part("Base", Vector3.new(50, 1, 50), 0)
+        local upper = part("UpperTorso", Vector3.new(2, 1.6, 1), 4.2)
+        local parts = { upper }
+        local function joint(parent, child, at)
+            local a0 = Instance.new("Attachment")
+            a0.Position = parent.CFrame:PointToObjectSpace(at)
+            a0.Parent = parent
+            local a1 = Instance.new("Attachment")
+            a1.Position = child.CFrame:PointToObjectSpace(at)
+            a1.Parent = child
+            local socket = Instance.new("BallSocketConstraint")
+            socket.LimitsEnabled, socket.TwistLimitsEnabled = true, true
+            socket.Attachment0, socket.Attachment1, socket.Parent = a0, a1, child
+            local muscle = Instance.new("AnimationConstraint")
+            muscle.Attachment0, muscle.Attachment1, muscle.Parent = a0, a1, child
+            table.insert(parts, child)
+        end
+        joint(upper, part("LowerTorso", Vector3.new(2, 0.8, 1), 3.2), Vector3.new(0, 3.4, 0))
+        joint(upper, part("Head", Vector3.new(1.2, 1.2, 1.2), 5.5), Vector3.new(0, 5, 0))
+        for _, side in { -1, 1 } do
+            local x = 1.4 * side
+            local arm = part("UpperArm", Vector3.new(1, 1.2, 1), 4.4, x)
+            joint(upper, arm, Vector3.new(x, 4.8, 0))
+            local fore = part("LowerArm", Vector3.new(1, 1.2, 1), 3.3, x)
+            joint(arm, fore, Vector3.new(x, 3.8, 0))
+            joint(fore, part("Hand", Vector3.new(1, 0.4, 1), 2.6, x), Vector3.new(x, 2.7, 0))
+            local lower = parts[2]
+            local thigh = part("UpperLeg", Vector3.new(1, 1.2, 1), 2.4, 0.5 * side)
+            joint(lower, thigh, Vector3.new(0.5 * side, 2.9, 0))
+            local shin = part("LowerLeg", Vector3.new(1, 1.2, 1), 1.3, 0.5 * side)
+            joint(thigh, shin, Vector3.new(0.5 * side, 1.8, 0))
+            joint(shin, part("Foot", Vector3.new(1, 0.4, 1), 0.75, 0.5 * side), Vector3.new(0.5 * side, 0.85, 0))
+        end
+        local highest, fastest = 0, 0
+        for _ = 1, 120 do
+            task.wait()
+            for _, p in parts do
+                highest = math.max(highest, p.Position.Y)
+                fastest = math.max(fastest, p.AssemblyLinearVelocity.Magnitude)
+            end
+        end
+        print("launched", highest > 7, fastest > 30)
+        "#,
+        3.0,
+        &["launched false false"],
+    );
+}

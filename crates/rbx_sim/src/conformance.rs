@@ -867,6 +867,55 @@ pub const TESTS: &[Test] = &[
         // were 6 and 15 frames apart.
         tolerance: &[("*.frames", 10.0)],
     },
+    Test {
+        name: "SocketTouching",
+        source: include_str!("../conformance/tests/SocketTouching.luau"),
+        tolerance: &[("*", 0.15)],
+    },
+    Test {
+        name: "SocketFree",
+        source: include_str!("../conformance/tests/SocketFree.luau"),
+        tolerance: &[("*", 2.0)],
+    },
+    Test {
+        name: "SocketDrives",
+        source: include_str!("../conformance/tests/SocketDrives.luau"),
+        tolerance: &[("*_tilt_*", 3.0), ("*_wx_*", 0.1)],
+    },
+    Test {
+        name: "AnimationConstraint",
+        source: include_str!("../conformance/tests/AnimationConstraint.luau"),
+        tolerance: &[("*", 0.15), ("*_rz_*", 3.0)],
+    },
+    Test {
+        name: "AngularImpulse",
+        source: include_str!("../conformance/tests/AngularImpulse.luau"),
+        tolerance: &[("*", 0.05), ("motor_rz_*", 0.5)],
+    },
+    Test {
+        name: "SocketLimits",
+        source: include_str!("../conformance/tests/SocketLimits.luau"),
+        tolerance: &[("*", 0.15), ("*_fastest", 1.0)],
+    },
+    Test {
+        name: "ActiveRagdoll",
+        source: include_str!("../conformance/tests/ActiveRagdoll.luau"),
+        // How fast the arm got there is only a launch check: Roblox's own
+        // passes spread over 20 stud/s.
+        tolerance: &[("*", 0.15), ("*_rz_*", 1.0), ("*_fastest", 15.0)],
+    },
+    Test {
+        name: "HingeDoor",
+        source: include_str!("../conformance/tests/HingeDoor.luau"),
+        tolerance: &[("*", 5.0)],
+    },
+    Test {
+        name: "SocketThrough",
+        source: include_str!("../conformance/tests/SocketThrough.luau"),
+        // The arm's first swing moves a few degrees between recordings
+        // (-74.1 and -76.8 at its furthest), with the frame the push lands.
+        tolerance: &[("*", 5.0), ("bar_apart", 1.0)],
+    },
 ];
 
 /// Tests of `Workspace.AuthorityMode` `Server`: they go in a place of their

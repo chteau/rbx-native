@@ -885,6 +885,9 @@ pub struct World {
     constraints: Vec<constraints::Constraint>,
     /// Bodies a constraint acts on: always at 240 Hz.
     constrained: HashSet<RigidBodyHandle>,
+    /// A fixed body with no colliders, the world end of the joints that
+    /// carry a one-sided drive's torque.
+    ground: Option<RigidBodyHandle>,
     terrain: TerrainColliders,
 }
 
@@ -940,6 +943,7 @@ impl World {
             events: Events::default(),
             constraints: Vec::new(),
             constrained: HashSet::new(),
+            ground: None,
             terrain: TerrainColliders::default(),
         }
     }
