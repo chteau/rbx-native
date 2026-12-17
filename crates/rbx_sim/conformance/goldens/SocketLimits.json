@@ -1,0 +1,113 @@
+{
+  "passes": 5,
+  "raw": [
+    {
+      "hinge_dy_30": -0.54,
+      "hinge_dy_72": -0.54,
+      "hinge_fastest": 11.8,
+      "hinge_free_dy_30": -1.31,
+      "hinge_free_dy_72": -1.38,
+      "hinge_free_fastest": 19.8,
+      "socket_dy_30": -0.77,
+      "socket_dy_72": -0.77,
+      "socket_fastest": 13.9,
+      "socket_free_dy_30": -1.31,
+      "socket_free_dy_72": -1.38,
+      "socket_free_fastest": 19.8
+    },
+    {
+      "hinge_dy_30": -0.54,
+      "hinge_dy_72": -0.54,
+      "hinge_fastest": 11.8,
+      "hinge_free_dy_30": -1.31,
+      "hinge_free_dy_72": -1.38,
+      "hinge_free_fastest": 19.8,
+      "socket_dy_30": -0.77,
+      "socket_dy_72": -0.77,
+      "socket_fastest": 13.9,
+      "socket_free_dy_30": -1.31,
+      "socket_free_dy_72": -1.38,
+      "socket_free_fastest": 19.8
+    },
+    {
+      "hinge_dy_30": -0.54,
+      "hinge_dy_72": -0.54,
+      "hinge_fastest": 11.8,
+      "hinge_free_dy_30": -1.35,
+      "hinge_free_dy_72": -1.4,
+      "hinge_free_fastest": 19.7,
+      "socket_dy_30": -0.77,
+      "socket_dy_72": -0.77,
+      "socket_fastest": 13.9,
+      "socket_free_dy_30": -1.31,
+      "socket_free_dy_72": -1.38,
+      "socket_free_fastest": 19.8
+    },
+    {
+      "hinge_dy_30": -0.54,
+      "hinge_dy_72": -0.54,
+      "hinge_fastest": 12.3,
+      "hinge_free_dy_30": -1.35,
+      "hinge_free_dy_72": -1.4,
+      "hinge_free_fastest": 19.7,
+      "socket_dy_30": -0.77,
+      "socket_dy_72": -0.77,
+      "socket_fastest": 14.4,
+      "socket_free_dy_30": -1.35,
+      "socket_free_dy_72": -1.4,
+      "socket_free_fastest": 19.7
+    },
+    {
+      "hinge_dy_30": -0.54,
+      "hinge_dy_72": -0.54,
+      "hinge_fastest": 12.3,
+      "hinge_free_dy_30": -1.35,
+      "hinge_free_dy_72": -1.4,
+      "hinge_free_fastest": 19.7,
+      "socket_dy_30": -0.77,
+      "socket_dy_72": -0.77,
+      "socket_fastest": 14.4,
+      "socket_free_dy_30": -1.35,
+      "socket_free_dy_72": -1.4,
+      "socket_free_fastest": 19.7
+    }
+  ],
+  "result": {
+    "hinge_dy_30": -0.54,
+    "hinge_dy_72": -0.54,
+    "hinge_fastest": 11.8,
+    "hinge_free_dy_30": -1.35,
+    "hinge_free_dy_72": -1.4,
+    "hinge_free_fastest": 19.7,
+    "socket_dy_30": -0.77,
+    "socket_dy_72": -0.77,
+    "socket_fastest": 13.9,
+    "socket_free_dy_30": -1.31,
+    "socket_free_dy_72": -1.38,
+    "socket_free_fastest": 19.8
+  },
+  "source": "real Roblox server, place 91999266447328 version 71, joined with Sober",
+  "spread": {
+    "hinge_dy_30": 0.0,
+    "hinge_dy_72": 0.0,
+    "hinge_fastest": 0.5,
+    "hinge_free_dy_30": 0.040000000000000036,
+    "hinge_free_dy_72": 0.020000000000000018,
+    "hinge_free_fastest": 0.10000000000000142,
+    "socket_dy_30": 0.0,
+    "socket_dy_72": 0.0,
+    "socket_fastest": 0.5,
+    "socket_free_dy_30": 0.040000000000000036,
+    "socket_free_dy_72": 0.020000000000000018,
+    "socket_free_fastest": 0.10000000000000142
+  },
+  "status": "recorded",
+  "known_gaps": {
+    "hinge_free_dy_30": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "hinge_free_dy_72": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "hinge_free_fastest": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "socket_free_dy_30": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "socket_free_dy_72": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "socket_free_fastest": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours"
+  }
+}
