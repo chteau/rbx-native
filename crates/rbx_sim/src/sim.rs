@@ -66,6 +66,8 @@ const STRUCTURAL: &[&str] = &[
     "Attachment0",
     "Attachment1",
     "Enabled",
+    // `WeldConstraint.Enabled`, as files and scripts save it.
+    "State",
 ];
 
 /// A place running headless.
