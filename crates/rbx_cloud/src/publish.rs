@@ -36,11 +36,10 @@ impl Client {
             content: FileContent::Bytes(bytes),
         };
         let boundary = boundary(bytes);
-        let (length, body) = multipart(&request, &file, &boundary)
-            .map_err(|err| CloudError::Transport(err.to_string()))?;
         let content_type = format!("multipart/form-data; boundary={boundary}");
-        let response =
-            self.upload_stream_raw(&url, Auth::Session, true, &content_type, length, body)?;
+        let response = self.upload_stream_raw(&url, Auth::Session, true, &content_type, || {
+            multipart(&request, &file, &boundary)
+        })?;
         let done = self.wait_operation(answer(&url, response)?)?;
         if mode == PublishMode::Published && done.get("isPublished") != Some(&true.into()) {
             return Err(CloudError::UnexpectedShape(

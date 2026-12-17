@@ -40,6 +40,37 @@ fn script_read_numbers_lines_as_studio_does_and_reads_a_range() {
     assert!(failed);
 }
 
+/// Lines and the flag exactly as MCP clients have sent them: numbers as
+/// floats or strings, the flag as a string.
+#[test]
+fn script_read_takes_a_range_in_every_shape_clients_send() {
+    let dom = place();
+    for arguments in [
+        r#"{"target_file":"game.ServerScriptService.GameLoop","should_read_entire_file":false,"start_line_one_indexed":2,"end_line_one_indexed_inclusive":3}"#,
+        r#"{"target_file":"game.ServerScriptService.GameLoop","should_read_entire_file":false,"start_line_one_indexed":2.0,"end_line_one_indexed_inclusive":3.0}"#,
+        r#"{"target_file":"game.ServerScriptService.GameLoop","should_read_entire_file":"false","start_line_one_indexed":"2","end_line_one_indexed_inclusive":"3"}"#,
+    ] {
+        let arguments: serde_json::Value = serde_json::from_str(arguments).unwrap();
+        let (failed, text) = run(&dom, "script_read", arguments.clone());
+        assert!(!failed, "{arguments}: {text}");
+        assert_eq!(
+            text, "     2\u{2192}print(\"Round start\")\n     3\u{2192}rounds += 1",
+            "{arguments}"
+        );
+    }
+    let (failed, _) = run(
+        &dom,
+        "script_read",
+        json!({
+            "target_file": GAME_LOOP,
+            "should_read_entire_file": false,
+            "start_line_one_indexed": 1.5,
+            "end_line_one_indexed_inclusive": "x",
+        }),
+    );
+    assert!(failed, "a fraction or a word is no line number");
+}
+
 #[test]
 fn script_read_takes_an_unwritten_script_as_empty_and_refuses_the_rest() {
     let dom = place();
