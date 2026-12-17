@@ -16,6 +16,9 @@ rbx_assets = { path = "../rbx_assets" }
 rbx_materials = { path = "../rbx_materials" }
 # The FloatCurve/MarkerCurve key bytes (`ValuesAndTimes`) and curve maths.
 rbx_animation = { path = "../rbx_animation" }
+# Terrain's methods: the voxel grid and its `SmoothGrid`/`PhysicsGrid` codecs,
+# shared by Local Run and Edit.
+rbx_terrain = { path = "../rbx_terrain" }
 glam = "0.33"
 rbx_reflection = { path = "../rbx_reflection" }
 # Plugin host: plugins ship as .rbxm/.rbxmx models, keep settings as JSON,

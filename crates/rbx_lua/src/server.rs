@@ -23,7 +23,7 @@ mod remote;
 mod report;
 mod services;
 mod styles;
-mod terrain;
+pub(crate) mod terrain;
 #[cfg(test)]
 mod tests;
 mod tween;
@@ -64,7 +64,7 @@ pub use services::{
     LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,
     TextMeasure, UserSettings, WebSession,
 };
-pub use terrain::{TerrainOp, TerrainReply};
+pub use terrain::{voxels as terrain_voxels, TerrainOp, TerrainReply};
 
 /// Roblox's message for a script that ran too long without yielding.
 const TIMEOUT: &str = "Script timeout: exhausted allowed execution time";

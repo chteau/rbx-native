@@ -7191,6 +7191,7 @@ dependencies = [
  "rbx_net",
  "rbx_permissions",
  "rbx_reflection",
+ "rbx_terrain",
  "rbx_xml",
  "serde",
  "serde_json",

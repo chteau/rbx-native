@@ -418,8 +418,14 @@ impl Hooks for PluginHooks {
         if let Some(value) = events::index(lua, ctx, referent, class, key)? {
             return Ok(Some(value));
         }
-        // Editables work in Edit as in Studio, no Local Run needed.
+        // Editables and terrain edits work in Edit as in Studio, no Local
+        // Run needed.
         match class {
+            "Terrain" => {
+                if let Some(value) = crate::server::terrain::edit_member(lua, ctx, key)? {
+                    return Ok(Some(value));
+                }
+            }
             "AssetService" | "MeshPart" => {
                 let editables = std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?);
                 let found = match class {
@@ -742,6 +748,19 @@ mod tests {
         let seen: Vec<String> = vm.get("seen");
         assert!(seen.contains(&"Size".to_owned()), "{seen:?}");
         assert!(seen.contains(&"Color".to_owned()), "{seen:?}");
+    }
+
+    #[test]
+    fn a_plugin_edits_terrain_in_edit() {
+        let vm = setup(|dom| {
+            let ws = dom.new_instance("Workspace", "Workspace", None);
+            vec![("t", dom.new_instance("Terrain", "Terrain", Some(ws)))]
+        });
+        vm.run(
+            "t:FillRegion(Region3.new(Vector3.zero, Vector3.one * 8), 4, Enum.Material.Rock) \
+             n = t:CountCells()",
+        );
+        assert_eq!(vm.get::<i64>("n"), 8);
     }
 
     #[test]
