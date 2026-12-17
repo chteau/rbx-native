@@ -25,8 +25,8 @@ use crate::textures::asset_uri;
 mod variant;
 
 pub use variant::set_variant_alpha_modes;
-use variant::variant;
 pub(crate) use variant::VariantAlpha;
+use variant::{base_of, variant};
 
 const MATERIAL_SERVICE: &str = "MaterialService";
 const MATERIAL_VARIANT: &str = "MaterialVariant";
@@ -77,7 +77,9 @@ pub(super) struct Service {
     /// Material name -> variant name, only where they differ (`WoodName =
     /// "MyWood"`); a service that leaves `WoodName = "Wood"` overrides nothing.
     overrides: HashMap<String, String>,
-    variants: HashMap<String, Def>,
+    /// Keyed by base material and name: a variant only stands in for the
+    /// material it is based on, wherever it sits under the service.
+    variants: HashMap<(String, String), Def>,
     /// The service and every variant in it, so a reader can tell an edit
     /// to one of them from any other.
     pub(super) referents: HashSet<Ref>,
@@ -274,15 +276,18 @@ impl Service {
     /// The variant a part draws with: the one it names, else the one the
     /// service substitutes for its material. A part naming a variant wins
     /// over the service-wide substitution, which is what Studio does:
-    /// `MaterialVariantSerialized` is per part.
+    /// `MaterialVariantSerialized` is per part. Either only counts when its
+    /// `BaseMaterial` is the part's material (Studio ignores
+    /// `SetBaseMaterialOverride(Wood, "BrickVariant")`), and a name nothing
+    /// matches falls through to the substitution.
     fn variant_for(&self, material: &str, properties: &BTreeMap<String, Variant>) -> Option<&Def> {
-        let named = properties
+        let find = |name: &str| self.variants.get(&(material.to_owned(), name.to_owned()));
+        properties
             .get("MaterialVariantSerialized")
             .and_then(asset_uri)
-            .filter(|text| !text.is_empty());
-        named
-            .or_else(|| self.overrides.get(material).map(String::as_str))
-            .and_then(|variant| self.variants.get(variant))
+            .filter(|text| !text.is_empty())
+            .and_then(find)
+            .or_else(|| self.overrides.get(material).and_then(|name| find(name)))
     }
 
     /// The maps of the variant a part with these properties draws with;
@@ -381,7 +386,8 @@ pub(super) fn service(dom: &WeakDom, database: &ReflectionDatabase, alpha_modes:
         }
     }
 
-    for &child in instance.children() {
+    // Studio finds a variant anywhere under the service, a `Folder` included.
+    for child in super::descendants_of(dom, referent).skip(1) {
         let Some(child_instance) = dom.get(child) else {
             continue;
         };
@@ -389,9 +395,13 @@ pub(super) fn service(dom: &WeakDom, database: &ReflectionDatabase, alpha_modes:
             continue;
         }
         service.referents.insert(child);
+        let properties = child_instance.properties();
         service.variants.insert(
-            child_instance.name().to_string(),
-            variant(child_instance.properties(), database, alpha_modes),
+            (
+                base_of(properties, database).to_owned(),
+                child_instance.name().to_owned(),
+            ),
+            variant(properties, database, alpha_modes),
         );
     }
 

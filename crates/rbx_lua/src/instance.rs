@@ -632,6 +632,12 @@ impl UserData for LuaInstance {
             if let Some(value) = crate::csg::script::member(lua, &this.ctx, &this.class()?, &key)? {
                 return Ok(value);
             }
+            let class = this.class()?;
+            let value =
+                crate::material_service::member(lua, &this.ctx, this.referent, &class, &key)?;
+            if let Some(value) = value {
+                return Ok(value);
+            }
             let child = tree::find_child(&this.ctx.dom(), this.referent, &key, false);
             if child.is_none() {
                 if let Some(alias) = crate::compat::lowercase_method(lua, &key)? {

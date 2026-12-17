@@ -23,6 +23,7 @@ pub mod leaks;
 mod log_history;
 mod lua_enum;
 mod luau;
+mod material_service;
 mod not_creatable;
 mod output;
 mod particles;
