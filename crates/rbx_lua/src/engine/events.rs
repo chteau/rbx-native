@@ -382,7 +382,24 @@ fn signal_getter(lua: &Lua, referent: Ref, prefix: &'static str) -> Result<Value
 fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<Option<Value>> {
     let ctx = ctx.clone();
     let f = match key {
-        "GetPropertyChangedSignal" => return signal_getter(lua, referent, "Changed").map(Some),
+        // Studio refuses a property scripts can't see
+        // (`MaterialService.BrickName`), which never fires anyway.
+        "GetPropertyChangedSignal" => {
+            lua.create_function(move |_, (_this, name): (Value, String)| {
+                let hidden = {
+                    let dom = ctx.dom();
+                    dom.get(referent)
+                        .and_then(|i| ctx.database().resolve_property(i.class(), &name))
+                        .is_some_and(|d| d.tags.iter().any(|tag| tag == "NotScriptable"))
+                };
+                if hidden {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} is not a scriptable property."
+                    )));
+                }
+                Ok(LuaSignal(instance_key(referent, format!("Changed:{name}"))))
+            })?
+        }
         "GetAttributeChangedSignal" => {
             return signal_getter(lua, referent, "AttributeChanged").map(Some)
         }
