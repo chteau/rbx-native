@@ -92,6 +92,68 @@ fn a_cached_view_sits_out_other_views_frames_but_not_a_change_to_what_it_read(
     assert_eq!(renders.get(), first + 1, "a change to what it read did not");
 }
 
+/// Stands in for a dock with a text field: `gpui-component`'s `Input`
+/// notifies the window's root every time it renders.
+struct Field {
+    state: Entity<State>,
+    renders: Rc<Cell<u32>>,
+}
+
+impl Render for Field {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.state.update(cx, |_, cx| cx.notify());
+        self.renders.set(self.renders.get() + 1);
+        div().size_4()
+    }
+}
+
+struct FieldRoot {
+    field: Entity<Field>,
+    frame: Entity<Frame>,
+}
+
+impl Render for FieldRoot {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(
+                self.field
+                    .clone()
+                    .cached(StyleRefinement::default().size_4()),
+            )
+            .child(self.frame.clone())
+    }
+}
+
+/// A notify the dock makes while it renders is not a change for the next
+/// frame: counted, every viewport frame rebuilt every dock with a text field.
+#[gpui_kit::test]
+fn a_notify_made_while_drawing_does_not_rebuild_the_view_next_frame(cx: &mut TestAppContext) {
+    let renders = Rc::new(Cell::new(0));
+    let state = cx.new(|_| State);
+    let (root, cx) = cx.add_window_view({
+        let (renders, state) = (renders.clone(), state.clone());
+        move |_, cx| FieldRoot {
+            field: cx.new(|_| Field { state, renders }),
+            frame: cx.new(|_| Frame),
+        }
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|window, cx| window.draw(cx).clear(cx));
+    draw(cx);
+    let first = renders.get();
+
+    let frame = root.read_with(cx, |root, _| root.frame.clone());
+    for _ in 0..3 {
+        frame.update(cx, |_, cx| cx.notify());
+        draw(cx);
+    }
+    assert_eq!(renders.get(), first, "its own notify rebuilt the dock");
+
+    state.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    assert_eq!(renders.get(), first + 1, "a notify from outside did not");
+}
+
 /// A bar as tall as its rows, which live in `Rows`.
 struct Rows(usize);
 
