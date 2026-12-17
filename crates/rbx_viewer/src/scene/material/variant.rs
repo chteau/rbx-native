@@ -59,6 +59,19 @@ pub(super) fn alpha_modes() -> bool {
     VARIANT_ALPHA_MODES.load(Ordering::Relaxed)
 }
 
+/// The `Enum.Material` name a `MaterialVariant` stands in for.
+pub(super) fn base_of<'a>(
+    properties: &BTreeMap<String, Variant>,
+    database: &'a ReflectionDatabase,
+) -> &'a str {
+    match properties.get("BaseMaterial") {
+        Some(&Variant::Enum(value)) => database
+            .enum_name(MATERIAL_ENUM, value)
+            .unwrap_or(DEFAULT_MATERIAL),
+        _ => DEFAULT_MATERIAL,
+    }
+}
+
 /// One `MaterialVariant`: its own maps over its `BaseMaterial`'s flavour.
 ///
 /// Maps it leaves empty stay empty rather than falling back to the base
@@ -69,12 +82,7 @@ pub(super) fn variant(
     database: &ReflectionDatabase,
     alpha_modes: bool,
 ) -> Def {
-    let base = match properties.get("BaseMaterial") {
-        Some(&Variant::Enum(value)) => database
-            .enum_name(MATERIAL_ENUM, value)
-            .unwrap_or(DEFAULT_MATERIAL),
-        _ => DEFAULT_MATERIAL,
-    };
+    let base = base_of(properties, database);
     let studs_per_tile = match properties.get("StudsPerTile") {
         Some(&Variant::Float32(studs)) if studs > 0.0 => studs,
         Some(&Variant::Float64(studs)) if studs > 0.0 => studs as f32,
