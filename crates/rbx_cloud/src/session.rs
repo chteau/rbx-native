@@ -9,7 +9,8 @@
 //! - a signed request never follows a redirect, so a `Location` can't take
 //!   the cookie anywhere else;
 //! - one CSRF token is kept per session and refreshed from the `403` +
-//!   `x-csrf-token` answer Roblox gives a stale one ([`after`]);
+//!   `x-csrf-token` answer Roblox gives a stale one ([`after`]); the
+//!   caller sends the request once more with it;
 //! - a `401` marks the session refused ([`crate::expiry`]), which brings
 //!   the editor's sign-in back.
 //!
@@ -77,11 +78,22 @@ pub fn may_carry(session: &SessionCookie, url: &str) -> bool {
     uri.scheme_str() == Some("https") && roblox && port
 }
 
-/// `request` to `url` signed with `session`: the cookie, the CSRF token
+/// The CSRF token a request signed now carries: hand it to [`sign`], then
+/// to [`after`] with the answer.
+pub(crate) fn token(session: &SessionCookie) -> String {
+    session
+        .csrf
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// `request` to `url` signed with `session`: the cookie, the CSRF `token`
 /// when one is known, and no redirects. Refuses a host [`may_carry`] does
 /// not allow.
 pub(crate) fn sign<B>(
     session: &SessionCookie,
+    token: &str,
     url: &str,
     request: ureq::RequestBuilder<B>,
 ) -> Result<ureq::RequestBuilder<B>, CloudError> {
@@ -89,11 +101,6 @@ pub(crate) fn sign<B>(
         return Err(CloudError::NotRoblox(host_of(url)));
     }
     let mut request = request.header("Cookie", format!(".ROBLOSECURITY={}", session.value()));
-    let token = session
-        .csrf
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
     if !token.is_empty() {
         request = request.header("x-csrf-token", token);
     }
@@ -101,9 +108,19 @@ pub(crate) fn sign<B>(
 }
 
 /// What a signed answer says about the session. A `401` reports it refused;
-/// a `403` carrying a CSRF token other than the one sent stores it and
+/// a `403` carrying a CSRF token other than the `sent` one stores it and
 /// answers `true`: send the request once more.
-pub(crate) fn after(session: &SessionCookie, status: u16, headers: &ureq::http::HeaderMap) -> bool {
+///
+/// The check is against the token this request carried, not the stored
+/// one: requests sent side by side with the same stale token all get the
+/// same fresh one back, and each of them has to retry, not only the first
+/// to store it.
+pub(crate) fn after(
+    session: &SessionCookie,
+    sent: &str,
+    status: u16,
+    headers: &ureq::http::HeaderMap,
+) -> bool {
     if status == 401 && !session.is_mock() {
         crate::expiry::report_session_refused();
     }
@@ -113,11 +130,10 @@ pub(crate) fn after(session: &SessionCookie, status: u16, headers: &ureq::http::
     let Some(fresh) = headers.get("x-csrf-token").and_then(|v| v.to_str().ok()) else {
         return false;
     };
-    let mut token = session.csrf.lock().unwrap_or_else(|e| e.into_inner());
-    if *token == fresh {
+    if fresh == sent {
         return false;
     }
-    *token = fresh.to_owned();
+    *session.csrf.lock().unwrap_or_else(|e| e.into_inner()) = fresh.to_owned();
     true
 }
 
@@ -183,9 +199,24 @@ mod tests {
     fn signing_for_another_host_names_only_the_host() {
         let agent = ureq::Agent::new_with_defaults();
         let url = "https://example.com/path?token=abc";
-        let err = sign(&SessionCookie::new("s"), url, agent.get(url)).unwrap_err();
+        let err = sign(&SessionCookie::new("s"), "", url, agent.get(url)).unwrap_err();
         let text = err.to_string();
         assert!(text.contains("example.com"), "{text}");
         assert!(!text.contains("token") && !text.contains("path"), "{text}");
+    }
+
+    #[test]
+    fn every_request_sent_with_the_stale_token_retries() {
+        let session = SessionCookie::mock();
+        let mut headers = ureq::http::HeaderMap::new();
+        headers.insert("x-csrf-token", "fresh".parse().unwrap());
+        assert!(after(&session, "stale", 403, &headers));
+        assert_eq!(token(&session), "fresh");
+        // A second request that went out with the stale token alongside
+        // the first still has to go again.
+        assert!(after(&session, "stale", 403, &headers));
+        // Refused with the very token it carried: not a CSRF failure.
+        assert!(!after(&session, "fresh", 403, &headers));
+        assert!(!after(&session, "stale", 200, &headers));
     }
 }

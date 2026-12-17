@@ -226,7 +226,9 @@ impl Broker {
     }
 
     /// Sends one request line to `studio` and reads its one-line answer,
-    /// waiting at most `timeout` for it.
+    /// waiting at most `timeout` for it. The empty lines an editor sends
+    /// while the call's work is still running (see
+    /// [`super::endpoint::KEEPALIVE`]) each start the wait over.
     fn forward(
         &mut self,
         studio: &Endpoint,
@@ -241,7 +243,13 @@ impl Broker {
             .set_read_timeout(Some(timeout))
             .and_then(|()| writeln!(connection.writer, "{line}"))
             .and_then(|()| connection.writer.flush())
-            .and_then(|()| connection.reader.read_line(&mut answer));
+            .and_then(|()| loop {
+                answer.clear();
+                let read = connection.reader.read_line(&mut answer)?;
+                if read == 0 || !answer.trim().is_empty() {
+                    return Ok(read);
+                }
+            });
         match sent {
             Ok(read) if read > 0 => Ok(answer.trim_end().to_owned()),
             // A late answer would be read as the next call's, so the

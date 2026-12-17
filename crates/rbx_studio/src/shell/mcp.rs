@@ -146,7 +146,12 @@ impl Shell {
                     // its next line, so its calls still answer in order.
                     let spawned = std::thread::Builder::new()
                         .name("mcp-tool".to_owned())
-                        .spawn(move || request.answer(Some(work())));
+                        .spawn(move || {
+                            let busy = request.busy();
+                            let answer = work();
+                            drop(busy);
+                            request.answer(Some(answer));
+                        });
                     if let Err(err) = spawned {
                         self.output
                             .push_warning(&t!("mcp-tool-failed", error = err));
@@ -169,7 +174,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |shell, cx| {
+            let busy = request.busy();
             let fetched = cx.background_spawn(async move { fetch() }).await;
+            drop(busy);
             let outcome = shell
                 .update(cx, |shell, cx| shell.mcp_place(fetched, cx))
                 .unwrap_or_else(|_| Err("the editor closed before the asset arrived".to_owned()));

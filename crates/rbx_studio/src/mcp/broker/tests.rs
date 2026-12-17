@@ -8,7 +8,7 @@ use rbx_dom::{Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 use serde_json::{json, Value};
 
-use super::{Broker, Client, NOT_RUNNING};
+use super::{discover, Broker, Client, NOT_RUNNING};
 use crate::mcp::endpoint::{file_of, Endpoint, Server};
 use crate::mcp::{apply_edit, protocol, PlayState, Session, Studio};
 use crate::properties::Properties;
@@ -249,6 +249,51 @@ fn an_editor_that_closed_or_never_was_is_reported_and_its_file_cleared() {
     std::fs::write(file_of(&dir, &stale.studio_id), stale.to_json()).unwrap();
     assert_eq!(studios(&mut broker), json!([]));
     assert!(!file_of(&dir, &stale.studio_id).exists());
+}
+
+/// An editor whose one answer takes `work`, marked busy meanwhile or not,
+/// and the broker's answer to it when it waits `timeout` between lines.
+fn slow_answer(
+    name: &str,
+    busy: bool,
+    work: Duration,
+    timeout: Duration,
+) -> Result<String, String> {
+    let dir = scratch(name);
+    let server = Server::start(&dir).unwrap();
+    let editor = std::thread::spawn(move || loop {
+        if let Some(request) = server.drain().pop() {
+            let guard = busy.then(|| request.busy());
+            std::thread::sleep(work);
+            drop(guard);
+            request.answer(Some("done".to_owned()));
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    });
+    let mut broker = Broker::new(dir.clone());
+    let studio = discover(&dir).remove(0);
+    let answer = broker.forward(&studio, "import", timeout);
+    editor.join().unwrap();
+    answer
+}
+
+#[test]
+fn a_busy_call_is_waited_for_past_the_answer_timeout() {
+    let answer = slow_answer("busy", true, Duration::from_secs(4), Duration::from_secs(2));
+    assert_eq!(answer.as_deref(), Ok("done"));
+}
+
+#[test]
+fn a_call_that_is_not_busy_still_times_out() {
+    let answer = slow_answer(
+        "stuck",
+        false,
+        Duration::from_secs(3),
+        Duration::from_secs(1),
+    );
+    let message = answer.unwrap_err();
+    assert!(message.contains("did not answer within 1 s"), "{message}");
 }
 
 #[test]

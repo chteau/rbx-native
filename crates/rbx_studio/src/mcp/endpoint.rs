@@ -3,7 +3,10 @@
 //!
 //! Each connection gets a thread that reads one line at a time and waits for
 //! the UI thread's answer before reading the next, so requests from one
-//! client are answered in order and never two at once.
+//! client are answered in order and never two at once. While a call's work
+//! runs off the UI thread ([`Request::busy`]) that thread writes an empty
+//! line every [`KEEPALIVE`], which tells the broker the editor is alive and
+//! still working, so a long upload is waited for rather than timed out.
 //!
 //! The token is what keeps another account on the machine out, so on unix
 //! the directory is `0700` and each file `0600`; Windows' `%APPDATA%` is
@@ -16,7 +19,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -60,15 +63,38 @@ pub(crate) fn file_of(dir: &Path, studio_id: &str) -> PathBuf {
     dir.join(format!("{studio_id}.json"))
 }
 
+/// How often a connection whose call is [`Request::busy`] says so: well
+/// inside the broker's shortest answer timeout.
+pub(crate) const KEEPALIVE: Duration = Duration::from_secs(1);
+
 /// One line from a client, waiting for the UI thread's answer.
 pub(crate) struct Request {
     line: String,
     reply: Sender<Option<String>>,
+    busy: Arc<AtomicBool>,
+}
+
+/// Marks a call's work as running until dropped, see [`Request::busy`].
+pub(crate) struct Busy(Arc<AtomicBool>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
 }
 
 impl Request {
     pub(crate) fn line(&self) -> &str {
         &self.line
+    }
+
+    /// Keeps the client waiting for as long as the guard lives: work that
+    /// runs off the UI thread and may take minutes, like an upload Roblox
+    /// is still processing. Only the work itself is covered, so an editor
+    /// whose UI thread froze is still reported as not answering.
+    pub(crate) fn busy(&self) -> Busy {
+        self.busy.store(true, Ordering::Relaxed);
+        Busy(Arc::clone(&self.busy))
     }
 
     /// `None` sends nothing back, for a notification.
@@ -235,12 +261,28 @@ fn serve(stream: TcpStream, token: &str, sender: &Sender<Request>, activity: Arc
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
         let (reply, answer) = mpsc::channel();
-        if sender.send(Request { line, reply }).is_err() {
+        let busy = Arc::new(AtomicBool::new(false));
+        let request = Request {
+            line,
+            reply,
+            busy: Arc::clone(&busy),
+        };
+        if sender.send(request).is_err() {
             return;
         }
-        // The server is gone if this fails: nothing will ever answer.
-        let Ok(answer) = answer.recv() else {
-            return;
+        let answer = loop {
+            match answer.recv_timeout(KEEPALIVE) {
+                Ok(answer) => break answer,
+                Err(RecvTimeoutError::Timeout) => {
+                    let alive = !busy.load(Ordering::Relaxed)
+                        || writeln!(writer).and_then(|()| writer.flush()).is_ok();
+                    if !alive {
+                        return;
+                    }
+                }
+                // The server is gone: nothing will ever answer.
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         };
         if let Some(text) = answer {
             if writeln!(writer, "{text}")
