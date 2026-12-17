@@ -169,6 +169,11 @@ exactly as upstream's does. `rbx_studio` sets it in `scale::install`
 (`tokens::DURATION_HOVER`) and tests it in `scale/hover_tests.rs`, since
 this crate's own tests need fonts from outside it and do not build here.
 
+- `src/assets.rs`: `RenderImage::into_frames`, an image's frames back, so
+  the 3D viewport's render thread can read its next frame into the buffer of
+  one the UI thread has finished with (`workspace_view::pump::handed`)
+  instead of allocating 8 to 33 MB per frame. Tested there.
+
 To upgrade GPUI: re-copy the matching `gpui-pre` from
 `~/.cargo/registry/src/*/`, drop the example and test targets from its
 `Cargo.toml`, re-apply the marked pieces, and bump the version.
@@ -249,6 +254,28 @@ invisible one (the font's space) for each character it skipped across the
 gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
+
+## `gpui-pre-wgpu` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_wgpu` as published)
+
+GPUI's renderer on Linux. Unmodified crates.io 0.3.4 source (its `benches/`,
+`Cargo.lock` and `.cargo-ok` dropped, and the `[[bench]]` entry with them)
+but for two changes to the sprite atlas in `src/wgpu_atlas.rs`, both marked
+"rbx-native addition", for an image replaced every frame (the 3D viewport's
+frame, read back from the viewer's own GPU device):
+
+- A texture left holding nothing is kept as `WgpuAtlasState::spare` and
+  taken again by the next texture of its size and format. Upstream freed it
+  and made a new one, so every viewport frame destroyed and created a
+  whole-frame texture.
+- Tiles whose format needs no swizzle (`Bgra8Unorm`, what the surface uses)
+  are written with `write_texture` as they are inserted, from the image's
+  own bytes. Upstream first copied every upload into a `Vec` and wrote it at
+  the start of the next draw: one more whole-frame copy per frame. Writes
+  are queue-ordered, so they still land before the frame that draws them.
+
+Tested in the file's own test module (`a_whole_frame_replaced_reuses_its_texture`),
+which runs on a GPU outside the workspace (`cargo test` in a copy of the
+crate). Re-apply both when upgrading with `gpui-pre`.
 
 ## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
 
