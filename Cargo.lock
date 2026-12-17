@@ -7331,6 +7331,7 @@ dependencies = [
  "opus-pure",
  "png 0.18.1",
  "rapier3d-f64",
+ "rayon",
  "rbx_animation",
  "rbx_assets",
  "rbx_binary",
