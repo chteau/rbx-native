@@ -11,9 +11,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::clip::{Clip, Priority};
+use crate::clip::{Clip, PoseKey, Priority};
 use crate::frame::Frame;
-use crate::sample::sample_joint;
+use crate::sample::sample_keys;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TrackId(u32);
@@ -41,7 +41,12 @@ pub enum Event {
 
 #[derive(Clone, Debug)]
 pub struct Track {
-    pub clip: Clip,
+    clip: Clip,
+    /// The clip's keys regrouped per joint, sorted by joint name, each in
+    /// time order: [`Animator::pose`] runs for every rig every frame, and
+    /// walking every keyframe's pose map for every joint there was most of a
+    /// Local Run frame.
+    joints: Vec<(String, Vec<(f32, PoseKey)>)>,
     pub time: f32,
     pub speed: f32,
     pub looped: bool,
@@ -66,6 +71,7 @@ impl Track {
         Track {
             looped: clip.looped,
             priority: clip.priority,
+            joints: joint_keys(&clip),
             clip,
             time: 0.,
             speed: 1.,
@@ -91,6 +97,24 @@ impl Track {
 
     pub fn length(&self) -> f32 {
         self.clip.length()
+    }
+
+    pub fn clip(&self) -> &Clip {
+        &self.clip
+    }
+
+    /// Swaps the clip the track plays, keeping its clock and weights.
+    pub fn set_clip(&mut self, clip: Clip) {
+        self.joints = joint_keys(&clip);
+        self.clip = clip;
+    }
+
+    fn keys(&self, joint: &str) -> Option<&[(f32, PoseKey)]> {
+        let at = self
+            .joints
+            .binary_search_by(|(name, _)| name.as_str().cmp(joint))
+            .ok()?;
+        Some(&self.joints[at].1)
     }
 
     fn fade_to(&mut self, target: f32, fade: f32) {
@@ -266,11 +290,12 @@ impl Animator {
         active.sort_by_key(|(t, _)| std::cmp::Reverse(rank(t.priority)));
 
         // Borrowed names: this runs for every rig every frame.
-        let joints: std::collections::BTreeSet<&str> = active
+        let mut joints: Vec<&str> = active
             .iter()
-            .flat_map(|(t, _)| t.clip.keyframes.iter())
-            .flat_map(|k| k.poses.keys().map(String::as_str))
+            .flat_map(|(t, _)| t.joints.iter().map(|(name, _)| name.as_str()))
             .collect();
+        joints.sort_unstable();
+        joints.dedup();
 
         let mut out = BTreeMap::new();
         for joint in joints {
@@ -282,7 +307,7 @@ impl Animator {
                 let mut group: Vec<(Frame, f32)> = Vec::new();
                 while i < active.len() && rank(active[i].0.priority) == level {
                     let (track, time) = active[i];
-                    if let Some(s) = sample_joint(&track.clip, joint, time) {
+                    if let Some(s) = track.keys(joint).and_then(|keys| sample_keys(keys, time)) {
                         group.push((s.transform, track.weight * s.weight));
                     }
                     i += 1;
@@ -300,6 +325,23 @@ impl Animator {
         }
         out
     }
+}
+
+/// Every joint `clip` poses with its keys in time order, sorted by name.
+fn joint_keys(clip: &Clip) -> Vec<(String, Vec<(f32, PoseKey)>)> {
+    let mut joints: BTreeMap<&str, Vec<(f32, PoseKey)>> = BTreeMap::new();
+    for keyframe in &clip.keyframes {
+        for (joint, key) in &keyframe.poses {
+            joints
+                .entry(joint.as_str())
+                .or_default()
+                .push((keyframe.time, *key));
+        }
+    }
+    joints
+        .into_iter()
+        .map(|(joint, keys)| (joint.to_owned(), keys))
+        .collect()
 }
 
 /// Where in its clip a track is: wrapped when the track (not just its clip)

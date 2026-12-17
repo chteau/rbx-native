@@ -51,8 +51,20 @@ fn between(from: (f32, &PoseKey), to: (f32, &PoseKey), time: f32) -> Sampled {
 /// One joint at `time` (already wrapped), or `None` when the clip never
 /// poses it.
 pub fn sample_joint(clip: &Clip, joint: &str, time: f32) -> Option<Sampled> {
+    sample_track(clip.track(joint), time)
+}
+
+/// One joint's `keys` (in time order) at `time`, as [`sample_joint`] samples
+/// it, skipping straight to the keys around `time`.
+pub fn sample_keys(keys: &[(f32, PoseKey)], time: f32) -> Option<Sampled> {
+    let after = keys.partition_point(|(t, _)| *t <= time);
+    let from = &keys[after.saturating_sub(1)..];
+    sample_track(from.iter().map(|(t, key)| (*t, key)), time)
+}
+
+fn sample_track<'a>(keys: impl Iterator<Item = (f32, &'a PoseKey)>, time: f32) -> Option<Sampled> {
     let mut previous: Option<(f32, &PoseKey)> = None;
-    for (t, key) in clip.track(joint) {
+    for (t, key) in keys {
         if t > time {
             return Some(match previous {
                 Some(from) => between(from, (t, key), time),
@@ -146,6 +158,24 @@ mod tests {
         clip.set_pose(1., "Torso", at(99.));
         clip.set_pose(2., "Head", at(4.));
         assert!((x(sample_joint(&clip, "Head", 1.)) - 2.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn one_joints_keys_sample_like_the_whole_clip() {
+        let mut clip = Clip::default();
+        clip.set_pose(0.5, "Head", at(2.));
+        clip.set_pose(1., "Torso", at(99.));
+        clip.set_pose(2., "Head", at(6.));
+        clip.set_pose(3., "Head", at(-1.));
+        let keys: Vec<(f32, PoseKey)> = clip.track("Head").map(|(t, k)| (t, *k)).collect();
+        for time in [0., 0.5, 0.75, 1., 2., 2.5, 3., 9.] {
+            assert_eq!(
+                sample_keys(&keys, time),
+                sample_joint(&clip, "Head", time),
+                "at {time}"
+            );
+        }
+        assert!(sample_keys(&[], 1.).is_none());
     }
 
     #[test]
