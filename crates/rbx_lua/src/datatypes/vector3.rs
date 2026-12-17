@@ -222,8 +222,22 @@ impl UserData for LuaVector3 {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaVector3| {
             Ok(*this == other)
         });
-        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("{}, {}, {}", this.0.x, this.0.y, this.0.z))
+        // Roblox's Vector3 is Luau's native vector, which prints each
+        // component as Luau prints a number: the float32 widened to a double
+        // (`0.10000000149011612`), unlike the other datatypes.
+        methods.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
+            let text = |n: f32| -> Result<String> {
+                Ok(lua
+                    .coerce_string(Value::Number(f64::from(n)))?
+                    .map(|s| s.to_string_lossy())
+                    .unwrap_or_default())
+            };
+            Ok(format!(
+                "{}, {}, {}",
+                text(this.0.x)?,
+                text(this.0.y)?,
+                text(this.0.z)?
+            ))
         });
     }
 }

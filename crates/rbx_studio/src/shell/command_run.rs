@@ -241,7 +241,9 @@ impl Shell {
         }
 
         let selected = self.selection.all().to_vec();
+        let (undo, redo) = (self.history.next_undo(), self.history.next_redo());
         let runtime = self.command_run.runtime.as_mut()?;
+        runtime.set_history(undo, redo);
         let (step, changes, selection) = resume(runtime, &mut self.dom, selected);
 
         let source = self.command_run.source.clone();

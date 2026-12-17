@@ -12,6 +12,7 @@ use mlua::{
 };
 use rbx_dom::Vector3Data;
 
+use super::g9;
 use super::vector3::LuaVector3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,7 +91,12 @@ impl UserData for LuaRay {
             let (o, d) = (this.origin, this.direction);
             Ok(format!(
                 "{{{}, {}, {}}}, {{{}, {}, {}}}",
-                o.x, o.y, o.z, d.x, d.y, d.z
+                g9(o.x),
+                g9(o.y),
+                g9(o.z),
+                g9(d.x),
+                g9(d.y),
+                g9(d.z)
             ))
         });
     }

@@ -31,19 +31,38 @@ pub(crate) fn number_arg(value: &Value) -> Option<f32> {
     }
 }
 
-/// `value` the way Roblox writes the numbers of a `NumberRange` or a
-/// sequence in `tostring`: C's `%g`, six significant digits, no trailing
-/// zeros, an exponent past them (`0.333333`, `1e-07`, `1.23457e+08`).
+/// `value` the way Roblox writes the numbers of a `NumberRange`, a
+/// sequence, a `Color3` or a `TweenInfo` in `tostring`: C's `%g`, six
+/// significant digits, no trailing zeros, an exponent past them
+/// (`0.333333`, `1e-07`, `1.23457e+08`).
 pub(crate) fn g6(value: f32) -> String {
     let value = f64::from(value);
-    if !value.is_finite() {
-        return value.to_string().to_lowercase();
+    match value.is_finite() {
+        true => g(value, 6),
+        false => value.to_string().to_lowercase(),
     }
+}
+
+/// `value` the way Roblox writes the float32 components of most datatypes
+/// (`UDim`, `UDim2`, `Vector2`, `CFrame`, `Rect`, `Ray`, `Region3`) in
+/// `tostring`: `%.9g`, enough digits to tell any two floats apart
+/// (`0.1` reads `0.100000001`), and `INF`/`-INF`/`NAN` in capitals
+/// (Studio 0.751).
+pub(crate) fn g9(value: f32) -> String {
+    match value {
+        v if v.is_nan() => "NAN".into(),
+        v if v.is_infinite() => if v > 0.0 { "INF" } else { "-INF" }.into(),
+        v => g(f64::from(v), 9),
+    }
+}
+
+/// C's `%.<digits>g` for a finite `value`.
+fn g(value: f64, digits: i32) -> String {
     if value == 0.0 {
         return if value.is_sign_negative() { "-0" } else { "0" }.into();
     }
-    // Rounded to six digits first: that decides the exponent, as in C.
-    let sci = format!("{value:.5e}");
+    // Rounded to `digits` digits first: that decides the exponent, as in C.
+    let sci = format!("{value:.*e}", (digits - 1) as usize);
     let (mantissa, exponent) = sci.split_once('e').expect("`e` formatting has an exponent");
     let exponent: i32 = exponent
         .parse()
@@ -54,8 +73,8 @@ pub(crate) fn g6(value: f32) -> String {
             false => text,
         }
     };
-    if (-4..6).contains(&exponent) {
-        trim(format!("{value:.*}", (5 - exponent) as usize))
+    if (-4..digits).contains(&exponent) {
+        trim(format!("{value:.*}", (digits - 1 - exponent) as usize))
     } else {
         let sign = if exponent < 0 { '-' } else { '+' };
         format!(

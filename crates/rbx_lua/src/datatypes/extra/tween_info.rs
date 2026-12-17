@@ -8,6 +8,7 @@ use mlua::{
     UserDataRef, Value,
 };
 
+use crate::datatypes::g6;
 use crate::lua_enum::LuaEnumItem;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,8 +81,8 @@ impl UserData for LuaTweenInfo {
             // Studio 0.750's own spelling, booleans capitalised.
             Ok(format!(
                 "Time:{} DelayTime:{} RepeatCount:{} Reverses:{} EasingDirection:{} EasingStyle:{}",
-                this.time,
-                this.delay,
+                g6(this.time),
+                g6(this.delay),
                 this.repeat_count,
                 if this.reverses { "True" } else { "False" },
                 this.direction,
