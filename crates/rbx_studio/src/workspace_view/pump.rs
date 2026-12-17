@@ -27,6 +27,7 @@ use rbx_viewer::{
 };
 
 pub(crate) mod canvas;
+mod handed;
 
 use super::input::Wheel;
 use super::quality::Quality;
@@ -178,12 +179,13 @@ enum Command {
 }
 
 /// A frame to upload, carrying the flight speed and the graphics quality level as
-/// of the moment it was drawn. `pixels` is empty on a message sent only to report
-/// one of those two changing. `pose` is `Some` only on the (throttled) tick that
+/// of the moment it was drawn. `image` is empty on a message sent only to report
+/// one of those two changing, and when the frame drawn was the picture already
+/// handed over (see [`handed`]). `pose` is `Some` only on the (throttled) tick that
 /// is due to report it, see [`POSE_SYNC_INTERVAL`] and [`due_pose`], so most
 /// messages carry `None` even while the camera is moving every frame.
 pub(super) struct Ready {
-    pub(super) pixels: Option<Vec<u8>>,
+    pub(super) image: Option<Arc<gpui_kit::RenderImage>>,
     pub(super) size: (u32, u32),
     pub(super) speed: f32,
     /// The beta camera's speed multiplier, see `Headless::speed_multiplier`.
@@ -526,6 +528,8 @@ fn run(
     // new budget into `quality` too wherever `Command::Interval` is applied,
     // the way `Command::Quality` already reaches `quality.set`.
     let mut quality = Quality::new(quality, interval, &mut viewer);
+    viewer.set_bgra_frames(true);
+    let mut handed = handed::Handed::default();
     let mut size = (0, 0);
     let mut visible = true;
     let mut in_flight = false;
@@ -587,6 +591,7 @@ fn run(
             match parked(viewer.park(), &mirror, commands, resting) {
                 Some((resumed, waiting)) => {
                     viewer = resumed;
+                    viewer.set_bgra_frames(true);
                     viewer.set_pseudo_locale(pseudo);
                     viewer.set_translations(translations.clone());
                     held = waiting;
@@ -667,7 +672,8 @@ fn run(
             overflows_sent.clone_from(now);
         }
 
-        if (frame.is_some()
+        let image = frame.and_then(|frame| handed.image(frame.pixels, size, &mut viewer));
+        if (image.is_some()
             || told
             || pose.is_some()
             || !warnings.is_empty()
@@ -677,7 +683,7 @@ fn run(
             || overflows.is_some())
             && frames
                 .send(Ready {
-                    pixels: frame.map(|frame| frame.pixels),
+                    image,
                     size,
                     speed,
                     multiplier,

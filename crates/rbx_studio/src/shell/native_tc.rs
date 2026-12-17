@@ -591,7 +591,7 @@ mod tests {
     fn a_failed_handshake_on_a_newer_studio_asks_for_an_update() {
         let (text, rejoin) = explain_close(
             &close(Some(CLOSE_HANDSHAKE), true),
-            Some("0.751.0.7511234"),
+            Some("0.752.0.7521234"),
             &Builds::compiled(),
         );
         assert!(
@@ -601,12 +601,12 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("0.751.0.7511234") && text.contains("0.750"),
+            text.contains("0.752.0.7521234") && text.contains("0.751"),
             "{text}"
         );
         assert!(!rejoin);
         // Any failure before the schema counts, not only the handshake code.
-        let (text, _) = explain_close(&close(None, true), Some("0.751.0.1"), &Builds::compiled());
+        let (text, _) = explain_close(&close(None, true), Some("0.752.0.1"), &Builds::compiled());
         assert!(text.contains("needs an update"), "{text}");
     }
 
@@ -615,6 +615,7 @@ mod tests {
         for (live, during) in [
             (Some("0.749.0.7491426"), true),
             (Some("0.750.0.7502041"), true),
+            (Some("0.751.0.7511587"), true),
             (None, true),
             (Some("0.751.0.1"), false),
         ] {

@@ -1276,6 +1276,18 @@ impl Headless {
         }
     }
 
+    /// Hands [`Headless::render_frame`]'s and [`Headless::take_frame`]'s
+    /// frames back in BGRA order, what GPUI uploads, instead of RGBA.
+    pub fn set_bgra_frames(&mut self, bgra: bool) {
+        self.offscreen.set_bgra(bgra);
+    }
+
+    /// Gives a frame's pixels back once the host is done with them, for a
+    /// later frame to be read into instead of a fresh allocation.
+    pub fn recycle_frame(&mut self, pixels: Vec<u8>) {
+        self.offscreen.recycle(pixels);
+    }
+
     /// The frame already drawn but not yet handed back, without drawing another:
     /// what a host calls once the view comes to rest.
     pub fn take_frame(&mut self) -> Result<Option<Rendered>, String> {

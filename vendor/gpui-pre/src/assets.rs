@@ -104,6 +104,13 @@ impl RenderImage {
     pub fn frame_count(&self) -> usize {
         self.data.len()
     }
+
+    /// rbx-native addition: the image's frames back, so a buffer an image
+    /// was made from (a 3D viewport's readback) can be read into again once
+    /// the image is dropped, instead of allocating a new one per frame.
+    pub fn into_frames(self) -> SmallVec<[Frame; 1]> {
+        self.data
+    }
 }
 
 impl fmt::Debug for RenderImage {
