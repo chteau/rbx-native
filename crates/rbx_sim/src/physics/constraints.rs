@@ -6,9 +6,18 @@
 //!   docs say). Hinge and prismatic motors and servos drive the joint's
 //!   velocity motor every substep; a servo moves at `AngularSpeed`/`Speed`
 //!   towards its target, the HingeServo golden.
+//!   Roblox lets the two parts of a socket or a hinge pass through each
+//!   other, near the joint or not (SocketTouching, SocketThrough,
+//!   HingeDoor). A socket's `UpperAngle` limits its swing about
+//!   the attachment's Y and Z axes (a square cone, close enough to
+//!   Roblox's round one), `TwistLowerAngle`/`TwistUpperAngle` its twist;
+//!   `MaxFrictionTorque` brakes it.
 //! - `SpringConstraint` is Hooke's law plus damping along the line between
 //!   the attachments, applied as an impulse every substep (the Spring
 //!   golden).
+//! - `AnimationConstraint` holds `Attachment1` at `Attachment0 * Transform`:
+//!   a stiff spring within `MaxForce`/`MaxTorque`, or rigidly when
+//!   `IsKinematic`; its parts don't collide either.
 //! - `AlignPosition`/`AlignOrientation` pull like a critically damped
 //!   spring whose natural frequency is half the `Responsiveness`, fitted to
 //!   the AlignPosition and AlignOrientation goldens (both follow the same
@@ -16,6 +25,11 @@
 //! - `LinearVelocity`/`AngularVelocity` reach their target within a substep
 //!   as far as `MaxForce`/`MaxTorque` allow; `VectorForce`/`Torque` push
 //!   every substep.
+//! - `AlignOrientation` and `AngularVelocity` turn their part through a
+//!   velocity motor on a joint (to the other part with
+//!   `ReactionTorqueEnabled`, else to the world), so the solver weighs
+//!   them against the part's other joints: a ball-socketed limb turns
+//!   about its socket as it does in Roblox (SocketDrives).
 //!
 //! - The legacy body movers act on their parent part. `BodyForce` and
 //!   `BodyThrust` push like a `VectorForce` (world, and the part's frame at
@@ -43,6 +57,12 @@ const JOINT_HZ: f64 = 60.0;
 const RIGID_RESPONSIVENESS: Real = 200.0;
 /// Velocity motor gain: high enough to hold a target within a substep.
 const MOTOR_GAIN: Real = 1.0e4;
+/// Natural frequency (rad/s) of a non-kinematic `AnimationConstraint`: a
+/// bar released 2 studs off is in place within 5 frames, as in Roblox.
+const ANIMATION_OMEGA: Real = 240.0;
+
+const ANGULAR: [JointAxis; 3] = [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ];
+const LINEAR: [JointAxis; 3] = [JointAxis::LinX, JointAxis::LinY, JointAxis::LinZ];
 
 /// One end of a constraint: the body its attachment's part belongs to and
 /// the attachment's frame in that body's frame.
@@ -80,6 +100,12 @@ enum Drive {
     BallSocket,
     Rope {
         length: Real,
+    },
+    Animation {
+        transform: Pose,
+        kinematic: bool,
+        max_force: Real,
+        max_torque: Real,
     },
     Spring {
         free_length: Real,
@@ -281,6 +307,15 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
         "HingeConstraint" => Drive::Hinge(actuator(db, instance, true)),
         "PrismaticConstraint" => Drive::Prismatic(actuator(db, instance, false)),
         "BallSocketConstraint" => Drive::BallSocket,
+        "AnimationConstraint" => Drive::Animation {
+            transform: match prop(db, instance, "Transform") {
+                Some(Variant::CFrame(cf)) => pose_of(cf),
+                _ => Pose::IDENTITY,
+            },
+            kinematic: flag(db, instance, "IsKinematic", false),
+            max_force: cap(num(db, instance, "MaxForce", 10000.0)),
+            max_torque: cap(num(db, instance, "MaxTorque", 10000.0)),
+        },
         "RopeConstraint" => Drive::Rope {
             length: num(db, instance, "Length", 5.0),
         },
@@ -369,6 +404,7 @@ pub(crate) fn is_constraint(class: &str) -> bool {
         "HingeConstraint"
             | "PrismaticConstraint"
             | "BallSocketConstraint"
+            | "AnimationConstraint"
             | "RopeConstraint"
             | "SpringConstraint"
             | "AlignPosition"
@@ -397,6 +433,19 @@ fn attachment(instance: &Instance, name: &str) -> Option<Ref> {
     match instance.properties().get(name) {
         Some(Variant::Ref(r)) => Some(*r),
         _ => None,
+    }
+}
+
+/// A non-kinematic animation joint's motors: every axis pulled to its
+/// target by a stiff, critically damped spring, within the caps.
+fn hold(joint: &mut GenericJoint, max_force: Real, max_torque: Real) {
+    let (stiffness, damping) = (ANIMATION_OMEGA * ANIMATION_OMEGA, 2.0 * ANIMATION_OMEGA);
+    for (axes, max) in [(LINEAR, max_force), (ANGULAR, max_torque)] {
+        for axis in axes {
+            joint
+                .set_motor(axis, 0.0, 0.0, stiffness, damping)
+                .set_motor_max_force(axis, max);
+        }
     }
 }
 
@@ -468,6 +517,7 @@ impl World {
                 Drive::Hinge(_)
                     | Drive::Prismatic(_)
                     | Drive::BallSocket
+                    | Drive::Animation { .. }
                     | Drive::Rope { .. }
                     | Drive::Spring { .. }
             ) || matches!(drive, Drive::AlignPosition { target: None, .. })
@@ -476,7 +526,13 @@ impl World {
                 continue;
             }
             let ends = [end0, end1.unwrap_or(end0)];
-            let joint = self.make_joint(&drive, &ends, instance, db);
+            let joint = match drive {
+                Drive::AlignOrientation { reaction, .. } => {
+                    self.make_drive_joint(&ends, reaction && end1.is_some())
+                }
+                Drive::AngularVelocity { .. } => self.make_drive_joint(&ends, false),
+                _ => self.make_joint(&drive, &ends, instance, db),
+            };
             for end in ends {
                 if let Some(body) = self.bodies.get_mut(end.body) {
                     body.wake_up(true);
@@ -502,6 +558,24 @@ impl World {
                 drive,
             });
         }
+    }
+
+    /// The joint an angular drive turns `ends[0]`'s body through: a free
+    /// one, its velocity motors set every substep, to `ends[1]`'s body when
+    /// the drive pushes back on it, else to the world.
+    fn make_drive_joint(&mut self, ends: &[End; 2], reaction: bool) -> Option<ImpulseJointHandle> {
+        let other = if reaction {
+            ends[1].body
+        } else {
+            *self
+                .ground
+                .get_or_insert_with(|| self.bodies.insert(RigidBodyBuilder::fixed()))
+        };
+        if other == ends[0].body || !self.bodies.get(ends[0].body)?.is_dynamic() {
+            return None;
+        }
+        let joint = GenericJointBuilder::new(JointAxesMask::empty()).build();
+        Some(self.impulse_joints.insert(other, ends[0].body, joint, true))
     }
 
     fn make_joint(
@@ -547,10 +621,56 @@ impl World {
                 }
                 b.build()
             }
-            Drive::BallSocket => GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
-                .local_frame1(ends[0].frame)
-                .local_frame2(ends[1].frame)
-                .build(),
+            Drive::BallSocket => {
+                let deg = std::f64::consts::PI / 180.0;
+                let mut b = GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
+                    .local_frame1(ends[0].frame)
+                    .local_frame2(ends[1].frame);
+                if limits {
+                    let swing = num(db, instance, "UpperAngle", 45.0) * deg;
+                    b = b
+                        .limits(JointAxis::AngY, [-swing, swing])
+                        .limits(JointAxis::AngZ, [-swing, swing]);
+                }
+                if flag(db, instance, "TwistLimitsEnabled", false) {
+                    b = b.limits(
+                        JointAxis::AngX,
+                        [
+                            num(db, instance, "TwistLowerAngle", -45.0) * deg,
+                            num(db, instance, "TwistUpperAngle", 45.0) * deg,
+                        ],
+                    );
+                }
+                let friction = num(db, instance, "MaxFrictionTorque", 0.0);
+                if friction > 0.0 {
+                    for axis in ANGULAR {
+                        b = b
+                            .motor_velocity(axis, 0.0, MOTOR_GAIN)
+                            .motor_max_force(axis, cap(friction));
+                    }
+                }
+                b.build()
+            }
+            Drive::Animation {
+                transform,
+                kinematic,
+                max_force,
+                max_torque,
+            } => {
+                let mask = if *kinematic {
+                    JointAxesMask::LOCKED_FIXED_AXES
+                } else {
+                    JointAxesMask::empty()
+                };
+                let mut joint = GenericJointBuilder::new(mask)
+                    .local_frame1(ends[0].frame * *transform)
+                    .local_frame2(ends[1].frame)
+                    .build();
+                if !kinematic {
+                    hold(&mut joint, *max_force, *max_torque);
+                }
+                joint
+            }
             Drive::Rope { length } => RopeJointBuilder::new(*length)
                 .local_anchor1(ends[0].frame.translation)
                 .local_anchor2(ends[1].frame.translation)
@@ -564,6 +684,17 @@ impl World {
         let mut joint = joint;
         if matches!(drive, Drive::Hinge(_) | Drive::BallSocket) {
             let _ = joint.set_softness(SpringCoefficients::new(JOINT_HZ, 1.0));
+        }
+        // The two parts of a socket, a hinge or an animation joint pass
+        // through each other anywhere, not only at the joint: a door goes
+        // through the part it's hinged to (HingeDoor), an arm swings into
+        // its torso, and a NoCollisionConstraint changes nothing
+        // (SocketThrough). Other parts still stop them (HingeDoor `frame`).
+        if matches!(
+            drive,
+            Drive::Hinge(_) | Drive::BallSocket | Drive::Animation { .. }
+        ) {
+            joint.set_contacts_enabled(false);
         }
         Some(
             self.impulse_joints
@@ -581,8 +712,30 @@ impl World {
             else {
                 continue;
             };
-            if std::mem::discriminant(&drive) == std::mem::discriminant(&constraint.drive) {
-                constraint.drive = drive;
+            if std::mem::discriminant(&drive) != std::mem::discriminant(&constraint.drive) {
+                continue;
+            }
+            let was = std::mem::replace(&mut constraint.drive, drive);
+            if let (
+                Drive::Animation {
+                    transform,
+                    kinematic,
+                    max_force,
+                    max_torque,
+                },
+                Some(handle),
+            ) = (drive, constraint.joint)
+            {
+                if was != drive {
+                    if let Some(joint) = self.impulse_joints.get_mut(handle, true) {
+                        joint
+                            .data
+                            .set_local_frame1(constraint.ends[0].frame * transform);
+                        if !kinematic {
+                            hold(&mut joint.data, max_force, max_torque);
+                        }
+                    }
+                }
             }
             if let (Drive::Rope { length }, Some(handle)) = (drive, constraint.joint) {
                 if let Some(joint) = self.impulse_joints.get_mut(handle, true) {
@@ -733,7 +886,7 @@ impl World {
                     target,
                     omega,
                     max_torque,
-                    reaction,
+                    reaction: _,
                 } => {
                     let ends = constraint.ends;
                     let current = self.frame_of(&ends[0]).rotation;
@@ -748,11 +901,7 @@ impl World {
                     };
                     let w = body.angvel();
                     let alpha = omega * omega * angle * axis - 2.0 * omega * w;
-                    let dw = self.capped_spin(ends[0].body, alpha * h, max_torque, h);
-                    self.spin(ends[0].body, dw, h);
-                    if reaction && constraint.two {
-                        self.spin(ends[1].body, -dw, h);
-                    }
+                    self.turn(constraint, w + alpha * h, max_torque);
                 }
                 Drive::LinearVelocity {
                     velocity,
@@ -776,13 +925,8 @@ impl World {
                     max_torque,
                     relative,
                 } => {
-                    let end = constraint.ends[0];
                     let goal = self.oriented(constraint, velocity, relative);
-                    let Some(body) = self.bodies.get(end.body) else {
-                        continue;
-                    };
-                    let dw = self.capped_spin(end.body, goal - body.angvel(), max_torque, h);
-                    self.spin(end.body, dw, h);
+                    self.turn(constraint, goal, max_torque);
                 }
                 Drive::VectorForce {
                     force,
@@ -889,7 +1033,7 @@ impl World {
                         }
                     }
                 }
-                Drive::BallSocket | Drive::Rope { .. } => {}
+                Drive::BallSocket | Drive::Rope { .. } | Drive::Animation { .. } => {}
             }
         }
     }
@@ -903,20 +1047,31 @@ impl World {
         }
     }
 
-    /// `dw` scaled down so the torque it takes over `h` stays within `max`.
-    fn capped_spin(&self, body: RigidBodyHandle, dw: Vector, max: Real, h: Real) -> Vector {
-        if max == Real::MAX {
-            return dw;
-        }
-        let Some(body) = self.bodies.get(body) else {
-            return dw;
+    /// Sets an angular drive's motors so its part spins at `w` (world)
+    /// after this substep, relative to what the drive's joint holds it to,
+    /// within `max` torque per axis.
+    fn turn(&mut self, constraint: &Constraint, w: Vector, max: Real) {
+        let Some(handle) = constraint.joint else {
+            return;
         };
-        let inertia = body.mass_properties().effective_angular_inertia();
-        let torque = (inertia * dw).length() / h;
-        if torque > max && torque > 0.0 {
-            dw * (max / torque)
-        } else {
-            dw
+        let Some(joint) = self.impulse_joints.get(handle) else {
+            return;
+        };
+        let (other, to) = (joint.body1(), constraint.ends[0].body);
+        let Some(other) = self.bodies.get(other) else {
+            return;
+        };
+        // The motors work about the other body's axes (the world's, for the
+        // ground body).
+        let relative = other.rotation().inverse() * (w - other.angvel());
+        if let Some(joint) = self.impulse_joints.get_mut(handle, true) {
+            for (axis, v) in ANGULAR.into_iter().zip(relative.to_array()) {
+                joint.data.set_motor_velocity(axis, v, MOTOR_GAIN);
+                joint.data.set_motor_max_force(axis, max);
+            }
+        }
+        if let Some(body) = self.bodies.get_mut(to) {
+            body.wake_up(true);
         }
     }
 
@@ -934,17 +1089,6 @@ impl World {
         match point {
             Some(point) => body.add_force_at_point(impulse / h, point, true),
             None => body.add_force(impulse / h, true),
-        }
-    }
-
-    /// A change of spin `dw` over the substep, as a torque.
-    fn spin(&mut self, body: RigidBodyHandle, dw: Vector, h: Real) {
-        let Some(body) = self.bodies.get_mut(body) else {
-            return;
-        };
-        if body.is_dynamic() {
-            let torque = body.mass_properties().effective_angular_inertia() * (dw / h);
-            body.add_torque(torque, true);
         }
     }
 

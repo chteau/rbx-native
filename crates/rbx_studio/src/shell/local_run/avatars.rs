@@ -345,6 +345,36 @@ impl StudioAvatars {
                 }
             }
         }
+        // `SetAccessories` keeps layered clothing in `AccessoryBlob`, a JSON
+        // list of `{ AssetId, AccessoryType }` (the type by name).
+        if let Some(Variant::String(blob)) = get(description, "AccessoryBlob") {
+            let list: Vec<serde_json::Value> = serde_json::from_str(&blob).unwrap_or_default();
+            for entry in list {
+                let kind = match entry["AccessoryType"].as_str() {
+                    Some("Hat") => 8,
+                    Some("Hair") => 41,
+                    Some("Face") => 42,
+                    Some("Neck") => 43,
+                    Some("Shoulder") => 44,
+                    Some("Front") => 45,
+                    Some("Back") => 46,
+                    Some("Waist") => 47,
+                    Some("TShirt") => 64,
+                    Some("Shirt") => 65,
+                    Some("Pants") => 66,
+                    Some("Jacket") => 67,
+                    Some("Sweater") => 68,
+                    Some("Shorts") => 69,
+                    Some("LeftShoe") => 70,
+                    Some("RightShoe") => 71,
+                    Some("DressSkirt") => 72,
+                    Some("Eyebrow") => 76,
+                    Some("Eyelash") => 77,
+                    _ => continue,
+                };
+                add(entry["AssetId"].as_f64().unwrap_or(0.0) as i64, kind);
+            }
+        }
         let children = dom
             .get(description)
             .map(|d| d.children().to_vec())
@@ -486,4 +516,32 @@ fn find(dom: &WeakDom, parent: Ref, name: &str) -> Option<Ref> {
         .iter()
         .copied()
         .find(|c| dom.get(*c).is_some_and(|i| i.name() == name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `SetAccessories` with layered clothing keeps it in `AccessoryBlob`:
+    /// the character built from the description wears it.
+    #[test]
+    fn layered_accessories_from_set_accessories_are_worn() {
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let _ = dom.set_property(
+            description,
+            "AccessoryBlob",
+            Variant::String(
+                r#"[{"AssetId":7178736794,"AccessoryType":"TShirt"},{"AssetId":8516609675.0,"AccessoryType":"Jacket","Order":2}]"#
+                    .into(),
+            ),
+        );
+        let avatar = StudioAvatars::new(Client::anonymous()).avatar_of(&dom, description);
+        let worn: Vec<(u64, u32)> = avatar
+            .assets
+            .iter()
+            .map(|a| (a.id, a.asset_type.id))
+            .collect();
+        assert_eq!(worn, [(7178736794, 64), (8516609675, 67)]);
+    }
 }
