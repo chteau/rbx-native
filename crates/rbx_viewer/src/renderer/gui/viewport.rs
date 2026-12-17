@@ -102,6 +102,9 @@ impl Viewports {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
+        let sky_grid_view = stand_ins
+            .sky_grid
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let frame = Frame::new(
             device,
             &layout,
@@ -118,6 +121,7 @@ impl Viewports {
                 // A `ViewportFrame`'s parts are drawn with no refraction
                 // either: the same single unread texel stands in.
                 refraction: &refraction_view,
+                sky_grid: &sky_grid_view,
             },
         );
         let (opaque, blended) =

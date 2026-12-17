@@ -213,6 +213,13 @@ impl Part {
         self.is_drawn() && self.casts_shadow
     }
 
+    /// Whether the sky grid counts it as something light cannot pass: the
+    /// same opt-out as the shadow map's, but a `MeshPart` whose mesh drew in
+    /// its place still counts, by its box.
+    pub(crate) fn blocks_light(&self) -> bool {
+        self.casts_shadow && !self.isolated_out
+    }
+
     /// Whether it has to wait for the blended pass instead of going in with the
     /// opaque geometry.
     pub(crate) fn is_translucent(&self) -> bool {

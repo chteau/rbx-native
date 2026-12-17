@@ -64,6 +64,8 @@ impl Renderer {
             self.lights = allowed;
         }
         self.all_lights = lights.to_vec();
+        self.shown = lights[..allowed].to_vec();
+        self.shadows.forget_points();
 
         if !self.env.holds(decor.sky.as_deref()) {
             self.env = EnvMap::new(device, queue, decor.sky.as_deref(), &quality);
@@ -83,6 +85,7 @@ impl Renderer {
             );
         }
         self.shadows.rebuild(device, scene);
+        self.sky_grid.rebuild(scene);
         self.terrain
             .replace(device, queue, scene.terrain(), scene.materials());
 
@@ -99,6 +102,7 @@ impl Renderer {
             point_shadow_map: self.shadows.point_view(),
             point_faces: self.shadows.point_faces(),
             refraction: self.post.refraction(),
+            sky_grid: self.sky_grid.view(),
         };
         self.sky = match (self.sky.take(), decor.sky.as_deref()) {
             (Some(sky), Some(panels)) if sky.holds(panels) => Some(sky),

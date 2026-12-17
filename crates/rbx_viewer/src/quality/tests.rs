@@ -190,9 +190,10 @@ fn neon_glows_reduced_from_six_and_in_full_from_twelve() {
 fn the_local_light_cap_lifts_band_by_band_and_ends_unlimited() {
     let cap = |level| QualityLevel::Level(level).profile().local_lights_max;
 
-    assert_eq!(cap(1), 0);
-    assert_eq!(cap(2), 0);
-    assert_eq!(cap(3), 8);
+    // Never none: Studio shows a place's lights at level 1 too.
+    assert_eq!(cap(1), 32);
+    assert_eq!(cap(2), 32);
+    assert_eq!(cap(3), 32);
     assert_eq!(cap(5), 64);
     assert_eq!(cap(7), 256);
     assert_eq!(cap(9), 256);

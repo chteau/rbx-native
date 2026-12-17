@@ -185,6 +185,7 @@ impl Renderer {
         self.shaped.sync(device, part);
         self.translucent.sync(device, part);
         self.shadows.sync_caster(device, part);
+        self.sky_grid.sync(part);
         self.highlights.sync_part(device, part);
         self.cues.sync_part(device, part);
     }
@@ -194,6 +195,7 @@ impl Renderer {
         self.shaped.remove(id);
         self.translucent.remove(id);
         self.shadows.remove_caster(id);
+        self.sky_grid.remove(id);
         self.highlights.remove_part(id);
         self.cues.remove_part(id);
     }
@@ -264,6 +266,8 @@ impl Renderer {
             self.rebind_frames(device);
         }
         self.all_lights = lights.to_vec();
+        self.shown = lights[..allowed].to_vec();
+        self.shadows.forget_points();
     }
 
     /// Hands the renderer `scene`'s freshly re-planned effects of `kind` (see
