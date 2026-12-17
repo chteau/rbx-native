@@ -6,9 +6,12 @@
 //! bytes out (and the other way round): a one-byte type tag, then the value
 //! little-endian. Only `SerializationFormat.Binary` works there; `Json` and
 //! `Luau` say they aren't implemented yet, and so do they here.
+//!
+//! The service's instance half lives in `instances`.
 
 mod decode;
 mod encode;
+mod instances;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +20,7 @@ use mlua::{Lua, MultiValue, Result, Value};
 use crate::ctx::Ctx;
 use crate::instance::LuaInstance;
 use crate::lua_enum::LuaEnumItem;
+use crate::unreleased::{lacking, Caller};
 
 /// What a type tag stands for, as Studio writes and reads them.
 mod tag {
@@ -73,13 +77,27 @@ const MAX_ENTRIES: usize = 250_000;
 /// Bytes of strings, buffers and dictionary keys `SerializeValue` takes.
 const MAX_BYTES: usize = 4_194_304;
 
-/// `SerializationService[key]` for the two value methods, `None` for any
-/// other member or class.
-pub(crate) fn member(lua: &Lua, ctx: &Ctx, class: &str, key: &str) -> Result<Option<Value>> {
+/// `SerializationService[key]` for its methods, `None` for any other member
+/// or class. Game scripts can index the instance methods but not call them.
+pub(crate) fn member(
+    lua: &Lua,
+    ctx: &Ctx,
+    class: &str,
+    key: &str,
+    caller: Caller,
+) -> Result<Option<Value>> {
     if class != "SerializationService" {
         return Ok(None);
     }
     let f = match key {
+        "SerializeInstancesAsync" | "DeserializeInstancesAsync" if caller == Caller::Game => {
+            let message = lacking("call", key, "PluginOrOpenCloud");
+            lua.create_function(move |_, _: MultiValue| -> Result<()> {
+                Err(mlua::Error::runtime(message.clone()))
+            })?
+        }
+        "SerializeInstancesAsync" => instances::serialize_method(lua, ctx)?,
+        "DeserializeInstancesAsync" => instances::deserialize_method(lua, ctx)?,
         "SerializeValue" => {
             let ctx = ctx.clone();
             lua.create_function(move |lua, args: MultiValue| {
