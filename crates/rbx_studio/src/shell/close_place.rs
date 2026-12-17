@@ -175,6 +175,7 @@ impl Shell {
         }
         let handle = self.window_handle;
         let after = std::mem::take(&mut self.after_close);
+        crate::heap::trim_soon();
         // An untitled place nobody saved goes with its window; a restart
         // reopens it, so that one stays for the next process.
         if after == AfterClose::Restart {

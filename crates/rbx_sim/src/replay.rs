@@ -139,10 +139,34 @@ pub struct ServicesSnapshot {
 type Blobs = Arc<Mutex<BTreeMap<String, Result<Vec<u8>, String>>>>;
 
 /// `place` as a recording keeps it.
-pub fn held(place: &WeakDom) -> Vec<u8> {
-    rbx_xml::serialize_as_held(place)
-        .unwrap_or_default()
-        .into_bytes()
+pub fn held(place: &WeakDom) -> Held {
+    Held::pack(
+        rbx_xml::serialize_as_held(place)
+            .unwrap_or_default()
+            .as_bytes(),
+    )
+}
+
+/// A [`held`] place, LZ4-packed for as long as the run goes on: a big map's
+/// XML is tens of MB, and nothing reads it before the recording is saved.
+/// The hash is the XML's own, as the recording keeps it.
+#[derive(Clone, Debug)]
+pub struct Held {
+    hash: u64,
+    packed: Vec<u8>,
+}
+
+impl Held {
+    fn pack(xml: &[u8]) -> Held {
+        Held {
+            hash: hash_bytes(xml),
+            packed: lz4_flex::compress_prepend_size(xml),
+        }
+    }
+
+    fn unpack(&self) -> Vec<u8> {
+        lz4_flex::decompress_size_prepended(&self.packed).unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -368,7 +392,7 @@ impl std::fmt::Display for Divergence {
 pub(crate) struct Trace {
     mode: Mode,
     seed: u64,
-    place: Vec<u8>,
+    place: Held,
     services: Option<ServicesSnapshot>,
     actions: Vec<Logged>,
     pub(crate) frames: Vec<FrameHash>,
@@ -394,7 +418,7 @@ fn vm_seed(seed: u64, vm: usize) -> u32 {
 }
 
 impl Trace {
-    pub(crate) fn record(seed: u64, place: Vec<u8>) -> Trace {
+    pub(crate) fn record(seed: u64, place: Held) -> Trace {
         Trace {
             mode: Mode::Record,
             seed,
@@ -416,7 +440,7 @@ impl Trace {
             mode: Mode::Replay,
             reels: rec.reels.clone(),
             blobs: Arc::new(Mutex::new(rec.blobs.clone())),
-            ..Trace::record(rec.seed, Vec::new())
+            ..Trace::record(rec.seed, Held::pack(&[]))
         }
     }
 
@@ -524,8 +548,8 @@ impl Trace {
     pub(crate) fn finish(&self) -> Recording {
         Recording {
             engine: ENGINE.into(),
-            place_hash: hash_bytes(&self.place),
-            place: self.place.clone(),
+            place_hash: self.place.hash,
+            place: self.place.unpack(),
             seed: self.seed,
             services: self.services.clone(),
             actions: self.actions.clone(),
@@ -1058,8 +1082,23 @@ mod tests {
     }
 
     #[test]
+    fn a_held_place_is_packed_and_comes_back_whole() {
+        let mut dom = WeakDom::new();
+        let workspace = dom.new_instance("Workspace", "Workspace", None);
+        for i in 0..200 {
+            dom.new_instance("Part", &format!("Part{i}"), Some(workspace));
+        }
+        let xml = rbx_xml::serialize_as_held(&dom).unwrap().into_bytes();
+        let held = held(&dom);
+        assert!(held.packed.len() < xml.len() / 4);
+        let recording = Trace::record(1, held).finish();
+        assert_eq!(recording.place, xml);
+        assert_eq!(recording.place_hash, hash_bytes(&xml));
+    }
+
+    #[test]
     fn every_load_of_an_asset_gets_the_answer_the_recording_keeps() {
-        let trace = Trace::record(1, Vec::new());
+        let trace = Trace::record(1, Held::pack(&[]));
         let id = u64::MAX - 7;
         let server = trace.fetcher(Some(Arc::new(Flaky(AtomicU32::new(0)))));
         let client = trace.fetcher(Some(Arc::new(Flaky(AtomicU32::new(1)))));
