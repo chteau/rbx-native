@@ -3584,8 +3584,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "567f1fb79e72c80001d9e358e9f552e2696d79ad71af76aab60da5684848fd98"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -7331,6 +7329,7 @@ dependencies = [
  "opus-pure",
  "png 0.18.1",
  "rapier3d-f64",
+ "rayon",
  "rbx_animation",
  "rbx_assets",
  "rbx_binary",

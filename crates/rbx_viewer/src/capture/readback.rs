@@ -154,6 +154,21 @@ impl Target {
         device: &wgpu::Device,
         pending: Pending,
     ) -> Result<Vec<u8>, String> {
+        let mut pixels = Vec::new();
+        self.collect_into(device, pending, &mut pixels, false)?;
+        Ok(pixels)
+    }
+
+    /// [`Target::collect`] into `pixels`, whatever it held before, and in
+    /// BGRA order when `bgra`: swapped row by row while the row is still in
+    /// cache, rather than in a second pass over the whole frame.
+    pub(super) fn collect_into(
+        &self,
+        device: &wgpu::Device,
+        pending: Pending,
+        pixels: &mut Vec<u8>,
+        bgra: bool,
+    ) -> Result<(), String> {
         device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(pending.submission),
@@ -173,16 +188,65 @@ impl Target {
             .map_err(|err| format!("failed to read back the frame: {err}"))?;
 
         let row = (self.size.0 * BYTES_PER_PIXEL) as usize;
-        let mut pixels = Vec::with_capacity(row * self.size.1 as usize);
-        for padded in mapped.chunks(padded_row(self.size.0 * BYTES_PER_PIXEL) as usize) {
-            pixels.extend_from_slice(&padded[..row]);
+        // A buffer handed back from the frame before is already this long,
+        // so this writes nothing.
+        pixels.resize(row * self.size.1 as usize, 0);
+        let padded = mapped.chunks(padded_row(self.size.0 * BYTES_PER_PIXEL) as usize);
+        for (to, from) in pixels.chunks_exact_mut(row).zip(padded) {
+            if bgra {
+                to_bgra(to, &from[..row]);
+            } else {
+                to.copy_from_slice(&from[..row]);
+            }
         }
 
         // The mapped range must go out of scope before the buffer may be unmapped.
         drop(mapped);
         buffer.unmap();
 
-        Ok(pixels)
+        Ok(())
+    }
+}
+
+/// How the frames of a continuously redrawn view come back: in the channel
+/// order their consumer wants, and in buffers it hands back once done with
+/// them, so a frame costs no allocation (and no page faults on a fresh one,
+/// at 8 to 33 MB a frame).
+#[derive(Default)]
+pub(super) struct Stream {
+    pub(super) bgra: bool,
+    spare: Vec<Vec<u8>>,
+}
+
+/// More than a frame in flight each way is never needed; more spares than
+/// that would only hold memory.
+const SPARES: usize = 2;
+
+impl Stream {
+    pub(super) fn recycle(&mut self, pixels: Vec<u8>) {
+        if self.spare.len() < SPARES {
+            self.spare.push(pixels);
+        }
+    }
+
+    pub(super) fn buffer(&mut self) -> Vec<u8> {
+        self.spare.pop().unwrap_or_default()
+    }
+}
+
+/// `from`'s RGBA pixels into `to` as BGRA. Whole pixels at a time, which
+/// the compiler vectorises; swapping two bytes of each in place did not,
+/// and cost as much as the copy.
+fn to_bgra(to: &mut [u8], from: &[u8]) {
+    for (to, from) in to
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(from.as_chunks::<4>().0)
+    {
+        let rgba = u32::from_le_bytes(*from);
+        let bgra = rgba & 0xff00_ff00 | (rgba >> 16) & 0xff | (rgba & 0xff) << 16;
+        *to = bgra.to_le_bytes();
     }
 }
 
@@ -203,7 +267,26 @@ fn extent(size: (u32, u32)) -> wgpu::Extent3d {
 
 #[cfg(test)]
 mod tests {
-    use super::padded_row;
+    use super::{padded_row, to_bgra, Stream};
+
+    #[test]
+    fn red_and_blue_swap_places() {
+        let mut to = [0; 8];
+        to_bgra(&mut to, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(to, [3, 2, 1, 4, 7, 6, 5, 8]);
+    }
+
+    #[test]
+    fn spares_are_handed_back_and_capped() {
+        let mut stream = Stream::default();
+        assert_eq!(stream.buffer().capacity(), 0);
+        for _ in 0..3 {
+            stream.recycle(Vec::with_capacity(16));
+        }
+        assert_eq!(stream.buffer().capacity(), 16);
+        assert_eq!(stream.buffer().capacity(), 16);
+        assert_eq!(stream.buffer().capacity(), 0, "only two were kept");
+    }
 
     #[test]
     fn rows_are_padded_up_to_the_copy_alignment() {

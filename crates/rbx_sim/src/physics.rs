@@ -23,6 +23,7 @@ pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3
     mesh::share(parts, vertices, triangles);
 }
 pub(crate) mod part;
+mod pool;
 #[cfg(test)]
 mod tests;
 mod union;
@@ -2157,21 +2158,23 @@ impl World {
                 listened,
             });
             let mixer = Mixer(&self.surfaces, &free_bodies, quiet);
-            self.pipeline.step(
-                g,
-                &self.params,
-                &mut self.islands,
-                &mut self.broad,
-                &mut self.narrow,
-                &mut self.bodies,
-                &mut self.colliders,
-                &mut self.impulse_joints,
-                &mut self.multibody_joints,
-                &mut self.soft,
-                &mut self.ccd,
-                &mixer,
-                &self.events,
-            );
+            pool::install(|| {
+                self.pipeline.step(
+                    g,
+                    &self.params,
+                    &mut self.islands,
+                    &mut self.broad,
+                    &mut self.narrow,
+                    &mut self.bodies,
+                    &mut self.colliders,
+                    &mut self.impulse_joints,
+                    &mut self.multibody_joints,
+                    &mut self.soft,
+                    &mut self.ccd,
+                    &mixer,
+                    &self.events,
+                )
+            });
             self.push_water(&wet, -1.0);
         }
         self.push_out_deep(&driven.union(&free_bodies).copied().collect());

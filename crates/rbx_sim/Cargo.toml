@@ -27,6 +27,9 @@ rbx_terrain = { path = "../rbx_terrain" }
 # Rigid-body physics (Apache-2.0), the stand-in for Roblox's own solver,
 # in f64: places sit thousands of studs out and f32 loses whole substeps.
 rapier3d = { package = "rapier3d-f64", version = "0.36", features = ["parallel"] }
+# physics/pool.rs: rapier's parallel phases on a few threads of their own
+# rather than one per core (already in Cargo.lock through rapier3d).
+rayon = "1"
 rbx_materials = { path = "../rbx_materials" }
 serde_json = "1"
 # streaming.rs: the per-look class lookups over every instance in Workspace.
