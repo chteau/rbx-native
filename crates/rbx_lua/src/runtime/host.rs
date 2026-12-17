@@ -230,7 +230,7 @@ impl Hooks for CommandBarHooks {
         if let Some(value) = edit::member(lua, class, key)? {
             return Ok(Some(value));
         }
-        if let Some(value) = crate::serialize::member(lua, ctx, class, key)? {
+        if let Some(value) = crate::serialize::member(lua, ctx, class, key, Caller::Plugin)? {
             return Ok(Some(value));
         }
         if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Plugin)? {

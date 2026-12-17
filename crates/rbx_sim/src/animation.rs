@@ -467,7 +467,7 @@ impl Animations {
                 let time = self
                     .inner(referent)
                     .and_then(|t| {
-                        t.clip
+                        t.clip()
                             .keyframes
                             .iter()
                             .find(|k| &k.name == name)
@@ -623,7 +623,10 @@ impl Animations {
         let waiting: Vec<(Ref, Clip)> = self
             .tracks
             .iter()
-            .filter(|(r, _)| self.inner(**r).is_some_and(|t| t.clip.keyframes.is_empty()))
+            .filter(|(r, _)| {
+                self.inner(**r)
+                    .is_some_and(|t| t.clip().keyframes.is_empty())
+            })
             .filter_map(|(r, t)| Some((*r, self.clips.get(&t.asset?)?.as_ref().ok()?)))
             .filter(|(_, clip)| !clip.keyframes.is_empty())
             .map(|(r, clip)| (r, clip.clone()))
@@ -632,7 +635,7 @@ impl Animations {
             if let Some(t) = self.inner_mut(track) {
                 t.looped = clip.looped;
                 t.priority = clip.priority;
-                t.clip = clip;
+                t.set_clip(clip);
             }
         }
         // `Ended` comes the frame after the fade-out's last (AnimationTrack

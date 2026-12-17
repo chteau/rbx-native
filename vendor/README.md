@@ -148,6 +148,10 @@ piece marked "rbx-native addition":
   the views drawn inside it, so a cached view rendering another entity's
   state had to observe it or go stale. This is what lets the editor's docks
   and bars render from the shell and still be cached (`shell::part_view`).
+  Only notifies made outside a draw count (`WindowInvalidator::notified`):
+  `gpui-component`'s `Input` notifies the window's root every time it
+  renders, so counting those rebuilt every dock with a text field on every
+  frame, forever.
 - `src/view.rs`: `Entity::cached_to_content`, a cached view as tall as what
   it holds. Whenever it renders it is laid out from its contents, like an
   uncached view; reused, it keeps the height it was last laid out at.

@@ -30,6 +30,19 @@ fn fades_in_linearly_and_partial_weight_mixes_with_rest() {
 }
 
 #[test]
+fn a_clip_set_on_a_loaded_track_is_what_it_poses() {
+    let mut a = Animator::new();
+    let t = a.load(Clip::default());
+    a.play(t, 0., 1., 1.);
+    assert!(a.pose().is_empty());
+    a.track_mut(t)
+        .unwrap()
+        .set_clip(hold("Head", 3., Priority::Action));
+    assert!((x(&a, "Head") - 3.).abs() < 1e-5);
+    assert_eq!(a.pose().len(), 1);
+}
+
+#[test]
 fn higher_priority_overrides_and_core_is_lowest() {
     let mut a = Animator::new();
     let core = a.load(hold("Head", 1., Priority::Core));

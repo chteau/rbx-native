@@ -35,6 +35,7 @@ mod shadow;
 mod shaped;
 mod skinning;
 mod skybox;
+mod skylight;
 mod slots;
 mod stars;
 pub(crate) mod submitted;
@@ -148,6 +149,10 @@ pub(crate) struct Renderer {
     lights_buffer: wgpu::Buffer,
     /// How many entries of the local light buffer the shader has to read.
     lights: usize,
+    /// The lights the buffer holds, in its order: the first `lights` of
+    /// `all_lights`, or once there are more than the level allows, the ones
+    /// nearest the camera (see `lighting::nearest`).
+    shown: Vec<LocalLight>,
     /// One record per entry of `lights_buffer`, rewritten every frame with
     /// whichever of them `shadow::local::select` chose (see
     /// [`Renderer::draw`]). Always as long as `lights_buffer`, which is what
@@ -168,6 +173,9 @@ pub(crate) struct Renderer {
     stars: Option<Stars>,
     bodies: Option<sun::Bodies>,
     shadows: Shadows,
+    /// How much sky and sun the air around the camera sees, see
+    /// `crate::lighting::skylight`.
+    sky_grid: skylight::SkyGrid,
     /// `Beam` ribbons, drawn after opaque geometry and before particles, see
     /// [`Renderer::draw`].
     beams: Beams,
@@ -305,6 +313,7 @@ impl Renderer {
         let inside = pipeline::inside_pipeline(device, target, &layout, &material_layout);
 
         let shadows = Shadows::new(device, scene, quality);
+        let sky_grid = skylight::SkyGrid::new(device, scene);
         let shared = Shared {
             lighting: &lighting_buffer,
             lights: &lights_buffer,
@@ -318,6 +327,7 @@ impl Renderer {
             // The frame has none yet: the first `draw` allocates one if the
             // scene turns out to hold glass, and rebinds every group here.
             refraction: post.refraction(),
+            sky_grid: sky_grid.view(),
         };
         let frame = Frame::new(device, &layout, shared);
         let sky = decor.sky.as_ref().map(|panels| {
@@ -356,6 +366,7 @@ impl Renderer {
             underwater: None,
             lighting: *lighting,
             all_lights: lights.to_vec(),
+            shown: lights[..allowed].to_vec(),
             lights: allowed,
             env,
             meshes,
@@ -389,6 +400,7 @@ impl Renderer {
             stars,
             bodies,
             shadows,
+            sky_grid,
             beams: Beams::new(device, queue, target, &scene.drawn_beams(), images, quality),
             trails: Trails::new(
                 device,
@@ -876,32 +888,55 @@ impl Renderer {
             0
         };
         let (lamp, fit) = self.sun_shadow(&lighting, from, aspect);
+        // An isolated or fullbright view is open to the sky everywhere: the
+        // grid stays where it is, unread.
+        let sky_grid = if fullbright || self.isolated {
+            [[0.0; 4]; 2]
+        } else {
+            let toward = if lighting.sun_direction.y >= 0.0 {
+                lighting.sun_direction
+            } else {
+                lighting.fill_direction()
+            };
+            let mut grid = self.sky_grid.update(queue, eye, toward);
+            grid[1][3] = f32::from(u8::from(lighting.global_shadows));
+            grid
+        };
         // Specular, reflections and fog all need the eye, so the lighting
         // uniform changes every frame even though the place's `Lighting` does not.
         queue.write_buffer(
             &self.lighting_buffer,
             0,
-            bytemuck::bytes_of(&LightingRaw::new(
-                &lighting,
-                eye,
-                &probe,
-                (lamp, &fit),
-                lights,
-                &lit_quality,
-                &self.calibration,
-            )),
+            bytemuck::bytes_of(
+                &LightingRaw::new(
+                    &lighting,
+                    eye,
+                    &probe,
+                    (lamp, &fit),
+                    lights,
+                    &lit_quality,
+                    &self.calibration,
+                )
+                .with_sky_grid(sky_grid),
+            ),
         );
 
         // Recomputed every frame: nothing here moves, but the camera does, and
         // it is the lights nearest *it* that earn a map (see
         // `shadow::local::select`). Written whether or not any light was
         // selected, so a level whose cap just dropped clears out last frame's.
-        let selected =
-            shadow::local::select(&self.all_lights[..lights], eye, self.shadows.local_cap());
+        if self.all_lights.len() > self.lights {
+            let shown = lighting::nearest(&self.all_lights, eye, self.lights);
+            if shown != self.shown {
+                lighting::local_lights_write(queue, &self.lights_buffer, &shown);
+                self.shown = shown;
+                self.shadows.forget_points();
+            }
+        }
+        let selected = shadow::local::select(&self.shown[..lights], eye, self.shadows.local_cap());
         // A `PointLight` has no axis to point one map down, so it takes six
         // see `renderer::shadow::point`.
-        let points =
-            shadow::point::select(&self.all_lights[..lights], eye, self.shadows.point_cap());
+        let points = shadow::point::select(&self.shown[..lights], eye, self.shadows.point_cap());
         queue.write_buffer(
             &self.light_shadows_buffer,
             0,

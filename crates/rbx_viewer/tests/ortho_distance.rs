@@ -133,7 +133,16 @@ fn an_orthographic_camera_draws_the_same_at_any_distance() {
                         count.abs_diff(count0) <= count0 / 20,
                         "{count} red pixels at {distance} studs, {count0} at 12.5"
                     );
-                    assert_eq!(bounds, bounds0, "the character moved at {distance} studs");
+                    // A pixel of slack: shading at the box's edge can tip
+                    // one row over the red threshold on another GPU.
+                    let moved = bounds
+                        .iter()
+                        .zip(bounds0.iter())
+                        .any(|(a, b)| a.abs_diff(*b) > 1);
+                    assert!(
+                        !moved,
+                        "the character moved at {distance} studs: {bounds:?} vs {bounds0:?}"
+                    );
                 }
             }
         }
