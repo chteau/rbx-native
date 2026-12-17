@@ -197,15 +197,30 @@ fn required_text<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String
     text_argument(arguments, name).ok_or_else(|| format!("missing the `{name}` argument"))
 }
 
+/// A boolean argument. Some clients send it as the string `"true"` or
+/// `"false"` whatever the schema says, so those count too.
 fn flag_argument(arguments: &Value, name: &str) -> Option<bool> {
-    arguments.get(name).and_then(Value::as_bool)
+    match arguments.get(name)? {
+        Value::Bool(flag) => Some(*flag),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    }
 }
 
+/// A whole, non-negative number argument. Some clients send an integer as
+/// `2.0` or as the string `"2"` whatever the schema says, so those count too.
 fn count_argument(arguments: &Value, name: &str) -> Option<usize> {
-    arguments
-        .get(name)
-        .and_then(Value::as_u64)
-        .map(|count| usize::try_from(count).unwrap_or(usize::MAX))
+    let count = match arguments.get(name)? {
+        Value::Number(number) => number.as_u64().or_else(|| {
+            number
+                .as_f64()
+                .filter(|float| float.fract() == 0.0 && *float >= 0.0)
+                .map(|float| float as u64)
+        }),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    }?;
+    Some(usize::try_from(count).unwrap_or(usize::MAX))
 }
 
 /// `Workspace.Part` for an instance, as Studio's tools print paths: from

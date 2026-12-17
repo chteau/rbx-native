@@ -163,18 +163,12 @@ impl Client {
             FileContent::Disk(_) => random_boundary(),
         };
         let request = request(asset_type, display_name, description, creator, price);
-        let (length, body) = multipart(&request, file, &boundary)
-            .map_err(|err| CloudError::Transport(err.to_string()))?;
         let content_type = format!("multipart/form-data; boundary={boundary}");
         let create_url = self.apis_url(CREATE_PATH);
-        let response = self.upload_stream_raw(
-            &create_url,
-            Auth::Session,
-            false,
-            &content_type,
-            length,
-            body,
-        )?;
+        let response =
+            self.upload_stream_raw(&create_url, Auth::Session, false, &content_type, || {
+                multipart(&request, file, &boundary)
+            })?;
         self.wait_operation(answer(&create_url, response)?)
     }
 

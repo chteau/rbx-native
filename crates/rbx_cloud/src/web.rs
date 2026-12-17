@@ -95,28 +95,31 @@ pub(crate) fn send(
     let agent = agent();
     let mut retried = false;
     loop {
+        let sent = crate::session::token(cookie);
         let mut response = match method {
-            Method::Get => sign(cookie, url, agent.get(url))?
+            Method::Get => sign(cookie, &sent, url, agent.get(url))?
                 .query_pairs(query.iter().copied())
                 .call(),
-            Method::Patch(body) => sign(cookie, url, agent.patch(url))?
+            Method::Patch(body) => sign(cookie, &sent, url, agent.patch(url))?
                 .query_pairs(query.iter().copied())
                 .send_json(body),
-            Method::Post(body) => sign(cookie, url, agent.post(url))?
+            Method::Post(body) => sign(cookie, &sent, url, agent.post(url))?
                 .query_pairs(query.iter().copied())
                 .send_json(body),
-            Method::Touch => sign(cookie, url, agent.post(url))?
+            Method::Touch => sign(cookie, &sent, url, agent.post(url))?
                 .query_pairs(query.iter().copied())
                 .send_empty(),
-            Method::Delete => sign(cookie, url, agent.delete(url))?
+            Method::Delete => sign(cookie, &sent, url, agent.delete(url))?
                 .query_pairs(query.iter().copied())
                 .call(),
-            Method::DeleteJson(body) => sign(cookie, url, agent.delete(url).force_send_body())?
-                .query_pairs(query.iter().copied())
-                .send_json(body),
+            Method::DeleteJson(body) => {
+                sign(cookie, &sent, url, agent.delete(url).force_send_body())?
+                    .query_pairs(query.iter().copied())
+                    .send_json(body)
+            }
             Method::Image(image) => {
                 let boundary = crate::create_asset::boundary(image.bytes);
-                sign(cookie, url, agent.post(url))?
+                sign(cookie, &sent, url, agent.post(url))?
                     .query_pairs(query.iter().copied())
                     .header(
                         "Content-Type",
@@ -131,7 +134,7 @@ pub(crate) fn send(
                     .collect::<Vec<_>>()
                     .concat();
                 let boundary = crate::create_asset::boundary(&body);
-                sign(cookie, url, agent.patch(url))?
+                sign(cookie, &sent, url, agent.patch(url))?
                     .query_pairs(query.iter().copied())
                     .header(
                         "Content-Type",
@@ -142,7 +145,7 @@ pub(crate) fn send(
         }
         .map_err(|err| CloudError::Transport(err.to_string()))?;
         let status = response.status().as_u16();
-        let again = crate::session::after(cookie, status, response.headers());
+        let again = crate::session::after(cookie, &sent, status, response.headers());
         let body = response.body_mut().read_to_vec().unwrap_or_default();
         if (200..300).contains(&status) {
             return Ok(body);
