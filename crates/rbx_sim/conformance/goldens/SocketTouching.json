@@ -61,9 +61,9 @@
   },
   "status": "recorded",
   "known_gaps": {
-    "hinge_dy_30": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here",
-    "hinge_dy_72": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here",
-    "socket_dy_30": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here",
-    "socket_dy_72": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here"
+    "hinge_dy_30": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "hinge_dy_72": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "socket_dy_30": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours",
+    "socket_dy_72": "Roblox's swing loses energy and ours doesn't: the bar peaks at -167 degrees on its first swing back there, -175 here, the same with a NoCollisionConstraint or the block 4 studs away, so it isn't a collision (SocketThrough, the parts of a socket or hinge never collide in Roblox either). Only big fast swings lose it: a bar released 30 degrees off vertical swings like ours"
   }
 }

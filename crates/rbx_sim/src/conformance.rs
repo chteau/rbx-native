@@ -904,6 +904,18 @@ pub const TESTS: &[Test] = &[
         // passes spread over 20 stud/s.
         tolerance: &[("*", 0.15), ("*_rz_*", 1.0), ("*_fastest", 15.0)],
     },
+    Test {
+        name: "HingeDoor",
+        source: include_str!("../conformance/tests/HingeDoor.luau"),
+        tolerance: &[("*", 5.0)],
+    },
+    Test {
+        name: "SocketThrough",
+        source: include_str!("../conformance/tests/SocketThrough.luau"),
+        // The arm's first swing moves a few degrees between recordings
+        // (-74.1 and -76.8 at its furthest), with the frame the push lands.
+        tolerance: &[("*", 5.0), ("bar_apart", 1.0)],
+    },
 ];
 
 /// Tests of `Workspace.AuthorityMode` `Server`: they go in a place of their

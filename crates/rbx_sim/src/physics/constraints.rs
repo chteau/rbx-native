@@ -7,7 +7,8 @@
 //!   velocity motor every substep; a servo moves at `AngularSpeed`/`Speed`
 //!   towards its target, the HingeServo golden.
 //!   Roblox lets the two parts of a socket or a hinge pass through each
-//!   other (SocketTouching). A socket's `UpperAngle` limits its swing about
+//!   other, near the joint or not (SocketTouching, SocketThrough,
+//!   HingeDoor). A socket's `UpperAngle` limits its swing about
 //!   the attachment's Y and Z axes (a square cone, close enough to
 //!   Roblox's round one), `TwistLowerAngle`/`TwistUpperAngle` its twist;
 //!   `MaxFrictionTorque` brakes it.
@@ -685,8 +686,10 @@ impl World {
             let _ = joint.set_softness(SpringCoefficients::new(JOINT_HZ, 1.0));
         }
         // The two parts of a socket, a hinge or an animation joint pass
-        // through each other (a bar flush against a block's face swings
-        // down from it; an R15 rig's limbs overlap at every joint).
+        // through each other anywhere, not only at the joint: a door goes
+        // through the part it's hinged to (HingeDoor), an arm swings into
+        // its torso, and a NoCollisionConstraint changes nothing
+        // (SocketThrough). Other parts still stop them (HingeDoor `frame`).
         if matches!(
             drive,
             Drive::Hinge(_) | Drive::BallSocket | Drive::Animation { .. }
