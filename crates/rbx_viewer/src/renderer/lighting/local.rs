@@ -1,10 +1,12 @@
 //! The local light storage buffer: [`crate::lighting::LocalLight`] packed the
 //! way `lighting.wgsl` reads it.
 //!
-//! Written once, at `Renderer::new`: a `PointLight` never moves in this viewer,
-//! so nothing here is per-frame.
+//! Written at `Renderer::new`, then again when an edit changes a light, or
+//! when a level that cannot show every light has a different set of them
+//! nearest the camera (see [`nearest`]).
 
 use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
 use wgpu::util::DeviceExt;
 
 use crate::lighting::LocalLight;
@@ -92,10 +94,26 @@ pub(in crate::renderer) fn write(
     queue.write_buffer(buffer, 0, bytemuck::cast_slice(&pack(lights)));
 }
 
+/// The `cap` lights whose reach comes nearest `eye`, in the order `all`
+/// holds them: what a level that cannot afford every light shows, the way
+/// Roblox's own grid keeps the lights around the camera.
+pub(in crate::renderer) fn nearest(all: &[LocalLight], eye: Vec3, cap: usize) -> Vec<LocalLight> {
+    if all.len() <= cap {
+        return all.to_vec();
+    }
+    let gap = |light: &LocalLight| (light.position.distance(eye) - light.range).max(0.0);
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    if cap > 0 {
+        order.select_nth_unstable_by(cap - 1, |&a, &b| gap(&all[a]).total_cmp(&gap(&all[b])));
+    }
+    order.truncate(cap);
+    order.sort_unstable();
+    order.into_iter().map(|index| all[index]).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
 
     /// What `LocalLight` in lighting.wgsl declares, and the alignment WGSL gives
     /// a struct of `vec4`s in a storage array.
@@ -128,5 +146,34 @@ mod tests {
         assert_eq!(raw.color_face, [0.1, 0.2, 0.3, 1.5]);
         assert_eq!(raw.direction_cone, [0.0, -1.0, 0.0, 0.25]);
         assert_eq!(raw.cone_face, [0.5, 0.0, 0.0, 2.5]);
+    }
+
+    fn at(x: f32, range: f32) -> LocalLight {
+        LocalLight {
+            position: Vec3::new(x, 0.0, 0.0),
+            color: Vec3::ONE,
+            range,
+            face_u: Vec3::ZERO,
+            face_v: 0.0,
+            direction: Vec3::ZERO,
+            cos_outer: -2.0,
+            cos_inner: -1.0,
+            shadows: false,
+        }
+    }
+
+    #[test]
+    fn a_capped_level_keeps_the_lights_reaching_nearest_the_camera() {
+        let all = [
+            at(500.0, 10.0),
+            at(-120.0, 60.0),
+            at(20.0, 5.0),
+            at(100.0, 8.0),
+        ];
+        let kept = nearest(&all, Vec3::ZERO, 2);
+        // The far wide light reaches closer than the one at 100 does.
+        assert_eq!(kept, vec![all[1], all[2]]);
+        assert_eq!(nearest(&all, Vec3::ZERO, 8).len(), 4);
+        assert!(nearest(&all, Vec3::ZERO, 0).is_empty());
     }
 }

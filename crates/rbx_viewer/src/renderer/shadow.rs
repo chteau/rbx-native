@@ -377,6 +377,12 @@ impl Shadows {
         self.point_layers.len() / point::FACES
     }
 
+    /// Makes the next [`Shadows::render_points`] redraw its cubes: the
+    /// lights behind the buffer's indices have moved or been swapped.
+    pub(super) fn forget_points(&mut self) {
+        self.point_state = None;
+    }
+
     /// Redraws every selected `PointLight`'s six faces, and uploads the
     /// matrices the shader reads them back with.
     ///

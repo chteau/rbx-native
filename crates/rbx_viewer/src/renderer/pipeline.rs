@@ -138,6 +138,9 @@ pub(super) struct Shared<'a> {
     pub(super) point_faces: &'a wgpu::Buffer,
     /// The opaque scene a refracting surface reads, see `renderer::post`.
     pub(super) refraction: &'a wgpu::TextureView,
+    /// The sky grid, see `renderer::skylight`. Read through the probe's
+    /// sampler at binding 3, which clamps at the edges.
+    pub(super) sky_grid: &'a wgpu::TextureView,
 }
 
 /// One pass's copy of bind group 0.
@@ -280,6 +283,16 @@ pub(super) fn frame_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 12,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
                     multisampled: false,
                 },
                 count: None,
@@ -440,6 +453,10 @@ fn bind(
             wgpu::BindGroupEntry {
                 binding: 11,
                 resource: wgpu::BindingResource::TextureView(shared.refraction),
+            },
+            wgpu::BindGroupEntry {
+                binding: 12,
+                resource: wgpu::BindingResource::TextureView(shared.sky_grid),
             },
         ],
     })
