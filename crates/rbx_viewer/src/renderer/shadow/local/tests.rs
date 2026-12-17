@@ -13,6 +13,7 @@ fn spot(position: Vec3, shadows: bool) -> LocalLight {
         cos_outer: 45f32.to_radians().cos(),
         cos_inner: 40f32.to_radians().cos(),
         shadows,
+        holder: Vec3::ZERO,
     }
 }
 
@@ -28,6 +29,7 @@ fn point(position: Vec3) -> LocalLight {
         cos_outer: -2.0,
         cos_inner: -1.0,
         shadows: true,
+        holder: Vec3::ZERO,
     }
 }
 
