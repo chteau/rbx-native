@@ -101,7 +101,7 @@ pub(crate) fn class_member(
         })?;
         return Ok(Some(Value::Function(f)));
     }
-    if let Some(value) = crate::serialize::member(lua, ctx, class, key)? {
+    if let Some(value) = crate::serialize::member(lua, ctx, class, key, Caller::Plugin)? {
         return Ok(Some(value));
     }
     if let Some(value) = crate::unreleased::member(lua, referent, class, key, Caller::Plugin)? {

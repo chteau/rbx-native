@@ -17,7 +17,7 @@ pub(crate) enum Caller {
     Plugin,
 }
 
-fn lacking(verb: &str, name: &str, capability: &str) -> String {
+pub(crate) fn lacking(verb: &str, name: &str, capability: &str) -> String {
     format!("The current thread cannot {verb} '{name}' (lacking capability {capability})")
 }
 
