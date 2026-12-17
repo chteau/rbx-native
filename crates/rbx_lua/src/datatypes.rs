@@ -19,7 +19,7 @@ pub(crate) mod sequence;
 pub(crate) mod udim;
 pub(crate) mod vector3;
 
-use mlua::{Lua, Result, Value};
+use mlua::{IntoLua, Lua, Result, Value};
 
 /// Accepts both Luau number representations, since integers and floats are
 /// distinct `Value` variants but interchangeable as datatype components.
@@ -128,7 +128,66 @@ pub(crate) fn register(lua: &Lua) -> Result<()> {
     params::register(lua)?;
     udim::register(lua)?;
     int16::register(lua)?;
+    buffer_vectors(lua)?;
     lowercase_constructors(lua)
+}
+
+/// The buffer vector functions `buffer_vectors` wraps: every VM's compiler
+/// turns their fastcalls off, which in a safe environment would call
+/// Luau's originals and skip the wrappers.
+pub(crate) const BUFFER_VECTOR_BUILTINS: [&str; 4] = [
+    "buffer.readvectorf32x2",
+    "buffer.readvectorf32x3",
+    "buffer.writevectorf32x2",
+    "buffer.writevectorf32x3",
+];
+
+/// `buffer.readvectorf32x2/x3` and `writevectorf32x2/x3` on our `Vector3`:
+/// Roblox's `Vector3` is Luau's native vector, ours is userdata, so reads
+/// hand back a `Vector3` (z 0 for x2) and writes take one too, besides a
+/// native vector. The originals still do the checks, so bad arguments and
+/// out-of-bounds offsets get Luau's own messages, positioned the same.
+fn buffer_vectors(lua: &Lua) -> Result<()> {
+    let buffer: mlua::Table = lua.globals().get("buffer")?;
+    for name in ["readvectorf32x2", "readvectorf32x3"] {
+        let raw: mlua::Function = buffer.get(name)?;
+        let read = lua.create_function(move |lua, args: mlua::MultiValue| {
+            match raw.call::<Value>(args).map_err(|e| raised(lua, e))? {
+                Value::Vector(v) => vector3::LuaVector3::new(v.x(), v.y(), v.z()).into_lua(lua),
+                other => Ok(other),
+            }
+        })?;
+        buffer.set(name, read)?;
+    }
+    for name in ["writevectorf32x2", "writevectorf32x3"] {
+        let raw: mlua::Function = buffer.get(name)?;
+        let write = lua.create_function(move |lua, mut args: mlua::MultiValue| {
+            if let Some(value) = args.get_mut(2) {
+                if let Ok(v) = from_userdata::<vector3::LuaVector3>(value, "Vector3") {
+                    *value = Value::Vector(mlua::Vector::new(v.0.x, v.0.y, v.0.z));
+                }
+            }
+            raw.call::<()>(args).map_err(|e| raised(lua, e))
+        })?;
+        buffer.set(name, write)?;
+    }
+    Ok(())
+}
+
+/// An error the original raised, as if the script had called it directly:
+/// no mlua traceback, and `luaL_error`'s position of the calling line.
+fn raised(lua: &Lua, error: mlua::Error) -> mlua::Error {
+    let where_ = lua
+        .inspect_stack(1, |debug| {
+            let line = debug.current_line()?;
+            Some(format!("{}:{line}: ", debug.source().short_src?))
+        })
+        .flatten()
+        .unwrap_or_default();
+    match crate::instance::untraced(error) {
+        mlua::Error::RuntimeError(message) => mlua::Error::RuntimeError(where_ + &message),
+        other => other,
+    }
 }
 
 /// `Vector3.fromNormalId`, `CFrame.fromAxisAngle`…: Roblox answers to the

@@ -125,14 +125,20 @@ impl Runtime {
         // `pcall`/`xpcall` too: in a safe environment a call to the imported
         // builtin skips the global that hands scripts a binding error's
         // message rather than its error object (`globals::install_error_strings`).
-        lua.set_compiler(Compiler::new().set_mutable_globals([
-            "game",
-            "workspace",
-            "Workspace",
-            "script",
-            "pcall",
-            "xpcall",
-        ]));
+        // The buffer vector builtins are kept out of fastcalls for the same
+        // reason (`datatypes::BUFFER_VECTOR_BUILTINS`).
+        lua.set_compiler(
+            Compiler::new()
+                .set_mutable_globals([
+                    "game",
+                    "workspace",
+                    "Workspace",
+                    "script",
+                    "pcall",
+                    "xpcall",
+                ])
+                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
+        );
         lua.set_app_data(HookSlot(Rc::new(CommandBarHooks)));
 
         install_globals(&lua, &ctx)?;
