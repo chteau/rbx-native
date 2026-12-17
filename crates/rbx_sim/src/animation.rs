@@ -85,6 +85,8 @@ pub struct Animations {
     /// Tracks whose `Ended` is coming, and in how many frames.
     ended: Vec<(Ref, u32)>,
     pub events: Vec<Event>,
+    /// Motor6Ds whose `Transform` a script wrote: laid out like a rig's.
+    pub(crate) scripted: HashSet<Ref>,
 }
 
 const ANIMATOR_METHODS: &[&str] = &["LoadAnimation", "GetPlayingAnimationTracks"];
@@ -788,16 +790,41 @@ fn pose_rig(dom: &mut WeakDom, animator: Ref, rig: &Animator) {
 /// parts it moved.
 pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
     let mut posed = Vec::new();
-    for animator in animations.rigs.keys() {
-        let Some(model) = model_of(dom, *animator) else {
-            continue;
-        };
+    let mut models: Vec<Ref> = animations
+        .rigs
+        .keys()
+        .filter_map(|animator| model_of(dom, *animator))
+        .collect();
+    // A scripted motor poses the model it is in, or just its own parts
+    // when it is in none.
+    models.extend(animations.scripted.iter().filter_map(|&motor| {
+        let parent = dom.parent(motor)?;
+        let mut at = parent;
+        while let Some(i) = dom.get(at) {
+            match i.class() {
+                "Model" => return Some(at),
+                "Workspace" => break,
+                _ => at = dom.parent(at)?,
+            }
+        }
+        Some(parent)
+    }));
+    models.sort_unstable();
+    models.dedup();
+    for model in models {
         let joints: Vec<(Ref, Ref, CFrameData, bool)> = joints(dom, model)
             .into_iter()
             .filter_map(|j| {
                 let p0 = reference(dom, j, "Part0")?;
                 let p1 = reference(dom, j, "Part1")?;
                 let instance = dom.get(j)?;
+                // A disabled joint holds nothing: physics has its parts.
+                if matches!(
+                    instance.properties().get("Enabled"),
+                    Some(Variant::Bool(false))
+                ) {
+                    return None;
+                }
                 let get = |key: &str| match instance.properties().get(key) {
                     Some(Variant::CFrame(c)) => Some(*c),
                     _ => None,

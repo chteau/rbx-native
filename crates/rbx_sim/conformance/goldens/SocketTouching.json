@@ -1,0 +1,69 @@
+{
+  "passes": 5,
+  "raw": [
+    {
+      "hinge_dy_15": -1.1,
+      "hinge_dy_30": -1.31,
+      "hinge_dy_72": -1.38,
+      "socket_dy_15": -1.1,
+      "socket_dy_30": -1.31,
+      "socket_dy_72": -1.38
+    },
+    {
+      "hinge_dy_15": -1.1,
+      "hinge_dy_30": -1.31,
+      "hinge_dy_72": -1.38,
+      "socket_dy_15": -1.1,
+      "socket_dy_30": -1.31,
+      "socket_dy_72": -1.38
+    },
+    {
+      "hinge_dy_15": -1.1,
+      "hinge_dy_30": -1.31,
+      "hinge_dy_72": -1.38,
+      "socket_dy_15": -1.1,
+      "socket_dy_30": -1.31,
+      "socket_dy_72": -1.38
+    },
+    {
+      "hinge_dy_15": -1.06,
+      "hinge_dy_30": -1.35,
+      "hinge_dy_72": -1.4,
+      "socket_dy_15": -1.06,
+      "socket_dy_30": -1.35,
+      "socket_dy_72": -1.4
+    },
+    {
+      "hinge_dy_15": -1.06,
+      "hinge_dy_30": -1.35,
+      "hinge_dy_72": -1.4,
+      "socket_dy_15": -1.06,
+      "socket_dy_30": -1.35,
+      "socket_dy_72": -1.4
+    }
+  ],
+  "result": {
+    "hinge_dy_15": -1.1,
+    "hinge_dy_30": -1.31,
+    "hinge_dy_72": -1.38,
+    "socket_dy_15": -1.1,
+    "socket_dy_30": -1.31,
+    "socket_dy_72": -1.38
+  },
+  "source": "real Roblox server, place 91999266447328 version 71, joined with Sober",
+  "spread": {
+    "hinge_dy_15": 0.040000000000000036,
+    "hinge_dy_30": 0.040000000000000036,
+    "hinge_dy_72": 0.020000000000000018,
+    "socket_dy_15": 0.040000000000000036,
+    "socket_dy_30": 0.040000000000000036,
+    "socket_dy_72": 0.020000000000000018
+  },
+  "status": "recorded",
+  "known_gaps": {
+    "hinge_dy_30": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here",
+    "hinge_dy_72": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here",
+    "socket_dy_30": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here",
+    "socket_dy_72": "Roblox's bar hits the block on the swing back and settles near the bottom; ours passes through it, the parts of a socket or hinge never collide here"
+  }
+}
