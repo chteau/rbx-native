@@ -58,7 +58,7 @@ fn library_matches_roblox() {
             "print(_VERSION, typeof(integer), typeof(buffer.readvectorf32x3), \
              typeof(coroutine.finally), typeof(coroutine.close))"
         ),
-        ["Luau nil nil function function"]
+        ["Luau nil function function function"]
     );
     assert_eq!(
         run("local f, e = loadstring('return 1i') print(f, e)"),
@@ -74,6 +74,27 @@ fn inlined_calls_keep_captured_values() {
         run("local function test() local f f = function() f = nil end \
              f = (function() return f() end)() return f end print(test())"),
         ["nil"]
+    );
+}
+
+/// Luau 0.750's buffer vector functions, which live Roblox turned on
+/// (`LuauBufferVectorLibrary`) with Studio 0.751.
+#[test]
+fn buffer_vector_functions_round_trip() {
+    assert_eq!(
+        run("local b = buffer.create(20) \
+             buffer.writevectorf32x3(b, 0, vector.create(1, 2.5, -3)) \
+             buffer.writevectorf32x2(b, 12, vector.create(9, 8, 7)) \
+             print(buffer.readf32(b, 4), buffer.readf32(b, 8)) \
+             print(buffer.readvectorf32x3(b, 0) == vector.create(1, 2.5, -3)) \
+             print(buffer.readvectorf32x2(b, 4) == vector.create(2.5, -3, 0)) \
+             print(pcall(buffer.readvectorf32x3, b, 12))"),
+        [
+            "2.5 -3",
+            "true",
+            "true",
+            "false buffer access out of bounds",
+        ]
     );
 }
 
