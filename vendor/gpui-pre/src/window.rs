@@ -124,6 +124,9 @@ struct WindowInvalidatorInner {
     pub dirty: bool,
     pub draw_phase: DrawPhase,
     pub dirty_views: FxHashSet<EntityId>,
+    /// rbx-native addition: the entities notified outside a draw, see
+    /// `Window::notified_entities`.
+    pub notified: FxHashSet<EntityId>,
     pub update_count: usize,
     #[cfg(feature = "profiler")]
     pub frame_dirty: FrameDirtyAccumulator,
@@ -156,6 +159,7 @@ impl WindowInvalidator {
                 dirty: true,
                 draw_phase: DrawPhase::None,
                 dirty_views: FxHashSet::default(),
+                notified: FxHashSet::default(),
                 update_count: 0,
                 #[cfg(feature = "profiler")]
                 frame_dirty: FrameDirtyAccumulator::default(),
@@ -169,6 +173,7 @@ impl WindowInvalidator {
         inner.update_count += 1;
         inner.dirty_views.insert(entity);
         if inner.draw_phase == DrawPhase::None {
+            inner.notified.insert(entity);
             #[cfg(feature = "profiler")]
             let dirty_at = Self::record_frame_dirty(&mut inner);
             let became_dirty = !inner.dirty;
@@ -259,6 +264,12 @@ impl WindowInvalidator {
 
     pub fn take_views(&self) -> FxHashSet<EntityId> {
         mem::take(&mut self.inner.borrow_mut().dirty_views)
+    }
+
+    /// rbx-native addition: the entities notified outside a draw since the
+    /// last call.
+    pub fn take_notified(&self) -> FxHashSet<EntityId> {
+        mem::take(&mut self.inner.borrow_mut().notified)
     }
 
     pub fn replace_views(&self, views: FxHashSet<EntityId>) {
@@ -1185,7 +1196,11 @@ pub struct Window {
     /// rbx-native addition: the entities notified since the last draw, before
     /// `dirty_views` widens them to their ancestors. A cached view that read
     /// one of them while it rendered is stale even if it is not one of their
-    /// ancestors (see `ViewElement::prepaint`).
+    /// ancestors (see `ViewElement::prepaint`). Only notifies made outside a
+    /// draw count: one made while drawing is the draw's own bookkeeping (an
+    /// `Input` tells the root which field has focus every time it renders),
+    /// and counted it would rebuild every cached view that read the entity
+    /// on every frame after, since the rebuild notifies it again.
     pub(crate) notified_entities: FxHashSet<EntityId>,
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
@@ -3202,7 +3217,7 @@ impl Window {
 
     fn invalidate_entities(&mut self) {
         let mut views = self.invalidator.take_views();
-        self.notified_entities.clone_from(&views);
+        self.notified_entities = self.invalidator.take_notified();
         for entity in views.drain() {
             self.mark_view_dirty(entity);
         }
