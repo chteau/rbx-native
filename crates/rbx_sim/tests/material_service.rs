@@ -50,7 +50,13 @@ fn game_scripts_read_and_refuse_what_studio_does() {
     let mut server = Vec::new();
     let mut client = Vec::new();
     for (peer, output) in session.take_output() {
-        let lines = output.lines().iter().map(|l| l.to_string());
+        // Only the probe's `pcall` lines: the default Animate script also
+        // warns when it can't fetch its animations offline.
+        let lines = output
+            .lines()
+            .iter()
+            .map(|l| l.to_string())
+            .filter(|l| l.starts_with("true ") || l.starts_with("false "));
         match peer {
             Peer::Server => server.extend(lines),
             Peer::Client(_) => client.extend(lines),
