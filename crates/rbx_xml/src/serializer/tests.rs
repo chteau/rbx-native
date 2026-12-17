@@ -376,3 +376,30 @@ fn unresolved_shared_string_index_is_reported_as_unsupported() {
         Err(XmlError::Unsupported("SharedString"))
     ));
 }
+
+#[test]
+fn an_edited_world_pivot_is_saved_as_world_pivot_data() {
+    use rbx_dom::CFrameData;
+    let at = |x: f32| CFrameData {
+        position: Vector3Data { x, y: 0.0, z: 0.0 },
+        rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    };
+    let mut dom = WeakDom::new();
+    let model = dom.new_instance("Model", "Edited", None);
+    dom.set_property(
+        model,
+        "WorldPivotData",
+        Variant::OptionalCFrame(Some(at(1.0))),
+    )
+    .unwrap();
+    dom.set_property(model, "WorldPivot", Variant::CFrame(at(2.0)))
+        .unwrap();
+
+    let text = serialize(&dom).unwrap();
+    assert!(!text.contains(r#"name="WorldPivot""#), "{text}");
+    let back = crate::deserialize(&text).unwrap();
+    assert_eq!(
+        only_root(&back).properties().get("WorldPivotData"),
+        Some(&Variant::OptionalCFrame(Some(at(2.0))))
+    );
+}
