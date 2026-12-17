@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "luau0-src"
-version = "0.24.2+luau749"
+version = "0.24.3+luau750"
 dependencies = [
  "cc",
 ]
