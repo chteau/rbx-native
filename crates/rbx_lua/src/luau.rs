@@ -7,53 +7,44 @@
 
 use std::sync::Once;
 
-/// The Luau release live Roblox (client and Studio 0.749) runs: every fast
-/// flag Luau 0.749 added is in Studio 0.749's binary and every flag 0.749
-/// removed is gone from it. Raise it when Roblox moves on.
-pub const LUAU_VERSION: &str = "0.749";
+/// The Luau release live Roblox runs, as far as upstream has published it:
+/// Studio 0.751 ships Luau 0.751, which isn't out yet, so this is 0.750, the
+/// newest release (every flag it adds or removes matches Studio's live
+/// settings). Raise it when Roblox and upstream move on.
+pub const LUAU_VERSION: &str = "0.750";
 
 /// Luau's own fast flags (VM, compiler, code generator) that Roblox has on,
 /// from Studio's live settings (`clientsettingscdn.roblox.com`,
-/// `PCStudioApp`) on 2026-12-09. A flag Roblox leaves at its default (off)
+/// `PCStudioApp`) on 2026-12-17. A flag Roblox leaves at its default (off)
 /// is not listed. The allocator's memory-cage flags (`LuauBufferCage`,
 /// `LuauBufferSweep`, `LuauCageSplitData`) are left out on purpose: they
 /// change how pages are laid out, so flipping them while any VM in the
 /// process is alive would corrupt it.
 pub(crate) const ROBLOX_FFLAGS: &[&str] = &[
     "DebugLuauReportReturnTypeVariadicWithTypeSuffix",
-    "LuauAllowGlobalDeclarationToBeCalledClass",
-    "LuauCodegenA64ReloadLargeConstOffset",
-    "LuauCodegenCmpAnySideEffecting",
+    "LuauBufferVectorFastcalls",
+    "LuauBufferVectorLibrary",
+    "LuauCodegenA64AlignTValue",
     "LuauCodegenExitSyncExpectedTag",
     "LuauCodegenFastcallAnalysisLimit",
-    "LuauCodegenForwardSplitStore",
-    "LuauCodegenMarkUsed",
-    "LuauCodegenMetatableCache",
+    "LuauCodegenMaterializingInvalidation",
     "LuauCodegenMultiLaneDot",
     "LuauCodegenNopPadding",
     "LuauCodegenRuntimeFeedback",
     "LuauCodegenSinkConstantLoads",
-    "LuauCodegenUserdataDirect",
-    "LuauCompileCapturedCallTarget",
     "LuauCompileConstantModelIife",
     "LuauCompileConstantRecordFix",
-    "LuauCompileLoopUnrollNegativeZero",
     "LuauCompileRequireNoInline",
     "LuauCompileTableBuiltinsCreateClear",
-    "LuauCompileTableFoldFix",
+    "LuauCoroResumeSpace",
     "LuauCoroWrapFinalizeClear",
     "LuauGcHeapShrinkFix",
     "LuauInlinerNamecallSelfFromMove",
     "LuauIsYieldableSimplify",
-    "LuauLoadExplicitGcDisable",
     "LuauNoInline",
     "LuauOptimizeStringGsub",
     "LuauOptimizeStringSplit",
-    "LuauPcallErrorContinuationReentry",
-    "LuauPromoteProto",
     "LuauSaltedInterningTable",
-    "LuauSandboxFreezesVectorMetatable",
-    "LuauSingleTypeOptionalPackReturnsAttributeParens",
     "LuauSkipDebugLocked",
 ];
 
