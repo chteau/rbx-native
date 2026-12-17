@@ -16,7 +16,7 @@ use crate::quality::QualityProfile;
 use crate::renderer::{Fill, Renderer, Segment, World};
 use crate::scene::{Bounds, Scene};
 use crate::view::View;
-use readback::{Pending, Target};
+use readback::{Pending, Stream, Target};
 
 /// A finished frame and where its time went.
 ///
@@ -25,7 +25,8 @@ use readback::{Pending, Target};
 /// *queued* during `render`, so the time the GPU spends on it lands in
 /// `readback`, where it is waited for.
 pub struct Rendered {
-    /// Tightly packed RGBA8 (sRGB) rows, `width * height * 4` bytes long.
+    /// Tightly packed RGBA8 (sRGB) rows, `width * height * 4` bytes long, or
+    /// BGRA8 after `Headless::set_bgra_frames`.
     pub pixels: Vec<u8>,
     pub render: Duration,
     pub readback: Duration,
@@ -39,6 +40,8 @@ pub(crate) struct Offscreen {
     target: Option<Target>,
     /// The frame already queued, waiting to be handed back by the next call.
     pending: Option<Pending>,
+    /// What the frames of [`Offscreen::queue_frame`] come back in.
+    stream: Stream,
     /// What [`Offscreen::gui_canvas`] draws into: a size of its own, so an
     /// editor switching between the scene and a canvas never resizes the
     /// other's target out from under it.
@@ -153,6 +156,7 @@ impl Offscreen {
             renderer,
             target: None,
             pending: None,
+            stream: Stream::default(),
             canvas: None,
             frame: None,
         };
@@ -404,13 +408,24 @@ impl Offscreen {
             return Ok(None);
         };
         let waited = Instant::now();
-        let pixels = target.collect(&self.device, previous)?;
+        let mut pixels = self.stream.buffer();
+        target.collect_into(&self.device, previous, &mut pixels, self.stream.bgra)?;
 
         Ok(Some(Rendered {
             pixels,
             render,
             readback: waited.elapsed(),
         }))
+    }
+
+    /// Frames from [`Offscreen::queue_frame`] in BGRA order rather than RGBA.
+    pub(crate) fn set_bgra(&mut self, bgra: bool) {
+        self.stream.bgra = bgra;
+    }
+
+    /// Hands a frame's buffer back to be read into again.
+    pub(crate) fn recycle(&mut self, pixels: Vec<u8>) {
+        self.stream.recycle(pixels);
     }
 
     /// Hands back the queued frame without drawing another, which is how the last
@@ -421,7 +436,8 @@ impl Offscreen {
         };
 
         let waited = Instant::now();
-        let pixels = target.collect(&self.device, pending)?;
+        let mut pixels = self.stream.buffer();
+        target.collect_into(&self.device, pending, &mut pixels, self.stream.bgra)?;
         Ok(Some(Rendered {
             pixels,
             render: Duration::ZERO,

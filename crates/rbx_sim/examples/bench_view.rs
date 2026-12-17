@@ -56,6 +56,9 @@ fn main() -> Result<(), String> {
     sim.watch_view_changes();
     let mut headless = Headless::from_dom(&sim.dom(), true)?;
     headless.set_quality(QualityLevel::Level(args.level));
+    // Frames come back as the editor takes them: in GPUI's channel order,
+    // into the buffers of frames it is done with.
+    headless.set_bgra_frames(true);
     // Lets the character land and the place stream in round it, patching
     // as the editor would, before the assets that brought are waited for.
     for _ in 0..(args.settle * FRAME_HZ) as u32 {
@@ -117,12 +120,19 @@ fn main() -> Result<(), String> {
             for (samples, value) in phases.iter_mut().zip([stepped, patched, cpu, gpu, total]) {
                 samples.push(value);
             }
-            last = rendered.or(last);
+            if let Some(rendered) = rendered {
+                if let Some(old) = last.replace(rendered) {
+                    headless.recycle_frame(old.pixels);
+                }
+            }
         }
-        let last = headless
+        let mut last = headless
             .take_frame()?
             .or(last)
             .ok_or("no frame came back")?;
+        for pixel in last.pixels.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
         if let Some(out) = &args.out {
             write_png(
                 &out.join(format!("{index}-{name}.png")),
