@@ -60,6 +60,8 @@ const FRAME_HZ: f64 = 60.0;
 /// Frames one tick may step, so a slow frame never spirals.
 const MAX_FRAMES_PER_TICK: u64 = 4;
 const TICK: Duration = Duration::from_millis(8);
+/// How often the docks catch up with a run that only moved things.
+const PANEL_REFRESH: Duration = Duration::from_millis(100);
 
 /// The edited place's state while the simulation's copy is shown.
 pub(in crate::shell) struct Stash {
@@ -83,6 +85,9 @@ struct Running {
     /// Wall seconds the run has been unpaused for.
     clock: f64,
     last: Instant,
+    /// When the docks are next refreshed for a frame that only moved
+    /// things, see `local_run_show_main`.
+    panels_due: Instant,
     /// Dropping it stops the frame loop.
     task: Option<Task<()>>,
     /// Play (local): a local player whose character the keys drive.
@@ -136,6 +141,7 @@ impl Running {
             paused: false,
             step_once: false,
             last: Instant::now(),
+            panels_due: Instant::now(),
             task: None,
             playing: false,
             joining: false,
@@ -784,6 +790,13 @@ fn push_rows(
     }
 }
 
+/// Wall time until frame `frame + 1` is due on a run clock at `clock`
+/// seconds going at `speed`, kept between a millisecond and [`TICK`].
+fn until_due(frame: u64, clock: f64, speed: f64) -> Duration {
+    let due = (frame + 1) as f64 / FRAME_HZ - clock;
+    Duration::from_secs_f64((due / speed.max(0.01)).clamp(0.001, TICK.as_secs_f64()))
+}
+
 /// The name a view goes by: Server, or the player's.
 pub(crate) fn view_label(status: &Status, view: rbx_sim::Peer) -> String {
     match view {
@@ -1270,27 +1283,58 @@ impl Shell {
         cx.notify();
     }
 
-    /// The frame loop: every tick, the frames due are asked of the session
-    /// thread and shown once it hands them back; this thread never waits
-    /// on it. One step job at a time, so frames show in order.
+    /// The frame loop: the frames due are asked of the session thread and
+    /// shown once it hands them back; this thread never waits on it. One
+    /// step job at a time, so frames show in order. The next job is asked
+    /// for in the same turn a frame is shown, so the session steps while the
+    /// editor draws instead of after it, and an idle loop sleeps only until
+    /// the next frame is due: a fixed sleep on top of a step and a draw held
+    /// the run well under the display's rate on any machine.
     fn local_run_loop(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(TICK).await;
-            let Ok(asked) = this.update(cx, |shell, cx| shell.local_run_tick(cx)) else {
-                break;
-            };
-            let Some(asked) = asked else {
-                continue;
-            };
-            let shown = match asked.await {
-                Ok(frame) => this.update(cx, |shell, cx| shell.local_run_take_frame(frame, cx)),
-                // The thread is gone: its session panicked.
-                Err(_) => this.update(cx, |shell, cx| shell.local_run_lost(cx)),
-            };
-            if shown.is_err() {
-                break;
+        cx.spawn(async move |this, cx| {
+            let mut wait = Duration::ZERO;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let Ok(mut next) = this.update(cx, |shell, cx| shell.local_run_next(cx)) else {
+                    break;
+                };
+                while let (Some(asked), _) = next {
+                    let shown = match asked.await {
+                        Ok(frame) => this.update(cx, |shell, cx| {
+                            shell.local_run_take_frame(frame, cx);
+                            shell.local_run_next(cx)
+                        }),
+                        // The thread is gone: its session panicked.
+                        Err(_) => this.update(cx, |shell, cx| {
+                            shell.local_run_lost(cx);
+                            (None, TICK)
+                        }),
+                    };
+                    let Ok(shown) = shown else {
+                        return;
+                    };
+                    next = shown;
+                }
+                wait = next.1;
             }
         })
+    }
+
+    /// A tick, and how long to sleep before the next when it asked for
+    /// nothing: until the next frame is due, at most [`TICK`].
+    fn local_run_next(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> (Option<futures::channel::oneshot::Receiver<Frame>>, Duration) {
+        let asked = self.local_run_tick(cx);
+        let wait = match self.play.live.local.running.as_ref() {
+            Some(run) if !run.paused => {
+                let speed = run.replay.as_ref().map_or(1.0, |r| r.speed);
+                until_due(run.status.frame, run.clock, speed)
+            }
+            _ => TICK,
+        };
+        (asked, wait)
     }
 
     /// The session's thread died under the run: it stops, saying so.
@@ -2137,6 +2181,7 @@ impl Shell {
             changes = dedupe([changes, painted].concat());
         }
         let output = std::mem::take(&mut frame.output);
+        let printed = output.iter().any(|(_, output)| !output.lines().is_empty());
         if run.playtest {
             let logs = playtest::output_logs(run.status.time, &output);
             playtest::feed(&mut self.playtests.recorder, logs);
@@ -2171,16 +2216,38 @@ impl Shell {
             self.viewport
                 .update(cx, |viewport, _| viewport.end_play_projection());
         }
+        let structural = structural(&changes);
         if !changes.is_empty() {
             let sent = changes.clone();
             self.viewport
                 .update(cx, |viewport, _| viewport.apply_changes(snapshots, sent));
             self.properties.dom_changed(&changes);
-            if structural(&changes) {
+            if structural {
                 self.rebuild_explorer(cx);
             }
         }
-        cx.notify();
+        // Every dock is a view of the shell (see `part_view`), so notifying
+        // it lays them all out again, which cost more than the rest of a
+        // small place's frame. A frame that printed, reshaped the tree or
+        // wrote to the selection shows in the docks at once; one that only
+        // moved things refreshes them at most every `PANEL_REFRESH`, while
+        // the viewport and its game GUI still draw every frame.
+        let selected = self.selected_all();
+        let urgent = printed
+            || structural
+            || changes.iter().any(|change| {
+                matches!(change, Change::Property { referent, .. } if selected.contains(referent))
+            });
+        let now = Instant::now();
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        if urgent || now >= run.panels_due {
+            run.panels_due = now + PANEL_REFRESH;
+            cx.notify();
+        } else {
+            self.viewport.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// The running Local Run session as of its last frame, for the
@@ -2301,13 +2368,14 @@ fn eye_and_target(camera: &rbx_dom::CFrameData) -> ([f32; 3], [f32; 3]) {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::time::Duration;
 
     use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 
     // Not `super::*`: gpui_kit's glob brings its own `test` attribute.
     use super::{
         changes_between, dedupe, mirror, queue_players, restore_edited, stash_edited,
-        test_players_note,
+        test_players_note, until_due,
     };
 
     #[test]
@@ -2518,6 +2586,18 @@ mod tests {
             ));
         }
         out
+    }
+
+    #[test]
+    fn the_loop_sleeps_until_the_next_frame_is_due() {
+        // Frame 6 is due at 0.1 s: 10 ms off from 0.09 s.
+        let wait = until_due(5, 0.09, 1.0);
+        assert!((wait.as_secs_f64() - 0.01).abs() < 1e-6, "{wait:?}");
+        // At half speed the same stretch of run clock takes twice as long,
+        // capped at a tick.
+        assert_eq!(until_due(5, 0.09, 0.5), Duration::from_millis(8));
+        // Already due or late: the shortest sleep, never none at all.
+        assert_eq!(until_due(5, 0.2, 1.0), Duration::from_millis(1));
     }
 
     #[test]
