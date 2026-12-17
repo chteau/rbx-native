@@ -2590,12 +2590,13 @@ mod tests {
 
     #[test]
     fn the_loop_sleeps_until_the_next_frame_is_due() {
-        // Frame 6 is due at 0.1 s: 10 ms off from 0.09 s.
-        let wait = until_due(5, 0.09, 1.0);
-        assert!((wait.as_secs_f64() - 0.01).abs() < 1e-6, "{wait:?}");
+        let near = |wait: Duration, ms: f64| (wait.as_secs_f64() * 1000. - ms).abs() < 1e-6;
+        // Frame 6 is due at 0.1 s: 3 ms off from 0.097 s.
+        assert!(near(until_due(5, 0.097, 1.0), 3.));
         // At half speed the same stretch of run clock takes twice as long,
-        // capped at a tick.
-        assert_eq!(until_due(5, 0.09, 0.5), Duration::from_millis(8));
+        // and a long wait is capped at a tick.
+        assert!(near(until_due(5, 0.097, 0.5), 6.));
+        assert_eq!(until_due(5, 0.09, 1.0), Duration::from_millis(8));
         // Already due or late: the shortest sleep, never none at all.
         assert_eq!(until_due(5, 0.2, 1.0), Duration::from_millis(1));
     }
