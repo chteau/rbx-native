@@ -8,6 +8,7 @@ use mlua::{Function, Lua, MultiValue, Result, Table, Value};
 use rbx_dom::{Color3Data, Ref, Variant, Vector2Data, Vector3Data};
 use rbx_reflection::ReflectionDatabase;
 
+use super::attribute_types;
 use super::signal::{self, LuaSignal, Owner, SignalKey};
 use crate::ctx::Ctx;
 use crate::plugin::api::Arg;
@@ -183,7 +184,7 @@ pub(super) fn read_attributes(ctx: &Ctx, referent: Ref) -> BTreeMap<String, Vari
 
 /// Every attribute as the value a script sees. An `EnumItem` needs its
 /// enum's name, which only the blob keeps (see `attributes::enum_types`).
-fn read_attribute_args(ctx: &Ctx, referent: Ref) -> BTreeMap<String, Arg> {
+fn read_attribute_values(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<BTreeMap<String, Value>> {
     let enums = {
         let dom = ctx.dom();
         let blob = dom
@@ -193,9 +194,15 @@ fn read_attribute_args(ctx: &Ctx, referent: Ref) -> BTreeMap<String, Arg> {
     };
     read_attributes(ctx, referent)
         .into_iter()
-        .map(|(name, value)| {
-            let arg = variant_to_arg(ctx, &value, enums.get(&name).map(String::as_str));
-            (name, arg)
+        .map(|(name, variant)| {
+            let value = match attribute_types::to_value(lua, ctx, &variant)? {
+                Some(value) => value,
+                None => {
+                    let enum_type = enums.get(&name).map(String::as_str);
+                    arg::to_lua(lua, ctx, &variant_to_arg(ctx, &variant, enum_type))?
+                }
+            };
+            Ok((name, value))
         })
         .collect()
 }
@@ -404,20 +411,24 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
             return signal_getter(lua, referent, "AttributeChanged").map(Some)
         }
         "GetAttribute" => lua.create_function(move |lua, (_this, name): (Value, String)| {
-            let value = read_attribute_args(&ctx, referent).remove(&name);
-            arg::to_lua(lua, &ctx, &value.unwrap_or(Arg::Nil))
+            Ok(read_attribute_values(lua, &ctx, referent)?
+                .remove(&name)
+                .unwrap_or(Value::Nil))
         })?,
         "SetAttribute" => {
             lua.create_function(move |lua, (_this, name, value): (Value, String, Value)| {
-                let variant = arg_to_variant(&ctx, &name, arg::from_lua(&value))?;
+                let variant = match attribute_types::from_value(&ctx, &name, &value)? {
+                    Some(variant) => Some((variant, None)),
+                    None => arg_to_variant(&ctx, &name, arg::from_lua(&value))?,
+                };
                 let authority = super::simulation::attribute_limits(lua);
                 set_attribute(&ctx, authority, referent, &name, variant)
             })?
         }
         "GetAttributes" => lua.create_function(move |lua, _this: Value| {
             let table = lua.create_table()?;
-            for (name, value) in read_attribute_args(&ctx, referent) {
-                table.set(name, arg::to_lua(lua, &ctx, &value)?)?;
+            for (name, value) in read_attribute_values(lua, &ctx, referent)? {
+                table.set(name, value)?;
             }
             Ok(table)
         })?,
