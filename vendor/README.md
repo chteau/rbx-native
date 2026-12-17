@@ -280,13 +280,13 @@ ship), so run them in a copy of the crate with those modules cut off and
 a `[workspace]` table added: `cargo test --lib wgpu_atlas`, on a machine
 with a GPU. Re-apply both when upgrading with `gpui-pre`.
 
-## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
+## `luau0-src` (0.24.3+luau750, MIT, `mlua-rs/luau-src-rs`)
 
 luau0-src 0.24.0+luau747 (its `testcrate` dropped, and its `[workspace]`
 with it) with the Luau sources under `luau/` (`Ast`, `Bytecode`, `CodeGen`,
 `Common`, `Compiler`, `Config`, `Inliner`, `Require`, `VM`) replaced by
-upstream `luau-lang/luau`'s 0.749 release, unmodified, and the version
-raised to 0.24.2+luau749 so mlua-sys's `luau0-src = "0.24.0"` takes it.
+upstream `luau-lang/luau`'s 0.750 release, unmodified, and the version
+raised to 0.24.3+luau750 so mlua-sys's `luau0-src = "0.24.0"` takes it.
 `luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own,
 plus `luau_getfflag` and `luau_getfint` in `lflags.cpp`, marked `rbx-native
 patch`, which read a flag back for the Command Bar's `game:GetFastFlag` and
@@ -306,7 +306,7 @@ the limit. Re-apply both on a bump.
 Patched in through the root `Cargo.toml`, which also takes `mlua` and
 `mlua-sys` from mlua's master at a pinned commit: no mlua release has the
 Luau 0.747 C API yet (the `integer` type is gone, so the type tags moved),
-and 0.747 to 0.749 changed no `VM` or `Compiler` header.
+and 0.747 to 0.750 changed no `VM` or `Compiler` header.
 
 Why: scripts must parse and run as on live Roblox, the day Roblox turns a
 feature on. `rbx_lua::LUAU_VERSION` records the Luau live Roblox runs, and

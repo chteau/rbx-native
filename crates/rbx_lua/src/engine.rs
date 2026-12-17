@@ -6,6 +6,7 @@
 //! hosts (where time comes from, where output goes, which root instances
 //! are the host's own rather than the place's) is behind [`Host`].
 
+mod attribute_types;
 pub(crate) mod changes;
 pub(crate) mod collection;
 pub(crate) mod edit;

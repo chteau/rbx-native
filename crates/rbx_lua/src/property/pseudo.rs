@@ -306,6 +306,9 @@ fn is_class(ctx: &Ctx, referent: Ref, class: &str) -> Result<bool> {
 /// Reads a pseudo-property, returning `Ok(None)` for anything that isn't one so
 /// the caller falls back to the generic reflected-property path.
 pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<Value>> {
+    if let Some(value) = super::aliases::get(lua, ctx, referent, name)? {
+        return Ok(Some(value));
+    }
     match name {
         "Axis" | "SecondaryAxis" | "WorldAxis" | "WorldSecondaryAxis" | "WorldPosition"
         | "WorldOrientation" | "WorldCFrame" => attachment_get(lua, ctx, referent, name),
@@ -453,6 +456,9 @@ fn text_fit_set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<b
 /// Writes a pseudo-property, returning `Ok(false)` for anything that isn't one
 /// so the caller falls back to the generic reflected-property path.
 pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
+    if super::aliases::set(ctx, referent, name, value)? {
+        return Ok(true);
+    }
     match name {
         "Axis" | "SecondaryAxis" | "WorldAxis" | "WorldSecondaryAxis" | "WorldPosition"
         | "WorldOrientation" | "WorldCFrame" => attachment_set(ctx, referent, name, value),

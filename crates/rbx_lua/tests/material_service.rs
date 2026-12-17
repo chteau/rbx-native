@@ -157,3 +157,23 @@ fn an_override_is_the_name_property_and_survives_a_save() {
     );
     assert_eq!(lines, ["BrickVar"]);
 }
+
+#[test]
+fn get_material_variant_finds_one_anywhere_under_the_service() {
+    let (lines, _) = command_bar(
+        empty(),
+        r#"
+            local MS = game:GetService("MaterialService")
+            local f = Instance.new("Folder") f.Parent = MS
+            local v = Instance.new("MaterialVariant") v.Name = "Bar" v.BaseMaterial = Enum.Material.Slate v.Parent = f
+            local w = Instance.new("MaterialVariant") w.Name = "Ws" w.BaseMaterial = Enum.Material.Slate w.Parent = workspace
+            print(MS:GetMaterialVariant(Enum.Material.Slate, "Bar") == v, MS:GetMaterialVariant("Slate", "Bar") == v,
+                MS:GetMaterialVariant(Enum.Material.Brick, "Bar"), MS:GetMaterialVariant(Enum.Material.Slate, "Ws"))
+            print(pcall(MS.GetMaterialVariant, MS, Enum.Material.Slate))
+            "#,
+    );
+    assert_eq!(
+        lines,
+        ["true true nil nil", "false Argument 2 missing or nil"]
+    );
+}

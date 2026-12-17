@@ -407,7 +407,9 @@ impl Joint {
         if !(db.is_subclass_of(class, "JointInstance") || class == "WeldConstraint") {
             return None;
         }
-        if !flag(db, instance, "Enabled", true) {
+        // A file saves a `WeldConstraint`'s `Enabled` as `State`, 0 when off.
+        let state_off = matches!(instance.properties().get("State"), Some(Variant::Int32(0)));
+        if !flag(db, instance, "Enabled", true) || class == "WeldConstraint" && state_off {
             return None;
         }
         let part = |names: &[&str]| {
