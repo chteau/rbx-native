@@ -1,0 +1,402 @@
+//! How much of the sky and of the sun each four-stud block of air around the
+//! camera can see, which is what keeps an interior dark under `Ambient` alone.
+//!
+//! Roblox's surface shaders (the `DefaultUnified*` sources in the Roblox
+//! Client Tracker's `shaders/`) read a camera-centred voxel texture,
+//! `LightGridSkylightTexture`, next to the local light grid. Its first channel
+//! scales `OutdoorAmbient` and the sky's own diffuse and specular light, its
+//! second scales the sun (on top of the shadow map where there is one), and
+//! anything outside the grid reads as fully open. The engine fills it on the
+//! CPU from what parts occupy each voxel, and none of that is published, so
+//! everything below is this renderer's own:
+//!
+//! - occupancy is kept at half a voxel (eight octants each), so a one-stud
+//!   roof still closes a room off, while a ray that only grazes the empty half
+//!   of a voxel a wall sits in still gets through;
+//! - a part under half a stud thick blocks nothing, as a room of 0.4-stud
+//!   walls stays open to the sky in the real client;
+//! - a voxel's sky value is whether straight up reaches the top of the grid,
+//!   raised by the same spread sideways over a couple of voxels. That is what
+//!   Studio shows in a closed room of one-stud walls: the middle of the floor
+//!   and the ceiling go dark, while a band along the walls, and the walls
+//!   themselves, still take some `OutdoorAmbient` through them. Out in the
+//!   open nothing darkens next to a wall, which a cone of slanted rays would
+//!   have done and Roblox does not;
+//! - its sun value is a walk toward the lamp, bilinear between the voxels the
+//!   ray crosses, which softens the shadow over a voxel or so the way the
+//!   engine's coarse one is soft;
+//! - a voxel a part sits in takes the open air beside it, so the filtered
+//!   read at the foot of a part doesn't dip into the part's own dark cell.
+//!
+//! Terrain occludes nothing here: only parts are voxelized.
+
+use glam::{Mat4, Vec3};
+
+/// Studs per voxel, the size Roblox's own light grid uses.
+pub(crate) const VOXEL: f32 = 4.0;
+/// Voxels along x, y and z: 512 by 192 by 512 studs around the camera.
+pub(crate) const DIMS: [usize; 3] = [128, 48, 128];
+/// Where the camera sits in the grid's height: more air above it than below,
+/// since what shades a room is its roof.
+const BELOW_EYE: f32 = 64.0;
+/// What the grid's corner is snapped to, so a camera moving a few studs does
+/// not shift every voxel boundary under the scene.
+const SNAP: f32 = 16.0;
+
+/// Below this a part lets enough light through to be left out. The engine's
+/// own cut-off is not documented.
+const OPAQUE_ALPHA: f32 = 0.5;
+
+/// Below this a part is too thin to block anything. The real client leaves a
+/// room of 0.4-stud walls and roof as open to the sky as the floor outside
+/// (the `game_retro_room` fidelity scene) and closes one of 1-stud walls.
+const MIN_THICKNESS: f32 = 0.5;
+
+/// A component of a direction smaller than this, against its largest one,
+/// counts as travelling along the voxel's middle plane rather than through
+/// one half of it. Only the sky's straight-up walk does: the sun's, however
+/// steep, crosses the half its slant points into, which is what stops a
+/// one-stud wall from letting a high sun through sideways.
+const ALONG_PLANE: f32 = 1e-3;
+
+/// Keeps a part that only touches a cell's face out of it.
+const TOUCH: f32 = 1e-3;
+
+/// The tent the sky value is spread sideways with, one voxel a step: what
+/// lights the band along a closed room's walls in Studio, some eight studs
+/// wide.
+const SKY_SPREAD: [f32; 5] = [1.0 / 9.0, 2.0 / 9.0, 3.0 / 9.0, 2.0 / 9.0, 1.0 / 9.0];
+
+/// One part's box, as far as blocking light goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Blocker {
+    center: Vec3,
+    /// Unit axes, each with its half extent along it.
+    axes: [Vec3; 3],
+    half: Vec3,
+    /// World-space bounds of the box.
+    min: Vec3,
+    max: Vec3,
+    /// Whether the box lines up with the world axes, where its bounds are
+    /// already exact and no cell needs testing against the axes.
+    aligned: bool,
+}
+
+impl Blocker {
+    /// The box `model` places a unit shape of `size` in, or `None` for a part
+    /// too transparent or too thin to block anything.
+    pub(crate) fn new(model: Mat4, size: Vec3, alpha: f32) -> Option<Self> {
+        if alpha < OPAQUE_ALPHA || size.min_element() < MIN_THICKNESS {
+            return None;
+        }
+        let axes = [model.x_axis, model.y_axis, model.z_axis]
+            .map(|axis| axis.truncate().normalize_or_zero());
+        let half = size * 0.5;
+        let reach = Vec3::new(
+            (0..3).map(|i| (axes[i].x * half[i]).abs()).sum(),
+            (0..3).map(|i| (axes[i].y * half[i]).abs()).sum(),
+            (0..3).map(|i| (axes[i].z * half[i]).abs()).sum(),
+        );
+        let center = model.w_axis.truncate();
+        let aligned = axes
+            .iter()
+            .all(|axis| axis.abs().max_element() > 1.0 - 1e-4);
+        Some(Blocker {
+            center,
+            axes,
+            half,
+            min: center - reach,
+            max: center + reach,
+            aligned,
+        })
+    }
+
+    /// Whether the box's bounds reach into the world box `min`..`max`.
+    pub(crate) fn overlaps_box(&self, min: Vec3, max: Vec3) -> bool {
+        self.min.cmplt(max).all() && self.max.cmpgt(min).all()
+    }
+
+    /// Whether the box overlaps a cube of half-size `extent` at `point`: the
+    /// world axes are settled by the caller's range, this tests the box's own.
+    fn overlaps(&self, point: Vec3, extent: f32) -> bool {
+        if self.aligned {
+            return true;
+        }
+        let offset = point - self.center;
+        (0..3).all(|i| {
+            let axis = self.axes[i];
+            let radius = extent * (axis.x.abs() + axis.y.abs() + axis.z.abs());
+            offset.dot(axis).abs() < self.half[i] + radius - TOUCH
+        })
+    }
+}
+
+/// Where the grid's lowest corner goes for a camera at `eye`.
+pub(crate) fn origin_for(eye: Vec3) -> Vec3 {
+    let extent = extent();
+    let corner = Vec3::new(
+        eye.x - extent.x * 0.5,
+        eye.y - BELOW_EYE,
+        eye.z - extent.z * 0.5,
+    );
+    (corner / SNAP).round() * SNAP
+}
+
+/// The grid's size in studs.
+pub(crate) fn extent() -> Vec3 {
+    Vec3::new(DIMS[0] as f32, DIMS[1] as f32, DIMS[2] as f32) * VOXEL
+}
+
+/// Which octants of every voxel some part reaches into, one bit each
+/// (`x | y << 1 | z << 2`, a set bit for the upper half along that axis).
+pub(crate) struct Occupancy {
+    masks: Vec<u8>,
+}
+
+impl Occupancy {
+    pub(crate) fn build<'a>(origin: Vec3, blockers: impl IntoIterator<Item = &'a Blocker>) -> Self {
+        let mut masks = vec![0u8; DIMS[0] * DIMS[1] * DIMS[2]];
+        let cell = VOXEL * 0.5;
+        let cells = DIMS.map(|n| (n * 2) as i64);
+        for blocker in blockers {
+            let range = |axis: usize| {
+                let low = ((blocker.min[axis] - origin[axis]) / cell + TOUCH).floor() as i64;
+                let high = ((blocker.max[axis] - origin[axis]) / cell - TOUCH).ceil() as i64;
+                low.max(0)..high.min(cells[axis])
+            };
+            let (xs, ys, zs) = (range(0), range(1), range(2));
+            for z in zs {
+                for y in ys.clone() {
+                    for x in xs.clone() {
+                        let point = origin + (Vec3::new(x as f32, y as f32, z as f32) + 0.5) * cell;
+                        if !blocker.overlaps(point, cell * 0.5) {
+                            continue;
+                        }
+                        let (x, y, z) = (x as usize, y as usize, z as usize);
+                        let bit = (x & 1) | (y & 1) << 1 | (z & 1) << 2;
+                        masks[index(x / 2, y / 2, z / 2)] |= 1 << bit;
+                    }
+                }
+            }
+        }
+        Occupancy { masks }
+    }
+
+    fn mask(&self, x: usize, y: usize, z: usize) -> u8 {
+        self.masks[index(x, y, z)]
+    }
+}
+
+fn index(x: usize, y: usize, z: usize) -> usize {
+    x + DIMS[0] * (y + DIMS[1] * z)
+}
+
+/// The octants a ray travelling along `signs` occupies in the half of a voxel
+/// it leaves through. A zero sign is a ray on that axis' middle plane, which
+/// both halves have to block together.
+fn exit_octants(signs: [i8; 3]) -> u8 {
+    (0u8..8)
+        .filter(|&octant| {
+            (0..3).all(|axis| {
+                let upper = octant >> axis & 1 == 1;
+                match signs[axis] {
+                    0 => true,
+                    sign => upper == (sign > 0),
+                }
+            })
+        })
+        .fold(0, |set, octant| set | 1 << octant)
+}
+
+/// One walk toward the light along `toward` (any length, pointing up): for
+/// every voxel, the share of that light reaching its centre, 0 to 1.
+fn propagate(occupancy: &Occupancy, toward: Vec3) -> Vec<f32> {
+    let main = toward.abs().max_element();
+    let axis = (0..3).find(|&i| toward[i].abs() == main).unwrap_or(1);
+    let step = toward / main;
+    let signs = step.to_array().map(|component| {
+        if component.abs() < ALONG_PLANE {
+            0
+        } else {
+            component.signum() as i8
+        }
+    });
+    let leaving = exit_octants(signs);
+    let entering = exit_octants(signs.map(|sign| -sign));
+    let blocks = |mask: u8, set: u8| mask & set == set;
+
+    let (b, c) = match axis {
+        0 => (1, 2),
+        1 => (0, 2),
+        _ => (0, 1),
+    };
+    let forward = step[axis] > 0.0;
+    let mut light = vec![0.0f32; occupancy.masks.len()];
+    let slices: Box<dyn Iterator<Item = usize>> = if forward {
+        Box::new((0..DIMS[axis]).rev())
+    } else {
+        Box::new(0..DIMS[axis])
+    };
+    for slice in slices {
+        let next = slice as i64 + if forward { 1 } else { -1 };
+        for j in 0..DIMS[c] {
+            for i in 0..DIMS[b] {
+                let mut at = [0usize; 3];
+                at[axis] = slice;
+                at[b] = i;
+                at[c] = j;
+                let own = occupancy.mask(at[0], at[1], at[2]);
+                if blocks(own, leaving) {
+                    continue;
+                }
+                if next < 0 || next >= DIMS[axis] as i64 {
+                    light[index(at[0], at[1], at[2])] = 1.0;
+                    continue;
+                }
+                let pb = i as f32 + step[b];
+                let pc = j as f32 + step[c];
+                let (b0, c0) = (pb.floor(), pc.floor());
+                let (fb, fc) = (pb - b0, pc - c0);
+                let mut sum = 0.0;
+                for (db, wb) in [(0, 1.0 - fb), (1, fb)] {
+                    for (dc, wc) in [(0, 1.0 - fc), (1, fc)] {
+                        let weight = wb * wc;
+                        if weight <= 0.0 {
+                            continue;
+                        }
+                        let nb = b0 as i64 + db;
+                        let nc = c0 as i64 + dc;
+                        if nb < 0 || nc < 0 || nb >= DIMS[b] as i64 || nc >= DIMS[c] as i64 {
+                            sum += weight;
+                            continue;
+                        }
+                        let mut near = [0usize; 3];
+                        near[axis] = next as usize;
+                        near[b] = nb as usize;
+                        near[c] = nc as usize;
+                        let mask = occupancy.mask(near[0], near[1], near[2]);
+                        if blocks(mask, entering) || blocks(mask, leaving) {
+                            continue;
+                        }
+                        sum += weight * light[index(near[0], near[1], near[2])];
+                    }
+                }
+                light[index(at[0], at[1], at[2])] = sum;
+            }
+        }
+    }
+    light
+}
+
+/// Whether a voxel has a wall standing in its half away from the lamp: then
+/// the walk toward the lamp from its centre gets out on the lamp's side, but
+/// the air past the wall is in its shadow, and a surface there reading the
+/// voxel would see sunlight leak through the wall.
+fn walled_off(mask: u8, toward: Vec3) -> bool {
+    let wall = |axis: usize, across: usize| {
+        if toward[axis].abs() < ALONG_PLANE {
+            return false;
+        }
+        let away = u8::from(toward[axis] < 0.0) << axis;
+        (0..2u8).any(|side| {
+            let column = away | side << across;
+            let both = 1 << column | 1 << (column | 0b010);
+            mask & both == both
+        })
+    };
+    wall(0, 2) || wall(2, 0)
+}
+
+/// `values` blurred along x (`axis` 0) or z (2) with [`SKY_SPREAD`], what
+/// lies past the grid's side counting as open sky.
+fn spread(values: &[f32], axis: usize) -> Vec<f32> {
+    let reach = (SKY_SPREAD.len() / 2) as i64;
+    let stride = if axis == 0 { 1 } else { DIMS[0] * DIMS[1] };
+    let mut out = vec![0.0; values.len()];
+    for (i, value) in out.iter_mut().enumerate() {
+        let along = (if axis == 0 { i % DIMS[0] } else { i / stride }) as i64;
+        *value = SKY_SPREAD
+            .iter()
+            .enumerate()
+            .map(|(k, weight)| {
+                let at = along + k as i64 - reach;
+                if at < 0 || at >= DIMS[axis] as i64 {
+                    return *weight;
+                }
+                let offset = (at - along) * stride as i64;
+                weight * values[(i as i64 + offset) as usize]
+            })
+            .sum();
+    }
+    out
+}
+
+/// The sky channel from the straight-up walk: the sky leaks sideways in
+/// past a wall but never darkens open air, so a voxel keeps the brighter of
+/// its own walk and the spread one.
+fn open_sideways(occupancy: &Occupancy, vertical: &[f32]) -> Vec<f32> {
+    let spread = spread(&spread(vertical, 0), 2);
+    let lit: Vec<f32> = vertical
+        .iter()
+        .zip(&spread)
+        .map(|(a, b)| a.max(*b))
+        .collect();
+    open_beside(occupancy, &lit, vertical)
+}
+
+/// `values` with every voxel holding a part raised to the brightest open
+/// voxel beside it, as `beside` has that one. A surface reads the grid
+/// filtered, and otherwise the ground at the foot of every part would dip
+/// toward the part's own dark cell. The sky passes on only its own straight-up
+/// walk, so a table in a dark room doesn't pass the band of sky along the
+/// wall on to the middle of the room.
+fn open_beside(occupancy: &Occupancy, values: &[f32], beside: &[f32]) -> Vec<f32> {
+    let mut out = values.to_vec();
+    for z in 0..DIMS[2] {
+        for y in 0..DIMS[1] {
+            for x in 0..DIMS[0] {
+                let i = index(x, y, z);
+                if occupancy.masks[i] == 0 {
+                    continue;
+                }
+                for (dx, dz) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                    let (nx, nz) = (x as i64 + dx, z as i64 + dz);
+                    let open = if nx < 0 || nz < 0 || nx >= DIMS[0] as i64 || nz >= DIMS[2] as i64 {
+                        1.0
+                    } else {
+                        let n = index(nx as usize, y, nz as usize);
+                        if occupancy.masks[n] != 0 {
+                            continue;
+                        }
+                        beside[n]
+                    };
+                    out[i] = out[i].max(open);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The grid's two channels for one placement, as the texture stores them:
+/// red the sky, green the lamp `toward` points at.
+pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
+    let sky = open_sideways(occupancy, &propagate(occupancy, Vec3::Y));
+    let toward = if toward.y > 0.0 { toward } else { Vec3::Y };
+    let sun = propagate(occupancy, toward);
+    let mut sun = open_beside(occupancy, &sun, &sun);
+    for (value, &mask) in sun.iter_mut().zip(&occupancy.masks) {
+        if walled_off(mask, toward) {
+            *value = 0.0;
+        }
+    }
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    sky.iter()
+        .zip(&sun)
+        .flat_map(|(&sky, &sun)| [byte(sky), byte(sun)])
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "skylight/tests.rs"]
+mod tests;

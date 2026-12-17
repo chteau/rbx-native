@@ -20,6 +20,7 @@ fn gloomy() -> Lighting {
         sun_direction: Vec3::new(0.0, -1.0, 0.0),
         sun_color: Vec3::ZERO,
         ambient: Vec3::new(0.3, 0.0, 0.0),
+        indoor_ambient: Vec3::new(0.3, 0.0, 0.0),
         exposure: 0.25,
         global_shadows: false,
         fog: Fog::Atmosphere {

@@ -36,7 +36,7 @@ pub fn deserialize(input: &str) -> Result<WeakDom, XmlError> {
         shared: &shared,
     };
     let mut dom = WeakDom::new();
-    insert_items(root, None, &referents, &ctx, &mut dom);
+    insert_items(root, None, &referents, &mut next_ref, &ctx, &mut dom);
 
     Ok(dom)
 }
@@ -77,18 +77,23 @@ fn insert_items(
     node: &Node,
     parent: Option<Ref>,
     referents: &HashMap<String, Ref>,
+    next_ref: &mut u32,
     ctx: &Ctx<'_>,
     dom: &mut WeakDom,
 ) {
     for item in node.children_named("Item") {
-        // `class`/`referent` are both required by xml.md; an `Item` missing
-        // either is unusable (it cannot be inserted, or cannot be referenced),
-        // so it and its subtree are dropped rather than guessed at.
-        let (Some(class), Some(referent_key)) = (item.attr("class"), item.attr("referent")) else {
+        // An `Item` without a class cannot be inserted, so it and its subtree
+        // are dropped. One without a referent is what a hand-written model
+        // often is, and Studio loads it: it just cannot be referenced.
+        let Some(class) = item.attr("class") else {
             continue;
         };
-        let Some(&referent) = referents.get(referent_key) else {
-            continue;
+        let referent = match item.attr("referent") {
+            Some(key) => referents[key],
+            None => {
+                *next_ref += 1;
+                Ref::new(*next_ref - 1)
+            }
         };
 
         // Instances start out named after their class; a `Name` property
@@ -99,7 +104,7 @@ fn insert_items(
         }
         dom.set_parent(referent, parent);
 
-        insert_items(item, Some(referent), referents, ctx, dom);
+        insert_items(item, Some(referent), referents, next_ref, ctx, dom);
     }
 }
 
@@ -164,6 +169,21 @@ mod tests {
             deserialize("<not-roblox/>"),
             Err(XmlError::MissingRoot)
         ));
+    }
+
+    #[test]
+    fn items_without_a_referent_still_load() {
+        let xml = r#"<roblox version="4"><Item class="Folder"><Properties><string name="Name">A</string></Properties>
+            <Item class="Folder"></Item></Item><Item class="Part" referent="P"></Item></roblox>"#;
+        let dom = deserialize(xml).unwrap();
+        let names: Vec<&str> = dom
+            .root_refs()
+            .iter()
+            .map(|&r| dom.get(r).unwrap().name())
+            .collect();
+        assert_eq!(names, ["A", "Part"]);
+        let a = dom.get(dom.root_refs()[0]).unwrap();
+        assert_eq!(dom.get(a.children()[0]).unwrap().class(), "Folder");
     }
 
     #[test]
@@ -307,10 +327,10 @@ mod tests {
     }
 
     #[test]
-    fn item_missing_required_attribute_is_skipped() {
+    fn item_without_a_class_is_skipped() {
         let xml = r#"
             <roblox version="4">
-                <Item class="Part">
+                <Item referent="P">
                     <Properties></Properties>
                 </Item>
             </roblox>

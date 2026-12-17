@@ -17,7 +17,7 @@ pub(crate) enum Caller {
     Plugin,
 }
 
-fn lacking(verb: &str, name: &str, capability: &str) -> String {
+pub(crate) fn lacking(verb: &str, name: &str, capability: &str) -> String {
     format!("The current thread cannot {verb} '{name}' (lacking capability {capability})")
 }
 
@@ -129,9 +129,16 @@ pub(crate) fn member(
 }
 
 /// What reading (`write` false) or writing a property raises for a game
-/// script: `StarterGui.InteractionMode` is for plugins and Open Cloud.
+/// script: `StarterGui.InteractionMode` is for plugins and Open Cloud, and
+/// so is setting `Lighting.LightingStyle` or `PrioritizeLightingQuality`
+/// (Studio 0.751, from a Play server and client), which still read fine.
 pub(crate) fn game_property(class: &str, key: &str, write: bool) -> Option<mlua::Error> {
-    (class == "StarterGui" && key == "InteractionMode").then(|| {
+    let refused = match (class, key) {
+        ("StarterGui", "InteractionMode") => true,
+        ("Lighting", "LightingStyle" | "PrioritizeLightingQuality") => write,
+        _ => false,
+    };
+    refused.then(|| {
         let verb = if write { "write" } else { "read" };
         mlua::Error::runtime(lacking(verb, key, "PluginOrOpenCloud"))
     })

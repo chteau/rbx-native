@@ -75,6 +75,14 @@ struct LightingUniform {
     // x: the quality level's share of the environment's specular on a
     // surface, 0 up to level 5 (`crate::quality`). Reflectance keeps it all.
     env_specular: vec4<f32>,
+    // `Lighting.Ambient`, what a surface the sky grid finds closed in gets
+    // instead of `ambient`.
+    indoor_ambient: vec4<f32>,
+    // The sky grid (`renderer::skylight`): xyz its lowest corner, w 1 while
+    // it is in use; then xyz one over its extent in studs, w 1 where its lamp
+    // channel shades (GlobalShadows on).
+    sky_grid_min: vec4<f32>,
+    sky_grid_scale: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -83,6 +91,9 @@ struct LightingUniform {
 @group(0) @binding(3) var env_sampler: sampler;
 @group(0) @binding(4) var shadow_map: texture_depth_2d;
 @group(0) @binding(5) var shadow_sampler: sampler_comparison;
+// r: how much of the sky the air around a point sees, g: how much of the
+// lamp casting shadows (see `crate::lighting::skylight`).
+@group(0) @binding(12) var sky_grid: texture_3d<f32>;
 
 // Plastic, the default part material. Roblox derives the exponent from one
 // per-material parameter `p` as `p * 0.5036`; `PLASTIC_SHININESS` is that at
@@ -131,9 +142,6 @@ const PCF_HALF: i32 = 2;
 // is a hard edge and costs one tap.
 const PCF_MIN_RADIUS: f32 = 0.5;
 
-// Local lights are implemented but do not cast shadows: `Light.Shadows` is
-// ignored, so a light shines through a wall. The `Technology` property is also
-// not implemented; only `ShadowMap` is available.
 struct Surface {
     albedo: vec3<f32>,
     normal: vec3<f32>,
@@ -251,6 +259,50 @@ fn sky_ambient(normal: vec3<f32>) -> vec3<f32> {
     return irradiance * lighting.tuning.z * lighting.sky_tint.rgb;
 }
 
+// How far along its normal a surface reads the sky grid: a whole voxel, so a
+// wall reads the air on its own side rather than the voxel its part shares
+// with the other side.
+const SKY_GRID_LIFT: f32 = 4.0;
+// Over how many studs the grid fades to open sky at its edges, so moving it
+// with the camera never shows a seam.
+const SKY_GRID_FADE: f32 = 16.0;
+
+/// How much of the sky (x) and of the casting lamp (y) reach this surface,
+/// read from the camera's sky grid. Roblox's shaders read their own grid the
+/// same way (`LightGridSkylightTexture`): the first channel scales
+/// `OutdoorAmbient` and every sky term, the second the sun on top of its
+/// shadow map, and outside the grid both are 1.
+fn sky_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
+    if lighting.sky_grid_min.w < 0.5 {
+        return vec2<f32>(1.0);
+    }
+    // Lifted along the normal, and along its level part alone, keeping the
+    // brighter: a face turned down still reads the room's air under a roof,
+    // but the underside of a ball on the baseplate doesn't read the
+    // baseplate's own cells.
+    let level = vec3<f32>(normal.x, 0.0, normal.z);
+    return max(
+        sky_grid_at(world_position + normal * SKY_GRID_LIFT),
+        sky_grid_at(world_position + level * SKY_GRID_LIFT),
+    );
+}
+
+fn sky_grid_at(point: vec3<f32>) -> vec2<f32> {
+    let uvw = (point - lighting.sky_grid_min.xyz) * lighting.sky_grid_scale.xyz;
+    if any(uvw <= vec3<f32>(0.0)) || any(uvw >= vec3<f32>(1.0)) {
+        return vec2<f32>(1.0);
+    }
+    let edge = min(uvw, vec3<f32>(1.0) - uvw) / (SKY_GRID_FADE * lighting.sky_grid_scale.xyz);
+    let inside = saturate(min(edge.x, min(edge.y, edge.z)));
+    // Filtered across, but read from the one layer the point is in: blended
+    // up and down, the bottom two studs of every part would take in the dark
+    // of the baseplate's own layer under it.
+    let layers = f32(textureDimensions(sky_grid).y);
+    let layer = (floor(uvw.y * layers) + 0.5) / layers;
+    let access = textureSampleLevel(sky_grid, env_sampler, vec3<f32>(uvw.x, layer, uvw.z), 0.0).rg;
+    return mix(vec2<f32>(1.0), access, inside);
+}
+
 /// How much of the casting lamp reaches this point, 0 (fully shadowed) to 1.
 ///
 /// The receiver is pushed along its own normal before being projected, by about
@@ -356,15 +408,22 @@ fn shade(surface: Surface) -> vec3<f32> {
     let lamp = lighting.shadow_lamp.x;
     let toward_lamp = select(fill_facing, facing, lamp > 0.0);
     let visibility = lamp_visibility(surface.world_position, normal, toward_lamp);
-    let sun_lit = select(1.0, visibility, lamp > 0.5);
-    let fill_lit = select(1.0, visibility, lamp < -0.5);
+    // The grid shades a lamp the shadow map doesn't: the fill by day, and
+    // both at a level with no shadow map, where it is all the shadow a
+    // surface gets. Where the map does shade a lamp it is the sharper of the
+    // two, and the grid's 4-stud cells would only smudge a dark rim around
+    // the foot of every part on top. `GlobalShadows` off turns it off.
+    let access = sky_access(surface.world_position, normal);
+    let grid_lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
+    let sun_lit = select(grid_lamp, visibility, lamp > 0.5);
+    let fill_lit = select(grid_lamp, visibility, lamp < -0.5);
     let direct = lighting.sun_color.rgb * saturate(facing) * sun_lit
         + lighting.fill_color.rgb * saturate(fill_facing) * fill_lit;
 
-    // Roblox mixes indoor Ambient with OutdoorAmbient by a per-voxel skylight
-    // factor. We have no voxel grid, so every surface is treated as open to the
-    // sky (outdoor = 1), an honest approximation, not the real thing.
-    let ambient = lighting.ambient.rgb + sky_ambient(normal);
+    // Indoor `Ambient` everywhere, `OutdoorAmbient` above it and the sky's own
+    // light only as far as the grid sees the sky.
+    let ambient = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x)
+        + sky_ambient(normal) * access.x;
 
     let half_vector = normalize(light + to_eye);
     let specular = surface.spec_strength
@@ -373,7 +432,13 @@ fn shade(surface: Surface) -> vec3<f32> {
         * saturate(facing)
         * sun_lit;
 
-    let environment = env_sample(reflect(-to_eye, normal), env_level(surface.roughness));
+    // A closed-in surface mirrors the room, which is no brighter than its
+    // ambient, not the sky.
+    let environment = mix(
+        lighting.indoor_ambient.rgb,
+        env_sample(reflect(-to_eye, normal), env_level(surface.roughness)),
+        access.x
+    );
 
     // The place's own lights, which reach every surface pass this file is
     // concatenated in front of.
