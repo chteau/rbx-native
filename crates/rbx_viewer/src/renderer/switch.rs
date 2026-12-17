@@ -108,6 +108,8 @@ impl Renderer {
         // but the buffer itself has to exist at the new length before then.
         self.light_shadows_buffer = shadow::local::buffer(device, allowed);
         self.lights = allowed;
+        self.shown = self.all_lights[..allowed].to_vec();
+        self.shadows.forget_points();
     }
 
     /// Rebuilds bind group 0 for every pass that has one: the probe's view, the
@@ -126,6 +128,7 @@ impl Renderer {
             point_shadow_map: self.shadows.point_view(),
             point_faces: self.shadows.point_faces(),
             refraction: self.post.refraction(),
+            sky_grid: self.sky_grid.view(),
         };
 
         self.frame.rebind(device, &self.frame_layout, shared);

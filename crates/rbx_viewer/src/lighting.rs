@@ -9,6 +9,7 @@ mod clouds;
 mod effects;
 mod local;
 mod sky;
+pub(crate) mod skylight;
 pub mod sun;
 
 pub(crate) use clouds::Clouds;
@@ -180,7 +181,12 @@ pub(crate) struct Lighting {
     pub(crate) sun_direction: Vec3,
     pub(crate) sun_color: Vec3,
     pub(crate) fill_color: Vec3,
+    /// The effective `OutdoorAmbient`, never below `Ambient`: what a surface
+    /// open to the sky gets.
     pub(crate) ambient: Vec3,
+    /// `Lighting.Ambient`: what a surface the sky grid finds closed in gets
+    /// instead (see `skylight`).
+    pub(crate) indoor_ambient: Vec3,
     pub(crate) exposure: f32,
     pub(crate) environment_diffuse: f32,
     pub(crate) environment_specular: f32,
@@ -235,6 +241,7 @@ impl Default for Lighting {
 /// one function with one set of inputs whether they came from a file or not.
 struct Defaults {
     ambient: Vec3,
+    indoor_ambient: Vec3,
     brightness: f32,
     shift_top: Vec3,
     shift_bottom: Vec3,
@@ -256,6 +263,7 @@ impl Default for Defaults {
     fn default() -> Self {
         Defaults {
             ambient: Vec3::splat(srgb_to_linear(DEFAULT_AMBIENT)),
+            indoor_ambient: Vec3::splat(srgb_to_linear(DEFAULT_AMBIENT)),
             brightness: DEFAULT_BRIGHTNESS,
             shift_top: Vec3::ZERO,
             shift_bottom: Vec3::ZERO,
@@ -285,6 +293,7 @@ impl Defaults {
         let get = |key| database.stored_default(LIGHTING_CLASS, key);
         Defaults {
             ambient: color(get("OutdoorAmbient")).unwrap_or(studio.ambient),
+            indoor_ambient: color(get("Ambient")).unwrap_or(studio.indoor_ambient),
             brightness: number(get("Brightness")).unwrap_or(studio.brightness),
             shift_top: color(get("ColorShift_Top")).unwrap_or(studio.shift_top),
             shift_bottom: color(get("ColorShift_Bottom")).unwrap_or(studio.shift_bottom),
@@ -349,6 +358,7 @@ impl Lighting {
                 })
                 .into_iter()
                 .fold(Vec3::ZERO, Vec3::max),
+            indoor_ambient: color(properties.get("Ambient")).unwrap_or(fallback.indoor_ambient),
             brightness: number(properties.get("Brightness")).unwrap_or(fallback.brightness),
             shift_top: color(properties.get("ColorShift_Top")).unwrap_or(fallback.shift_top),
             shift_bottom: color(properties.get("ColorShift_Bottom"))
@@ -427,6 +437,7 @@ impl Lighting {
             sun_color: Vec3::splat(FULLBRIGHT_KEY),
             fill_color: Vec3::splat(FULLBRIGHT_KEY),
             ambient: Vec3::splat(FULLBRIGHT_AMBIENT),
+            indoor_ambient: Vec3::splat(FULLBRIGHT_AMBIENT),
             exposure: 1.0,
             environment_diffuse: 0.0,
             environment_specular: 0.0,
@@ -485,6 +496,7 @@ impl Lighting {
                 * (fill * FILL_TINT * day + moon * MOON_FRACTION * MOON_TINT * (1.0 - day))
                 * (Vec3::ONE + read.shift_bottom),
             ambient: read.ambient * ambient_scale,
+            indoor_ambient: read.indoor_ambient.min(read.ambient) * ambient_scale,
             exposure: read.exposure.exp2(),
             environment_diffuse: read.environment_diffuse.max(0.0),
             environment_specular: read.environment_specular.max(0.0),

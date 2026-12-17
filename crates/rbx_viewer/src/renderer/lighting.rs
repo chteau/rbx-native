@@ -3,7 +3,7 @@
 
 mod local;
 
-pub(super) use local::{buffer as local_lights_buffer, write as local_lights_write};
+pub(super) use local::{buffer as local_lights_buffer, nearest, write as local_lights_write};
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -101,6 +101,12 @@ pub(super) struct LightingRaw {
     /// x: the quality level's share of the environment's specular on a
     /// surface (`QualityProfile::env_specular`). yzw unused.
     env_specular: [f32; 4],
+    /// `Lighting.Ambient`, what a closed-in surface gets instead of `ambient`.
+    indoor_ambient: [f32; 4],
+    /// The sky grid (see `renderer::skylight`): its corner with w 1 while it
+    /// is in use, 0 where every surface counts as open to the sky; then one
+    /// over its extent.
+    sky_grid: [[f32; 4]; 2],
 }
 
 impl LightingRaw {
@@ -171,7 +177,14 @@ impl LightingRaw {
                 0.0,
             ],
             env_specular: [quality.env_specular, 0.0, 0.0, 0.0],
+            indoor_ambient: vec4(lighting.indoor_ambient, 0.0),
+            sky_grid: [[0.0; 4]; 2],
         }
+    }
+
+    /// The same uniform, reading the sky grid `SkyGrid::update` placed.
+    pub(super) fn with_sky_grid(self, sky_grid: [[f32; 4]; 2]) -> Self {
+        LightingRaw { sky_grid, ..self }
     }
 }
 

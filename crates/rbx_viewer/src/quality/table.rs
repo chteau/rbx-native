@@ -33,7 +33,10 @@ const BANDS: [(u8, QualityProfile); 8] = [
             bloom: false,
             screen_effects: false,
             color_correction: false,
-            local_lights_max: 0,
+            // Roblox keeps local lights at every level, level 1 included (its
+            // voxel grid costs the same whatever it holds), so this is only a
+            // cap on the per-fragment loop, filled nearest the camera first.
+            local_lights_max: 32,
             local_shadow_lights_max: 0,
             texture_max_size: 256,
             anisotropy: 1,
@@ -54,7 +57,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             env_specular: 1.0,
         },
     ),
-    // 3-4: the grade comes back, and a handful of local lights with it.
+    // 3-4: the grade comes back.
     (
         4,
         QualityProfile {
@@ -65,7 +68,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             bloom: false,
             screen_effects: false,
             color_correction: true,
-            local_lights_max: 8,
+            local_lights_max: 32,
             local_shadow_lights_max: 0,
             texture_max_size: 512,
             anisotropy: 1,

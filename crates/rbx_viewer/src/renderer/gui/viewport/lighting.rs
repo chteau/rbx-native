@@ -35,6 +35,9 @@ pub(super) struct StandIns {
     /// copy: a `ViewportFrame` draws no glass through it, but the frame
     /// group still needs a view of the right format.
     pub(super) refraction: wgpu::Texture,
+    /// One texel where the scene binds its sky grid: a frame's lighting
+    /// uniform leaves the grid off, so it is never read.
+    pub(super) sky_grid: wgpu::Texture,
     pub(super) shadow_sampler: wgpu::Sampler,
     pub(super) lights: wgpu::Buffer,
     pub(super) light_shadows: wgpu::Buffer,
@@ -90,6 +93,20 @@ impl StandIns {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             }),
+            sky_grid: device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("rbxview viewport frame sky grid stand-in"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rg8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }),
             shadow_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("rbxview viewport frame shadow stand-in"),
                 compare: Some(wgpu::CompareFunction::LessEqual),
@@ -110,6 +127,7 @@ pub(super) fn lighting_of(viewport: &GuiViewport) -> Lighting {
         sun_color: Vec3::from(viewport.light_color),
         fill_color: Vec3::ZERO,
         ambient: Vec3::from(viewport.ambient),
+        indoor_ambient: Vec3::from(viewport.ambient),
         exposure: 1.0,
         environment_diffuse: 0.0,
         environment_specular: 0.0,
