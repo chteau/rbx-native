@@ -1,0 +1,63 @@
+{
+  "passes": 5,
+  "raw": [
+    {
+      "align_tilt_15": 59.9,
+      "align_tilt_30": 60,
+      "align_tilt_90": 60,
+      "spin_wx_15": 2,
+      "spin_wx_30": 2,
+      "spin_wx_90": 2
+    },
+    {
+      "align_tilt_15": 59.9,
+      "align_tilt_30": 60,
+      "align_tilt_90": 60,
+      "spin_wx_15": 2,
+      "spin_wx_30": 2,
+      "spin_wx_90": 2
+    },
+    {
+      "align_tilt_15": 59.9,
+      "align_tilt_30": 60,
+      "align_tilt_90": 60,
+      "spin_wx_15": 2,
+      "spin_wx_30": 2,
+      "spin_wx_90": 2
+    },
+    {
+      "align_tilt_15": 59.9,
+      "align_tilt_30": 60,
+      "align_tilt_90": 60,
+      "spin_wx_15": 2,
+      "spin_wx_30": 2,
+      "spin_wx_90": 2
+    },
+    {
+      "align_tilt_15": 59.9,
+      "align_tilt_30": 60,
+      "align_tilt_90": 60,
+      "spin_wx_15": 2,
+      "spin_wx_30": 2,
+      "spin_wx_90": 2
+    }
+  ],
+  "result": {
+    "align_tilt_15": 59.9,
+    "align_tilt_30": 60.0,
+    "align_tilt_90": 60.0,
+    "spin_wx_15": 2.0,
+    "spin_wx_30": 2.0,
+    "spin_wx_90": 2.0
+  },
+  "source": "real Roblox server, place 91999266447328 version 71, joined with Sober",
+  "spread": {
+    "align_tilt_15": 0.0,
+    "align_tilt_30": 0.0,
+    "align_tilt_90": 0.0,
+    "spin_wx_15": 0.0,
+    "spin_wx_30": 0.0,
+    "spin_wx_90": 0.0
+  },
+  "status": "recorded"
+}

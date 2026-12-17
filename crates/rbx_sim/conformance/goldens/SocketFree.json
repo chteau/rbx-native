@@ -1,0 +1,35 @@
+{
+  "passes": 5,
+  "raw": [
+    {
+      "angle_10": 32,
+      "angle_30": 38.4
+    },
+    {
+      "angle_10": 32,
+      "angle_30": 38.4
+    },
+    {
+      "angle_10": 32,
+      "angle_30": 38.4
+    },
+    {
+      "angle_10": 32,
+      "angle_30": 38.4
+    },
+    {
+      "angle_10": 32,
+      "angle_30": 38.4
+    }
+  ],
+  "result": {
+    "angle_10": 32.0,
+    "angle_30": 38.4
+  },
+  "source": "real Roblox server, place 91999266447328 version 71, joined with Sober",
+  "spread": {
+    "angle_10": 0.0,
+    "angle_30": 0.0
+  },
+  "status": "recorded"
+}

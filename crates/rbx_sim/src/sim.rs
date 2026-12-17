@@ -2475,6 +2475,15 @@ impl Simulation {
             self.added.push(referent);
             return;
         }
+        if class == "Motor6D" && name == "Transform" && placed {
+            drop(dom);
+            self.shared
+                .borrow_mut()
+                .animations
+                .scripted
+                .insert(referent);
+            return;
+        }
         if STRUCTURAL.contains(&name) && placed {
             // A part's own shape and surface: its assembly is built again.
             if is_part {

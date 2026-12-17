@@ -1,0 +1,77 @@
+{
+  "passes": 5,
+  "raw": [
+    {
+      "impulse_wy_1": 5.36,
+      "impulse_wy_now": 0,
+      "motor_rz_1": 30,
+      "motor_rz_5": 30,
+      "motor_y_1": -2,
+      "motor_y_5": -2,
+      "set_wx_1": 5,
+      "set_wx_now": 5
+    },
+    {
+      "impulse_wy_1": 5.36,
+      "impulse_wy_now": 0,
+      "motor_rz_1": 30,
+      "motor_rz_5": 30,
+      "motor_y_1": -2,
+      "motor_y_5": -2,
+      "set_wx_1": 5,
+      "set_wx_now": 5
+    },
+    {
+      "impulse_wy_1": 5.36,
+      "impulse_wy_now": 0,
+      "motor_rz_1": 30,
+      "motor_rz_5": 30,
+      "motor_y_1": -2,
+      "motor_y_5": -2,
+      "set_wx_1": 5,
+      "set_wx_now": 5
+    },
+    {
+      "impulse_wy_1": 5.36,
+      "impulse_wy_now": 0,
+      "motor_rz_1": 30,
+      "motor_rz_5": 30,
+      "motor_y_1": -2,
+      "motor_y_5": -2,
+      "set_wx_1": 5,
+      "set_wx_now": 5
+    },
+    {
+      "impulse_wy_1": 5.36,
+      "impulse_wy_now": 0,
+      "motor_rz_1": 30,
+      "motor_rz_5": 30,
+      "motor_y_1": -2,
+      "motor_y_5": -2,
+      "set_wx_1": 5,
+      "set_wx_now": 5
+    }
+  ],
+  "result": {
+    "impulse_wy_1": 5.36,
+    "impulse_wy_now": 0.0,
+    "motor_rz_1": 30.0,
+    "motor_rz_5": 30.0,
+    "motor_y_1": -2.0,
+    "motor_y_5": -2.0,
+    "set_wx_1": 5.0,
+    "set_wx_now": 5.0
+  },
+  "source": "real Roblox server, place 91999266447328 version 71, joined with Sober",
+  "spread": {
+    "impulse_wy_1": 0.0,
+    "impulse_wy_now": 0.0,
+    "motor_rz_1": 0.0,
+    "motor_rz_5": 0.0,
+    "motor_y_1": 0.0,
+    "motor_y_5": 0.0,
+    "set_wx_1": 0.0,
+    "set_wx_now": 0.0
+  },
+  "status": "recorded"
+}
