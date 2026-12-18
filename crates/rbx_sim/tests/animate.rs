@@ -261,14 +261,15 @@ fn a_running_jump_plays_jump_then_fall_then_runs_again() {
 
 /// A dynamic head's face lives: `Animate` plays the stock mood (a smile)
 /// on the owner's client, which writes it into the head's `FaceControls`.
-/// While it plays the Animator owns the whole face, so a script's write to
-/// a channel the mood leaves alone is gone the next frame (Roblox reads 0).
+/// A script's write to a channel the mood keys is gone the next frame; one
+/// to a channel it leaves alone stays, as on a Roblox client.
 #[test]
 fn the_mood_poses_a_dynamic_heads_face() {
     let mut dom = place(&format!(
         "{PLAYING}local face = c:WaitForChild('Head'):WaitForChild('FaceControls')
 task.wait(1)
 face.Pucker = 0.4
+face.RightLipCornerPuller = 0.1
 task.wait(0.2)
 print('face', face.LeftLipCornerPuller, face.RightLipCornerPuller, face.Pucker)
 print('playing', playing(a))"
@@ -291,7 +292,7 @@ print('playing', playing(a))"
         .unwrap_or_else(|| panic!("{output:#?}"));
     let values: Vec<f32> = face.split(' ').map(|v| v.parse().unwrap()).collect();
     assert!(values[0] > 0.9 && values[1] > 0.9, "{face}");
-    assert_eq!(values[2], 0., "{face}");
+    assert_eq!(values[2], 0.4, "{face}");
     assert!(
         output
             .iter()

@@ -9,7 +9,13 @@
 -- player's own character from a description wearing the Silly Fun head
 -- and mood: what plays its mood, what its face does, what a client sees
 -- of the server's writes and plays, and what the server sees of the
--- client's. Needs a player.
+-- client's. Last, what the client's Animator blends the rig's face to
+-- when the server layers the two (the server itself poses none): each
+-- alone, one above the other at half and full weight both ways round, and
+-- at equal priority with equal weights, unequal ones, and weights that
+-- don't reach 1; then what the face holds once they all stopped, what a
+-- client's write there becomes, and what the next track finds. Needs a
+-- player.
 local SMILE = "rbxassetid://14366558676"
 local MOOD = "rbxassetid://113082440699408"
 local HEAD_ASSET = 15938951781
@@ -134,6 +140,41 @@ return function(h, origin)
 	smile:Stop(0)
 	h.beats(3)
 	result.all_stopped = channels(face)
+
+	-- Layered on a client: each case plays its tracks afresh, priority and
+	-- weight set before the client hears of them.
+	local CORE, ACTION = Enum.AnimationPriority.Core, Enum.AnimationPriority.Action
+	local function layered(key, ...)
+		local tracks = {}
+		for _, layer in { ... } do
+			local track = load(layer[1], layer[2])
+			track.Looped = true
+			track:Play(0, layer[3])
+			table.insert(tracks, track)
+		end
+		h.beats(30)
+		result["client_" .. key] = h.client("DynamicHeads", model, true).rig_face
+		for _, track in tracks do
+			track:Stop(0)
+			track:Destroy()
+		end
+		h.beats(15)
+	end
+	layered("smile", { SMILE, CORE, 1 })
+	layered("mood", { MOOD, CORE, 1 })
+	layered("mood_half_over_smile", { SMILE, CORE, 1 }, { MOOD, ACTION, 0.5 })
+	layered("mood_over_smile", { SMILE, CORE, 1 }, { MOOD, ACTION, 1 })
+	layered("smile_half_over_mood", { MOOD, CORE, 1 }, { SMILE, ACTION, 0.5 })
+	layered("smile_over_mood", { MOOD, CORE, 1 }, { SMILE, ACTION, 1 })
+	layered("equal", { SMILE, ACTION, 1 }, { MOOD, ACTION, 1 })
+	layered("equal_smile_heavier", { SMILE, ACTION, 1 }, { MOOD, ACTION, 0.25 })
+	layered("equal_under_one", { SMILE, ACTION, 0.5 }, { MOOD, ACTION, 0.25 })
+	layered("after", { SMILE, CORE, 0.5 })
+	-- Nothing plays any more: what the face holds, what becomes of a
+	-- write the client makes there, and what the next track finds.
+	result.client_stopped = h.client("DynamicHeads", model, true).rig_face
+	result.client_stopped_write = h.client("DynamicHeads", model, "write").rig_face
+	layered("again", { SMILE, CORE, 1 })
 
 	model:Destroy()
 	pcall(function()

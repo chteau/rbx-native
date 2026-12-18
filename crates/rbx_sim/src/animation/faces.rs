@@ -1,22 +1,21 @@
 //! The face channels an Animator plays, written to the `FaceControls` under
 //! its model's `Head`, the way a Roblox client does (a server's Animator
-//! leaves them alone: its scripts only read what scripts wrote). Once a
-//! track has keyed the face, the Animator owns all of it for good: every
-//! frame each channel reads what the tracks blend to, 0 where none keys it
-//! (also once they all stopped), so a script's write lasts one frame. A face
-//! no track has keyed yet is the scripts' (Studio 0.751, on a client: a
-//! write of `Pucker` reads 0 a few frames on while the mood plays, after it
-//! stopped and with no track left at all).
-
-use std::collections::HashSet;
+//! leaves them alone, and a write there never reaches a client:
+//! <https://create.roblox.com/docs/reference/engine/classes/FaceControls>
+//! tags every channel `NotReplicated`).
+//!
+//! Only the channels a playing track keys are written, every frame, with
+//! what the tracks blend to. Every other channel is left as it is: what a
+//! script wrote there, or what the last track to key it left. Studio 0.751,
+//! the `DynamicHeads` conformance test on a client: with the mood stopped
+//! and the smile playing, `JawDrop` (which only the mood keys) still reads
+//! the mood's 0.389; with every track stopped the face holds its last
+//! pose; a write of `JawDrop` and `Pucker` then stays, also once the smile
+//! plays again; a write to a channel a playing track keys is gone the next
+//! frame.
 
 use rbx_animation::animator::Animator;
-use rbx_animation::facs::REGIONS;
 use rbx_dom::{Ref, Variant, WeakDom};
-
-/// The `FaceControls` an Animator owns.
-#[derive(Default)]
-pub(crate) struct Faces(HashSet<Ref>);
 
 fn number(dom: &WeakDom, at: Ref, key: &str) -> f32 {
     match dom.get(at).and_then(|i| i.properties().get(key)) {
@@ -39,41 +38,26 @@ fn controls_of(dom: &WeakDom, model: Ref) -> Option<Ref> {
     child(head, &|i| i.class() == "FaceControls")
 }
 
-impl Faces {
-    /// Writes `rig`'s face onto `model`'s `FaceControls` if it owns them;
-    /// pushes each channel that moved onto `moved`. Not logged, as a joint's
-    /// `Transform` isn't: the tracks replicate, not the values they make.
-    pub(crate) fn pose(
-        &mut self,
-        dom: &mut WeakDom,
-        model: Ref,
-        rig: &Animator,
-        moved: &mut Vec<(Ref, String)>,
-    ) {
-        let Some(controls) = controls_of(dom, model) else {
-            return;
-        };
-        let blend = rig.faces();
-        if blend.is_empty() && !self.0.contains(&controls) {
-            return;
-        }
-        self.0.insert(controls);
-        for channel in REGIONS.iter().flat_map(|(_, channels)| channels.iter()) {
-            let value = blend.get(*channel).copied().unwrap_or(0.);
-            if number(dom, controls, channel) == value {
-                continue;
-            }
-            if let Some(instance) = dom.get_mut(controls) {
-                instance
-                    .properties_mut()
-                    .insert((*channel).to_owned(), Variant::Float32(value));
-                moved.push((controls, (*channel).to_owned()));
-            }
-        }
+/// Writes the face `rig` plays onto `model`'s `FaceControls`; pushes each
+/// channel that moved onto `moved`. Not logged, as a joint's `Transform`
+/// isn't: the tracks replicate, not the values they make.
+pub(crate) fn pose(dom: &mut WeakDom, model: Ref, rig: &Animator, moved: &mut Vec<(Ref, String)>) {
+    let blend = rig.faces();
+    if blend.is_empty() {
+        return;
     }
-
-    /// Forgets the `FaceControls` that left the place.
-    pub(crate) fn retain(&mut self, dom: &WeakDom) {
-        self.0.retain(|controls| dom.get(*controls).is_some());
+    let Some(controls) = controls_of(dom, model) else {
+        return;
+    };
+    for (channel, value) in blend {
+        if number(dom, controls, &channel) == value {
+            continue;
+        }
+        if let Some(instance) = dom.get_mut(controls) {
+            instance
+                .properties_mut()
+                .insert(channel.clone(), Variant::Float32(value));
+            moved.push((controls, channel));
+        }
     }
 }

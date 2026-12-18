@@ -36,6 +36,11 @@ struct TrackRef {
     asset: Option<u64>,
     /// `Stop` was called: the fade's end is `Ended`, not `Stopped`.
     stopping: bool,
+    /// A script wrote `Priority` or `Looped` before the clip landed: the
+    /// clip's own doesn't replace it (Studio 0.751: a track given `Action`
+    /// right after `LoadAnimation` layers as `Action`).
+    priority_set: bool,
+    looped_set: bool,
 }
 
 /// What a script did to a track, kept for replication: the owner's tracks
@@ -89,7 +94,6 @@ pub struct Animations {
     pub events: Vec<Event>,
     /// Motor6Ds whose `Transform` a script wrote: laid out like a rig's.
     pub(crate) scripted: HashSet<Ref>,
-    faces: faces::Faces,
     /// The `FaceControls` channels the tracks moved since the last take.
     pub(crate) faced: Vec<(Ref, String)>,
 }
@@ -287,6 +291,8 @@ impl Animations {
                 id,
                 asset,
                 stopping: false,
+                priority_set: false,
+                looped_set: false,
             },
         );
         Ok(track)
@@ -524,6 +530,10 @@ impl Animations {
             }
             _ => return None,
         }
+        if let Some(held) = self.tracks.get_mut(&track) {
+            held.priority_set |= key == "Priority";
+            held.looped_set |= key == "Looped";
+        }
         Some(value.clone())
     }
 
@@ -638,9 +648,17 @@ impl Animations {
             .map(|(r, clip)| (r, clip.clone()))
             .collect();
         for (track, clip) in waiting {
-            if let Some(t) = self.inner_mut(track) {
-                t.looped = clip.looped;
-                t.priority = clip.priority;
+            let written = self
+                .tracks
+                .get(&track)
+                .map(|t| (t.priority_set, t.looped_set));
+            if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
+                if !looped_set {
+                    t.looped = clip.looped;
+                }
+                if !priority_set {
+                    t.priority = clip.priority;
+                }
                 t.set_clip(clip);
             }
         }
@@ -663,7 +681,6 @@ impl Animations {
         }
         // Tracks whose animator left the place stop with it.
         self.rigs.retain(|animator, _| dom.get(*animator).is_some());
-        self.faces.retain(dom);
         self.tracks
             .retain(|r, t| self.rigs.contains_key(&t.animator) && dom.get(*r).is_some());
         let by_id: HashMap<(Ref, TrackId), Ref> = self
@@ -701,7 +718,7 @@ impl Animations {
             }
             pose_rig(dom, *animator, &rig.animator);
             if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
-                self.faces.pose(dom, model, &rig.animator, &mut self.faced);
+                faces::pose(dom, model, &rig.animator, &mut self.faced);
             }
         }
     }

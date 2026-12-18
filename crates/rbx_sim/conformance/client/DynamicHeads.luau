@@ -2,12 +2,24 @@
 -- description with a dynamic head and a mood (what its Head and Animate
 -- hold, which tracks play on its Animator, how its face moves, a write of
 -- its own), and the server's rig as this client sees it (the server's
--- write and the server's smile at half weight).
+-- write and the server's smile at half weight). With `rigOnly`, the rig's
+-- face alone, after a write to `JawDrop` and `Pucker` when it is "write".
 local Players = game:GetService("Players")
 
-return function(ch, rig)
+return function(ch, rig, rigOnly)
 	local channels = ch.shared.faceChannels
 	local r = {}
+	local rigFace = rig and rig:FindFirstChild("Head") and rig.Head:FindFirstChildOfClass("FaceControls")
+	r.rig_face = rigFace and channels(rigFace) or "none"
+	if rigOnly == "write" and rigFace then
+		rigFace.JawDrop = 0.9
+		rigFace.Pucker = 0.9
+		ch.beats(3)
+		r.rig_face = channels(rigFace)
+	end
+	if rigOnly then
+		return r
+	end
 	local character = Players.LocalPlayer.Character
 	local head = character and character:FindFirstChild("Head")
 	r.head = head and head.ClassName or "none"
@@ -86,7 +98,6 @@ return function(ch, rig)
 		ch.beats(3)
 		r.face_write = string.format("%.3f", face.JawDrop)
 	end
-	local rigFace = rig and rig:FindFirstChild("Head") and rig.Head:FindFirstChildOfClass("FaceControls")
 	r.rig_face = rigFace and channels(rigFace) or "none"
 	return r
 end
