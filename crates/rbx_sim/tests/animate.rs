@@ -265,6 +265,17 @@ fn a_running_jump_plays_jump_then_fall_then_runs_again() {
 /// to a channel it leaves alone stays, as on a Roblox client.
 #[test]
 fn the_mood_poses_a_dynamic_heads_face() {
+    // The stock mood clip comes from the asset cache: a machine that never
+    // fetched it (CI) has no smile to check.
+    let mood = 121132383996019;
+    if rbx_assets::AssetCache::new(None)
+        .ok()
+        .and_then(|c| c.get_id(mood))
+        .is_none()
+    {
+        eprintln!("skipped: mood clip {mood} is not in the asset cache");
+        return;
+    }
     let mut dom = place(&format!(
         "{PLAYING}local face = c:WaitForChild('Head'):WaitForChild('FaceControls')
 task.wait(1)
