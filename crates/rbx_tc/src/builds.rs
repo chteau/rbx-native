@@ -405,21 +405,23 @@ mod tests {
         let b = Builds::compiled();
         assert_eq!(b.for_live(Some("0.749.0.7491426")).version, "0.749");
         assert_eq!(b.for_live(Some("0.750.0.7502041")).version, "0.750");
-        assert_eq!(b.for_live(Some("0.751.0.1")), b.newest());
+        assert_eq!(b.for_live(Some("0.751.0.7511587")).version, "0.751");
+        assert_eq!(b.for_live(Some("0.752.0.1")), b.newest());
         assert_eq!(b.for_live(None), b.newest());
-        assert_eq!(b.attempts(Some("0.751.0.1")).len(), 1);
+        assert_eq!(b.attempts(Some("0.752.0.1")).len(), 1);
         let a = b.attempts(Some("0.749.0.7491426"));
         assert_eq!(
             (a[0].version.as_str(), a[1].version.as_str()),
-            ("0.749", "0.750")
+            ("0.749", "0.751")
         );
     }
 
     #[test]
     fn only_a_release_past_the_newest_build_is_newer() {
         let b = Builds::compiled();
-        assert!(b.newer_than_known("0.751.0.7511234"));
+        assert!(b.newer_than_known("0.752.0.7521234"));
         assert!(b.newer_than_known("1.0.0.0"));
+        assert!(!b.newer_than_known("0.751.0.7511587"));
         assert!(!b.newer_than_known("0.750.0.7502041"));
         assert!(!b.newer_than_known("0.749.0.7491426"));
         assert!(!b.newer_than_known("0.748.1.2"));
@@ -434,7 +436,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rbx-tc-builds-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut next = Builds::compiled().newest().clone();
-        next.version = "0.751".into();
+        next.version = "0.752".into();
         next.mask = 1;
         let mut fix = Builds::compiled().get("0.749").unwrap().clone();
         fix.mask = 2;
@@ -456,7 +458,7 @@ mod tests {
         assert_eq!(b.newest(), &next);
         assert_eq!(b.get("0.749").unwrap().mask, 2);
         assert_eq!(b.get("0.750"), Builds::compiled().get("0.750"));
-        assert!(b.newer_than_known("0.752.0.1") && !b.newer_than_known("0.751.0.1"));
+        assert!(b.newer_than_known("0.753.0.1") && !b.newer_than_known("0.752.0.1"));
 
         let b = load(&dir.join("gone.json"));
         assert_eq!(b.newest(), &next, "cached copy");
