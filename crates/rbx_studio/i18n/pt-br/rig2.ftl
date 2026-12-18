@@ -21,7 +21,6 @@ rig2-user-unreadable = O Roblox enviou um avatar para o usuário { $user } que n
 rig2-asset-note = { $name } (id { $id }, { $kind }): { $why }
 rig2-keeps-stock-head = { $error }; o rig mantém a cabeça e o rosto padrão
 rig2-no-step = nenhuma etapa da importação o utilizou
-rig2-mood-skipped = uma animação de humor facial: ela controla o FaceControls da cabeça dinâmica por meio de um Animator, que o editor não executa, então a cabeça mantém a expressão padrão
 rig2-no-place = o rig não tem lugar para um { $kind }
 rig2-r6-package = um pacote R6 (CharacterMeshes); o rig R15 usa partes R15
 rig2-no-complete-part = nenhuma parte R15 do pacote traz todos os attachments de rig que a parte padrão tem

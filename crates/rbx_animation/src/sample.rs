@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use crate::clip::{Clip, PoseKey};
 use crate::easing::ease;
+use crate::facs::FaceKey;
 use crate::frame::Frame;
 
 /// One joint's sampled pose: the `Transform` and how much of it applies.
@@ -85,8 +86,22 @@ fn sample_track<'a>(keys: impl Iterator<Item = (f32, &'a PoseKey)>, time: f32) -
 /// One face channel's value at `time` (already wrapped), clamped to 0..1,
 /// with the same per-channel interpolation and easing as a joint.
 pub fn sample_face(clip: &Clip, channel: &str, time: f32) -> Option<f32> {
-    let mut previous: Option<(f32, &crate::facs::FaceKey)> = None;
-    for (t, key) in clip.face_track(channel) {
+    face_at(clip.face_track(channel), time)
+}
+
+/// One face channel's `keys` (in time order) at `time`, as [`sample_face`]
+/// samples it, skipping straight to the keys around `time`.
+pub fn sample_face_keys(keys: &[(f32, FaceKey)], time: f32) -> Option<f32> {
+    let after = keys.partition_point(|(t, _)| *t <= time);
+    face_at(
+        keys[after.saturating_sub(1)..].iter().map(|(t, k)| (*t, k)),
+        time,
+    )
+}
+
+fn face_at<'a>(keys: impl Iterator<Item = (f32, &'a FaceKey)>, time: f32) -> Option<f32> {
+    let mut previous: Option<(f32, &FaceKey)> = None;
+    for (t, key) in keys {
         if t > time {
             let value = match previous {
                 Some((t0, from)) => {

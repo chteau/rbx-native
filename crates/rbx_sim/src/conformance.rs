@@ -820,6 +820,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[],
     },
     Test {
+        name: "DynamicHeads",
+        source: include_str!("../conformance/tests/DynamicHeads.luau"),
+        tolerance: &[("*", 0.002)],
+    },
+    Test {
         name: "HumanoidRunning",
         source: include_str!("../conformance/tests/HumanoidRunning.luau"),
         tolerance: &[("*_land_speed", 0.5)],
@@ -1044,6 +1049,10 @@ const CLIENT_MODULES: &[(&str, &str)] = &[
         include_str!("../conformance/client/JoinTimeline.luau"),
     ),
     ("Emotes", include_str!("../conformance/client/Emotes.luau")),
+    (
+        "DynamicHeads",
+        include_str!("../conformance/client/DynamicHeads.luau"),
+    ),
     (
         "ServerAuthority",
         include_str!("../conformance/client/ServerAuthority.luau"),
@@ -1746,6 +1755,7 @@ const CACHED_ASSETS: &[(&str, &[u64])] = &[
     ("SoundPlayback", &[12222216, 9125644905]),
     ("AudioApi", &[12222216]),
     ("ToolPose", &[182393478]),
+    ("DynamicHeads", &[14366558676, 113082440699408]),
     ("EditableAssets", &[1082802, 1082804]),
 ];
 

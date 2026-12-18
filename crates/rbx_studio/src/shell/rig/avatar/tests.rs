@@ -493,6 +493,34 @@ fn an_animation_package_replaces_the_states_it_names() {
     }
 }
 
+/// A mood asset is a `mood` state for `Animate`, which plays it.
+#[test]
+fn a_mood_becomes_the_animate_scripts_mood() {
+    let avatar = Avatar::from_json(&avatar_json("R15", "")).unwrap();
+    let (mut dom, rig, _) = rig_of(&avatar);
+    let mut mood = WeakDom::new();
+    let folder = mood.new_instance("Folder", "R15Anim", None);
+    let state = mood.new_instance("StringValue", "mood", Some(folder));
+    let animation = mood.new_instance("Animation", "Animation1", Some(state));
+    set(
+        &mut mood,
+        animation,
+        "AnimationId",
+        uri("rbxassetid://4244"),
+    );
+    assert_eq!(
+        used(&dress(&mut dom, rig, &[worn_asset(21, MOOD, mood)])),
+        1
+    );
+    let animate = child_named(&dom, rig, "Animate").unwrap();
+    let state = child_named(&dom, animate, "mood").unwrap();
+    let kids = dom.get(state).unwrap().children().to_vec();
+    assert_eq!(
+        dom.get(kids[0]).unwrap().properties().get("AnimationId"),
+        Some(&uri("rbxassetid://4244"))
+    );
+}
+
 #[test]
 fn the_humanoid_description_records_the_avatars_ids() {
     let avatar = Avatar::from_json(&avatar_json(

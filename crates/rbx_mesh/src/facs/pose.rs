@@ -81,6 +81,33 @@ impl Skin {
         )
     }
 
+    /// Per bone of [`Skin::bones`], whether the face can move it: a bone the
+    /// FACS data names, or one under such a bone. All `false` without FACS
+    /// data.
+    pub fn face_bones(&self) -> Vec<bool> {
+        let named = |bone: &Bone| {
+            self.facs
+                .as_ref()
+                .is_some_and(|facs| facs.bones.contains(&bone.name))
+        };
+        (0..self.bones.len())
+            .map(|start| {
+                let mut at = start;
+                // As many steps as there are bones: a looping chain ends.
+                for _ in 0..self.bones.len() {
+                    if named(&self.bones[at]) {
+                        return true;
+                    }
+                    match self.bones[at].parent.map(usize::from) {
+                        Some(parent) if parent < self.bones.len() => at = parent,
+                        _ => break,
+                    }
+                }
+                false
+            })
+            .collect()
+    }
+
     /// `parent_posed · parent_bind⁻¹ · bind · offset`, memoised in `world`;
     /// `depth` stops a looping parent chain.
     fn posed(
