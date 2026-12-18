@@ -3,8 +3,8 @@
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use rbx_dom::{CFrameData, Vector3Data};
 
-use super::from_userdata;
 use super::vector3::LuaVector3;
+use super::{from_userdata, g9};
 
 pub(crate) mod ops;
 
@@ -195,11 +195,12 @@ impl UserData for LuaCFrame {
         });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
             let p = this.0.position;
-            let r = this.0.rotation;
-            Ok(format!(
-                "{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}",
-                p.x, p.y, p.z, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]
-            ))
+            Ok([p.x, p.y, p.z]
+                .iter()
+                .chain(&this.0.rotation)
+                .map(|&n| g9(n))
+                .collect::<Vec<_>>()
+                .join(", "))
         });
     }
 }

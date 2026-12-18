@@ -7,6 +7,7 @@ use mlua::{
 };
 
 use super::tween_info::enum_item;
+use crate::datatypes::g9;
 use crate::datatypes::vector3::LuaVector3;
 use crate::lua_enum::LuaEnumItem;
 
@@ -37,7 +38,14 @@ impl UserData for LuaPathWaypoint {
         });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
             let [x, y, z] = this.position;
-            Ok(format!("{x}, {y}, {z}, {}, {}", this.action, this.label))
+            Ok(format!(
+                "{{{}, {}, {}}}, {}, {}",
+                g9(x),
+                g9(y),
+                g9(z),
+                this.action,
+                this.label
+            ))
         });
     }
 }

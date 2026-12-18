@@ -24,6 +24,10 @@ use crate::lighting::LocalLight;
 /// six faces are read back through one comparison sampler and one bias.
 pub(super) const NEAR_STUDS: f32 = 0.1;
 
+/// How far past its own part's surface a light's near plane sits: a face
+/// exactly on the plane still lands in the map.
+pub(super) const HOLDER_CLEARANCE: f32 = 0.05;
+
 /// Below this the cone axis is vertical and `Vec3::Y` stops being a usable up
 /// vector for the light's own view, the same threshold `shadow::fit` uses.
 const VERTICAL_LIGHT: f32 = 0.999;
@@ -89,7 +93,8 @@ pub(in crate::renderer) fn select(
 /// eye backs off behind the face until the cone from there takes in the
 /// whole face, and so, widening at the same angle, the whole frustum the
 /// face lights, with the near plane on the face itself, which keeps the
-/// light's own part out of its map.
+/// light's own part out of its map. A spot's near plane sits on its own
+/// part's surface for the same reason (see `LocalLight::holder`).
 ///
 /// Standard (not reversed) depth, matching `Shadows::render`'s own convention,
 /// see that module's doc comment for why the sun map is not reversed either.
@@ -118,7 +123,13 @@ fn view_projection(light: &LocalLight) -> Mat4 {
     );
     let far = behind + light.range.max(NEAR_STUDS + 0.01);
 
-    perspective(2.0 * half, 1.0, behind + NEAR_STUDS, far) * view
+    let near = (light.holder.dot(light.direction.abs()) + HOLDER_CLEARANCE).max(NEAR_STUDS);
+    perspective(
+        2.0 * half,
+        1.0,
+        behind + near,
+        far.max(behind + near + 0.01),
+    ) * view
 }
 
 /// One [`Selected`] light, as `lights.wgsl`'s `LightShadow` reads it.

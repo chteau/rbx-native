@@ -103,6 +103,10 @@ gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # Same alpha blending fix for Windows (DirectX): `vendor/gpui-pre-windows`.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+# Linux's renderer: `vendor/gpui-pre-wgpu` is gpui-pre-wgpu 0.3.4 unchanged
+# but for the marked atlas additions that let the 3D viewport's frame reuse
+# its texture and upload without an extra copy (see `vendor/README.md`).
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
 # OpenGL on NVIDIA: `vendor/wgpu-hal` is wgpu-hal 30.0.1 unchanged but for
 # the marked EGL context version request (see `vendor/README.md`).
 wgpu-hal = { path = "vendor/wgpu-hal" }
@@ -110,7 +114,7 @@ wgpu-hal = { path = "vendor/wgpu-hal" }
 # `rbx_lua::LUAU_VERSION`): mlua's unreleased master is the first with the
 # Luau 0.747 C API (the `integer` type is gone, so the type tags moved), and
 # `vendor/luau0-src` is luau0-src 0.24.0 with its Luau sources swapped for
-# upstream 0.749's. Back to crates.io once mlua releases a Luau >= 0.749.
+# upstream 0.750's. Back to crates.io once mlua releases a Luau >= 0.750.
 mlua = { git = "https://github.com/mlua-rs/mlua", rev = "3c0fd85882" }
 mlua-sys = { git = "https://github.com/mlua-rs/mlua", rev = "3c0fd85882" }
 luau0-src = { path = "vendor/luau0-src" }

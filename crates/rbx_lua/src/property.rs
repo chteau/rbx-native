@@ -1,6 +1,7 @@
 //! Generic property bridge: one `__index`/`__newindex` pair for all 2459
 //! reflected properties, validated against the reflection database.
 
+mod aliases;
 pub mod clock;
 pub(crate) mod from_lua;
 pub(crate) mod pseudo;

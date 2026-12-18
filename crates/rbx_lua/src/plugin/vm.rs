@@ -33,14 +33,18 @@ const TIMEOUT: &str = "Script timeout: exhausted allowed execution time";
 /// last.
 pub(crate) fn build(env: Rc<Env>) -> Result<Lua> {
     let lua = crate::luau::new_vm();
-    lua.set_compiler(Compiler::new().set_mutable_globals([
-        "game",
-        "workspace",
-        "Workspace",
-        "script",
-        "pcall",
-        "xpcall",
-    ]));
+    lua.set_compiler(
+        Compiler::new()
+            .set_mutable_globals([
+                "game",
+                "workspace",
+                "Workspace",
+                "script",
+                "pcall",
+                "xpcall",
+            ])
+            .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
+    );
     lua.set_app_data(env.clone());
     lua.set_app_data(HookSlot(Rc::new(PluginHooks)));
 

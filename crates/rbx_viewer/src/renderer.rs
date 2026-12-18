@@ -873,6 +873,9 @@ impl Renderer {
         let drawn = self.surroundings();
         let (mut lighting, probe, lit_quality) =
             isolation::lit(self.isolated, &self.lighting, self.env.probe, self.quality);
+        // Below Future's own levels Studio lights a Future place's local
+        // lights from the voxel grid too.
+        lighting.voxel_locals |= !lit_quality.future_lights;
         let fullbright = self.fullbright && !self.isolated;
         if fullbright {
             lighting = lighting.fullbright();
@@ -898,7 +901,8 @@ impl Renderer {
             } else {
                 lighting.fill_direction()
             };
-            let mut grid = self.sky_grid.update(queue, eye, toward);
+            let voxel_lights = lighting.voxel_locals.then(|| &self.shown[..lights]);
+            let mut grid = self.sky_grid.update(queue, eye, toward, voxel_lights);
             grid[1][3] = f32::from(u8::from(lighting.global_shadows));
             grid
         };
@@ -933,10 +937,12 @@ impl Renderer {
                 self.shadows.forget_points();
             }
         }
-        let selected = shadow::local::select(&self.shown[..lights], eye, self.shadows.local_cap());
+        // Voxel-lit lights cast no map of their own (see `lights.wgsl`).
+        let casting = if lighting.voxel_locals { 0 } else { lights };
+        let selected = shadow::local::select(&self.shown[..casting], eye, self.shadows.local_cap());
         // A `PointLight` has no axis to point one map down, so it takes six
         // see `renderer::shadow::point`.
-        let points = shadow::point::select(&self.shown[..lights], eye, self.shadows.point_cap());
+        let points = shadow::point::select(&self.shown[..casting], eye, self.shadows.point_cap());
         queue.write_buffer(
             &self.light_shadows_buffer,
             0,

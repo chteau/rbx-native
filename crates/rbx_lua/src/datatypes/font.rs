@@ -70,8 +70,16 @@ impl UserData for LuaFont {
             let (a, b) = (&this.0, &other.0);
             Ok(a.family == b.family && a.weight == b.weight && a.style == b.style)
         });
-        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(this.0.family.clone())
+        // Studio 0.751: `Font { Family = <uri>, Weight = Bold, Style = Normal }`.
+        methods.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
+            let weight: String = lua
+                .load("local v = ... local item = Enum.FontWeight:FromValue(v) return item and item.Name or tostring(v)")
+                .call(i32::from(this.0.weight))?;
+            Ok(format!(
+                "Font {{ Family = {}, Weight = {weight}, Style = {} }}",
+                this.0.family,
+                style_name(this.0.style)
+            ))
         });
     }
 }

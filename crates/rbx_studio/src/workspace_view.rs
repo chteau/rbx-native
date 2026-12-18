@@ -58,7 +58,7 @@ use crate::settle::Settle;
 use crate::transform::{self, Targets, Transform};
 use crate::{display, pacing, tokens};
 pub(crate) use canvas::{Canvas, CanvasUpdated};
-use frame::{blurred, device_pixels, render_image, Viewport};
+use frame::{blurred, device_pixels, Viewport};
 use gizmo::Drag;
 use input::{camera_key, chorded, tool_key, wheel_notches, Layout};
 pub(crate) use joints::JointPhase;
@@ -810,8 +810,8 @@ impl WorkspaceView {
                 cx.notify();
             }
             level = Some(ready.level);
-            if let Some(pixels) = ready.pixels {
-                latest = Some((pixels, ready.size));
+            if let Some(image) = ready.image {
+                latest = Some(image);
                 self.aspect = ready.size.0 as f32 / ready.size.1.max(1) as f32;
             }
             // The render thread already throttles and dedupes this (see
@@ -848,8 +848,8 @@ impl WorkspaceView {
             self.level = level;
             cx.notify();
         }
-        if let Some((pixels, size)) = latest {
-            self.show_frame(pixels, size, window, cx);
+        if let Some(image) = latest {
+            self.show_frame(image, window, cx);
             // A frame is up, so the overlay it carries has been laid out:
             // the injected wheel can find a frame under it from here on.
             if let Some((at, wheel)) = self.debug_wheel.take() {
@@ -899,13 +899,7 @@ impl WorkspaceView {
         (self.interval / POLLS_PER_FRAME).saturating_sub(now.elapsed())
     }
 
-    fn show_frame(
-        &mut self,
-        pixels: Vec<u8>,
-        size: (u32, u32),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn show_frame(&mut self, image: Arc<RenderImage>, window: &mut Window, cx: &mut Context<Self>) {
         let started = Instant::now();
         if let Some(previous) = self.frame.take() {
             // Every image GPUI has drawn stays in the window's sprite atlas
@@ -913,7 +907,7 @@ impl WorkspaceView {
             cx.drop_image(previous, Some(window));
         }
 
-        self.frame = render_image(pixels, size.0, size.1);
+        self.frame = Some(image);
         if matches!(self.veil, Some(None)) {
             // Veiled before any frame was drawn: the first one is the still.
             self.veil = Some(self.frame.as_deref().and_then(blurred));

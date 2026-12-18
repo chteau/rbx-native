@@ -12,6 +12,8 @@ use crate::error::XmlError;
 
 /// The binary type id of Terrain's `VoxelGridAssetContentMap`.
 const CONTENT_MAP_TYPE_ID: u8 = 0x23;
+const WORLD_PIVOT: &str = "WorldPivot";
+const WORLD_PIVOT_DATA: &str = "WorldPivotData";
 
 /// Properties Studio types as NetworkAssetRef (the same list as `rbx_binary`'s
 /// writer): a SharedString it only accepts as a `<NetAssetRef>` element. A
@@ -43,7 +45,24 @@ pub(super) fn write_item<'a>(
     // as an ordinary `string` property here to match.
     value::string_property(writer, instance.name());
     let db = ReflectionDatabase::shared();
+    let edited_pivot = matches!(
+        instance.properties().get(WORLD_PIVOT),
+        Some(Variant::CFrame(_))
+    );
     for (name, prop_value) in instance.properties() {
+        // `WorldPivot` itself never saves (`CanSave` false in the API dump):
+        // Studio reads a model's pivot from `WorldPivotData`, so an edit made
+        // here is written there.
+        if name == WORLD_PIVOT_DATA && edited_pivot {
+            continue;
+        }
+        if let (WORLD_PIVOT, Variant::CFrame(frame)) = (name.as_str(), prop_value) {
+            let saved = db.saved_type(instance.class(), WORLD_PIVOT_DATA);
+            let pivot = Variant::OptionalCFrame(Some(*frame));
+            value::encode(writer, WORLD_PIVOT_DATA, &pivot, saved)?;
+            continue;
+        }
+        let name = name.as_str();
         let saved = db.saved_type(instance.class(), name);
         if let Some((blob, refs)) = attr_refs::split(name, prop_value) {
             value::encode(writer, name, &blob, saved)?;
@@ -52,7 +71,7 @@ pub(super) fn write_item<'a>(
             }
             continue;
         }
-        let net_asset_ref = NET_ASSET_REF_PROPERTIES.contains(&name.as_str());
+        let net_asset_ref = NET_ASSET_REF_PROPERTIES.contains(&name);
         match prop_value {
             Variant::Unknown { type_id: 0x1C, raw } => {
                 let key = STANDARD.encode(Md5::digest(raw));
