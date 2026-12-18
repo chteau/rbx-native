@@ -486,12 +486,42 @@ fn joint_rests(
     rests
 }
 
-/// One bone bound to a part.
+/// One bone bound to what moves it.
 #[derive(Clone)]
-struct Bound {
-    part: Ref,
-    /// `K_b · (S·bind_b)⁻¹`: everything in `M_b` that does not move.
-    tail: Mat4,
+enum Bound {
+    Part {
+        part: Ref,
+        /// `K_b · (S·bind_b)⁻¹`: everything in `M_b` that does not move.
+        tail: Mat4,
+    },
+    /// A layered garment's bone named after a face bone of the dynamic head
+    /// it is worn on (see [`Lender`]): that bone's index in the head's skin.
+    Face(usize),
+}
+
+/// The dynamic head a layered garment is worn on, which lends it its face.
+///
+/// Roblox poses a face accessory through the head's own face joints, the
+/// ones its skin names or the ones automatic skinning transfer gave it
+/// (<https://create.roblox.com/docs/avatar/automatic-skinning-transfer>).
+/// Here a garment bone named after a face bone of the head takes that
+/// bone's matrix: with `F_b` the head's native-space face matrix (see
+/// [`face::palette`]) and `S_h` the head's fit scale, a point of the world
+/// moves by
+///
+/// ```text
+/// head.CFrame · S_h · F_b · S_h⁻¹ · head_rest.CFrame⁻¹
+/// ```
+///
+/// which is where the head's own skinning takes the vertices of that bone,
+/// so the garment stays on the skin under it whatever the face does, at no
+/// cost but one more matrix in its palette.
+#[derive(Clone)]
+struct Lender {
+    head: Ref,
+    mesh: Arc<rbx_mesh::SkinnedMesh>,
+    /// `S_h`.
+    scale: Vec3,
 }
 
 /// A skinned instance: where its rest geometry comes from and which part
@@ -516,6 +546,8 @@ pub(crate) struct Rig {
     /// Whether this is a layered garment's rig, skinning its wrapped mesh to
     /// the character it is worn on.
     wrapped: bool,
+    /// The dynamic head whose face some bones follow, for a garment.
+    lender: Option<Lender>,
 }
 
 impl Rig {
@@ -533,26 +565,37 @@ impl Rig {
             return None;
         }
         let key = key(entry.referent, &entry.mesh);
-        Rig::build(entry, model, key, mesh, fit_scale(&entry.fit, mesh), poses)
+        let scale = fit_scale(&entry.fit, mesh);
+        Rig::build(entry, model, key, mesh, scale, None, poses)
     }
 
     /// The rig of a layered garment `entry` whose mesh `garment` wrapped as
     /// `wrapped` (skinned by [`super::wrap::derive`]): its bones bind to the
-    /// parts of the character it is worn on, relative to the handle.
+    /// parts of the character it is worn on, relative to the handle, and to
+    /// the face of its dynamic head (see [`Lender`]), whose mesh is looked
+    /// up in `meshes`.
     pub(super) fn garment(
         entry: &Entry,
         garment: &rbx_mesh::Mesh,
         wrapped: &Arc<rbx_mesh::SkinnedMesh>,
+        meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
         poses: &Poses,
     ) -> Option<Rig> {
-        let model = Some(entry.wrap.as_ref()?.character);
+        let wrap = entry.wrap.as_ref()?;
+        let model = Some(wrap.character);
         let key = key(entry.referent, &super::wrap::key(entry.referent));
+        let lender = wrap.head(meshes).map(|(head, mesh, fit)| Lender {
+            head,
+            mesh: mesh.clone(),
+            scale: fit_scale(&fit, mesh),
+        });
         let mut rig = Rig::build(
             entry,
             model,
             key,
             wrapped,
             fit_scale(&entry.fit, garment),
+            lender,
             poses,
         )?;
         rig.wrapped = true;
@@ -565,6 +608,7 @@ impl Rig {
         key: AssetRef,
         mesh: &Arc<rbx_mesh::SkinnedMesh>,
         scale: Vec3,
+        lender: Option<Lender>,
         poses: &Poses,
     ) -> Option<Rig> {
         let skin = mesh.skin.as_ref()?;
@@ -575,16 +619,32 @@ impl Rig {
         let mesh_rest = poses.rest.get(&entry.referent).copied();
         let to_part = Mat4::from_scale(scale);
 
+        // The head's face bones by name, the first of a name winning.
+        let face_bones: HashMap<&str, usize> = lender
+            .iter()
+            .filter_map(|lender| lender.mesh.skin.as_ref())
+            .flat_map(|head| {
+                let moved = head.face_bones();
+                head.bones
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(move |(index, _)| moved[*index])
+                    .map(|(index, bone)| (bone.name.as_str(), index))
+            })
+            .collect();
         let bones: Vec<Option<Bound>> = skin
             .bones
             .iter()
             .map(|bone| {
-                let part = *names?.get(&bone.name)?;
+                let Some(&part) = names.and_then(|names| names.get(&bone.name)) else {
+                    return face_bones.get(bone.name.as_str()).copied().map(Bound::Face);
+                };
                 let (part_rest, mesh_rest) = (*poses.rest.get(&part)?, mesh_rest?);
                 let bind = to_part * bone_matrix(bone) * to_part.inverse();
                 // The bind position scaled into part space, its rotation kept.
                 let offset = part_rest.inverse() * mesh_rest * bind;
-                Some(Bound {
+                Some(Bound::Part {
                     part,
                     tail: offset * bind.inverse(),
                 })
@@ -593,6 +653,7 @@ impl Rig {
         if bones.iter().all(Option::is_none) && !has_face(mesh) {
             return None;
         }
+        let lender = lender.filter(|_| bones.iter().any(|b| matches!(b, Some(Bound::Face(_)))));
         Some(Rig {
             asset: entry.mesh.clone(),
             key,
@@ -603,6 +664,7 @@ impl Rig {
             bones,
             scale,
             wrapped: false,
+            lender,
         })
     }
 
@@ -655,18 +717,50 @@ impl Rig {
         let mesh_inverse = mesh.inverse();
         let to_part = Mat4::from_scale(self.scale);
         let to_native = to_part.inverse();
+        let lent = self.lent(poses);
         self.bones
             .iter()
-            .map(|bone| {
-                let Some(bone) = bone else {
-                    return Mat4::IDENTITY;
-                };
-                match poses.current(bone.part) {
-                    Some(part) => to_native * mesh_inverse * part * bone.tail * to_part,
+            .map(|bone| match bone {
+                Some(Bound::Part { part, tail }) => match poses.current(*part) {
+                    Some(part) => to_native * mesh_inverse * part * *tail * to_part,
                     None => Mat4::IDENTITY,
-                }
+                },
+                Some(Bound::Face(index)) => match &lent {
+                    Some((before, face, after)) => {
+                        let face = face.as_ref().and_then(|face| face.get(*index));
+                        to_native
+                            * mesh_inverse
+                            * *before
+                            * face.copied().unwrap_or(Mat4::IDENTITY)
+                            * *after
+                            * to_part
+                    }
+                    None => Mat4::IDENTITY,
+                },
+                None => Mat4::IDENTITY,
             })
             .collect()
+    }
+
+    /// What the bones following the lender's face are posed through:
+    /// `head.CFrame · S_h`, the head's face palette (`None` at rest) and
+    /// `S_h⁻¹ · head_rest.CFrame⁻¹ · garment_rest.CFrame`.
+    fn lent(&self, poses: &Poses) -> Option<(Mat4, Option<Vec<Mat4>>, Mat4)> {
+        let lender = self.lender.as_ref()?;
+        let head = poses.current(lender.head)?;
+        let head_rest = poses.rest.get(&lender.head)?;
+        let rest = poses.rest.get(&self.referent)?;
+        let scale = Mat4::from_scale(lender.scale);
+        let face = lender
+            .mesh
+            .skin
+            .as_ref()
+            .and_then(|skin| face::palette(skin, &poses.face_of(lender.head)));
+        Some((
+            head * scale,
+            face,
+            scale.inverse() * head_rest.inverse() * *rest,
+        ))
     }
 
     /// Takes up the pose in `poses`: whether any bone moved since the pose
@@ -771,7 +865,7 @@ pub(in crate::scene) fn bind(
     resolved.drop_rig(referent);
     poses.face(dom, referent);
     let rig = match character {
-        Some(_) => Rig::garment(entry, &own, &mesh, poses),
+        Some(_) => Rig::garment(entry, &own, &mesh, &resolved.meshes, poses),
         None => Rig::of(entry, &mesh, poses),
     };
     let Some(mut rig) = rig else {

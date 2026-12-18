@@ -469,7 +469,7 @@ fn a_sibling_renamed_added_or_removed_rebinds_the_model() {
     plan.rebind_models(&[MODEL]);
     patch_in(&dom, &mut plan, &mut resolved, UPPER);
     let rig = resolved.rigs.get_mut(&UPPER).unwrap();
-    assert!(rig.bones[1].as_ref().is_some_and(|bone| bone.part == added));
+    assert!(matches!(&rig.bones[1], Some(Bound::Part { part, .. }) if *part == added));
 
     // Removed: the bone lets go of it.
     dom.remove(added);
