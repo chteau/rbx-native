@@ -1,5 +1,6 @@
 //! The scripting entry point.
 
+mod change_history;
 #[cfg(test)]
 mod edit_tests;
 pub(crate) mod globals;
@@ -166,6 +167,12 @@ impl Runtime {
     /// What `Selection:Get` answers until a run sets its own.
     pub fn set_selection(&mut self, refs: Vec<rbx_dom::Ref>) {
         selection::load(&self.lua, refs);
+    }
+
+    /// The editor's undo history as `ChangeHistoryService` reads it: the
+    /// names of the steps an undo and a redo would take.
+    pub fn set_history(&mut self, undo: Option<String>, redo: Option<String>) {
+        change_history::load(&self.lua, undo, redo);
     }
 
     /// The editor's theme, "Light" or "Dark", for `settings().Studio.Theme`.
