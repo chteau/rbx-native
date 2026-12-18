@@ -244,6 +244,7 @@ impl Hooks for CommandBarHooks {
             return crate::server::wait_for_child(lua).map(|f| Some(Value::Function(f)));
         }
         match class {
+            "Terrain" => crate::server::terrain::edit_member(lua, ctx, key),
             "HttpService" => http_member(lua, key),
             "CollectionService" => collection::member(lua, key),
             "Selection" => super::selection::member(lua, ctx, key),
