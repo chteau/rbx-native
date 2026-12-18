@@ -9,6 +9,7 @@ use super::*;
 fn node(class: &str, name: &str) -> Node {
     Node {
         id: 0,
+        order: explorer_order(class),
         class: class.to_string(),
         name: name.to_string(),
         path: name.to_string(),
