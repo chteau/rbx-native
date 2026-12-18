@@ -58,7 +58,7 @@ fn library_matches_roblox() {
             "print(_VERSION, typeof(integer), typeof(buffer.readvectorf32x3), \
              typeof(coroutine.finally), typeof(coroutine.close))"
         ),
-        ["Luau nil nil function function"]
+        ["Luau nil function function function"]
     );
     assert_eq!(
         run("local f, e = loadstring('return 1i') print(f, e)"),
@@ -74,6 +74,70 @@ fn inlined_calls_keep_captured_values() {
         run("local function test() local f f = function() f = nil end \
              f = (function() return f() end)() return f end print(test())"),
         ["nil"]
+    );
+}
+
+/// Luau 0.750's buffer vector functions, which live Roblox turned on
+/// (`LuauBufferVectorLibrary`) with Studio 0.751. Roblox's `Vector3` is the
+/// native vector, so reads give a `Vector3` and writes take one.
+#[test]
+fn buffer_vector_functions_round_trip() {
+    assert_eq!(
+        run("local b = buffer.create(20) \
+             buffer.writevectorf32x3(b, 0, Vector3.new(1, 2.5, -3)) \
+             buffer.writevectorf32x2(b, 12, vector.create(9, 8, 7)) \
+             print(buffer.readf32(b, 4), buffer.readf32(b, 8), buffer.readf32(b, 16)) \
+             local v = buffer.readvectorf32x3(b, 0) \
+             print(typeof(v), v, v == Vector3.new(1, 2.5, -3)) \
+             print(buffer.readvectorf32x2(b, 4) == Vector3.new(2.5, -3, 0)) \
+             buffer.writevectorf32x2(b, 0, Vector3.new(4, 5, 6)) \
+             print(buffer.readvectorf32x3(b, 0)) \
+             print(pcall(buffer.readvectorf32x3, b, 12)) \
+             print(pcall(buffer.writevectorf32x2, b, 16, Vector3.one)) \
+             print(pcall(buffer.writevectorf32x3, b, 0, 'x')) \
+             print(pcall(buffer.writevectorf32x3, b, 0, CFrame.new())) \
+             print(pcall(buffer.readvectorf32x2, 'b', 0)) \
+             print(pcall(function() return buffer.readf32(b, 20) end)) \
+             print(pcall(function() return buffer.readvectorf32x3(b, 20) end))"),
+        [
+            "2.5 -3 8",
+            "Vector3 1, 2.5, -3 true",
+            "true",
+            "4, 5, -3",
+            "false buffer access out of bounds",
+            "false buffer access out of bounds",
+            "false invalid argument #3 to 'writevectorf32x3' (vector expected, got string)",
+            "false invalid argument #3 to 'writevectorf32x3' (vector expected, got CFrame)",
+            "false invalid argument #1 to 'readvectorf32x2' (buffer expected, got string)",
+            "false CommandBar:1: buffer access out of bounds",
+            "false CommandBar:1: buffer access out of bounds",
+        ]
+    );
+}
+
+/// A script's safe environment fastcalls `buffer.readvectorf32x3` and the
+/// like straight to Luau's own unless the compiler leaves them out, which
+/// would skip the `Vector3` wrappers.
+#[test]
+fn buffer_vector_wrappers_survive_fastcalls() {
+    let lua = super::new_vm();
+    lua.set_compiler(
+        mlua::chunk::Compiler::new()
+            .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
+    );
+    crate::datatypes::register(&lua).unwrap();
+    let scope = lua.create_table().unwrap();
+    for pair in lua.globals().pairs::<mlua::Value, mlua::Value>() {
+        let (key, value) = pair.unwrap();
+        scope.set(key, value).unwrap();
+    }
+    let source = "local b = buffer.create(12) \
+                  buffer.writevectorf32x3(b, 0, Vector3.new(1, 2, 3)) \
+                  return typeof(buffer.readvectorf32x3(b, 0)), buffer.readf32(b, 8)";
+    let script = super::load_scoped(&lua, source, "=Script".into(), scope).unwrap();
+    assert_eq!(
+        script.call::<(String, f32)>(()).unwrap(),
+        ("Vector3".into(), 3.0)
     );
 }
 

@@ -6,8 +6,8 @@ use mlua::{
 use rbx_dom::{CFrameData, Vector3Data};
 
 use crate::datatypes::cframe::LuaCFrame;
-use crate::datatypes::from_userdata;
 use crate::datatypes::vector3::LuaVector3;
+use crate::datatypes::{from_userdata, g9};
 use crate::lua_enum::LuaEnumItem;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +46,25 @@ impl UserData for LuaRegion3 {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        // Its CFrame's components, then its size.
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            let (min, max) = (this.min, this.max);
+            let centre = [
+                (min.x + max.x) / 2.0,
+                (min.y + max.y) / 2.0,
+                (min.z + max.z) / 2.0,
+            ];
+            let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+            let size = [max.x - min.x, max.y - min.y, max.z - min.z];
+            let join =
+                |values: &[f32]| values.iter().map(|&n| g9(n)).collect::<Vec<_>>().join(", ");
+            Ok(format!(
+                "{}, {}; {}",
+                join(&centre),
+                join(&identity),
+                join(&size)
+            ))
+        });
         // Snaps outward so the grid-aligned region always contains the original.
         methods.add_method("ExpandToGrid", |_, this, resolution: f32| {
             if resolution <= 0.0 {

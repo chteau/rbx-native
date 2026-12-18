@@ -169,6 +169,11 @@ exactly as upstream's does. `rbx_studio` sets it in `scale::install`
 (`tokens::DURATION_HOVER`) and tests it in `scale/hover_tests.rs`, since
 this crate's own tests need fonts from outside it and do not build here.
 
+- `src/assets.rs`: `RenderImage::into_frames`, an image's frames back, so
+  the 3D viewport's render thread can read its next frame into the buffer of
+  one the UI thread has finished with (`workspace_view::pump::handed`)
+  instead of allocating 8 to 33 MB per frame. Tested there.
+
 To upgrade GPUI: re-copy the matching `gpui-pre` from
 `~/.cargo/registry/src/*/`, drop the example and test targets from its
 `Cargo.toml`, re-apply the marked pieces, and bump the version.
@@ -250,13 +255,38 @@ gap: `LineLayout::x_for_index` looks for the first glyph at or past an
 index, and without them the caret at a tab was drawn after it.
 
 
-## `luau0-src` (0.24.2+luau749, MIT, `mlua-rs/luau-src-rs`)
+## `gpui-pre-wgpu` (0.3.4, Apache-2.0, `zed-industries/zed`'s `gpui_wgpu` as published)
+
+GPUI's renderer on Linux. Unmodified crates.io 0.3.4 source (its `benches/`,
+`Cargo.lock` and `.cargo-ok` dropped, and the `[[bench]]` entry with them)
+but for two changes to the sprite atlas in `src/wgpu_atlas.rs`, both marked
+"rbx-native addition", for an image replaced every frame (the 3D viewport's
+frame, read back from the viewer's own GPU device):
+
+- A texture left holding nothing is kept as `WgpuAtlasState::spare` and
+  taken again by the next texture of its size and format. Upstream freed it
+  and made a new one, so every viewport frame destroyed and created a
+  whole-frame texture.
+- Tiles whose format needs no swizzle (`Bgra8Unorm`, what the surface uses)
+  are written with `write_texture` as they are inserted, from the image's
+  own bytes. Upstream first copied every upload into a `Vec` and wrote it at
+  the start of the next draw: one more whole-frame copy per frame. Writes
+  are queue-ordered, so they still land before the frame that draws them.
+
+Tested in the file's own test module (`a_whole_frame_replaced_reuses_its_texture`).
+The crate's tests don't run in the workspace, and as published its other
+test modules don't build (they want a font file and `naga` it doesn't
+ship), so run them in a copy of the crate with those modules cut off and
+a `[workspace]` table added: `cargo test --lib wgpu_atlas`, on a machine
+with a GPU. Re-apply both when upgrading with `gpui-pre`.
+
+## `luau0-src` (0.24.3+luau750, MIT, `mlua-rs/luau-src-rs`)
 
 luau0-src 0.24.0+luau747 (its `testcrate` dropped, and its `[workspace]`
 with it) with the Luau sources under `luau/` (`Ast`, `Bytecode`, `CodeGen`,
 `Common`, `Compiler`, `Config`, `Inliner`, `Require`, `VM`) replaced by
-upstream `luau-lang/luau`'s 0.749 release, unmodified, and the version
-raised to 0.24.2+luau749 so mlua-sys's `luau0-src = "0.24.0"` takes it.
+upstream `luau-lang/luau`'s 0.750 release, unmodified, and the version
+raised to 0.24.3+luau750 so mlua-sys's `luau0-src = "0.24.0"` takes it.
 `luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own,
 plus `luau_getfflag` and `luau_getfint` in `lflags.cpp`, marked `rbx-native
 patch`, which read a flag back for the Command Bar's `game:GetFastFlag` and
@@ -276,7 +306,7 @@ the limit. Re-apply both on a bump.
 Patched in through the root `Cargo.toml`, which also takes `mlua` and
 `mlua-sys` from mlua's master at a pinned commit: no mlua release has the
 Luau 0.747 C API yet (the `integer` type is gone, so the type tags moved),
-and 0.747 to 0.749 changed no `VM` or `Compiler` header.
+and 0.747 to 0.750 changed no `VM` or `Compiler` header.
 
 Why: scripts must parse and run as on live Roblox, the day Roblox turns a
 feature on. `rbx_lua::LUAU_VERSION` records the Luau live Roblox runs, and

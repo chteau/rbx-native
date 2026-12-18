@@ -16,7 +16,7 @@ use glam::{Mat4, Vec3};
 
 use crate::lighting::LocalLight;
 
-use super::local::NEAR_STUDS;
+use super::local::{HOLDER_CLEARANCE, NEAR_STUDS};
 
 /// One cube: +X, -X, +Y, -Y, +Z, -Z, in the order the shader's own major
 /// -axis test numbers them.
@@ -91,12 +91,15 @@ pub(in crate::renderer) fn select(
 ///
 /// Standard (not reversed) depth and the same near plane the cone lights
 /// use, so both kinds of map read through one comparison sampler and one
-/// bias.
+/// bias; pushed out to the surface of the light's own part, which would
+/// otherwise shade everything round a lamp (see `LocalLight::holder`).
 fn faces_of(light: &LocalLight) -> [Mat4; FACES] {
     let far = light.range.max(NEAR_STUDS + 0.01);
     let fov = FACE_FOV_DEGREES.to_radians();
     AXES.map(|(direction, up)| {
-        perspective(fov, 1.0, NEAR_STUDS, far) * look_to_mat4(light.position, direction, up)
+        let near = (light.holder.dot(direction.abs()) + HOLDER_CLEARANCE).max(NEAR_STUDS);
+        perspective(fov, 1.0, near, far.max(near + 0.01))
+            * look_to_mat4(light.position, direction, up)
     })
 }
 

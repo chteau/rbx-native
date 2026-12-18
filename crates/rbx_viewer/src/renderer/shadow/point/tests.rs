@@ -11,6 +11,7 @@ fn light(position: Vec3, direction: Vec3, shadows: bool) -> LocalLight {
         cos_outer: -1.0,
         cos_inner: -1.0,
         shadows,
+        holder: Vec3::ZERO,
     }
 }
 

@@ -3,7 +3,7 @@
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use rbx_dom::{UDim, UDim2};
 
-use super::from_userdata;
+use super::{from_userdata, g9};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaUDim(pub(crate) UDim);
@@ -53,7 +53,7 @@ impl UserData for LuaUDim {
         });
         methods.add_meta_method(MetaMethod::Unm, |_, this, ()| Ok(LuaUDim(neg_udim(this.0))));
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("{}, {}", this.0.scale, this.0.offset))
+            Ok(format!("{}, {}", g9(this.0.scale), this.0.offset))
         });
     }
 }
@@ -118,7 +118,10 @@ impl UserData for LuaUDim2 {
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
             Ok(format!(
                 "{{{}, {}}}, {{{}, {}}}",
-                this.0.x.scale, this.0.x.offset, this.0.y.scale, this.0.y.offset
+                g9(this.0.x.scale),
+                this.0.x.offset,
+                g9(this.0.y.scale),
+                this.0.y.offset
             ))
         });
     }

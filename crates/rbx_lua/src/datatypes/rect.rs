@@ -6,7 +6,7 @@ use mlua::{
 use rbx_dom::{Rect, Vector2Data};
 
 use super::misc::LuaVector2;
-use super::{from_userdata, number_arg};
+use super::{from_userdata, g9, number_arg};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaRect(pub(crate) Rect);
@@ -25,7 +25,10 @@ impl UserData for LuaRect {
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
             Ok(format!(
                 "{}, {}, {}, {}",
-                this.0.min.x, this.0.min.y, this.0.max.x, this.0.max.y
+                g9(this.0.min.x),
+                g9(this.0.min.y),
+                g9(this.0.max.x),
+                g9(this.0.max.y)
             ))
         });
     }
@@ -46,6 +49,21 @@ fn vector2_arg(value: &Value) -> Option<Vector2Data> {
     None
 }
 
+/// The rect spanning corners `a` and `b`: Studio 0.751 orders each axis, so
+/// `Rect.new(5, 6, 1, 2)` is `Rect.new(1, 2, 5, 6)`.
+fn spanning(a: Vector2Data, b: Vector2Data) -> LuaRect {
+    LuaRect(Rect {
+        min: Vector2Data {
+            x: a.x.min(b.x),
+            y: a.y.min(b.y),
+        },
+        max: Vector2Data {
+            x: a.x.max(b.x),
+            y: a.y.max(b.y),
+        },
+    })
+}
+
 const RECT_USAGE: &str = "Rect.new expects (minX, minY, maxX, maxY) or (Vector2, Vector2)";
 
 pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
@@ -56,17 +74,17 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
             [a, b] => {
                 let min = vector2_arg(a).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
                 let max = vector2_arg(b).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
-                Ok(LuaRect(Rect { min, max }))
+                Ok(spanning(min, max))
             }
             [min_x, min_y, max_x, max_y] => {
                 let min_x = number_arg(min_x).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
                 let min_y = number_arg(min_y).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
                 let max_x = number_arg(max_x).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
                 let max_y = number_arg(max_y).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
-                Ok(LuaRect(Rect {
-                    min: Vector2Data { x: min_x, y: min_y },
-                    max: Vector2Data { x: max_x, y: max_y },
-                }))
+                Ok(spanning(
+                    Vector2Data { x: min_x, y: min_y },
+                    Vector2Data { x: max_x, y: max_y },
+                ))
             }
             _ => Err(mlua::Error::runtime(RECT_USAGE)),
         })?,

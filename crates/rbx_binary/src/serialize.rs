@@ -224,6 +224,9 @@ fn prop_header(class_id: i32, name: &str, type_id: u8, payload: &[u8]) -> Vec<u8
 
 // Alphabetical union of every property key set on any instance of `class`, plus the
 // synthetic "Name" property every class carries.
+const WORLD_PIVOT: &str = "WorldPivot";
+const WORLD_PIVOT_DATA: &str = "WorldPivotData";
+
 fn property_names(dom: &WeakDom, class: &plan::ClassPlan) -> BTreeSet<String> {
     let mut names: BTreeSet<String> = class
         .referents
@@ -237,6 +240,12 @@ fn property_names(dom: &WeakDom, class: &plan::ClassPlan) -> BTreeSet<String> {
             && !has_no_wire_type(dom, class, name)
             && !is_legacy_net_asset_ref(dom, class, name)
     });
+    // `WorldPivot` itself never saves (`CanSave` false in the API dump):
+    // Studio reads a model's pivot from `WorldPivotData`, so an edit made
+    // here is written there (see `collect_values`).
+    if names.remove(WORLD_PIVOT) {
+        names.insert(WORLD_PIVOT_DATA.to_owned());
+    }
     names.insert(NAME_PROPERTY.to_owned());
     names
 }
@@ -316,6 +325,10 @@ fn collect_values(
             let instance = dom.get(referent)?;
             if name == NAME_PROPERTY {
                 Some(Variant::String(instance.name().to_owned()))
+            } else if let (WORLD_PIVOT_DATA, Some(Variant::CFrame(frame))) =
+                (name, instance.properties().get(WORLD_PIVOT))
+            {
+                Some(Variant::OptionalCFrame(Some(*frame)))
             } else {
                 instance.properties().get(name).cloned()
             }

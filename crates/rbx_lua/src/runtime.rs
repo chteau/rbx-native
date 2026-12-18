@@ -1,5 +1,6 @@
 //! The scripting entry point.
 
+mod change_history;
 #[cfg(test)]
 mod edit_tests;
 pub(crate) mod globals;
@@ -124,14 +125,20 @@ impl Runtime {
         // `pcall`/`xpcall` too: in a safe environment a call to the imported
         // builtin skips the global that hands scripts a binding error's
         // message rather than its error object (`globals::install_error_strings`).
-        lua.set_compiler(Compiler::new().set_mutable_globals([
-            "game",
-            "workspace",
-            "Workspace",
-            "script",
-            "pcall",
-            "xpcall",
-        ]));
+        // The buffer vector builtins are kept out of fastcalls for the same
+        // reason (`datatypes::BUFFER_VECTOR_BUILTINS`).
+        lua.set_compiler(
+            Compiler::new()
+                .set_mutable_globals([
+                    "game",
+                    "workspace",
+                    "Workspace",
+                    "script",
+                    "pcall",
+                    "xpcall",
+                ])
+                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
+        );
         lua.set_app_data(HookSlot(Rc::new(CommandBarHooks)));
 
         install_globals(&lua, &ctx)?;
@@ -160,6 +167,12 @@ impl Runtime {
     /// What `Selection:Get` answers until a run sets its own.
     pub fn set_selection(&mut self, refs: Vec<rbx_dom::Ref>) {
         selection::load(&self.lua, refs);
+    }
+
+    /// The editor's undo history as `ChangeHistoryService` reads it: the
+    /// names of the steps an undo and a redo would take.
+    pub fn set_history(&mut self, undo: Option<String>, redo: Option<String>) {
+        change_history::load(&self.lua, undo, redo);
     }
 
     /// The editor's theme, "Light" or "Dark", for `settings().Studio.Theme`.

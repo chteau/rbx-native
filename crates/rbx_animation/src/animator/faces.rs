@@ -31,10 +31,11 @@ pub(super) fn channel_keys(clip: &Clip) -> Vec<(String, Vec<(f32, FaceKey)>)> {
 impl Track {
     fn face_keys(&self, channel: &str) -> Option<&[(f32, FaceKey)]> {
         let at = self
+            .clip
             .faces
             .binary_search_by(|(name, _)| name.as_str().cmp(channel))
             .ok()?;
-        Some(&self.faces[at].1)
+        Some(&self.clip.faces[at].1)
     }
 }
 
@@ -44,7 +45,7 @@ impl Animator {
         let mut active: Vec<(&Track, f32)> = self
             .tracks
             .values()
-            .filter(|t| t.playing && t.weight > 0. && !t.faces.is_empty())
+            .filter(|t| t.playing && t.weight > 0. && !t.clip.faces.is_empty())
             .map(|t| (t, local_time(t)))
             .collect();
         if active.is_empty() {
@@ -53,7 +54,7 @@ impl Animator {
         active.sort_by_key(|(t, _)| std::cmp::Reverse(rank(t.priority)));
         let mut channels: Vec<&str> = active
             .iter()
-            .flat_map(|(t, _)| t.faces.iter().map(|(name, _)| name.as_str()))
+            .flat_map(|(t, _)| t.clip.faces.iter().map(|(name, _)| name.as_str()))
             .collect();
         channels.sort_unstable();
         channels.dedup();

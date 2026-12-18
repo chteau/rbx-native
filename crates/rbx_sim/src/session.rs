@@ -502,7 +502,7 @@ impl Session {
     /// [`Session::record`] with the place as [`crate::replay::held`] gave
     /// it for the one this session was made from: a big place takes a
     /// while to write, which can happen on another thread.
-    pub fn record_place(&mut self, seed: u64, place: Vec<u8>) {
+    pub fn record_place(&mut self, seed: u64, place: crate::replay::Held) {
         let trace = Trace::record(seed, place);
         // Assets come through the trace even with no fetcher (cache hits
         // included), so a replay never depends on this machine's cache.

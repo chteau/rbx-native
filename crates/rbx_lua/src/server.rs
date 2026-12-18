@@ -448,14 +448,19 @@ impl ServerVm {
         // not be import-cached. Local names are kept (debug level 2) so the
         // leak finder can read a waiting thread's locals; nothing a script
         // can see changes with them.
-        lua.set_compiler(Compiler::new().set_debug_level(2).set_mutable_globals([
-            "game",
-            "workspace",
-            "Workspace",
-            "script",
-            "pcall",
-            "xpcall",
-        ]));
+        lua.set_compiler(
+            Compiler::new()
+                .set_debug_level(2)
+                .set_mutable_globals([
+                    "game",
+                    "workspace",
+                    "Workspace",
+                    "script",
+                    "pcall",
+                    "xpcall",
+                ])
+                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
+        );
         let fired = Rc::new(Cell::new(0));
         let client = Rc::new(Cell::new(false));
         let remotes = remote::Shared::default();

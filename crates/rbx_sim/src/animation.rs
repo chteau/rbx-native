@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
-use rbx_animation::animator::{Animator, Event as TrackEvent, TrackId};
+use rbx_animation::animator::{Animator, Event as TrackEvent, Prepared, TrackId};
 use rbx_animation::clip::{Clip, Priority};
 use rbx_animation::import::asset::{clip_from_model, content_id};
 use rbx_assets::{AssetCache, AssetFetcher};
@@ -81,7 +81,7 @@ pub struct Animations {
     recording_call: bool,
     rigs: HashMap<Ref, Rig>,
     tracks: HashMap<Ref, TrackRef>,
-    clips: HashMap<u64, Result<Clip, String>>,
+    clips: HashMap<u64, Result<Arc<Prepared>, String>>,
     loading: HashMap<u64, Receiver<Result<Clip, String>>>,
     pub fetcher: Option<Arc<dyn AssetFetcher>>,
     /// Record or replay: when loads land.
@@ -632,11 +632,11 @@ impl Animations {
                     "Failed to load animation with sanitized ID rbxassetid://{id}: Animation failed to load, assetId: https://assetdelivery.roblox.com/v1/asset?id={id}"
                 ));
             }
-            self.clips.insert(id, clip);
+            self.clips.insert(id, clip.map(Arc::<Prepared>::from));
         }
-        // Only a track still waiting on its clip takes a copy: copying every
-        // track's clip each frame was most of a busy lobby's frame.
-        let waiting: Vec<(Ref, Clip)> = self
+        // Only a track still waiting on its clip takes it, shared with every
+        // other track on the same clip.
+        let waiting: Vec<(Ref, Arc<Prepared>)> = self
             .tracks
             .iter()
             .filter(|(r, _)| {
@@ -644,7 +644,7 @@ impl Animations {
                     .is_some_and(|t| t.clip().keyframes.is_empty())
             })
             .filter_map(|(r, t)| Some((*r, self.clips.get(&t.asset?)?.as_ref().ok()?)))
-            .filter(|(_, clip)| !clip.keyframes.is_empty())
+            .filter(|(_, clip)| !clip.clip().keyframes.is_empty())
             .map(|(r, clip)| (r, clip.clone()))
             .collect();
         for (track, clip) in waiting {
@@ -654,10 +654,10 @@ impl Animations {
                 .map(|t| (t.priority_set, t.looped_set));
             if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
                 if !looped_set {
-                    t.looped = clip.looped;
+                    t.looped = clip.clip().looped;
                 }
                 if !priority_set {
-                    t.priority = clip.priority;
+                    t.priority = clip.clip().priority;
                 }
                 t.set_clip(clip);
             }
