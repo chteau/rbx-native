@@ -138,6 +138,7 @@ mod tests {
             cos_outer: 0.25,
             cos_inner: 0.5,
             shadows: true,
+            holder: Vec3::ZERO,
         };
 
         let raw = LocalLightRaw::new(&light);
@@ -159,6 +160,7 @@ mod tests {
             cos_outer: -2.0,
             cos_inner: -1.0,
             shadows: false,
+            holder: Vec3::ZERO,
         }
     }
 

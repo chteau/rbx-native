@@ -92,7 +92,8 @@ struct LightingUniform {
 @group(0) @binding(4) var shadow_map: texture_depth_2d;
 @group(0) @binding(5) var shadow_sampler: sampler_comparison;
 // r: how much of the sky the air around a point sees, g: how much of the
-// lamp casting shadows (see `crate::lighting::skylight`).
+// lamp casting shadows (see `crate::lighting::skylight`), b: the share of the
+// voxel-lit local lights it gets (`skylight::lamps`).
 @group(0) @binding(12) var sky_grid: texture_3d<f32>;
 
 // Plastic, the default part material. Roblox derives the exponent from one
@@ -284,13 +285,28 @@ fn sky_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
     return max(
         sky_grid_at(world_position + normal * SKY_GRID_LIFT),
         sky_grid_at(world_position + level * SKY_GRID_LIFT),
+    ).xy;
+}
+
+/// How much of the voxel-lit local lights reaches this surface, read from the
+/// air in front of it the way `sky_access` reads the sky: a face turned away
+/// from a lamp reads air the lamp still reaches, a wall's far side the air
+/// past it, which the wall keeps dark.
+fn light_share(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if lighting.sky_grid_min.w < 0.5 {
+        return 1.0;
+    }
+    let level = vec3<f32>(normal.x, 0.0, normal.z);
+    return max(
+        sky_grid_at(world_position + normal * SKY_GRID_LIFT).z,
+        sky_grid_at(world_position + level * SKY_GRID_LIFT).z,
     );
 }
 
-fn sky_grid_at(point: vec3<f32>) -> vec2<f32> {
+fn sky_grid_at(point: vec3<f32>) -> vec3<f32> {
     let uvw = (point - lighting.sky_grid_min.xyz) * lighting.sky_grid_scale.xyz;
     if any(uvw <= vec3<f32>(0.0)) || any(uvw >= vec3<f32>(1.0)) {
-        return vec2<f32>(1.0);
+        return vec3<f32>(1.0);
     }
     let edge = min(uvw, vec3<f32>(1.0) - uvw) / (SKY_GRID_FADE * lighting.sky_grid_scale.xyz);
     let inside = saturate(min(edge.x, min(edge.y, edge.z)));
@@ -299,8 +315,8 @@ fn sky_grid_at(point: vec3<f32>) -> vec2<f32> {
     // of the baseplate's own layer under it.
     let layers = f32(textureDimensions(sky_grid).y);
     let layer = (floor(uvw.y * layers) + 0.5) / layers;
-    let access = textureSampleLevel(sky_grid, env_sampler, vec3<f32>(uvw.x, layer, uvw.z), 0.0).rg;
-    return mix(vec2<f32>(1.0), access, inside);
+    let access = textureSampleLevel(sky_grid, env_sampler, vec3<f32>(uvw.x, layer, uvw.z), 0.0).rgb;
+    return mix(vec3<f32>(1.0), access, inside);
 }
 
 /// How much of the casting lamp reaches this point, 0 (fully shadowed) to 1.

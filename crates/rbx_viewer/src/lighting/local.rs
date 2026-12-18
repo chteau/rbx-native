@@ -84,6 +84,11 @@ pub(crate) struct LocalLight {
     /// (`renderer::shadow::local`); a `PointLight`, which has no axis to
     /// point one down, is six (`renderer::shadow::point`).
     pub(crate) shadows: bool,
+    /// Half the extent, along each world axis, of the part a point or spot
+    /// light hangs in, which its own shadow map leaves out: a lamp's bulb
+    /// never shades its own light (Studio, Future). Zero on an attachment
+    /// and for a `SurfaceLight`, whose map already starts at its face.
+    pub(crate) holder: Vec3,
 }
 
 /// Every enabled light in the DOM whose parent is drawable, nearest the scene
@@ -184,6 +189,10 @@ fn read(
         cos_outer: OMNI_COS_OUTER,
         cos_inner: OMNI_COS_INNER,
         shadows: boolean(value("Shadows")).unwrap_or_default(),
+        holder: 0.5
+            * (frame.x_axis.truncate().abs() * size.x
+                + frame.y_axis.truncate().abs() * size.y
+                + frame.z_axis.truncate().abs() * size.z),
     };
     if !spot && !surface {
         return Some(light);
@@ -204,6 +213,7 @@ fn read(
         light.position += light.direction * half(normal);
         light.face_u = frame.transform_vector3(u).normalize_or_zero() * half(u);
         light.face_v = half(v);
+        light.holder = Vec3::ZERO;
     }
     Some(light)
 }

@@ -3,8 +3,10 @@
 // front of (WGSL has no #include; see `renderer::pipeline`).
 //
 // Roblox splats these into a voxel light grid instead, so nothing here matches
-// how the engine computes them: the falloff is analytic, and no light is ever
-// occluded by anything.
+// how the engine computes them: the falloff is analytic, and under every
+// Technology but Future the only occlusion is the sky grid's lamp channel
+// (`crate::lighting::skylight::lamps`), the share of the lights reaching the
+// air in front of a surface.
 
 // One PointLight, SpotLight or SurfaceLight, already in world space and linear
 // radiance (see `crate::lighting::local`). A point light is spelled as a cone
@@ -170,6 +172,15 @@ fn voxel_falloff(u: f32) -> f32 {
 }
 
 const VOXEL_SURFACE_REACH: f32 = 0.8;
+/// How much a face turned straight away from a voxel-lit light loses of it.
+/// Measured in Studio 0.751 (a white SmoothPlastic box beside a PointLight in
+/// a closed room, ShadowMap, levels 1 to 21 alike): the box's far faces, 0.65
+/// turned away, read 184 where this gives 183; a face side-on or toward the
+/// light takes it whole.
+const VOXEL_BACK: f32 = 0.86;
+/// How far out along its normal a face the surface light points along reads
+/// it: one voxel of the grid, the lift `sky_access` reads with too.
+const SURFACE_FACE_LIFT: f32 = 4.0;
 
 /// Under Future (the `light_*_future` fidelity scenes): the floor under a
 /// point light, over its Lambert term, holds flat to 0.7 of `Range` and is
@@ -203,8 +214,12 @@ struct LocalTerms {
 /// Under every other `Technology` (`locals.y` 1) Roblox keeps local light in
 /// its voxel grid, and the real client shows what that means (the `light_*`
 /// fidelity scenes, a white floor at night under one light): no Lambert term
-/// (a floor eight studs out from under a point light two studs up is as lit
-/// as the floor right below it), a falloff that holds flat near the light and
+/// at all (a floor eight studs out from under a point light two studs up is
+/// as lit as the floor right below it), a face turned away from the light
+/// still lit, only less ([`VOXEL_BACK`]), only as much of
+/// the light as the grid lets reach the air in front of the surface
+/// ([`light_share`]: a wall keeps the far side dark), a falloff that holds
+/// flat near the light and
 /// reaches past `Range` ([`voxel_falloff`]), a spot's cone taken from the
 /// face's centre, a surface light as a glow out in front of its face, and very
 /// different strengths per class ([`VOXEL_POINT`]).
@@ -235,7 +250,7 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
         }
         let to_light = offset / max(distance, 1e-4);
         let facing = dot(receiver.normal, to_light);
-        if facing <= select(0.0, -0.5, voxel) {
+        if !voxel && facing <= 0.0 {
             continue;
         }
 
@@ -268,7 +283,7 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
         var diffuse = facing;
         let surface = extent_u > 0.0;
         if voxel {
-            diffuse = saturate(2.0 * facing + 1.0);
+            diffuse = 1.0 - VOXEL_BACK * saturate(-facing);
             let class_scale = select(VOXEL_POINT, select(VOXEL_SPOT, VOXEL_SURFACE, surface), pointed);
             radiance *= class_scale * voxel_falloff(distance / range);
             if surface {
@@ -278,9 +293,18 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
                 // studs out and fades evenly to either side (`light_surface`).
                 let glow = source + light.direction_cone.xyz * (0.5 * light.position_range.w);
                 let reach = VOXEL_SURFACE_REACH * light.position_range.w;
-                let out = dot(receiver.position - light.position_range.xyz, light.direction_cone.xyz);
+                // A receiver reads the grid a voxel out along its own
+                // normal, so the lit face itself takes the glow that far in
+                // front of it (`local_lights`, `light_surface`: the face is
+                // nearly as bright as the floor a few studs out), and the
+                // face behind it none. Only the part of the normal along the
+                // light's own axis counts, so the floor in front is still
+                // read where it lies, as the falloff was fitted on it.
+                let toward = max(dot(receiver.normal, light.direction_cone.xyz), 0.0);
+                let read = receiver.position + light.direction_cone.xyz * (toward * SURFACE_FACE_LIFT);
+                let out = dot(read - light.position_range.xyz, light.direction_cone.xyz);
                 radiance = light.color_face.rgb * class_scale
-                    * voxel_falloff(length(receiver.position - glow) / reach)
+                    * voxel_falloff(length(read - glow) / reach)
                     * select(0.0, 1.0, out > 0.0);
             }
         } else {
@@ -294,6 +318,11 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
             * (receiver.spec_strength
                 * exp2(receiver.shininess * (dot(receiver.normal, half_vector) - 1.0))
                 * max(facing, 0.0));
+    }
+    if voxel && count > 0u {
+        let share = light_share(receiver.position, receiver.normal);
+        terms.diffuse *= share;
+        terms.specular *= share;
     }
     return terms;
 }
