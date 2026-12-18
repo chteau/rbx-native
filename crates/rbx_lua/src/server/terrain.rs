@@ -9,11 +9,12 @@ use super::Physics;
 
 mod edit;
 mod op;
+mod shape;
 mod tables;
 pub mod voxels;
 
 pub use op::{TerrainOp, TerrainReply};
-use tables::{flat, flatten, grid_table, voxel_tables};
+use tables::{channel_array, grid_table, material_name, number, voxel_tables, write_array};
 
 /// Carries out one `Terrain` method: on a server's physics, or on the
 /// place in Edit.
@@ -31,7 +32,29 @@ use crate::plugin::api::Arg;
 const CELL: f64 = 4.0;
 
 /// The channels `ReadVoxelChannels`/`WriteVoxelChannels` know.
-const CHANNELS: [&str; 3] = ["SolidMaterial", "SolidOccupancy", "LiquidOccupancy"];
+/// `SolidMaterialIndex` is the material's slot in the voxel file (TerrainEdit
+/// `idx_*`: Grass 2, Brick 5, Sand 6, Rock 8, Snow 10, Pavement 22).
+const CHANNELS: [&str; 4] = [
+    "SolidMaterial",
+    "SolidMaterialIndex",
+    "SolidOccupancy",
+    "LiquidOccupancy",
+];
+
+/// A material's `SolidMaterialIndex`.
+fn slot_of(name: &str) -> f64 {
+    rbx_terrain::Material::from_name(name).map_or(0.0, |m| f64::from(m.slot()))
+}
+
+/// The material a `SolidMaterialIndex` stands for: Air for none.
+fn slot_material(index: f64) -> String {
+    u8::try_from(index as i64)
+        .ok()
+        .and_then(rbx_terrain::Material::from_slot)
+        .unwrap_or(rbx_terrain::Material::Air)
+        .name()
+        .to_owned()
+}
 
 /// Roblox's terrain bounds, `Terrain.MaxExtents`, in cells.
 const MAX_CELLS: i16 = 32000;
@@ -47,11 +70,37 @@ fn material_item(lua: &Lua, ctx: &Ctx, name: &str) -> Result<Value> {
     )
 }
 
-/// What `CopyRegion` kept, by `TerrainRegion` referent.
-const REGIONS: &str = "rbxn.server.terrain_regions";
+/// The cells a `CopyRegion` took, X fastest.
+#[derive(Clone)]
+struct Copied {
+    size: [usize; 3],
+    cells: Vec<rbx_terrain::Cell>,
+}
+
+/// What each `TerrainRegion` copied, by referent, for this Lua state.
+#[derive(Default)]
+struct Regions(std::collections::HashMap<rbx_dom::Ref, Copied>);
+
+fn regions(lua: &Lua) -> Result<mlua::AppDataRefMut<'_, Regions>> {
+    if lua.app_data_ref::<Regions>().is_none() {
+        lua.set_app_data(Regions::default());
+    }
+    lua.app_data_mut::<Regions>()
+        .ok_or_else(|| mlua::Error::runtime("terrain regions are borrowed"))
+}
 
 fn array(v: rbx_dom::Vector3Data) -> [f64; 3] {
     [v.x, v.y, v.z].map(f64::from)
+}
+
+/// A material argument at position `n` (`self` not counted), worded as
+/// Studio 0.751 refuses a nil one (TerrainEdit `err_nil_mat`).
+fn material_arg(value: Value, n: usize) -> Result<String> {
+    match value {
+        Value::UserData(u) => material(&u),
+        Value::Nil => Err(mlua::Error::runtime(format!("Argument {n} missing or nil"))),
+        _ => Err(mlua::Error::runtime("Material expected")),
+    }
 }
 
 fn material(value: &AnyUserData) -> Result<String> {
@@ -62,23 +111,48 @@ fn material(value: &AnyUserData) -> Result<String> {
     Ok(item.item_name().to_owned())
 }
 
-/// The cells a region covers, checking the resolution and the grid.
-fn cells(region: &LuaRegion3, resolution: f64) -> Result<([i32; 3], [i32; 3])> {
+/// The cells a region covers, from `min` (inclusive) to `max`
+/// (exclusive). Studio 0.751 refuses no unaligned region: each corner is
+/// divided by 4 and truncated toward zero, so (1, 0, 0)-(5, 4, 4) is cell 0
+/// and (-3, 0, 0)-(1, 4, 4) no cell at all; an inverted one is "too large"
+/// (TerrainEdit `read_unaligned_*`, `fillregion_unaligned_*`).
+fn cells(region: &LuaRegion3, resolution: &Value) -> Result<([i32; 3], [i32; 3])> {
+    let resolution = match resolution {
+        Value::Number(n) => *n,
+        Value::Integer(n) => *n as f64,
+        // A string is not taken for a number here (TerrainEdit
+        // `read_res_string`).
+        _ => return Err(mlua::Error::runtime("Argument 2 missing or nil")),
+    };
     if resolution != CELL {
-        return Err(mlua::Error::runtime("Resolution must be 4"));
+        return Err(mlua::Error::runtime("Resolution has to be 4"));
     }
     let (min, max) = region.bounds();
-    let (min, max) = (array(min), array(max));
-    let aligned = min.iter().chain(&max).all(|v| (v / CELL).fract() == 0.0);
-    if !aligned {
-        return Err(mlua::Error::runtime(
-            "Region has to be aligned to the grid (use Region3:ExpandToGrid)",
-        ));
+    let (min, max) = (
+        array(min).map(|v| (v / CELL) as i32),
+        array(max).map(|v| (v / CELL) as i32),
+    );
+    if (0..3).any(|a| max[a] < min[a]) {
+        return Err(mlua::Error::runtime(TOO_LARGE));
     }
-    Ok((
-        min.map(|v| (v / CELL) as i32),
-        max.map(|v| (v / CELL) as i32),
-    ))
+    Ok((min, max))
+}
+
+const TOO_LARGE: &str = "Region is too large";
+
+/// The most cells one read or write of voxel arrays may cover (Terrain's
+/// API reference; TerrainEdit `limit_*`: 128 x 128 x 256 reads, one more
+/// layer does not). Fills and `ReplaceMaterial` have no such limit.
+const MAX_VOXELS: i64 = 4_194_304;
+
+/// [`cells`] for the methods that take or give voxel arrays.
+fn array_cells(region: &LuaRegion3, resolution: &Value) -> Result<([i32; 3], [i32; 3])> {
+    let (min, max) = cells(region, resolution)?;
+    let count: i64 = (0..3).map(|a| i64::from(max[a] - min[a])).product();
+    if count > MAX_VOXELS {
+        return Err(mlua::Error::runtime(TOO_LARGE));
+    }
+    Ok((min, max))
 }
 
 fn vector(lua: &Lua, v: [f64; 3]) -> Result<Value> {
@@ -143,346 +217,338 @@ fn methods(lua: &Lua, ctx: &Ctx, run: Run, key: &str) -> Result<Option<Value>> {
         .into_lua(lua)
         .map(Some);
     }
-    let function =
-        match key {
-            "FillBlock" => lua.create_function(
-                move |lua, (_, cframe, size, m): (Value, LuaCFrame, LuaVector3, AnyUserData)| {
-                    run(
-                        lua,
-                        TerrainOp::FillBlock {
-                            cframe: cframe.0,
-                            size: array(size.0),
-                            material: material(&m)?,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "FillBall" => lua.create_function(
-                move |lua, (_, center, radius, m): (Value, LuaVector3, f64, AnyUserData)| {
-                    run(
-                        lua,
-                        TerrainOp::FillBall {
-                            center: array(center.0),
-                            radius,
-                            material: material(&m)?,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "FillCylinder" => {
-                lua.create_function(
-                    move |lua,
-                          (_, cframe, height, radius, m): (
-                        Value,
-                        LuaCFrame,
-                        f64,
-                        f64,
-                        AnyUserData,
-                    )| {
-                        run(
-                            lua,
-                            TerrainOp::FillCylinder {
-                                cframe: cframe.0,
-                                height,
-                                radius,
-                                material: material(&m)?,
-                            },
-                        )
-                        .map(drop)
+    let function = match key {
+        "FillBlock" => lua.create_function(
+            move |lua, (_, cframe, size, m): (Value, LuaCFrame, LuaVector3, Value)| {
+                run(
+                    lua,
+                    TerrainOp::FillBlock {
+                        cframe: cframe.0,
+                        size: array(size.0),
+                        material: material_arg(m, 3)?,
                     },
-                )?
-            }
-            "FillWedge" => lua.create_function(
-                move |lua, (_, cframe, size, m): (Value, LuaCFrame, LuaVector3, AnyUserData)| {
-                    run(
-                        lua,
-                        TerrainOp::FillWedge {
-                            cframe: cframe.0,
-                            size: array(size.0),
-                            material: material(&m)?,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "FillRegion" => lua.create_function(
-                move |lua, (_, region, resolution, m): (Value, LuaRegion3, f64, AnyUserData)| {
-                    let (min, max) = cells(&region, resolution)?;
-                    run(
-                        lua,
-                        TerrainOp::FillRegion {
-                            min,
-                            max,
-                            material: material(&m)?,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "ReplaceMaterial" => lua.create_function(
+                )
+                .map(drop)
+            },
+        )?,
+        "FillBall" => lua.create_function(
+            move |lua, (_, center, radius, m): (Value, LuaVector3, f64, Value)| {
+                run(
+                    lua,
+                    TerrainOp::FillBall {
+                        center: array(center.0),
+                        radius,
+                        material: material_arg(m, 3)?,
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "FillCylinder" => lua.create_function(
+            move |lua, (_, cframe, height, radius, m): (Value, LuaCFrame, f64, f64, Value)| {
+                run(
+                    lua,
+                    TerrainOp::FillCylinder {
+                        cframe: cframe.0,
+                        height,
+                        radius,
+                        material: material_arg(m, 4)?,
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "FillWedge" => lua.create_function(
+            move |lua, (_, cframe, size, m): (Value, LuaCFrame, LuaVector3, Value)| {
+                run(
+                    lua,
+                    TerrainOp::FillWedge {
+                        cframe: cframe.0,
+                        size: array(size.0),
+                        material: material_arg(m, 3)?,
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "FillRegion" => lua.create_function(
+            move |lua, (_, region, resolution, m): (Value, LuaRegion3, Value, Value)| {
+                let (min, max) = cells(&region, &resolution)?;
+                run(
+                    lua,
+                    TerrainOp::FillRegion {
+                        min,
+                        max,
+                        material: material_arg(m, 3)?,
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "ReplaceMaterial" => {
+            lua.create_function(
                 move |lua,
                       (_, region, resolution, from, to): (
                     Value,
                     LuaRegion3,
-                    f64,
-                    AnyUserData,
-                    AnyUserData,
+                    Value,
+                    Value,
+                    Value,
                 )| {
-                    let (min, max) = cells(&region, resolution)?;
+                    let (min, max) = cells(&region, &resolution)?;
                     run(
                         lua,
                         TerrainOp::ReplaceMaterial {
                             min,
                             max,
-                            from: material(&from)?,
-                            to: material(&to)?,
+                            from: material_arg(from, 3)?,
+                            to: material_arg(to, 4)?,
                         },
                     )
                     .map(drop)
                 },
-            )?,
-            "ReadVoxels" => lua.create_function(
-                move |lua, (_, region, resolution): (Value, LuaRegion3, f64)| {
-                    let (min, max) = cells(&region, resolution)?;
-                    match run(lua, TerrainOp::Read { min, max })? {
-                        TerrainReply::Voxels {
-                            size,
-                            materials,
-                            occupancies,
-                        } => voxel_tables(lua, &ctx, size, &materials, &occupancies),
-                        _ => Err(mlua::Error::runtime("ReadVoxels failed")),
-                    }
-                },
-            )?,
-            "WriteVoxels" => lua.create_function(
-                move |lua,
-                      (_, region, resolution, materials, occupancies): (
-                    Value,
-                    LuaRegion3,
-                    f64,
-                    Table,
-                    Table,
-                )| {
-                    let (min, max) = cells(&region, resolution)?;
-                    let (size, materials, occupancies) = flatten(&materials, &occupancies)?;
-                    let wanted = [0, 1, 2].map(|i| (max[i] - min[i]).max(0) as usize);
-                    if size != wanted {
-                        return Err(mlua::Error::runtime(
-                        "Region size does not match the size of the material and occupancy arrays",
-                    ));
-                    }
-                    run(
-                        lua,
-                        TerrainOp::Write {
-                            min,
-                            size,
-                            materials,
-                            occupancies,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "Clear" => {
-                lua.create_function(move |lua, _: Value| run(lua, TerrainOp::Clear).map(drop))?
-            }
-            "CountCells" => {
-                lua.create_function(move |lua, _: Value| match run(lua, TerrainOp::Count)? {
-                    TerrainReply::Count(n) => Ok(n),
-                    _ => Err(mlua::Error::runtime("CountCells failed")),
-                })?
-            }
-            "ReadVoxelChannels" => lua.create_function(
-                move |lua, (_, region, resolution, wanted): (Value, LuaRegion3, f64, Table)| {
-                    let wanted: Vec<String> = wanted.sequence_values().collect::<Result<_>>()?;
-                    if let Some(bad) = wanted.iter().find(|w| !CHANNELS.contains(&w.as_str())) {
-                        return Err(mlua::Error::runtime(format!("Unknown channel id '{bad}'")));
-                    }
-                    let (min, max) = cells(&region, resolution)?;
-                    let TerrainReply::Channels {
+            )?
+        }
+        "ReadVoxels" => lua.create_function(
+            move |lua, (_, region, resolution): (Value, LuaRegion3, Value)| {
+                let (min, max) = array_cells(&region, &resolution)?;
+                match run(lua, TerrainOp::Read { min, max })? {
+                    TerrainReply::Voxels {
                         size,
                         materials,
-                        solid,
-                        liquid,
-                    } = run(lua, TerrainOp::ReadChannels { min, max })?
-                    else {
-                        return Err(mlua::Error::runtime("ReadVoxelChannels failed"));
+                        occupancies,
+                    } => voxel_tables(lua, &ctx, size, &materials, &occupancies),
+                    _ => Err(mlua::Error::runtime("ReadVoxels failed")),
+                }
+            },
+        )?,
+        "WriteVoxels" => lua.create_function(
+            move |lua,
+                  (_, region, resolution, materials, occupancies): (
+                Value,
+                LuaRegion3,
+                Value,
+                Table,
+                Table,
+            )| {
+                let (min, max) = array_cells(&region, &resolution)?;
+                let size = [0, 1, 2].map(|i| (max[i] - min[i]) as usize);
+                let materials = write_array(
+                    lua,
+                    &materials,
+                    "materials",
+                    size,
+                    "Enum.Material",
+                    material_name,
+                )?;
+                let occupancies =
+                    write_array(lua, &occupancies, "occupancy", size, "number", number)?;
+                run(
+                    lua,
+                    TerrainOp::Write {
+                        min,
+                        size,
+                        materials,
+                        occupancies,
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "Clear" => {
+            lua.create_function(move |lua, _: Value| run(lua, TerrainOp::Clear).map(drop))?
+        }
+        "CountCells" => {
+            lua.create_function(move |lua, _: Value| match run(lua, TerrainOp::Count)? {
+                TerrainReply::Count(n) => Ok(n),
+                _ => Err(mlua::Error::runtime("CountCells failed")),
+            })?
+        }
+        "ReadVoxelChannels" => lua.create_function(
+            move |lua, (_, region, resolution, wanted): (Value, LuaRegion3, Value, Table)| {
+                let wanted: Vec<String> = wanted.sequence_values().collect::<Result<_>>()?;
+                if let Some(bad) = wanted.iter().find(|w| !CHANNELS.contains(&w.as_str())) {
+                    return Err(mlua::Error::runtime(format!("Unknown channel id '{bad}'")));
+                }
+                let (min, max) = array_cells(&region, &resolution)?;
+                let TerrainReply::Channels {
+                    size,
+                    materials,
+                    solid,
+                    liquid,
+                } = run(lua, TerrainOp::ReadChannels { min, max })?
+                else {
+                    return Err(mlua::Error::runtime("ReadVoxelChannels failed"));
+                };
+                let out = lua.create_table()?;
+                for name in wanted {
+                    let table = match name.as_str() {
+                        "SolidMaterial" => {
+                            grid_table(lua, size, |i| material_item(lua, &ctx, &materials[i]))?
+                        }
+                        "SolidMaterialIndex" => {
+                            grid_table(lua, size, |i| Ok(Value::Number(slot_of(&materials[i]))))?
+                        }
+                        "SolidOccupancy" => grid_table(lua, size, |i| Ok(Value::Number(solid[i])))?,
+                        _ => grid_table(lua, size, |i| Ok(Value::Number(liquid[i])))?,
                     };
-                    let out = lua.create_table()?;
-                    for name in wanted {
-                        let table = match name.as_str() {
-                            "SolidMaterial" => {
-                                grid_table(lua, size, |i| material_item(lua, &ctx, &materials[i]))?
-                            }
-                            "SolidOccupancy" => {
-                                grid_table(lua, size, |i| Ok(Value::Number(solid[i])))?
-                            }
-                            _ => grid_table(lua, size, |i| Ok(Value::Number(liquid[i])))?,
-                        };
-                        out.raw_set(name, table)?;
-                    }
-                    out.raw_set("Size", vector(lua, size.map(|n| n as f64))?)?;
-                    Ok(out)
-                },
-            )?,
-            "WriteVoxelChannels" => lua.create_function(
-                move |lua, (_, region, resolution, channels): (Value, LuaRegion3, f64, Table)| {
-                    let (min, max) = cells(&region, resolution)?;
-                    let wanted = [0, 1, 2].map(|i| (max[i] - min[i]).max(0) as usize);
-                    let mut materials = None;
-                    let mut solid = None;
-                    let mut liquid = None;
-                    for pair in channels.pairs::<String, Table>() {
-                        let (name, table) = pair?;
-                        let size = match name.as_str() {
-                            "SolidMaterial" => {
-                                let (size, list) = flat(&table, |v| match v {
-                                    Value::UserData(u) => material(&u),
-                                    _ => Err(mlua::Error::runtime("Material expected")),
-                                })?;
-                                materials = Some(list);
-                                size
-                            }
-                            "SolidOccupancy" | "LiquidOccupancy" => {
-                                let (size, list) = flat(&table, |v| match v {
-                                    Value::Number(n) => Ok(n),
-                                    Value::Integer(n) => Ok(n as f64),
-                                    _ => Err(mlua::Error::runtime("number expected")),
-                                })?;
-                                if name == "SolidOccupancy" {
-                                    solid = Some(list);
-                                } else {
-                                    liquid = Some(list);
-                                }
-                                size
-                            }
-                            _ => {
-                                return Err(mlua::Error::runtime(format!(
-                                    "Unknown channel id '{name}'"
-                                )))
-                            }
-                        };
-                        if size != wanted {
-                            return Err(mlua::Error::runtime(
-                                "Region size does not match the size of the channel arrays",
-                            ));
+                    out.raw_set(name, table)?;
+                }
+                out.raw_set("Size", vector(lua, size.map(|n| n as f64))?)?;
+                Ok(out)
+            },
+        )?,
+        "WriteVoxelChannels" => lua.create_function(
+            move |lua, (_, region, resolution, channels): (Value, LuaRegion3, Value, Table)| {
+                let (min, max) = array_cells(&region, &resolution)?;
+                let size = [0, 1, 2].map(|i| (max[i] - min[i]) as usize);
+                let mut materials = None;
+                let mut solid = None;
+                let mut liquid = None;
+                for pair in channels.pairs::<String, Table>() {
+                    let (name, table) = pair?;
+                    match name.as_str() {
+                        "SolidMaterial" => {
+                            materials = Some(channel_array(
+                                lua,
+                                &table,
+                                size,
+                                "Enum.Material",
+                                material_name,
+                            )?);
+                        }
+                        "SolidMaterialIndex" => {
+                            let list = channel_array(lua, &table, size, "number", number)?;
+                            materials = Some(list.into_iter().map(slot_material).collect());
+                        }
+                        "SolidOccupancy" => {
+                            solid = Some(channel_array(lua, &table, size, "number", number)?);
+                        }
+                        "LiquidOccupancy" => {
+                            liquid = Some(channel_array(lua, &table, size, "number", number)?);
+                        }
+                        _ => {
+                            return Err(mlua::Error::runtime(format!(
+                                "Unknown channel id '{name}'"
+                            )))
                         }
                     }
-                    run(
-                        lua,
-                        TerrainOp::WriteChannels {
-                            min,
-                            size: wanted,
-                            materials,
-                            solid,
-                            liquid,
-                            keep: None,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "CopyRegion" => {
-                lua.create_function(move |lua, (_, region): (Value, AnyUserData)| {
-                    let region = *region.borrow::<LuaRegion3int16>()?;
-                    let min = region.min.map(i32::from);
-                    let max = region.max.map(|v| i32::from(v) + 1);
-                    let TerrainReply::Channels {
+                }
+                run(
+                    lua,
+                    TerrainOp::WriteChannels {
+                        min,
                         size,
                         materials,
                         solid,
                         liquid,
-                    } = run(lua, TerrainOp::ReadChannels { min, max })?
-                    else {
-                        return Err(mlua::Error::runtime("CopyRegion failed"));
-                    };
-                    let referent =
-                        ctx.dom_mut()
-                            .new_instance("TerrainRegion", "TerrainRegion", None);
-                    ctx.dom_mut().unparent(referent);
-                    let dims = size.map(|n| n as f32);
-                    let _ = ctx.dom_mut().set_property(
-                        referent,
-                        "SizeInCells",
-                        rbx_dom::Variant::Vector3(rbx_dom::Vector3Data {
-                            x: dims[0],
-                            y: dims[1],
-                            z: dims[2],
-                        }),
-                    );
-                    let kept = lua.create_table()?;
-                    kept.raw_set("size", size.to_vec())?;
-                    kept.raw_set("materials", materials)?;
-                    kept.raw_set("solid", solid)?;
-                    kept.raw_set("liquid", liquid)?;
-                    crate::engine::events::registry_table(lua, REGIONS)?
-                        .raw_set(referent.value(), kept)?;
-                    crate::instance::LuaInstance::new(referent, ctx.clone()).into_lua(lua)
-                })?
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "CopyRegion" => lua.create_function(move |lua, (_, region): (Value, AnyUserData)| {
+            let region = *region.borrow::<LuaRegion3int16>()?;
+            let min = region.min.map(i32::from);
+            let max = region.max.map(|v| i32::from(v) + 1);
+            if (0..3).any(|a| max[a] <= min[a]) {
+                return Err(mlua::Error::runtime(
+                    "The region can not be empty or inverted.",
+                ));
             }
-            "PasteRegion" => lua.create_function(
-                move |lua, (_, region, corner, empty): (Value, AnyUserData, AnyUserData, bool)| {
-                    let referent = region.borrow::<crate::instance::LuaInstance>()?.referent();
-                    let corner = corner.borrow::<LuaVector3int16>()?.0;
-                    let kept: Option<Table> = crate::engine::events::registry_table(lua, REGIONS)?
-                        .raw_get(referent.value())?;
-                    let Some(kept) = kept else {
-                        return Ok(());
-                    };
-                    let size: Vec<usize> = kept.raw_get("size")?;
-                    let materials: Vec<String> = kept.raw_get("materials")?;
-                    let keep = (!empty).then(|| materials.iter().map(|m| m == "Air").collect());
-                    run(
-                        lua,
-                        TerrainOp::WriteChannels {
-                            min: corner.map(i32::from),
-                            size: [size[0], size[1], size[2]],
-                            materials: Some(materials),
-                            solid: Some(kept.raw_get("solid")?),
-                            liquid: Some(kept.raw_get("liquid")?),
-                            keep,
-                        },
-                    )
-                    .map(drop)
-                },
-            )?,
-            "GetMaterialColor" => {
-                lua.create_function(move |lua, (_, m): (Value, AnyUserData)| {
-                    match run(lua, TerrainOp::GetColor(material(&m)?))? {
-                        TerrainReply::Color([r, g, b]) => Ok(LuaColor3::new(r, g, b)),
-                        _ => Err(mlua::Error::runtime("GetMaterialColor failed")),
-                    }
-                })?
-            }
-            "SetMaterialColor" => {
-                lua.create_function(move |lua, (_, m, color): (Value, AnyUserData, LuaColor3)| {
-                    let c = color.0;
-                    run(lua, TerrainOp::SetColor(material(&m)?, [c.r, c.g, c.b])).map(drop)
-                })?
-            }
-            "CellCenterToWorld" => {
-                lua.create_function(|lua, (_, x, y, z): (Value, f64, f64, f64)| {
-                    vector(lua, [x, y, z].map(|c| c * CELL + CELL / 2.0))
-                })?
-            }
-            "CellCornerToWorld" => {
-                lua.create_function(|lua, (_, x, y, z): (Value, f64, f64, f64)| {
-                    vector(lua, [x, y, z].map(|c| c * CELL))
-                })?
-            }
-            "WorldToCell" | "WorldToCellPreferSolid" | "WorldToCellPreferEmpty" => {
-                let prefer = match key {
-                    "WorldToCellPreferSolid" => Some(true),
-                    "WorldToCellPreferEmpty" => Some(false),
-                    _ => None,
+            let TerrainReply::Cells { size, cells } = run(lua, TerrainOp::Copy { min, max })?
+            else {
+                return Err(mlua::Error::runtime("CopyRegion failed"));
+            };
+            let referent = ctx
+                .dom_mut()
+                .new_instance("TerrainRegion", "TerrainRegion", None);
+            ctx.dom_mut().unparent(referent);
+            let dims = size.map(|n| n as f32);
+            let _ = ctx.dom_mut().set_property(
+                referent,
+                "SizeInCells",
+                rbx_dom::Variant::Vector3(rbx_dom::Vector3Data {
+                    x: dims[0],
+                    y: dims[1],
+                    z: dims[2],
+                }),
+            );
+            let _ = ctx
+                .dom_mut()
+                .set_property(referent, "IsSmooth", rbx_dom::Variant::Bool(true));
+            regions(lua)?.0.insert(referent, Copied { size, cells });
+            crate::instance::LuaInstance::new(referent, ctx.clone()).into_lua(lua)
+        })?,
+        "PasteRegion" => lua.create_function(
+            move |lua, (_, region, corner, empty): (Value, Value, AnyUserData, bool)| {
+                let not_region = || mlua::Error::runtime("region has to be a TerrainRegion");
+                let Value::UserData(region) = region else {
+                    return Err(not_region());
                 };
-                lua.create_function(move |lua, (_, p): (Value, LuaVector3)| {
-                    vector(lua, cell_of(lua, &run, array(p.0), prefer)?)
-                })?
+                let referent = region
+                    .borrow::<crate::instance::LuaInstance>()
+                    .map_err(|_| not_region())?
+                    .referent();
+                let corner = corner.borrow::<LuaVector3int16>()?.0;
+                let Some(Copied { size, cells }) = regions(lua)?.0.get(&referent).cloned() else {
+                    return Ok(());
+                };
+                run(
+                    lua,
+                    TerrainOp::Paste {
+                        min: corner.map(i32::from),
+                        size,
+                        cells,
+                        empty,
+                    },
+                )
+                .map(drop)
+            },
+        )?,
+        "GetMaterialColor" => lua.create_function(move |lua, (_, m): (Value, AnyUserData)| {
+            match run(lua, TerrainOp::GetColor(material(&m)?))? {
+                TerrainReply::Color([r, g, b]) => Ok(LuaColor3::new(r, g, b)),
+                _ => Err(mlua::Error::runtime("GetMaterialColor failed")),
             }
-            _ => return Ok(None),
-        };
+        })?,
+        "SetMaterialColor" => {
+            lua.create_function(move |lua, (_, m, color): (Value, AnyUserData, LuaColor3)| {
+                let c = color.0;
+                run(lua, TerrainOp::SetColor(material(&m)?, [c.r, c.g, c.b])).map(drop)
+            })?
+        }
+        // Both take whole cells, rounding half away from zero
+        // (TerrainEdit `cellcenter_frac`: 0.5, -1.5, 2 is 6, -6, 10).
+        "CellCenterToWorld" => {
+            lua.create_function(|lua, (_, x, y, z): (Value, f64, f64, f64)| {
+                vector(lua, [x, y, z].map(|c| c.round() * CELL + CELL / 2.0))
+            })?
+        }
+        "CellCornerToWorld" => {
+            lua.create_function(|lua, (_, x, y, z): (Value, f64, f64, f64)| {
+                vector(lua, [x, y, z].map(|c| c.round() * CELL))
+            })?
+        }
+        // Studio 0.751 has it, for its own scripts only: the Command Bar
+        // and plugins are refused (TerrainEdit `rmit_cap`).
+        "ReplaceMaterialInTransform" => lua.create_function(|_, _: mlua::MultiValue| {
+            Err::<(), _>(mlua::Error::runtime(
+                "The current thread cannot call 'ReplaceMaterialInTransform' \
+                     (lacking capability RobloxScript)",
+            ))
+        })?,
+        "WorldToCell" | "WorldToCellPreferSolid" | "WorldToCellPreferEmpty" => {
+            let prefer = match key {
+                "WorldToCellPreferSolid" => Some(true),
+                "WorldToCellPreferEmpty" => Some(false),
+                _ => None,
+            };
+            lua.create_function(move |lua, (_, p): (Value, LuaVector3)| {
+                vector(lua, cell_of(lua, &run, array(p.0), prefer)?)
+            })?
+        }
+        _ => return Ok(None),
+    };
     Ok(Some(Value::Function(function)))
 }

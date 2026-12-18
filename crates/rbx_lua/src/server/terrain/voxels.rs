@@ -3,17 +3,25 @@
 //! bar, plugins) share. Each caller keeps its own grid and writes it back
 //! to `Terrain.SmoothGrid` its own way.
 
-use glam::{DMat3, DQuat, DVec3};
-use rbx_dom::CFrameData;
 use rbx_terrain::{Cell, Material, MaterialColors, VoxelGrid};
 
+use super::shape::Shape;
 use super::{TerrainOp, TerrainReply};
 
-/// Studs along a voxel edge.
-const CELL: f64 = 4.0;
+/// A terrain material by `Enum.Material` name: Studio 0.751 fills, writes
+/// and replaces with Grass for a material terrain has not got (TerrainEdit
+/// `mapped`: Plastic, Wood, Neon, Glass, ... all land as Grass).
+fn material(name: &str) -> Material {
+    Material::from_name(name).unwrap_or(Material::Grass)
+}
 
-fn material(name: &str) -> Result<Material, String> {
-    Material::from_name(name).ok_or_else(|| format!("{name} is not a terrain material"))
+/// A material with a colour of its own (TerrainEdit `err_color_*`).
+fn colored(name: &str) -> Result<Material, String> {
+    match Material::from_name(name) {
+        Some(Material::Air | Material::Water) => Err("Unsupported terrain material".into()),
+        Some(m) => Ok(m),
+        None => Err("Invalid terrain material".into()),
+    }
 }
 
 /// The colours a terrain whose `MaterialColors` was never set has, which
@@ -49,149 +57,6 @@ pub fn engine_colors() -> MaterialColors {
         }
     }
     colors
-}
-
-/// How full a cell is of a shape whose signed distance (studs, negative
-/// inside, the largest of the per-axis distances for a box) is `d` at its
-/// centre: a cell half covered along an axis is half full, as Studio's
-/// `FillBlock` leaves it (TerrainFill `block`, `rotated`, `ball`).
-fn coverage(d: f64) -> f64 {
-    (0.5 - d / CELL).clamp(0.0, 1.0)
-}
-
-fn box_distance(p: DVec3, half: DVec3) -> f64 {
-    (p.abs() - half).max_element()
-}
-
-/// A shape in its own frame: half extents for the cells it can reach, and
-/// how full it makes a cell whose centre is at a local point.
-struct Shape {
-    rotation: DMat3,
-    position: DVec3,
-    reach: DVec3,
-    fill: Box<dyn Fn(DVec3) -> f64>,
-}
-
-/// A `CFrame`'s rotation (re-orthonormalised, as a quaternion would be) and
-/// position.
-fn pose(cframe: &CFrameData) -> (DMat3, DVec3) {
-    let r = cframe.rotation.map(f64::from);
-    let matrix = DMat3::from_cols(
-        DVec3::new(r[0], r[3], r[6]),
-        DVec3::new(r[1], r[4], r[7]),
-        DVec3::new(r[2], r[5], r[8]),
-    );
-    let p = cframe.position;
-    (
-        DMat3::from_quat(DQuat::from_mat3(&matrix).normalize()),
-        DVec3::new(p.x.into(), p.y.into(), p.z.into()),
-    )
-}
-
-impl Shape {
-    fn of(op: &TerrainOp) -> Option<(Shape, &str)> {
-        let ((rotation, position), reach, fill, material): (_, _, Box<dyn Fn(DVec3) -> f64>, _) =
-            match op {
-                TerrainOp::FillBlock {
-                    cframe,
-                    size,
-                    material,
-                } => {
-                    let half = DVec3::from_array(*size) / 2.0;
-                    let fill = move |p| coverage(box_distance(p, half));
-                    (pose(cframe), half, Box::new(fill), material)
-                }
-                TerrainOp::FillBall {
-                    center,
-                    radius,
-                    material,
-                } => {
-                    let r = *radius;
-                    let fill = move |p: DVec3| coverage(p.length() - r);
-                    let at = (DMat3::IDENTITY, DVec3::from_array(*center));
-                    (at, DVec3::splat(r), Box::new(fill), material)
-                }
-                // Measured, not derived (TerrainFill `cylinder*`, `cyl_*`):
-                // any cell the height overlaps at all is in, and across the
-                // axis a cell is (radius - r) / 4 full, r its centre's
-                // distance from the axis (a ball's rule less half a cell).
-                TerrainOp::FillCylinder {
-                    cframe,
-                    height,
-                    radius,
-                    material,
-                } => {
-                    let (r, h) = (*radius, *height / 2.0);
-                    let fill = move |p: DVec3| {
-                        if p.y.abs() >= h + CELL / 2.0 {
-                            return 0.0;
-                        }
-                        ((r - DVec3::new(p.x, 0.0, p.z).length()) / CELL).clamp(0.0, 1.0)
-                    };
-                    (pose(cframe), DVec3::new(r, h, r), Box::new(fill), material)
-                }
-                // A WedgePart's shape: full height at +Z, nothing at -Z. A
-                // cell is filled as a block would be up to the slope's height
-                // at its low edge (half a cell toward -Z), and not at all once
-                // that edge is past the wedge's high end (TerrainFill
-                // `wedge*`, TerrainProfile `voxels*`).
-                TerrainOp::FillWedge {
-                    cframe,
-                    size,
-                    material,
-                } => {
-                    let half = DVec3::from_array(*size) / 2.0;
-                    let fill = move |p: DVec3| {
-                        let low = p.z - CELL / 2.0;
-                        if low >= half.z {
-                            return 0.0;
-                        }
-                        let top = if half.z > 0.0 {
-                            half.y * low / half.z
-                        } else {
-                            half.y
-                        };
-                        let sides = (p.x.abs() - half.x).max(p.y.abs() - half.y);
-                        coverage(sides).min(coverage(p.y - top))
-                    };
-                    (pose(cframe), half, Box::new(fill), material)
-                }
-                _ => return None,
-            };
-        Some((
-            Shape {
-                rotation,
-                position,
-                reach,
-                fill,
-            },
-            material,
-        ))
-    }
-
-    /// The cells whose centres it can reach, `max` exclusive.
-    fn cells(&self) -> ([i32; 3], [i32; 3]) {
-        let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-        for i in 0..8 {
-            let corner = DVec3::new(
-                if i & 1 == 0 { -1.0 } else { 1.0 },
-                if i & 2 == 0 { -1.0 } else { 1.0 },
-                if i & 4 == 0 { -1.0 } else { 1.0 },
-            ) * (self.reach + DVec3::splat(CELL / 2.0));
-            let p = self.rotation * corner + self.position;
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
-        (
-            (lo / CELL).floor().to_array().map(|v| v as i32),
-            (hi / CELL).ceil().to_array().map(|v| v as i32),
-        )
-    }
-
-    fn coverage(&self, v: [i32; 3]) -> f32 {
-        let centre = (DVec3::new(v[0].into(), v[1].into(), v[2].into()) + 0.5) * CELL;
-        (self.fill)(self.rotation.transpose() * (centre - self.position)) as f32
-    }
 }
 
 /// A cell `fraction` full as the shape fills store it: the byte nearest
@@ -237,6 +102,80 @@ fn solid_of(cell: Cell) -> Material {
         cell.material
     } else {
         Material::Air
+    }
+}
+
+/// The most cells a shape's bounds may hold. Studio 0.751 fills a
+/// 550 x 1 x 550 cell cylinder and refuses a 550-cell-wide ball or a
+/// 1000-cell cube ("Extents are too large", TerrainEdit `big_*`); where
+/// between the two its limit sits was not measured, this keeps clear of
+/// both.
+const MAX_SHAPE: i64 = 1 << 26;
+
+/// A channel's value of a stored byte `b` (the file's `b + 1` 256ths):
+/// Studio 0.751 reads channels in 255ths (TerrainEdit `c_*`: a byte that
+/// `ReadVoxels` gives as 63/256 is 63/255 here).
+fn channel(b: u8) -> f64 {
+    ((f64::from(b) + 1.0) / 255.0).min(1.0)
+}
+
+/// `SolidOccupancy`.
+fn solid_channel(cell: Cell) -> f64 {
+    if cell.material.is_solid() {
+        channel(cell.occupancy)
+    } else {
+        0.0
+    }
+}
+
+/// `LiquidOccupancy`: a water cell's fill, or the water a solid cell holds,
+/// which is not capped by its solid (TerrainEdit `w_rock_on_water`: half
+/// rock in a full water cell reads 0.502 solid and 1 liquid).
+fn liquid_channel(cell: Cell) -> f64 {
+    match cell.material {
+        Material::Water => channel(cell.occupancy),
+        m if m.is_solid() => f64::from(cell.liquid) / 255.0,
+        _ => 0.0,
+    }
+}
+
+/// A channel value as a byte of 255ths, truncated as Studio stores it
+/// (TerrainEdit `writechannels`: 0.5 solid reads back 127/255).
+fn channel_byte(v: f64) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0 + 1e-6) as u8
+}
+
+/// The cell `WriteVoxelChannels` makes of a solid material, its fill and
+/// the water in it. Without solid it is water alone, at most 254/255 of a
+/// cell (TerrainEdit `c_liquid_over`); a full solid keeps no water.
+fn from_channels(m: Material, solid: f64, liquid: f64) -> Cell {
+    if solid >= 1.0 && m != Material::Air {
+        return Cell::full(m);
+    }
+    match channel_byte(solid) {
+        b if b > 0 && m != Material::Air => Cell::new(m, b - 1, channel_byte(liquid)),
+        _ => match channel_byte(liquid).min(254) {
+            0 => Cell::AIR,
+            b => Cell::new(Material::Water, b - 1, 0),
+        },
+    }
+}
+
+/// What `WriteVoxels` leaves in `cell` for `m` at `occupancy` (TerrainEdit
+/// `w_*`): water short of full goes into a solid cell as its liquid, a
+/// solid written into a water cell keeps that water, and anything else
+/// replaces the cell.
+fn written(cell: Cell, m: Material, occupancy: f64) -> Cell {
+    let new = Cell::with_fraction(m, occupancy as f32);
+    let water = f64::from(cell.fraction());
+    match (cell.material, new.material) {
+        (old, Material::Water) if old.is_solid() && occupancy < 1.0 => {
+            Cell::new(old, cell.occupancy, channel_byte(occupancy))
+        }
+        (Material::Water, new_material) if new_material.is_solid() => {
+            Cell::new(new_material, new.occupancy, channel_byte(water))
+        }
+        _ => new,
     }
 }
 
@@ -313,17 +252,27 @@ pub fn apply(
                         .iter()
                         .map(|c| solid_of(*c).name().to_owned())
                         .collect(),
-                    solid: cells
-                        .iter()
-                        .map(|c| f64::from(c.solid_fraction()))
-                        .collect(),
-                    liquid: cells
-                        .iter()
-                        .map(|c| f64::from(c.water_fraction()))
-                        .collect(),
+                    solid: cells.iter().map(|c| solid_channel(*c)).collect(),
+                    liquid: cells.iter().map(|c| liquid_channel(*c)).collect(),
                 },
                 false,
             ));
+        }
+        TerrainOp::Copy { min, max } => {
+            let (size, cells) = read(grid, *min, *max);
+            return Ok((TerrainReply::Cells { size, cells }, false));
+        }
+        TerrainOp::Paste {
+            min,
+            size,
+            cells,
+            empty,
+        } => {
+            let max = [0, 1, 2].map(|a| min[a] + size[a] as i32);
+            each(grid, *min, max, |v, _| {
+                let cell = cells[slot(v, *min, *size)];
+                (*empty || !cell.is_air()).then_some(cell)
+            });
         }
         TerrainOp::WriteChannels {
             min,
@@ -331,58 +280,27 @@ pub fn apply(
             materials,
             solid,
             liquid,
-            keep,
         } => {
-            let count: usize = size.iter().product();
-            let names = match materials {
-                Some(list) => Some(
-                    list.iter()
-                        .map(|n| material(n))
-                        .collect::<Result<Vec<_>, _>>()?,
-                ),
-                None => None,
-            };
             let max = [0, 1, 2].map(|a| min[a] + size[a] as i32);
             each(grid, *min, max, |v, cell| {
                 let i = slot(v, *min, *size);
-                if i >= count || keep.as_ref().is_some_and(|k| k[i]) {
-                    return None;
-                }
-                let m = names.as_ref().map_or(solid_of(cell), |n| n[i]);
-                let s = solid
+                let m = materials
                     .as_ref()
-                    .map_or(f64::from(cell.solid_fraction()), |v| v[i]);
-                let w = liquid
-                    .as_ref()
-                    .map_or(f64::from(cell.water_fraction()), |v| v[i]);
-                Some(if m == Material::Air || s <= 0.0 {
-                    Cell::with_fraction(Material::Water, w as f32)
-                } else if s >= 1.0 {
-                    Cell::full(m)
-                } else {
-                    Cell::new(
-                        m,
-                        rbx_terrain::quantize(s as f32),
-                        (w.clamp(0.0, 1.0) * 255.0).round() as u8,
-                    )
-                })
+                    .map_or(solid_of(cell), |n| material(&n[i]));
+                let s = solid.as_ref().map_or(solid_channel(cell), |v| v[i]);
+                let w = liquid.as_ref().map_or(liquid_channel(cell), |v| v[i]);
+                Some(from_channels(m, s, w))
             });
         }
-        TerrainOp::GetColor(name) | TerrainOp::SetColor(name, _)
-            if matches!(name.as_str(), "Air" | "Water") =>
-        {
-            // Neither has a colour (TerrainProfile `_colors`).
-            return Err(format!("{name} is not a valid terrain material"));
-        }
         TerrainOp::GetColor(name) => {
-            let [r, g, b] = colors.get(material(name)?);
+            let [r, g, b] = colors.get(colored(name)?);
             return Ok((
                 TerrainReply::Color([r, g, b].map(|c| f32::from(c) / 255.0)),
                 false,
             ));
         }
         TerrainOp::SetColor(name, color) => {
-            let m = material(name)?;
+            let m = colored(name)?;
             colors.set(m, color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
         }
         TerrainOp::Clear => grid.clear(),
@@ -391,11 +309,11 @@ pub fn apply(
             max,
             material: m,
         } => {
-            let m = material(m)?;
+            let m = material(m);
             each(grid, *min, *max, |_, _| Some(Cell::full(m)));
         }
         TerrainOp::ReplaceMaterial { min, max, from, to } => {
-            let (from, to) = (material(from)?, material(to)?);
+            let (from, to) = (material(from), material(to));
             each(grid, *min, *max, |_, cell| {
                 (cell.material == from).then(|| match (from, to) {
                     (_, Material::Air) => Cell::AIR,
@@ -411,16 +329,19 @@ pub fn apply(
             occupancies,
         } => {
             let max = [0, 1, 2].map(|a| min[a] + size[a] as i32);
-            let mut written = Vec::with_capacity(materials.len());
-            for (name, occ) in materials.iter().zip(occupancies) {
-                written.push(Cell::with_fraction(material(name)?, *occ as f32));
-            }
-            each(grid, *min, max, |v, _| Some(written[slot(v, *min, *size)]));
+            each(grid, *min, max, |v, cell| {
+                let i = slot(v, *min, *size);
+                Some(written(cell, material(&materials[i]), occupancies[i]))
+            });
         }
         _ => {
-            let (shape, name) = Shape::of(&op).ok_or("unknown terrain edit")?;
-            let m = material(name)?;
+            let (shape, name) = Shape::of(&op)?.ok_or("unknown terrain edit")?;
+            let m = material(name);
             let (lo, hi) = shape.cells();
+            let span: i64 = (0..3).map(|a| i64::from(hi[a] - lo[a]).max(0)).product();
+            if span > MAX_SHAPE {
+                return Err("Extents are too large".into());
+            }
             each(grid, lo, hi, |v, cell| merged(cell, m, shape.coverage(v)));
         }
     }
@@ -432,12 +353,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fill_coverage_is_measured_per_cell() {
-        assert_eq!(coverage(-2.0), 1.0);
-        assert_eq!(coverage(2.0), 0.0);
-        assert_eq!(coverage(0.0), 0.5);
-        // A quarter of solid leaves a full water cell water; a full cell
-        // takes it over.
+    fn a_fill_takes_water_over_only_when_full() {
         let water = Cell::full(Material::Water);
         assert!(merged(water, Material::Rock, 0.25).is_none());
         assert_eq!(

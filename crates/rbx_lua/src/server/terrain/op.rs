@@ -1,6 +1,7 @@
 //! What a `Terrain` method asks of the voxels, and the answer.
 
 use rbx_dom::CFrameData;
+use rbx_terrain::Cell;
 
 /// A voxel edit or read, in studs; materials by `Enum.Material` name.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,16 +61,28 @@ pub enum TerrainOp {
         min: [i32; 3],
         max: [i32; 3],
     },
-    /// `WriteVoxelChannels` and `PasteRegion`: cells X fastest, `size` of
-    /// them from `min`; a channel left out keeps each cell's own, and a
-    /// cell whose `keep` is set is left alone.
+    /// `WriteVoxelChannels`: cells X fastest, `size` of them from `min`;
+    /// a channel left out keeps each cell's own.
     WriteChannels {
         min: [i32; 3],
         size: [usize; 3],
         materials: Option<Vec<String>>,
         solid: Option<Vec<f64>>,
         liquid: Option<Vec<f64>>,
-        keep: Option<Vec<bool>>,
+    },
+    /// `CopyRegion`: the cells themselves, from `min` (inclusive) to `max`
+    /// (exclusive).
+    Copy {
+        min: [i32; 3],
+        max: [i32; 3],
+    },
+    /// `PasteRegion`: cells X fastest, `size` of them from `min`; an empty
+    /// one only overwrites when `empty`.
+    Paste {
+        min: [i32; 3],
+        size: [usize; 3],
+        cells: Vec<Cell>,
+        empty: bool,
     },
 }
 
@@ -90,5 +103,10 @@ pub enum TerrainReply {
         materials: Vec<String>,
         solid: Vec<f64>,
         liquid: Vec<f64>,
+    },
+    /// Cells X fastest, then Y, then Z.
+    Cells {
+        size: [usize; 3],
+        cells: Vec<Cell>,
     },
 }

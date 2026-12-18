@@ -1,6 +1,6 @@
 //! The `[x][y][z]` arrays `Terrain`'s voxel methods take and give.
 
-use mlua::{AnyUserData, Lua, Result, Table, Value};
+use mlua::{Function, Lua, Result, Table, Value};
 
 use super::{material, vector};
 use crate::ctx::Ctx;
@@ -25,34 +25,6 @@ pub(super) fn grid_table(
         out.raw_set(x + 1, tx)?;
     }
     Ok(out)
-}
-
-/// A `[x][y][z]` array flattened X fastest, and its size.
-pub(super) fn flat<T>(
-    table: &Table,
-    mut read: impl FnMut(Value) -> Result<T>,
-) -> Result<([usize; 3], Vec<T>)> {
-    let nx = table.raw_len();
-    let first: Option<Table> = table.raw_get(1)?;
-    let ny = first.as_ref().map_or(0, |t| t.raw_len());
-    let nz = match first
-        .as_ref()
-        .map(|t| t.raw_get::<Option<Table>>(1))
-        .transpose()?
-    {
-        Some(Some(t)) => t.raw_len(),
-        _ => 0,
-    };
-    let mut cells = Vec::with_capacity(nx * ny * nz);
-    for z in 0..nz {
-        for y in 0..ny {
-            for x in 0..nx {
-                let column: Table = table.raw_get::<Table>(x + 1)?.raw_get(y + 1)?;
-                cells.push(read(column.raw_get(z + 1)?)?);
-            }
-        }
-    }
-    Ok(([nx, ny, nz], cells))
 }
 
 /// `ReadVoxels`' two arrays, indexed `[x][y][z]`, each with a `Size`.
@@ -90,36 +62,127 @@ pub(super) fn voxel_tables(
     Ok((mats, occs))
 }
 
-/// `WriteVoxels`' arrays flattened X fastest, and their size.
-pub(super) fn flatten(
-    materials: &Table,
-    occupancies: &Table,
-) -> Result<([usize; 3], Vec<String>, Vec<f64>)> {
-    let nx = materials.raw_len();
-    let first: Option<Table> = materials.raw_get(1)?;
-    let ny = first.as_ref().map_or(0, |t| t.raw_len());
-    let nz = match first
-        .as_ref()
-        .map(|t| t.raw_get::<Option<Table>>(1))
-        .transpose()?
-    {
-        Some(Some(t)) => t.raw_len(),
-        _ => 0,
-    };
-    let size = [nx, ny, nz];
-    let count = nx * ny * nz;
-    let mut mats = vec![String::new(); count];
-    let mut occs = vec![0.0; count];
+/// `typeof(value)`, for an argument error.
+fn type_of(lua: &Lua, value: &Value) -> Result<String> {
+    lua.globals()
+        .get::<Function>("typeof")?
+        .call::<String>(value.clone())
+}
+
+/// A `[x][y][z]` array of `size`, flattened X fastest. `shape` words the
+/// error for a dimension of the wrong length (the dimension, its expected
+/// length and the 1-based indices above it), `item` the error for an entry
+/// `read` refuses.
+fn flat<T>(
+    lua: &Lua,
+    table: &Table,
+    size: [usize; 3],
+    shape: impl Fn(usize, &[usize]) -> String,
+    item: impl Fn(&[usize], String) -> String,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<T>> {
+    let [nx, ny, nz] = size;
+    let fail = |message: String| Err(mlua::Error::runtime(message));
+    let length = |t: &Option<Table>, n: usize| t.as_ref().is_some_and(|t| t.raw_len() == n);
+    if table.raw_len() != nx {
+        return fail(shape(0, &[]));
+    }
+    let mut slots: Vec<Option<T>> = (0..nx * ny * nz).map(|_| None).collect();
     for x in 0..nx {
-        let (mx, ox): (Table, Table) = (materials.raw_get(x + 1)?, occupancies.raw_get(x + 1)?);
+        let tx: Option<Table> = table.raw_get(x + 1).ok();
+        if !length(&tx, ny) {
+            return fail(shape(1, &[x + 1]));
+        }
+        let tx = tx.expect("checked");
         for y in 0..ny {
-            let (my, oy): (Table, Table) = (mx.raw_get(y + 1)?, ox.raw_get(y + 1)?);
+            let ty: Option<Table> = tx.raw_get(y + 1).ok();
+            if !length(&ty, nz) {
+                return fail(shape(2, &[x + 1, y + 1]));
+            }
+            let ty = ty.expect("checked");
             for z in 0..nz {
-                let i = x + nx * (y + ny * z);
-                mats[i] = material(&my.raw_get::<AnyUserData>(z + 1)?)?;
-                occs[i] = oy.raw_get::<f64>(z + 1)?;
+                let value: Value = ty.raw_get(z + 1)?;
+                match read(&value) {
+                    Some(v) => slots[x + nx * (y + ny * z)] = Some(v),
+                    None => return fail(item(&[x + 1, y + 1, z + 1], type_of(lua, &value)?)),
+                }
             }
         }
     }
-    Ok((size, mats, occs))
+    Ok(slots.into_iter().map(|v| v.expect("filled")).collect())
+}
+
+/// A number, as an array entry.
+pub(super) fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => Some(*n),
+        Value::Integer(n) => Some(*n as f64),
+        _ => None,
+    }
+}
+
+/// An `Enum.Material` item's name, as an array entry.
+pub(super) fn material_name(value: &Value) -> Option<String> {
+    match value {
+        Value::UserData(u) => material(u).ok(),
+        _ => None,
+    }
+}
+
+/// One of `WriteVoxels`' arrays (`name` is `materials` or `occupancy`),
+/// with Studio 0.751's errors (TerrainEdit `err_write_size`, `wv_*`,
+/// `write_*_type`).
+pub(super) fn write_array<T>(
+    lua: &Lua,
+    table: &Table,
+    name: &str,
+    size: [usize; 3],
+    expected: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<T>> {
+    let at = |indices: &[usize]| indices.iter().map(|i| format!("[{i}]")).collect::<String>();
+    let shape = |dimension: usize, indices: &[usize]| {
+        let what = match dimension {
+            0 => format!("{}x{}x{} array", size[0], size[1], size[2]),
+            1 => format!("{}x{} array", size[1], size[2]),
+            _ => format!("{}-element array", size[2]),
+        };
+        format!(
+            "Bad argument {name}{} to 'WriteVoxels' ({what} expected)",
+            at(indices)
+        )
+    };
+    let item = |indices: &[usize], got: String| {
+        format!(
+            "Bad argument {name}{} to 'WriteVoxels' ({expected} expected, got {got})",
+            at(indices)
+        )
+    };
+    flat(lua, table, size, shape, item, read)
+}
+
+/// One of `WriteVoxelChannels`' arrays, with Studio 0.751's errors: each
+/// names a length one more than the region's (TerrainEdit `wc_*`: a 3-cell
+/// wide region asks for "size 4" along X, though 3 is what it takes).
+pub(super) fn channel_array<T>(
+    lua: &Lua,
+    table: &Table,
+    size: [usize; 3],
+    expected: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<T>> {
+    let shape = |dimension: usize, indices: &[usize]| {
+        let n = size[dimension] + 1;
+        match indices {
+            [] => format!("Array of size {n} expected for X dimension"),
+            [x] => format!("Array of size {n} expected for Y dimension at x={x}"),
+            [x, y, ..] => format!("Array of size {n} expected for Z dimension at x={x}, y={y}"),
+        }
+    };
+    // A number's error is worded as Luau's own (TerrainEdit `wc_type`).
+    let item = |_: &[usize], got: String| match expected {
+        "number" => format!("invalid argument #-1 (number expected, got {got})"),
+        _ => format!("{expected} expected, got {got}"),
+    };
+    flat(lua, table, size, shape, item, read)
 }
