@@ -165,4 +165,29 @@ function Shared.vec(v)
 	return string.format("%d,%d,%d", r(v.X), r(v.Y), r(v.Z))
 end
 
+-- A FaceControls' channels that aren't 0, by name: "Name=0.123 ...".
+local FACE_CHANNELS = {
+	"ChinRaiser", "ChinRaiserUpperLip", "Corrugator", "EyesLookDown", "EyesLookLeft",
+	"EyesLookRight", "EyesLookUp", "FlatPucker", "Funneler", "JawDrop", "JawLeft", "JawRight",
+	"LeftBrowLowerer", "LeftCheekPuff", "LeftCheekRaiser", "LeftDimpler", "LeftEyeClosed",
+	"LeftEyeUpperLidRaiser", "LeftInnerBrowRaiser", "LeftLipCornerDown", "LeftLipCornerPuller",
+	"LeftLipStretcher", "LeftLowerLipDepressor", "LeftNoseWrinkler", "LeftOuterBrowRaiser",
+	"LeftUpperLipRaiser", "LipPresser", "LipsTogether", "LowerLipSuck", "MouthLeft", "MouthRight",
+	"Pucker", "RightBrowLowerer", "RightCheekPuff", "RightCheekRaiser", "RightDimpler",
+	"RightEyeClosed", "RightEyeUpperLidRaiser", "RightInnerBrowRaiser", "RightLipCornerDown",
+	"RightLipCornerPuller", "RightLipStretcher", "RightLowerLipDepressor", "RightNoseWrinkler",
+	"RightOuterBrowRaiser", "RightUpperLipRaiser", "TongueDown", "TongueOut", "TongueUp",
+	"UpperLipSuck",
+}
+function Shared.faceChannels(face)
+	local out = {}
+	for _, name in FACE_CHANNELS do
+		local value = face[name]
+		if math.abs(value) > 0.0005 then
+			table.insert(out, string.format("%s=%.3f", name, value))
+		end
+	end
+	return if #out == 0 then "-" else table.concat(out, " ")
+end
+
 return Shared

@@ -20,6 +20,8 @@ use rbx_reflection::ReflectionDatabase;
 
 use crate::humanoid::{inverse, mul, reference, set};
 
+mod faces;
+
 /// `Play`, `Stop` and `AdjustWeight` fade over 0.1 s unless told otherwise
 /// (AnimationTrack `weight_1`, `fade_3`, `adjust_3`).
 const DEFAULT_FADE: f64 = 0.1;
@@ -87,6 +89,9 @@ pub struct Animations {
     pub events: Vec<Event>,
     /// Motor6Ds whose `Transform` a script wrote: laid out like a rig's.
     pub(crate) scripted: HashSet<Ref>,
+    faces: faces::Faces,
+    /// The `FaceControls` channels the tracks moved since the last take.
+    pub(crate) faced: Vec<(Ref, String)>,
 }
 
 const ANIMATOR_METHODS: &[&str] = &["LoadAnimation", "GetPlayingAnimationTracks"];
@@ -599,8 +604,9 @@ impl Animations {
     }
 
     /// One frame: finished loads join their tracks, every rig steps by
-    /// `dt` and its pose goes to its joints' `Transform`s.
-    pub fn step(&mut self, dom: &mut WeakDom, dt: f64) {
+    /// `dt` and its pose goes to its joints' `Transform`s, and with `faces`
+    /// (a client) to its head's `FaceControls`.
+    pub fn step(&mut self, dom: &mut WeakDom, dt: f64, faces: bool) {
         let done: Vec<(u64, Result<Clip, String>)> = self
             .loading
             .iter()
@@ -657,6 +663,7 @@ impl Animations {
         }
         // Tracks whose animator left the place stop with it.
         self.rigs.retain(|animator, _| dom.get(*animator).is_some());
+        self.faces.retain(dom);
         self.tracks
             .retain(|r, t| self.rigs.contains_key(&t.animator) && dom.get(*r).is_some());
         let by_id: HashMap<(Ref, TrackId), Ref> = self
@@ -693,6 +700,9 @@ impl Animations {
                 self.events.push(Event::Signal { owner, name, args });
             }
             pose_rig(dom, *animator, &rig.animator);
+            if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
+                self.faces.pose(dom, model, &rig.animator, &mut self.faced);
+            }
         }
     }
 }

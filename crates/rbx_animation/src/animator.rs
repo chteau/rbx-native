@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use crate::clip::{Clip, PoseKey, Priority};
+use crate::facs::FaceKey;
 use crate::frame::Frame;
 use crate::sample::sample_keys;
 
@@ -47,6 +48,8 @@ pub struct Track {
     /// walking every keyframe's pose map for every joint there was most of a
     /// Local Run frame.
     joints: Vec<(String, Vec<(f32, PoseKey)>)>,
+    /// The clip's face channel keys, grouped the same way.
+    faces: Vec<(String, Vec<(f32, FaceKey)>)>,
     pub time: f32,
     pub speed: f32,
     pub looped: bool,
@@ -72,6 +75,7 @@ impl Track {
             looped: clip.looped,
             priority: clip.priority,
             joints: joint_keys(&clip),
+            faces: faces::channel_keys(&clip),
             clip,
             time: 0.,
             speed: 1.,
@@ -106,6 +110,7 @@ impl Track {
     /// Swaps the clip the track plays, keeping its clock and weights.
     pub fn set_clip(&mut self, clip: Clip) {
         self.joints = joint_keys(&clip);
+        self.faces = faces::channel_keys(&clip);
         self.clip = clip;
     }
 
@@ -428,5 +433,6 @@ pub fn average(parts: &[(Frame, f32)]) -> Option<Frame> {
     })
 }
 
+mod faces;
 #[cfg(test)]
 mod tests;

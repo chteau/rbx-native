@@ -133,6 +133,32 @@ end)"
     assert!(session.clients[0].sim.take_chat().is_empty());
 }
 
+/// The conformance harness's plain-part R15 as `StarterCharacter`, with
+/// `extra` run on it (`rig`) before it's parented.
+fn r15_starter(dom: &mut WeakDom, extra: &str) {
+    let sss = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.class() == "ServerScriptService")
+        })
+        .expect("ServerScriptService");
+    let harness = dom.new_instance("ModuleScript", "Harness", Some(sss));
+    let source = include_str!("../conformance/tests/Harness.luau");
+    let _ = dom.set_property(harness, "Source", Variant::String(source.into()));
+    let script = dom.new_instance("Script", "R15", Some(sss));
+    let source = format!(
+        "local rig = require(script.Parent.Harness).character(Vector3.zero, 'R15', nil, true)
+{extra}
+rig.Name = 'StarterCharacter'
+rig.Parent = game:GetService('StarterPlayer')"
+    );
+    let _ = dom.set_property(script, "Source", Variant::String(source));
+    dom.take_changes();
+}
+
 /// What the main pose does from Space on, one Heartbeat at a time: `start
 /// <pose>` when a track comes in, `solo <pose>` when it plays alone at full
 /// weight. A tap on Space, then 1.5 s for the landing to settle. `r15`
@@ -160,26 +186,7 @@ game:GetService('RunService').Heartbeat:Connect(function()
 end)"
     ));
     if r15 {
-        // The conformance harness's plain-part R15, as StarterCharacter.
-        let sss = dom
-            .root_refs()
-            .iter()
-            .copied()
-            .find(|r| {
-                dom.get(*r)
-                    .is_some_and(|i| i.class() == "ServerScriptService")
-            })
-            .expect("ServerScriptService");
-        let harness = dom.new_instance("ModuleScript", "Harness", Some(sss));
-        let source = include_str!("../conformance/tests/Harness.luau");
-        let _ = dom.set_property(harness, "Source", Variant::String(source.into()));
-        let script = dom.new_instance("Script", "R15", Some(sss));
-        let source =
-            "local rig = require(script.Parent.Harness).character(Vector3.zero, 'R15', nil, true)
-rig.Name = 'StarterCharacter'
-rig.Parent = game:GetService('StarterPlayer')";
-        let _ = dom.set_property(script, "Source", Variant::String(source.into()));
-        dom.take_changes();
+        r15_starter(&mut dom, "");
     }
     let mut session = Session::new(dom).expect("the place runs");
     session.start();
@@ -250,4 +257,45 @@ fn a_running_jump_plays_jump_then_fall_then_runs_again() {
             "{poses:#?}"
         );
     }
+}
+
+/// A dynamic head's face lives: `Animate` plays the stock mood (a smile)
+/// on the owner's client, which writes it into the head's `FaceControls`.
+/// While it plays the Animator owns the whole face, so a script's write to
+/// a channel the mood leaves alone is gone the next frame (Roblox reads 0).
+#[test]
+fn the_mood_poses_a_dynamic_heads_face() {
+    let mut dom = place(&format!(
+        "{PLAYING}local face = c:WaitForChild('Head'):WaitForChild('FaceControls')
+task.wait(1)
+face.Pucker = 0.4
+task.wait(0.2)
+print('face', face.LeftLipCornerPuller, face.RightLipCornerPuller, face.Pucker)
+print('playing', playing(a))"
+    ));
+    r15_starter(&mut dom, "Instance.new('FaceControls').Parent = rig.Head");
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
+    let output: Vec<String> = session.clients[0]
+        .sim
+        .take_output()
+        .lines()
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+    let face = output
+        .iter()
+        .find_map(|l| l.strip_prefix("face "))
+        .unwrap_or_else(|| panic!("{output:#?}"));
+    let values: Vec<f32> = face.split(' ').map(|v| v.parse().unwrap()).collect();
+    assert!(values[0] > 0.9 && values[1] > 0.9, "{face}");
+    assert_eq!(values[2], 0., "{face}");
+    assert!(
+        output
+            .iter()
+            .any(|l| l.starts_with("playing") && l.contains("mood/")),
+        "{output:#?}"
+    );
 }

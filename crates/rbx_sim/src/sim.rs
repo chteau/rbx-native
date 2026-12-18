@@ -2029,7 +2029,17 @@ impl Simulation {
         let events = {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
-            shared.animations.step(&mut dom, dt);
+            shared
+                .animations
+                .step(&mut dom, dt, self.role != Role::Server);
+            let faced = std::mem::take(&mut shared.animations.faced);
+            if let Some(kept) = self.view_changes.as_mut() {
+                kept.extend(
+                    faced
+                        .into_iter()
+                        .map(|(referent, name)| Change::Property { referent, name }),
+                );
+            }
             std::mem::take(&mut shared.animations.events)
         };
         for event in events {

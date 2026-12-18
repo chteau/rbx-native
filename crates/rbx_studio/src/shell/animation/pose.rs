@@ -15,6 +15,7 @@ use gpui_kit::*;
 use rbx_animation::{Frame, Rig};
 use rbx_dom::{CFrameData, Change, Ref, Variant, WeakDom};
 
+use super::face_pose::{restore_faces, write_faces};
 use super::{Mode, Shell};
 
 /// Positions within this many studs, and rotation entries within this much,
@@ -233,12 +234,18 @@ impl Shell {
             .rig
             .layout(bound.root, &|j| transforms.get(j).copied());
         bound.posed = world.iter().map(|(&p, f)| (p, f.to_data())).collect();
-        if write_transforms(
+        let faces = if self.anim.mode == Mode::Graph {
+            BTreeMap::new()
+        } else {
+            rbx_animation::sample::sample_faces(&self.anim.editor.clip, self.anim.editor.time)
+        };
+        let joints = write_transforms(
             &mut self.dom,
             &bound.rig,
             &transforms,
             &mut bound.transforms,
-        ) {
+        );
+        if write_faces(&mut self.dom, bound.model, &faces, &mut bound.faces) || joints {
             self.dom.take_changes()
         } else {
             Vec::new()
@@ -429,6 +436,7 @@ impl Shell {
             return;
         };
         restore_transforms(&mut self.dom, &mut bound.transforms);
+        restore_faces(&mut self.dom, &mut bound.faces);
         bound.posed.clear();
         let changes = self.dom.take_changes();
         self.reflect_changes(&changes, cx);
@@ -443,6 +451,7 @@ impl Shell {
             return;
         };
         restore_transforms(copy, &mut bound.transforms.clone());
+        restore_faces(copy, &mut bound.faces.clone());
         copy.take_changes();
     }
 
