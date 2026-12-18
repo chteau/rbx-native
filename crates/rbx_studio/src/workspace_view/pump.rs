@@ -529,6 +529,9 @@ fn run(
     // the way `Command::Quality` already reaches `quality.set`.
     let mut quality = Quality::new(quality, interval, &mut viewer);
     viewer.set_bgra_frames(true);
+    // The place is read and its scene built: what that took to get there
+    // is free now.
+    crate::heap::trim_soon();
     let mut handed = handed::Handed::default();
     let mut size = (0, 0);
     let mut visible = true;
@@ -908,14 +911,9 @@ fn parked(
     resting: &AtomicBool,
 ) -> Option<(Headless, Vec<Command>)> {
     resting.store(true, Ordering::Relaxed);
-    // glibc keeps what a thread frees in that thread's arena; a parked scene
-    // is hundreds of megabytes nobody will ask for until it is rebuilt.
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: `malloc_trim` only releases free memory; it touches nothing
-    // still allocated.
-    unsafe {
-        libc::malloc_trim(0);
-    }
+    // A parked scene is hundreds of megabytes nobody will ask for until it
+    // is rebuilt.
+    crate::heap::trim();
     let mut held = Vec::new();
     loop {
         match commands.recv().ok()? {

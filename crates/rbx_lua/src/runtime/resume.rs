@@ -54,6 +54,8 @@ impl Runtime {
     /// with `args` (the test runner's harness).
     pub(crate) fn start_call(&mut self, chunk: mlua::Result<Function>, args: MultiValue) {
         engine(&self.lua).modules.borrow_mut().clear();
+        // Each run is a `ChangeHistoryService` recording until it yields.
+        super::change_history::set_recording(&self.lua, true);
         let thread = chunk.and_then(|chunk| {
             // The chunk runs under a wrapper, so a chunk that returns
             // `false, x` is not taken for a failed callback (see
@@ -116,6 +118,7 @@ impl Runtime {
         }
         engine(&self.lua).signals.borrow_mut().settle();
         self.lua.remove_interrupt();
+        super::change_history::set_recording(&self.lua, false);
         if let Err(error) = ran {
             self.host.output(LineKind::Error, error.to_string());
         }

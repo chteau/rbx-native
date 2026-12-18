@@ -30,6 +30,18 @@ fn fades_in_linearly_and_partial_weight_mixes_with_rest() {
 }
 
 #[test]
+fn tracks_on_one_clip_share_it() {
+    let shared: Arc<Prepared> = hold("Head", 2., Priority::Action).into();
+    let mut a = Animator::new();
+    let t = a.load(shared.clone());
+    let u = a.load(Clip::default());
+    a.track_mut(u).unwrap().set_clip(shared.clone());
+    assert_eq!(Arc::strong_count(&shared), 3);
+    a.play(t, 0., 1., 1.);
+    assert!((x(&a, "Head") - 2.).abs() < 1e-5);
+}
+
+#[test]
 fn a_clip_set_on_a_loaded_track_is_what_it_poses() {
     let mut a = Animator::new();
     let t = a.load(Clip::default());

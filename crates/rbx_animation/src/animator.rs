@@ -10,6 +10,7 @@
 //! are linear here. Roblox does not document their curve.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::clip::{Clip, PoseKey, Priority};
 use crate::frame::Frame;
@@ -39,14 +40,36 @@ pub enum Event {
     Stopped(TrackId),
 }
 
-#[derive(Clone, Debug)]
-pub struct Track {
+/// A clip as tracks play it, shared by every track playing the same one: a
+/// map's dozens of rigs on the same idle each held a copy of it, keys twice.
+#[derive(Debug, Default)]
+pub struct Prepared {
     clip: Clip,
     /// The clip's keys regrouped per joint, sorted by joint name, each in
     /// time order: [`Animator::pose`] runs for every rig every frame, and
     /// walking every keyframe's pose map for every joint there was most of a
     /// Local Run frame.
     joints: Vec<(String, Vec<(f32, PoseKey)>)>,
+}
+
+impl Prepared {
+    pub fn clip(&self) -> &Clip {
+        &self.clip
+    }
+}
+
+impl From<Clip> for Arc<Prepared> {
+    fn from(clip: Clip) -> Self {
+        Arc::new(Prepared {
+            joints: joint_keys(&clip),
+            clip,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Track {
+    clip: Arc<Prepared>,
     pub time: f32,
     pub speed: f32,
     pub looped: bool,
@@ -67,11 +90,10 @@ pub struct Track {
 }
 
 impl Track {
-    fn new(clip: Clip) -> Track {
+    fn new(clip: Arc<Prepared>) -> Track {
         Track {
-            looped: clip.looped,
-            priority: clip.priority,
-            joints: joint_keys(&clip),
+            looped: clip.clip.looped,
+            priority: clip.clip.priority,
             clip,
             time: 0.,
             speed: 1.,
@@ -96,25 +118,25 @@ impl Track {
     }
 
     pub fn length(&self) -> f32 {
-        self.clip.length()
+        self.clip.clip.length()
     }
 
     pub fn clip(&self) -> &Clip {
-        &self.clip
+        &self.clip.clip
     }
 
     /// Swaps the clip the track plays, keeping its clock and weights.
-    pub fn set_clip(&mut self, clip: Clip) {
-        self.joints = joint_keys(&clip);
-        self.clip = clip;
+    pub fn set_clip(&mut self, clip: impl Into<Arc<Prepared>>) {
+        self.clip = clip.into();
     }
 
     fn keys(&self, joint: &str) -> Option<&[(f32, PoseKey)]> {
         let at = self
+            .clip
             .joints
             .binary_search_by(|(name, _)| name.as_str().cmp(joint))
             .ok()?;
-        Some(&self.joints[at].1)
+        Some(&self.clip.joints[at].1)
     }
 
     fn fade_to(&mut self, target: f32, fade: f32) {
@@ -148,10 +170,10 @@ impl Animator {
     }
 
     /// `Animator:LoadAnimation`: a new, stopped track every call.
-    pub fn load(&mut self, clip: Clip) -> TrackId {
+    pub fn load(&mut self, clip: impl Into<Arc<Prepared>>) -> TrackId {
         let id = TrackId(self.next);
         self.next += 1;
-        self.tracks.insert(id, Track::new(clip));
+        self.tracks.insert(id, Track::new(clip.into()));
         id
     }
 
@@ -292,7 +314,7 @@ impl Animator {
         // Borrowed names: this runs for every rig every frame.
         let mut joints: Vec<&str> = active
             .iter()
-            .flat_map(|(t, _)| t.joints.iter().map(|(name, _)| name.as_str()))
+            .flat_map(|(t, _)| t.clip.joints.iter().map(|(name, _)| name.as_str()))
             .collect();
         joints.sort_unstable();
         joints.dedup();
@@ -380,7 +402,7 @@ fn crossed(track: &Track, id: TrackId, from: f32, to: f32, events: &mut Vec<Even
         }
     };
     let mut reached: Vec<_> = track
-        .clip
+        .clip()
         .keyframes
         .iter()
         .filter(|k| hit(k.time))
