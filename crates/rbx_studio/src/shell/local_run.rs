@@ -1053,7 +1053,7 @@ impl Shell {
         &mut self,
         player: Option<(avatars::Player, avatars::StudioAvatars)>,
         windows: Option<usize>,
-        (place, held): (WeakDom, Vec<u8>),
+        (place, held): (WeakDom, rbx_sim::replay::Held),
     ) -> (Worker, Pending<Started>, Plan) {
         let arriving = self.play.live.local.arriving.take();
         let network = local_network(&self.play.network.applied.conditions);
@@ -1700,6 +1700,7 @@ impl Shell {
         windowed: bool,
         cx: &mut Context<Self>,
     ) {
+        crate::heap::trim_soon();
         self.play.live.local.stopping = false;
         let after = self.play.live.local.after_stop.take();
         let mut carried = Vec::new();
