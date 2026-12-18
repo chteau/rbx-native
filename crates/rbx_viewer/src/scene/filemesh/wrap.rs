@@ -55,6 +55,8 @@ use crate::scene::cframe_matrix;
 const BLEND: usize = 4;
 /// Studs of lift per `Order` step.
 const LIFT: f32 = 0.004;
+/// `Enum.WrapLayerAutoSkin.EnabledOverride`.
+const AUTO_SKIN_OVERRIDE: u32 = 2;
 
 #[derive(Clone)]
 pub(super) struct Wrap {
@@ -65,6 +67,9 @@ pub(super) struct Wrap {
     /// worn over.
     outer: Option<(AssetRef, Mat4)>,
     order: f32,
+    /// `AutoSkin` is `EnabledOverride`: the body's skin replaces the
+    /// garment's own.
+    reskin: bool,
     /// `BindOffset` as a world transform about the character's root part,
     /// `None` when it is the identity.
     bind: Option<Mat4>,
@@ -154,6 +159,10 @@ pub(super) fn of(dom: &WeakDom, database: &ReflectionDatabase, handle: Ref) -> O
         (cage, origin)
     });
     let order = crate::scene::number(layer.properties().get("Order"));
+    let reskin = matches!(
+        layer.properties().get("AutoSkin"),
+        Some(&Variant::Enum(AUTO_SKIN_OVERRIDE))
+    );
     let rig = dom.parent(dom.parent(handle)?)?;
     let bind = match layer.properties().get("BindOffset") {
         Some(Variant::CFrame(c)) if cframe_matrix(c) != Mat4::IDENTITY => {
@@ -205,6 +214,7 @@ pub(super) fn of(dom: &WeakDom, database: &ReflectionDatabase, handle: Ref) -> O
         origin,
         outer,
         order,
+        reskin,
         bind,
         targets,
         hsr,
@@ -218,6 +228,19 @@ impl Wrap {
         std::iter::once(&self.reference)
             .chain(self.targets.iter().flat_map(|t| [&t.cage, &t.mesh]))
             .chain(self.outer.iter().map(|(cage, _)| cage))
+    }
+
+    /// The dynamic head the garment is worn on, the body part whose mesh
+    /// carries FACS data: the part, its mesh and how that is fitted.
+    pub(super) fn head<'a>(
+        &self,
+        meshes: &'a HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    ) -> Option<(Ref, &'a Arc<rbx_mesh::SkinnedMesh>, Fit)> {
+        self.targets.iter().find_map(|target| {
+            let mesh = meshes.get(&target.mesh)?;
+            mesh.skin.as_ref()?.facs.as_ref()?;
+            Some((target.referent, mesh, target.fit))
+        })
     }
 
     /// The `HiddenSurfaceRemovalAsset`s the wrap and its body name.
@@ -287,9 +310,15 @@ pub(super) fn derive(
         if let Some(bind) = wrap.bind {
             deformed = rebound(&deformed, model.inverse() * bind * model);
         }
-        let skin = match &garment.skin {
-            Some(own) if names_the_body(wrap, own) => Some(own.clone()),
-            _ => lent_skin(wrap, model, &deformed, meshes),
+        let own = garment
+            .skin
+            .as_ref()
+            .filter(|own| names_the_body(wrap, own, meshes));
+        let skin = match own {
+            Some(own) if !wrap.reskin => {
+                Some(faced_skin(wrap, model, &deformed, own, meshes).unwrap_or_else(|| own.clone()))
+            }
+            _ => lent_skin(wrap, model, &deformed, meshes).or(own.cloned()),
         };
         let mut fitted = rbx_mesh::SkinnedMesh {
             mesh: deformed,
@@ -449,17 +478,266 @@ fn body(
     Some((points, owners))
 }
 
-/// Whether a bone of `skin` is named after a body part the garment wraps.
-fn names_the_body(wrap: &Wrap, skin: &rbx_mesh::Skin) -> bool {
-    skin.bones
-        .iter()
-        .any(|bone| wrap.targets.iter().any(|target| target.part == bone.name))
+/// Whether a bone of `skin` is named after a body part the garment wraps,
+/// or after a face bone of the dynamic head it is worn on.
+fn names_the_body(
+    wrap: &Wrap,
+    skin: &rbx_mesh::Skin,
+    meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+) -> bool {
+    let face = Face::of(wrap, meshes);
+    skin.bones.iter().any(|bone| {
+        wrap.targets.iter().any(|target| target.part == bone.name)
+            || face.as_ref().is_some_and(|face| face.names(&bone.name))
+    })
 }
 
-/// A skin for a garment without one of its own: each wrapped vertex takes
-/// the parts of the [`BLEND`] body cage vertices nearest it, by inverse
-/// square distance, one bone per wrapped body part (bound at the identity,
-/// which the rig's binding cancels out anyway).
+/// The dynamic head among a wrap's targets, as [`lent_skin`] reads it: its
+/// vertices where they stand and whose bones they follow.
+struct Face<'a> {
+    /// The head's index among the wrap's targets, its bone in a lent skin.
+    owner: u16,
+    skin: &'a rbx_mesh::Skin,
+    /// Per bone of `skin`, whether the face moves it.
+    moved: Vec<bool>,
+    points: Vec<Vec3>,
+}
+
+impl<'a> Face<'a> {
+    fn of(wrap: &Wrap, meshes: &'a HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>) -> Option<Self> {
+        wrap.targets.iter().enumerate().find_map(|(owner, target)| {
+            let mesh = meshes.get(&target.mesh)?;
+            let skin = mesh.skin.as_ref()?;
+            skin.facs.as_ref()?;
+            let to_world = target.fit.transform(mesh);
+            Some(Face {
+                owner: u16::try_from(owner).ok()?,
+                skin,
+                moved: skin.face_bones(),
+                points: mesh
+                    .vertices
+                    .iter()
+                    .map(|v| to_world.transform_point3(Vec3::from(v.position)))
+                    .collect(),
+            })
+        })
+    }
+
+    /// Whether `name` is a bone the face moves.
+    fn names(&self, name: &str) -> bool {
+        self.skin
+            .bones
+            .iter()
+            .zip(&self.moved)
+            .any(|(bone, moved)| *moved && bone.name == name)
+    }
+
+    /// The bones of a skin lent over this head, after the wrap's parts:
+    /// per bone of the head's skin its index there (a face bone gets one
+    /// of its own, a bone named after a wrapped part that part's, any
+    /// other the head's), and the face bones' names in order.
+    fn bones(&self, wrap: &Wrap) -> (Vec<u16>, Vec<&'a str>) {
+        let mut names = Vec::new();
+        let slots = self
+            .skin
+            .bones
+            .iter()
+            .zip(&self.moved)
+            .map(|(bone, moved)| {
+                let part = wrap.targets.iter().position(|t| t.part == bone.name);
+                match (part, moved) {
+                    (Some(part), _) => part as u16,
+                    (None, true) => {
+                        names.push(bone.name.as_str());
+                        (wrap.targets.len() + names.len() - 1) as u16
+                    }
+                    (None, false) => self.owner,
+                }
+            })
+            .collect();
+        (slots, names)
+    }
+
+    /// Shares `weight` of a vertex at `at` among the bones (through
+    /// `slots`) of the [`BLEND`] head vertices nearest it, by inverse
+    /// square distance; all of it goes to `rest` when none has a bone.
+    fn share(&self, at: Vec3, weight: f32, slots: &[u16], rest: u16, into: &mut Vec<(u16, f32)>) {
+        let mut near = [(f32::INFINITY, 0usize); BLEND];
+        for (index, point) in self.points.iter().enumerate() {
+            let d = point.distance_squared(at);
+            if d < near[BLEND - 1].0 {
+                near[BLEND - 1] = (d, index);
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+        }
+        let mut shares: Vec<(u16, f32)> = Vec::new();
+        for (d, index) in near.iter().filter(|(d, _)| d.is_finite()) {
+            let Some(influences) = self.skin.influences.get(*index) else {
+                continue;
+            };
+            for (bone, w) in influences.iter() {
+                let Some(&slot) = slots.get(usize::from(bone)) else {
+                    continue;
+                };
+                add(&mut shares, slot, w / (d + 1e-6));
+            }
+        }
+        let total: f32 = shares.iter().map(|(_, w)| w).sum();
+        if total <= 0.0 {
+            return add(into, rest, weight);
+        }
+        for (slot, w) in shares {
+            add(into, slot, weight * w / total);
+        }
+    }
+}
+
+fn add(weights: &mut Vec<(u16, f32)>, bone: u16, weight: f32) {
+    match weights.iter_mut().find(|(held, _)| *held == bone) {
+        Some((_, held)) => *held += weight,
+        None => weights.push((bone, weight)),
+    }
+}
+
+fn lent_bone(name: &str) -> rbx_mesh::Bone {
+    rbx_mesh::Bone {
+        name: name.to_owned(),
+        parent: None,
+        lod_parent: None,
+        culling: 0.0,
+        rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        position: [0.0; 3],
+    }
+}
+
+/// An influence holds four bones: the heaviest of `weights`, summing to 1.
+fn heaviest(mut weights: Vec<(u16, f32)>) -> rbx_mesh::Influences {
+    weights.sort_by(|a, b| b.1.total_cmp(&a.1));
+    weights.truncate(4);
+    let total: f32 = weights.iter().map(|(_, w)| w).sum();
+    let mut influence = rbx_mesh::Influences {
+        bones: [0; 4],
+        weights: [0.0; 4],
+    };
+    for (slot, (bone, weight)) in weights.into_iter().enumerate() {
+        influence.bones[slot] = bone;
+        influence.weights[slot] = weight / total;
+    }
+    influence
+}
+
+/// A garment's own skin on a dynamic head whose face bones it doesn't name,
+/// made to follow that face: what a vertex gives the head's bone, or a bone
+/// under it that is no body part (catalog brows 14532860329 name
+/// `RightInnerBrow`, the Skeptic head they are worn on `R_brow_A`), is
+/// shared among the bones of the head vertices nearest it, as [`lent_skin`]
+/// does; the rest of the skin stays as authored. `None` when the head is
+/// not dynamic, the skin names its face bones (then it follows them as they
+/// are), or no vertex is on the head.
+///
+/// Studio 0.751 moves such a garment with the face whatever its `AutoSkin`:
+/// those brows, loaded `Disabled`, rise and frown with the head. How it
+/// gets there is not published; this follows the head's own skinning.
+fn faced_skin(
+    wrap: &Wrap,
+    model: Mat4,
+    wrapped: &rbx_mesh::Mesh,
+    own: &rbx_mesh::Skin,
+    meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+) -> Option<rbx_mesh::Skin> {
+    let face = Face::of(wrap, meshes)?;
+    if own.bones.iter().any(|bone| face.names(&bone.name)) {
+        return None;
+    }
+    let head = wrap.targets.get(usize::from(face.owner))?.part.as_str();
+    // Per bone, whether it is the head's or hangs under it short of any
+    // other body part.
+    let owed: Vec<bool> = (0..own.bones.len())
+        .map(|index| {
+            let mut at = Some(index);
+            for _ in 0..own.bones.len() {
+                let Some(bone) = at.and_then(|at| own.bones.get(at)) else {
+                    return false;
+                };
+                if bone.name == head {
+                    return true;
+                }
+                if wrap.targets.iter().any(|t| t.part == bone.name) {
+                    return false;
+                }
+                at = bone.parent.map(usize::from);
+            }
+            false
+        })
+        .collect();
+    let on_the_head = |influences: &rbx_mesh::Influences| {
+        influences
+            .iter()
+            .any(|(bone, _)| owed.get(usize::from(bone)).copied().unwrap_or(false))
+    };
+    if !own.influences.iter().any(on_the_head) {
+        return None;
+    }
+    let mut bones = own.bones.clone();
+    let rest = match own.bone(head) {
+        Some(index) => index,
+        None => {
+            bones.push(lent_bone(head));
+            bones.len() - 1
+        }
+    };
+    let slots: Vec<u16> = (face.skin.bones.iter().zip(&face.moved))
+        .map(|(bone, moved)| {
+            if *moved {
+                bones.push(lent_bone(&bone.name));
+                (bones.len() - 1) as u16
+            } else {
+                rest as u16
+            }
+        })
+        .collect();
+    if bones.len() > usize::from(u16::MAX) {
+        return None;
+    }
+    let influences = (wrapped.vertices.iter().zip(&own.influences))
+        .map(|(vertex, influences)| {
+            if !on_the_head(influences) {
+                return *influences;
+            }
+            let at = model.transform_point3(Vec3::from(vertex.position));
+            let mut merged: Vec<(u16, f32)> = Vec::with_capacity(8);
+            for (bone, weight) in influences.iter() {
+                if owed[usize::from(bone)] {
+                    face.share(at, weight, &slots, rest as u16, &mut merged);
+                } else {
+                    add(&mut merged, bone, weight);
+                }
+            }
+            heaviest(merged)
+        })
+        .collect();
+    Some(rbx_mesh::Skin {
+        bones,
+        subsets: Vec::new(),
+        envelopes: Vec::new(),
+        influences,
+        facs: None,
+    })
+}
+
+/// A skin for a garment without one of its own, the way Roblox's automatic
+/// skinning transfer makes one
+/// (<https://create.roblox.com/docs/avatar/automatic-skinning-transfer>):
+/// each wrapped vertex takes the parts of the [`BLEND`] body cage vertices
+/// nearest it, by inverse square distance, one bone per wrapped body part
+/// (bound at the identity, which the rig's binding cancels out anyway).
+///
+/// On a dynamic head, what a vertex owes the head is shared again among the
+/// bones of the head vertices nearest it, face bones included, so the
+/// garment follows the face through the head's own skinning (see
+/// `skinned::Rig::garment`). The weights Roblox's transfer gives are not
+/// published; the `RBX_Leader`/`RBX_Follower` joints it documents are not
+/// read.
 fn lent_skin(
     wrap: &Wrap,
     model: Mat4,
@@ -470,6 +748,11 @@ fn lent_skin(
     if body.is_empty() || wrap.targets.len() > usize::from(u16::MAX) {
         return None;
     }
+    let face = Face::of(wrap, meshes);
+    let (slots, face_bones) = face
+        .as_ref()
+        .map(|face| face.bones(wrap))
+        .unwrap_or_default();
     let influences = wrapped
         .vertices
         .iter()
@@ -483,38 +766,29 @@ fn lent_skin(
                     near.sort_by(|a, b| a.0.total_cmp(&b.0));
                 }
             }
-            let mut merged: Vec<(u16, f32)> = Vec::with_capacity(BLEND);
+            let mut parts: Vec<(u16, f32)> = Vec::with_capacity(BLEND);
             for (d, owner) in near.iter().filter(|(d, _)| d.is_finite()) {
-                let w = 1.0 / (d + 1e-6);
-                match merged.iter_mut().find(|(bone, _)| bone == owner) {
-                    Some((_, weight)) => *weight += w,
-                    None => merged.push((*owner, w)),
+                add(&mut parts, *owner, 1.0 / (d + 1e-6));
+            }
+            let mut merged: Vec<(u16, f32)> = Vec::with_capacity(BLEND);
+            for (owner, weight) in parts {
+                match &face {
+                    Some(face) if face.owner == owner => {
+                        face.share(at, weight, &slots, face.owner, &mut merged);
+                    }
+                    _ => add(&mut merged, owner, weight),
                 }
             }
-            let total: f32 = merged.iter().map(|(_, w)| w).sum();
-            let mut influence = rbx_mesh::Influences {
-                bones: [0; 4],
-                weights: [0.0; 4],
-            };
-            for (slot, (bone, weight)) in merged.into_iter().enumerate() {
-                influence.bones[slot] = bone;
-                influence.weights[slot] = weight / total;
-            }
-            influence
+            heaviest(merged)
         })
         .collect();
     Some(rbx_mesh::Skin {
         bones: wrap
             .targets
             .iter()
-            .map(|target| rbx_mesh::Bone {
-                name: target.part.clone(),
-                parent: None,
-                lod_parent: None,
-                culling: 0.0,
-                rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-                position: [0.0; 3],
-            })
+            .map(|target| target.part.as_str())
+            .chain(face_bones)
+            .map(lent_bone)
             .collect(),
         subsets: Vec::new(),
         envelopes: Vec::new(),

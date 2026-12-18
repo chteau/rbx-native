@@ -31,6 +31,7 @@ fn wrap(order: f32) -> Wrap {
         origin: Mat4::IDENTITY,
         outer: None,
         order,
+        reskin: false,
         bind: None,
         targets: vec![Target {
             cage: id(2),
@@ -283,4 +284,133 @@ fn bind_offset_turns_the_garment_about_the_root_part() {
     // The garment moves with it, in its own mesh space.
     let moved = rebound(&mesh(&[[1.0, 5.0, 0.0]]).mesh, bind);
     assert!(Vec3::from(moved.vertices[0].position).distance(Vec3::new(0.0, 6.0, 0.0)) < 1e-5);
+}
+
+/// A dynamic head of three vertices up the Y axis: the chin on the face
+/// bone `jaw`, the crown on `skull`, which the face leaves alone, and the
+/// neck on `UpperTorso`, the part below.
+fn dynamic_head() -> Arc<rbx_mesh::SkinnedMesh> {
+    use rbx_mesh::{Bone, Envelope, Facs, Skin, Subset};
+    let bone = |name: &str| Bone {
+        name: name.into(),
+        parent: None,
+        lod_parent: None,
+        culling: 0.0,
+        rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        position: [0.0; 3],
+    };
+    let envelope = |slot| Envelope {
+        slots: [slot, 0, 0, 0],
+        weights: [255, 0, 0, 0],
+    };
+    let skin = Skin {
+        facs: Some(Facs {
+            bones: vec!["jaw".into()],
+            controls: vec!["c_JD".into()],
+            correctives: Vec::new(),
+            position: [vec![0.0], vec![-0.5], vec![0.0]],
+            rotation: [vec![0.0], vec![0.0], vec![0.0]],
+        }),
+        ..Skin::new(
+            vec![bone("skull"), bone("jaw"), bone("UpperTorso")],
+            vec![Subset {
+                faces: 0..0,
+                vertices: 0..3,
+                bones: vec![0, 1, 2],
+            }],
+            vec![envelope(1), envelope(0), envelope(2)],
+        )
+    };
+    let points = [[0.0, 4.0, 0.0], [0.0, 5.0, 0.0], [0.0, 3.0, 0.0]];
+    Arc::new(rbx_mesh::SkinnedMesh {
+        mesh: mesh(&points).mesh.clone(),
+        skin: Some(skin),
+    })
+}
+
+/// A wrap over a torso (cage 2, mesh 3) and a dynamic head (cage 4, mesh
+/// 5), with their meshes.
+fn worn_on_a_face() -> (Wrap, HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>) {
+    let mut wrap = wrap(0.0);
+    let head = Target {
+        cage: id(4),
+        mesh: id(5),
+        part: "Head".into(),
+        referent: Ref::new(6),
+        ..wrap.targets[0].clone()
+    };
+    wrap.targets.push(head);
+    let meshes = HashMap::from([
+        (id(2), mesh(&[[0.0, 0.0, 0.0], [0.0, 1.0, 0.0]])),
+        (id(3), mesh(&[])),
+        (
+            id(4),
+            mesh(&[[0.0, 3.0, 0.0], [0.0, 4.0, 0.0], [0.0, 5.0, 0.0]]),
+        ),
+        (id(5), dynamic_head()),
+    ]);
+    (wrap, meshes)
+}
+
+#[test]
+fn a_garment_on_a_dynamic_head_is_lent_its_face_bones() {
+    let (wrap, meshes) = worn_on_a_face();
+    // Over the torso, the neck, the chin and the crown.
+    let garment = mesh(&[
+        [0.1, 0.5, 0.0],
+        [0.1, 3.0, 0.0],
+        [0.1, 4.0, 0.0],
+        [0.1, 5.0, 0.0],
+    ]);
+    let skin = lent_skin(&wrap, Mat4::IDENTITY, &garment, &meshes).unwrap();
+    let names: Vec<&str> = skin.bones.iter().map(|bone| bone.name.as_str()).collect();
+    assert_eq!(names, ["UpperTorso", "Head", "jaw"]);
+    let heaviest = |vertex: usize| {
+        let (bone, weight) = skin.influences[vertex]
+            .iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        assert!(weight > 0.9, "vertex {vertex}: {weight} on {bone}");
+        names[usize::from(bone)]
+    };
+    assert_eq!(heaviest(0), "UpperTorso");
+    // The head's own neck follows the torso: so does the garment there.
+    assert_eq!(heaviest(1), "UpperTorso");
+    assert_eq!(heaviest(2), "jaw");
+    // A bone the face leaves alone is the head itself.
+    assert_eq!(heaviest(3), "Head");
+    for influence in &skin.influences {
+        let total: f32 = influence.weights.iter().sum();
+        assert!((total - 1.0).abs() < 1e-5, "{total}");
+    }
+}
+
+#[test]
+fn a_plain_head_lends_no_face_bones() {
+    let (wrap, mut meshes) = worn_on_a_face();
+    meshes.insert(id(5), mesh(&[[0.0, 4.0, 0.0]]));
+    let garment = mesh(&[[0.1, 4.0, 0.0]]);
+    let skin = lent_skin(&wrap, Mat4::IDENTITY, &garment, &meshes).unwrap();
+    let names: Vec<&str> = skin.bones.iter().map(|bone| bone.name.as_str()).collect();
+    assert_eq!(names, ["UpperTorso", "Head"]);
+    assert_eq!(skin.influences[0].bones[0], 1);
+    assert!(wrap.head(&meshes).is_none());
+}
+
+#[test]
+fn a_skin_naming_only_face_bones_is_the_garments_own() {
+    let (wrap, meshes) = worn_on_a_face();
+    let named = |name: &str| rbx_mesh::Skin {
+        bones: vec![lent_bone(name)],
+        subsets: Vec::new(),
+        envelopes: Vec::new(),
+        influences: Vec::new(),
+        facs: None,
+    };
+    assert!(names_the_body(&wrap, &named("jaw"), &meshes));
+    assert!(names_the_body(&wrap, &named("Head"), &meshes));
+    assert!(
+        !names_the_body(&wrap, &named("skull"), &meshes),
+        "a bone the face leaves alone binds to nothing"
+    );
 }

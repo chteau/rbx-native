@@ -54,6 +54,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: false,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -86,6 +87,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: false,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -118,6 +120,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: false,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -149,6 +152,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -180,6 +184,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -211,6 +216,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: false,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -243,6 +249,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: true,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -279,6 +286,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_waves: true,
             water_reflections: true,
             neon_glow: NeonGlow::Off,
+            future_lights: false,
             env_specular: 1.0,
         },
     ),
@@ -335,6 +343,7 @@ pub(super) fn profile(level: u8, ends: &[u8; 7]) -> QualityProfile {
     let band = ends.iter().position(|end| level <= *end).unwrap_or(7);
     QualityProfile {
         neon_glow: neon_glow(level),
+        future_lights: level >= FUTURE_LIGHTS_FROM,
         env_reflections: level >= ENV_SPECULAR_FROM,
         env_specular: env_specular(level),
         ..BANDS[band].1
@@ -369,6 +378,14 @@ fn env_specular(level: u8) -> f32 {
 /// `neon_glow` the bands carry is never read.
 pub(super) const NEON_GLOW_REDUCED_FROM: u8 = 6;
 pub(super) const NEON_GLOW_FULL_FROM: u8 = 12;
+
+/// The first level a `Future` place's local lights are Future's own. Measured
+/// in Studio 0.751 (a white box beside a PointLight in a closed room,
+/// `EditQualityLevel` stepped 1 to 21): up to 12 its faces turned away from
+/// the lamp are lit from the voxel grid, exactly as under `ShadowMap`; from 13
+/// they go dark and the box casts the lamp's shadow. Goes by the level, like
+/// the glow; what the bands carry is never read.
+pub(super) const FUTURE_LIGHTS_FROM: u8 = 13;
 
 fn neon_glow(level: u8) -> NeonGlow {
     if level >= NEON_GLOW_FULL_FROM {

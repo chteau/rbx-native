@@ -205,6 +205,10 @@ pub(crate) struct QualityProfile {
     /// How much of Studio's Neon glow is drawn, which steps at levels of its
     /// own rather than with `bloom` (see `table::neon_glow`).
     pub(crate) neon_glow: NeonGlow,
+    /// Whether a `Future` place gets Future's per-pixel local lights. Below
+    /// that level Studio lights it from the voxel grid like `ShadowMap` (see
+    /// `table::future_lights`).
+    pub(crate) future_lights: bool,
 }
 
 /// Studio's three looks for an opaque Neon part's glow.

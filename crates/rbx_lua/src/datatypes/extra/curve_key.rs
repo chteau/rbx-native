@@ -8,6 +8,7 @@ use mlua::{Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields, U
 use mlua::{UserDataRef, Value};
 
 use super::tween_info::enum_item;
+use crate::datatypes::g9;
 use crate::lua_enum::LuaEnumItem;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,20 +161,19 @@ impl<const K: u8> UserData for Typed<K> {
         );
         methods.add_meta_method(MetaMethod::ToString, |lua, Typed(this), ()| {
             let tostring: Function = lua.globals().get("tostring")?;
-            let text = |v: Value| -> Result<String> { tostring.call::<String>(v) };
+            // The numbers are float32s, printed as Studio prints those.
+            let value = match this.value {
+                Value::Number(n) => g9(n as f32),
+                Value::Integer(n) => g9(n as f32),
+                ref other => tostring.call::<String>(other.clone())?,
+            };
+            let tangent = |t: Option<f32>| t.map_or_else(|| "nil".to_owned(), g9);
             Ok(format!(
-                "{{{}, {}, {}, {}, {}}}",
+                "{{{}, {}, {value}, {}, {}}}",
                 MODES[this.interpolation.min(2) as usize],
-                text(Value::Number(f64::from(this.time)))?,
-                text(this.value.clone())?,
-                text(
-                    this.left
-                        .map_or(Value::Nil, |l| Value::Number(f64::from(l)))
-                )?,
-                text(
-                    this.right
-                        .map_or(Value::Nil, |r| Value::Number(f64::from(r)))
-                )?,
+                g9(this.time),
+                tangent(this.left),
+                tangent(this.right),
             ))
         });
     }

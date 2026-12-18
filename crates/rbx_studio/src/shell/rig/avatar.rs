@@ -13,7 +13,8 @@
 //! - R15 body-part packages (27-31) and the dynamic head (79), which replace
 //!   the stock meshes, cages, textures and attachments;
 //! - R6 body-part packages, as their `CharacterMesh`es;
-//! - animation packages (48, 50-55, 61), into the `Animate` script.
+//! - animation packages (48, 50-55, 61) and the mood (78), into the
+//!   `Animate` script.
 //!
 //! `RBX_STUDIO_RIG_AVATAR_MOCK` stands in for the network. Pointing it at a
 //! file uses that avatar JSON for every import. Pointing it at a directory
@@ -78,8 +79,10 @@ fn is_body_part(kind: u32) -> bool {
     (27..=31).contains(&kind)
 }
 
+/// Animation packages, and the mood: a folder of `StringValue`s named for
+/// the `Animate` states they replace (the mood's is `mood`).
 fn is_animation(kind: u32) -> bool {
-    matches!(kind, 48 | 50..=55 | 61)
+    matches!(kind, 48 | 50..=55 | 61 | MOOD)
 }
 
 fn is_used(kind: u32) -> bool {
@@ -403,8 +406,6 @@ pub(crate) fn settle(avatar: &Avatar, worn: &[Worn], fates: &[Fate]) -> (usize, 
                     None
                 }
             }
-        } else if kind == MOOD {
-            Some(t!("rig2-mood-skipped").into())
         } else {
             Some(t!("rig2-no-place", kind = &asset.asset_type.name))
         };

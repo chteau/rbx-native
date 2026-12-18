@@ -414,7 +414,7 @@ pub(crate) fn resolve(
             mesh_key = key.clone();
             // The wrapped garment follows the character's pose through a
             // skin of its own or one the body lent it.
-            if let Some(rig) = skinned::Rig::garment(entry, &mesh, derived, &plan.poses) {
+            if let Some(rig) = skinned::Rig::garment(entry, &mesh, derived, &meshes, &plan.poses) {
                 meshes.insert(rig.key.clone(), derived.clone());
                 mesh_key = rig.key.clone();
                 rigs.insert(entry.referent, rig);

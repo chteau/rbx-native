@@ -1,9 +1,8 @@
 //! The panel's Face section: a region picker and one slider per FACS
 //! channel in it, each showing the channel's value at the playhead and
 //! keying it there when moved, as Roblox's Face Animation Editor does. The
-//! value plays back onto the head's face only in Roblox: keys are not
-//! written into the head's `FaceControls`, which is what the viewer poses
-//! a dynamic head from (Avatar › Face Preview drives those directly).
+//! rig's head shows the values as the editor plays and scrubs (see
+//! `face_pose`).
 
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::{h_flex, v_flex};

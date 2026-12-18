@@ -32,6 +32,8 @@
 
 use glam::{Mat4, Vec3};
 
+pub(crate) mod lamps;
+
 /// Studs per voxel, the size Roblox's own light grid uses.
 pub(crate) const VOXEL: f32 = 4.0;
 /// Voxels along x, y and z: 512 by 192 by 512 studs around the camera.

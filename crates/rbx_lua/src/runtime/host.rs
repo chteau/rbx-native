@@ -248,6 +248,7 @@ impl Hooks for CommandBarHooks {
             "HttpService" => http_member(lua, key),
             "CollectionService" => collection::member(lua, key),
             "Selection" => super::selection::member(lua, ctx, key),
+            "ChangeHistoryService" => super::change_history::member(lua, key),
             "InsertService" => crate::plugin::world::asset_member(lua, ctx, class, key),
             "AssetService" => crate::editable::member(
                 lua,

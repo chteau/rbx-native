@@ -186,6 +186,17 @@ fn neon_glows_reduced_from_six_and_in_full_from_twelve() {
     assert_eq!(moved(5), NeonGlow::Off);
 }
 
+// Measured in Studio 0.751: a Future place's local lights stay voxel-lit up
+// to level 12, whatever the band ends are set to.
+#[test]
+fn future_lights_take_over_from_level_thirteen() {
+    let future = |level, ends: &[u8; 7]| QualityLevel::Level(level).profile_in(ends).future_lights;
+    for ends in [&TUNED_BAND_ENDS, &[3, 5, 7, 9, 10, 11, 13]] {
+        assert!(!future(1, ends) && !future(12, ends));
+        assert!(future(13, ends) && future(21, ends));
+    }
+}
+
 #[test]
 fn the_local_light_cap_lifts_band_by_band_and_ends_unlimited() {
     let cap = |level| QualityLevel::Level(level).profile().local_lights_max;

@@ -502,7 +502,7 @@ impl Session {
     /// [`Session::record`] with the place as [`crate::replay::held`] gave
     /// it for the one this session was made from: a big place takes a
     /// while to write, which can happen on another thread.
-    pub fn record_place(&mut self, seed: u64, place: Vec<u8>) {
+    pub fn record_place(&mut self, seed: u64, place: crate::replay::Held) {
         let trace = Trace::record(seed, place);
         // Assets come through the trace even with no fetcher (cache hits
         // included), so a replay never depends on this machine's cache.
@@ -1485,6 +1485,9 @@ impl Client {
             return None;
         }
         let source = sdom.get(r)?;
+        if face_channel(source.class(), name) {
+            return None;
+        }
         let value = if name == "Name" {
             Some(Variant::String(source.name().to_owned()))
         } else {
@@ -1554,12 +1557,14 @@ impl Client {
             {
                 continue;
             }
+            let mut properties = source.properties().clone();
+            properties.retain(|name, _| !face_channel(source.class(), name));
             order.push((
                 at,
                 source.class().to_owned(),
                 source.name().to_owned(),
                 sdom.parent(at),
-                source.properties().clone(),
+                properties,
             ));
             stack.extend(source.children().iter().rev().copied());
         }
@@ -2543,6 +2548,17 @@ fn in_scope(dom: &WeakDom, r: Ref, player: Ref) -> bool {
             }
         }
     }
+}
+
+/// Whether `name` is a `FaceControls` channel, which never replicates
+/// (<https://create.roblox.com/docs/reference/engine/classes/FaceControls>
+/// tags each `NotReplicated`; Studio 0.751: a client reads 0 where the
+/// server wrote `JawDrop`): a face is posed where it is seen.
+fn face_channel(class: &str, name: &str) -> bool {
+    class == "FaceControls"
+        && rbx_animation::facs::REGIONS
+            .iter()
+            .any(|(_, channels)| channels.contains(&name))
 }
 
 /// Instances a client keeps its own of: the server's cameras.

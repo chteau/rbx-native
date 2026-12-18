@@ -17,6 +17,7 @@
 
 mod curves;
 mod debug;
+mod face_pose;
 mod graph;
 mod import;
 mod panel;
@@ -106,6 +107,8 @@ pub(super) struct Bound {
     /// before (`None`: nothing), put back before a save so a pose never
     /// reaches the file.
     pub(super) transforms: HashMap<Ref, Option<rbx_dom::Variant>>,
+    /// Each face channel the editor wrote, kept the same way.
+    pub(super) faces: face_pose::FaceOriginals,
 }
 
 /// A pointer gesture on the dope sheet.
@@ -569,6 +572,7 @@ impl Shell {
             rest,
             posed: HashMap::new(),
             transforms: HashMap::new(),
+            faces: HashMap::new(),
         });
         self.restore_draft(model);
         if self.anim.editor.clip.keyframes.is_empty() && self.anim.editor.source.is_none() {

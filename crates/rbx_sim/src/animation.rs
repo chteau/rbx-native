@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
-use rbx_animation::animator::{Animator, Event as TrackEvent, TrackId};
+use rbx_animation::animator::{Animator, Event as TrackEvent, Prepared, TrackId};
 use rbx_animation::clip::{Clip, Priority};
 use rbx_animation::import::asset::{clip_from_model, content_id};
 use rbx_assets::{AssetCache, AssetFetcher};
@@ -19,6 +19,8 @@ use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::humanoid::{inverse, mul, reference, set};
+
+mod faces;
 
 /// `Play`, `Stop` and `AdjustWeight` fade over 0.1 s unless told otherwise
 /// (AnimationTrack `weight_1`, `fade_3`, `adjust_3`).
@@ -34,6 +36,11 @@ struct TrackRef {
     asset: Option<u64>,
     /// `Stop` was called: the fade's end is `Ended`, not `Stopped`.
     stopping: bool,
+    /// A script wrote `Priority` or `Looped` before the clip landed: the
+    /// clip's own doesn't replace it (Studio 0.751: a track given `Action`
+    /// right after `LoadAnimation` layers as `Action`).
+    priority_set: bool,
+    looped_set: bool,
 }
 
 /// What a script did to a track, kept for replication: the owner's tracks
@@ -74,7 +81,7 @@ pub struct Animations {
     recording_call: bool,
     rigs: HashMap<Ref, Rig>,
     tracks: HashMap<Ref, TrackRef>,
-    clips: HashMap<u64, Result<Clip, String>>,
+    clips: HashMap<u64, Result<Arc<Prepared>, String>>,
     loading: HashMap<u64, Receiver<Result<Clip, String>>>,
     pub fetcher: Option<Arc<dyn AssetFetcher>>,
     /// Record or replay: when loads land.
@@ -87,6 +94,8 @@ pub struct Animations {
     pub events: Vec<Event>,
     /// Motor6Ds whose `Transform` a script wrote: laid out like a rig's.
     pub(crate) scripted: HashSet<Ref>,
+    /// The `FaceControls` channels the tracks moved since the last take.
+    pub(crate) faced: Vec<(Ref, String)>,
 }
 
 const ANIMATOR_METHODS: &[&str] = &["LoadAnimation", "GetPlayingAnimationTracks"];
@@ -282,6 +291,8 @@ impl Animations {
                 id,
                 asset,
                 stopping: false,
+                priority_set: false,
+                looped_set: false,
             },
         );
         Ok(track)
@@ -519,6 +530,10 @@ impl Animations {
             }
             _ => return None,
         }
+        if let Some(held) = self.tracks.get_mut(&track) {
+            held.priority_set |= key == "Priority";
+            held.looped_set |= key == "Looped";
+        }
         Some(value.clone())
     }
 
@@ -599,8 +614,9 @@ impl Animations {
     }
 
     /// One frame: finished loads join their tracks, every rig steps by
-    /// `dt` and its pose goes to its joints' `Transform`s.
-    pub fn step(&mut self, dom: &mut WeakDom, dt: f64) {
+    /// `dt` and its pose goes to its joints' `Transform`s, and with `faces`
+    /// (a client) to its head's `FaceControls`.
+    pub fn step(&mut self, dom: &mut WeakDom, dt: f64, faces: bool) {
         let done: Vec<(u64, Result<Clip, String>)> = self
             .loading
             .iter()
@@ -616,11 +632,11 @@ impl Animations {
                     "Failed to load animation with sanitized ID rbxassetid://{id}: Animation failed to load, assetId: https://assetdelivery.roblox.com/v1/asset?id={id}"
                 ));
             }
-            self.clips.insert(id, clip);
+            self.clips.insert(id, clip.map(Arc::<Prepared>::from));
         }
-        // Only a track still waiting on its clip takes a copy: copying every
-        // track's clip each frame was most of a busy lobby's frame.
-        let waiting: Vec<(Ref, Clip)> = self
+        // Only a track still waiting on its clip takes it, shared with every
+        // other track on the same clip.
+        let waiting: Vec<(Ref, Arc<Prepared>)> = self
             .tracks
             .iter()
             .filter(|(r, _)| {
@@ -628,13 +644,21 @@ impl Animations {
                     .is_some_and(|t| t.clip().keyframes.is_empty())
             })
             .filter_map(|(r, t)| Some((*r, self.clips.get(&t.asset?)?.as_ref().ok()?)))
-            .filter(|(_, clip)| !clip.keyframes.is_empty())
+            .filter(|(_, clip)| !clip.clip().keyframes.is_empty())
             .map(|(r, clip)| (r, clip.clone()))
             .collect();
         for (track, clip) in waiting {
-            if let Some(t) = self.inner_mut(track) {
-                t.looped = clip.looped;
-                t.priority = clip.priority;
+            let written = self
+                .tracks
+                .get(&track)
+                .map(|t| (t.priority_set, t.looped_set));
+            if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
+                if !looped_set {
+                    t.looped = clip.clip().looped;
+                }
+                if !priority_set {
+                    t.priority = clip.clip().priority;
+                }
                 t.set_clip(clip);
             }
         }
@@ -693,6 +717,9 @@ impl Animations {
                 self.events.push(Event::Signal { owner, name, args });
             }
             pose_rig(dom, *animator, &rig.animator);
+            if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
+                faces::pose(dom, model, &rig.animator, &mut self.faced);
+            }
         }
     }
 }

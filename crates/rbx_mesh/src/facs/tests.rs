@@ -156,3 +156,16 @@ fn at_rest_the_palette_is_identity() {
     let without = Skin { facs: None, ..skin };
     assert!(without.facs_palette(&|_| 1.0).is_none());
 }
+
+#[test]
+fn the_face_moves_its_bones_and_the_ones_under_them() {
+    let mut skin = skin();
+    skin.bones.insert(0, bone("skull", None, [0.0; 3]));
+    skin.bones[1].parent = None;
+    skin.bones[2].parent = Some(1);
+    // Only the jaw is named: the lip is a face bone for hanging off it.
+    skin.facs.as_mut().unwrap().bones.truncate(1);
+    assert_eq!(skin.face_bones(), [false, true, true]);
+    skin.facs = None;
+    assert_eq!(skin.face_bones(), [false, false, false]);
+}

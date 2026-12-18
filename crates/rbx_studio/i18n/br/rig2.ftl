@@ -21,7 +21,6 @@ rig2-user-unreadable = Roblox en deus kaset un dudenn evit an implijer { $user }
 rig2-asset-note = { $name } (naoudi { $id }, { $kind }): { $why }
 rig2-keeps-stock-head = { $error }; ar rig a vir e benn hag e zremm orin
 rig2-no-step = pazenn ebet eus an enporzhiañ n'he deus kemeret anezhañ
-rig2-mood-skipped = un animadur doareoù dremm: blegañ a ra FaceControls ar penn dinamek dre un Animator, ha ne vez ket lañset gant an aozer, neuze e vir ar penn e zremm dre ziouer
 rig2-no-place = n'en deus ar rig lec'h ebet evit ur { $kind }
 rig2-r6-package = ur pakad R6 (CharacterMeshes); ar rig R15 a gemer pezhioù R15
 rig2-no-complete-part = pezh R15 ebet er pakad n'en deus holl stagadennoù rig ar pezh orin
