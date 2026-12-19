@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Building avatars works from a server Script's first line.** `Players:CreateHumanoidModelFromDescription` (and `GetHumanoidDescriptionFromUserId`, `ApplyDescription` and the rest) threw "Avatars are not available offline" if a server Script called it right as Local Run started, then worked a moment later, so you needed a retry loop. The run handed its avatars over only after the server's scripts had already started. Now they're in before any script runs. Run (no player) gets them too, before it had none at all, so those calls always failed there. (@chteau)
+- **Your dynamic head's face moves in Local Run.** An avatar with a dynamic head kept a frozen face: `FaceControls` changed (blinks, looks, the mood) but the head never moved, you only saw the mouth painted on it. We downloaded the head the plain way, and Roblox hands that out as a `SpecialMesh` on a static mesh with no face rig. Studio asks for the `MeshPart` version instead, the one with the FACS mesh, and so do we now (cached on its own, and offline packs keep its meshes). I checked in Studio 0.751: with `JawDrop` at 1 the `SpecialMesh` mesh doesn't move, the `MeshPart` one opens its mouth. Also like Studio, a classic face isn't put on a dynamic head anymore (an R15 character with the Smile face has no `Decal`, R6 still wears it), and the signed-out noob doesn't get a face decal on top of its dynamic head. Server writes to `FaceControls` still don't reach clients: the API dump tags every channel `NotReplicated`, and Studio does the same. (@chteau)
 
 ## v0.4.1
 

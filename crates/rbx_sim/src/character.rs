@@ -47,8 +47,18 @@ const FACE: &str = "rbxasset://textures/face.png";
 const FRONT: u32 = 5;
 
 /// Gives `head` the default face: a `Decal` named `face` on its front, as
-/// every default character carries.
+/// every default character carries. A dynamic head (one with a
+/// `FaceControls`) has its face in its mesh and gets none, as in Studio
+/// 0.751, whose R15 characters carry no `Decal`.
 pub fn add_face(dom: &mut WeakDom, head: Ref) {
+    let dynamic = dom.get(head).is_some_and(|h| {
+        h.children()
+            .iter()
+            .any(|c| dom.get(*c).is_some_and(|c| c.class() == "FaceControls"))
+    });
+    if dynamic {
+        return;
+    }
     let face = dom.new_instance("Decal", "face", Some(head));
     let _ = dom.set_property(
         face,
@@ -297,5 +307,15 @@ mod tests {
             face.properties()["Texture"],
             Variant::Content(Content::Uri("rbxasset://textures/face.png".into()))
         );
+    }
+
+    /// A dynamic head's face is its own: no decal goes over it.
+    #[test]
+    fn a_dynamic_head_gets_no_decal_face() {
+        let mut dom = WeakDom::new();
+        let head = dom.new_instance("MeshPart", "Head", None);
+        dom.new_instance("FaceControls", "FaceControls", Some(head));
+        super::add_face(&mut dom, head);
+        assert_eq!(dom.get(head).unwrap().children().len(), 1);
     }
 }
