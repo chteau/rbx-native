@@ -179,6 +179,231 @@ fn ui_scale_multiplies_the_size_and_so_every_descendant_with_it() {
 }
 
 #[test]
+fn ui_scale_scales_offset_sized_and_offset_placed_descendants_about_its_corner() {
+    // The pattern the UI skill teaches: a root authored in reference pixels
+    // with everything inside Offset sized, scaled down for a phone.
+    let (mut dom, gui) = screen_gui();
+    let root = frame(
+        &mut dom,
+        gui,
+        udim2(0.0, 100, 0.0, 50),
+        udim2(0.0, 1280, 0.0, 720),
+    );
+    let scale = component(&mut dom, root, "UIScale");
+    dom.set_property(scale, "Scale", Variant::Float32(0.5))
+        .unwrap();
+    padding(&mut dom, root, 0.0, 20);
+    let button = frame(
+        &mut dom,
+        root,
+        udim2(0.0, 40, 0.0, 60),
+        udim2(0.0, 200, 0.0, 80),
+    );
+    frame(
+        &mut dom,
+        button,
+        udim2(0.5, 0, 0.0, 10),
+        udim2(0.0, 30, 0.0, 30),
+    );
+
+    let rects = rects(&dom);
+    assert_eq!(
+        rects[0],
+        Rect {
+            x: 100.0,
+            y: 50.0,
+            width: 640.0,
+            height: 360.0
+        }
+    );
+    // Padding 20 and position 40/60 are reference pixels too: 10 + 20 and
+    // 10 + 30 past the root's corner.
+    assert_eq!(
+        rects[1],
+        Rect {
+            x: 130.0,
+            y: 90.0,
+            width: 100.0,
+            height: 40.0
+        }
+    );
+    assert_eq!(
+        rects[2],
+        Rect {
+            x: 180.0,
+            y: 95.0,
+            width: 15.0,
+            height: 15.0
+        }
+    );
+}
+
+#[test]
+fn nested_ui_scales_multiply() {
+    let (mut dom, gui) = screen_gui();
+    let outer = frame(
+        &mut dom,
+        gui,
+        udim2(0.0, 0, 0.0, 0),
+        udim2(0.0, 400, 0.0, 400),
+    );
+    let scale = component(&mut dom, outer, "UIScale");
+    dom.set_property(scale, "Scale", Variant::Float32(0.5))
+        .unwrap();
+    let inner = frame(
+        &mut dom,
+        outer,
+        udim2(0.0, 100, 0.0, 100),
+        udim2(0.0, 100, 0.0, 100),
+    );
+    let scale = component(&mut dom, inner, "UIScale");
+    dom.set_property(scale, "Scale", Variant::Float32(2.0))
+        .unwrap();
+    frame(
+        &mut dom,
+        inner,
+        udim2(0.0, 10, 0.0, 0),
+        udim2(0.0, 20, 0.0, 20),
+    );
+
+    let rects = rects(&dom);
+    assert_eq!(
+        rects[1],
+        Rect {
+            x: 50.0,
+            y: 50.0,
+            width: 100.0,
+            height: 100.0
+        }
+    );
+    assert_eq!(
+        rects[2],
+        Rect {
+            x: 60.0,
+            y: 50.0,
+            width: 20.0,
+            height: 20.0
+        }
+    );
+}
+
+#[test]
+fn ui_scale_scales_text_strokes_and_corners_of_the_subtree() {
+    let (mut dom, gui) = screen_gui();
+    let root = frame(
+        &mut dom,
+        gui,
+        udim2(0.0, 0, 0.0, 0),
+        udim2(0.0, 400, 0.0, 200),
+    );
+    let scale = component(&mut dom, root, "UIScale");
+    dom.set_property(scale, "Scale", Variant::Float32(0.5))
+        .unwrap();
+    let label = dom.new_instance("TextLabel", "TextLabel", Some(root));
+    dom.set_property(label, "Size", udim2(0.0, 200, 0.0, 50))
+        .unwrap();
+    dom.set_property(label, "Text", Variant::String("Play".into()))
+        .unwrap();
+    dom.set_property(label, "TextSize", Variant::Float32(40.0))
+        .unwrap();
+    let corner = component(&mut dom, label, "UICorner");
+    dom.set_property(corner, "CornerRadius", udim(0.0, 12))
+        .unwrap();
+    let stroke = component(&mut dom, label, "UIStroke");
+    dom.set_property(stroke, "Thickness", Variant::Float32(4.0))
+        .unwrap();
+    dom.set_property(stroke, "ApplyStrokeMode", Variant::Enum(1))
+        .unwrap();
+
+    let elements = resolve(&screens(&dom), VIEWPORT);
+    let label = &elements[1];
+    assert_eq!(label.rect.width, 100.0);
+    assert_eq!(label.text.as_ref().unwrap().size, 20.0);
+    assert_eq!(label.corner_radii, [6.0; 4]);
+    assert_eq!(label.strokes[0].band[1] - label.strokes[0].band[0], 2.0);
+}
+
+/// One panel of the Studio 0.751 check: a 400x400 frame at (`x`, 40) with
+/// a `UIScale` of `scale`, `UIPadding` 20, a 300x200 card at (40, 60), a
+/// 200x60 label with `TextSize` 40 at (20, 20) and a 60x60 dot at (0.5, 110)
+/// inside it. Returns the card, the label and the dot.
+fn studio_panel(dom: &mut WeakDom, gui: Ref, x: i32, scale: f32) -> [Ref; 3] {
+    let panel = frame(dom, gui, udim2(0.0, x, 0.0, 40), udim2(0.0, 400, 0.0, 400));
+    let ui_scale = component(dom, panel, "UIScale");
+    dom.set_property(ui_scale, "Scale", Variant::Float32(scale))
+        .unwrap();
+    padding(dom, panel, 0.0, 20);
+    let card = frame(
+        dom,
+        panel,
+        udim2(0.0, 40, 0.0, 60),
+        udim2(0.0, 300, 0.0, 200),
+    );
+    let label = dom.new_instance("TextLabel", "Play", Some(card));
+    dom.set_property(label, "Position", udim2(0.0, 20, 0.0, 20))
+        .unwrap();
+    dom.set_property(label, "Size", udim2(0.0, 200, 0.0, 60))
+        .unwrap();
+    dom.set_property(label, "Text", Variant::String("Play".into()))
+        .unwrap();
+    dom.set_property(label, "TextSize", Variant::Float32(40.0))
+        .unwrap();
+    let dot = frame(dom, card, udim2(0.5, 0, 0.0, 110), udim2(0.0, 60, 0.0, 60));
+    [card, label, dot]
+}
+
+#[test]
+fn ui_scale_matches_studio_on_a_padded_panel_at_three_scales() {
+    // `AbsolutePosition`/`AbsoluteSize` printed by Studio 0.751's Command
+    // Bar for the same three panels, and the label's text size from its
+    // `TextBounds` height.
+    let (mut dom, gui) = screen_gui();
+    let panels = [(40, 1.0), (500, 0.5), (760, 1.25)]
+        .map(|(x, scale)| studio_panel(&mut dom, gui, x, scale));
+    let elements = resolve(&screens(&dom), VIEWPORT);
+    let find = |referent: Ref| {
+        elements
+            .iter()
+            .find(|element| element.referent == referent)
+            .unwrap()
+    };
+    let studio = [
+        (
+            [100.0, 120.0, 300.0, 200.0],
+            [120.0, 140.0, 200.0, 60.0],
+            40.0,
+            [250.0, 230.0, 60.0, 60.0],
+        ),
+        (
+            [530.0, 80.0, 150.0, 100.0],
+            [540.0, 90.0, 100.0, 30.0],
+            20.0,
+            [605.0, 135.0, 30.0, 30.0],
+        ),
+        (
+            [835.0, 140.0, 375.0, 250.0],
+            [860.0, 165.0, 250.0, 75.0],
+            50.0,
+            [1022.5, 277.5, 75.0, 75.0],
+        ),
+    ];
+    let rect = |r: [f32; 4]| Rect {
+        x: r[0],
+        y: r[1],
+        width: r[2],
+        height: r[3],
+    };
+    for ([card, label, dot], (card_rect, label_rect, text_size, dot_rect)) in
+        panels.into_iter().zip(studio)
+    {
+        assert_eq!(find(card).rect, rect(card_rect));
+        assert_eq!(find(label).rect, rect(label_rect));
+        assert_eq!(find(label).text.as_ref().unwrap().size, text_size);
+        assert_eq!(find(dot).rect, rect(dot_rect));
+    }
+}
+
+#[test]
 fn a_collapsed_ui_scale_hides_offset_sized_descendants() {
     let (mut dom, gui) = screen_gui();
     let parent = frame(&mut dom, gui, udim2(0.5, 0, 0.5, 0), udim2(0.5, 0, 0.5, 0));

@@ -68,10 +68,36 @@ fn placing_a_box_keeps_it_where_it_is_in_the_mode_asked_for() {
         position: [(0.0, 0); 2],
         size: [(0.0, 0); 2],
         size_scale: 1.0,
+        parent_scale: 1.0,
         size_axes: [0, 1],
     };
     let pixels = place(&member, [10.0, 10.0], [200.0, 100.0], [[false; 2]; 2]);
     assert_eq!(pixels, ([(0.0, 70), (0.0, 30)], [(0.0, 40), (0.0, 20)]));
     let scaled = place(&member, [10.0, 10.0], [200.0, 100.0], [[true; 2]; 2]);
     assert_eq!(scaled, ([(0.35, 0), (0.3, 0)], [(0.2, 0), (0.2, 0)]));
+}
+
+// Under a `UIScale` of 0.5 every offset is drawn at half size, so a box
+// 40x20 on screen, 60 and 30 past the corner, is written twice as big.
+// A scale is a share of the span either way.
+#[test]
+fn a_ui_scale_above_is_divided_back_out_of_the_pixels_written() {
+    let member = Member {
+        rect: Rect {
+            x: 60.0,
+            y: 30.0,
+            w: 40.0,
+            h: 20.0,
+        },
+        anchor: [0.0, 0.0],
+        position: [(0.0, 0); 2],
+        size: [(0.0, 0); 2],
+        size_scale: 1.0,
+        parent_scale: 0.5,
+        size_axes: [0, 1],
+    };
+    let pixels = place(&member, [0.0, 0.0], [200.0, 100.0], [[false; 2]; 2]);
+    assert_eq!(pixels, ([(0.0, 120), (0.0, 60)], [(0.0, 80), (0.0, 40)]));
+    let scaled = place(&member, [0.0, 0.0], [200.0, 100.0], [[true; 2]; 2]);
+    assert_eq!(scaled, ([(0.3, 0), (0.3, 0)], [(0.2, 0), (0.2, 0)]));
 }
