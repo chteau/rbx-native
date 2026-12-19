@@ -7,15 +7,14 @@
 
 use std::sync::Once;
 
-/// The Luau release live Roblox runs, as far as upstream has published it:
-/// Studio 0.751 ships Luau 0.751, which isn't out yet, so this is 0.750, the
-/// newest release (every flag it adds or removes matches Studio's live
-/// settings). Raise it when Roblox and upstream move on.
-pub const LUAU_VERSION: &str = "0.750";
+/// The Luau release live Roblox runs: Studio 0.751 ships Luau 0.751 (every
+/// flag it adds or removes matches Studio's live settings). Raise it when
+/// Roblox and upstream move on.
+pub const LUAU_VERSION: &str = "0.751";
 
 /// Luau's own fast flags (VM, compiler, code generator) that Roblox has on,
 /// from Studio's live settings (`clientsettingscdn.roblox.com`,
-/// `PCStudioApp`) on 2026-12-17. A flag Roblox leaves at its default (off)
+/// `PCStudioApp`) on 2026-12-19. A flag Roblox leaves at its default (off)
 /// is not listed. The allocator's memory-cage flags (`LuauBufferCage`,
 /// `LuauBufferSweep`, `LuauCageSplitData`) are left out on purpose: they
 /// change how pages are laid out, so flipping them while any VM in the
@@ -25,25 +24,33 @@ pub(crate) const ROBLOX_FFLAGS: &[&str] = &[
     "LuauBufferVectorFastcalls",
     "LuauBufferVectorLibrary",
     "LuauCodegenA64AlignTValue",
-    "LuauCodegenExitSyncExpectedTag",
-    "LuauCodegenFastcallAnalysisLimit",
+    "LuauCodegenBufferMergeStrict",
+    "LuauCodegenDseResultTags",
+    "LuauCodegenDseStackRange",
+    "LuauCodegenFastcallArgumentLiveness",
     "LuauCodegenMaterializingInvalidation",
     "LuauCodegenMultiLaneDot",
+    "LuauCodegenNoCondFallbacks",
+    "LuauCodegenNoStringLenSink",
     "LuauCodegenNopPadding",
     "LuauCodegenRuntimeFeedback",
     "LuauCodegenSinkConstantLoads",
+    "LuauCodegenTruthyRestore",
+    "LuauCodegenTypeofVersionTracking",
+    "LuauCodegenUseLinkedReg",
+    "LuauCodegenVmRegEffects",
     "LuauCompileConstantModelIife",
     "LuauCompileConstantRecordFix",
     "LuauCompileRequireNoInline",
     "LuauCompileTableBuiltinsCreateClear",
+    "LuauCompileTableFoldConditionLocals",
     "LuauCoroResumeSpace",
     "LuauCoroWrapFinalizeClear",
     "LuauGcHeapShrinkFix",
     "LuauInlinerNamecallSelfFromMove",
-    "LuauIsYieldableSimplify",
     "LuauNoInline",
     "LuauOptimizeStringGsub",
-    "LuauOptimizeStringSplit",
+    "LuauRbsConfigAliasResolution",
     "LuauSaltedInterningTable",
     "LuauSkipDebugLocked",
 ];
