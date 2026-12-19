@@ -18,6 +18,7 @@ fn placed(id: u32, r: Rect, rotation: f32) -> GuiBox {
         rotation,
         content: Some([r.x, r.y, r.w, r.h]),
         size_scale: 1.0,
+        content_scale: 1.0,
         aspect: false,
     }
 }
@@ -199,6 +200,7 @@ fn member(r: Rect, anchor: [f32; 2], position: Udim2, size: Udim2) -> Member {
         position,
         size,
         size_scale: 1.0,
+        parent_scale: 1.0,
         size_axes: [0, 1],
     }
 }

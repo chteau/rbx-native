@@ -92,7 +92,12 @@ impl Shell {
             .filter_map(|h| {
                 let shift = shift_of(h.referent).filter(|shift| *shift != [0.0, 0.0])?;
                 let moved = position_shift(shift, h.parent_rotation(), h.anchor, [0.0; 2]);
-                let position = shifted_in(h.position, moved, self.ui.unit, h.position_span());
+                let position = shifted_in(
+                    h.position,
+                    h.unscaled(moved),
+                    self.ui.unit,
+                    h.position_span(),
+                );
                 Some((h.referent, "Position", udim2_text(position)))
             })
             .collect();

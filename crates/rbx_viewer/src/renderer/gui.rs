@@ -70,6 +70,9 @@ pub struct GuiBox {
     /// `UIScale`: what the element's resolved `Size` is multiplied by, so
     /// one pixel of `Size` offset is this many pixels on screen.
     pub size_scale: f32,
+    /// Every `UIScale` from this element up, multiplied: how many pixels on
+    /// screen one pixel of a child's `Position` or `Size` offset comes to.
+    pub content_scale: f32,
     /// Whether an enabled `UIAspectRatioConstraint` decides its shape.
     pub aspect: bool,
 }
@@ -626,6 +629,7 @@ impl Gui {
                         rotation: 0.0,
                         content: Some(corners(&frame)),
                         size_scale: 1.0,
+                        content_scale: 1.0,
                         aspect: false,
                     }
                 });
@@ -637,6 +641,7 @@ impl Gui {
                     rotation: element.rotation,
                     content: element.editable.content.as_ref().map(corners),
                     size_scale: element.editable.size_scale,
+                    content_scale: element.editable.content_scale,
                     aspect: element.editable.aspect,
                 }))
                 .collect();
@@ -1076,7 +1081,9 @@ mod tests {
         assert_eq!(placed.referent, card);
         assert_eq!(placed.rect, [0.0, 0.0, 200.0, 120.0], "UIScale doubles it");
         assert_eq!(placed.size_scale, 2.0);
-        assert_eq!(placed.content, Some([10.0, 0.0, 190.0, 120.0]));
+        assert_eq!(placed.content_scale, 2.0);
+        // `UIScale` scales the padding too, like the rest of the subtree.
+        assert_eq!(placed.content, Some([20.0, 0.0, 180.0, 120.0]));
         assert!(!placed.aspect);
     }
 

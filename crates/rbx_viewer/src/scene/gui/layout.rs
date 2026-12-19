@@ -29,6 +29,7 @@ mod rect;
 mod scrolling;
 mod sizing;
 mod table;
+mod uiscale;
 mod walk;
 
 #[allow(unused_imports)]
@@ -119,6 +120,9 @@ pub(crate) struct Editable {
     pub(crate) content: Option<Rect>,
     /// `UIScale`: what this element's resolved `Size` is multiplied by.
     pub(crate) size_scale: f32,
+    /// Every `UIScale` from this element up, multiplied: how many pixels on
+    /// screen one pixel of a child's `Position` or `Size` offset comes to.
+    pub(crate) content_scale: f32,
     /// Whether an enabled `UIAspectRatioConstraint` decides its shape.
     pub(crate) aspect: bool,
 }
@@ -128,6 +132,7 @@ impl Default for Editable {
         Editable {
             content: None,
             size_scale: 1.0,
+            content_scale: 1.0,
             aspect: false,
         }
     }
@@ -330,6 +335,44 @@ pub(in crate::scene::gui) fn emit(
     measure: &mut dyn TextMeasure,
     into: &mut Vec<Element>,
 ) {
+    // A `UIScale` scales the whole subtree: lay it out at the unscaled size,
+    // then scale every pixel of it about the element's top-left corner (see
+    // `uiscale`). A collapsed scale draws only the element itself, below.
+    let Some(scale) = node
+        .constraints
+        .scale
+        .filter(|&scale| scale >= 1e-3 && (scale - 1.0).abs() > 1e-6)
+    else {
+        return emit_local(node, rect, cells, context, measure, into);
+    };
+    let local = uiscale::Local {
+        origin: [rect.x, rect.y],
+        scale,
+    };
+    let cells: Option<Vec<Rect>> =
+        cells.map(|cells| cells.iter().map(|&cell| local.rect_in(cell)).collect());
+    let start = into.len();
+    emit_local(
+        node,
+        local.rect_in(rect),
+        cells.as_deref(),
+        local.context_in(context),
+        measure,
+        into,
+    );
+    for element in &mut into[start..] {
+        local.element(element);
+    }
+}
+
+fn emit_local(
+    node: &Node,
+    rect: Rect,
+    cells: Option<&[Rect]>,
+    context: Context,
+    measure: &mut dyn TextMeasure,
+    into: &mut Vec<Element>,
+) {
     // Settled before the children are placed: an `AutomaticSize` text box
     // grows here, and its children resolve against the grown box.
     let mut rect = rect;
@@ -359,6 +402,7 @@ pub(in crate::scene::gui) fn emit(
                 .is_none()
                 .then(|| sizing::padded(node, &rect)),
             size_scale: node.constraints.scale.unwrap_or(1.0),
+            content_scale: context.scale * node.constraints.scale.unwrap_or(1.0),
             aspect: node.constraints.aspect.is_some(),
         },
         rect,
@@ -434,9 +478,8 @@ pub(in crate::scene::gui) fn emit(
             clip: inner.clip,
         })
         .collect();
-    // A `UIScale` scales the whole subtree, not only this box. Only the
-    // collapsed case is modelled for descendants: a scale tweened up from
-    // (nearly) zero, the usual pop-in, draws nothing until it grows.
+    // A scale tweened up from (nearly) zero, the usual pop-in, draws
+    // nothing under the element until it grows.
     if node
         .constraints
         .scale

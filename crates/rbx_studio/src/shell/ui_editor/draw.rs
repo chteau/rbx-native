@@ -96,6 +96,7 @@ impl Shell {
             position: [(0.0, 0); 2],
             size: [(0.0, 0); 2],
             size_scale: 1.0,
+            parent_scale: container.content_scale,
             size_axes: [0, 1],
         };
         let scaled = [[self.ui.unit == Unit::Scale; 2]; 2];

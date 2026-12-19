@@ -23,6 +23,9 @@ pub(in crate::shell::ui_editor) struct Parent {
     pub(in crate::shell::ui_editor) rect: Rect,
     /// The parent's `AbsoluteRotation`.
     pub(in crate::shell::ui_editor) rotation: f32,
+    /// Every `UIScale` from the parent up: how many pixels on screen one
+    /// pixel of its children's offsets comes to.
+    pub(in crate::shell::ui_editor) scale: f32,
 }
 
 /// One element as a gesture grabbed it: its box as laid out, and the
@@ -95,8 +98,22 @@ impl Held {
     /// What a `Position` scale of 1 comes to on each axis, in pixels: the
     /// parent's content box, or nothing where there is none to measure.
     pub(in crate::shell::ui_editor) fn position_span(&self) -> [f32; 2] {
-        self.parent
-            .map_or([0.0; 2], |parent| [parent.content.w, parent.content.h])
+        self.unscaled(
+            self.parent
+                .map_or([0.0; 2], |parent| [parent.content.w, parent.content.h]),
+        )
+    }
+
+    /// Every `UIScale` above it, the parent's own included.
+    pub(in crate::shell::ui_editor) fn parent_scale(&self) -> f32 {
+        self.parent.map_or(1.0, |parent| parent.scale)
+    }
+
+    /// `pixels` on screen as pixels of its own `Position` and `Size`
+    /// offsets, which the `UIScale`s above it multiply.
+    pub(in crate::shell::ui_editor) fn unscaled(&self, pixels: [f32; 2]) -> [f32; 2] {
+        let scale = self.parent_scale();
+        pixels.map(|length| length / scale)
     }
 
     /// The same for `Size`, each axis measured along the parent axis
@@ -138,6 +155,7 @@ impl Held {
             position: self.position,
             size: self.size,
             size_scale: self.size_scale,
+            parent_scale: self.parent_scale(),
             size_axes: self.size_axes,
         }
     }
@@ -177,6 +195,7 @@ pub(in crate::shell::ui_editor) fn parent_of(
             content: Rect::from_array(placed.content?),
             rect: Rect::of(placed),
             rotation: placed.rotation,
+            scale: placed.content_scale,
         });
     }
     None
