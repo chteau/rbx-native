@@ -118,7 +118,7 @@ print("added", model.Name, "to the kit, footprint", size.X, "x", size.Z)
 - Searching the Creator Store: `search_asset` with `query` (for example "low poly tree"), `assetType` `Model` or `MeshPart`, and `maxResults`; prefer results from verified creators (`verifiedCreatorsOnly: true`) and check what you insert with `inspect_instance`, since free models can carry scripts. Delete any script you did not expect before saving.
 - A model uploaded earlier from this editor (its id is in the Output) inserts the same way, without a second upload.
 
-Generation tools listed for Studio compatibility (`generate_mesh`, `generate_procedural_model`, `generate_material`) answer that they cannot run here; build with parts (`build-modeling`) or import instead.
+Generation tools listed for Studio compatibility (`generate_mesh`, `generate_procedural_model`, `generate_material`) answer that they cannot run here; build with parts (`build-modeling`), model a mesh in Blender (`build-3d-modeling`) or import instead.
 
 ## Don'ts
 

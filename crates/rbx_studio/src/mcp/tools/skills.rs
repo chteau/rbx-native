@@ -16,6 +16,7 @@ const SKILL_NAME: &str = "skill_name";
 
 const FILES: &[&str] = &[
     include_str!("../skills/accessibility.md"),
+    include_str!("../skills/build-3d-modeling.md"),
     include_str!("../skills/animation.md"),
     include_str!("../skills/build-color-and-materials.md"),
     include_str!("../skills/build-importing-assets.md"),
