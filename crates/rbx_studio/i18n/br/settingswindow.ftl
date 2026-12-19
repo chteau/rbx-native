@@ -83,7 +83,7 @@ settingswindow-ai-something-else = un dra bennak all
 
 # Strolladoù ostilhoù
 settingswindow-ai-group-explore = Ergerzhout al lec'h
-settingswindow-ai-group-explore-describe = Klask er wezenn, sellet ouzh perzhioù forzh peseurt istañs, diforc'hañ an aozerioù digor.
+settingswindow-ai-group-explore-describe = Klask er wezenn, sellet ouzh perzhioù forzh peseurt istañs, diforc'hañ an aozerioù digor. Gwiriañ ar UI war ur pellgomz, un tablezenn, un urzhiataer hag ur skinwel.
 settingswindow-ai-group-scripts = Lenn ha kemmañ skriptoù
 settingswindow-ai-group-scripts-describe = Lenn, klask ha grep pep skript. Pep kemm a zo ur bazenn dizober dezhañ e-unan.
 settingswindow-ai-group-luau = Lañsañ Luau
@@ -91,7 +91,7 @@ settingswindow-ai-group-luau-describe = Lañsañ kod el lec'h kemmet, pe e klian
 settingswindow-ai-group-playtest = Amprouiñ
 settingswindow-ai-group-playtest-describe = Loc'hañ ha paouez Play, lenn an Ec'hankad, tapout ar gwelva, lakaat an tudenn da gerzhout, skrivañ ha klikañ.
 settingswindow-ai-group-assets = Danvezioù
-settingswindow-ai-group-assets-describe = Klask er Creator Store, ensoc'hañ patromoù, enporzhiañ restroù patrom ha kitoù CC0 digoust, pellgas ha mirout skeudennoù.
+settingswindow-ai-group-assets-describe = Klask er Creator Store, ensoc'hañ patromoù, enporzhiañ restroù patrom ha kitoù CC0 digoust, pellgas ha mirout skeudennoù. Ensoc'hañ ur rig evel un NPC.
 settingswindow-ai-group-docs = Teulioù ha sturlevrioù Roblox
 settingswindow-ai-group-docs-describe = Lenn pajennoù creator-docs, ha sturlevrioù war ar skriptañ, sevel bedoù, giz an etrefas, ar monedadur, an digonusted ha muioc'h.
 settingswindow-ai-group-snapshots = Pakadurioù

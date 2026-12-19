@@ -21,6 +21,7 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | "script_grep"
         | luau::CONSOLE_OUTPUT
         | luau::SCREEN_CAPTURE
+        | luau::UI_CHECK
         | snapshots::SNAPSHOT
         | snapshots::LIST
         | snapshots::DELETE => vec![ReadPlace],
@@ -33,7 +34,7 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | input::MOUSE => vec![RunCode],
         luau::SAVE_PLACE if has("path") => vec![Files],
         luau::SAVE_PLACE => vec![EditPlace],
-        "insert_asset" => vec![EditPlace],
+        "insert_asset" | "insert_rig" => vec![EditPlace],
         "import_model" if has("path") => vec![EditPlace, CloudUpload, Files],
         "import_model" => vec![EditPlace, CloudUpload],
         "upload_image" => vec![CloudUpload, Files],

@@ -149,6 +149,7 @@ impl Runtime {
         engine::install(&lua, Engine::new(ctx, host.clone()))?;
         lua.set_app_data(selection::Selection::default());
         host::install_require(&lua)?;
+        crate::kits::install(&lua)?;
         // Globals must be installed first: sandboxing freezes them, so no script
         // can change a built-in under another; what a command-bar run assigns
         // lands in the bar's own environment (`Runtime::command_env`).

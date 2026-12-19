@@ -174,6 +174,9 @@ pub(crate) enum Job {
     },
     /// `snapshot`, `restore`, `list_snapshots`, `delete_snapshot`, ours.
     Snapshot(SnapshotJob),
+    /// `ui_check`, ours: the `ScreenGui` named, or every one under
+    /// `StarterGui`.
+    UiCheck { screen: Option<String> },
 }
 
 /// What a snapshot tool asks the shell for. A snapshot is named by its id

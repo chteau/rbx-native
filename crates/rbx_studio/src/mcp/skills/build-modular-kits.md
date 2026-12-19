@@ -7,6 +7,8 @@ description: Kenney-style modular building kits in Roblox: picking one grid and 
 
 A kit is a small set of pieces that all share one grid, one pivot rule and one palette, so any piece snaps to any other. Kenney's kits are a good model of the structure: one kit per theme (City Kit Roads, Commercial and Industrial, Modular Dungeon Kit, Modular Space Kit, Platformer Kit, Nature Kit), each a family of named pieces with a few variants (https://kenney.nl/assets/category:3D). Learn the structure there; build your own pieces.
 
+In `execute_luau`, `rbxnative.build` (walls with openings, `room`, `stairs`, `roof`, `legs`, `placeOn`, `array`) and `rbxnative.check.build` are there for this: build with them and run the checker before calling anything done. The `build-modeling` skill has the API.
+
 ## Pick the grid first
 
 | Kit | Base tile | Wall height | Why |

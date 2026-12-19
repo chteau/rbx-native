@@ -65,7 +65,7 @@ settingswindow-ai-something-else = etwas anderes
 
 # Tool-Gruppen
 settingswindow-ai-group-explore = Ort erkunden
-settingswindow-ai-group-explore-describe = Den Baum durchsuchen, Eigenschaften jeder Instanz untersuchen, offene Editoren unterscheiden.
+settingswindow-ai-group-explore-describe = Den Baum durchsuchen, Eigenschaften jeder Instanz untersuchen, offene Editoren unterscheiden. Die UI auf Handy, Tablet, Desktop und TV prüfen.
 settingswindow-ai-group-scripts = Skripte lesen und bearbeiten
 settingswindow-ai-group-scripts-describe = Jedes Skript lesen, durchsuchen und mit grep prüfen. Jede Änderung ist ein eigener Rückgängig-Schritt.
 settingswindow-ai-group-luau = Luau ausführen
@@ -73,7 +73,7 @@ settingswindow-ai-group-luau-describe = Code im bearbeiteten Ort oder im Client 
 settingswindow-ai-group-playtest = Spieltest
 settingswindow-ai-group-playtest-describe = Spielen starten und stoppen, die Ausgabe lesen, den Viewport aufnehmen, den Charakter bewegen, tippen und klicken.
 settingswindow-ai-group-assets = Assets
-settingswindow-ai-group-assets-describe = Den Creator Store durchsuchen, Modelle einfügen, Modelldateien und kostenlose CC0-Kits importieren, Bilder hochladen und speichern.
+settingswindow-ai-group-assets-describe = Den Creator Store durchsuchen, Modelle einfügen, Modelldateien und kostenlose CC0-Kits importieren, Bilder hochladen und speichern. Ein Rig als NPC einfügen.
 settingswindow-ai-group-docs = Roblox-Doku und Anleitungen
 settingswindow-ai-group-docs-describe = Seiten der creator-docs lesen sowie Anleitungen zu Skripting, Weltenbau, UI-Stil, Monetarisierung, Leistung und mehr.
 settingswindow-ai-group-snapshots = Schnappschüsse

@@ -7,6 +7,8 @@ description: Level design for Roblox worlds: greyboxing first, scale against a 5
 
 Layout first, art last. A level that plays well in grey blocks will look good once dressed; a beautiful level with bad metrics never plays well.
 
+In `execute_luau`, `rbxnative.build` (walls with openings, `room`, `stairs`, `roof`, `legs`, `placeOn`, `array`) and `rbxnative.check.build` are there for this: build with them and run the checker before calling anything done. The `build-modeling` skill has the API.
+
 ## Greybox first
 
 1. Block the whole playable space in plain parts on a grid (Roblox's tutorials snap greybox geometry to 5-stud increments; see https://create.roblox.com/docs/tutorials/curriculums/environmental-art/greybox-your-environment). One flat colour per role: floor, wall, hazard, goal.

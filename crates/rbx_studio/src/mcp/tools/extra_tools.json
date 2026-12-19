@@ -191,5 +191,133 @@
       "idempotentHint": true,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "ui_check",
+    "title": "UI Check",
+    "description": "rbx-native's own tool, not one of Studio's. Lays out and draws every ScreenGui under StarterGui (or the one named) at a phone (844x390 with notch insets), a tablet (1024x768), a desktop (1920x1080) and a TV (1920x1080), through the editor's own GUI layout and painter, and answers with one contact sheet image (a row per ScreenGui, a column per device) plus the problems found: off_screen, small_tap_target (under 44x44 on touch), unsafe_area (a button under the notch or home bar), small_text (under 14 px on touch, 24 px on a TV), overlapping_buttons, and text_tight (text that overflows once it grows 40%, as a translation does). Menus hidden with Visible = false are not drawn: show the one to check first. Run it after every UI change and fix what it reports.",
+    "inputSchema": {
+      "properties": {
+        "screen": {
+          "description": "The name of one ScreenGui under StarterGui to check. Leave out to check every one.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "UI Check",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "insert_rig",
+    "title": "Insert Rig",
+    "description": "rbx-native's own tool, not one of Studio's. The Rig Builder's dummy as a real character: a Model with a Humanoid, HumanoidRootPart, joints (Motor6D or AnimationConstraint, as the place's AvatarJointUpgrade says), the Animate script and a face, standing with its feet at `position`. Use it for every NPC, shopkeeper, enemy or crowd instead of building a person from parts; pose it by playing an animation or setting its joints' Transform, dress it with clothing or accessories after. Answers like insert_asset, with the inserted instance's full path.",
+    "inputSchema": {
+      "properties": {
+        "rigType": {
+          "description": "R15 (default) or R6.",
+          "type": "string",
+          "enum": [
+            "R15",
+            "R6"
+          ]
+        },
+        "body": {
+          "description": "Block (default, the classic blocky dummy), Masculine or Feminine (the Mannequin bodies).",
+          "type": "string",
+          "enum": [
+            "Block",
+            "Masculine",
+            "Feminine"
+          ]
+        },
+        "scale": {
+          "description": "Classic (default), Rthro or RthroSlender proportions. Block is Classic only.",
+          "type": "string",
+          "enum": [
+            "Classic",
+            "Rthro",
+            "RthroSlender"
+          ]
+        },
+        "position": {
+          "description": "[x, y, z] in studs where the soles of the feet stand. Default [0, 0, 0].",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "name": {
+          "description": "The Model's name. Default Rig.",
+          "type": "string"
+        },
+        "colors": {
+          "description": "Body colours as hex strings: skin (head and arms), shirt (torso), pants (legs), or any of head, torso, leftArm, rightArm, leftLeg, rightLeg.",
+          "type": "object",
+          "properties": {
+            "skin": {
+              "type": "string"
+            },
+            "shirt": {
+              "type": "string"
+            },
+            "pants": {
+              "type": "string"
+            },
+            "head": {
+              "type": "string"
+            },
+            "torso": {
+              "type": "string"
+            },
+            "leftArm": {
+              "type": "string"
+            },
+            "rightArm": {
+              "type": "string"
+            },
+            "leftLeg": {
+              "type": "string"
+            },
+            "rightLeg": {
+              "type": "string"
+            }
+          }
+        },
+        "parentPath": {
+          "description": "Where to put it, like game.Workspace.NPCs. Default Workspace.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Insert Rig",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
   }
 ]

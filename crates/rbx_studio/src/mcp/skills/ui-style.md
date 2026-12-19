@@ -9,6 +9,7 @@ The UI you build must look like it belongs to this game and was made on purpose 
 
 | Skill | Use it for |
 | --- | --- |
+| `ui-art-direction` | Read first. The process before any screen: research, the game's Design DNA, its one signature device, HTML mock, measure, critique. Three worked identities |
 | `ui-style-trendy` | The default. What top simulator, tycoon, "Roll a X", obby and hangout games ship: chunky icon buttons, colour-coded nav, title-bar panels |
 | `ui-style-cartoony` | Kid-friendly, playful, loud: thick outlines, bevelled buttons, stroked display type, patterned fills, ribbons |
 | `ui-style-sleek` | Calm, premium, mature: translucent panels, thin type, line icons, lots of space |
@@ -68,6 +69,19 @@ Do not produce this. Every item here is a tell:
 
 Why it fails: it carries no genre, no identity, no depth, and no game feel. Real Roblox UI has outlines, depth (lips, shadows, bevels), icons and item art, colour-coded actions and personality in the type.
 
+## 3b. Make it alive, in whatever style fits
+
+Bold or sober is the audience's call, not a quality level. A pet simulator for kids wants loud outlines, rays and bouncing badges; a horror game, a tactical shooter or a calm story game wants restraint. Both can be alive or dead. What kills a UI is defaults: the first font, the stock radius, a panel that could ship in any game. What makes it alive is intent, in any style:
+
+- **It belongs to this world.** The theme reaches into the UI: a horror inventory on a stained clipboard with a torn edge, a sci-fi HUD with scan lines and a corner bracket, a sakura egg shop with blossoms breaking over the frame. Ask "what would this screen be made of inside the game?" and let the answer shape panels, edges and texture. Diegetic or near-diegetic beats a floating card.
+- **Type with a voice.** The font and its treatment carry the mood: a chunky display font with stroke and gradient for a simulator, a condensed stencil for military, a thin wide face with tracking for a sleek sci-fi menu, a typewriter or hand-written note for horror.
+- **Hierarchy you feel.** The primary action, the rare item, the danger state are louder than everything else, by size, colour, light or motion, in the style's own terms. A sober UI does it with contrast and space; a bold one with rays and rainbow badges.
+- **It answers the player.** Every touch gets feedback at once (hover, press, release), numbers move instead of snapping, a purchase lands with a pop or a click. The feel matches the style: springy for cartoony, crisp and short for sleek, a stutter or flicker for horror.
+- **Motion with a budget.** Idle motion only on what matters (the call to action, a new badge, the rarest item, a warning). Everything else holds still so the moving parts mean something. Pull `ui-style-motion`.
+- **Icons drawn for the game** in the style's language (`ui-style-icons`), never a default glyph set dropped in as-is.
+
+The test before showing a UI: would someone recognise which game it is from a screenshot of the menu alone? If it could belong to any game, it isn't done.
+
 ## 4. Give the game its own identity
 
 The style files describe a family, not a template. Their palettes, button recipes and example layouts are references, the same way a UI artist keeps a mood board. A UI that copies them straight is a reskin, and players notice reskins as fast as they notice the "AI made" card. Every game gets its own look inside the chosen style:
@@ -77,6 +91,8 @@ The style files describe a family, not a template. Their palettes, button recipe
 3. **One signature detail.** Exactly one thing a player would remember: a pattern (stitching, bubbles, hex grid, wood grain, star field), an ornament (a ribbon, a rivet row, a tape strip, a mascot peeking over the title), or a motion quirk (buttons wobble like jelly, the coin counter flips like a scoreboard). One, done well, used in a few places. Three signature details is clutter.
 4. **Its own icons.** Draw the icon set for this game (`ui-style-icons`): the coin carries the game's emblem, the shop icon fits the theme (a cauldron for a witch game, a crate for a military one).
 5. **Beautiful but simple.** Fewer elements, each one finished. Prefer one strong panel with good spacing over many boxes. If a piece has no job, delete it.
+
+For the full process (research, Design DNA, finding the device, the identity board) and three worked examples, read `ui-art-direction`. The device should be a shape or material from the game's world, not a colour, and it has to hold on a second screen with a different job, the HUD as well as the shop.
 
 Write the identity down before building, next to the palette: "base and accent from X, shape idea Y, signature detail Z". The test: could someone look at your UI and tell which reference screenshot or style example it was copied from? If yes, rework it until they could not.
 
@@ -149,6 +165,10 @@ fit()
 - There is no blur-behind-UI. `BlurEffect` in `Lighting` blurs the 3D world only; use it when a menu opens for the sleek "frosted" look.
 - `CanvasGroup` flattens a subtree so `GroupTransparency` fades it as one, and it always clips. Good for fades and for clipping rotated shine strips. Costs texture memory, so do not wrap the whole HUD in one.
 
+### Measured proportions
+
+The numbers measured on professional Roblox UIs (outline, text stroke, cap height, centring, icon fill, corners, gaps, hue count, panel share) are the table in `ui-art-direction`, section 6. Check every mock against it.
+
 ### Fonts that exist
 
 Set `FontFace` with `Font.new(family, weight, style)` or `Font.fromName("FredokaOne")` (maps to `rbxasset://fonts/families/FredokaOne.json`). Families available (source: `reference/engine/datatypes/Font.yaml`):
@@ -172,7 +192,7 @@ Use one display font for headers and buttons and one readable body font. Never A
 
 Robux prices always carry the Robux symbol (draw your own hexagon-style mark in the UI's icon style), never a coin or gem icon; soft-currency prices carry that currency's icon. Mixing them up misleads players about what they pay with.
 
-Every shop item, currency and HUD button needs an icon. Text-only buttons are a tell. If no matching asset exists, draw one with `ui-style-icons` and upload it with `store_image`. Use one icon style across the whole game.
+Every shop item, currency and HUD button needs an icon. Text-only buttons are a tell. Take UI icons from one open-licence icon set picked for the style (`ui-style-icons` lists them), draw only item art and the few icons no set has, and upload with `store_image`. Use one icon style across the whole game.
 
 ## 6. Production bar: hard rules
 
@@ -216,7 +236,7 @@ Use one spacing scale at the 1280x720 reference: **4, 8, 12, 16, 24, 32**. Every
 
 ### Icons and item art are images, never Frames
 
-Never build an icon or item art out of Frames, UICorners and rotated bars. It always reads as stacked rectangles. Author every icon and item illustration as an SVG (`ui-style-icons`), rasterize it to PNG, show it in an `ImageLabel`/`ImageButton`. Item art in a shop tile or detail pane must be a real illustration with a proper silhouette, two-tone shading, a highlight and the style's outline, readable at 32 px.
+Never build an icon or item art out of Frames, UICorners and rotated bars. It always reads as stacked rectangles. Take UI icons from one open-licence set and author item illustrations as SVG (`ui-style-icons`), rasterize them to PNG, show it in an `ImageLabel`/`ImageButton`. Item art in a shop tile or detail pane must be a real illustration with a proper silhouette, two-tone shading, a highlight and the style's outline, readable at 32 px.
 
 ### Motion ships with the UI
 
@@ -309,12 +329,25 @@ Repeat at a phone-sized viewport (Studio's device emulator) and fix every line i
 
 ## 8. Build order
 
+0. Do the art direction (`ui-art-direction`): look at real game UI, write the Design DNA, name the signature device.
+0. Mock it in HTML first and get a yes. Write one HTML file per screen at 1280x720 (and a phone layout at 844x390), every state included (closed, open, hover, pressed, empty, error), using the palette, fonts, spacing and icons you will use in Roblox, positioned in the same Scale/Offset terms you will build with. Screenshot it with a headless browser if one is installed (`chromium --headless --screenshot=shop.png --window-size=1280,720 shop.html`) and show it to the user. No Roblox UI work before they approve it; their corrections go into the Lessons section below. HTML is quick to change and easy to judge, a half-built ScreenGui is neither.
 1. Choose the style and write down: palette (hex), fonts, the corner decision and radius values, the spacing scale, stroke weight, light direction, the signature motion, and the identity from section 4 (palette source, shape idea, signature detail).
 2. Build reusable pieces as functions: `makeButton(color, label, icon)`, `makePanel(title, color)`, `makeCurrency(icon, amount)`. Every button in the game comes from the same function so they match.
-3. Draw the icon set and item art as SVG, rasterize, check each PNG at 32 px (`ui-style-icons`).
+3. Pick the icon set, draw the item art as SVG, rasterize, check each PNG at 32 px (`ui-style-icons`).
 4. Build the HUD, then each menu. Hide menus by default (`Visible = false`) and open them from HUD buttons.
 5. Write the motion LocalScript (`ui-style-motion`).
-6. Run the audit script (section 6), the overlap check (section 7) and the checklist below, then look at it at phone size and play the entrance once.
+6. Run `ui_check` (rbx-native's MCP tool) with each menu shown in turn: it draws every ScreenGui at a phone, a tablet, a desktop and a TV and lists what breaks there (off-screen pieces, tap targets under 44 px, buttons under the notch, text too small or too tight for a translation, overlapping buttons). Fix everything it lists, look at every cell of its contact sheet, then run the audit script (section 6), the overlap check (section 7) and the checklist below, and play the entrance once.
+
+## Lessons
+
+- Mocks that met every measured proportion were still called bland until each was rebuilt around one device from its own world. Measuring prevents ugly, identity prevents generic: `ui-art-direction`.
+- A demo shop with correct UX but a dark navy glass panel, default bold font without stroke, flat green buy buttons and line icons was judged "bland, lifeless, AI slop". It hit most of section 3's tells. The style wasn't the problem, the lack of intent was: section 3b. The same shop done sober would still need the world in it, a typeface with a voice, felt hierarchy and feedback.
+
+Mistakes seen in real UI, each with the fix. Read them first; add one whenever the user corrects a UI.
+
+- Hand-drawn SVG icons came out lopsided, with mixed stroke weights. UI icons come from one open icon set; only item art is drawn.
+- A layout checked at one size broke on a phone: the HUD ran under the thumbstick and text clipped. Check at phone (844x390), tablet (1024x768) and desktop (1920x1080) before showing it.
+- Building straight in Roblox meant several rounds of rework on a shop the user didn't like. Mock in HTML first (step 0) and get a yes.
 
 ## 9. Self-review checklist (run before showing UI)
 

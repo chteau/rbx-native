@@ -12,6 +12,7 @@ mod generate;
 mod images;
 mod import;
 mod insert;
+mod rig;
 mod search;
 
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub(super) fn run(name: &str, arguments: &Value, session: &mut Session) -> Optio
     Some(match name {
         search::NAME => search::run(arguments, session),
         insert::NAME => insert::run(arguments, session),
+        rig::NAME => rig::run(arguments, session),
         import::NAME => import::run(arguments, session),
         images::UPLOAD => images::upload(arguments, session),
         images::STORE => images::store(arguments),
