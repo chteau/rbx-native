@@ -19,10 +19,12 @@ use super::super::play::Phase;
 use super::super::Shell;
 use super::capture;
 use super::snapshots::{Answer, Snapshots};
+use super::ui_check;
 
 const LUAU_DEADLINE: Duration = Duration::from_secs(100);
 const PLAY_DEADLINE: Duration = Duration::from_secs(200);
 pub(super) const CAPTURE_DEADLINE: Duration = Duration::from_secs(20);
+const UI_CHECK_DEADLINE: Duration = Duration::from_secs(90);
 
 /// get_console_output keeps the newest rows whose lengths add up to at
 /// most this many characters, as Studio's does.
@@ -41,6 +43,8 @@ pub(super) enum Wait {
     PlayStart { begun: bool },
     /// screen_capture's steps.
     Capture(capture::Step),
+    /// ui_check's thread.
+    UiCheck(ui_check::Step),
 }
 
 struct Pending {
@@ -218,6 +222,14 @@ impl Shell {
                     "the Local Run didn't answer within 100 s",
                 ),
             },
+            Job::UiCheck { screen } => match ui_check::begin(self.edit_dom(), screen) {
+                Ok(step) => (
+                    Wait::UiCheck(step),
+                    UI_CHECK_DEADLINE,
+                    "ui_check did not finish within 90 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
             Job::Capture { camera } => match self.capture_begin(camera, cx) {
                 Ok(step) => (
                     Wait::Capture(step),
@@ -316,6 +328,7 @@ impl Shell {
                 _ => None,
             },
             Wait::Capture(step) => self.capture_progress(step, cx),
+            Wait::UiCheck(step) => ui_check::progress(step),
         }
     }
 }

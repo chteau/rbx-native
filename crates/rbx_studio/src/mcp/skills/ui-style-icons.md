@@ -1,6 +1,6 @@
 ---
 name: ui-style-icons
-description: Drawing production-quality SVG icons and item art for Roblox UI that match the chosen style (real silhouettes with bezier curves, outline weight, two-tone cel shading, highlight, rounded vs sharp joins, one grid), with worked cartoony egg, military rifle and sleek duotone examples as a quality bar, pattern tiles and 9-slice frames, then rasterizing to PNG, checking at 32 px and uploading through store_image / upload_image.
+description: Icons and item art for Roblox UI drawn for the game in its chosen style (stickers for bold styles, restyled line or duotone for sober ones, never a default glyph set as-is), and hand-drawn SVG item art (real silhouettes with bezier curves, outline weight, two-tone cel shading, highlight, rounded vs sharp joins, one grid), with worked cartoony egg, military rifle and sleek duotone examples as a quality bar, pattern tiles and 9-slice frames, then rasterizing to PNG, checking at 32 px and uploading through store_image / upload_image. Also covers UI illustrations (pets, characters, banners, scenery) painted in the same family, the paint-inside-one-silhouette method, per-family specs, fitting, margins, outline weight by display size, the review sheet and the icon registry.
 ---
 
 # Icons and item art that match the style
@@ -9,12 +9,14 @@ Text-only buttons and emoji icons are a tell of generic UI. Icons built out of F
 
 ## Hard rules
 
+0. **Icons are drawn for this game, in its style.** A default glyph set dropped in unchanged (plain Lucide strokes at the stock weight) reads as a web dashboard in any genre. Bold styles get filled, cel-shaded stickers (thick outline, base, shade, glossy highlight, a slight tilt). Sober styles can be line or duotone icons, but with the game's own weight, corners, colour and one recurring detail (a notch, a worn edge, a glow). An open set (Lucide ISC, Tabler MIT, Phosphor MIT, game-icons.net CC BY 3.0) is fine as a starting silhouette for utility glyphs if you restyle it and credit it; item art is always yours.
 1. **Never build an icon or item art from Frames.** No UICorner blobs, no rotated bars, no stacked rectangles. Always SVG, rasterized to PNG.
 2. **Silhouette first, with real proportions.** Sketch the object's outline as one path with bezier curves (`C`), then add parts. Look up what the object actually looks like and get the proportions right (see the construction notes).
-3. **Two-tone cel shading, a highlight and an outline** on every icon of a filled style. Base fill, one shadow shape that follows the form, one hard highlight, the style's outline. No noisy gradients.
+3. **An icon is a miniature illustration, painted, not assembled.** A filled icon has a silhouette, then local colour, a form shadow, a deep shadow, a light, a glow and a material highlight, all flat shapes, no gradients. One base tone with one automatic shadow crescent reads as low effort however clean it is. The method is in "Paint inside one silhouette" below.
 4. **Readable at 32 px.** Render each icon at 32 px and look at it. If you cannot tell what it is, simplify the shape and thicken the parts.
 5. **One set, one hand.** Same grid, outline weight, light direction, joins and palette on every icon. Joins follow the UI's corner decision: round for rounded UI, miter for sharp UI.
-6. **Item art is bigger than an icon and richer.** A shop tile or detail pane shows the item as an illustration (128 to 256 px on screen), with more shading steps and a ground shadow, never a small icon floating in a big box.
+6. **Illustrations belong to the same family as the icons.** Pets, characters, banners, clouds and other scenery in the UI are painted with the same pipeline, tone ramps, outline colour and light as the icons, or the screen looks like two artists who never met.
+7. **Item art is bigger than an icon and richer.** A shop tile or detail pane shows the item as an illustration (128 to 256 px on screen), with more shading steps and a ground shadow, never a small icon floating in a big box.
 
 ## Construction notes
 
@@ -119,10 +121,74 @@ Sleek icons are line art, but a production set adds one accent fill so they are 
 
 For sleek item art in a shop (not the nav icons), go richer: soft filled shapes in two or three tones of the palette with a gentle highlight, no outline, the same accent colour.
 
+## Paint inside one silhouette
+
+This is the method that took a set from "low effort" to "looks like a pro pack". Build one small pipeline and push every icon of the family through it, so no icon can drift from the spec.
+
+1. **Describe the silhouette** as a few shapes (ellipses, rounded rects, polygons, paths, thick lines for handles). Their union is the object's outline.
+2. **Outline it once, outside only:** draw those shapes in the ink colour with a stroke of `rounding + 2 x outline`, round joins. No inner outlines; inside, forms are separated by tone.
+3. **Make a mask from the same shapes** (white fill, white stroke of `rounding`). A `clipPath` ignores strokes and cannot hold a `<g>`; a `<mask>` gives you the rounded shape.
+4. **Paint freely inside the mask,** back to front, with flat shapes that overlap and spill: they are clipped for you. This is what lets you paint like an illustrator instead of fitting pieces together.
+5. **Add the family light automatically,** the same on every icon: a rim light (the mask minus itself shifted 3 units down-right, white at 0.4) and a core shadow (the mask minus itself shifted 5 units up-left, ink at 0.25).
+6. **Unclipped extras last:** a small outlined twinkle on special items only.
+
+```xml
+<defs>
+  <mask id="m"><g fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round">SHAPES</g></mask>
+  <mask id="rim"><g fill="#fff" stroke="#fff" stroke-width="5">SHAPES</g><g transform="translate(3 3)" fill="#000" stroke="#000" stroke-width="5">SHAPES</g></mask>
+</defs>
+<g fill="#2B2350" stroke="#2B2350" stroke-width="19" stroke-linejoin="round">SHAPES</g>  <!-- outline -->
+<g mask="url(#m)">PAINT LAYERS</g>
+<g mask="url(#rim)"><rect width="128" height="128" fill="#fff" opacity=".4"/></g>
+```
+
+What to paint, per object:
+
+- **A five-tone ramp per colour:** deep shadow, shadow, base, light, glow. Shadows lean cooler and more saturated, lights warmer (gold: `#B9560B #F08A12 #FFC02E #FFDD63 #FFF6C9`). "The same colour, darker" looks flat.
+- **Rounded forms:** paint the shape in the shadow tone, then the same shape a little smaller and pulled up-left in the base tone. The crescent left over is the form shadow. Add a deep shadow sliver at the far edge and one soft light blob near the light.
+- **Depth:** anything with thickness is drawn in three-quarter view. A coin shows its ridged edge, a chest and a gift show a side face in the shadow tone and a top face in the light tone.
+- **Material:** metal gets a hard specular streak and a dark recess; glass gets a long curved sheen and a contact highlight; a gem or star is cut into facets, each one flat tone chosen by which way it faces; wood gets plank lines and rivets; liquid gets a lighter surface band and bubbles.
+- **Recesses and raised parts:** a recess is dark on its top-left wall and lit on its bottom-right wall; a raised part is the reverse.
+- **Characters:** a chin shadow separates head from body without a line; eyes are ink ovals with one large and one small highlight; blush, a belly patch and a far ear or wing one tone darker.
+
+## One written spec per family
+
+Write the spec before drawing, then hold every icon to it. Three families that passed review, for three different games:
+
+| | Sticker (bold, kids) | Sprayed stencil (industrial) | Block print (cosy, sober) |
+| --- | --- | --- | --- |
+| Outline | ink, 7 on 128, outer only | none | none |
+| Shapes | chunky, rounded by 5 | 45 degree cuts, mitred | solid mass, drawing gouged out with round 3 to 5 unit cuts |
+| Colour | five-tone ramps, up to 3 hues | chalk, two greys for far faces, one orange part | one ink over a second colour block |
+| Light | rim and core shadow from top-left | none; depth from the grey far face | none |
+| Signature | twinkle on special items | 5 unit stencil bridges, overspray flecks off one edge | second block printed off register down-right, rough edges, ink flecks |
+| View | three-quarter where there is depth | orthographic | front |
+
+A sober family needs a signature as much as a bold one. Plain one-weight line icons were "missing something" until they became two-colour prints: the wheat block showing along one side, edges roughened with `feTurbulence` plus `feDisplacementMap` (scale 3), and small story details in the second colour (chimney smoke, loaves in the basket). Give a second ink for the other surface (cream on dark, brown on parchment).
+
+## Size, margin and outline weight
+
+- **Fit every icon the same way.** Render, measure the alpha bounding box, scale so the longest side spans 88 percent of the canvas, and move the optical centre (halfway between the box centre and the centre of mass) to the canvas centre. Divide stroke widths by the scale so the outline stays identical across the set. Measure and fit twice.
+- **Never crop.** Keep at least 5 percent of clear canvas on every side. If optical centring pushes a drawing nearer the edge, centre the bounding box instead: margin wins. Check the exported PNG's border pixels are fully transparent, and check it again inside the UI, where a clipping parent, a rotated card or a sparkle outside the body will cut what the canvas did not.
+- **Outline weight follows the display size, not the canvas.** An outline is judged in screen pixels. 7 units on a 128 canvas is 2.6 px on a 48 px icon and 14 px on a 250 px pet, which looks like a different, clumsier artist. Decide the on-screen weight first (2 to 3 px for icons, 5 to 6 px for large art, matching the UI's own strokes) and work back: `units = pixels x canvas / display size`. Art shown at two very different sizes gets two exports with two weights; never one PNG scaled up.
+- Export at 2x the largest display size, and never show art above its export size.
+
+## Review sheet, QC and registry
+
+Before using a set, put it on one sheet: a hero row at 124 px, then every icon at 64, 48 and 32 px on its real surface, the set on its second surface, and one icon in its four states. States are one treatment for the whole family (hover 8 percent brighter and 1.06 scale, pressed 0.94, disabled 40 percent opacity without colour), never redraws. Look at it and reject anything that reads as a placeholder next to its neighbours.
+
+Per icon, record in a table: span, coverage (visual weight), centre offset, margin. Fail on size outside 84 to 92 percent, offset over 3 percent, margin under 5 percent. Rarity is never colour alone: add a frame, badge or mark.
+
+Keep the files in category folders (`Navigation`, `Currency`, `Items`, `Equipment`, `Rewards`, `Progression`, `Status`, `Settings`, `Gameplay`, `Illustration`) and a registry with, per icon: name, purpose, file, source SVG, canvas, origin and licence. One icon per purpose; check where an icon is used before replacing it.
+
+## References and licences
+
+Study shipped packs for their consistency (the public previews of RhosGFX's Vector Icon Pack on itch.io, Kenney's game assets), never their files: look at outline consistency, silhouette, light direction, highlight placement, colour blocking and detail density, and write down the principle. Do not copy a drawing, do not redistribute or feed a bought pack's files into a tool, and record the licence of anything that is not your own work.
+
 ## Rules for a consistent set
 
 1. **One grid**: `viewBox="0 0 128 128"` for cartoony, trendy and pastel, `0 0 48 48` for sleek line icons, a wide box like `0 0 256 96` for weapons. Keep 6 to 8 percent padding so outlines are not clipped.
-2. **One outline weight**: cartoony and trendy 8 to 10 on 128, pastel 4 to 6 in a darker pastel, sleek 2 to 2.5 on 48, military 2 to 3 hairline on 256.
+2. **One outline weight on screen**: set it from the display size (see "Size, margin and outline weight"). As canvas units for art shown at 32 to 64 px: cartoony and trendy 6 to 8 on 128, pastel 4 to 6 in a darker pastel, sleek 2 to 2.5 on 48, military 2 to 3 hairline on 256.
 3. **One light direction**: top-left, on every icon.
 4. **Minimum feature size**: 4 units on a 128 grid (1 px at 32 px). Gaps between parts at least 4 units. Anything smaller disappears; remove it.
 5. **Colour meaning**: coins gold, gems cyan/blue, cash green, close red, settings grey, shop orange, matching the UI palette's hex values.
@@ -156,10 +222,19 @@ return {
 
 Show multi-colour art with `ImageColor3` white. Single-colour line icons can be drawn white and tinted with `ImageColor3`.
 
+## Lessons
+
+- Icons assembled from circles and rounded rects with one automatic shadow were called low effort. The same set painted in layers inside one silhouette (ramps, form shadows, three-quarter view, material highlights) was accepted at once.
+- Pets and clouds left in an older, flatter style next to repainted icons stood out. Illustrations go through the same pipeline as the icons.
+- A pet exported with the icon outline weight had a 14 px outline on screen. Outline weight is set from the display size.
+- Optical centring pushed three icons to within 2 px of their canvas edge. Margin first, then centring.
+- A shop used stock Lucide line icons unchanged and read as a web dashboard. Restyle for the game (rule 0). Keep one grid, one outline weight and one light direction across the set so hand-drawn icons stay consistent.
+- An icon checked only at 256 px was unreadable at 32. Always look at the 32 px render on the real background.
+
 ## What not to do
 
 - Do not build icons from Frames, and do not draw an egg as an ellipse or a weapon as rectangles.
 - Do not mix a cartoony coin with a sleek line bag in one UI.
 - Do not use emoji or Unicode symbols as icons.
-- Do not copy icons from paid packs, free packs or other games, and never download or upload someone else's asset. Draw your own.
+- Do not take icons from paid packs or other games, or from any set whose licence doesn't allow it, and never upload someone else's game assets. Open-licence silhouettes (rule 0) are fine when restyled and credited; item art is your own.
 - Do not upload huge PNGs (over 1024 px) for small icons.

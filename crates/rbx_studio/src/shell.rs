@@ -85,7 +85,7 @@ mod reimport;
 mod reparent;
 mod reveal;
 mod ribbon;
-mod rig;
+pub(crate) mod rig;
 mod roblox_login;
 mod roblox_publish;
 mod roving;

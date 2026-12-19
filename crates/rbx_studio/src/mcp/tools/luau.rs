@@ -17,6 +17,8 @@ pub(super) const CONSOLE_OUTPUT: &str = "get_console_output";
 pub(super) const SCREEN_CAPTURE: &str = "screen_capture";
 /// Not one of Studio's tools: its MCP has no way to save the place.
 pub(super) const SAVE_PLACE: &str = "save_place";
+/// Not one of Studio's tools: lays the UI out at several devices' screens.
+pub(super) const UI_CHECK: &str = "ui_check";
 
 const CAMERA_POSITION: &str = "camera_position";
 const LOOK_AT_POSITION: &str = "look_at_position";
@@ -58,6 +60,14 @@ pub(super) fn save(arguments: &Value, session: &mut Session) -> Outcome {
         Some(_) => return Err("path must be a file path".to_owned()),
     };
     leave(session, Job::Save { path })
+}
+
+pub(super) fn ui_check(arguments: &Value, session: &mut Session) -> Outcome {
+    let screen = super::text_argument(arguments, "screen")
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned);
+    leave(session, Job::UiCheck { screen })
 }
 
 pub(super) fn capture(arguments: &Value, session: &mut Session) -> Outcome {

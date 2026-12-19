@@ -25,6 +25,7 @@ mod jobs;
 mod snapshots;
 #[cfg(test)]
 mod tests;
+mod ui_check;
 
 pub(super) use jobs::Jobs;
 

@@ -19,6 +19,7 @@ mod engine;
 mod game;
 mod hooks;
 mod instance;
+mod kits;
 pub mod leaks;
 mod log_history;
 mod lua_enum;

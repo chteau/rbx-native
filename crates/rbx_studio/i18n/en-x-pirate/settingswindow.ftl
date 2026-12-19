@@ -65,7 +65,7 @@ settingswindow-ai-something-else = somethin’ else
 
 # Tool groups
 settingswindow-ai-group-explore = Explore the place, arr
-settingswindow-ai-group-explore-describe = Scour the tree, inspect any instance’s properties, tell open editors apart.
+settingswindow-ai-group-explore-describe = Scour the tree, inspect any instance’s properties, tell open editors apart. Check the UI on a phone, tablet, desktop an’ TV.
 settingswindow-ai-group-scripts = Read an’ edit scripts
 settingswindow-ai-group-scripts-describe = Read, search an’ grep every script. Each edit be an undo step of its own.
 settingswindow-ai-group-luau = Run Luau, arr
@@ -73,7 +73,7 @@ settingswindow-ai-group-luau-describe = Run code in the edited place, or in a pl
 settingswindow-ai-group-playtest = Playtest
 settingswindow-ai-group-playtest-describe = Start an’ stop Play, read the Output, capture the viewport, walk the character, type an’ click.
 settingswindow-ai-group-assets = Booty (assets)
-settingswindow-ai-group-assets-describe = Plunder the Creator Store, insert models, import model files an’ free CC0 kits, upload an’ store images.
+settingswindow-ai-group-assets-describe = Plunder the Creator Store, insert models, import model files an’ free CC0 kits, upload an’ store images. Drop in a rig as a crewmate.
 settingswindow-ai-group-docs = Roblox docs an’ guides
 settingswindow-ai-group-docs-describe = Read creator-docs pages, an’ guides on scriptin’, buildin’ worlds, UI style, monetization, performance an’ more.
 settingswindow-ai-group-snapshots = Snapshots
