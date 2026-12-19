@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.4.1" date="2026-12-19">
+      <description>
+        <p>Keeps up with Studio 0.751: Luau 0.751, its place files read right, and Team Create joins with its handshake. Dynamic heads animate, with brows, beards and hair following the face. UIScale scales everything under it, like Studio. Local Run is smoother, and active ragdolls work with ball sockets, hinges and AnimationConstraints. The editor uses less memory and GPU. ChangeHistoryService, Terrain, SerializationService and MaterialService work in Edit. AI assistants build better, with build helpers, a build checker, ui_check, insert_rig and new skills.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-16">
       <description>
         <p>Sign in with Roblox replaces the API key. Play no longer freezes the editor: Local Run runs on its own thread, and Server Authority runs in it. Plugin widgets are docks with their toolbars in the Plugins menu, and more real plugins run. Game tests run headless from a terminal or CI with rbxlua test, AI assistants get MCP snapshots, the 3D view works on OpenGL, and Home has Shared with me.</p>
