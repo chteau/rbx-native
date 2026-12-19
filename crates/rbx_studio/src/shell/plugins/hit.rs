@@ -44,6 +44,7 @@ mod tests {
             rotation: 0.0,
             content: None,
             size_scale: 1.0,
+            content_scale: 1.0,
             aspect: false,
         }
     }

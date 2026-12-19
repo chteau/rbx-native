@@ -122,7 +122,8 @@ impl Shell {
                     .iter()
                     .map(|h| {
                         let moved = position_shift(shift, h.parent_rotation(), h.anchor, [0.0; 2]);
-                        let position = shifted_in(h.position, moved, unit, h.position_span());
+                        let position =
+                            shifted_in(h.position, h.unscaled(moved), unit, h.position_span());
                         (h.referent, "Position", udim2_text(position))
                     })
                     .collect();
@@ -192,10 +193,16 @@ impl Shell {
                 let mut writes: Vec<(Ref, &str, String)> = Vec::with_capacity(held.len() * 2);
                 let mut preview = Vec::with_capacity(held.len());
                 for (h, m) in held.iter().zip(&moved) {
-                    // `UIScale` multiplies the whole resolved `Size`, so a
-                    // pixel on screen is less than a pixel of offset.
-                    let offsets = m.grow.map(|grow| grow / h.size_scale);
-                    let position = position_shift(m.centre, h.parent_rotation(), h.anchor, m.grow);
+                    // `UIScale` multiplies the whole resolved `Size`, its own
+                    // and every ancestor's, so a pixel on screen is less than
+                    // a pixel of offset.
+                    let offsets = h.unscaled(m.grow.map(|grow| grow / h.size_scale));
+                    let position = h.unscaled(position_shift(
+                        m.centre,
+                        h.parent_rotation(),
+                        h.anchor,
+                        m.grow,
+                    ));
                     let size = shifted_in(h.size, offsets, unit, h.size_span());
                     let position = shifted_in(h.position, position, unit, h.position_span());
                     writes.push((h.referent, "Size", udim2_text(size)));
@@ -244,7 +251,8 @@ impl Shell {
                     writes.push((h.referent, "Rotation", format!("{rotation}")));
                     if shift != [0.0, 0.0] {
                         let moved = position_shift(shift, h.parent_rotation(), h.anchor, [0.0; 2]);
-                        let position = shifted_in(h.position, moved, unit, h.position_span());
+                        let position =
+                            shifted_in(h.position, h.unscaled(moved), unit, h.position_span());
                         writes.push((h.referent, "Position", udim2_text(position)));
                     }
                 }

@@ -110,6 +110,9 @@ pub(crate) struct Member {
     pub(crate) size: Udim2,
     /// `UIScale`: its resolved `Size` times this is the box drawn.
     pub(crate) size_scale: f32,
+    /// Every `UIScale` above it, its parent's included: one pixel of its
+    /// offsets is this many on screen.
+    pub(crate) parent_scale: f32,
     /// Which of the parent's axes each `Size` scale is taken against,
     /// `SizeConstraint`, `[0, 1]` unless it says otherwise.
     pub(crate) size_axes: [usize; 2],
@@ -162,13 +165,26 @@ pub(crate) fn group(members: &[Member], parent: Option<Rect>) -> Option<Grouping
             .any(|member| member.position[axis].0 != 0.0 || member.size[axis].0 != 0.0)
     });
     let corner = [bounds.x, bounds.y];
+    // The new frame sits beside its members, under the same `UIScale`s.
+    let unscale = first.parent_scale;
+    let extent = extent.map(|extent| extent.map(|length| length / unscale));
     Some(Grouping {
         frame: (
             [0, 1].map(|axis| {
                 let against = extent.map(|extent| extent[axis]);
-                udim(corner[axis] - origin[axis], scaled[axis], against)
+                udim(
+                    (corner[axis] - origin[axis]) / unscale,
+                    scaled[axis],
+                    against,
+                )
             }),
-            [0, 1].map(|axis| udim(size[axis], scaled[axis], extent.map(|extent| extent[axis]))),
+            [0, 1].map(|axis| {
+                udim(
+                    size[axis] / unscale,
+                    scaled[axis],
+                    extent.map(|extent| extent[axis]),
+                )
+            }),
         ),
         members: members
             .iter()
@@ -202,11 +218,15 @@ pub(crate) fn place(
         rect.x + member.anchor[0] * rect.w,
         rect.y + member.anchor[1] * rect.h,
     ];
-    let drawn = [rect.w, rect.h].map(|length| length / member.size_scale);
+    // On screen everything is times the `UIScale`s above it; the values
+    // written are not.
+    let unscale = member.parent_scale;
+    let drawn = [rect.w, rect.h].map(|length| length / member.size_scale / unscale);
+    let extent = extent.map(|length| length / unscale);
     (
         [0, 1].map(|axis| {
             udim(
-                placed[axis] - corner[axis],
+                (placed[axis] - corner[axis]) / unscale,
                 scaled[0][axis],
                 Some(extent[axis]),
             )
