@@ -280,13 +280,13 @@ ship), so run them in a copy of the crate with those modules cut off and
 a `[workspace]` table added: `cargo test --lib wgpu_atlas`, on a machine
 with a GPU. Re-apply both when upgrading with `gpui-pre`.
 
-## `luau0-src` (0.24.3+luau750, MIT, `mlua-rs/luau-src-rs`)
+## `luau0-src` (0.24.4+luau751, MIT, `mlua-rs/luau-src-rs`)
 
 luau0-src 0.24.0+luau747 (its `testcrate` dropped, and its `[workspace]`
 with it) with the Luau sources under `luau/` (`Ast`, `Bytecode`, `CodeGen`,
 `Common`, `Compiler`, `Config`, `Inliner`, `Require`, `VM`) replaced by
-upstream `luau-lang/luau`'s 0.750 release, unmodified, and the version
-raised to 0.24.3+luau750 so mlua-sys's `luau0-src = "0.24.0"` takes it.
+upstream `luau-lang/luau`'s 0.751 release, unmodified, and the version
+raised to 0.24.4+luau751 so mlua-sys's `luau0-src = "0.24.0"` takes it.
 `luau/Custom` (mlua's `luau_setfflag` and two helpers) is luau0-src's own,
 plus `luau_getfflag` and `luau_getfint` in `lflags.cpp`, marked `rbx-native
 patch`, which read a flag back for the Command Bar's `game:GetFastFlag` and
@@ -298,15 +298,16 @@ fast `pcall`/`xpcall` call is only compiled for a global left out of
 `mutableGlobals`. Scripts run in a safe environment, where the fast call
 goes straight to the builtin; `rbx_lua` lists `pcall`/`xpcall` as mutable
 so a call reaches its own `pcall`, which hands scripts a binding error's
-message rather than its error object. And one in `VM/src/lmem.cpp`:
-`luaM_toobig` keeps the old "memory allocation error: block too big",
-which a live Roblox server still gives for `buffer.create(2^30 + 1)`
-(the `ScriptLimits` golden), where upstream 0.749 names the object and
-the limit. Re-apply both on a bump.
+message rather than its error object. Re-apply it on a bump.
+(Up to 0.750 a second patch in `VM/src/lmem.cpp` kept `luaM_toobig`'s old
+"memory allocation error: block too big", which a live Roblox server still
+gives for `buffer.create(2^30 + 1)`, the `ScriptLimits` golden. 0.751 put
+the detailed message behind `LuauToobigErrorDetails`, which Roblox has
+off, so it's gone.)
 Patched in through the root `Cargo.toml`, which also takes `mlua` and
 `mlua-sys` from mlua's master at a pinned commit: no mlua release has the
 Luau 0.747 C API yet (the `integer` type is gone, so the type tags moved),
-and 0.747 to 0.750 changed no `VM` or `Compiler` header.
+and 0.747 to 0.751 changed no `VM` or `Compiler` header.
 
 Why: scripts must parse and run as on live Roblox, the day Roblox turns a
 feature on. `rbx_lua::LUAU_VERSION` records the Luau live Roblox runs, and
@@ -339,7 +340,7 @@ Bumping:
    dock's shim compiles against these headers).
 
 Once an mlua release bundles a Luau at least as new as Roblox's, drop this
-directory and the three patch lines.
+directory and the two patch lines.
 
 ## `rustls` (0.23.44, Apache-2.0/ISC/MIT)
 

@@ -114,7 +114,7 @@ wgpu-hal = { path = "vendor/wgpu-hal" }
 # `rbx_lua::LUAU_VERSION`): mlua's unreleased master is the first with the
 # Luau 0.747 C API (the `integer` type is gone, so the type tags moved), and
 # `vendor/luau0-src` is luau0-src 0.24.0 with its Luau sources swapped for
-# upstream 0.750's. Back to crates.io once mlua releases a Luau >= 0.750.
+# upstream 0.751's. Back to crates.io once mlua releases a Luau >= 0.751.
 mlua = { git = "https://github.com/mlua-rs/mlua", rev = "3c0fd85882" }
 mlua-sys = { git = "https://github.com/mlua-rs/mlua", rev = "3c0fd85882" }
 luau0-src = { path = "vendor/luau0-src" }

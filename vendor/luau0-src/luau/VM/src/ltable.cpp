@@ -34,6 +34,8 @@
 
 #include <string.h>
 
+LUAU_FASTFLAG(LuauNoOverflows)
+
 // Set this to 1 to change the hash function to something different (and possibly trivial). Useful
 // for checking if a Lua program's behavior depends on the hash function.
 #define ALT_HASH_FUNCTION (0)
@@ -42,12 +44,16 @@
 #define MAXBITS 26
 #define MAXSIZE (1 << MAXBITS)
 
+LUAU_FASTFLAGVARIABLE(LuauFastTableClear)
+
 static_assert(offsetof(LuaNode, val) == 0, "Unexpected Node memory layout, pointer cast in gval2slot is incorrect");
 
 // TKey is bitpacked for memory efficiency so we need to validate bit counts for worst case
 static_assert(TKey{{NULL}, {0}, LUA_TDEADKEY, 0}.tt == LUA_TDEADKEY, "not enough bits for tt");
 static_assert(TKey{{NULL}, {0}, LUA_TNIL, MAXSIZE - 1}.next == MAXSIZE - 1, "not enough bits for next");
 static_assert(TKey{{NULL}, {0}, LUA_TNIL, -(MAXSIZE - 1)}.next == -(MAXSIZE - 1), "not enough bits for next");
+
+static_assert(LUA_TNIL == 0, "luaH_clear expects LUA_TNIL to be 0");
 
 // empty hash data points to dummynode so that we can always dereference it
 const LuaNode luaH_dummynode = {
@@ -316,15 +322,32 @@ static int rawfindarray(const LuaTable* t, int startpos, T value, int valuetag)
 
 static LUAU_NOINLINE int rawfindnode(const LuaTable* t, int startpos, const TValue* value)
 {
-    for (int i = startpos;; i++)
+    if (FFlag::LuauNoOverflows)
     {
-        const TValue* e = chainsearchtagged<LUA_TNUMBER>(t, cast_num(i), LUA_TNUMBER);
+        // cast to unsigned to avoid a signed integer overflow
+        for (unsigned i = unsigned(startpos); int(i) > 0; i++)
+        {
+            const TValue* e = chainsearchtagged<LUA_TNUMBER>(t, cast_num(i), LUA_TNUMBER);
 
-        if (ttisnil(e))
-            return 0;
+            if (ttisnil(e))
+                return 0;
 
-        if (luaO_rawequalObj(e, value))
-            return i;
+            if (luaO_rawequalObj(e, value))
+                return i;
+        }
+    }
+    else
+    {
+        for (int i = startpos;; i++)
+        {
+            const TValue* e = chainsearchtagged<LUA_TNUMBER>(t, cast_num(i), LUA_TNUMBER);
+
+            if (ttisnil(e))
+                return 0;
+
+            if (luaO_rawequalObj(e, value))
+                return i;
+        }
     }
 
     return 0;
@@ -1262,9 +1285,19 @@ LuaTable* luaH_clone(lua_State* L, LuaTable* tt)
 void luaH_clear(LuaTable* tt)
 {
     // clear array part
-    for (int i = 0; i < tt->sizearray; ++i)
+    if (FFlag::LuauFastTableClear)
     {
-        setnilvalue(&tt->array[i]);
+        if (tt->sizearray > 0)
+        {
+            memset(tt->array, 0, sizeof(TValue) * tt->sizearray);
+        }
+    }
+    else
+    {
+        for (int i = 0; i < tt->sizearray; ++i)
+        {
+            setnilvalue(&tt->array[i]);
+        }
     }
 
     maybesetaboundary(tt, 0);
@@ -1274,12 +1307,20 @@ void luaH_clear(LuaTable* tt)
     {
         int size = sizenode(tt);
         tt->lastfree = size;
-        for (int i = 0; i < size; ++i)
+
+        if (FFlag::LuauFastTableClear)
         {
-            LuaNode* n = gnode(tt, i);
-            setnilvalue(gkey(n));
-            setnilvalue(gval(n));
-            gnext(n) = 0;
+            memset(tt->node, 0, sizeof(LuaNode) * size);
+        }
+        else
+        {
+            for (int i = 0; i < size; ++i)
+            {
+                LuaNode* n = gnode(tt, i);
+                setnilvalue(gkey(n));
+                setnilvalue(gval(n));
+                gnext(n) = 0;
+            }
         }
     }
 
