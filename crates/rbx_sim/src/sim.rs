@@ -1971,8 +1971,12 @@ impl Simulation {
                 .players
                 .build(&mut dom, self.db, player)
         };
-        if let Some((owner, name, args)) = added {
-            self.fire(Event::Signal { owner, name, args });
+        // Deferred signals see the character already on its spawn.
+        let deferred = crate::players::signals_deferred(&self.dom.borrow());
+        if !deferred {
+            if let Some((owner, name, args)) = added.clone() {
+                self.fire(Event::Signal { owner, name, args });
+            }
         }
         {
             let mut dom = self.dom.borrow_mut();
@@ -1980,6 +1984,11 @@ impl Simulation {
                 .borrow_mut()
                 .players
                 .place(&mut dom, self.db, player);
+        }
+        if deferred {
+            if let Some((owner, name, args)) = added {
+                self.fire(Event::Signal { owner, name, args });
+            }
         }
         // Placing fires its own events (the character's Workspace.ChildAdded,
         // the PlayerGui's copies arriving), so a script waiting on them goes on.
