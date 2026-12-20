@@ -82,9 +82,9 @@ fn main() -> Result<(), String> {
             .map_or("?".into(), |b| (b >> 20).to_string()),
     );
     println!(
-        "| view | step ms | worst step ms | patch ms | draw CPU ms | GPU wait ms | frame ms | colour draws | colour triangles | shadow draws | shadow triangles |"
+        "| view | step ms | worst step ms | patch ms | draw CPU ms | GPU wait ms | frame ms | mean frame ms | worst frame ms | colour draws | colour triangles | shadow draws | shadow triangles |"
     );
-    println!("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+    println!("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
     for (index, name) in NAMES.into_iter().enumerate() {
         let mut phases = [const { Vec::new() }; 5];
         let (mut colour, mut shadow, mut redraws) = (Drawn::default(), Drawn::default(), 0u64);
@@ -141,13 +141,15 @@ fn main() -> Result<(), String> {
             )?;
         }
         let per = |n: u64| n / u64::from(args.frames);
-        let worst = phases[0]
-            .iter()
-            .max()
-            .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        let ms = |d: &Duration| d.as_secs_f64() * 1000.0;
+        let worst = phases[0].iter().max().map_or(0.0, ms);
+        // The frame's tail, not only its middle: a refill or an upload a
+        // few frames in a second is a hitch the median never shows.
+        let mean = phases[4].iter().map(ms).sum::<f64>() / phases[4].len().max(1) as f64;
+        let worst_frame = phases[4].iter().max().map_or(0.0, ms);
         let [step, patch, cpu, gpu, total] = phases.map(median);
         println!(
-            "| {name} | {step:.2} | {worst:.2} | {patch:.2} | {cpu:.2} | {gpu:.2} | {total:.2} | {} | {} | {} | {} |",
+            "| {name} | {step:.2} | {worst:.2} | {patch:.2} | {cpu:.2} | {gpu:.2} | {total:.2} | {mean:.2} | {worst_frame:.2} | {} | {} | {} | {} |",
             per(colour.draws.into()),
             per(colour.triangles),
             u64::from(shadow.draws) / redraws.max(1),

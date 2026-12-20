@@ -147,3 +147,49 @@ fn a_part_in_the_open_leaves_no_dark_rim_at_its_foot() {
         assert_eq!(at(&texels, origin, Vec3::new(x, 2.0, 0.0)).0, 255, "{x}");
     }
 }
+
+/// Ten-storey blocks of floors and walls a hundred studs apart, around the
+/// camera: what a big city puts in the grid.
+fn city() -> Vec<Blocker> {
+    let mut blockers = Vec::new();
+    for bx in 0..6 {
+        for bz in 0..6 {
+            for q in 0..4 {
+                let cx = bx as f32 * 100.0 - 300.0 + (q % 2) as f32 * 40.0;
+                let cz = bz as f32 * 100.0 - 300.0 + (q / 2) as f32 * 40.0;
+                for floor in 0..10 {
+                    let y = 1.0 + floor as f32 * 10.0;
+                    blockers.push(block(
+                        Vec3::new(cx, y + 1.0, cz),
+                        Vec3::new(30.0, 2.0, 30.0),
+                    ));
+                    for (dx, dz, sx, sz) in [
+                        (14.5, 0.0, 1.0, 30.0),
+                        (-14.5, 0.0, 1.0, 30.0),
+                        (0.0, 14.5, 28.0, 1.0),
+                        (0.0, -14.5, 28.0, 1.0),
+                    ] {
+                        let at = Vec3::new(cx + dx, y + 6.0, cz + dz);
+                        blockers.push(block(at, Vec3::new(sx, 8.0, sz)));
+                    }
+                }
+            }
+        }
+    }
+    blockers
+}
+
+// Pinned to what the grid held before its walk was made faster: a fill
+// may get quicker, never different, a byte anywhere would show as a seam.
+#[test]
+fn a_city_fills_byte_for_byte_as_it_always_has() {
+    let occupancy = Occupancy::build(origin_for(Vec3::new(10.0, 5.0, 10.0)), &city());
+    let fnv = |bytes: &[u8]| {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    };
+    assert_eq!(fnv(&texels(&occupancy, SUN)), 0x6185_282a_df9b_a7f6);
+    let low = Vec3::new(0.9, 0.2, 0.1);
+    assert_eq!(fnv(&texels(&occupancy, low)), 0x7ebb_b878_1078_16ba);
+}

@@ -11,6 +11,7 @@
 //! stale; only its contents and where it sits move.
 
 use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use glam::Vec3;
 
@@ -31,7 +32,9 @@ const LAMP_TURNED: f32 = 0.9995;
 /// Frames a part or light edit waits before the grid is refilled for it. A
 /// fill costs some 20 ms around a busy camera (a 14k-part city), so a part
 /// being dragged, or a light a script moves, refills it a few times a second
-/// rather than every frame.
+/// rather than every frame, and off the frame's own thread: in a playtest
+/// something always moves, a character at least, and a frame that waited on
+/// those refills hitched several times a second.
 const EDIT_REFILL_FRAMES: u32 = 8;
 
 pub(super) struct SkyGrid {
@@ -53,6 +56,16 @@ pub(super) struct SkyGrid {
     /// unread (under `Future`) and so open everywhere.
     lights: Option<Vec<LocalLight>>,
     shares: Vec<u8>,
+    /// A refill on its own thread, landing on a later frame.
+    job: Option<Receiver<Filled>>,
+}
+
+/// What a refill worked out for the grid at `origin`, lit from `toward`.
+struct Filled {
+    origin: Vec3,
+    toward: Vec3,
+    occupancy: Occupancy,
+    sky: Vec<u8>,
 }
 
 impl SkyGrid {
@@ -83,6 +96,7 @@ impl SkyGrid {
             sky: Vec::new(),
             lights: None,
             shares: Vec::new(),
+            job: None,
         };
         grid.rebuild(scene);
         grid
@@ -101,18 +115,35 @@ impl SkyGrid {
         // A new scene is filled for on its first frame, not after the wait
         // an edit gets.
         self.placed = None;
+        self.job = None;
     }
 
     pub(super) fn sync(&mut self, part: &Part) {
-        let changed = match blocker(part) {
-            Some(blocker) => self.blockers.insert(part.id, blocker) != Some(blocker),
-            None => self.blockers.remove(&part.id).is_some(),
+        let new = blocker(part);
+        let old = match new {
+            Some(blocker) => self.blockers.insert(part.id, blocker),
+            None => self.blockers.remove(&part.id),
         };
-        self.stale |= changed;
+        if old != new {
+            self.stale |= self.inside(old) || self.inside(new);
+        }
     }
 
     pub(super) fn remove(&mut self, id: PartId) {
-        self.stale |= self.blockers.remove(&id).is_some();
+        let old = self.blockers.remove(&id);
+        self.stale |= self.inside(old);
+    }
+
+    /// Whether `blocker` reaches into the grid where it stands: one that
+    /// doesn't changes no voxel of it, so a part moving out past it costs
+    /// no refill.
+    fn inside(&self, blocker: Option<Blocker>) -> bool {
+        match (blocker, self.placed) {
+            (Some(blocker), Some((origin, _))) => {
+                blocker.overlaps_box(origin, origin + skylight::extent())
+            }
+            _ => false,
+        }
     }
 
     /// Moves and refills the grid if the camera at `eye` has left its middle,
@@ -130,13 +161,16 @@ impl SkyGrid {
         let toward = toward.normalize_or(Vec3::Y);
         self.since_fill = self.since_fill.saturating_add(1);
         let settled = self.since_fill >= EDIT_REFILL_FRAMES;
+        let landed = self.land();
+        // Placing the grid (the first frame, or the camera leaving its
+        // middle) fills it at once, the frame needs it where it looks; a
+        // refill where it stands keeps the old one until the new one lands.
         let (origin, filled) = match self.placed {
             Some((origin, lamp)) if centred(origin, eye) => {
                 if (self.stale && settled) || lamp.dot(toward) < LAMP_TURNED {
-                    self.fill_sky(origin, toward);
-                    (origin, true)
+                    (origin, self.refill(origin, toward) || landed)
                 } else {
-                    (origin, false)
+                    (origin, landed)
                 }
             }
             _ => {
@@ -172,18 +206,84 @@ impl SkyGrid {
     }
 
     fn fill_sky(&mut self, origin: Vec3, toward: Vec3) {
-        let extent = skylight::extent();
-        let max = origin + extent;
-        let occupancy = Occupancy::build(
+        let occupancy = Occupancy::build(origin, &self.overlapping(origin));
+        let sky = skylight::texels(&occupancy, toward);
+        self.take(Filled {
             origin,
-            self.blockers
-                .values()
-                .filter(|blocker| blocker.overlaps_box(origin, max)),
-        );
-        self.sky = skylight::texels(&occupancy, toward);
-        self.occupancy = Some(occupancy);
-        self.placed = Some((origin, toward));
+            toward,
+            occupancy,
+            sky,
+        });
+        // Whatever was on its way is older than this.
+        self.job = None;
         self.stale = false;
+    }
+
+    /// Starts a refill of the grid at `origin` on a thread of its own,
+    /// unless one is already under way; `true` when it filled here and now
+    /// instead, where no thread can be started (the browser build).
+    fn refill(&mut self, origin: Vec3, toward: Vec3) -> bool {
+        if self.job.is_some() {
+            return false;
+        }
+        let blockers = self.overlapping(origin);
+        let (send, job) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("rbxview sky grid".into())
+            .spawn(move || {
+                let occupancy = Occupancy::build(origin, &blockers);
+                let sky = skylight::texels(&occupancy, toward);
+                // A grid placed again since has hung up: nothing to do.
+                let _ = send.send(Filled {
+                    origin,
+                    toward,
+                    occupancy,
+                    sky,
+                });
+            });
+        if spawned.is_err() {
+            self.fill_sky(origin, toward);
+            return true;
+        }
+        self.job = Some(job);
+        self.stale = false;
+        false
+    }
+
+    /// Takes a refill that finished since the last frame; `true` if one did.
+    fn land(&mut self) -> bool {
+        let Some(job) = &self.job else {
+            return false;
+        };
+        match job.try_recv() {
+            Ok(filled) => {
+                self.job = None;
+                self.take(filled);
+                true
+            }
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.job = None;
+                self.stale = true;
+                false
+            }
+        }
+    }
+
+    fn take(&mut self, filled: Filled) {
+        self.sky = filled.sky;
+        self.occupancy = Some(filled.occupancy);
+        self.placed = Some((filled.origin, filled.toward));
+    }
+
+    /// The blockers that reach into the grid at `origin`.
+    fn overlapping(&self, origin: Vec3) -> Vec<Blocker> {
+        let max = origin + skylight::extent();
+        self.blockers
+            .values()
+            .filter(|blocker| blocker.overlaps_box(origin, max))
+            .copied()
+            .collect()
     }
 
     fn fill_shares(&mut self, origin: Vec3, lights: Option<&[LocalLight]>) {
@@ -239,4 +339,81 @@ fn blocker(part: &Part) -> Option<Blocker> {
     }
     let placement = part.placement();
     Blocker::new(placement.model, placement.size, part.alpha)
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Mat4;
+    use rbx_reflection::ReflectionDatabase;
+
+    use super::*;
+
+    fn spawn() -> Part {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tests/TestPlace.rbxl");
+        let dom = rbx_binary::deserialize(&std::fs::read(path).expect("fixture")).expect("parses");
+        let scene = Scene::from_dom(&dom, &ReflectionDatabase::embedded()).expect("scene");
+        *scene
+            .parts()
+            .iter()
+            .find(|part| blocker(part).is_some() && part.placement().size.max_element() < 100.0)
+            .expect("a small part that blocks light")
+    }
+
+    // A part moving about a few thousand studs off, out past the grid, can
+    // change none of its voxels: no refill for it. One moving inside does.
+    #[test]
+    fn only_a_part_moving_inside_the_grid_refills_it() {
+        let Some((device, queue)) = crate::gpu::for_tests() else {
+            return;
+        };
+        let empty = Scene::from_dom(&rbx_dom::WeakDom::new(), &ReflectionDatabase::embedded())
+            .expect("scene");
+        let mut grid = SkyGrid::new(&device, &empty);
+        grid.update(&queue, Vec3::ZERO, Vec3::Y, None);
+
+        let mut far = spawn();
+        far.transform = Mat4::from_translation(Vec3::new(5000.0, 0.0, 0.0));
+        grid.sync(&far);
+        far.transform = Mat4::from_translation(Vec3::new(5000.0, 10.0, 0.0));
+        grid.sync(&far);
+        grid.remove(far.id);
+        assert!(!grid.stale);
+
+        let mut near = far;
+        near.transform = Mat4::from_translation(Vec3::new(0.0, 10.0, 0.0));
+        grid.sync(&near);
+        assert!(grid.stale);
+    }
+
+    // A part moved inside the grid is refilled for on a thread of its own:
+    // the frame that starts it goes on with the old grid, and a later one
+    // takes the new.
+    #[test]
+    fn a_refill_lands_on_a_later_frame() {
+        let Some((device, queue)) = crate::gpu::for_tests() else {
+            return;
+        };
+        let empty = Scene::from_dom(&rbx_dom::WeakDom::new(), &ReflectionDatabase::embedded())
+            .expect("scene");
+        let mut grid = SkyGrid::new(&device, &empty);
+        grid.update(&queue, Vec3::ZERO, Vec3::Y, None);
+        let before = grid.sky.clone();
+
+        let mut roof = spawn();
+        roof.transform = Mat4::from_translation(Vec3::new(0.0, 20.0, 0.0));
+        grid.sync(&roof);
+        for _ in 0..EDIT_REFILL_FRAMES {
+            grid.update(&queue, Vec3::ZERO, Vec3::Y, None);
+        }
+        assert!(grid.job.is_some(), "the refill runs off the frame");
+        assert_eq!(grid.sky, before, "and the frame keeps the old grid");
+
+        let waited = std::time::Instant::now();
+        while grid.job.is_some() && waited.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            grid.update(&queue, Vec3::ZERO, Vec3::Y, None);
+        }
+        assert_ne!(grid.sky, before, "the roof shades the grid once it lands");
+    }
 }

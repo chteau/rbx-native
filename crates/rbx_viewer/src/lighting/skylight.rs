@@ -233,7 +233,22 @@ fn propagate(occupancy: &Occupancy, toward: Vec3) -> Vec<f32> {
         _ => (0, 1),
     };
     let forward = step[axis] > 0.0;
-    let mut light = vec![0.0f32; occupancy.masks.len()];
+    let strides = [1, DIMS[0], DIMS[0] * DIMS[1]];
+    // Where each row and each column of a slice reads the slice before it,
+    // and with what weights: the same for every slice, so worked out once.
+    let taps = |n: usize, along: f32| -> Vec<(i64, f32, f32)> {
+        (0..n)
+            .map(|i| {
+                let p = i as f32 + along;
+                let p0 = p.floor();
+                let f = p - p0;
+                (p0 as i64, 1.0 - f, f)
+            })
+            .collect()
+    };
+    let (rows, columns) = (taps(DIMS[b], step[b]), taps(DIMS[c], step[c]));
+    let masks = &occupancy.masks;
+    let mut light = vec![0.0f32; masks.len()];
     let slices: Box<dyn Iterator<Item = usize>> = if forward {
         Box::new((0..DIMS[axis]).rev())
     } else {
@@ -241,49 +256,39 @@ fn propagate(occupancy: &Occupancy, toward: Vec3) -> Vec<f32> {
     };
     for slice in slices {
         let next = slice as i64 + if forward { 1 } else { -1 };
-        for j in 0..DIMS[c] {
-            for i in 0..DIMS[b] {
-                let mut at = [0usize; 3];
-                at[axis] = slice;
-                at[b] = i;
-                at[c] = j;
-                let own = occupancy.mask(at[0], at[1], at[2]);
-                if blocks(own, leaving) {
+        let edge = next < 0 || next >= DIMS[axis] as i64;
+        let (base, before) = (slice * strides[axis], next.max(0) as usize * strides[axis]);
+        for (j, &(c0, wc0, wc1)) in columns.iter().enumerate() {
+            for (i, &(b0, wb0, wb1)) in rows.iter().enumerate() {
+                let at = base + i * strides[b] + j * strides[c];
+                if blocks(masks[at], leaving) {
                     continue;
                 }
-                if next < 0 || next >= DIMS[axis] as i64 {
-                    light[index(at[0], at[1], at[2])] = 1.0;
+                if edge {
+                    light[at] = 1.0;
                     continue;
                 }
-                let pb = i as f32 + step[b];
-                let pc = j as f32 + step[c];
-                let (b0, c0) = (pb.floor(), pc.floor());
-                let (fb, fc) = (pb - b0, pc - c0);
                 let mut sum = 0.0;
-                for (db, wb) in [(0, 1.0 - fb), (1, fb)] {
-                    for (dc, wc) in [(0, 1.0 - fc), (1, fc)] {
+                for (db, wb) in [(0, wb0), (1, wb1)] {
+                    for (dc, wc) in [(0, wc0), (1, wc1)] {
                         let weight = wb * wc;
                         if weight <= 0.0 {
                             continue;
                         }
-                        let nb = b0 as i64 + db;
-                        let nc = c0 as i64 + dc;
+                        let (nb, nc) = (b0 + db, c0 + dc);
                         if nb < 0 || nc < 0 || nb >= DIMS[b] as i64 || nc >= DIMS[c] as i64 {
                             sum += weight;
                             continue;
                         }
-                        let mut near = [0usize; 3];
-                        near[axis] = next as usize;
-                        near[b] = nb as usize;
-                        near[c] = nc as usize;
-                        let mask = occupancy.mask(near[0], near[1], near[2]);
+                        let near = before + nb as usize * strides[b] + nc as usize * strides[c];
+                        let mask = masks[near];
                         if blocks(mask, entering) || blocks(mask, leaving) {
                             continue;
                         }
-                        sum += weight * light[index(near[0], near[1], near[2])];
+                        sum += weight * light[near];
                     }
                 }
-                light[index(at[0], at[1], at[2])] = sum;
+                light[at] = sum;
             }
         }
     }
@@ -312,23 +317,26 @@ fn walled_off(mask: u8, toward: Vec3) -> bool {
 /// `values` blurred along x (`axis` 0) or z (2) with [`SKY_SPREAD`], what
 /// lies past the grid's side counting as open sky.
 fn spread(values: &[f32], axis: usize) -> Vec<f32> {
-    let reach = (SKY_SPREAD.len() / 2) as i64;
+    let reach = SKY_SPREAD.len() / 2;
     let stride = if axis == 0 { 1 } else { DIMS[0] * DIMS[1] };
     let mut out = vec![0.0; values.len()];
-    for (i, value) in out.iter_mut().enumerate() {
-        let along = (if axis == 0 { i % DIMS[0] } else { i / stride }) as i64;
-        *value = SKY_SPREAD
-            .iter()
-            .enumerate()
-            .map(|(k, weight)| {
-                let at = along + k as i64 - reach;
-                if at < 0 || at >= DIMS[axis] as i64 {
-                    return *weight;
+    for z in 0..DIMS[2] {
+        for y in 0..DIMS[1] {
+            for x in 0..DIMS[0] {
+                let i = index(x, y, z);
+                let along = if axis == 0 { x } else { z };
+                let mut sum = 0.0;
+                for (k, weight) in SKY_SPREAD.iter().enumerate() {
+                    sum += match (along + k).checked_sub(reach) {
+                        Some(at) if at < DIMS[axis] => {
+                            weight * values[i + at * stride - along * stride]
+                        }
+                        _ => *weight,
+                    };
                 }
-                let offset = (at - along) * stride as i64;
-                weight * values[(i as i64 + offset) as usize]
-            })
-            .sum();
+                out[i] = sum;
+            }
+        }
     }
     out
 }
