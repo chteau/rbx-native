@@ -59,6 +59,16 @@ end)
 print("preloaded", preloaded.IsLoaded, wrapped.IsLoaded)
 "#;
 
+/// The network, as far as the asset cache goes: what it fetches is kept
+/// (a bare `MemoryFetcher`'s made-up assets are not).
+struct Network(MemoryFetcher);
+
+impl rbx_assets::AssetFetcher for Network {
+    fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {
+        self.0.fetch_id(id)
+    }
+}
+
 #[test]
 fn an_image_label_is_loaded_once_its_image_decodes() {
     let dir = std::env::temp_dir().join(format!("rbx_sim_images_{}", std::process::id()));
@@ -100,7 +110,7 @@ fn an_image_label_is_loaded_once_its_image_decodes() {
     dom.take_changes();
 
     let mut session = Session::new(dom).unwrap();
-    session.set_fetcher(Arc::new(fetcher));
+    session.set_fetcher(Arc::new(Network(fetcher)));
     session.set_services(rbx_lua::server::Services::default());
     session.start();
     session.join("Player1", -1, None).expect("joins");
