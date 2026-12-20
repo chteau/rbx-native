@@ -1502,10 +1502,14 @@ impl World {
 
     fn add_assembly(&mut self, parts: &[PartData], member: &[usize], groups: &CollisionGroups) {
         let anchored = member.iter().any(|&i| parts[i].anchored);
-        let referents: Vec<Ref> = member.iter().map(|&i| parts[i].referent).collect();
+        let root = root_part(parts, member);
+        // Root part first: its network owner is the assembly's.
+        let referents: Vec<Ref> = std::iter::once(root)
+            .chain(member.iter().copied().filter(|&i| i != root))
+            .map(|i| parts[i].referent)
+            .collect();
         let remote = !anchored && self.shared.borrow().ownership.remote(&referents);
         let client = self.shared.borrow().players.client;
-        let root = root_part(parts, member);
         let root_pose = pose_of(&parts[root].cframe);
         let builder = if anchored {
             RigidBodyBuilder::fixed()
@@ -1687,8 +1691,10 @@ impl World {
     }
 
     /// Hands assemblies to and from other peers as ownership changed:
-    /// a remote one is kinematic, moved where replication puts it.
-    pub fn sync_ownership(&mut self) {
+    /// a remote one is kinematic, moved where replication puts it. One
+    /// taken over carries on at the velocities its last owner gave it
+    /// (replicated into `dom`), as Roblox hands over a moving assembly.
+    pub fn sync_ownership(&mut self, dom: &WeakDom, db: &ReflectionDatabase) {
         let shared = self.shared.clone();
         let shared = shared.borrow();
         for &i in &self.free {
@@ -1711,6 +1717,12 @@ impl World {
                 },
                 true,
             );
+            if let (false, Some(&part)) = (remote, assembly.parts.first()) {
+                let velocity = |name| Vector::from(crate::humanoid::vector(dom, db, part, name));
+                body.set_linvel(velocity("AssemblyLinearVelocity"), true);
+                body.set_angvel(velocity("AssemblyAngularVelocity"), true);
+                body.set_angular_damping(ANGULAR_DAMPING);
+            }
             for collider in body.colliders().to_vec() {
                 if let Some(c) = self.colliders.get_mut(collider) {
                     c.set_active_collision_types(collision_types(remote, client));
@@ -1727,7 +1739,14 @@ impl World {
             .is_some_and(|p| self.assemblies[p.assembly].remote)
     }
 
-    /// The parts of every unanchored assembly.
+    /// The parts of the assembly `part` is in, its root part first.
+    pub fn assembly_parts(&self, part: Ref) -> &[Ref] {
+        self.parts
+            .get(&part)
+            .map_or(&[], |p| &self.assemblies[p.assembly].parts)
+    }
+
+    /// The parts of every unanchored assembly, its root part first.
     pub fn unanchored(&self) -> Vec<Vec<Ref>> {
         self.unanchored_assemblies()
             .map(|a| a.parts.clone())

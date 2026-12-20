@@ -1,0 +1,161 @@
+//! Vehicles: a seated character rides its seat's assembly, and one
+//! assembly has one network owner whatever is welded into it.
+
+use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_sim::{conformance, Peer, Session};
+
+mod common;
+
+const FLOOR: &str = "local floor = Instance.new('Part') floor.Anchored = true \
+     floor.Size = Vector3.new(400, 1, 400) floor.Position = Vector3.new(0, -0.5, 0) floor.Parent = workspace \
+     local player = game:GetService('Players'):GetPlayers()[1] \
+     or game:GetService('Players').PlayerAdded:Wait() \
+     local character = player.Character or player.CharacterAdded:Wait() ";
+
+fn service(dom: &WeakDom, class: &str) -> Ref {
+    dom.root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == class))
+        .unwrap_or_else(|| panic!("no {class}"))
+}
+
+fn session(server: &str, client: &str) -> Session {
+    let mut dom = conformance::bare_place();
+    let sss = service(&dom, "ServerScriptService");
+    let script = dom.new_instance("Script", "Server", Some(sss));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(format!("{FLOOR}{server}")),
+    );
+    let starter_player = service(&dom, "StarterPlayer");
+    let starter = dom.get(starter_player).unwrap().children()[0];
+    let local = dom.new_instance("LocalScript", "Client", Some(starter));
+    let _ = dom.set_property(local, "Source", Variant::String(client.into()));
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", -1, None).expect("joins");
+    session
+}
+
+fn run(session: &mut Session, frames: usize) -> Vec<(Peer, String)> {
+    let mut lines = Vec::new();
+    for _ in 0..frames {
+        session.step();
+        for (peer, output) in session.take_output() {
+            lines.extend(
+                output
+                    .lines()
+                    .iter()
+                    .filter(|l| !common::animation_warning(l))
+                    .map(|l| (peer, l.clone())),
+            );
+        }
+    }
+    lines
+}
+
+fn has(lines: &[(Peer, String)], peer: Peer, text: &str) -> bool {
+    lines.iter().any(|(p, l)| *p == peer && l == text)
+}
+
+const LIFT: &str = "local lift = Instance.new('Part') lift.Size = Vector3.new(6, 1, 6) \
+     lift.Position = Vector3.new(20, 0.5, 0) lift.Parent = workspace \
+     local seat = Instance.new('Seat') seat.Size = Vector3.new(2, 1, 2) \
+     seat.Position = Vector3.new(20, 1.5, 0) seat.Parent = workspace \
+     local weld = Instance.new('WeldConstraint') weld.Part0 = lift weld.Part1 = seat weld.Parent = lift \
+     local a = Instance.new('Attachment') a.Parent = lift \
+     local lv = Instance.new('LinearVelocity') lv.Attachment0 = a lv.MaxForce = 100000 \
+     lv.VectorVelocity = Vector3.zero lv.Parent = lift \
+     local humanoid = character.Humanoid local root = character.HumanoidRootPart ";
+
+/// A seated Humanoid is welded mass in its seat's assembly: it neither
+/// stands nor walks, so a lift carries the seat and the character up and
+/// along, whether the seat or a script made the weld.
+#[test]
+fn a_seated_character_rides_its_lifted_seat() {
+    let mut s = session(
+        &format!(
+            "{LIFT} task.wait(1) \
+             local sw = Instance.new('Weld') sw.Name = 'SeatWeld' sw.Part0 = seat sw.Part1 = root \
+             sw.C0 = CFrame.new(0, 0.5, 0) sw.C1 = CFrame.new(0, -1.5, 0) sw.Parent = seat \
+             humanoid.Sit = true task.wait(1) \
+             local p0 = root.Position lv.VectorVelocity = Vector3.new(8, 8, 0) task.wait(2) \
+             print('seated', humanoid:GetState() == Enum.HumanoidStateType.Seated) \
+             print('carried', math.floor(root.Position.Y - p0.Y + 0.5), math.floor(root.Position.X - p0.X + 0.5))"
+        ),
+        "",
+    );
+    let lines = run(&mut s, 300);
+    assert!(has(&lines, Peer::Server, "seated true"), "{lines:#?}");
+    // 8 stud/s up and along for 2 s.
+    assert!(has(&lines, Peer::Server, "carried 16 16"), "{lines:#?}");
+}
+
+/// Jumping out of a seat on the client frees it on the server, as
+/// Roblox's seat does: the weld goes, `Occupant` and `Sit` clear.
+#[test]
+fn jumping_out_of_a_seat_frees_it_on_the_server() {
+    let mut s = session(
+        &format!(
+            "{LIFT} task.wait(1) seat:Sit(humanoid) task.wait(0.5) \
+             print('sat', humanoid.Sit, seat.Occupant == humanoid, seat:FindFirstChild('SeatWeld') ~= nil) \
+             seat:GetPropertyChangedSignal('Occupant'):Wait() task.wait() \
+             print('left', humanoid.Sit, seat.Occupant == nil, seat:FindFirstChild('SeatWeld') == nil)"
+        ),
+        "local player = game:GetService('Players').LocalPlayer \
+         local character = player.Character or player.CharacterAdded:Wait() \
+         local humanoid = character:WaitForChild('Humanoid') \
+         humanoid:GetPropertyChangedSignal('SeatPart'):Wait() task.wait(1) humanoid.Jump = true",
+    );
+    let lines = run(&mut s, 300);
+    assert!(
+        has(&lines, Peer::Server, "sat true true true"),
+        "{lines:#?}"
+    );
+    assert!(
+        has(&lines, Peer::Server, "left false true true"),
+        "{lines:#?}"
+    );
+}
+
+/// A server-made NPC welded into a car its player owns joins the car's
+/// assembly and so its owner: the client drives the lot and the server
+/// sees it move.
+#[test]
+fn a_client_owned_car_with_a_welded_npc_moves_on_the_server() {
+    let mut s = session(
+        "local car = Instance.new('Part') car.Name = 'Car' car.Size = Vector3.new(8, 1, 4) \
+         car.Position = Vector3.new(30, 0.5, 0) car.Parent = workspace \
+         local a = Instance.new('Attachment') a.Parent = car \
+         local lv = Instance.new('LinearVelocity') lv.Name = 'Drive' lv.Attachment0 = a \
+         lv.MaxForce = math.huge lv.VectorVelocity = Vector3.zero lv.Parent = car \
+         car:SetNetworkOwner(player) task.wait(0.5) \
+         local seat = Instance.new('Seat') seat.Size = Vector3.new(2, 1, 2) seat.Position = Vector3.new(30, 1.5, 0) seat.Parent = workspace \
+         local weld = Instance.new('WeldConstraint') weld.Part0 = car weld.Part1 = seat weld.Parent = car \
+         local npc = Instance.new('Model') npc.Name = 'Npc' \
+         local root = Instance.new('Part') root.Name = 'HumanoidRootPart' root.Size = Vector3.new(2, 2, 1) \
+         root.Position = Vector3.new(36, 2, 0) root.Parent = npc \
+         local humanoid = Instance.new('Humanoid') humanoid.Parent = npc npc.PrimaryPart = root npc.Parent = workspace \
+         task.wait(0.5) seat:Sit(humanoid) \
+         task.wait(1) \
+         print('owner', car:GetNetworkOwner() == player, root:GetNetworkOwner() == player) \
+         local x0 = car.Position.X task.wait(2) \
+         print('server moved', math.floor(car.Position.X - x0 + 0.5) >= 15, math.floor(root.Position.X - x0 + 0.5) >= 15)",
+        "local car = workspace:WaitForChild('Car') task.wait(1.5) \
+         local x0 = car.Position.X car.Drive.VectorVelocity = Vector3.new(10, 0, 0) task.wait(2) \
+         print('client moved', math.floor(car.Position.X - x0 + 0.5) >= 15)",
+    );
+    let lines = run(&mut s, 300);
+    assert!(has(&lines, Peer::Server, "owner true true"), "{lines:#?}");
+    assert!(
+        has(&lines, Peer::Client(0), "client moved true"),
+        "{lines:#?}"
+    );
+    assert!(
+        has(&lines, Peer::Server, "server moved true true"),
+        "{lines:#?}"
+    );
+}

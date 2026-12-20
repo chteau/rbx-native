@@ -157,6 +157,32 @@ pub(crate) fn invalid() -> u32 {
     INVALID.load(Ordering::Relaxed)
 }
 
+/// What one attempt at building the renderer came to, see [`built`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Built {
+    Fits,
+    /// Built again a [`Rung`] cheaper.
+    OutOfMemory,
+    /// This backend cannot build the renderer at all: the next one is tried.
+    Broken,
+}
+
+/// Reads a build from whether it ran out of memory (caught by its scope,
+/// counted by [`ooms`], or over the simulated budget) and whether any other
+/// error moved [`invalid`]. A texture or buffer that ran out of memory is
+/// left invalid, and everything that uses it after (a view, a bind group, a
+/// pass) reports a validation error of its own: those are the shortage's,
+/// so a build that ran out of memory steps down whatever else it reported.
+/// Only errors with no shortage beside them mean a shader or pipeline that
+/// cannot build there.
+pub(crate) fn built(out_of_memory: bool, invalid: bool) -> Built {
+    match (out_of_memory, invalid) {
+        (true, _) => Built::OutOfMemory,
+        (false, true) => Built::Broken,
+        (false, false) => Built::Fits,
+    }
+}
+
 /// How far the sun's shadow map has been cut down, in halvings of its side,
 /// `SHADOW_OFF` being no shadows at all. Only ever goes up, like [`LEAN`].
 static SHADOW_CUT: AtomicU8 = AtomicU8::new(0);
@@ -700,6 +726,23 @@ mod tests {
             lean,
             shadow,
         }
+    }
+
+    #[test]
+    fn a_build_is_read_from_its_errors() {
+        use super::{built, Built};
+        assert_eq!(built(false, false), Built::Fits);
+        assert_eq!(built(false, true), Built::Broken);
+        assert_eq!(built(true, false), Built::OutOfMemory);
+    }
+
+    /// What a canvas texture running out of memory looks like: the
+    /// allocation fails, then the view and bind group made of it fail
+    /// validation. That is a shortage to step down from, not a backend whose
+    /// shaders do not build.
+    #[test]
+    fn validation_errors_beside_an_out_of_memory_step_down_rather_than_break() {
+        assert_eq!(super::built(true, true), super::Built::OutOfMemory);
     }
 
     #[test]

@@ -923,7 +923,13 @@ impl Humanoids {
             };
             c.age = c.age.saturating_add(1);
             c.fresh = false;
-            drives.push(self.drive(dom, db, id));
+            // Welded into a seat's assembly, however the weld was made, it
+            // is only mass in the vehicle: no standing, walking or turning.
+            let seated = world.assembly_parts(c.root).iter().any(|p| {
+                dom.get(*p)
+                    .is_some_and(|i| matches!(i.class(), "Seat" | "VehicleSeat"))
+            });
+            drives.push(self.drive(dom, db, id, seated));
         }
         drives
     }
@@ -1281,12 +1287,14 @@ impl Humanoids {
         self.change(id, State::Jumping);
     }
 
-    fn drive(&mut self, dom: &WeakDom, db: &ReflectionDatabase, id: Ref) -> Drive {
+    fn drive(&mut self, dom: &WeakDom, db: &ReflectionDatabase, id: Ref, seated: bool) -> Drive {
         let c = self.characters.get_mut(&id).expect("character");
         let hip = number(dom, db, id, "HipHeight");
         c.stand += hip - c.hip;
         c.hip = hip;
         let mode = match c.state {
+            // Jumping out, the seat's weld only goes at the end of the frame.
+            s if seated && s != State::Jumping => DriveMode::Off,
             s if s.grounded() => DriveMode::Ground,
             State::Jumping | State::Freefall => DriveMode::Air,
             State::Climbing => DriveMode::Climb,
@@ -1506,7 +1514,7 @@ impl Humanoids {
         true
     }
 
-    fn unsit(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, humanoid: Ref) {
+    pub(crate) fn unsit(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, humanoid: Ref) {
         if let Some(seat) = reference(dom, humanoid, "SeatPart") {
             if let Some(weld) = children_named(dom, seat, "SeatWeld") {
                 self.destroy.push(weld);

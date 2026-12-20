@@ -12,7 +12,7 @@ use rbx_sim::{Peer, Session};
 
 use super::super::worker::{Side, Slot, Worker};
 use super::super::{changes_between, mirror};
-use super::{mirror_shown, snapshots, Frame, Step, ViewAsk};
+use super::{mirror_shown, snapshots, Frame, McpTree, Step, ViewAsk};
 
 fn service(dom: &WeakDom, class: &str) -> Ref {
     *dom.root_refs()
@@ -225,6 +225,56 @@ fn a_view_switch_hands_over_the_new_peers_tree() {
     assert_eq!(at_ask, vec![(Slot::Main, Peer::Server)]);
     assert!(!view.changes.is_empty());
     assert!(changes_between(&shown, &dom).len() >= view.changes.len());
+}
+
+/// MCP's copy of a tree the editor doesn't show: whole on the first frame
+/// asking for it, then only the frame's changes, and the copy kept that way
+/// stays the session's tree while the server makes, moves and drops
+/// instances every frame. A view resync hands it over whole again.
+#[test]
+fn mcp_trees_come_whole_once_then_as_changes() {
+    let (worker, _) = threaded(busy_place());
+    let ask = |target: u64, reset: bool| {
+        let mut view = main_view(Peer::Server);
+        view.reset = reset;
+        let step = Step {
+            target,
+            most: 4,
+            views: vec![view],
+            mcp: vec![Peer::Server],
+            ..Step::default()
+        };
+        block_on(worker.ask(move |side| side.step(step))).expect("the thread runs")
+    };
+    let whole = |frame: &Frame| matches!(frame.mcp.as_slice(), [(Peer::Server, McpTree::Whole(_))]);
+
+    let mut trees = Vec::new();
+    for target in (4..=40).step_by(4) {
+        let mut frame = ask(target, false);
+        assert_eq!(whole(&frame), target == 4, "frame {target}");
+        trees = McpTree::apply(trees, std::mem::take(&mut frame.mcp));
+    }
+    let server = block_on(worker.ask(|side| side.shown(Peer::Server))).expect("the thread runs");
+    assert_eq!(tree(&trees[0].1), tree(&server));
+    assert!(server
+        .root_refs()
+        .iter()
+        .any(|r| server.get(*r).is_some_and(|i| i.class() == "Workspace")));
+
+    let frame = ask(44, true);
+    assert!(whole(&frame), "a resync starts the copy over");
+    // Not asked for: the editor drops its copy, and the next ask starts
+    // over with a whole tree.
+    let frame = block_on(worker.ask(|side| {
+        side.step(Step {
+            target: 48,
+            most: 4,
+            ..Step::default()
+        })
+    }))
+    .expect("the thread runs");
+    assert!(McpTree::apply(trees, frame.mcp).is_empty());
+    assert!(whole(&ask(52, false)));
 }
 
 /// A dropped `Worker` ends its thread once the jobs it was given ran;

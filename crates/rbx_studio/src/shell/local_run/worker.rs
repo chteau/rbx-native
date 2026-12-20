@@ -102,6 +102,9 @@ pub(in crate::shell) struct Side {
     pub(super) asks: Vec<(u64, rbx_lua::Reported)>,
     /// MCP's snapshots of this run, oldest first.
     pub(super) snapshots: Vec<super::snapshots::Kept>,
+    /// The peers whose tree the editor's MCP copy holds in step: a frame
+    /// hands over only their changes (see `McpTree`).
+    pub(super) mcp_synced: Vec<rbx_sim::Peer>,
 }
 
 impl Side {
@@ -118,6 +121,7 @@ impl Side {
             slots: Vec::new(),
             asks: Vec::new(),
             snapshots: Vec::new(),
+            mcp_synced: Vec::new(),
         }
     }
 

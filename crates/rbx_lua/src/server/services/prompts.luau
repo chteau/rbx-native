@@ -34,6 +34,9 @@ local PROMPT_SIGNALS = {
 -- billboard), the ones showing only their indicator, and the hold in
 -- progress.
 local known = {}
+-- The known prompts' ids, for `host.prompts_near`, and back.
+local ids = {}
+local byId = {}
 local shown = {}
 local indicated = {}
 local nearby = {}
@@ -66,20 +69,28 @@ local function position(prompt)
 	return nil
 end
 
+local function know(d)
+	if d:IsA("ProximityPrompt") and not known[d] then
+		local id = host.id(d)
+		known[d] = id
+		byId[id] = d
+		ids = nil
+	end
+end
+
 local function watch()
 	watching = true
 	for _, d in workspace:GetDescendants() do
-		if d:IsA("ProximityPrompt") then
-			known[d] = true
-		end
+		know(d)
 	end
-	workspace.DescendantAdded:Connect(function(d)
-		if d:IsA("ProximityPrompt") then
-			known[d] = true
-		end
-	end)
+	workspace.DescendantAdded:Connect(know)
 	workspace.DescendantRemoving:Connect(function(d)
-		known[d] = nil
+		local id = known[d]
+		if id then
+			known[d] = nil
+			byId[id] = nil
+			ids = nil
+		end
 	end)
 end
 
@@ -241,7 +252,17 @@ local function candidates()
 	end
 	local list = {}
 	nearby = {}
-	for prompt in known do
+	if not ids then
+		ids = {}
+		for _, id in known do
+			table.insert(ids, id)
+		end
+	end
+	-- Only the prompts that may be in reach: checking every one in Luau
+	-- each frame cost a city with thousands of them most of the frame.
+	local here = root.Position
+	for _, id in host.prompts_near(ids, here.X, here.Y, here.Z) do
+		local prompt = byId[id]
 		local at, parent = nil, nil
 		if prompt.Enabled and prompt:IsDescendantOf(workspace) then
 			at, parent = position(prompt)
