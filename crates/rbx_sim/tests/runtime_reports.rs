@@ -128,7 +128,9 @@ end)
 }
 
 /// A client's own prints, warnings and errors are in its
-/// `LogService:GetLogHistory()` and fire `MessageOut`, as on Roblox.
+/// `LogService:GetLogHistory()` and fire `MessageOut`, as on Roblox: from a
+/// LocalScript, a task, a required ModuleScript and a `RunContext` Client
+/// Script alike.
 #[test]
 fn a_clients_output_is_in_its_log_history() {
     let (out, mut session) = play(
@@ -139,7 +141,20 @@ LogService.MessageOut:Connect(function() seen += 1 end)
 print("hello from the client")
 warn("careful")
 task.spawn(function() error("client boom") end)
+local module = Instance.new("ModuleScript")
+module.Source = "print('module print') error('module boom')"
+module.Parent = script
+pcall(require, module)
+local ctx = Instance.new("Script")
+ctx.RunContext = Enum.RunContext.Client
+ctx.Source = "print('context print') error('context boom')"
+ctx.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerScripts")
 task.wait(0.5)
+local all = {}
+for _, e in LogService:GetLogHistory() do table.insert(all, e.message) end
+for _, want in {"module print", "module boom", "context print", "context boom"} do
+    if not table.concat(all, " | "):find(want, 1, true) then print("missing", want) end
+end
 local kinds = {}
 for _, e in LogService:GetLogHistory() do
     table.insert(kinds, e.messageType.Name)
@@ -149,6 +164,7 @@ print("history", #LogService:GetLogHistory() >= 3, seen >= 3, table.concat(kinds
         "",
         1.5,
     );
+    assert!(!out.iter().any(|l| l.starts_with("missing")), "{out:?}");
     let line = out.iter().find(|l| l.starts_with("history")).cloned();
     let client = session.clients[0].sim.take_output();
     assert!(
