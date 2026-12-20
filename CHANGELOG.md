@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Local Run: a `Motor6D.C0` set in `RenderStepped` holds on an animated rig.** An IK script setting an arm's `C0` (and `Transform`) every `RenderStepped` on a character playing a looped animation drew the arms and torso off by about 0.1 rad, sometimes most of a stud, and right on target once the animation stopped. We laid the rig out from its joints during physics, before the render step, so the frame you saw had last frame's `C0`, and the view posed the joints again from the script's `Transform` instead of the animator's. Roblox animates after `RenderStepped` and then draws, so the `C0` a script sets there holds and its `Transform` gets overwritten by the animator. Now we do that too: after the render step the animators' pose goes back on and the rig is laid out again, so a part sits at `Part0 * C0 * Transform * C1:Inverse()` in the frame you see. (@chteau)
+
 ## v0.4.2
 
 - **Big places with cars and lights keep up in Local Run.** A city of 100k parts with a car spawner ran its server at 0.2 to 7 Heartbeats a second in the editor. Every weld, constraint or attachment a script touched rebuilt the whole physics world, `CollectionService:GetTagged` walked every instance in the place each call, the raycast index re-indexed every part whenever one came or went, streaming re-measured every part the client already had each frame, and the viewport re-read every light in the place whenever a car's headlights moved. Each now redoes only what changed: welds and constraints rebuild just the assemblies they touch, tags are indexed, the raycast tree updates leaf by leaf, and moved lights are read off the parts that hold them. (@chteau)

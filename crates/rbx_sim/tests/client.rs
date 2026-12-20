@@ -471,3 +471,123 @@ fn after_a_respawn_the_camera_follows_the_new_character_upright() {
     let output = lines(&mut sim);
     assert!(!output.iter().any(|l| l.contains("rror")), "{output:#?}");
 }
+
+/// A torso, an arm on a `Motor6D` and an `AnimationController` playing a
+/// looped swing of the arm (asset 1); a LocalScript moves the shoulder's
+/// `C0` every render step and writes its `Transform`, as an IK solver would.
+#[test]
+fn a_c0_set_in_the_render_step_holds_under_a_playing_animation() {
+    use rbx_animation::{Clip, Frame, Keyframe, PoseKey};
+    use rbx_dom::{CFrameData, Ref, Vector3Data};
+    let at = |y: f32| CFrameData {
+        position: Vector3Data { x: 0.0, y, z: 0.0 },
+        rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    };
+
+    let mut clip = Clip {
+        looped: true,
+        ..Clip::default()
+    };
+    for (time, angle) in [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)] {
+        let mut key = Keyframe::at(time);
+        key.poses
+            .insert("Arm".into(), PoseKey::new(Frame::angles(angle, 0.0, 0.0)));
+        clip.keyframes.push(key);
+    }
+    let mut asset = WeakDom::new();
+    rbx_animation::sequence::write(&mut asset, None, &clip, None);
+    let fetcher = rbx_assets::MemoryFetcher::new();
+    fetcher.insert(1, rbx_binary::serialize(&asset).unwrap());
+
+    let mut dom = place(
+        r#"
+local rig = workspace:WaitForChild("Rig")
+local shoulder = rig:WaitForChild("Arm"):WaitForChild("Shoulder")
+local animation = Instance.new("Animation")
+animation.AnimationId = "rbxassetid://1"
+rig.AnimationController.Animator:LoadAnimation(animation):Play()
+local n = 0
+game:GetService("RunService").RenderStepped:Connect(function()
+    n += 1
+    shoulder.C0 = CFrame.new(1.5, 0.5, 0) * CFrame.Angles(0, 0, n * 0.1)
+    shoulder.Transform = CFrame.new()
+end)
+"#,
+    );
+    let workspace = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+        .unwrap();
+    let rig = dom.new_instance("Model", "Rig", Some(workspace));
+    let part = |dom: &mut WeakDom, name: &str, anchored: bool| {
+        let p = dom.new_instance("Part", name, Some(rig));
+        let _ = dom.set_property(p, "Anchored", Variant::Bool(anchored));
+        let _ = dom.set_property(p, "CFrame", Variant::CFrame(at(10.0)));
+        p
+    };
+    let torso = part(&mut dom, "Torso", true);
+    let arm = part(&mut dom, "Arm", false);
+    let shoulder = dom.new_instance("Motor6D", "Shoulder", Some(arm));
+    let _ = dom.set_property(shoulder, "Part0", Variant::Ref(torso));
+    let _ = dom.set_property(shoulder, "Part1", Variant::Ref(arm));
+    let _ = dom.set_property(shoulder, "C1", Variant::CFrame(at(0.5)));
+    let controller = dom.new_instance("AnimationController", "AnimationController", Some(rig));
+    dom.new_instance("Animator", "Animator", Some(controller));
+    dom.take_changes();
+
+    let mut session = Session::new(dom).expect("the place runs");
+    session.set_fetcher(std::sync::Arc::new(fetcher));
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    let mut sim = Play(session);
+    sim.run_for(1.3);
+    let output = lines(&mut sim);
+    assert!(!output.iter().any(|l| l.contains("rror")), "{output:#?}");
+
+    let dom = sim.dom();
+    // Under the rig: the character has a `Torso` of its own.
+    let child = |of: Ref, name: &str| {
+        dom.get(of)?
+            .children()
+            .iter()
+            .copied()
+            .find(|c| dom.get(*c).is_some_and(|i| i.name() == name))
+    };
+    let rig = dom
+        .root_refs()
+        .iter()
+        .find_map(|r| child(*r, "Rig"))
+        .expect("the rig");
+    let find = |name: &str| -> Ref {
+        let mut stack = vec![rig];
+        while let Some(r) = stack.pop() {
+            let i = dom.get(r).unwrap();
+            if i.name() == name {
+                return r;
+            }
+            stack.extend(i.children());
+        }
+        panic!("no {name}")
+    };
+    let frame = |r: Ref, key: &str| -> Frame {
+        match dom.get(r).unwrap().properties().get(key) {
+            Some(Variant::CFrame(c)) => Frame::from_data(c),
+            other => panic!("{key}: {other:?}"),
+        }
+    };
+    let (torso, arm, shoulder) = (find("Torso"), find("Arm"), find("Shoulder"));
+    let transform = frame(shoulder, "Transform");
+    let want = frame(torso, "CFrame")
+        .mul(&frame(shoulder, "C0"))
+        .mul(&transform)
+        .mul(&frame(shoulder, "C1").inverse());
+    let got = frame(arm, "CFrame");
+    assert!(got.approx_eq(&want, 1e-3), "arm {got:?}, want {want:?}");
+    // The animator's swing, not the script's identity.
+    assert!(
+        !transform.approx_eq(&Frame::IDENTITY, 1e-3),
+        "{transform:?}"
+    );
+}
