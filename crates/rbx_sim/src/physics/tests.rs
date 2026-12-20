@@ -87,17 +87,17 @@ fn only_unanchored_assemblies_are_walked_through_every_rebuild() {
     assert_eq!(walked(&world), both);
     assert_eq!(world.free.len(), 2, "the 51 anchored parts are not walked");
 
-    assert!(world.remove(&[second], |_| false));
+    assert!(world.remove(&[second], |_| false, &mut Vec::new(), &mut Vec::new()));
     assert_eq!(walked(&world), vec![first]);
 
     dom.set_property(first, "Anchored", Variant::Bool(true))
         .unwrap();
-    assert!(world.refit(&dom, &db, &groups, &[first]));
+    assert!(world.refit(&dom, &db, &groups, &[first], &mut Vec::new()));
     assert!(walked(&world).is_empty());
 
     dom.set_property(ground, "Anchored", Variant::Bool(false))
         .unwrap();
-    assert!(world.refit(&dom, &db, &groups, &[ground]));
+    assert!(world.refit(&dom, &db, &groups, &[ground], &mut Vec::new()));
     assert_eq!(walked(&world), vec![ground]);
     world.step(196.2, 4, true, &mut []);
 }
