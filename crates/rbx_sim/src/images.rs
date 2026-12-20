@@ -50,7 +50,7 @@ fn bytes(reference: &AssetRef, fetcher: Option<&Arc<dyn AssetFetcher>>) -> Optio
                 .fetch_id(*id)
                 .ok()
                 .filter(|b| !b.is_empty())
-                .map(|b| (b, !fetcher.is_some_and(|f| f.caches()))),
+                .map(|b| (b, !fetcher.is_some_and(|f| f.caches() || !f.keeps()))),
         },
         AssetRef::Thumb(spec) => Some((fetcher?.fetch_thumb(spec).ok()?, false)),
         AssetRef::Native(path) => Some((
@@ -122,7 +122,10 @@ impl Images {
             // Only an id's cached copy is read here, on the script's
             // thread: a shipped file may have to come off a content package.
             let cached = matches!(reference, AssetRef::Id(_))
-                && !self.fetcher.as_ref().is_some_and(|f| f.caches());
+                && !self
+                    .fetcher
+                    .as_ref()
+                    .is_some_and(|f| f.caches() || !f.keeps());
             let load = if reference == AssetRef::Empty {
                 Load::Done(false)
             } else if cached && decodes(&reference, None) {

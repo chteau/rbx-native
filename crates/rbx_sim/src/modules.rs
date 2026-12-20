@@ -3,7 +3,6 @@
 //! parent, as a live server loads it (the require page on the creator
 //! docs). A require yields while the asset loads: ours blocks instead.
 
-use rbx_assets::AssetCache;
 use rbx_dom::{Ref, WeakDom};
 use rbx_lua::server::{Arg, CallReply};
 
@@ -48,9 +47,7 @@ pub(crate) fn load(
         None => {
             let fetcher = shared.sounds.fetcher.clone().ok_or_else(failed)?;
             let bytes = fetcher.fetch_id(id).map_err(|_| failed())?;
-            if let Ok(cache) = AssetCache::new(None) {
-                let _ = cache.put_id(id, &bytes);
-            }
+            crate::replay::keep_asset(&*fetcher, id, &bytes);
             bytes
         }
     };
