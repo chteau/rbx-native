@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **`screen_capture` doesn't lose the viewport for good anymore.** A tester held the right mouse button in a first-person Local Run through MCP and kept capturing, and halfway through the viewport "closed": every capture after that said "the viewport is closed", in Edit mode too and after restarting the playtest, until the editor restarted. The viewport draws on its own thread, and any panic in a frame ended that thread for good, with nothing to start it again. Now a panic mid-frame rebuilds the scene from the place and drawing goes on (the capture caught in it says to call `screen_capture` again), and if the thread is gone anyway, the next `screen_capture` starts a new one. (@chteau)
+- **Local Run: NPCs in a group that doesn't collide with itself walk through each other.** A Humanoid's floor sensor stood it on any part under its root, even one its root can't collide with, so two NPCs in a non-colliding collision group stood on each other's heads, and a pair walking through each other launched (one up to y 360, the other through the floor). Its floor and step sensors now only see what its root can collide with, like Roblox (@chteau)
+- **Local Run: with deferred signals, `CharacterAdded` sees the character on its spawn.** Under `Workspace.SignalBehavior` Deferred, Roblox runs `CharacterAdded` once the character is in Workspace on its SpawnLocation, so a `PivotTo` there sticks; ours ran it before the spawn moved the character, which then undid the pivot. Measured in Studio 0.751 on the first spawn and on `LoadCharacter`; Immediate still runs it first, like Roblox (@chteau)
+- **`TextureID` and `TextureContent` are one property.** A script writing `MeshPart.TextureID` left `TextureContent` on the old id, and the same for every asset id with a `Content` twin (`Decal.Texture`, `Sound.SoundId` and `AudioContent`, …). A write to either now reads back through the other, like Roblox (@chteau)
 
 ## v0.4.2
 
