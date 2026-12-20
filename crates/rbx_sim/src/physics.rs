@@ -186,6 +186,7 @@ pub struct Shared {
     pub(crate) gui_bursts: Vec<(Ref, crate::Burst)>,
     pub(crate) sounds: crate::sound::Sounds,
     pub(crate) videos: crate::video::Videos,
+    pub(crate) images: crate::images::Images,
     /// `require(assetId)`'s modules, by asset id: a second require of the
     /// same id gets the same module (and so its cached result).
     pub(crate) modules: HashMap<u64, Ref>,

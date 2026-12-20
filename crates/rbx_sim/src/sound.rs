@@ -90,6 +90,14 @@ fn sound_id(dom: &WeakDom, sound: Ref) -> String {
 /// catalogue upload standing in for it), the way the renderer finds
 /// textures.
 fn fetch_native(path: &str, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Clip, String> {
+    crate::audio::decode(resolve_native(path, fetcher)?)
+}
+
+/// The bytes of a shipped `rbxasset://` file, see [`fetch_native`].
+pub(crate) fn resolve_native(
+    path: &str,
+    fetcher: Option<Arc<dyn AssetFetcher>>,
+) -> Result<Vec<u8>, String> {
     struct Ids(Option<Arc<dyn AssetFetcher>>);
     impl AssetFetcher for Ids {
         fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {
@@ -105,7 +113,7 @@ fn fetch_native(path: &str, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Cl
     let asset = resolver
         .resolve(&AssetRef::Native(path.to_owned()))
         .map_err(|e| e.to_string())?;
-    crate::audio::decode(asset.bytes)
+    Ok(asset.bytes)
 }
 
 fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Clip, String> {

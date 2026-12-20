@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams. (@chteau)
+- **`ImageLabel.IsLoaded` works, and decal ids act like they do in Roblox.** `IsLoaded` on an `ImageLabel` or `ImageButton` was never written, so it stayed false forever, even for images that showed up fine. Now it turns true once the image is downloaded and decodes, and right away after a `ContentProvider:PreloadAsync`. I also checked decal ids in a real client: an `ImageLabel` given a decal id (what you get uploading a decal, not the image inside it) draws nothing, `IsLoaded` stays false and `PreloadAsync` fails with "Asset type does not match requested type". Studio only swaps a decal id for its image when you type it in the Properties panel, a script setting `Image` gets no such help. We used to follow the decal to its image anyway, so those icons showed here and stayed blank on Roblox. Now they're blank here too, so what you see is what players get: use the image id (the asset inside the decal) instead. A download that isn't an image no longer lands in the asset cache either. (@chteau)
 
 ## v0.4.1
 
