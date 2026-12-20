@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local Run: `CreateHumanoidModelFromDescription` yields, and a crowd in a few looks builds each look once.** It built the character right on the calling thread, about 50 ms a call, stalling the server frame every time a script spawned an NPC. It yields now, as Roblox's does, and the last 16 looks built are kept, so more NPCs in the same look are a copy (@chteau)
 - **Local Run: `AbsoluteSize` and `AbsolutePosition` follow `UIScale`.** The GUI drew a `UIScale`d frame at its scaled size, but scripts read it unscaled: a frame sized 1/0.6 of its screen under a 0.6 scale read 1763x708 instead of 1058x425, and a 236x64 child 236x64 instead of 141.6x38.4, so clicks aimed by those numbers (MCP `user_mouse_input` on an instance) landed off target. The engine lays a scaled subtree out the way the renderer does now (@chteau)
 - **Local Run: attributes a LocalScript sets stay.** A server changing any attribute on an instance replaced the client's whole set with its own, so an attribute a client script set on its character or player read back nil a moment later. Attributes reach the client one at a time now, like Roblox: only what the server changed (@chteau)
 - **Local Run: a character that lost its parts keeps its Humanoid state.** With `RequiresNeck` off, Roblox lets a character live on with no parts left (it doesn't die and doesn't respawn until `LoadCharacter`), and `GetState()` keeps reading what it was doing, Running or Physics. Ours read None. Measured in Studio 0.751 (@chteau)

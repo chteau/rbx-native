@@ -165,6 +165,12 @@ function PLAYERS.GetHumanoidDescriptionFromUserIdAsync(self, id)
 	return self:GetHumanoidDescriptionFromUserId(id)
 end
 
+-- Yields, as Roblox's does: the build is a web call there.
+function PLAYERS.CreateHumanoidModelFromDescription(self, description, rigType, assetTypeVerification)
+	task.wait()
+	return self["CreateHumanoidModelFromDescription#build"](self, description, rigType, assetTypeVerification)
+end
+
 function PLAYERS.CreateHumanoidModelFromDescriptionAsync(self, description, rigType, assetTypeVerification)
 	return self:CreateHumanoidModelFromDescription(description, rigType, assetTypeVerification)
 end

@@ -76,7 +76,14 @@ pub struct Players {
     pub kicked: Vec<(Ref, String)>,
     /// Play Here: where the next character goes instead of a spawn, once.
     pub here: Option<CFrameData>,
+    /// The last characters `CreateHumanoidModelFromDescription` built, by
+    /// their description's bytes: a crowd of NPCs in a few looks copies
+    /// one instead of building each again (some 50 ms a build).
+    built: Vec<(Vec<u8>, WeakDom)>,
 }
+
+/// How many built characters `Players::built` keeps.
+const BUILT_KEPT: usize = 16;
 
 const PLAYERS_METHODS: &[&str] = &[
     "GetPlayers",
@@ -86,7 +93,9 @@ const PLAYERS_METHODS: &[&str] = &[
     // `helpers.luau` makes yield like the web call it is on Roblox.
     "GetHumanoidDescriptionFromUserId#fetch",
     "GetHumanoidDescriptionFromOutfitId#fetch",
-    "CreateHumanoidModelFromDescription",
+    // The build behind `CreateHumanoidModelFromDescription`, which
+    // `helpers.luau` makes yield as Roblox's does.
+    "CreateHumanoidModelFromDescription#build",
 ];
 const HUMANOID_METHODS: &[&str] = &["ApplyDescription", "GetAppliedDescription"];
 /// What `ApplyDescription` swaps on a character: what it wears and its
@@ -1103,7 +1112,7 @@ pub(crate) fn call(
         }
         // The rig type argument isn't honoured yet: the avatar builder makes
         // the rig the description's packages imply.
-        ("Players", "CreateHumanoidModelFromDescription") => {
+        ("Players", "CreateHumanoidModelFromDescription#build") => {
             let Some(Arg::Instance(description)) = args.first() else {
                 return Err("Argument 1 missing or nil".into());
             };
@@ -1116,9 +1125,21 @@ pub(crate) fn call(
                 .ok_or("Avatars are not available offline")?;
             let mut alone = WeakDom::new();
             graft(&mut alone, dom, *description, None);
-            let built = avatars.character(&alone)?;
+            let key = rbx_binary::serialize(&alone).map_err(|e| e.to_string())?;
+            let at = match players.built.iter().position(|(k, _)| *k == key) {
+                Some(at) => at,
+                None => {
+                    let built = avatars.character(&alone)?;
+                    if players.built.len() >= BUILT_KEPT {
+                        players.built.remove(0);
+                    }
+                    players.built.push((key, built));
+                    players.built.len() - 1
+                }
+            };
+            let built = &players.built[at].1;
             let root = *built.root_refs().first().ok_or("no character was built")?;
-            let model = graft(dom, &built, root, None);
+            let model = graft(dom, built, root, None);
             if let Some(humanoid) = child_of_class(dom, model, "Humanoid") {
                 if let Some(old) = child_of_class(dom, humanoid, "HumanoidDescription") {
                     dom.remove(old);

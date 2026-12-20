@@ -42,7 +42,11 @@ fn place(source: &str, server: &str) -> WeakDom {
 }
 
 fn play(source: &str, server: &str, seconds: f64) -> (Vec<String>, Session) {
-    let mut session = Session::new(place(source, server)).expect("the place runs");
+    play_in(place(source, server), seconds)
+}
+
+fn play_in(dom: WeakDom, seconds: f64) -> (Vec<String>, Session) {
+    let mut session = Session::new(dom).expect("the place runs");
     session.start();
     session.join("Player1", 1, None).expect("joins");
     session.run_for(seconds);
@@ -278,4 +282,72 @@ fn a_memory_fetchers_assets_stay_out_of_the_disk_cache() {
     );
     let cache = rbx_assets::AssetCache::new(None).expect("a cache");
     assert!(cache.get_id(ID).is_none(), "the fake asset was kept");
+}
+
+/// A client reading `PrimaryPart` on a model the server destroyed gets nil,
+/// as on Roblox, where ours threw "instance has been destroyed".
+#[test]
+fn a_model_the_server_destroyed_reads_back_on_the_client() {
+    for streaming in [false, true] {
+        for how in [
+            "model:Destroy()",
+            "model.Parent = nil",
+            "game:GetService('Debris'):AddItem(model, 0)",
+            "holder:ClearAllChildren()",
+            "holder:Destroy()",
+        ] {
+            a_destroyed_model_reads_back(streaming, how);
+        }
+    }
+}
+
+fn a_destroyed_model_reads_back(streaming: bool, how: &str) {
+    let mut dom = place(
+        r#"
+local model = workspace:WaitForChild("Holder"):WaitForChild("Car")
+local seen = {}
+game:GetService("RunService").PreRender:Connect(function()
+    local ok, primary = pcall(function() return model.PrimaryPart end)
+    local key = tostring(ok) .. " " .. tostring(primary) .. " " .. tostring(model.Parent)
+    if not seen[key] then
+        seen[key] = true
+        print("read", key)
+    end
+end)
+"#,
+        &r#"
+local model = Instance.new("Model")
+model.Name = "Car"
+local part = Instance.new("Part")
+part.Anchored = true
+part.Parent = model
+model.PrimaryPart = part
+local holder = Instance.new("Folder")
+holder.Name = "Holder"
+holder.Parent = workspace
+model.Parent = holder
+task.wait(1)
+HOW
+"#
+        .replace("HOW", how),
+    );
+    let workspace = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+        .expect("Workspace");
+    let _ = dom.set_property(workspace, "StreamingEnabled", Variant::Bool(streaming));
+    dom.take_changes();
+    let (out, _) = play_in(dom, 2.5);
+    assert!(
+        !out.iter().any(|l| l.starts_with("read false")),
+        "streaming {streaming}, {how}: {out:?}"
+    );
+    if how != "model.Parent = nil" {
+        assert!(
+            out.iter().any(|l| l == "read true nil nil"),
+            "streaming {streaming}, {how}: {out:?}"
+        );
+    }
 }
