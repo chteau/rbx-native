@@ -219,6 +219,15 @@ pub(crate) fn property(
             .videos
             .property(&dom, referent, key);
     }
+    if crate::images::is_property(class, key) {
+        let (dom, _) = shared.borrow().dom_and_db()?;
+        let dom = dom.try_borrow().ok()?;
+        return shared
+            .try_borrow_mut()
+            .ok()?
+            .images
+            .property(&dom, referent);
+    }
     if class == "Sound" || crate::audio_api::is_property(class, key) {
         let (dom, db) = shared.borrow().dom_and_db()?;
         let dom = dom.try_borrow().ok()?;
