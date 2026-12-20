@@ -138,7 +138,7 @@ print("sound", s.SoundId)
         "sound rbxassetid://8",
     ];
     for line in want {
-        assert!(out.iter().any(|l| l == line), "{line}: {out:?}");
+        assert!(out.iter().any(|l| l.as_str() == line), "{line}: {out:?}");
     }
 }
 
@@ -229,8 +229,8 @@ fn deferred_character_added_sees_the_character_on_its_spawn() {
     for load in 1..=2 {
         let added = format!("added {load} Workspace 40 -30");
         let later = format!("later {load} 100 100");
-        assert!(out.iter().any(|l| *l == added), "{added}: {out:?}");
-        assert!(out.iter().any(|l| *l == later), "{later}: {out:?}");
+        assert!(out.contains(&added), "{added}: {out:?}");
+        assert!(out.contains(&later), "{later}: {out:?}");
     }
 }
 
@@ -244,6 +244,6 @@ fn immediate_character_added_comes_before_the_spawn() {
             out.iter().any(|l| l.starts_with(&added)),
             "{added}: {out:?}"
         );
-        assert!(out.iter().any(|l| *l == later), "{later}: {out:?}");
+        assert!(out.contains(&later), "{later}: {out:?}");
     }
 }
