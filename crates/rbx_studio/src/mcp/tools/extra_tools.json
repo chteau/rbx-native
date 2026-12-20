@@ -195,9 +195,13 @@
   {
     "name": "ui_check",
     "title": "UI Check",
-    "description": "rbx-native's own tool, not one of Studio's. Lays out and draws every ScreenGui under StarterGui (or the one named) at a phone (844x390 with notch insets), a tablet (1024x768), a desktop (1920x1080) and a TV (1920x1080), through the editor's own GUI layout and painter, and answers with one contact sheet image (a row per ScreenGui, a column per device) plus the problems found: off_screen, small_tap_target (under 44x44 on touch), unsafe_area (a button under the notch or home bar), small_text (under 14 px on touch, 24 px on a TV), overlapping_buttons, and text_tight (text that overflows once it grows 40%, as a translation does). Menus hidden with Visible = false are not drawn: show the one to check first. Run it after every UI change and fix what it reports.",
+    "description": "rbx-native's own tool, not one of Studio's. Lays out and draws every ScreenGui under StarterGui (or the one named) at a phone (844x390 with notch insets), a tablet (1024x768), a desktop (1920x1080) and a TV (1920x1080), through the editor's own GUI layout and painter, and answers with one contact sheet image (each ScreenGui on two rows: phone and tablet, then desktop and TV, each device at its own resolution, scaled down only past 1568 px wide) plus the problems found: off_screen, small_tap_target (under 44x44 on touch), unsafe_area (a button under the notch or home bar), small_text (under 14 px on touch, 24 px on a TV), overlapping_buttons, and text_tight (text that overflows once it grows 40%, as a translation does). Menus hidden with Visible = false are not drawn: show the one to check first. Run it after every UI change and fix what it reports.",
     "inputSchema": {
       "properties": {
+        "per_device": {
+          "description": "true answers one image per ScreenGui and device, in the sheet's order, instead of the contact sheet: each one is then read at full size. A sheet past 8000 px a side or 5 MB is answered this way anyway.",
+          "type": "boolean"
+        },
         "screen": {
           "description": "The name of one ScreenGui under StarterGui to check. Leave out to check every one.",
           "type": "string"
