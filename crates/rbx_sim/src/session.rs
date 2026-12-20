@@ -1921,6 +1921,9 @@ impl Client {
     /// values again: what this client changed on it is lost.
     fn stream_in(&mut self, r: Ref, parent: Option<Ref>, nodes: Vec<Node>) {
         let back = self.sim.dom().get(r).is_some() && !self.sim.dom().in_tree(r);
+        if back {
+            self.note_attributes(&nodes);
+        }
         if !back {
             self.place(r, parent, Some(nodes));
             return;
@@ -2112,7 +2115,26 @@ impl Client {
 
     /// An instance added or moved on the server: moved if the client has
     /// it, else copied in.
+    /// The attributes the server sent `nodes` with, so a later change can
+    /// tell which the server removed (see `property`) from the ones this
+    /// client set itself.
+    fn note_attributes(&mut self, nodes: &[Node]) {
+        for (at, _, _, _, properties) in nodes {
+            match properties.get(ATTRIBUTES_SERIALIZE) {
+                Some(value) => {
+                    self.server_attributes.insert(*at, value.clone());
+                }
+                None => {
+                    self.server_attributes.remove(at);
+                }
+            }
+        }
+    }
+
     fn place(&mut self, r: Ref, parent: Option<Ref>, nodes: Option<Vec<Node>>) {
+        if let Some(nodes) = &nodes {
+            self.note_attributes(nodes);
+        }
         let present = self.sim.dom().get(r).is_some();
         let own_player = r == self.player && !self.loaded;
         if present && !own_player {
