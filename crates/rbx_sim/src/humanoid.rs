@@ -4,7 +4,8 @@
 //! Humanoid goldens recorded on a real server; numbers are cited where
 //! they're used.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
@@ -257,6 +258,8 @@ const SEAT_JUMP_LIFT: f64 = 0.945;
 pub struct Character {
     pub humanoid: Ref,
     pub model: Ref,
+    /// The model's descendants this frame, for its floor and truss checks.
+    own: Arc<HashSet<Ref>>,
     pub root: Ref,
     pub state: State,
     rig: Rig,
@@ -738,6 +741,7 @@ impl Humanoids {
             Character {
                 humanoid,
                 model,
+                own: Arc::default(),
                 root,
                 state: State::Running,
                 rig,
@@ -907,6 +911,9 @@ impl Humanoids {
             {
                 continue;
             }
+            if let Some(c) = self.characters.get_mut(&id) {
+                c.own = Arc::new(descendants(dom, c.model).into_iter().collect());
+            }
             self.arrive(dom, db, world, id);
             self.steer(dom, db, id);
             self.properties(dom, db, id);
@@ -1068,7 +1075,8 @@ impl Humanoids {
         };
         let (state, age, root, stand, half, yaw, fresh) =
             (c.state, c.age, c.root, c.stand, c.half, c.yaw, c.fresh);
-        let floor = world.floor_under(root, stand, [half[0], half[2]], yaw, SENSOR_REACH);
+        let own = c.own.clone();
+        let floor = world.floor_under(root, &own, stand, [half[0], half[2]], yaw, SENSOR_REACH);
         let vy = world.part_velocity(root).map_or(0.0, |v| v[1]);
         // `FloorMaterial`: the floor's material, Air with none, and while
         // swimming (Swim `*_shelf`: over the shelf, and an R6 standing on it).
@@ -1194,6 +1202,7 @@ impl Humanoids {
         };
         let (state, root, half, yaw, rig, move_dir) =
             (c.state, c.root, c.half, c.yaw, c.rig, c.move_dir);
+        let own = c.own.clone();
         if !(state.grounded() || state == State::Climbing || state == State::Freefall)
             || !self.enabled(id, State::Climbing)
         {
@@ -1204,7 +1213,7 @@ impl Humanoids {
             Rig::R6 => (0.0, CLIMB_REACH_R6),
         };
         let ahead = world
-            .part_ahead(root, half[2], yaw, gap + reach)
+            .part_ahead(root, &own, half[2], yaw, gap + reach)
             .filter(|(part, _)| dom.get(*part).is_some_and(|i| i.class() == "TrussPart"));
         let step = number(dom, db, id, "WalkSpeed") / 60.0;
         if let Some(c) = self.characters.get_mut(&id) {
@@ -1354,6 +1363,7 @@ impl Humanoids {
         let up = c.move_dir[0] * look[0] + c.move_dir[2] * look[1];
         Drive {
             root: c.root,
+            own: c.own.clone(),
             mode,
             stand: c.stand,
             half: [c.half[0], c.half[2]],

@@ -1,0 +1,82 @@
+{
+  "passes": 3,
+  "raw": [
+    {
+      "anim_wy": 2.71,
+      "at_vz": 1.79,
+      "at_wy": -2.68,
+      "fresh_wy": 5.35,
+      "held_wy": 0.06,
+      "motor_wy": 2.68,
+      "push_vz": 1.79,
+      "resting_wy": 2.41,
+      "root_wy": 0.79,
+      "root_yaw_30": 2.7,
+      "socket_wy": 5.35,
+      "welded_wy": 5.19
+    },
+    {
+      "anim_wy": 2.71,
+      "at_vz": 1.79,
+      "at_wy": -2.68,
+      "fresh_wy": 5.35,
+      "held_wy": 0.06,
+      "motor_wy": 2.68,
+      "push_vz": 1.79,
+      "resting_wy": 2.41,
+      "root_wy": 0.79,
+      "root_yaw_30": 2.7,
+      "socket_wy": 5.35,
+      "welded_wy": 5.19
+    },
+    {
+      "anim_wy": 2.71,
+      "at_vz": 1.79,
+      "at_wy": -2.68,
+      "fresh_wy": 5.35,
+      "held_wy": 0.06,
+      "motor_wy": 2.68,
+      "push_vz": 1.79,
+      "resting_wy": 2.41,
+      "root_wy": 0.79,
+      "root_yaw_30": 2.7,
+      "socket_wy": 5.35,
+      "welded_wy": 5.19
+    }
+  ],
+  "result": {
+    "anim_wy": 2.71,
+    "at_vz": 1.79,
+    "at_wy": -2.68,
+    "fresh_wy": 5.35,
+    "held_wy": 0.06,
+    "motor_wy": 2.68,
+    "push_vz": 1.79,
+    "resting_wy": 2.41,
+    "root_wy": 0.79,
+    "root_yaw_30": 2.7,
+    "socket_wy": 5.35,
+    "welded_wy": 5.19
+  },
+  "source": "real Roblox server, place 3086963177 version 705, joined with Sober",
+  "spread": {
+    "anim_wy": 0.0,
+    "at_vz": 0.0,
+    "at_wy": 0.0,
+    "fresh_wy": 0.0,
+    "held_wy": 0.0,
+    "motor_wy": 0.0,
+    "push_vz": 0.0,
+    "resting_wy": 0.0,
+    "root_wy": 0.0,
+    "root_yaw_30": 0.0,
+    "socket_wy": 0.0,
+    "welded_wy": 0.0
+  },
+  "status": "recorded",
+  "known_gaps": {
+    "anim_wy": "the free hub and arm on an AnimationConstraint share the spin a little differently (2.51 here)",
+    "held_wy": "an AnimationConstraint to an anchored block holds the spun block back harder here (-0.33 against 0.06)",
+    "resting_wy": "a block spinning on a floor loses more to friction in Roblox's first frame (3.27 here)"
+  }
+}

@@ -4,6 +4,9 @@
 //! (HumanoidStand, HumanoidSensor, HumanoidWalk, HumanoidWalkScale,
 //! HumanoidTurn, HumanoidJump, HumanoidJumpScale, HumanoidClimb).
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use rbx_dom::Ref;
@@ -63,6 +66,11 @@ const SWIM_BOUNCE: Real = 0.5;
 /// held, 9.5 stud/s 5 frames on and 16 by 10).
 const AIR_ACCEL: Real = 130.0;
 const SWIM_LEAN_RATE: Real = 24.0;
+/// How fast a standing character's spin about the vertical dies out while
+/// nothing turns it, per second (AngularImpulseMore `root_wy`, `root_yaw_30`: an
+/// impulse that would spin the whole rig at 4.7 rad/s leaves 0.79 a frame
+/// later and 2.7 degrees turned in all).
+const SPIN_DAMPING: Real = 100.0;
 
 /// What the drive does with a character this substep.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -84,6 +92,10 @@ pub enum DriveMode {
 #[derive(Clone, Debug)]
 pub struct Drive {
     pub root: Ref,
+    /// Every part of the character's model: its floor and truss checks see
+    /// through the ones their rays start inside, whatever assembly they
+    /// are in.
+    pub own: Arc<HashSet<Ref>>,
     pub mode: DriveMode,
     /// Root centre to the floor when standing.
     pub stand: Real,
@@ -186,11 +198,31 @@ impl World {
         Some(body.linvel().to_array())
     }
 
+    /// Whether a sensor starting at `origin` (the root's centre) can see a
+    /// collider: not one of the character's `own` parts it starts inside.
+    /// Roblox's rays pass through those (HumanoidOwnParts `torso`: an upper
+    /// torso on its own joint around the root), while its colliding legs
+    /// below the root are floor to them (`legs`: the character climbs).
+    fn sees<'a>(
+        &'a self,
+        own: &'a HashSet<Ref>,
+        origin: Vector,
+    ) -> impl Fn(ColliderHandle, &Collider) -> bool + 'a {
+        move |handle, collider| {
+            !(self
+                .by_collider
+                .get(&handle)
+                .is_some_and(|p| own.contains(p))
+                && collider.shape().contains_point(collider.position(), origin))
+        }
+    }
+
     /// The floor under `root` within `reach` of its standing height: a thin
     /// box the size of the root's footprint cast straight down.
     pub fn floor_under(
         &self,
         root: Ref,
+        own: &HashSet<Ref>,
         stand: Real,
         half: [Real; 2],
         yaw: Real,
@@ -205,9 +237,11 @@ impl World {
             half[1] * FOOTPRINT,
         ));
         let pose = Pose::from_parts(at.translation, Rotation::from_rotation_y(yaw));
+        let others = self.sees(own, at.translation);
         let filter = QueryFilter::default()
             .exclude_rigid_body(body)
-            .exclude_sensors();
+            .exclude_sensors()
+            .predicate(&others);
         let pipeline = self.broad.as_query_pipeline(
             self.narrow.query_dispatcher(),
             &self.bodies,
@@ -253,6 +287,7 @@ impl World {
     pub fn part_ahead(
         &self,
         root: Ref,
+        own: &HashSet<Ref>,
         half_depth: Real,
         yaw: Real,
         reach: Real,
@@ -261,9 +296,11 @@ impl World {
         let body = self.assemblies[placed.assembly].body;
         let at = self.part_pose(root)?;
         let look = Vector::new(-yaw.sin(), 0.0, -yaw.cos());
+        let others = self.sees(own, at.translation);
         let filter = QueryFilter::default()
             .exclude_rigid_body(body)
-            .exclude_sensors();
+            .exclude_sensors()
+            .predicate(&others);
         let pipeline = self.broad.as_query_pipeline(
             self.narrow.query_dispatcher(),
             &self.bodies,
@@ -299,6 +336,16 @@ impl World {
                 }
                 continue;
             }
+            // Standing and not turning itself, it faces wherever it was
+            // turned: by an AlignOrientation on the root
+            // (AlignOrientationJointed `root`), an impulse, a push.
+            let free = drive.turn.is_none() && drive.mode == DriveMode::Ground;
+            if free {
+                if let Some(now) = self.part_pose(drive.root) {
+                    let right = now.rotation * Vector::new(1.0, 0.0, 0.0);
+                    drive.yaw = (-right.z).atan2(right.x);
+                }
+            }
             match drive.turn {
                 Some(target) => {
                     let mut left = wrap(target - drive.yaw);
@@ -321,9 +368,14 @@ impl World {
                 None => drive.spin = 0.0,
             }
             let floor = match drive.mode {
-                DriveMode::Ground | DriveMode::Swim => {
-                    self.floor_under(drive.root, drive.stand, drive.half, drive.yaw, HOLD_BAND)
-                }
+                DriveMode::Ground | DriveMode::Swim => self.floor_under(
+                    drive.root,
+                    &drive.own,
+                    drive.stand,
+                    drive.half,
+                    drive.yaw,
+                    HOLD_BAND,
+                ),
                 _ => None,
             };
             let volume = self
@@ -363,7 +415,12 @@ impl World {
                 };
                 body.set_position(Pose::from_parts(translation, rotation), false);
             }
-            body.set_angvel(Vector::ZERO, false);
+            let spin = if free {
+                body.angvel().y * (-SPIN_DAMPING * h).exp()
+            } else {
+                0.0
+            };
+            body.set_angvel(Vector::new(0.0, spin, 0.0), false);
             // A character never sleeps: its drive moves it every substep.
             body.activation_mut().normalized_linear_threshold = -1.0;
             body.activation_mut().angular_threshold = -1.0;

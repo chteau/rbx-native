@@ -1679,6 +1679,12 @@ impl Simulation {
             .map(|c| c.root)
     }
 
+    /// An impulse on `part`'s assembly at the next step, as a script's
+    /// `ApplyImpulse` / `ApplyAngularImpulse` would.
+    pub(crate) fn apply_impulse(&self, part: Ref, impulse: [f64; 3], angular: bool) {
+        crate::physics::Bridge(self.shared.clone()).apply_impulse(part, impulse, angular);
+    }
+
     pub(crate) fn take_forwarded(&mut self) -> Vec<(Ref, String, Vec<rbx_lua::server::Arg>)> {
         std::mem::take(&mut self.shared.borrow_mut().forwarded)
     }
