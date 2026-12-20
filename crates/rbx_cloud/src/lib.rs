@@ -55,7 +55,7 @@ pub use api_key::ApiKey;
 pub use archive::{set_experience_archived, universe_facts, UniverseFacts};
 pub use asset_metadata::AssetMetadata;
 pub use asset_owners::AssetOwners;
-pub use assets::{AssetContent, AssetPresence};
+pub use assets::{avatar_format, AssetContent, AssetPresence};
 pub use avatar::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarEmote, AvatarScales};
 pub use client::Client;
 pub use create_asset::{FileContent, ModelFile};

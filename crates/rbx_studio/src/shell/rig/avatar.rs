@@ -205,17 +205,21 @@ pub(crate) fn served_line(id: u64, signed: bool) -> String {
 
 const DOWNLOAD_ATTEMPTS: u32 = 3;
 
-/// One asset's bytes. Only a failure that may pass (network, rate limit,
-/// server error) is retried: a 401 or 404 will answer the same next time.
+/// One asset's bytes, in the form Studio loads it (see
+/// [`rbx_cloud::avatar_format`]). Only a failure that may pass (network,
+/// rate limit, server error) is retried: a 401 or 404 will answer the same
+/// next time.
 fn download(
     client: &Client,
-    id: u64,
+    asset: &AvatarAsset,
     signed: bool,
     log: &std::cell::RefCell<Vec<String>>,
 ) -> Result<Vec<u8>, String> {
+    let id = asset.id;
+    let format = rbx_cloud::avatar_format(asset.asset_type.id);
     let mut attempt = 1;
     loop {
-        match client.asset(id) {
+        match client.asset_as(id, format) {
             Ok(content) => {
                 log.borrow_mut().push(served_line(id, content.signed));
                 return Ok(content.bytes);
@@ -284,7 +288,8 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
         }
     })?;
     let avatar = Avatar::from_json(&body).map_err(|err| user_error(&err, id))?;
-    ready(avatar, id, |asset| {
+    ready(avatar, id, |worn| {
+        let asset = worn.id;
         // `<asset>.status` fails that one download as the client would.
         if let Ok(status) = std::fs::read_to_string(dir.join(format!("{asset}.status"))) {
             // The anonymous route's 401 is `AuthRequired`, not a plain `Http`.
@@ -302,7 +307,7 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
             None if std::env::var_os(MOCK_LIVE_VARIABLE).is_some() => {
                 let client = Client::signed_in();
                 let signed = client.is_signed_in();
-                download(&client, asset, signed, &std::cell::RefCell::new(Vec::new()))
+                download(&client, worn, signed, &std::cell::RefCell::new(Vec::new()))
             }
             None => Err(format!("asset {asset}: no {asset}.rbxm beside {mock}")),
         }
@@ -328,7 +333,7 @@ fn simulated(status: &str) -> CloudError {
 fn ready(
     avatar: Avatar,
     user: u64,
-    download: impl Fn(u64) -> Result<Vec<u8>, String>,
+    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String>,
 ) -> Result<Fetched, String> {
     if avatar.assets.is_empty() {
         return Err(if user == 0 {
@@ -340,14 +345,17 @@ fn ready(
     Ok(gather(avatar, download))
 }
 
-pub(crate) fn gather(avatar: Avatar, download: impl Fn(u64) -> Result<Vec<u8>, String>) -> Fetched {
+pub(crate) fn gather(
+    avatar: Avatar,
+    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String>,
+) -> Fetched {
     let worn = avatar
         .assets
         .iter()
         .filter(|a| is_used(a.asset_type.id))
         .map(|asset| Worn {
             asset: asset.clone(),
-            dom: download(asset.id).and_then(|bytes| {
+            dom: download(asset).and_then(|bytes| {
                 read_model(&bytes).map_err(|e| t!("rig2-unreadable-model-error", error = e))
             }),
         })
@@ -725,6 +733,9 @@ fn normalised_template(value: &Variant) -> Result<Variant, String> {
 }
 
 /// A classic face is a `Decal`; it replaces the texture of the Head's own.
+/// A dynamic head, built with no `Decal`, has its face in its mesh and
+/// wears none (Studio 0.751: an R15 character from a description with the
+/// Smile face has no `Decal`, an R6 one wears Smile's).
 fn wear_face(dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Result<(), String> {
     let (_, decal) = find_of(source, source.root_refs(), &["Decal"]).ok_or(t!("rig2-no-decal"))?;
     let texture = source
@@ -733,9 +744,11 @@ fn wear_face(dom: &mut WeakDom, rig: Ref, source: &WeakDom) -> Result<(), String
         .ok_or(t!("rig2-face-no-texture"))?
         .clone();
     let head = child_named(dom, rig, "Head").ok_or(t!("rig2-no-head"))?;
-    let own = child_of_class(dom, head, "Decal")
-        .unwrap_or_else(|| dom.new_instance("Decal", "face", Some(head)));
-    set(dom, own, "Texture", texture);
+    let own = child_named(dom, head, "face")
+        .filter(|f| dom.get(*f).is_some_and(|f| f.class() == "Decal"));
+    if let Some(own) = own {
+        set(dom, own, "Texture", texture);
+    }
     Ok(())
 }
 

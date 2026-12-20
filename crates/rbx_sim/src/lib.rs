@@ -29,6 +29,7 @@ mod engine;
 mod explosion;
 pub mod gui;
 pub mod humanoid;
+mod images;
 pub mod input;
 pub mod integration;
 mod joints;
