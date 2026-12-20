@@ -1278,6 +1278,7 @@ impl Headless {
 
     /// Hands [`Headless::render_frame`]'s and [`Headless::take_frame`]'s
     /// frames back in BGRA order, what GPUI uploads, instead of RGBA.
+    /// [`Headless::capture`] stays RGBA.
     pub fn set_bgra_frames(&mut self, bgra: bool) {
         self.offscreen.set_bgra(bgra);
     }
@@ -1324,8 +1325,10 @@ impl Headless {
         self.offscreen.set_elapsed(self.clock());
         self.sync_underwater(from);
         self.offscreen.queue_frame((width, height), from)?;
+        // RGBA even while the viewport streams BGRA frames (see
+        // `set_bgra_frames`): captures are encoded as RGBA.
         self.offscreen
-            .take_frame()?
+            .take_frame_rgba()?
             .ok_or_else(|| "the frame was not drawn".to_string())
     }
 }
