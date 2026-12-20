@@ -8,6 +8,7 @@
 //! `ParticleEmitter2D`'s particles, so a canvas with one keeps a painter of
 //! its own and is painted again every frame (see [`Space::animate`]).
 
+mod budget;
 mod pipeline;
 mod quad;
 
@@ -24,7 +25,7 @@ use super::viewport::Viewports;
 use crate::renderer::pipeline::Target;
 use crate::renderer::post::Targets;
 use crate::renderer::texture;
-use crate::scene::{gui_canvas_layout_with, GuiAnchor, SpaceGui};
+use crate::scene::{gui_canvas_layout_with, GuiAnchor, GuiElement, SpaceGui};
 use pipeline::{CameraRaw, VertexRaw};
 
 /// Canvases are painted in this format rather than in the display's: the
@@ -37,8 +38,8 @@ struct Canvas {
     bind_group: wgpu::BindGroup,
     twin: Twin,
     /// A canvas with particles: its own painter, still holding the tree, and
-    /// the canvas' pixel size.
-    live: Option<(Painter, (u32, u32))>,
+    /// the canvas' layout and texture sizes in pixels.
+    live: Option<(Painter, Sizes)>,
 }
 
 struct Item {
@@ -50,6 +51,9 @@ struct Item {
     max_distance: f32,
     canvas: usize,
 }
+
+/// A canvas' layout size and the (no bigger) texture size it is baked at.
+type Sizes = budget::Sizes;
 
 pub(super) struct Space {
     depth_tested: wgpu::RenderPipeline,
@@ -161,26 +165,56 @@ impl Space {
                 &atlas.image_layout,
             )
         });
-        for (index, gui) in spaces.iter().enumerate() {
+        // Every canvas is laid out before any is baked: how many texels one
+        // gets depends on all the others (see `budget`).
+        let laid: Vec<Vec<GuiElement>> = spaces
+            .iter()
+            .enumerate()
+            .map(|(index, gui)| {
+                let mut elements = gui_canvas_layout_with(gui, fonts);
+                viewports.bake_all(
+                    device,
+                    queue,
+                    materials,
+                    atlas,
+                    &format!("canvas/{index}"),
+                    &mut elements,
+                );
+                elements
+            })
+            .collect();
+        // Bytes a canvas texel costs: twice the four where the painting
+        // lands in a texture of its own (see `twin`).
+        let texel = match crate::gpu::views_other_formats(device) {
+            true => 4,
+            false => 8,
+        };
+        let plan = budget::plan(spaces, &laid, texel, budget::budget(crate::gpu::lean()));
+
+        let mut canvas_of = vec![0; spaces.len()];
+        for &(first, texture) in &plan.textures {
             let (canvas, live) = bake(
                 device,
                 queue,
                 (&mut painter, viewport_layout, &mut self.converter),
-                (atlas, fonts, viewports),
-                (materials, index),
-                gui,
+                (atlas, fonts),
+                &laid[first],
+                (plan.layouts[first], texture),
             );
+            canvas_of[first] = self.canvases.len();
             self.canvases.push(Canvas {
                 bind_group: self.bind(device, canvas.texture(), &sampler),
                 twin: canvas,
                 live,
             });
+        }
+        for (index, gui) in spaces.iter().enumerate() {
             self.items.push(Item {
                 anchor: gui.anchor,
                 always_on_top: gui.always_on_top,
                 brightness: gui.brightness,
                 max_distance: gui.max_distance,
-                canvas: self.canvases.len() - 1,
+                canvas: canvas_of[plan.shared[index]],
             });
         }
         self.painter = Some(painter);
@@ -197,7 +231,7 @@ impl Space {
     ) {
         let mut encoder = None;
         for canvas in &mut self.canvases {
-            let Some((painter, size)) = &mut canvas.live else {
+            let Some((painter, sizes)) = &mut canvas.live else {
                 continue;
             };
             painter.animate(device, queue, sims, atlas);
@@ -206,12 +240,12 @@ impl Space {
                     label: Some("rbxview gui canvas particles"),
                 })
             });
-            painter.draw(
+            painter.draw_scaled(
                 encoder,
                 &canvas.twin.paint_view(),
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 atlas.groups(),
-                *size,
+                *sizes,
             );
             canvas.twin.finish(device, encoder, &mut self.converter);
         }
@@ -374,14 +408,13 @@ impl Space {
     }
 }
 
-/// Paints one container's tree into a texture of its own `CanvasSize`, with
-/// `shared`, or with a painter of its own, handed back, when the tree has
-/// particles to paint again every frame.
+/// Paints one container's laid-out tree, made at `layout` pixels, scaled
+/// into a texture `size` pixels across, with `shared`, or with a painter of
+/// its own, handed back, when the tree has particles to paint again every
+/// frame.
 ///
 /// Submitted on the spot rather than folded into the frame encoder: the canvas
 /// is a one-off, and `Renderer::new` has no encoder of its own to borrow.
-/// `index` keeps this canvas' `ViewportFrame` textures apart from every
-/// other's in the shared atlas.
 #[allow(clippy::type_complexity)]
 fn bake(
     device: &wgpu::Device,
@@ -391,11 +424,10 @@ fn bake(
         &wgpu::BindGroupLayout,
         &mut Option<Converter>,
     ),
-    (atlas, fonts, viewports): (&mut Atlas, &mut Typesetter, &mut Viewports),
-    (materials, index): (&wgpu::BindGroup, usize),
-    gui: &SpaceGui,
-) -> (Twin, Option<(Painter, (u32, u32))>) {
-    let size = (gui.canvas[0].max(1.0) as u32, gui.canvas[1].max(1.0) as u32);
+    (atlas, fonts): (&mut Atlas, &mut Typesetter),
+    elements: &[GuiElement],
+    (layout, size): Sizes,
+) -> (Twin, Option<(Painter, Sizes)>) {
     // Painted in encoded space so the tree composites onto itself exactly as
     // the screen overlay does; the bytes that land are still the sRGB
     // encoding this format promises, so the in-world pass sampling the canvas
@@ -403,15 +435,6 @@ fn bake(
     let twin = Twin::new(device, "rbxview gui canvas", size, CANVAS_FORMAT);
     let view = twin.paint_view();
 
-    let mut elements = gui_canvas_layout_with(gui, fonts);
-    viewports.bake_all(
-        device,
-        queue,
-        materials,
-        atlas,
-        &format!("canvas/{index}"),
-        &mut elements,
-    );
     let mut own = elements
         .iter()
         .any(|element| !element.particles.is_empty())
@@ -425,21 +448,21 @@ fn bake(
             )
         });
     let painter = own.as_mut().unwrap_or(shared);
-    painter.prepare(device, queue, &elements, atlas.slot_of(), size, fonts);
+    painter.prepare(device, queue, elements, atlas.slot_of(), layout, fonts);
     atlas.sync_glyphs(device, queue, &mut fonts.atlas);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("rbxview gui canvas"),
     });
     // Cleared to fully transparent, not to a colour: anything the tree leaves
     // uncovered must show the scene behind the canvas.
-    painter.draw(
+    painter.draw_scaled(
         &mut encoder,
         &view,
         wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         atlas.groups(),
-        size,
+        (layout, size),
     );
     twin.finish(device, &mut encoder, converter);
     queue.submit(std::iter::once(encoder.finish()));
-    (twin, own.map(|painter| (painter, size)))
+    (twin, own.map(|painter| (painter, (layout, size))))
 }

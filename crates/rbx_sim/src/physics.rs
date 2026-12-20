@@ -1691,8 +1691,10 @@ impl World {
     }
 
     /// Hands assemblies to and from other peers as ownership changed:
-    /// a remote one is kinematic, moved where replication puts it.
-    pub fn sync_ownership(&mut self) {
+    /// a remote one is kinematic, moved where replication puts it. One
+    /// taken over carries on at the velocities its last owner gave it
+    /// (replicated into `dom`), as Roblox hands over a moving assembly.
+    pub fn sync_ownership(&mut self, dom: &WeakDom, db: &ReflectionDatabase) {
         let shared = self.shared.clone();
         let shared = shared.borrow();
         for &i in &self.free {
@@ -1715,6 +1717,12 @@ impl World {
                 },
                 true,
             );
+            if let (false, Some(&part)) = (remote, assembly.parts.first()) {
+                let velocity = |name| Vector::from(crate::humanoid::vector(dom, db, part, name));
+                body.set_linvel(velocity("AssemblyLinearVelocity"), true);
+                body.set_angvel(velocity("AssemblyAngularVelocity"), true);
+                body.set_angular_damping(ANGULAR_DAMPING);
+            }
             for collider in body.colliders().to_vec() {
                 if let Some(c) = self.colliders.get_mut(collider) {
                     c.set_active_collision_types(collision_types(remote, client));

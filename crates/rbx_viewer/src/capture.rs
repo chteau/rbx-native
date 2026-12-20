@@ -102,18 +102,20 @@ impl Offscreen {
                     view,
                 );
                 let caught = pollster::block_on(scope.pop());
+                // An out-of-memory error that slipped past the scope
+                // invalidated something just the same.
+                let simulated = trying.over_budget(world.scene.materials().layers());
+                let out_of_memory = caught.is_some() || gpu::ooms() != ooms || simulated;
+                let built = gpu::built(out_of_memory, gpu::invalid() != invalid);
                 // A shader or pipeline this backend cannot build (the GL
                 // backend has no depth `textureLoad`, say) leaves every frame
                 // invalid: the next backend is tried instead.
-                if gpu::invalid() != invalid {
+                if built == gpu::Built::Broken {
                     eprintln!("rbxview: {backends:?} cannot build the renderer");
                     unavailable.reason = "its shaders do not build there".to_owned();
                     break;
                 }
-                // An error that slipped past the scope invalidated something
-                // just the same.
-                let simulated = trying.over_budget(world.scene.materials().layers());
-                if caught.is_none() && gpu::ooms() == ooms && !simulated {
+                if built == gpu::Built::Fits {
                     // The time is mostly compiling pipelines: what a slow
                     // shader compiler shows up in (see the static-dxc note
                     // in Cargo.toml).
