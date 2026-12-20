@@ -149,6 +149,9 @@ pub(crate) struct Loaded {
     decor_plan: textures::Plan,
     lighting: Lighting,
     lights: Vec<LocalLight>,
+    /// The parts the lights hang on, see [`lighting::local_lights_on`].
+    light_holders: Vec<rbx_dom::Ref>,
+    holds_lights: std::collections::HashSet<rbx_dom::Ref>,
     /// Every image the renderer's own passes fetch for themselves,
     /// `ParticleEmitter`, `Beam` and `Trail` textures and the GUI atlas, as
     /// far as the loader has an answer for them. They are asked for here
@@ -228,13 +231,17 @@ impl Loaded {
             decor_plan,
             lighting: Lighting::from_dom(dom, database, toggles.clock_time),
             lights: Vec::new(),
+            light_holders: Vec::new(),
+            holds_lights: Default::default(),
             images: Answered::default(),
             fonts: Library::default(),
             toggles,
             wanted: Vec::new(),
             warnings: Vec::new(),
         };
-        loaded.lights = local_lights(dom, database, &loaded.scene, toggles.lights);
+        let (lights, holders) = local_lights(dom, database, &loaded.scene, toggles.lights);
+        loaded.lights = lights;
+        loaded.set_light_holders(holders);
         loaded.warnings = loaded.resolve(resident);
         loaded.warnings.extend(unknown_part_type_warnings(dom));
         Ok(loaded)
@@ -368,6 +375,20 @@ impl Loaded {
         self.lights = lights;
     }
 
+    pub(crate) fn light_holders(&self) -> &[rbx_dom::Ref] {
+        &self.light_holders
+    }
+
+    pub(crate) fn set_light_holders(&mut self, holders: Vec<rbx_dom::Ref>) {
+        self.holds_lights = holders.iter().copied().collect();
+        self.light_holders = holders;
+    }
+
+    /// Whether `part` held lights at the last full collection.
+    pub(crate) fn holds_lights(&self, part: rbx_dom::Ref) -> bool {
+        self.holds_lights.contains(&part)
+    }
+
     pub(crate) fn world(&self) -> World<'_> {
         World {
             scene: &self.scene,
@@ -390,11 +411,11 @@ fn local_lights(
     database: &rbx_reflection::ReflectionDatabase,
     scene: &Scene,
     enabled: bool,
-) -> Vec<LocalLight> {
+) -> (Vec<LocalLight>, Vec<rbx_dom::Ref>) {
     if !enabled {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
-    lighting::local_lights(dom, database, scene.bounds().center())
+    lighting::local_lights_and_holders(dom, database, scene.bounds().center())
 }
 
 #[cfg(test)]

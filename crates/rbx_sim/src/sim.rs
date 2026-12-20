@@ -89,6 +89,14 @@ pub struct Simulation {
     /// Built parts whose shape or surface changed: their assemblies are
     /// built again.
     refit: Vec<Ref>,
+    /// Joints whose parts changed: only the assemblies they join or
+    /// joined are built again.
+    rejoined: Vec<Ref>,
+    /// Constraints whose attachments or switches changed: built again
+    /// on their own.
+    rerig: Vec<Ref>,
+    /// How many times the whole world was built again.
+    full_rebuilds: u64,
     output: Output,
     /// Changes kept for [`Simulation::take_view_changes`], once watched.
     view_changes: Option<Vec<Change>>,
@@ -179,6 +187,9 @@ impl Simulation {
             added: Vec::new(),
             removed: Vec::new(),
             refit: Vec::new(),
+            rejoined: Vec::new(),
+            rerig: Vec::new(),
+            full_rebuilds: 0,
             output: Output::default(),
             view_changes: None,
             traced: None,
@@ -2224,6 +2235,8 @@ impl Simulation {
             || !self.added.is_empty()
             || !self.removed.is_empty()
             || !self.refit.is_empty()
+            || !self.rejoined.is_empty()
+            || !self.rerig.is_empty()
         {
             self.rebuild();
         }
@@ -2235,21 +2248,39 @@ impl Simulation {
         let added = std::mem::take(&mut self.added);
         let removed = std::mem::take(&mut self.removed);
         let refit = std::mem::take(&mut self.refit);
+        let mut rejoined = std::mem::take(&mut self.rejoined);
+        let mut rig = std::mem::take(&mut self.rerig);
         let groups = self.vm.collision_groups();
         let groups = groups.borrow();
         let dom = self.dom.borrow();
         if !self.dirty {
             let present = |r| dom.get(r).is_some() && in_workspace(&dom, r);
             let roots: Vec<Ref> = added.into_iter().filter(|&r| present(r)).collect();
-            if self.world.remove(&removed, present)
-                && self.world.refit(&dom, self.db, &groups, &refit)
-                && self.world.add(&dom, self.db, &groups, &roots)
+            if self
+                .world
+                .remove(&removed, present, &mut rejoined, &mut rig)
+                && self.world.refit(&dom, self.db, &groups, &refit, &mut rig)
+                && self
+                    .world
+                    .add(&dom, self.db, &groups, &roots, &mut rejoined, &mut rig)
+                && self
+                    .world
+                    .rejoin(&dom, self.db, &groups, &rejoined, present, &mut rig)
             {
+                self.world.rig(&dom, self.db, &rig, present);
                 return;
             }
         }
         self.world.rebuild(&dom, self.db, &groups);
         self.dirty = false;
+        self.full_rebuilds += 1;
+    }
+
+    /// How many times the whole physics world was built again rather than
+    /// just what changed: tests hold big places to it.
+    #[doc(hidden)]
+    pub fn full_rebuilds(&self) -> u64 {
+        self.full_rebuilds
     }
 
     /// `Workspace.PhysicsSteppingMethod`: only `Fixed` keeps everything
@@ -2460,13 +2491,20 @@ impl Simulation {
                 "Attachment0" | "Attachment1" | "Enabled" | "LimitsEnabled" | "Mode"
             ) || name.ends_with("AlignmentMode")
             {
-                self.dirty = true;
+                if in_workspace(&dom, referent) || self.world.is_joint(referent) {
+                    self.rerig.push(referent);
+                }
             }
             return;
         }
         if self.db.is_subclass_of(class, "Attachment") {
             if self.world.is_joint(referent) && name != "Name" {
-                self.dirty = true;
+                // Only the constraints built on it, when that's all it is.
+                let on = self.world.rigged_on(referent);
+                if on.is_empty() {
+                    self.dirty = true;
+                }
+                self.rerig.extend(on);
             }
             return;
         }
@@ -2498,8 +2536,10 @@ impl Simulation {
             // A part's own shape and surface: its assembly is built again.
             if is_part {
                 self.refit.push(referent);
-            } else {
+            } else if class == "RigidConstraint" {
                 self.dirty = true;
+            } else {
+                self.rejoined.push(referent);
             }
             return;
         }

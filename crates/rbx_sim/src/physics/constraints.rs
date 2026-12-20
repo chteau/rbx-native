@@ -44,6 +44,8 @@
 //! ([`World::refresh_constraints`]), so a script changing `TargetAngle` or
 //! `VectorVelocity` takes effect on the next step without a rebuild.
 
+use std::collections::HashSet;
+
 use rapier3d::prelude::*;
 use rbx_dom::{Instance, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
@@ -176,13 +178,9 @@ pub(super) struct Constraint {
     two: bool,
     joint: Option<ImpulseJointHandle>,
     drive: Drive,
-}
-
-impl Constraint {
-    /// Whether it acts on `body`.
-    pub(super) fn holds(&self, body: RigidBodyHandle) -> bool {
-        self.ends.iter().any(|end| end.body == body)
-    }
+    /// The attachments it was built from, so a change to one builds it
+    /// again.
+    attachments: [Option<Ref>; 2],
 }
 
 fn prop<'a>(
@@ -398,6 +396,19 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
 }
 
 /// Whether `class` is one of the constraints this module drives.
+/// Whether `drive` keeps its bodies on fixed stepping. Force and spin
+/// movers and a slack rope leave a body on adaptive stepping (the
+/// AngularVelocity, VectorForce and Rope goldens fall as a free block does).
+fn holds_stepping(drive: &Drive) -> bool {
+    !matches!(
+        drive,
+        Drive::Rope { .. }
+            | Drive::AngularVelocity { .. }
+            | Drive::VectorForce { .. }
+            | Drive::Torque { .. }
+    )
+}
+
 pub(crate) fn is_constraint(class: &str) -> bool {
     matches!(
         class,
@@ -538,16 +549,7 @@ impl World {
                     body.wake_up(true);
                 }
             }
-            // Force and spin movers and a slack rope leave a body on adaptive
-            // stepping (the AngularVelocity, VectorForce and Rope goldens fall
-            // as a free block does).
-            if !matches!(
-                drive,
-                Drive::Rope { .. }
-                    | Drive::AngularVelocity { .. }
-                    | Drive::VectorForce { .. }
-                    | Drive::Torque { .. }
-            ) {
+            if holds_stepping(&drive) {
                 self.constrained.extend(ends.iter().map(|e| e.body));
             }
             self.constraints.push(Constraint {
@@ -556,8 +558,113 @@ impl World {
                 two: end1.is_some(),
                 joint,
                 drive,
+                attachments: [
+                    attachment(instance, "Attachment0"),
+                    attachment(instance, "Attachment1"),
+                ],
             });
         }
+    }
+
+    /// Takes out the constraints acting on any of `bodies`, before their
+    /// assemblies are built again, and gives them back to [`World::rig`]
+    /// once they are.
+    pub(super) fn unrig(&mut self, bodies: &HashSet<RigidBodyHandle>) -> Vec<Ref> {
+        let (gone, kept): (Vec<Constraint>, Vec<Constraint>) =
+            std::mem::take(&mut self.constraints)
+                .into_iter()
+                .partition(|c| c.ends.iter().any(|end| bodies.contains(&end.body)));
+        self.constraints = kept;
+        for constraint in &gone {
+            if let Some(handle) = constraint.joint {
+                self.impulse_joints.remove(handle, true);
+            }
+            // What it held is free to move now (a rope cut, a weld gone).
+            for end in constraint.ends {
+                self.thaw(end.body);
+                if let Some(body) = self.bodies.get_mut(end.body) {
+                    body.wake_up(true);
+                }
+            }
+        }
+        self.recount_constrained();
+        gone.into_iter().map(|c| c.referent).collect()
+    }
+
+    /// The built constraints on `attachment`.
+    pub(crate) fn rigged_on(&self, attachment: Ref) -> Vec<Ref> {
+        self.constraints
+            .iter()
+            .filter(|c| c.attachments.contains(&Some(attachment)))
+            .map(|c| c.referent)
+            .collect()
+    }
+
+    /// Whether `referent` is a built constraint.
+    pub(super) fn is_rigged(&self, referent: Ref) -> bool {
+        self.constraints.iter().any(|c| c.referent == referent)
+    }
+
+    /// Builds the constraints in `referents` again from the DOM (new ones,
+    /// ones whose attachments or switches changed, ones [`World::unrig`]
+    /// took out), the rest of the world left as it is. One no longer
+    /// `placed` in the workspace is just taken out.
+    pub fn rig(
+        &mut self,
+        dom: &WeakDom,
+        db: &ReflectionDatabase,
+        referents: &[Ref],
+        placed: impl Fn(Ref) -> bool,
+    ) {
+        if referents.is_empty() {
+            return;
+        }
+        let these: HashSet<Ref> = referents.iter().copied().collect();
+        let (gone, kept): (Vec<Constraint>, Vec<Constraint>) =
+            std::mem::take(&mut self.constraints)
+                .into_iter()
+                .partition(|c| these.contains(&c.referent));
+        self.constraints = kept;
+        for constraint in &gone {
+            if let Some(handle) = constraint.joint {
+                self.impulse_joints.remove(handle, true);
+            }
+            // What it held is free to move now (a rope cut, a weld gone).
+            for end in constraint.ends {
+                self.thaw(end.body);
+                if let Some(body) = self.bodies.get_mut(end.body) {
+                    body.wake_up(true);
+                }
+            }
+        }
+        let mut seen = HashSet::new();
+        let found: Vec<Ref> = referents
+            .iter()
+            .copied()
+            .filter(|&r| seen.insert(r) && placed(r))
+            .collect();
+        self.add_constraints(dom, db, &found);
+        self.recount_constrained();
+        for &referent in &found {
+            self.joints.insert(referent);
+            if let Some(instance) = dom.get(referent) {
+                for name in ["Attachment0", "Attachment1"] {
+                    if let Some(Variant::Ref(a)) = instance.properties().get(name) {
+                        self.joints.insert(*a);
+                    }
+                }
+            }
+        }
+        self.shared.borrow_mut().generation += 1;
+    }
+
+    fn recount_constrained(&mut self) {
+        self.constrained = self
+            .constraints
+            .iter()
+            .filter(|c| holds_stepping(&c.drive))
+            .flat_map(|c| c.ends.iter().map(|e| e.body))
+            .collect();
     }
 
     /// The joint an angular drive turns `ends[0]`'s body through: a free

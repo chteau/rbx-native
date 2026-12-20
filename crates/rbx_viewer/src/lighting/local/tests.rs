@@ -87,7 +87,7 @@ impl Fixture {
     }
 
     fn lights(&self) -> Vec<LocalLight> {
-        local_lights(&self.dom, &database(), Vec3::ZERO)
+        local_lights_and_holders(&self.dom, &database(), Vec3::ZERO).0
     }
 }
 
@@ -324,7 +324,7 @@ fn past_the_cap_only_the_lights_nearest_the_centre_survive() {
         fixture.insert("PointLight", Some(part), &[]);
     }
 
-    let lights = local_lights(&fixture.dom, &database(), Vec3::ZERO);
+    let lights = local_lights_and_holders(&fixture.dom, &database(), Vec3::ZERO).0;
 
     assert_eq!(lights.len(), MAX_LOCAL_LIGHTS);
     let farthest = lights
@@ -332,4 +332,58 @@ fn past_the_cap_only_the_lights_nearest_the_centre_survive() {
         .map(|light| light.position.x)
         .fold(0.0f32, f32::max);
     assert_eq!(farthest, (MAX_LOCAL_LIGHTS - 1) as f32);
+}
+
+/// Moving parts that hold lights, read back off just those parts, gives
+/// what a walk of the whole workspace gives.
+#[test]
+fn lights_read_off_their_holders_match_a_whole_walk() {
+    let mut fixture = Fixture::new();
+    let lamp = fixture.part(Vec3::ZERO, Vec3::splat(2.0), IDENTITY_ROTATION);
+    fixture.insert("PointLight", Some(lamp), &[]);
+    let car = fixture.part(
+        Vec3::new(10.0, 0.0, 0.0),
+        Vec3::splat(2.0),
+        IDENTITY_ROTATION,
+    );
+    let socket = fixture.insert(
+        "Attachment",
+        Some(car),
+        &[("CFrame", cframe(Vec3::ZERO, IDENTITY_ROTATION))],
+    );
+    fixture.insert("SpotLight", Some(socket), &[]);
+    for _ in 0..50 {
+        fixture.part(Vec3::new(0.0, 20.0, 0.0), Vec3::ONE, IDENTITY_ROTATION);
+    }
+    let (_, holders) = local_lights_and_holders(&fixture.dom, &database(), Vec3::ZERO);
+    let mut sorted = holders.clone();
+    sorted.sort();
+    assert_eq!(sorted, vec![lamp, car]);
+
+    fixture.dom.get_mut(car).unwrap().properties_mut().insert(
+        "CFrame".into(),
+        cframe(Vec3::new(30.0, 5.0, 0.0), YAW_90_ROTATION),
+    );
+    fixture
+        .dom
+        .get_mut(socket)
+        .unwrap()
+        .properties_mut()
+        .insert(
+            "CFrame".into(),
+            cframe(Vec3::new(0.0, 1.0, 0.0), IDENTITY_ROTATION),
+        );
+    let on = local_lights_on(&fixture.dom, &database(), &holders, Vec3::ZERO);
+    assert_eq!(on, fixture.lights());
+    assert!(
+        on.iter()
+            .any(|l| close(l.position, Vec3::new(30.0, 6.0, 0.0))),
+        "{on:?}"
+    );
+
+    // A holder that left the workspace takes its lights with it.
+    fixture.dom.set_parent(lamp, None);
+    let on = local_lights_on(&fixture.dom, &database(), &holders, Vec3::ZERO);
+    assert_eq!(on, fixture.lights());
+    assert_eq!(on.len(), 1);
 }

@@ -19,6 +19,9 @@ pub(super) struct Pending {
     pub(super) parts: bool,
     pub(super) lighting: bool,
     pub(super) lights: bool,
+    /// Only parts that already held lights (or their attachments) moved:
+    /// the lights are read again off those parts alone.
+    pub(super) lights_moved: bool,
     /// By `EffectKind`: see [`Pending::effect`].
     pub(super) effects: [bool; 5],
     /// The GUI trees (every `ScreenGui`, and every `BillboardGui`/
@@ -186,17 +189,19 @@ impl Patcher<'_> {
             self.offscreen
                 .with_renderer(|renderer, _, _| renderer.set_lighting(lighting));
         }
-        if self
-            .pending
-            .attachment_due(self.pending.lights, !self.loaded.lights().is_empty())
-        {
+        if self.pending.lights || self.pending.lights_moved {
             // The same list a full build collects, off the same centre,
             // which only matters past `MAX_LOCAL_LIGHTS`, where it decides
             // which lights are kept.
-            let lights = if self.toggles.lights {
-                lighting::local_lights(dom, database, self.loaded.scene().bounds().center())
-            } else {
+            let center = self.loaded.scene().bounds().center();
+            let lights = if !self.toggles.lights {
                 Vec::new()
+            } else if self.pending.lights {
+                let (lights, holders) = lighting::local_lights_and_holders(dom, database, center);
+                self.loaded.set_light_holders(holders);
+                lights
+            } else {
+                lighting::local_lights_on(dom, database, self.loaded.light_holders(), center)
             };
             if lights != self.loaded.lights() {
                 self.offscreen.with_renderer(|renderer, device, queue| {

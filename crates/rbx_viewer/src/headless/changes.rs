@@ -239,6 +239,9 @@ impl Patcher<'_> {
             }
             Role::Attachment => {
                 self.pending.attachment();
+                if let Some(part) = dom.parent(referent) {
+                    self.attachment_moved(referent, part);
+                }
                 Ok(())
             }
             Role::MeshChild | Role::Appearance => match dom.parent(referent) {
@@ -449,6 +452,25 @@ impl Patcher<'_> {
         Ok(())
     }
 
+    /// An attachment on `part` moved or changed: the lights on it move
+    /// too, read off the parts that hold lights when `part` is one.
+    fn attachment_moved(&mut self, attachment: Ref, part: Ref) {
+        let dom = self.dom;
+        let lit = dom.get(attachment).is_some_and(|a| {
+            a.children().iter().any(|&c| {
+                dom.get(c)
+                    .is_some_and(|l| self.database.is_subclass_of(l.class(), "Light"))
+            })
+        });
+        if lit {
+            if self.loaded.holds_lights(part) {
+                self.pending.lights_moved = true;
+            } else {
+                self.pending.lights = true;
+            }
+        }
+    }
+
     fn sync_children(&mut self, referent: Ref) -> Result<(), Rebuild> {
         let dom = self.dom;
         let Some(instance) = dom.get(referent) else {
@@ -460,9 +482,17 @@ impl Patcher<'_> {
             };
             match Role::of(self.database, instance.class()) {
                 Role::Face => self.sync_face(child)?,
+                // A part that held lights moved: they're read off the parts
+                // that hold lights alone, not the whole workspace.
+                Role::Light if self.loaded.holds_lights(referent) => {
+                    self.pending.lights_moved = true
+                }
                 Role::Light => self.pending.lights = true,
                 Role::Effect(kind) => self.pending.effect(kind),
-                Role::Attachment => self.pending.attachment(),
+                Role::Attachment => {
+                    self.pending.attachment();
+                    self.attachment_moved(child, referent);
+                }
                 Role::Gui => self.pending.spaces = true,
                 _ => {}
             }

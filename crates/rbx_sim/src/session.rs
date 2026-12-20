@@ -1667,6 +1667,14 @@ impl Client {
         let mut wanted: Vec<(f32, Ref, bool)> = Vec::new();
         let mut staying = HashSet::new();
         for unit in units {
+            let has = stream.have.contains(&unit.root);
+            // Between looks what the client has stays, whatever its reach:
+            // only what it hasn't got is measured (a city's 100k units were
+            // measured against every area every frame).
+            if has && !full {
+                staying.insert(unit.root);
+                continue;
+            }
             let persistent = unit.kind == Kind::Persistent;
             let reach = areas
                 .iter()
@@ -1674,7 +1682,6 @@ impl Client {
                 .filter(|(d, radius)| d <= radius)
                 .map(|(d, _)| d)
                 .fold(f32::INFINITY, f32::min);
-            let has = stream.have.contains(&unit.root);
             if Some(unit.root) == own {
                 // Its own character always; on the join it lands by itself.
                 if !has && first {
@@ -1712,13 +1719,18 @@ impl Client {
                 order.push((root, persistent));
             }
         }
-        let pinned: HashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
-        let out: Vec<Ref> = stream
-            .have
-            .iter()
-            .copied()
-            .filter(|r| !staying.contains(r) && !pinned.contains(r))
-            .collect();
+        // Only a look streams anything out: between looks all it has stays.
+        let out: Vec<Ref> = if full {
+            let pinned: HashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
+            stream
+                .have
+                .iter()
+                .copied()
+                .filter(|r| !staying.contains(r) && !pinned.contains(r))
+                .collect()
+        } else {
+            Vec::new()
+        };
         for r in &out {
             stream.have.remove(r);
         }

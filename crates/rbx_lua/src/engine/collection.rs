@@ -11,7 +11,7 @@
 //! instances, so tags written any way (a replicated `Tags`, a clone
 //! parented in) fire once. `CreateCollection` is in `handle`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mlua::{Lua, MultiValue, Result, Table, Value};
 use rbx_dom::Ref;
@@ -30,6 +30,8 @@ struct Seen {
     ready: bool,
     known: HashMap<Ref, Vec<String>>,
     counts: HashMap<String, usize>,
+    /// The instances with each tag, so `GetTagged` doesn't walk the place.
+    members: HashMap<String, HashSet<Ref>>,
 }
 
 /// `CollectionService[key]`, `None` for any other key.
@@ -37,8 +39,7 @@ pub(crate) fn member(lua: &Lua, key: &str) -> Result<Option<Value>> {
     let f = match key {
         "GetTagged" => lua.create_function(|lua, (_, tag): (Value, Value)| {
             let tag = tag_arg(&tag, 1)?;
-            let engine = engine(lua);
-            let found = tagged(&engine, &tag);
+            let found = tagged(lua, &tag);
             instances_table(lua, &found)
         })?,
         "GetAllTags" => lua.create_function(|lua, _: MultiValue| {
@@ -160,6 +161,7 @@ fn ready(lua: &Lua) {
     let engine = engine(lua);
     let mut known = HashMap::new();
     let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut members: HashMap<String, HashSet<Ref>> = HashMap::new();
     {
         let dom = engine.ctx.dom();
         let mut stack: Vec<Ref> = place_roots(&engine);
@@ -172,6 +174,7 @@ fn ready(lua: &Lua) {
             if !list.is_empty() {
                 for t in &list {
                     *counts.entry(t.clone()).or_default() += 1;
+                    members.entry(t.clone()).or_default().insert(r);
                 }
                 known.insert(r, list);
             }
@@ -182,6 +185,7 @@ fn ready(lua: &Lua) {
         s.ready = true;
         s.known = known;
         s.counts = counts;
+        s.members = members;
     });
 }
 
@@ -201,6 +205,9 @@ pub(crate) fn changed(lua: &Lua, roots: &[Ref]) -> Result<()> {
                         if let Some(n) = s.counts.get_mut(&t) {
                             *n -= 1;
                         }
+                        if let Some(set) = s.members.get_mut(&t) {
+                            set.remove(&r);
+                        }
                     }
                 }
             }
@@ -219,11 +226,15 @@ pub(crate) fn changed(lua: &Lua, roots: &[Ref]) -> Result<()> {
                 let n = s.counts.entry(t.clone()).or_default();
                 *n = n.saturating_sub(1);
                 fire.push((r, t.clone(), false, *n == 0));
+                if let Some(set) = s.members.get_mut(t) {
+                    set.remove(&r);
+                }
             }
             for t in now.iter().filter(|t| !was.contains(t)) {
                 let n = s.counts.entry(t.clone()).or_default();
                 *n += 1;
                 fire.push((r, t.clone(), true, *n == 1));
+                s.members.entry(t.clone()).or_default().insert(r);
             }
             if !now.is_empty() {
                 s.known.insert(r, now);
@@ -275,18 +286,48 @@ fn place_roots(engine: &Engine) -> Vec<Ref> {
         .collect()
 }
 
-fn tagged(engine: &Engine, tag: &str) -> Vec<Ref> {
+/// The instances in the DataModel tagged `tag`, in the order a walk of
+/// the place meets them: read off the index [`changed`] keeps rather than
+/// a walk of the place, which a script asking from an event handler
+/// paid for over every instance of a big place each time.
+fn tagged(lua: &Lua, tag: &str) -> Vec<Ref> {
+    ready(lua);
+    let mut found: Vec<Ref> = seen(lua, |s| {
+        s.members
+            .get(tag)
+            .map(|set| set.iter().copied().collect())
+            .unwrap_or_default()
+    });
+    let engine = engine(lua);
     let dom = engine.ctx.dom();
-    let mut stack = place_roots(engine);
-    let mut found = Vec::new();
-    while let Some(r) = stack.pop() {
-        let Some(instance) = dom.get(r) else { continue };
-        if rbx_dom::attributes::tags(instance.properties().get("Tags")).contains(&tag) {
-            found.push(r);
+    let roots = place_roots(&engine);
+    let mut places: HashMap<Ref, HashMap<Ref, usize>> = HashMap::new();
+    let mut path_of = |r: Ref| -> Vec<usize> {
+        let mut path = Vec::new();
+        let mut at = r;
+        while let Some(parent) = dom.parent(at).filter(|p| dom.get(*p).is_some()) {
+            let index = places.entry(parent).or_insert_with(|| {
+                dom.get(parent)
+                    .map(|i| {
+                        i.children()
+                            .iter()
+                            .enumerate()
+                            .map(|(n, c)| (*c, n))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            });
+            path.push(index.get(&at).copied().unwrap_or(usize::MAX));
+            at = parent;
         }
-        stack.extend(instance.children().iter().rev());
-    }
-    found
+        // `place_roots` lists the services last to first.
+        path.push(roots.len() - roots.iter().position(|&x| x == at).unwrap_or(roots.len()));
+        path.reverse();
+        path
+    };
+    let mut keyed: Vec<(Vec<usize>, Ref)> = found.drain(..).map(|r| (path_of(r), r)).collect();
+    keyed.sort();
+    keyed.into_iter().map(|(_, r)| r).collect()
 }
 
 fn instance_ref(value: &Value) -> Result<Ref> {
