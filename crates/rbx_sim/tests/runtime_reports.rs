@@ -215,3 +215,36 @@ try("destroyed", function() gone:PivotTo(gone:GetPivot()) end)
         assert!(out.iter().any(|l| l == line), "{line}: {out:?}");
     }
 }
+
+/// A character whose parts are all gone with `RequiresNeck` off lives on,
+/// as in Studio 0.751: no `Died`, no respawn, and `GetState` still reads
+/// the state it was in, not None.
+#[test]
+fn a_neckless_character_without_parts_keeps_its_state() {
+    let (out, _) = play(
+        "",
+        r#"
+local Players = game:GetService("Players")
+local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+humanoid.RequiresNeck = false
+task.wait(0.5)
+local died = false
+humanoid.Died:Connect(function() died = true end)
+for _, part in character:GetDescendants() do
+    if part:IsA("BasePart") then part:Destroy() end
+end
+task.wait(1)
+print("after", humanoid.Health, humanoid:GetState().Name, died, player.Character == character)
+"#,
+        3.0,
+    );
+    let line = out.iter().find(|l| l.starts_with("after")).cloned();
+    let line = line.unwrap_or_default();
+    assert!(
+        line.starts_with("after 100 ") && line.ends_with(" false true"),
+        "{out:?}"
+    );
+    assert!(!line.contains("None") && !line.contains("Dead"), "{line}");
+}
