@@ -26,13 +26,34 @@ pub fn template_dir() -> Result<PathBuf, String> {
 /// the system temp folder.
 pub(crate) fn vendor_dir() -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join(format!("rbx-native-loren-{HASH}"));
-    let marker = dir.join(".complete");
-    if !marker.is_file() {
-        unpack(&dir)
-            .map_err(|err| format!("could not unpack Loren into {}: {err}", dir.display()))?;
-        fs::write(&marker, HASH).map_err(|err| err.to_string())?;
+    if dir.join(".complete").is_file() {
+        return Ok(dir);
     }
-    Ok(dir)
+    // Unpacked into a folder of its own, then renamed into place: another
+    // process unpacking at the same time (a second editor, tests run side
+    // by side) never reads a half-written file.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let own = dir.with_extension(format!("part-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&own);
+    unpack(&own)
+        .and_then(|()| fs::write(own.join(".complete"), HASH))
+        .map_err(|err| format!("could not unpack Loren into {}: {err}", own.display()))?;
+    if fs::rename(&own, &dir).is_err() {
+        if !dir.join(".complete").is_file() {
+            // Left half-written by a run from before unpacking was atomic.
+            let _ = fs::remove_dir_all(&dir);
+            if fs::rename(&own, &dir).is_ok() {
+                return Ok(dir);
+            }
+        }
+        let _ = fs::remove_dir_all(&own);
+    }
+    if dir.join(".complete").is_file() {
+        Ok(dir)
+    } else {
+        Err(format!("could not unpack Loren into {}", dir.display()))
+    }
 }
 
 fn unpack(dir: &Path) -> std::io::Result<()> {
