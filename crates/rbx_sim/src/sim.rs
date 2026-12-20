@@ -2486,14 +2486,12 @@ impl Simulation {
         // Constraint parameters are re-read every frame; what a constraint
         // joins (and where its attachments sit) needs a rebuild.
         if crate::physics::is_constraint(class) {
-            if matches!(
+            let switch = matches!(
                 name,
                 "Attachment0" | "Attachment1" | "Enabled" | "LimitsEnabled" | "Mode"
-            ) || name.ends_with("AlignmentMode")
-            {
-                if in_workspace(&dom, referent) || self.world.is_joint(referent) {
-                    self.rerig.push(referent);
-                }
+            ) || name.ends_with("AlignmentMode");
+            if switch && (in_workspace(&dom, referent) || self.world.is_joint(referent)) {
+                self.rerig.push(referent);
             }
             return;
         }
