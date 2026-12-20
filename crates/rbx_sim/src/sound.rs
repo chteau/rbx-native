@@ -119,9 +119,7 @@ pub(crate) fn resolve_native(
 fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Clip, String> {
     let fetcher = fetcher.ok_or_else(|| format!("sound {id} is not cached and we are offline"))?;
     let bytes = fetcher.fetch_id(id).map_err(|e| e.to_string())?;
-    if let Ok(cache) = AssetCache::new(None) {
-        let _ = cache.put_id(id, &bytes);
-    }
+    crate::replay::keep_asset(&*fetcher, id, &bytes);
     crate::audio::decode(bytes)
 }
 

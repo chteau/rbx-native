@@ -263,6 +263,18 @@ fn children(
         } else {
             within.clip
         };
+        // A `UIScale` lays the subtree out at the element's unscaled size,
+        // then scales all of it about the element's top-left corner, as the
+        // renderer draws it (an Offset child, padding and all come out
+        // times `Scale`).
+        let scale = ui_scale(dom, db, c);
+        let (rect, clip) = match scale {
+            Some(s) => (
+                [rect[0], rect[1], rect[2] / s, rect[3] / s],
+                scaled_in(clip, [rect[0], rect[1]], s),
+            ),
+            None => (rect, clip),
+        };
         let mut content = padded(dom, db, c, rect);
         if is(db, dom, c, "ScrollingFrame") {
             let canvas = udim2(dom, db, c, "CanvasSize");
@@ -274,6 +286,7 @@ fn children(
                 content[3] * canvas[2] + canvas[3],
             ];
         }
+        let start = out.len();
         children(
             dom,
             db,
@@ -286,7 +299,40 @@ fn children(
             },
             out,
         );
+        if let Some(s) = scale {
+            let origin = [rect[0], rect[1]];
+            for (_, laid) in &mut out[start..] {
+                laid.rect = scaled_out(laid.rect, origin, s);
+                laid.clip = scaled_out(laid.clip, origin, s);
+            }
+        }
     }
+}
+
+/// The `Scale` of `r`'s `UIScale`, when it has one that changes anything.
+fn ui_scale(dom: &WeakDom, db: &ReflectionDatabase, r: Ref) -> Option<f32> {
+    let scale = child_of(dom, db, r, "UIScale").map(|s| float(dom, db, s, "Scale"))?;
+    (scale >= 1e-3 && (scale - 1.0).abs() > 1e-6).then_some(scale)
+}
+
+/// A screen rect seen from a subtree scaled by `s` about `origin`.
+fn scaled_in(rect: [f32; 4], origin: [f32; 2], s: f32) -> [f32; 4] {
+    [
+        origin[0] + (rect[0] - origin[0]) / s,
+        origin[1] + (rect[1] - origin[1]) / s,
+        rect[2] / s,
+        rect[3] / s,
+    ]
+}
+
+/// A rect laid out in a subtree scaled by `s` about `origin`, on the screen.
+fn scaled_out(rect: [f32; 4], origin: [f32; 2], s: f32) -> [f32; 4] {
+    [
+        origin[0] + (rect[0] - origin[0]) * s,
+        origin[1] + (rect[1] - origin[1]) * s,
+        rect[2] * s,
+        rect[3] * s,
+    ]
 }
 
 /// `Size` against the parent's content box (`SizeConstraint`), grown by
@@ -314,7 +360,11 @@ fn size_of(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, parent: [f32; 2]) -> 
             }
         }
     }
-    constrained(dom, db, r, size)
+    let size = constrained(dom, db, r, size);
+    match ui_scale(dom, db, r) {
+        Some(s) => [size[0] * s, size[1] * s],
+        None => size,
+    }
 }
 
 /// What an `AutomaticSize` object's children need along its automatic
