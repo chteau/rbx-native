@@ -248,3 +248,34 @@ print("after", humanoid.Health, humanoid:GetState().Name, died, player.Character
     );
     assert!(!line.contains("None") && !line.contains("Dead"), "{line}");
 }
+
+/// A made-up asset an in-memory fetcher serves stays out of the disk asset
+/// cache: kept, it stood in for the real asset of that id in every later
+/// run on the machine (a test's fake animation under id 1 did).
+#[test]
+fn a_memory_fetchers_assets_stay_out_of_the_disk_cache() {
+    const ID: u64 = 7_700_000_000_123;
+    let mut module = WeakDom::new();
+    let script = module.new_instance("ModuleScript", "MainModule", None);
+    let _ = module.set_property(
+        script,
+        "Source",
+        Variant::String("return 'from memory'".into()),
+    );
+    let bytes = rbx_binary::serialize(&module).expect("serializes");
+    let fetcher = rbx_assets::MemoryFetcher::new();
+    fetcher.insert(ID, bytes);
+    let mut session =
+        Session::new(place("", &format!("print('got', require({ID}))"))).expect("the place runs");
+    session.set_fetcher(std::sync::Arc::new(fetcher));
+    session.start();
+    session.run_for(0.5);
+    let out = session.server.take_output();
+    assert!(
+        out.lines().iter().any(|l| l.contains("got from memory")),
+        "{:?}",
+        out.lines()
+    );
+    let cache = rbx_assets::AssetCache::new(None).expect("a cache");
+    assert!(cache.get_id(ID).is_none(), "the fake asset was kept");
+}

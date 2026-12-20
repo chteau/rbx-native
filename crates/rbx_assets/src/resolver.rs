@@ -42,6 +42,14 @@ pub trait AssetFetcher: Send + Sync {
     fn caches(&self) -> bool {
         false
     }
+
+    /// Whether what it fetches is Roblox's and may be read from and kept in
+    /// the disk asset cache. An in-memory fetcher's (a test's made-up
+    /// assets under small ids) is not: kept, it stood in for the real asset
+    /// of that id in every later run on the machine.
+    fn keeps(&self) -> bool {
+        true
+    }
 }
 
 /// Combines the disk cache, a network fetcher and native content resolution
@@ -207,6 +215,10 @@ impl MemoryFetcher {
 }
 
 impl AssetFetcher for MemoryFetcher {
+    fn keeps(&self) -> bool {
+        false
+    }
+
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, FetchError> {
         self.assets
             .lock()

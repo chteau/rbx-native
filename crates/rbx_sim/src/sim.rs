@@ -2791,7 +2791,6 @@ impl std::fmt::Debug for Models {
 
 impl rbx_lua::server::AssetSource for Models {
     fn fetch(&self, id: u64) -> Result<Vec<u8>, String> {
-        let cache = rbx_assets::AssetCache::new(None).ok();
         if let Some(bytes) = crate::replay::cached(Some(&self.0), id) {
             return Ok(bytes);
         }
@@ -2799,9 +2798,7 @@ impl rbx_lua::server::AssetSource for Models {
             rbx_assets::FetchError::NotFound(_) => "HTTP 404 (Not Found)".to_owned(),
             other => other.to_string(),
         })?;
-        if let Some(cache) = cache {
-            let _ = cache.put_id(id, &bytes);
-        }
+        crate::replay::keep_asset(&*self.0, id, &bytes);
         Ok(bytes)
     }
 
