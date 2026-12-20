@@ -173,8 +173,8 @@ pub struct Shared {
     pub(crate) ownership: crate::ownership::Ownership,
     /// Server Authority: who predicts what.
     pub(crate) prediction: crate::authority::Prediction,
-    /// Engine calls on a humanoid another peer simulates, for the session
-    /// to hand to its owner: (humanoid, method, arguments).
+    /// Engine calls on a humanoid or a part another peer simulates, for
+    /// the session to hand to its owner: (instance, method, arguments).
     pub(crate) forwarded: Vec<(Ref, String, Vec<rbx_lua::server::Arg>)>,
     /// A client's GUI: layout, focus, the core GUI switches.
     pub(crate) gui: crate::gui::Gui,
@@ -1628,10 +1628,14 @@ impl World {
 
     fn add_assembly(&mut self, parts: &[PartData], member: &[usize], groups: &CollisionGroups) {
         let anchored = member.iter().any(|&i| parts[i].anchored);
-        let referents: Vec<Ref> = member.iter().map(|&i| parts[i].referent).collect();
+        let root = root_part(parts, member);
+        // Root part first: its network owner is the assembly's.
+        let referents: Vec<Ref> = std::iter::once(root)
+            .chain(member.iter().copied().filter(|&i| i != root))
+            .map(|i| parts[i].referent)
+            .collect();
         let remote = !anchored && self.shared.borrow().ownership.remote(&referents);
         let client = self.shared.borrow().players.client;
-        let root = root_part(parts, member);
         let root_pose = pose_of(&parts[root].cframe);
         let builder = if anchored {
             RigidBodyBuilder::fixed()
@@ -1813,8 +1817,10 @@ impl World {
     }
 
     /// Hands assemblies to and from other peers as ownership changed:
-    /// a remote one is kinematic, moved where replication puts it.
-    pub fn sync_ownership(&mut self) {
+    /// a remote one is kinematic, moved where replication puts it. One
+    /// taken over carries on at the velocities its last owner gave it
+    /// (replicated into `dom`), as Roblox hands over a moving assembly.
+    pub fn sync_ownership(&mut self, dom: &WeakDom, db: &ReflectionDatabase) {
         let shared = self.shared.clone();
         let shared = shared.borrow();
         for &i in &self.free {
@@ -1837,6 +1843,12 @@ impl World {
                 },
                 true,
             );
+            if let (false, Some(&part)) = (remote, assembly.parts.first()) {
+                let velocity = |name| Vector::from(crate::humanoid::vector(dom, db, part, name));
+                body.set_linvel(velocity("AssemblyLinearVelocity"), true);
+                body.set_angvel(velocity("AssemblyAngularVelocity"), true);
+                body.set_angular_damping(ANGULAR_DAMPING);
+            }
             for collider in body.colliders().to_vec() {
                 if let Some(c) = self.colliders.get_mut(collider) {
                     c.set_active_collision_types(collision_types(remote, client));
@@ -1853,7 +1865,14 @@ impl World {
             .is_some_and(|p| self.assemblies[p.assembly].remote)
     }
 
-    /// The parts of every unanchored assembly.
+    /// The parts of the assembly `part` is in, its root part first.
+    pub fn assembly_parts(&self, part: Ref) -> &[Ref] {
+        self.parts
+            .get(&part)
+            .map_or(&[], |p| &self.assemblies[p.assembly].parts)
+    }
+
+    /// The parts of every unanchored assembly, its root part first.
     pub fn unanchored(&self) -> Vec<Vec<Ref>> {
         self.unanchored_assemblies()
             .map(|a| a.parts.clone())
@@ -2277,7 +2296,24 @@ impl World {
             let Some(placed) = self.parts.get(&part) else {
                 continue;
             };
-            let handle = self.assemblies[placed.assembly].body;
+            let assembly = &self.assemblies[placed.assembly];
+            if assembly.remote {
+                // A client simulates it: the server hands the impulse to
+                // the client auto ownership gave it to, and drops it on one
+                // a script gave a player, as Roblox does (ImpulseOwned).
+                let mut shared = self.shared.borrow_mut();
+                if !shared.ownership.client && shared.ownership.is_auto(part) {
+                    let method = if angular {
+                        "ApplyAngularImpulse"
+                    } else {
+                        "ApplyImpulse"
+                    };
+                    let arg = rbx_lua::server::Arg::Vector3(impulse.map(|c| c as f32));
+                    shared.forwarded.push((part, method.to_owned(), vec![arg]));
+                }
+                continue;
+            }
+            let handle = assembly.body;
             self.thaw(handle);
             if let Some(body) = self.bodies.get_mut(handle) {
                 let impulse = Vector::from_array(impulse);

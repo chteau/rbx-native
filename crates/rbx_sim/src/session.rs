@@ -1816,10 +1816,20 @@ impl Client {
                 for op in tracks {
                     self.sim.mirror_track(Some(SERVER), op);
                 }
-                for (humanoid, method, args) in forwarded {
-                    let root = self.sim.humanoid_root(humanoid);
-                    if root.is_some_and(|r| self.sim.simulates(r)) {
-                        self.sim.humanoid_call(humanoid, &method, &args);
+                for (target, method, args) in forwarded {
+                    if let ("ApplyImpulse" | "ApplyAngularImpulse", [Arg::Vector3(v)]) =
+                        (method.as_str(), args.as_slice())
+                    {
+                        if self.sim.simulates(target) {
+                            let angular = method == "ApplyAngularImpulse";
+                            self.sim.apply_impulse(target, v.map(f64::from), angular);
+                        }
+                    } else if self
+                        .sim
+                        .humanoid_root(target)
+                        .is_some_and(|r| self.sim.simulates(r))
+                    {
+                        self.sim.humanoid_call(target, &method, &args);
                     }
                 }
             }

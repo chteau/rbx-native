@@ -133,3 +133,19 @@ fn a_swimmer_dives_leans_and_rises() {
     assert_eq!(result["cam_down_movedir"], "0,-0.71,-0.71");
     assert!(num("cam_down_dy") < -5.0 && num("cam_up_dy") > 0.5);
 }
+
+/// A rig walking into and standing on a ragdoll, or a block shoving
+/// through it, without the goldens: nothing is flung, whichever peer
+/// simulates the ragdoll.
+#[test]
+fn a_rig_standing_on_a_ragdoll_flings_nothing() {
+    let ours = conformance::run_some_in_sim(300.0, &["RagdollPush".to_owned()], None)
+        .expect("RagdollPush runs in rbx_sim");
+    let result = &ours["RagdollPush"];
+    for pass in ["server", "player", "pusher"] {
+        let num = |name: &str| result[format!("{pass}_{name}")].as_f64().unwrap();
+        assert!(num("fastest") < 60.0, "{pass}: {result:#}");
+        assert!(num("farthest") < 15.0, "{pass}: {result:#}");
+        assert!(num("walker_y").abs() < 10.0, "{pass}: {result:#}");
+    }
+}

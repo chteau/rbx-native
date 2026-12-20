@@ -1524,14 +1524,20 @@ impl Simulation {
 
     /// Where the unanchored parts this peer simulates are.
     /// [`Self::moved_parts`], plus the parts that moved last time and came
-    /// to rest since (`last`), at rest: the others' copies stop too.
+    /// to rest since (`last`), at rest: the others' copies stop too. One
+    /// handed to another peer meanwhile didn't stop: its new owner carries
+    /// on from the velocities already sent.
     pub(crate) fn moved_parts_since(
         &self,
         last: &mut std::collections::HashSet<Ref>,
     ) -> Vec<Placed> {
         let mut moved = self.moved_parts();
         let now: std::collections::HashSet<Ref> = moved.iter().map(|p| p.part).collect();
-        let stopped: Vec<Ref> = last.difference(&now).copied().collect();
+        let stopped: Vec<Ref> = last
+            .difference(&now)
+            .copied()
+            .filter(|&part| !self.world.is_remote(part))
+            .collect();
         moved.extend(self.poses(&stopped));
         *last = now;
         moved
@@ -1652,7 +1658,7 @@ impl Simulation {
 
     /// A state another peer's humanoid went into.
     pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State) {
-        {
+        let unsat = {
             let mut shared = self.shared.borrow_mut();
             let Some(c) = shared.humanoids.characters.get(&humanoid) else {
                 return;
@@ -1660,7 +1666,21 @@ impl Simulation {
             if c.state == state || !self.world.is_remote(c.root) {
                 return;
             }
+            // Its owner jumped it out of a seat: the server's seat lets go
+            // too, weld, `Occupant` and all.
+            let unsat = c.state == State::Seated && self.role == Role::Server;
             shared.humanoids.replicate_state(humanoid, state);
+            if unsat {
+                shared
+                    .humanoids
+                    .unsit(&mut self.dom.borrow_mut(), self.db, humanoid);
+            }
+            unsat
+        };
+        // `Occupant`, `SeatPart` and `Sit` fire before the weld's destruction
+        // takes the change log with it.
+        if unsat {
+            self.flush();
         }
         self.humanoid_events();
     }
@@ -1689,6 +1709,12 @@ impl Simulation {
             .characters
             .get(&humanoid)
             .map(|c| c.root)
+    }
+
+    /// An impulse on `part`'s assembly at the next step, as a script's
+    /// `ApplyImpulse` / `ApplyAngularImpulse` would.
+    pub(crate) fn apply_impulse(&self, part: Ref, impulse: [f64; 3], angular: bool) {
+        crate::physics::Bridge(self.shared.clone()).apply_impulse(part, impulse, angular);
     }
 
     pub(crate) fn take_forwarded(&mut self) -> Vec<(Ref, String, Vec<rbx_lua::server::Arg>)> {
@@ -1773,7 +1799,7 @@ impl Simulation {
                 reach,
             );
         }
-        self.world.sync_ownership();
+        self.world.sync_ownership(&self.dom.borrow(), self.db);
     }
 
     fn resume(&mut self) {

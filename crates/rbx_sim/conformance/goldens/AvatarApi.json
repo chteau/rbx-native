@@ -1,5 +1,6 @@
 {
   "known_gaps": {
+    "floor_walk": "a one-frame sample of the walker's speed against the floor while its feet step; Roblox's own runs read anywhere from 13 up to 28 down, ours match on Linux and Windows but macOS caught a step at 26 up (same 16 forward)",
     "build": "the sandbox place records with Workspace.AvatarJointUpgrade rolled out, so BuildRigFromAttachments makes AnimationConstraints with BallSocketConstraints and NoCollisionConstraints; ours makes the Motor6Ds a place without the upgrade gets (AnimationConstraint rigs aren't simulated yet, and every other character path here is Motor6D)",
     "build_again": "the sandbox place records with Workspace.AvatarJointUpgrade rolled out, so BuildRigFromAttachments makes AnimationConstraints with BallSocketConstraints and NoCollisionConstraints; ours makes the Motor6Ds a place without the upgrade gets (AnimationConstraint rigs aren't simulated yet, and every other character path here is Motor6D)",
     "build_later": "the sandbox place records with Workspace.AvatarJointUpgrade rolled out, so BuildRigFromAttachments makes AnimationConstraints with BallSocketConstraints and NoCollisionConstraints; ours makes the Motor6Ds a place without the upgrade gets (AnimationConstraint rigs aren't simulated yet, and every other character path here is Motor6D)",

@@ -1,0 +1,59 @@
+{
+  "passes": 3,
+  "raw": [
+    {
+      "auto_owner": "player",
+      "auto_vy_top": 2.2,
+      "auto_wy": 5.3,
+      "given_owner": "player",
+      "given_vy_top": 0,
+      "given_wy": 0,
+      "server_owner": "server",
+      "server_vy_top": 2.2,
+      "server_wy": 5.3
+    },
+    {
+      "auto_owner": "player",
+      "auto_vy_top": 2.2,
+      "auto_wy": 5.3,
+      "given_owner": "player",
+      "given_vy_top": 0,
+      "given_wy": 0,
+      "server_owner": "server",
+      "server_vy_top": 2.2,
+      "server_wy": 5.3
+    },
+    {
+      "auto_owner": "player",
+      "auto_vy_top": 2.2,
+      "auto_wy": 5.3,
+      "given_owner": "player",
+      "given_vy_top": 0,
+      "given_wy": 0,
+      "server_owner": "server",
+      "server_vy_top": 2.2,
+      "server_wy": 5.3
+    }
+  ],
+  "result": {
+    "auto_owner": "player",
+    "auto_vy_top": 2.2,
+    "auto_wy": 5.3,
+    "given_owner": "player",
+    "given_vy_top": 0.0,
+    "given_wy": 0.0,
+    "server_owner": "server",
+    "server_vy_top": 2.2,
+    "server_wy": 5.3
+  },
+  "source": "real Roblox server, place 3086963177 version 707, joined with Sober",
+  "spread": {
+    "auto_vy_top": 0.0,
+    "auto_wy": 0.0,
+    "given_vy_top": 0.0,
+    "given_wy": 0.0,
+    "server_vy_top": 0.0,
+    "server_wy": 0.0
+  },
+  "status": "recorded"
+}

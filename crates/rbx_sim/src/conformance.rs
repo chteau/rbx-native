@@ -898,6 +898,26 @@ pub const TESTS: &[Test] = &[
         tolerance: &[("*", 0.05), ("motor_rz_*", 0.5)],
     },
     Test {
+        name: "AngularImpulseMore",
+        source: include_str!("../conformance/tests/AngularImpulseMore.luau"),
+        tolerance: &[("*", 0.05), ("root_wy", 0.15), ("root_yaw_30", 0.6)],
+    },
+    Test {
+        name: "AlignOrientationJointed",
+        source: include_str!("../conformance/tests/AlignOrientationJointed.luau"),
+        tolerance: &[("*", 3.0)],
+    },
+    Test {
+        name: "ImpulseOwned",
+        source: include_str!("../conformance/tests/ImpulseOwned.luau"),
+        tolerance: &[("*", 0.5), ("*_vy_top", 1.0)],
+    },
+    Test {
+        name: "HumanoidOwnParts",
+        source: include_str!("../conformance/tests/HumanoidOwnParts.luau"),
+        tolerance: &[("*", 0.1), ("*_fastest", 1.0)],
+    },
+    Test {
         name: "SocketLimits",
         source: include_str!("../conformance/tests/SocketLimits.luau"),
         tolerance: &[("*", 0.15), ("*_fastest", 1.0)],
@@ -908,6 +928,11 @@ pub const TESTS: &[Test] = &[
         // How fast the arm got there is only a launch check: Roblox's own
         // passes spread over 20 stud/s.
         tolerance: &[("*", 0.15), ("*_rz_*", 1.0), ("*_fastest", 15.0)],
+    },
+    Test {
+        name: "RagdollPush",
+        source: include_str!("../conformance/tests/RagdollPush.luau"),
+        tolerance: &[("*", 0.5), ("*_fastest", 15.0), ("*_farthest", 2.0)],
     },
     Test {
         name: "HingeDoor",
