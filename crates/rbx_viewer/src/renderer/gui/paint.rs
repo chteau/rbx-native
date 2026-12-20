@@ -176,7 +176,21 @@ impl Painter {
         textures: &[wgpu::BindGroup],
         size: (u32, u32),
     ) {
-        self.paint(encoder, (target, None), load, textures, (size, size));
+        self.draw_scaled(encoder, target, load, textures, (size, size));
+    }
+
+    /// [`Painter::draw`] for a layout made at `sizes.0` pixels onto a target
+    /// `sizes.1` pixels across, what a canvas baked smaller than its
+    /// `CanvasSize` is painted with (see [`Painter::draw_over`]).
+    pub(super) fn draw_scaled(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+        textures: &[wgpu::BindGroup],
+        sizes: ((u32, u32), (u32, u32)),
+    ) {
+        self.paint(encoder, (target, None), load, textures, sizes);
     }
 
     /// [`Painter::draw`] onto the texture itself, which a `UIBlur` has to

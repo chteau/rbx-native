@@ -704,3 +704,62 @@ PhysicsService:CollisionGroupSetCollidable("Glass", "See", false)
     assert!(lines.contains(&"shown See".to_owned()), "{lines:?}");
     assert!(!lines.contains(&"shown Default".to_owned()), "{lines:?}");
 }
+
+/// The per-frame search only measures prompts that may be in reach, read
+/// off the DOM first: a prompt far off stays hidden, but every way of
+/// being in reach still shows (a wide MaxActivationDistance, an attachment
+/// offset from a far part, a model's pivot), and thousands of far prompts
+/// change nothing.
+#[test]
+fn prompts_in_reach_show_however_far_their_holder_is() {
+    let mut session = playing(
+        r#"
+game:GetService("ProximityPromptService").PromptShown:Connect(function(p) print("shown", p.Name) end)
+local player = game:GetService("Players").LocalPlayer
+local root = (player.Character or player.CharacterAdded:Wait()):WaitForChild("HumanoidRootPart")
+local camera = workspace.CurrentCamera
+local ahead = camera.CFrame.LookVector
+local function prompt(name, parent, reach)
+	local p = Instance.new("ProximityPrompt")
+	p.Name, p.RequiresLineOfSight = name, false
+	p.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+	if reach then
+		p.MaxActivationDistance = reach
+	end
+	p.Parent = parent
+	return p
+end
+local function part(at)
+	local p = Instance.new("Part")
+	p.Anchored, p.CanCollide, p.Size, p.Position = true, false, Vector3.one, at
+	p.Parent = workspace
+	return p
+end
+prompt("Near", part(root.Position + ahead * 8))
+prompt("Far", part(root.Position + ahead * 200))
+prompt("Wide", part(root.Position + ahead * 150), 300)
+local holder = part(root.Position + ahead * 8 + Vector3.new(0, 200, 0))
+local attachment = Instance.new("Attachment")
+attachment.Position = Vector3.new(0, -200, 0)
+attachment.Parent = holder
+prompt("Held", attachment)
+local model = Instance.new("Model")
+local inside = part(root.Position + ahead * 8)
+inside.Parent = model
+model.PrimaryPart = inside
+model.Parent = workspace
+prompt("Modeled", model)
+prompt("Stored", game:GetService("ReplicatedStorage"))
+for i = 1, 3000 do
+	prompt("Crowd", part(root.Position + Vector3.new(500 + i % 50, 0, i // 50)))
+end
+"#,
+    );
+    session.run_for(1.0);
+    let mut shown: Vec<String> = output(&mut session)
+        .into_iter()
+        .filter_map(|l| l.strip_prefix("shown ").map(str::to_owned))
+        .collect();
+    shown.sort();
+    assert_eq!(shown, ["Held", "Modeled", "Near", "Wide"]);
+}
