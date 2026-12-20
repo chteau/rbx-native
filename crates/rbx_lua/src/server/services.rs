@@ -12,6 +12,7 @@
 //! requests made off the script thread, and the purchase prompts handed to
 //! the editor.
 
+mod prompts;
 pub(crate) mod snapshot;
 mod store;
 mod stream;
@@ -1340,6 +1341,16 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
     host.set(
         "id",
         lua.create_function(|_, value: Value| instance_id(&value))?,
+    )?;
+    // ProximityPrompts that may be within reach of a point (see
+    // `services/prompts.rs`).
+    host.set(
+        "prompts_near",
+        lua.create_function(|lua, (ids, x, y, z): (Vec<u32>, f64, f64, f64)| {
+            let ctx = engine(lua).ctx.clone();
+            let dom = ctx.dom();
+            Ok(prompts::near(&dom, ctx.database(), &ids, [x, y, z]))
+        })?,
     )?;
     // A property only the engine writes (`UIPageLayout.CurrentPage`).
     host.set(

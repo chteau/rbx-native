@@ -446,3 +446,63 @@ fn an_active_ragdoll_rig_stands() {
         &["launched false false"],
     );
 }
+
+#[test]
+fn linear_velocity_holds_a_line_a_plane_or_a_vector_within_its_limits() {
+    // Unit blocks (mass 0.7) falling free, each with one LinearVelocity,
+    // read after 0.5 s. Only the directions the mode names are held; the
+    // rest fall or coast as they would. A capped axis speeds up at its cap
+    // over the mass (10 and 20 stud/s²). Relative to an attachment turned
+    // a quarter about Y, the plane is its Axis (world Z) and SecondaryAxis
+    // (Y, held at 0).
+    expect(
+        r#"
+        local function block(x, props, attachment)
+            local p = Instance.new("Part")
+            p.Size = Vector3.one
+            p.Position = Vector3.new(x, 400, 0)
+            p.Parent = workspace
+            local a = Instance.new("Attachment")
+            a.CFrame = attachment or CFrame.new()
+            a.Parent = p
+            local c = Instance.new("LinearVelocity")
+            c.Attachment0 = a
+            for k, v in props do c[k] = v end
+            c.Parent = p
+            return p
+        end
+        local line = block(0, { VelocityConstraintMode = Enum.VelocityConstraintMode.Line,
+            LineDirection = Vector3.new(2, 0, 0), LineVelocity = 5, ForceLimitsEnabled = false })
+        local plane = block(10, { VelocityConstraintMode = Enum.VelocityConstraintMode.Plane,
+            PrimaryTangentAxis = Vector3.xAxis, SecondaryTangentAxis = Vector3.zAxis,
+            PlaneVelocity = Vector2.new(3, 4), ForceLimitsEnabled = false })
+        local capped = block(20, { VelocityConstraintMode = Enum.VelocityConstraintMode.Plane,
+            PrimaryTangentAxis = Vector3.xAxis, SecondaryTangentAxis = Vector3.zAxis,
+            PlaneVelocity = Vector2.new(100, 100), ForceLimitMode = Enum.ForceLimitMode.PerAxis,
+            MaxPlanarAxesForce = Vector2.new(7, 14) })
+        local axes = block(30, { VectorVelocity = Vector3.new(100, 0, 5),
+            ForceLimitMode = Enum.ForceLimitMode.PerAxis, MaxAxesForce = Vector3.new(7, math.huge, 0) })
+        local turned = block(40, { VelocityConstraintMode = Enum.VelocityConstraintMode.Plane,
+            RelativeTo = Enum.ActuatorRelativeTo.Attachment0, PlaneVelocity = Vector2.new(5, 0),
+            ForceLimitsEnabled = false }, CFrame.Angles(0, math.rad(-90), 0))
+        task.wait(0.5)
+        local function show(name, p)
+            local v = p.AssemblyLinearVelocity
+            print(name, math.round(v.X) + 0, if v.Y < -50 then "falls" else math.round(v.Y) + 0, math.round(v.Z) + 0)
+        end
+        show("line", line)
+        show("plane", plane)
+        show("capped", capped)
+        show("axes", axes)
+        show("turned", turned)
+        "#,
+        0.6,
+        &[
+            "line 5 falls 0",
+            "plane 3 falls 4",
+            "capped 5 falls 10",
+            "axes 5 0 0",
+            "turned 0 0 5",
+        ],
+    );
+}
