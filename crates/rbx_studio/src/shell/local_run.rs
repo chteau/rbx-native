@@ -1848,7 +1848,10 @@ impl Shell {
         let profiler = profiler.then(|| self.profiler_ask());
         let leaks = self.leak_finder_open();
         let slow = self.play.live.local.remote.slow();
-        let mcp = self.mcp.is_some();
+        // The trees the tools read are a whole copy of each peer's
+        // DataModel a frame, which a big place feels: only while an
+        // assistant is connected.
+        let mcp = self.mcp.as_ref().is_some_and(|server| server.clients() > 0);
         let run = self.play.live.local.running.as_mut()?;
         // Only while a Remote inspector shows does the session log remotes.
         let capture = showing || run.remotes.borrow().watched();
