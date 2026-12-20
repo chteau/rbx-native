@@ -224,6 +224,21 @@ impl Headless {
     /// every caller shares (opened by the first): a test's Server and Player
     /// windows each draw their own peer's world without a device apiece.
     pub fn from_dom_shared(dom: &WeakDom) -> Result<Self, String> {
+        Headless::shared(dom, &Resident::streaming)
+    }
+
+    /// [`Headless::from_dom_shared`] with every asset resolved through
+    /// `resolver` (its cache first, then its fetcher) instead of the
+    /// editor's: a test's images, with no real cache or network in reach.
+    pub fn from_dom_shared_resolved(
+        dom: &WeakDom,
+        resolver: rbx_assets::AssetResolver,
+    ) -> Result<Self, String> {
+        let source = crate::assets::resolved(resolver);
+        Headless::shared(dom, &|| Resident::fed_by(std::sync::Arc::clone(&source)))
+    }
+
+    fn shared(dom: &WeakDom, resident: &dyn Fn() -> Resident) -> Result<Self, String> {
         static SHARED: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> =
             std::sync::OnceLock::new();
         let shared = SHARED.get_or_init(|| {
@@ -233,7 +248,7 @@ impl Headless {
                 .ok()
         });
         let Some(device) = shared.clone() else {
-            return Headless::from_dom_in(dom, true, true);
+            return Headless::from_dom_fed(dom, true, true, resident);
         };
         let toggles = Toggles {
             textures: true,
@@ -241,7 +256,7 @@ impl Headless {
             ..undrawn_toggles()
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            Headless::build(
+            Headless::build_fed(
                 dom,
                 toggles,
                 ReflectionDatabase::embedded(),
@@ -249,21 +264,32 @@ impl Headless {
                 QualityLevel::MAX,
                 Some(device),
                 true,
+                resident(),
             )
         }))
-        .unwrap_or_else(|_| Headless::from_dom_in(dom, true, true))
+        .unwrap_or_else(|_| Headless::from_dom_fed(dom, true, true, resident))
     }
 
     /// [`Headless::from_dom`], opening undrawn when no GPU can draw if
     /// `or_undrawn` (see [`Headless::load_or_undrawn`]).
     fn from_dom_in(dom: &WeakDom, textures: bool, or_undrawn: bool) -> Result<Self, String> {
+        Headless::from_dom_fed(dom, textures, or_undrawn, &Resident::streaming)
+    }
+
+    /// [`Headless::from_dom_in`] with its assets from `resident`.
+    fn from_dom_fed(
+        dom: &WeakDom,
+        textures: bool,
+        or_undrawn: bool,
+        resident: &dyn Fn() -> Resident,
+    ) -> Result<Self, String> {
         let toggles = Toggles {
             textures,
             materials: textures,
             ..undrawn_toggles()
         };
         let build = |device| {
-            Headless::build(
+            Headless::build_fed(
                 dom,
                 toggles,
                 ReflectionDatabase::embedded(),
@@ -271,6 +297,7 @@ impl Headless {
                 QualityLevel::MAX,
                 device,
                 or_undrawn,
+                resident(),
             )
         };
         // An embedder builds this from a UI callback, where a panic aborts
@@ -312,7 +339,24 @@ impl Headless {
         device: Option<(wgpu::Device, wgpu::Queue)>,
         or_undrawn: bool,
     ) -> Result<Self, String> {
-        let mut resident = Resident::streaming();
+        let resident = Resident::streaming();
+        Headless::build_fed(
+            dom, toggles, database, view, cap, device, or_undrawn, resident,
+        )
+    }
+
+    /// [`Headless::build`] with its assets from `resident`.
+    #[allow(clippy::too_many_arguments)]
+    fn build_fed(
+        dom: &WeakDom,
+        toggles: Toggles,
+        database: ReflectionDatabase,
+        view: View,
+        cap: u8,
+        device: Option<(wgpu::Device, wgpu::Queue)>,
+        or_undrawn: bool,
+        mut resident: Resident,
+    ) -> Result<Self, String> {
         let mut loaded = Loaded::from_dom(dom, &database, toggles, &mut resident)
             .map_err(|err| format!("nothing to show: {err}"))?;
         let mut warnings = loaded.take_warnings();

@@ -59,6 +59,11 @@ pub(super) fn jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>, St
     } else {
         image::imageops::resize(&image, to_width, to_height, FilterType::Triangle)
     };
+    encode(image)
+}
+
+/// RGBA pixels as a JPEG, at their own size.
+pub(super) fn encode(image: RgbaImage) -> Result<Vec<u8>, String> {
     let rgb = DynamicImage::ImageRgba8(image).to_rgb8();
     let mut bytes = Vec::new();
     JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)

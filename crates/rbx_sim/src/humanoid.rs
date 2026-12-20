@@ -323,6 +323,10 @@ pub struct Humanoids {
     /// Live humanoids no longer run because their rig is gone, to their
     /// model: they die once their neck is gone as well.
     rigless: BTreeMap<Ref, Ref>,
+    /// The state a live humanoid was in when it stopped being run, which
+    /// `GetState` keeps answering (Studio 0.751: a character whose parts
+    /// are all gone, `RequiresNeck` off, still reads Running or Physics).
+    last_state: BTreeMap<Ref, State>,
     /// Live humanoids that had a neck when they stopped being run because
     /// their root changed: run again, they keep that, though the neck may
     /// be gone by then (a fall into the void takes the parts over a few
@@ -611,9 +615,13 @@ impl Humanoids {
         let deaths = &mut self.deaths;
         let rigless = &mut self.rigless;
         let necked = &mut self.necked;
+        let last_state = &mut self.last_state;
         self.characters.retain(|h, c| {
             let rig = rig_of(dom, db, *h);
             let keep = found.contains(h) && rig.is_some_and(|(_, r)| r == c.root);
+            if !keep && found.contains(h) && c.state != State::Dead {
+                last_state.insert(*h, c.state);
+            }
             if !keep {
                 if let (State::Dead, Some(at)) = (c.state, c.died_at) {
                     deaths.entry(c.model).or_insert(at);
@@ -645,6 +653,7 @@ impl Humanoids {
             true
         });
         for (humanoid, model) in lost {
+            self.last_state.insert(humanoid, State::Dead);
             set(dom, db, humanoid, "Health", Variant::Float64(0.0));
             self.health_written(dom, db, humanoid, "Health");
             self.events.push(signal(humanoid, "Died", Vec::new()));
@@ -656,6 +665,9 @@ impl Humanoids {
         for humanoid in self.found.clone() {
             self.register(dom, db, humanoid);
         }
+        let (found, characters) = (&self.found, &self.characters);
+        self.last_state
+            .retain(|h, _| found.contains(h) && !characters.contains_key(h));
     }
 
     /// The frame the character `model` died on, whether its humanoid is
@@ -1584,7 +1596,10 @@ impl Humanoids {
                 let state = if self.register(dom, db, humanoid) {
                     self.characters[&humanoid].state
                 } else {
-                    State::None
+                    self.last_state
+                        .get(&humanoid)
+                        .copied()
+                        .unwrap_or(State::None)
                 };
                 Ok(CallReply::value(state.arg()))
             }
