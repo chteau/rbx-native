@@ -964,3 +964,60 @@ fn a_package_cage_saved_as_cage_mesh_content_is_read() {
     apply_packages(&mut options, &[worn_asset(10, 27, package)]);
     assert_eq!(options.pieces["Head"].cage.map(|(id, _)| id), Some(778));
 }
+
+fn classic_face() -> WeakDom {
+    let mut dom = WeakDom::new();
+    let decal = dom.new_instance("Decal", "face", None);
+    set(&mut dom, decal, "Texture", uri("rbxassetid://144080495"));
+    dom
+}
+
+/// A dynamic head as Studio loads it (`avatar_meshpart_head`): a `MeshPart`
+/// on its FACS mesh.
+fn meshpart_head_source() -> WeakDom {
+    let mut dom = WeakDom::new();
+    let head = dom.new_instance("MeshPart", "Head", None);
+    set(&mut dom, head, "MeshId", uri("rbxassetid://73524575869238"));
+    set(
+        &mut dom,
+        head,
+        "TextureID",
+        uri("rbxassetid://70778114014368"),
+    );
+    dom.new_instance("FaceControls", "FaceControls", Some(head));
+    dom
+}
+
+/// Studio 0.751: a description with a dynamic head and a classic face
+/// builds an R15 head on the dynamic head's mesh with no `Decal`, so its
+/// face shows; an R6 one wears the classic face.
+#[test]
+fn a_dynamic_head_wears_its_own_face_not_a_classic_one() {
+    let avatar = Avatar::from_json(&avatar_json("R15", DYNAMIC_EXTRA)).unwrap();
+    let worn = [
+        worn_asset(12, DYNAMIC_HEAD, meshpart_head_source()),
+        worn_asset(15, FACE, classic_face()),
+    ];
+    let mut options = options_for(&avatar, JointStyle::AnimationConstraint, [0.; 3], None);
+    apply_packages(&mut options, &worn);
+    let mut dom = WeakDom::new();
+    let root = dom.new_instance("DataModel", "Game", None);
+    let rig = build_rig(&mut dom, &options, root);
+    dress(&mut dom, rig, &worn);
+    let head = child_named(&dom, rig, "Head").unwrap();
+    assert!(matches!(
+        dom.get(head).unwrap().properties().get("MeshId"),
+        Some(Variant::Content(Content::Uri(mesh))) if mesh.ends_with("73524575869238")
+    ));
+    assert!(child_of_class(&dom, head, "Decal").is_none());
+
+    let r6 = Avatar::from_json(&avatar_json("R6", "")).unwrap();
+    let (mut dom, rig, _) = rig_of(&r6);
+    dress(&mut dom, rig, &[worn_asset(15, FACE, classic_face())]);
+    let head = child_named(&dom, rig, "Head").unwrap();
+    let face = child_named(&dom, head, "face").unwrap();
+    assert_eq!(
+        dom.get(face).unwrap().properties().get("Texture"),
+        Some(&uri("rbxassetid://144080495"))
+    );
+}
