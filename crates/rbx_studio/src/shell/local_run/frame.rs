@@ -53,6 +53,38 @@ pub(super) struct ViewAsk {
     pub(super) leaks: bool,
 }
 
+/// How a frame brings MCP's copy of a peer's tree up to date: the whole
+/// tree when the editor holds none in step (the first frame asking for it,
+/// after a join, a resync, a restart), else the frame's changes, so a big
+/// place isn't copied whole every frame.
+pub(super) enum McpTree {
+    Whole(WeakDom),
+    Changed(Vec<rbx_dom::Snapshot>),
+}
+
+impl McpTree {
+    /// `trees` (the editor's copies) brought up to date with `frame`'s:
+    /// a peer the frame doesn't list is dropped.
+    pub(super) fn apply(
+        trees: Vec<(Peer, WeakDom)>,
+        frame: Vec<(Peer, McpTree)>,
+    ) -> Vec<(Peer, WeakDom)> {
+        let mut trees = trees;
+        frame
+            .into_iter()
+            .map(|(peer, tree)| match tree {
+                McpTree::Whole(dom) => (peer, dom),
+                McpTree::Changed(snapshots) => {
+                    let at = trees.iter().position(|(p, _)| *p == peer);
+                    let mut dom = at.map(|at| trees.swap_remove(at).1).unwrap_or_default();
+                    dom.mirror(snapshots);
+                    (peer, dom)
+                }
+            })
+            .collect()
+    }
+}
+
 /// What one step job did, for the editor to show.
 #[derive(Default)]
 pub(super) struct Frame {
@@ -79,7 +111,8 @@ pub(super) struct Frame {
     pub(super) uplinks: Vec<rbx_play::protocol::Uplink>,
     pub(super) remotes: Vec<rbx_sim::remote_log::Event>,
     pub(super) views: Vec<View>,
-    pub(super) mcp: Vec<(Peer, WeakDom)>,
+    /// MCP's trees: what brings the editor's copy of each up to date.
+    pub(super) mcp: Vec<(Peer, McpTree)>,
     /// The heard client's sounds and audio graph.
     pub(super) sound: Option<(Vec<rbx_sim::audio::Voice>, Vec<[f32; 2]>)>,
     /// Messages for collaborators' editors.
@@ -242,6 +275,9 @@ impl Side {
                 ask.peer = super::replay::view_in(self, ask.peer);
             }
         }
+        if step.restart || step.views.iter().any(|ask| ask.reset) {
+            self.mcp_synced.clear();
+        }
         let resets = self.resets(&step.views, before);
         let kicked_before = self.session.kicked.len();
         let due = step.target.saturating_sub(self.session.server.frame());
@@ -267,6 +303,7 @@ impl Side {
                     for client in &mut self.session.clients {
                         client.sim.watch_view_changes();
                     }
+                    self.mcp_synced.clear();
                 }
                 None => self.session.step(),
             }
@@ -299,6 +336,7 @@ impl Side {
                     client.sim.watch_view_changes();
                 }
             }
+            self.mcp_synced.clear();
             frame.joined = Some(failures);
         }
         if !self.carried.is_empty() && !self.session.joining() {
@@ -307,6 +345,7 @@ impl Side {
             for client in &mut self.session.clients {
                 client.sim.watch_view_changes();
             }
+            self.mcp_synced.clear();
         }
         let prompts = self.session.take_prompts();
         self.prompts.extend(prompts);
@@ -321,6 +360,8 @@ impl Side {
                 .collect();
             drop(dom);
             frame.teleport = Some((teleport, users));
+            // No trees go with this frame, so the editor holds none.
+            self.mcp_synced.clear();
             frame.status = self.status();
             return frame;
         }
@@ -515,7 +556,21 @@ impl Side {
                 frame.outgoing.push(out);
             }
         }
-        frame.mcp = step.mcp.iter().map(|p| (*p, self.shown(*p))).collect();
+        frame.mcp = step
+            .mcp
+            .iter()
+            .map(|&peer| {
+                let synced = self.mcp_synced.contains(&peer);
+                let tree = match self.session.sim(peer) {
+                    Some(sim) if synced => {
+                        McpTree::Changed(snapshots(&sim.dom(), &changes_of(peer)))
+                    }
+                    _ => McpTree::Whole(self.shown(peer)),
+                };
+                (peer, tree)
+            })
+            .collect();
+        self.mcp_synced.clone_from(&step.mcp);
     }
 
     /// The MicroProfiler's and Leak Finder's figures, while they show: the

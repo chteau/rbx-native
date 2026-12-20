@@ -1968,7 +1968,8 @@ impl Shell {
                 *reported.borrow_mut() = Some(answer);
             }
         }
-        run.mcp = std::mem::take(&mut frame.mcp);
+        run.mcp =
+            frame::McpTree::apply(std::mem::take(&mut run.mcp), std::mem::take(&mut frame.mcp));
         if let Some(report) = frame.report.take() {
             self.profiler_report(&report);
         }
