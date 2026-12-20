@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`screen_capture` doesn't lose the viewport for good anymore.** A tester held the right mouse button in a first-person Local Run through MCP and kept capturing, and halfway through the viewport "closed": every capture after that said "the viewport is closed", in Edit mode too and after restarting the playtest, until the editor restarted. The viewport draws on its own thread, and any panic in a frame ended that thread for good, with nothing to start it again. Now a panic mid-frame rebuilds the scene from the place and drawing goes on (the capture caught in it says to call `screen_capture` again), and if the thread is gone anyway, the next `screen_capture` starts a new one. (@chteau)
+
 ## v0.4.2
 
 - **Big places with cars and lights keep up in Local Run.** A city of 100k parts with a car spawner ran its server at 0.2 to 7 Heartbeats a second in the editor. Every weld, constraint or attachment a script touched rebuilt the whole physics world, `CollectionService:GetTagged` walked every instance in the place each call, the raycast index re-indexed every part whenever one came or went, streaming re-measured every part the client already had each frame, and the viewport re-read every light in the place whenever a car's headlights moved. Each now redoes only what changed: welds and constraints rebuild just the assemblies they touch, tags are indexed, the raycast tree updates leaf by leaf, and moved lights are read off the parts that hold them. (@chteau)

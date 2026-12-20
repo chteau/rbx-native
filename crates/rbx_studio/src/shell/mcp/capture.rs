@@ -84,6 +84,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<Step, String> {
         if self.play.phase != Phase::Running {
+            self.viewport_drawing(cx)?;
             return self
                 .viewport
                 .read(cx)
@@ -122,6 +123,25 @@ impl Shell {
         }
     }
 
+    /// Starts the viewport's render thread again if it ended, so a capture
+    /// is never refused for good.
+    fn viewport_drawing(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.viewport.read(cx).drawing() {
+            return Ok(());
+        }
+        let (dom, calibration, feel) = (&self.dom, self.calibration, self.camera_feel);
+        self.viewport
+            .update(cx, |viewport, _| {
+                viewport.reopen(dom)?;
+                viewport.set_calibration(calibration);
+                viewport.set_camera_feel(feel);
+                Ok(())
+            })
+            .map_err(|err: String| {
+                format!("the viewport is closed and could not be reopened: {err}")
+            })
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     fn embedded_pixels(&self) -> Pixels {
         let embedded = self
@@ -139,9 +159,11 @@ impl Shell {
             Step::Frame(receiver) => match receiver.try_recv() {
                 Ok(pixels) => Some(outcome(pixels)),
                 Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => {
-                    Some(Err("the viewport closed before the capture".to_owned()))
-                }
+                // The render thread panicked drawing it and rebuilt its
+                // scene, or the view is gone; the first is worth a retry.
+                Err(TryRecvError::Disconnected) => Some(Err(
+                    "the viewport failed to draw the capture; call screen_capture again".to_owned(),
+                )),
             },
             Step::Posed(id) => {
                 let posed = self.mcp_jobs.acks.remove(id)?;
