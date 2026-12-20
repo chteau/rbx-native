@@ -166,7 +166,10 @@ pub(crate) struct Loaded {
     /// Every reference this place has asked the loader for. What
     /// `Headless` checks a landing against before re-resolving anything: a
     /// result for an asset the place stopped naming is filed and ignored.
-    wanted: Vec<AssetRef>,
+    wanted: std::collections::HashSet<AssetRef>,
+    /// What each character was last painted wearing, see
+    /// [`Loaded::rewear`].
+    worn: std::collections::HashMap<rbx_dom::Ref, Option<textures::clothing::Wardrobe>>,
     /// Asset-fetch/decode warnings collected while building this `Loaded`,
     /// still empty until [`Loaded::take_warnings`] drains them, see
     /// `Headless`, which accumulates them across reloads for the Output dock.
@@ -236,7 +239,8 @@ impl Loaded {
             images: Answered::default(),
             fonts: Library::default(),
             toggles,
-            wanted: Vec::new(),
+            wanted: Default::default(),
+            worn: Default::default(),
             warnings: Vec::new(),
         };
         let (lights, holders) = local_lights(dom, database, &loaded.scene, toggles.lights);
@@ -275,11 +279,7 @@ impl Loaded {
     /// asked for, so [`Loaded::wants_any`] recognises the landing when it
     /// comes.
     pub(crate) fn also_wants(&mut self, references: &[AssetRef]) {
-        for reference in references {
-            if !self.wanted.contains(reference) {
-                self.wanted.push(reference.clone());
-            }
-        }
+        self.wanted.extend(references.iter().cloned());
     }
 
     /// The parts an edit patches in place, see `Headless::apply_changes`.

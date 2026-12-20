@@ -163,7 +163,7 @@ impl LightingRaw {
                 0.0,
             ],
             quality: [
-                0.0,
+                f32::from(u8::from(quality.low_end)),
                 f32::from(u8::from(quality.env_reflections)),
                 f32::from(u8::from(quality.water_waves)),
                 f32::from(u8::from(quality.water_reflections)),

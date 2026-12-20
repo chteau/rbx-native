@@ -55,6 +55,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: false,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -88,6 +89,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: false,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -121,6 +123,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: false,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -153,6 +156,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: false,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -185,6 +189,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: false,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -217,6 +222,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: false,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -250,6 +256,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: true,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -287,6 +294,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             water_reflections: true,
             neon_glow: NeonGlow::Off,
             future_lights: false,
+            low_end: false,
             env_specular: 1.0,
         },
     ),
@@ -340,15 +348,29 @@ pub const TUNED_BAND_ENDS: [u8; 7] = [2, 4, 6, 7, 8, 9, 15];
 /// past the last of them get the top band, which is what makes the table total
 /// without a catch-all row.
 pub(super) fn profile(level: u8, ends: &[u8; 7]) -> QualityProfile {
-    let band = ends.iter().position(|end| level <= *end).unwrap_or(7);
+    let band = BANDS[ends.iter().position(|end| level <= *end).unwrap_or(7)].1;
+    let low_end = level <= LOW_END;
     QualityProfile {
         neon_glow: neon_glow(level),
         future_lights: level >= FUTURE_LIGHTS_FROM,
         env_reflections: level >= ENV_SPECULAR_FROM,
         env_specular: env_specular(level),
-        ..BANDS[band].1
+        low_end,
+        local_lights_max: match low_end {
+            true => band.local_lights_max.min(LOW_END_LIGHTS),
+            false => band.local_lights_max,
+        },
+        ..band
     }
 }
+
+/// The level that is `QualityProfile::low_end`. Roblox documents nothing of
+/// what its level 1 drops; these cuts are this renderer's own, for a GPU
+/// that misses the frame rate even at level 2.
+pub(super) const LOW_END: u8 = 1;
+/// The local lights the low-end level still uploads, nearest the camera
+/// first: each is a term in every lit fragment's loop.
+const LOW_END_LIGHTS: usize = 8;
 
 /// How much of the environment's specular each level draws on a surface,
 /// from level 6, the first with any: none at all up to 5, then a ramp to

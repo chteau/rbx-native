@@ -46,6 +46,13 @@ const UNDER_BUDGET: f32 = 0.7;
 /// climbing on a machine that is nowhere near its limit.
 const LEAP_BUDGET: f32 = 0.4;
 const LEAP_LEVELS: i16 = 4;
+
+/// The same leap on the way down, for frames twice their budget or worse: a
+/// weak GPU opening at the top level would otherwise spend ten seconds or
+/// more of slow frames walking to the level it can draw. Only over a run of
+/// frames, never for one stall, which a single step answers.
+const LEAP_DOWN_BUDGET: f32 = 2.0;
+const LEAP_DOWN_FRAMES: usize = 8;
 /// Falling is deliberately faster than climbing: a level too high is frames the
 /// user is already losing, a level too low is detail they may not notice.
 const DOWN_AFTER: Duration = Duration::from_millis(500);
@@ -132,7 +139,9 @@ impl FrameRateManager {
         }
 
         if self.over >= DOWN_AFTER {
-            self.step(-1);
+            let leap = average > self.budget.mul_f32(LEAP_DOWN_BUDGET)
+                && self.window.len() >= LEAP_DOWN_FRAMES;
+            self.step(if leap { -LEAP_LEVELS } else { -1 });
         } else if self.under >= UP_AFTER && self.hold.is_zero() {
             let leap = if average <= self.budget.mul_f32(LEAP_BUDGET) {
                 LEAP_LEVELS

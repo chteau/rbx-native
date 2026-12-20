@@ -51,7 +51,7 @@ pub use plan::{
     player_gui, rich_runs, set_player_gui, set_ui_blur, shows_screen, RichRun, NO_PLAYER_GUI,
 };
 pub use pseudo::{pseudo_localize, PseudoLocale, Translations};
-pub(crate) use space::{plan as plan_space, Anchor, SpaceGui};
+pub(crate) use space::{plan as plan_space, plan_one as plan_space_one, Anchor, SpaceGui};
 pub(crate) use wheel::{scroll_target, ScrollWindow};
 pub use wheel::{GuiScrolls, ScrollTarget, ThumbGrab};
 

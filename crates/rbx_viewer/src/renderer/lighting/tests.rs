@@ -55,7 +55,7 @@ fn the_quality_row_carries_no_render_distance() {
         &Calibration::default(),
     );
 
-    assert_eq!(low.quality[0], 0.0);
+    assert_eq!(low.quality[0], 1.0, "the low-end level's cheap materials");
     assert_eq!(low.quality[1], 0.0);
     assert_eq!(low.quality[2], 0.0);
     assert_eq!(low.quality[3], 0.0);

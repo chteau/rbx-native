@@ -274,12 +274,45 @@ fn path(dom: &WeakDom, r: Ref) -> String {
     names.join(".")
 }
 
-/// A value's hash; an instance it points at counts by path.
+/// A value's hash; an instance it points at counts by path. The values a
+/// frame writes most (numbers, vectors, CFrames, strings) hash from their
+/// bits, after a tag naming the type; the rest hash from their `Debug` text,
+/// which no hashed bit pattern can equal.
 fn value(dom: &WeakDom, hash: Fnv, v: &Variant) -> Fnv {
+    let floats = |tag: u8, fs: &[f32]| f32s(hash.bytes(&[0xFE, tag]), fs);
     match v {
         Variant::Ref(r) => hash.str(&path(dom, *r)),
+        Variant::String(s) => hash.bytes(&[0xFE, 0]).str(s),
+        Variant::Bool(b) => hash.bytes(&[0xFE, 1, *b as u8]),
+        Variant::Int32(i) => hash.bytes(&[0xFE, 2]).bytes(&i.to_le_bytes()),
+        Variant::Int64(i) => hash.bytes(&[0xFE, 3]).bytes(&i.to_le_bytes()),
+        Variant::Enum(i) => hash.bytes(&[0xFE, 4]).bytes(&i.to_le_bytes()),
+        Variant::Float64(f) => {
+            let bits = if f.is_nan() { f64::NAN } else { *f }.to_bits();
+            hash.bytes(&[0xFE, 5]).bytes(&bits.to_le_bytes())
+        }
+        Variant::Float32(f) => floats(6, &[*f]),
+        Variant::Vector2(v) => floats(7, &[v.x, v.y]),
+        Variant::Vector3(v) => floats(8, &[v.x, v.y, v.z]),
+        Variant::Color3(c) => floats(9, &[c.r, c.g, c.b]),
+        Variant::CFrame(c) => {
+            let p = c.position;
+            f32s(floats(10, &[p.x, p.y, p.z]), &c.rotation)
+        }
         other => hash.str(&format!("{other:?}")),
     }
+}
+
+fn f32s(hash: Fnv, fs: &[f32]) -> Fnv {
+    fs.iter().fold(hash, |h, f| h.bytes(&f32_bits(*f)))
+}
+
+/// `f`'s bits, every NaN alike: `Debug` printed them all as `NaN`, and a
+/// replay should not diverge on a NaN's payload.
+fn f32_bits(f: f32) -> [u8; 4] {
+    if f.is_nan() { f32::NAN } else { f }
+        .to_bits()
+        .to_le_bytes()
 }
 
 /// What each traced change left, keyed by (instance path, what), with the
@@ -1066,7 +1099,10 @@ pub(crate) fn hash_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbx_dom::{CFrameData, Vector3Data};
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    const PINNED_CFRAME: u64 = 12_918_727_023_700_173_823;
 
     /// Answers once, then fails: a network or cache hiccup between two
     /// peers' loads of one asset.
@@ -1079,6 +1115,32 @@ mod tests {
                 _ => Err(rbx_assets::FetchError::NotFound(id)),
             }
         }
+    }
+
+    #[test]
+    fn a_value_hashes_from_its_bits_the_same_on_every_run() {
+        let dom = WeakDom::new();
+        let h = |v: Variant| value(&dom, Fnv::new(), &v).0;
+        let cframe = Variant::CFrame(CFrameData {
+            position: Vector3Data {
+                x: 1.5,
+                y: -2.0,
+                z: 0.25,
+            },
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        });
+        // Pinned: a recording's hashes must match on any later run or build.
+        assert_eq!(h(cframe), PINNED_CFRAME);
+        assert_eq!(
+            h(Variant::Float32(f32::NAN)),
+            h(Variant::Float32(-f32::NAN))
+        );
+        assert_ne!(h(Variant::Float32(0.0)), h(Variant::Float32(-0.0)));
+        assert_ne!(
+            h(Variant::Float32(1.0)),
+            h(Variant::Int32(1.0f32.to_bits() as i32))
+        );
+        assert_ne!(h(Variant::String("a".into())), h(Variant::Bool(true)));
     }
 
     #[test]

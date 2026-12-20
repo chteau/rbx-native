@@ -599,22 +599,57 @@ impl Scene {
         self.sweep_effects(&|at| dom.parent(at));
     }
 
-    /// Whether any `BillboardGui`/`SurfaceGui` canvas this scene placed hangs
+    /// Re-plans the canvases `roots` alone, each where it stands in the
+    /// list. `false`, leaving the list to be re-planned whole, when one of
+    /// them is newly placeable: its place is tree order, which only the
+    /// whole walk knows. A root that was not listed and still is not costs
+    /// nothing, a disabled name tag on a moving part being the usual one.
+    pub(crate) fn replan_gui_space_roots(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        roots: &[Ref],
+    ) -> bool {
+        let placements = self.placements();
+        for &root in roots {
+            let planned =
+                super::gui::plan_space_one(dom, database, &placements, &mut self.materials, root);
+            match (
+                self.gui_spaces.iter().position(|gui| gui.referent == root),
+                planned,
+            ) {
+                (Some(index), Some(gui)) => self.gui_spaces[index] = gui,
+                (Some(index), None) => {
+                    self.gui_spaces.remove(index);
+                }
+                (None, Some(_)) => return false,
+                (None, None) => {}
+            }
+        }
+        self.sweep_effects(&|at| dom.parent(at));
+        true
+    }
+
+    /// The `BillboardGui`/`SurfaceGui` canvases this scene placed that hang
     /// off `referent`: through `Adornee`, which can name a part anywhere,
     /// not only the container's parent, or a model holding it (a canvas
     /// on a model hangs off the middle of its parts).
-    pub(crate) fn adorns(&self, dom: &WeakDom, referent: Ref) -> bool {
+    pub(crate) fn adorning(&self, dom: &WeakDom, referent: Ref) -> Vec<Ref> {
+        let mut found = Vec::new();
         if self.gui_spaces.is_empty() {
-            return false;
+            return found;
         }
         let mut at = Some(referent);
         while let Some(here) = at {
-            if self.gui_spaces.iter().any(|gui| gui.adornee == here) {
-                return true;
-            }
+            found.extend(
+                self.gui_spaces
+                    .iter()
+                    .filter(|gui| gui.adornee == here)
+                    .map(|gui| gui.referent),
+            );
             at = dom.parent(here);
         }
-        false
+        found
     }
 }
 

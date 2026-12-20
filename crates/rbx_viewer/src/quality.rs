@@ -209,6 +209,29 @@ pub(crate) struct QualityProfile {
     /// that level Studio lights it from the voxel grid like `ShadowMap` (see
     /// `table::future_lights`).
     pub(crate) future_lights: bool,
+    /// The lowest level alone, drawn as cheaply as this renderer can for a
+    /// GPU that cannot hold the frame rate at any other: the scene at
+    /// [`LOW_END_SCALE`] of the viewport's width and height, stretched to
+    /// fill it, with the screen GUI drawn over it at full size; a
+    /// sky-occlusion grid that edits no longer refill; no copy of the scene
+    /// behind glass and water to refract; materials from one projection,
+    /// without their normal map. See `table::LOW_END`.
+    pub(crate) low_end: bool,
+}
+
+/// The share of the viewport's width and height the low-end level draws the
+/// scene at: a quarter of the pixels to shade.
+pub(crate) const LOW_END_SCALE: f32 = 0.5;
+
+impl QualityProfile {
+    /// The share of the viewport's width and height the scene is drawn at.
+    pub(crate) fn render_scale(&self) -> f32 {
+        if self.low_end {
+            LOW_END_SCALE
+        } else {
+            1.0
+        }
+    }
 }
 
 /// Studio's three looks for an opaque Neon part's glow.

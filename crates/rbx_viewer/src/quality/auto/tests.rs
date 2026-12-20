@@ -69,7 +69,7 @@ fn nothing_moves_before_the_warm_up_is_over() {
     assert_eq!(manager.level(), QualityLevel::MAX);
 
     let trail = feed(&mut manager, Duration::from_secs(1), 4.0);
-    assert_eq!(trail.first(), Some(&20));
+    assert_eq!(trail.first(), Some(&17));
 }
 
 #[test]
@@ -81,6 +81,16 @@ fn a_machine_over_budget_walks_down_one_level_at_a_time() {
     for pair in trail.windows(2) {
         assert_eq!(pair[1] + 1, pair[0], "{trail:?}");
     }
+}
+
+// A weak GPU, every frame three times its budget whatever the level: down to
+// the bottom four levels at a time, in a few seconds rather than ten or more.
+#[test]
+fn a_machine_far_over_budget_falls_four_levels_at_a_time() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    let trail = feed(&mut manager, Duration::from_secs(5), 3.0);
+
+    assert_eq!(trail, vec![17, 13, 9, 5, 1], "{trail:?}");
 }
 
 // Nothing ever asks the renderer for a level it has no profile for.
