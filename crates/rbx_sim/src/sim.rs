@@ -1647,7 +1647,7 @@ impl Simulation {
 
     /// A state another peer's humanoid went into.
     pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State) {
-        {
+        let unsat = {
             let mut shared = self.shared.borrow_mut();
             let Some(c) = shared.humanoids.characters.get(&humanoid) else {
                 return;
@@ -1655,7 +1655,21 @@ impl Simulation {
             if c.state == state || !self.world.is_remote(c.root) {
                 return;
             }
+            // Its owner jumped it out of a seat: the server's seat lets go
+            // too, weld, `Occupant` and all.
+            let unsat = c.state == State::Seated && self.role == Role::Server;
             shared.humanoids.replicate_state(humanoid, state);
+            if unsat {
+                shared
+                    .humanoids
+                    .unsit(&mut self.dom.borrow_mut(), self.db, humanoid);
+            }
+            unsat
+        };
+        // `Occupant`, `SeatPart` and `Sit` fire before the weld's destruction
+        // takes the change log with it.
+        if unsat {
+            self.flush();
         }
         self.humanoid_events();
     }

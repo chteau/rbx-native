@@ -43,9 +43,12 @@ pub(crate) fn client_made(part: Ref) -> bool {
 #[derive(Default)]
 pub struct Ownership {
     /// The server's `SetNetworkOwner` pins, per part (`None`: the server).
+    /// A pin covers the assembly the part was in when it was set; after
+    /// welds join or split assemblies, each one follows its root part's.
     explicit: HashMap<Ref, Option<Ref>>,
-    /// What auto ownership gave the other parts.
-    auto: HashMap<Ref, Ref>,
+    /// Each part's owner as its assembly last resolved it, and whether
+    /// that came from auto ownership: one owner for a whole assembly.
+    resolved: HashMap<Ref, (Option<Ref>, bool)>,
     /// The frame each part was first seen unanchored.
     seen: HashMap<Ref, u64>,
     /// A client: the parts its player owns, as the server last said.
@@ -57,16 +60,19 @@ pub struct Ownership {
 }
 
 impl Ownership {
-    /// The player who owns `part`, `None` for the server.
+    /// The player who owns `part`'s assembly, `None` for the server.
     pub fn owner(&self, part: Ref) -> Option<Ref> {
-        match self.explicit.get(&part) {
-            Some(pinned) => *pinned,
-            None => self.auto.get(&part).copied(),
+        match self.resolved.get(&part) {
+            Some((owner, _)) => *owner,
+            None => self.explicit.get(&part).copied().flatten(),
         }
     }
 
     pub fn is_auto(&self, part: Ref) -> bool {
-        !self.explicit.contains_key(&part)
+        match self.resolved.get(&part) {
+            Some((_, auto)) => *auto,
+            None => !self.explicit.contains_key(&part),
+        }
     }
 
     /// `SetNetworkOwner(owner)` on the assembly of `parts`, or back to auto.
@@ -74,9 +80,10 @@ impl Ownership {
         for part in parts {
             if auto {
                 self.explicit.remove(part);
+                self.resolved.remove(part);
             } else {
                 self.explicit.insert(*part, owner);
-                self.auto.remove(part);
+                self.resolved.insert(*part, (owner, false));
             }
         }
     }
@@ -92,9 +99,12 @@ impl Ownership {
         }
     }
 
-    /// The server's auto ownership for this frame. `assemblies` are the
-    /// unanchored ones; `characters` each player's character parts and
-    /// root position; `position` where a part is.
+    /// The server's ownership for this frame. `assemblies` are the
+    /// unanchored ones, each root part first: its pin, if any, is the whole
+    /// assembly's; otherwise auto ownership gives it to the player whose
+    /// character is in it, else the nearest one in reach. `characters` are
+    /// each player's character parts and root position; `position` where a
+    /// part is.
     pub fn assign(
         &mut self,
         frame: u64,
@@ -105,41 +115,60 @@ impl Ownership {
     ) {
         let live: HashSet<Ref> = assemblies.iter().flatten().copied().collect();
         self.seen.retain(|p, _| live.contains(p));
-        self.auto.clear();
+        self.resolved.clear();
         for parts in assemblies {
-            if parts.iter().any(|p| self.explicit.contains_key(p)) {
+            let Some(root) = parts.first() else {
                 continue;
-            }
-            let born = parts
-                .iter()
-                .map(|p| *self.seen.entry(*p).or_insert(frame))
-                .max()
-                .unwrap_or(frame);
-            let owner = characters
-                .iter()
-                .find(|(_, model, _)| parts.iter().any(|p| model.contains(p)))
-                .map(|c| c.0)
-                .or_else(|| {
-                    if frame < born + SETTLE {
-                        return None;
-                    }
-                    let at = position(parts[0])?;
-                    characters
-                        .iter()
-                        .map(|(player, _, root)| {
-                            let d: f64 = (0..3).map(|i| (root[i] - at[i]).powi(2)).sum();
-                            (*player, d.sqrt())
-                        })
-                        .filter(|(player, d)| *d <= reach(*player))
-                        .min_by(|a, b| a.1.total_cmp(&b.1))
-                        .map(|(player, _)| player)
-                });
-            if let Some(owner) = owner {
-                for part in parts {
-                    self.auto.insert(*part, owner);
-                }
+            };
+            let resolved = match self.explicit.get(root) {
+                Some(pinned) => (*pinned, false),
+                None => (
+                    self.auto_owner(frame, parts, characters, &position, &reach),
+                    true,
+                ),
+            };
+            for part in parts {
+                self.resolved.insert(*part, resolved);
             }
         }
+        // Pinned parts no world assembly holds yet keep their pin.
+        for (part, owner) in &self.explicit {
+            self.resolved.entry(*part).or_insert((*owner, false));
+        }
+    }
+
+    fn auto_owner(
+        &mut self,
+        frame: u64,
+        parts: &[Ref],
+        characters: &[(Ref, HashSet<Ref>, [f64; 3])],
+        position: impl Fn(Ref) -> Option<[f64; 3]>,
+        reach: impl Fn(Ref) -> f64,
+    ) -> Option<Ref> {
+        let born = parts
+            .iter()
+            .map(|p| *self.seen.entry(*p).or_insert(frame))
+            .max()
+            .unwrap_or(frame);
+        if let Some(character) = characters
+            .iter()
+            .find(|(_, model, _)| parts.iter().any(|p| model.contains(p)))
+        {
+            return Some(character.0);
+        }
+        if frame < born + SETTLE {
+            return None;
+        }
+        let at = position(parts[0])?;
+        characters
+            .iter()
+            .map(|(player, _, root)| {
+                let d: f64 = (0..3).map(|i| (root[i] - at[i]).powi(2)).sum();
+                (*player, d.sqrt())
+            })
+            .filter(|(player, d)| *d <= reach(*player))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(player, _)| player)
     }
 
     /// Forgets the pins of parts that are gone.
@@ -152,17 +181,11 @@ impl Ownership {
         if self.server_authority {
             return HashSet::new();
         }
-        let pinned = self
-            .explicit
+        self.resolved
             .iter()
-            .filter(|(_, o)| **o == Some(player))
-            .map(|(p, _)| *p);
-        let auto = self
-            .auto
-            .iter()
-            .filter(|(p, o)| **o == player && !self.explicit.contains_key(p))
-            .map(|(p, _)| *p);
-        pinned.chain(auto).collect()
+            .filter(|(_, (owner, _))| *owner == Some(player))
+            .map(|(p, _)| *p)
+            .collect()
     }
 }
 

@@ -1502,10 +1502,14 @@ impl World {
 
     fn add_assembly(&mut self, parts: &[PartData], member: &[usize], groups: &CollisionGroups) {
         let anchored = member.iter().any(|&i| parts[i].anchored);
-        let referents: Vec<Ref> = member.iter().map(|&i| parts[i].referent).collect();
+        let root = root_part(parts, member);
+        // Root part first: its network owner is the assembly's.
+        let referents: Vec<Ref> = std::iter::once(root)
+            .chain(member.iter().copied().filter(|&i| i != root))
+            .map(|i| parts[i].referent)
+            .collect();
         let remote = !anchored && self.shared.borrow().ownership.remote(&referents);
         let client = self.shared.borrow().players.client;
-        let root = root_part(parts, member);
         let root_pose = pose_of(&parts[root].cframe);
         let builder = if anchored {
             RigidBodyBuilder::fixed()
@@ -1735,7 +1739,14 @@ impl World {
             .is_some_and(|p| self.assemblies[p.assembly].remote)
     }
 
-    /// The parts of every unanchored assembly.
+    /// The parts of the assembly `part` is in, its root part first.
+    pub fn assembly_parts(&self, part: Ref) -> &[Ref] {
+        self.parts
+            .get(&part)
+            .map_or(&[], |p| &self.assemblies[p.assembly].parts)
+    }
+
+    /// The parts of every unanchored assembly, its root part first.
     pub fn unanchored(&self) -> Vec<Vec<Ref>> {
         self.unanchored_assemblies()
             .map(|a| a.parts.clone())
