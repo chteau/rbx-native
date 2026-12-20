@@ -438,7 +438,7 @@ fn the_legacy_body_movers_act_on_their_part() {
              local lifted = part(40) local onlyY = Instance.new('BodyPosition') onlyY.Position = Vector3.new(99, 25, 99) onlyY.MaxForce = Vector3.new(0, math.huge, 0) onlyY.Parent = lifted \
              task.wait(3) \
              print('floated', floated.Position.Y > 18.5, math.round(floated.AssemblyLinearVelocity.Y)) \
-             print('pushed', math.round(pushed.AssemblyLinearVelocity.X), math.round(pushed.AssemblyLinearVelocity.Y)) \
+             print('pushed', math.round(pushed.AssemblyLinearVelocity.X), math.round(pushed.AssemblyLinearVelocity.Y) + 0) \
              print('held', math.round(held.Position.Y)) \
              print('turned', math.round(turned.Orientation.Y)) \
              print('lifted', math.round(lifted.Position.X), math.round(lifted.Position.Y))",
