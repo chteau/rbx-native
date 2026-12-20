@@ -64,7 +64,9 @@ use input::{camera_key, chorded, tool_key, wheel_notches, Layout};
 pub(crate) use joints::JointPhase;
 pub(crate) use notes::NoteMark;
 pub(crate) use play_input::PlayInput;
+pub(crate) use play_input::Sink as PlaySink;
 pub(crate) use pump::canvas::{FrameRequest, Request as CanvasRequest};
+pub(crate) use pump::feed::{PlayFeed, Pose as PlayPose};
 use pump::Pump;
 pub(crate) use pump::TerrainChunks;
 pub(crate) use scroll::{scrolled, Scroll};
@@ -377,8 +379,8 @@ pub(crate) struct WorkspaceView {
     /// The editor's own quality while a game's Graphics Quality (Manual)
     /// overrides it.
     play_quality: Option<QualityLevel>,
-    /// A game's Maximum Frame Rate, as a frame time the render loop never
-    /// goes under while it plays.
+    /// The frame time the render loop is held to while a game plays: the
+    /// display's, or its Maximum Frame Rate's when that is lower.
     play_cap: Option<Duration>,
     /// The Game Language and the place's locales the GUI was last
     /// translated for.
@@ -444,6 +446,10 @@ pub(crate) struct WorkspaceView {
     mcp_pointer: Option<[f32; 2]>,
     /// The free camera from before Play (local), put back on Stop.
     play_return: Option<Pose>,
+    /// See [`Self::set_play_sink`].
+    play_sink: Option<play_input::Sink>,
+    /// Between [`Self::start_play_feed`] and [`Self::end_play_feed`].
+    play_fed: bool,
     /// The running game's camera projection the view follows, once it does
     /// (see [`Self::set_play_projection`]).
     play_ortho: Option<Option<(f32, rbx_viewer::OrthoAxis)>>,
@@ -620,6 +626,8 @@ impl WorkspaceView {
             keyed: false,
             mcp_pointer: None,
             play_return: None,
+            play_sink: None,
+            play_fed: false,
             play_ortho: None,
             play_scale: 1.0,
             play_focus_pending: false,
@@ -1441,8 +1449,14 @@ impl WorkspaceView {
             self.core_gui.loading = loading;
             let mut play = PlayInput::default();
             play.text("");
+            if let Some(sink) = &self.play_sink {
+                play.send_to(sink.clone());
+            }
             self.play = Some(play);
-            self.play_return = self.view;
+            // A fed view's camera goes back on the render thread, which
+            // knows where it was when the game's first moved it; by now
+            // `view` may be the game's already.
+            self.play_return = self.view.filter(|_| !self.play_fed);
             self.play_focus_pending = true;
             return;
         }
@@ -1455,6 +1469,29 @@ impl WorkspaceView {
             let ahead = crate::camera::free_flight_direction(pose.yaw, pose.pitch);
             let target = [0, 1, 2].map(|i| eye[i] + ahead[i]);
             self.pump.look_at(eye, target, pose.fov_degrees);
+        }
+    }
+
+    /// Where Play's keyboard and mouse go the moment they happen (`None`:
+    /// they wait to be taken, see `PlayInput::take`).
+    pub(crate) fn set_play_sink(&mut self, sink: Option<play_input::Sink>) {
+        if let (Some(play), Some(sink)) = (self.play.as_mut(), &sink) {
+            play.send_to(sink.clone());
+        }
+        self.play_sink = sink;
+    }
+
+    /// A running game's parts and camera reach the render thread through
+    /// the feed returned, from its session's own thread, until
+    /// [`Self::end_play_feed`].
+    pub(crate) fn start_play_feed(&mut self) -> Arc<PlayFeed> {
+        self.play_fed = true;
+        self.pump.play_feed()
+    }
+
+    pub(crate) fn end_play_feed(&mut self) {
+        if std::mem::take(&mut self.play_fed) {
+            self.pump.end_play_feed();
         }
     }
 
@@ -1576,7 +1613,7 @@ impl WorkspaceView {
                 }
             }
         }
-        let cap = playing.then(|| Duration::from_secs_f64(1. / f64::from(settings.fps_cap())));
+        let cap = playing.then(|| settings.play_interval(self.full_interval));
         if cap != self.play_cap {
             self.play_cap = cap;
             self.retarget_pacing();
@@ -1734,9 +1771,7 @@ impl WorkspaceView {
     /// by `advance`'s own poll delay and the hover/drag gates) and the render
     /// thread itself (the actual throttle, see `Pump::set_interval`).
     fn retarget_pacing(&mut self) {
-        let full = self
-            .play_cap
-            .map_or(self.full_interval, |cap| self.full_interval.max(cap));
+        let full = self.play_cap.unwrap_or(self.full_interval);
         let next = self.pacing.interval(full);
         if next != self.interval {
             self.interval = next;

@@ -7,8 +7,10 @@
 //! `avatars`) walks on WASD, jumps on Space, and the camera follows it,
 //! turned by right-drag and zoomed by the wheel.
 //!
-//! The session runs on a thread of its own (see `worker`): this thread
-//! never steps it, it posts jobs and shows the frames they hand back.
+//! The session runs on a thread of its own (see `worker`) and steps itself
+//! there on its own clock (see `pace`): this thread posts it jobs and shows
+//! the frames it sends, and the viewport gets the game's motion from it
+//! directly.
 //!
 //! While it runs `Shell::dom` holds a mirror of the simulation's DOM and the
 //! edited place sits in the run's stash (see `play::live` for the same swap
@@ -17,9 +19,12 @@
 //! into the simulation, logged, so it routes them on its next step.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures::StreamExt as _;
 use gpui_kit::*;
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 
@@ -36,6 +41,7 @@ mod live_prompt;
 pub(in crate::shell) mod mcp;
 mod offline;
 pub(in crate::shell) mod owners;
+mod pace;
 mod playtest;
 mod remote;
 mod replay;
@@ -56,10 +62,15 @@ use rbx_sim::replay::Action;
 pub(crate) use worker::Status;
 use worker::{Slot, Worker};
 
+use crate::workspace_view::PlaySink;
+
 const FRAME_HZ: f64 = 60.0;
-/// Frames one tick may step, so a slow frame never spirals.
+/// Frames the session may owe its clock, so a slow frame never spirals.
 const MAX_FRAMES_PER_TICK: u64 = 4;
 const TICK: Duration = Duration::from_millis(8);
+/// How often the editor looks at what the session should know when no
+/// frame brings it round sooner (a paused run, a session slower than this).
+const IDLE_TICK: Duration = Duration::from_millis(50);
 /// How often the docks catch up with a run that only moved things.
 const PANEL_REFRESH: Duration = Duration::from_millis(100);
 
@@ -79,12 +90,13 @@ struct Running {
     /// a client view gets the keys and moves the camera.
     view: rbx_sim::Peer,
     stash: Stash,
+    /// As the session's clock has it (see `pace::Clock`).
     paused: bool,
-    /// Step while paused: the next tick runs exactly one frame.
-    step_once: bool,
-    /// Wall seconds the run has been unpaused for.
-    clock: f64,
-    last: Instant,
+    /// Replay scrubs asked of the session so far.
+    seeks: u64,
+    /// The viewport gets the game's motion straight from the session
+    /// (`WorkspaceView::start_play_feed`), not from this thread.
+    fed: bool,
     /// When the docks are next refreshed for a frame that only moved
     /// things, see `local_run_show_main`.
     panels_due: Instant,
@@ -134,13 +146,12 @@ impl Running {
     fn new(worker: Worker, status: Status, view: rbx_sim::Peer, stash: Stash) -> Running {
         Running {
             worker,
-            clock: status.time,
             status,
             view,
             stash,
             paused: false,
-            step_once: false,
-            last: Instant::now(),
+            seeks: 0,
+            fed: false,
             panels_due: Instant::now(),
             task: None,
             playing: false,
@@ -166,6 +177,12 @@ impl Running {
 
     fn act(&self, peer: rbx_sim::Peer, action: Action) {
         self.worker.post(move |side| side.session.act(peer, action));
+    }
+
+    /// Pauses or resumes the session's clock.
+    fn pause(&mut self, paused: bool) {
+        self.paused = paused;
+        self.worker.post(move |side| side.clock.paused = paused);
     }
 
     fn input(&self, index: usize, input: rbx_sim::Input) {
@@ -798,13 +815,6 @@ fn push_rows(
     }
 }
 
-/// Wall time until frame `frame + 1` is due on a run clock at `clock`
-/// seconds going at `speed`, kept between a millisecond and [`TICK`].
-fn until_due(frame: u64, clock: f64, speed: f64) -> Duration {
-    let due = (frame + 1) as f64 / FRAME_HZ - clock;
-    Duration::from_secs_f64((due / speed.max(0.01)).clamp(0.001, TICK.as_secs_f64()))
-}
-
 /// The name a view goes by: Server, or the player's.
 pub(crate) fn view_label(status: &Status, view: rbx_sim::Peer) -> String {
     match view {
@@ -1253,7 +1263,10 @@ impl Shell {
             selection,
         };
         let mut run = Running::new(worker, status, rbx_sim::Peer::Server, stash);
-        run.task = Some(self.local_run_loop(cx));
+        run.task = Some(Self::local_run_loop(&run.worker, cx));
+        if !windowed {
+            self.local_run_feed(&mut run, playing, cx);
+        }
         run.playing = playing;
         run.joining = playing;
         run.player = player;
@@ -1294,58 +1307,64 @@ impl Shell {
         cx.notify();
     }
 
-    /// The frame loop: the frames due are asked of the session thread and
-    /// shown once it hands them back; this thread never waits on it. One
-    /// step job at a time, so frames show in order. The next job is asked
-    /// for in the same turn a frame is shown, so the session steps while the
-    /// editor draws instead of after it, and an idle loop sleeps only until
-    /// the next frame is due: a fixed sleep on top of a step and a draw held
-    /// the run well under the display's rate on any machine.
-    fn local_run_loop(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            let mut wait = Duration::ZERO;
-            loop {
-                cx.background_executor().timer(wait).await;
-                let Ok(mut next) = this.update(cx, |shell, cx| shell.local_run_next(cx)) else {
-                    break;
-                };
-                while let (Some(asked), _) = next {
-                    let shown = match asked.await {
-                        Ok(frame) => this.update(cx, |shell, cx| {
-                            shell.local_run_take_frame(frame, cx);
-                            shell.local_run_next(cx)
-                        }),
-                        // The thread is gone: its session panicked.
-                        Err(_) => this.update(cx, |shell, cx| {
-                            shell.local_run_lost(cx);
-                            (None, TICK)
-                        }),
-                    };
-                    let Ok(shown) = shown else {
-                        return;
-                    };
-                    next = shown;
+    /// The editor's half of the frame loop. The session steps itself on
+    /// its own thread (see `pace`) and sends each step's frame here; this
+    /// shows the ones waiting, in order, then looks at what the session
+    /// should know (the views shown, the pad), every [`IDLE_TICK`] at least. A
+    /// busy window shows frames late and several at once, and the game
+    /// neither waits for it nor steps in bursts for it.
+    fn local_run_loop(worker: &Worker, cx: &mut Context<Self>) -> Task<()> {
+        let (send, mut frames) = futures::channel::mpsc::unbounded();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let taken = waiting.clone();
+        worker.post(move |side| side.frames = Some(pace::Frames { send, waiting }));
+        cx.spawn(async move |this, cx| loop {
+            let tick = cx.background_executor().timer(IDLE_TICK);
+            let first = match futures::future::select(frames.next(), std::pin::pin!(tick)).await {
+                futures::future::Either::Left((frame, _)) => Some(frame),
+                futures::future::Either::Right(_) => None,
+            };
+            let mut ready = Vec::new();
+            match first {
+                Some(Some(frame)) => ready.push(frame),
+                // The thread is gone: its session panicked.
+                Some(None) => {
+                    let _ = this.update(cx, |shell, cx| shell.local_run_lost(cx));
+                    return;
                 }
-                wait = next.1;
+                None => {}
+            }
+            while let Ok(frame) = frames.try_recv() {
+                ready.push(frame);
+            }
+            taken.fetch_sub(ready.len(), Ordering::Relaxed);
+            let shown = this.update(cx, |shell, cx| {
+                for frame in ready {
+                    shell.local_run_take_frame(frame, cx);
+                }
+                shell.local_run_tick(cx);
+            });
+            if shown.is_err() {
+                return;
             }
         })
     }
 
-    /// A tick, and how long to sleep before the next when it asked for
-    /// nothing: until the next frame is due, at most [`TICK`].
-    fn local_run_next(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> (Option<futures::channel::oneshot::Receiver<Frame>>, Duration) {
-        let asked = self.local_run_tick(cx);
-        let wait = match self.play.live.local.running.as_ref() {
-            Some(run) if !run.paused => {
-                let speed = run.replay.as_ref().map_or(1.0, |r| r.speed);
-                until_due(run.status.frame, run.clock, speed)
-            }
-            _ => TICK,
-        };
-        (asked, wait)
+    /// The viewport's direct lines to `run`'s session: its parts and
+    /// camera come from the session thread (see `workspace_view`'s feed),
+    /// and, `playing`, the keyboard and mouse go to it as they happen.
+    fn local_run_feed(&mut self, run: &mut Running, playing: bool, cx: &mut Context<Self>) {
+        let feed = (self.viewport).update(cx, |viewport, _| viewport.start_play_feed());
+        run.worker.post(move |side| side.feed = Some(feed));
+        run.fed = true;
+        if playing {
+            let jobs = run.worker.another();
+            let sink = PlaySink(Rc::new(move |input| {
+                jobs.post(move |side| side.input(input));
+            }));
+            self.viewport
+                .update(cx, |viewport, _| viewport.set_play_sink(Some(sink)));
+        }
     }
 
     /// The session's thread died under the run: it stops, saying so.
@@ -1549,7 +1568,7 @@ impl Shell {
             return;
         }
         if let Some(run) = self.play.live.local.running.as_mut() {
-            run.paused = !run.paused;
+            run.pause(!run.paused);
             cx.notify();
         }
     }
@@ -1565,9 +1584,7 @@ impl Shell {
         if !run.paused {
             return;
         }
-        // The next tick steps one frame, then pauses again as it shows it.
-        run.step_once = true;
-        run.paused = false;
+        run.worker.post(|side| side.clock.once = true);
         cx.notify();
     }
 
@@ -1652,6 +1669,7 @@ impl Shell {
             };
             let ended = side.remote.end();
             let seconds = side.session.time();
+            side.clock.halt();
             side.session.shutdown();
             Stopped {
                 recording,
@@ -1681,8 +1699,13 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.viewport
-            .update(cx, |viewport, _| viewport.set_play_local(false));
+        self.viewport.update(cx, |viewport, _| {
+            // Before the edit camera and the edited place come back: the
+            // render thread puts its parts where this thread has them.
+            viewport.end_play_feed();
+            viewport.set_play_sink(None);
+            viewport.set_play_local(false);
+        });
         self.show_player_gui(None, cx);
         self.deselect(cx);
         let back = changes_between(&self.dom, &stash.dom);
@@ -1832,10 +1855,7 @@ impl Shell {
     /// One tick of the frame loop: the input since the last, posted to the
     /// session, then a step job for the frames due on the wall clock (the
     /// loop shows what it hands back). `None` when nothing is due.
-    fn local_run_tick(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<futures::channel::oneshot::Receiver<Frame>> {
+    fn local_run_tick(&mut self, cx: &mut Context<Self>) {
         let showing = self.is_panel_showing(crate::shell::layout::Panel::RemoteInspector);
         // The MicroProfiler row says whether its dock shows, shut by hand
         // or not.
@@ -1852,42 +1872,22 @@ impl Shell {
         // DataModel a frame, which a big place feels: only while an
         // assistant is connected.
         let mcp = self.mcp.as_ref().is_some_and(|server| server.clients() > 0);
-        let run = self.play.live.local.running.as_mut()?;
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
         // Only while a Remote inspector shows does the session log remotes.
         let capture = showing || run.remotes.borrow().watched();
-        let now = Instant::now();
-        let elapsed = now.duration_since(run.last).as_secs_f64();
-        run.last = now;
-        let seeking = run.replay.as_ref().and_then(|r| r.seek);
-        if run.paused && seeking.is_none() {
+        let seeking = run.replay.as_ref().is_some_and(|r| r.seek.is_some());
+        // A paused session keeps the order it has.
+        if run.paused && !seeking {
             run.sound.update(Vec::new(), Vec::new(), false);
-            return None;
+            return;
         }
         let speed = run.replay.as_ref().map_or(1.0, |r| r.speed);
-        run.clock += elapsed * speed;
-        if run.step_once {
-            run.clock = run.status.time + 1.0 / FRAME_HZ;
-        }
-        let mut restart = false;
-        if let Some(target) = seeking {
-            restart = target < run.status.frame;
-            run.clock = target as f64 / FRAME_HZ;
-        }
-        let target = (run.clock * FRAME_HZ).floor() as u64;
-        if target <= run.status.frame && !restart {
-            if let Some(replay) = run.replay.as_mut() {
-                replay.seek = None;
-            }
-            return None;
-        }
-        let most = match (&run.replay, seeking) {
-            (Some(_), Some(_)) => replay::SEEK_FRAMES_PER_TICK,
-            (Some(_), None) => MAX_FRAMES_PER_TICK * speed.ceil() as u64,
-            _ => MAX_FRAMES_PER_TICK,
-        };
         let viewing_client = matches!(run.view, rbx_sim::Peer::Client(_));
         let follows = run.playing || run.replay.is_some();
         let mut audible = None;
+        let mut input = None;
         let views = if run.windowed {
             if run.replay.is_none() {
                 let pad = self.controller_pad.get();
@@ -1899,6 +1899,9 @@ impl Shell {
             windows::asks(run, cx)
         } else {
             if run.playing && viewing_client && run.replay.is_none() {
+                // The keyboard and mouse went to the session as they
+                // happened (see `local_run_feed`); anything still queued
+                // is from before that line was up.
                 let (inputs, size, safe) = self.viewport.update(cx, |viewport, _| {
                     (
                         viewport.play.as_mut().map(|p| p.take()),
@@ -1906,6 +1909,10 @@ impl Shell {
                         viewport.play_safe_insets(),
                     )
                 });
+                input = match run.view {
+                    rbx_sim::Peer::Client(i) => Some(i),
+                    rbx_sim::Peer::Server => None,
+                };
                 if let rbx_sim::Peer::Client(i) = run.view {
                     run.act(run.view, Action::Viewport(size));
                     run.act(run.view, Action::SafeInsets(safe));
@@ -1950,9 +1957,6 @@ impl Shell {
         };
         let mcp = if mcp { mcp_peers(run) } else { Vec::new() };
         let step = Step {
-            target,
-            most,
-            restart,
             views,
             mcp,
             capture,
@@ -1960,9 +1964,10 @@ impl Shell {
             profiler,
             leaks,
             slow,
-            paused: run.paused,
+            ..Step::default()
         };
-        Some(run.worker.ask(move |side| side.step(step)))
+        let order = pace::Order { step, speed, input };
+        run.worker.post(move |side| side.order(order));
     }
 
     /// The frame a step job handed back, shown.
@@ -1998,29 +2003,20 @@ impl Shell {
         }
         let events = std::mem::take(&mut frame.remotes);
         run.remotes.borrow_mut().take(events, run.status.time);
-        if frame.ended {
+        // The session's clock paused itself there; a scrub is over once
+        // the session says the last one asked for is.
+        if frame.ended || frame.divergence.is_some() {
             run.paused = true;
         }
-        if frame.divergence.is_some() || frame.ended {
+        if frame.sought >= run.seeks {
             if let Some(replay) = run.replay.as_mut() {
                 replay.seek = None;
             }
         }
-        if frame.divergence.is_some() {
-            run.paused = true;
-        }
-        if run.step_once {
-            run.step_once = false;
-            run.paused = true;
-        }
-        if frame.behind || run.paused {
-            run.clock = run.status.time;
-        }
         if let Some(restarted) = frame.restarted.take() {
             match (run.replay.as_mut(), restarted) {
                 (Some(replay), Ok(first)) => replay.divergence = first,
-                (Some(replay), Err(why)) => {
-                    replay.seek = None;
+                (Some(_), Err(why)) => {
                     push_row(
                         &mut self.output,
                         Feedback::Error(t!("localrun3-replay-restart-failed", why = why)),
@@ -2203,6 +2199,7 @@ impl Shell {
             playtest::feed(&mut self.playtests.recorder, logs);
         }
         push_rows(&mut self.output, output, run.playing);
+        let fed = run.fed;
         if follows && viewing_client {
             let projection = play_projection(&self.dom);
             self.show_player_gui(player_gui, cx);
@@ -2222,7 +2219,8 @@ impl Shell {
                 if let Some(play) = viewport.play.as_mut() {
                     play.mouse = mouse;
                 }
-                if let Some((cframe, fov)) = camera {
+                // A fed viewport has the camera from the session already.
+                if let Some((cframe, fov)) = camera.filter(|_| !fed) {
                     let (eye, target) = eye_and_target(&cframe);
                     viewport.look_at_with(eye, target, fov);
                 }
@@ -2384,14 +2382,13 @@ fn eye_and_target(camera: &rbx_dom::CFrameData) -> ([f32; 3], [f32; 3]) {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::time::Duration;
 
     use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 
     // Not `super::*`: gpui_kit's glob brings its own `test` attribute.
     use super::{
         changes_between, dedupe, mirror, queue_players, restore_edited, stash_edited,
-        test_players_note, until_due,
+        test_players_note,
     };
 
     #[test]
@@ -2648,19 +2645,6 @@ mod tests {
             ));
         }
         out
-    }
-
-    #[test]
-    fn the_loop_sleeps_until_the_next_frame_is_due() {
-        let near = |wait: Duration, ms: f64| (wait.as_secs_f64() * 1000. - ms).abs() < 1e-6;
-        // Frame 6 is due at 0.1 s: 3 ms off from 0.097 s.
-        assert!(near(until_due(5, 0.097, 1.0), 3.));
-        // At half speed the same stretch of run clock takes twice as long,
-        // and a long wait is capped at a tick.
-        assert!(near(until_due(5, 0.097, 0.5), 6.));
-        assert_eq!(until_due(5, 0.09, 1.0), Duration::from_millis(8));
-        // Already due or late: the shortest sleep, never none at all.
-        assert_eq!(until_due(5, 0.2, 1.0), Duration::from_millis(1));
     }
 
     #[test]

@@ -1,13 +1,16 @@
 //! The session on a thread of its own: the editor's thread never waits on a
 //! step, a world build or a join. The session, and every Luau VM in it, is
 //! made on that thread and stays there; the editor posts it jobs and gets
-//! replies (`ask`), and each step job hands back a [`super::frame::Frame`]
-//! of what the editor shows. Jobs run in the order they were posted, so an
-//! act posted before a step lands before that step, as it did when the
-//! editor stepped the session itself.
+//! replies (`ask`). Between jobs the thread steps the session on its own
+//! clock (see [`super::pace`]), and each step sends the editor a
+//! [`super::frame::Frame`] of what it shows. Jobs run in the order they
+//! were posted, and every job waiting runs before the next step, so an act
+//! posted before a step is due lands in that step.
 
 use std::collections::VecDeque;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
+use std::sync::Arc;
+use std::time::Instant;
 
 use futures::channel::oneshot;
 use rbx_dom::Ref;
@@ -45,11 +48,39 @@ impl Worker {
                         return;
                     }
                 };
-                while let Ok(job) = inbox.recv() {
-                    job(&mut side);
+                loop {
+                    let job = match side.wait(Instant::now()) {
+                        None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                        Some(wait) if wait.is_zero() => {
+                            inbox.try_recv().map_err(|gone| match gone {
+                                TryRecvError::Empty => RecvTimeoutError::Timeout,
+                                TryRecvError::Disconnected => RecvTimeoutError::Disconnected,
+                            })
+                        }
+                        Some(wait) => inbox.recv_timeout(wait),
+                    };
+                    match job {
+                        Ok(job) => {
+                            job(&mut side);
+                            while let Ok(job) = inbox.try_recv() {
+                                job(&mut side);
+                            }
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                    side.tick(Instant::now());
                 }
             });
         (Worker { jobs }, started)
+    }
+
+    /// Another end to post jobs from: the thread lasts until every end
+    /// is dropped.
+    pub(super) fn another(&self) -> Worker {
+        Worker {
+            jobs: self.jobs.clone(),
+        }
     }
 
     pub(super) fn post(&self, job: impl FnOnce(&mut Side) + Send + 'static) {
@@ -105,12 +136,20 @@ pub(in crate::shell) struct Side {
     /// The peers whose tree the editor's MCP copy holds in step: a frame
     /// hands over only their changes (see `McpTree`).
     pub(super) mcp_synced: Vec<rbx_sim::Peer>,
+    /// The session's clock, what the editor orders of each step (none
+    /// is made before it has), and where their frames go (see `pace`).
+    pub(super) clock: super::pace::Clock,
+    pub(super) order: Option<super::pace::Order>,
+    pub(super) frames: Option<super::pace::Frames>,
+    /// The viewport's direct line: each step's poses (the main view's).
+    pub(super) feed: Option<Arc<crate::workspace_view::PlayFeed>>,
+    /// Keyboard and mouse that came before a player was there to take it.
+    pub(super) early: Vec<rbx_sim::Input>,
 }
 
 impl Side {
     pub(super) fn new(session: rbx_sim::Session) -> Side {
         Side {
-            session,
             playback: None,
             diverged: false,
             sampler: None,
@@ -122,6 +161,12 @@ impl Side {
             asks: Vec::new(),
             snapshots: Vec::new(),
             mcp_synced: Vec::new(),
+            clock: super::pace::Clock::new(session.server.frame(), Instant::now()),
+            order: None,
+            frames: None,
+            feed: None,
+            early: Vec::new(),
+            session,
         }
     }
 

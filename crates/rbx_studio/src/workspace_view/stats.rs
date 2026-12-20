@@ -28,6 +28,8 @@ pub(super) struct Stats {
     readback: AtomicU64,
     uploads: AtomicU64,
     upload: AtomicU64,
+    /// Steps of a running game taken off its feed (`pump::feed`).
+    poses: AtomicU64,
     /// The last upload on its own, not a total: the render thread reads it to
     /// charge the whole round trip to the frame rate manager, and a running
     /// average over a window it never resets would lag a level change.
@@ -61,6 +63,7 @@ impl Stats {
             &self.readback,
             &self.uploads,
             &self.upload,
+            &self.poses,
         ] {
             counter.store(0, Ordering::Relaxed);
         }
@@ -99,6 +102,13 @@ impl Stats {
         add(&self.upload, took);
     }
 
+    /// `steps` of a running game reached the render thread.
+    pub(super) fn posed(&self, steps: u32) {
+        if steps > 0 && self.sampling() {
+            self.poses.fetch_add(u64::from(steps), Ordering::Relaxed);
+        }
+    }
+
     /// What the UI thread last spent turning a frame into an image.
     ///
     /// One frame behind by construction, the upload of a frame happens after
@@ -133,6 +143,7 @@ impl Stats {
         let readback = self.readback.swap(0, Ordering::Relaxed);
         let uploads = self.uploads.swap(0, Ordering::Relaxed);
         let upload = self.upload.swap(0, Ordering::Relaxed);
+        let poses = self.poses.swap(0, Ordering::Relaxed);
         let rested = self.rested.swap(false, Ordering::Relaxed);
         if frames == 0 {
             return;
@@ -149,7 +160,11 @@ impl Stats {
         eprintln!(
             "rbxstudio: {}",
             line(
-                Counted { frames, uploads },
+                Counted {
+                    frames,
+                    uploads,
+                    poses
+                },
                 Totals {
                     render,
                     readback,
@@ -184,6 +199,7 @@ impl Stats {
 struct Counted {
     frames: u64,
     uploads: u64,
+    poses: u64,
 }
 
 /// Nanoseconds summed over the reporting window.
@@ -237,12 +253,19 @@ fn line(
     let shown = counted.uploads as f32 / elapsed.as_secs_f32();
     let cap = 1.0 / interval.as_secs_f32();
 
-    format!(
+    let mut line = format!(
         "{rate:.0}/{cap:.0} fps · shown {shown:.0}/s · Q{level} · render {} · readback {} · upload {}",
         average(totals.render, counted.frames),
         average(totals.readback, counted.frames),
         average(totals.upload, counted.uploads),
-    )
+    );
+    // Only a running game has poses: how many of its steps a second the
+    // frames above were drawn between.
+    if counted.poses > 0 {
+        let poses = counted.poses as f32 / elapsed.as_secs_f32();
+        line.push_str(&format!(" · poses {poses:.0}/s"));
+    }
+    line
 }
 
 fn average(total: u64, count: u64) -> String {
@@ -266,6 +289,7 @@ mod tests {
             Counted {
                 frames: 74,
                 uploads: 40,
+                poses: 0,
             },
             Totals {
                 render: 74 * 800_000,
@@ -292,6 +316,7 @@ mod tests {
             Counted {
                 frames: 30,
                 uploads: 30,
+                poses: 90,
             },
             Totals {
                 render: 0,
@@ -304,6 +329,7 @@ mod tests {
         );
 
         assert!(reported.starts_with("20/60 fps"), "{reported}");
+        assert!(reported.ends_with(" · poses 60/s"), "{reported}");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use super::worker::{PeerStatus, Side, Slot, Status};
 use crate::workspace_view::core_gui::PerfSample;
 
 /// What the editor asks of one step job.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Step {
     /// Steps until the server is on this frame, at most `most` of them.
     pub(super) target: u64,
@@ -38,6 +38,7 @@ pub(super) struct Step {
 }
 
 /// One slot's view of a peer.
+#[derive(Clone)]
 pub(super) struct ViewAsk {
     pub(super) slot: Slot,
     pub(super) peer: Peer,
@@ -89,8 +90,6 @@ impl McpTree {
 #[derive(Default)]
 pub(super) struct Frame {
     pub(super) status: Status,
-    /// More frames were due than were stepped.
-    pub(super) behind: bool,
     /// A replay ran out of frames.
     pub(super) ended: bool,
     /// A replay's first divergence (it pauses there).
@@ -123,6 +122,37 @@ pub(super) struct Frame {
     pub(super) answers: Vec<(u64, Result<String, String>)>,
     /// The MicroProfiler's picked peer's ScriptProfiler data.
     pub(super) report: Option<String>,
+    /// The last replay scrub that is over (see `pace::Clock`).
+    pub(super) sought: u64,
+    /// What the main view's viewport gets directly, see [`Posed`].
+    pub(super) pose: Option<Posed>,
+}
+
+/// The main view's step for the viewport's feed: the parts that moved,
+/// where they are now, and the player's camera.
+pub(super) struct Posed {
+    pub(super) moved: Vec<(Ref, CFrameData)>,
+    pub(super) camera: Option<(CFrameData, f32)>,
+    /// The view started over on another tree.
+    pub(super) reset: bool,
+}
+
+/// The `CFrame` of everything `changes` moved in `dom`. The camera is
+/// left out: it has its own place in a [`Posed`].
+fn moved(dom: &WeakDom, changes: &[Change]) -> Vec<(Ref, CFrameData)> {
+    changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Property { referent, name } if name == "CFrame" => {
+                let instance = dom.get(*referent).filter(|i| i.class() != "Camera")?;
+                match instance.properties().get("CFrame") {
+                    Some(rbx_dom::Variant::CFrame(cframe)) => Some((*referent, *cframe)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// One frame of a peer, for the slot showing it.
@@ -321,7 +351,6 @@ impl Side {
                 break;
             }
         }
-        frame.behind = due > steps;
         if let Some(sampler) = self.sampler.as_mut() {
             frame.uplinks = sampler.take(&self.session);
         }
@@ -476,6 +505,16 @@ impl Side {
                 continue;
             };
             let client = matches!(ask.peer, Peer::Client(_));
+            if ask.slot == Slot::Main && self.feed.is_some() {
+                frame.pose = Some(Posed {
+                    moved: match &reset {
+                        Some(_) => Vec::new(),
+                        None => moved(&sim.dom(), &changes),
+                    },
+                    camera: sim.camera().filter(|_| client && ask.input),
+                    reset: reset.is_some(),
+                });
+            }
             let snapshots = match &reset {
                 Some(dom) => dom.snapshot(&changes),
                 None => snapshots(&sim.dom(), &changes),
