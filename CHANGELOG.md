@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`ui_check` works on places with lots of `SurfaceGui`s.** It failed every time with "the GPU never finished the frame: Tried to wait using a submission index..." on a tester's place. The real problem was memory: to draw one `ScreenGui` it built a whole viewer of the place, and that baked every `SurfaceGui` in the world into its own texture, on top of the ones the viewport already holds. 765 signs at 800x600 is about 1.4 GB more, the GPU ran out, the canvas it draws into never got made and every readback after that was invalid. Now it checks your screens against a copy of the place with nothing in `Workspace` but cameras, so the signs cost nothing and both runs in a row give you the contact sheet. (@chteau)
 - **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams. (@chteau)
 
 ## v0.4.1
