@@ -526,6 +526,14 @@ impl LocalRun {
 /// numbered as Studio numbers its test players), queued to join once the
 /// server ran its first moments: the frame loop's ticks join them
 /// (`local_run_joined`), the editor never waits for them.
+/// Starts the server's scripts with the avatars already in: a server
+/// Script's first lines may build a character, and Run builds them too
+/// with no player of its own.
+fn start_with_avatars(session: &mut rbx_sim::Session, avatars: impl rbx_sim::Avatars + 'static) {
+    session.set_avatars(std::rc::Rc::new(avatars));
+    session.start();
+}
+
 fn queue_players(
     session: &mut rbx_sim::Session,
     name: &str,
@@ -1100,6 +1108,7 @@ impl Shell {
         let edited = (!windowed).then(|| self.dom.clone());
         let fetcher = Arc::new(Fetcher(rbx_cloud::Client::signed_in()));
         let seed = replay::seed();
+        let (player, studio_avatars) = player.unzip();
         let (worker, started) = Worker::spawn(move || {
             let mut session = rbx_sim::Session::new(place)?;
             // Every run is recorded, for Replay and Save recording.
@@ -1114,7 +1123,10 @@ impl Shell {
             }
             session.set_services(services);
             session.set_join_after(rbx_sim::JOIN_AFTER);
-            session.start();
+            start_with_avatars(
+                &mut session,
+                studio_avatars.unwrap_or_else(avatars::lookups),
+            );
             // The player's own settings, for every client that joins.
             session.act(
                 rbx_sim::Peer::Client(0),
@@ -1123,8 +1135,7 @@ impl Shell {
             if let Some((position, look)) = spawn_here {
                 session.act(rbx_sim::Peer::Server, Action::SpawnHere { position, look });
             }
-            if let Some((player, avatars)) = player {
-                session.set_avatars(std::rc::Rc::new(avatars));
+            if let Some(player) = player {
                 match windows {
                     // Studio's test players, every one wearing your avatar.
                     Some(count) => {
@@ -2520,6 +2531,52 @@ mod tests {
             "filled before the first tick"
         );
         assert!(changes_between(&place, &shown).contains(&rbx_dom::Change::Added(terrain)));
+    }
+
+    /// Builds a bare model with a `Humanoid` for any description.
+    struct Builder;
+
+    impl rbx_sim::Avatars for Builder {
+        fn description(&self, _: i64) -> Result<WeakDom, String> {
+            Err("no users here".into())
+        }
+
+        fn character(&self, _: &WeakDom) -> Result<WeakDom, String> {
+            let mut dom = WeakDom::new();
+            let model = dom.new_instance("Model", "Built", None);
+            dom.new_instance("Humanoid", "Humanoid", Some(model));
+            Ok(dom)
+        }
+    }
+
+    /// A server Script building a character on its first line, as the run
+    /// starts, gets one: the avatars are in before its scripts run.
+    #[test]
+    fn a_server_script_builds_a_character_on_the_first_frame() {
+        let mut place = rbx_sim::conformance::bare_place();
+        let scripts = *place
+            .root_refs()
+            .iter()
+            .find(|r| {
+                place
+                    .get(**r)
+                    .is_some_and(|i| i.class() == "ServerScriptService")
+            })
+            .expect("bare_place has ServerScriptService");
+        let script = place.new_instance("Script", "Build", Some(scripts));
+        let source = "print(\"built\", pcall(function() return game:GetService(\"Players\")\
+                      :CreateHumanoidModelFromDescription(Instance.new(\"HumanoidDescription\"), \
+                      Enum.HumanoidRigType.R15).Name end))";
+        let _ = place.set_property(script, "Source", Variant::String(source.into()));
+        place.take_changes();
+        let mut session = rbx_sim::Session::new(place).expect("the place runs");
+        super::start_with_avatars(&mut session, Builder);
+        let lines: Vec<String> = session
+            .take_output()
+            .into_iter()
+            .flat_map(|(_, output)| output.lines().to_vec())
+            .collect();
+        assert!(lines.iter().any(|l| l == "built true Built"), "{lines:#?}");
     }
 
     #[test]
