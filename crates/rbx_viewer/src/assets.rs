@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use rbx_assets::{decode_image, AssetError, AssetKind, AssetRef, AssetResolver, FetchError};
+pub(crate) use rbx_assets::wrapped_image;
+use rbx_assets::{decode_image, AssetError, AssetRef, AssetResolver, FetchError};
 #[cfg(not(target_arch = "wasm32"))]
 use rbx_assets::{AssetCache, AssetFetcher, NativeContent};
 #[cfg(not(target_arch = "wasm32"))]
@@ -351,14 +352,31 @@ fn fetch_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, 
     let failed = |err: AssetError| Failure::resolving(reference, &err);
 
     let mut asset = resolver.resolve(reference).map_err(failed)?;
-    // A decal id where an image id was meant: the catalogue hands back a
-    // one-instance model whose `Texture` names the actual image, and Roblox
-    // itself follows that one hop for an `Image`/`Texture` property. One hop
-    // only, a model pointing at a model is left as the decode error it is.
     if let Some(inner) = wrapped_image(&asset) {
+        decal_stand_in(reference, &inner)?;
         asset = resolver.resolve(&inner).map_err(failed)?;
     }
     image(reference, &asset)
+}
+
+/// Whether the decal model `reference` resolved to may be followed to
+/// `inner`, the image it wraps: only for the catalogue decal standing in for
+/// a shipped file (see `rbx_assets`' stand-ins). A place's own decal id where
+/// an image id was meant is refused, as a real client refuses it ("Asset
+/// type does not match requested type"), and the warning names the image id
+/// to use instead.
+pub(crate) fn decal_stand_in(reference: &AssetRef, inner: &AssetRef) -> Result<(), Failure> {
+    if matches!(reference, AssetRef::Native(_)) {
+        return Ok(());
+    }
+    Err(Failure {
+        warning: format!(
+            "{} is a decal, not an image, and Roblox does not load it here; its image is {}",
+            describe(reference),
+            inner.uri()
+        ),
+        transient: false,
+    })
 }
 
 /// An image asset decoded for the editor (Properties' size and preview):
@@ -401,28 +419,6 @@ pub(crate) fn image(reference: &AssetRef, asset: &rbx_assets::Asset) -> Result<I
         height,
         pixels: decoded.into_raw(),
     })
-}
-
-/// The image a `Decal`/`Texture` model asset wraps, if `asset` is one: the
-/// first `Texture` (or `Image`) content reference found in it.
-pub(crate) fn wrapped_image(asset: &rbx_assets::Asset) -> Option<AssetRef> {
-    let dom = match asset.kind {
-        AssetKind::RobloxXmlModel => {
-            rbx_xml::deserialize(std::str::from_utf8(&asset.bytes).ok()?).ok()?
-        }
-        AssetKind::RobloxBinaryModel => rbx_binary::deserialize(&asset.bytes).ok()?,
-        _ => return None,
-    };
-    let inner = crate::scene::descendants(&dom)
-        .filter_map(|referent| dom.get(referent))
-        .find_map(|instance| {
-            let properties = instance.properties();
-            let value = properties
-                .get("Texture")
-                .or_else(|| properties.get("Image"))?;
-            AssetRef::parse(crate::textures::asset_uri(value)?).ok()
-        });
-    inner.filter(|inner| *inner != AssetRef::Empty)
 }
 
 fn fetch_mesh(
@@ -570,6 +566,40 @@ pub(crate) mod tests {
         }
     }
 
+    /// Measured in a real client: an `ImageLabel` naming a decal id draws
+    /// nothing and its preload fails, "Asset type does not match requested
+    /// type". The catalogue decal standing in for a shipped file is still
+    /// followed to its image.
+    #[test]
+    fn a_decal_id_is_refused_but_a_stand_in_decal_is_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AssetCache::new(Some(dir.path().to_path_buf())).unwrap();
+        let decal = br#"<roblox version="4"><Item class="Decal" referent="RBX0"><Properties><Content name="Texture"><url>rbxassetid://2</url></Content></Properties></Item></roblox>"#;
+        // A 1x1 white RGBA PNG.
+        let png = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0xf8, 0xff, 0xff, 0xff, 0x7f, 0x00, 0x09, 0xfb, 0x03, 0xfd, 0x2a, 0x86,
+            0xe3, 0x8a, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        cache.put_native("textures/standin.png", decal).unwrap();
+        let fetcher = rbx_assets::MemoryFetcher::new();
+        fetcher.insert(1, decal.to_vec());
+        fetcher.insert(2, png.to_vec());
+        let native = NativeContent::new(dir.path().join("packages"));
+        let resolver = AssetResolver::new(cache, Box::new(fetcher), native);
+
+        let refused = fetch_image(&resolver, &AssetRef::Id(1)).unwrap_err();
+        assert_eq!(
+            refused.warning,
+            "asset 1 is a decal, not an image, and Roblox does not load it here; its image is rbxassetid://2"
+        );
+        assert!(!refused.transient);
+        let stand_in = AssetRef::Native("textures/standin.png".into());
+        assert_eq!(fetch_image(&resolver, &stand_in).map(|i| i.width), Ok(1));
+    }
+
     #[test]
     fn only_a_non_opaque_pixel_makes_an_image_translucent() {
         assert!(!image(255).has_alpha());
@@ -647,25 +677,6 @@ pub(crate) mod tests {
     // whether the answer is about this machine or about the asset, see
     // `Failure`. `TestPlace.rbxl` names a `SpawnLocation.png` its content
     // package does not hold, and each ask is a 200 ms package scan.
-    // The catalogue's image for a `SpawnLocation` decal, and Studio's own
-    // `ImageLabel` placeholder, are both published as a `Decal` model that
-    // names the real image, the shape the store gives every "decal id".
-    #[test]
-    fn a_decal_model_asset_names_the_image_it_wraps() {
-        let xml = r#"<roblox version="4"><Item class="Decal" referent="RBX0"><Properties><string name="Name">Decal</string><Content name="Texture"><url>http://www.roblox.com/asset/?id=6891610105</url></Content></Properties></Item></roblox>"#;
-        let asset = rbx_assets::Asset {
-            bytes: xml.as_bytes().to_vec(),
-            kind: AssetKind::RobloxXmlModel,
-        };
-        assert_eq!(wrapped_image(&asset), Some(AssetRef::Id(6891610105)));
-
-        let png = rbx_assets::Asset {
-            bytes: vec![0x89, b'P', b'N', b'G'],
-            kind: AssetKind::Png,
-        };
-        assert_eq!(wrapped_image(&png), None);
-    }
-
     #[test]
     fn only_a_failure_of_the_machine_is_transient() {
         assert!(transient(&AssetError::Cache(

@@ -1244,6 +1244,7 @@ impl Simulation {
         shared.players.tape = Some(tape);
         shared.sounds.gate = Some(gate.clone());
         shared.animations.gate = Some(gate.clone());
+        shared.images.gate = Some(gate.clone());
         shared.videos.gate = Some(gate);
         drop(shared);
         self.traced.get_or_insert_with(Vec::new);
@@ -2146,6 +2147,7 @@ impl Simulation {
         let mut shared = self.shared.borrow_mut();
         shared.animations.fetcher = Some(fetcher.clone());
         shared.videos.fetcher = Some(fetcher.clone());
+        shared.images.fetcher = Some(fetcher.clone());
         shared.sounds.fetcher = Some(fetcher);
     }
 
@@ -2588,9 +2590,14 @@ impl Simulation {
     fn watch_sounds_under(&mut self, root: Ref) {
         let dom = self.dom.borrow();
         let mut shared = self.shared.borrow_mut();
+        let client = self.role == Role::Client;
         for r in scripts::subtree(&dom, root) {
             match dom.get(r).map(|i| i.class()) {
                 Some("Sound") => shared.sounds.watch(r),
+                // A client starts on an image the moment its label arrives.
+                Some(class) if client && crate::images::is_property(class, "IsLoaded") => {
+                    shared.images.watch(&dom, r)
+                }
                 Some(class) if crate::video::watches(class) => shared.videos.watch(r),
                 Some(class) if crate::audio_api::watches(class) => shared.audio.watch(r),
                 _ => {}
@@ -2736,10 +2743,22 @@ impl rbx_lua::server::AssetSource for Models {
     }
 
     /// Content shipped with the client (`rbxasset://`) and thumbnails are
-    /// always there to a client; an asset id has to be had.
+    /// always there to a client; an asset id has to be had. A decal id
+    /// fails as a real client's does: its asset is the model wrapping the
+    /// image, not an image.
     fn preload(&self, content: &str) -> Result<(), String> {
         match rbx_assets::AssetRef::parse(content) {
-            Ok(rbx_assets::AssetRef::Id(id)) => self.fetch(id).map(drop),
+            Ok(rbx_assets::AssetRef::Id(id)) => {
+                let bytes = self.fetch(id)?;
+                let asset = rbx_assets::Asset {
+                    kind: rbx_assets::sniff(&bytes),
+                    bytes,
+                };
+                match rbx_assets::wrapped_image(&asset) {
+                    Some(_) => Err("Asset type does not match requested type".to_owned()),
+                    None => Ok(()),
+                }
+            }
             Ok(_) => Ok(()),
             Err(err) => Err(err.to_string()),
         }

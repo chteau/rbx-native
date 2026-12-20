@@ -2,9 +2,12 @@
 
 use image::RgbaImage;
 
+use rbx_dom::{Content, Variant};
+
 use crate::error::AssetError;
 use crate::resolver::Asset;
 use crate::sniff::AssetKind;
+use crate::AssetRef;
 
 /// Decodes an [`Asset`] to RGBA8, using its sniffed [`AssetKind`] to pick the
 /// decoder rather than trusting a (nonexistent) file extension.
@@ -32,6 +35,33 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     image::ImageReader::with_format(std::io::Cursor::new(bytes), image_format_for(&kind)?)
         .into_dimensions()
         .ok()
+}
+
+/// The image a decal id's asset names, if `asset` is one: the catalogue
+/// hands a decal id back as a model of one `Decal` (or `Texture`) whose
+/// `Texture` is the uploaded image. Any other model is not a decal.
+pub fn wrapped_image(asset: &Asset) -> Option<AssetRef> {
+    let dom = match asset.kind {
+        AssetKind::RobloxXmlModel => {
+            rbx_xml::deserialize(std::str::from_utf8(&asset.bytes).ok()?).ok()?
+        }
+        AssetKind::RobloxBinaryModel => rbx_binary::deserialize(&asset.bytes).ok()?,
+        _ => return None,
+    };
+    let [root] = dom.root_refs() else {
+        return None;
+    };
+    let properties = dom.get(*root)?.properties();
+    let uri = match properties
+        .get("Texture")
+        .or_else(|| properties.get("Image"))?
+    {
+        Variant::String(uri) | Variant::Content(Content::Uri(uri)) => uri,
+        _ => return None,
+    };
+    AssetRef::parse(uri)
+        .ok()
+        .filter(|inner| *inner != AssetRef::Empty)
 }
 
 fn image_format_for(kind: &AssetKind) -> Option<image::ImageFormat> {
@@ -83,6 +113,25 @@ mod tests {
         let decoded = decode_image(&asset).unwrap();
         assert_eq!(decoded.dimensions(), (2, 2));
         assert_eq!(*decoded.get_pixel(0, 0), image::Rgba([255, 0, 0, 255]));
+    }
+
+    // The catalogue's image for a `SpawnLocation` decal, and Studio's own
+    // `ImageLabel` placeholder, are both published as a `Decal` model that
+    // names the real image, the shape the store gives every "decal id".
+    #[test]
+    fn a_decal_model_asset_names_the_image_it_wraps() {
+        let xml = r#"<roblox version="4"><Item class="Decal" referent="RBX0"><Properties><string name="Name">Decal</string><Content name="Texture"><url>http://www.roblox.com/asset/?id=6891610105</url></Content></Properties></Item></roblox>"#;
+        let asset = Asset {
+            bytes: xml.as_bytes().to_vec(),
+            kind: AssetKind::RobloxXmlModel,
+        };
+        assert_eq!(wrapped_image(&asset), Some(AssetRef::Id(6891610105)));
+
+        let png = Asset {
+            bytes: tiny_png_bytes(),
+            kind: AssetKind::Png,
+        };
+        assert_eq!(wrapped_image(&png), None);
     }
 
     #[test]
