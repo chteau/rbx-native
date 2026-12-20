@@ -269,7 +269,7 @@ impl Shell {
                 test.session.set_fetcher(Arc::new(super::local_run::Fetcher(
                     rbx_cloud::Client::signed_in(),
                 )));
-                rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
+                super::local_run::measure_text_as_drawn();
                 let ran = test.run(|test, sampled| {
                     test.set_target(thread_target.load(Ordering::Relaxed));
                     if let Some(sample) = sampled.then(|| test.samples().last()).flatten() {

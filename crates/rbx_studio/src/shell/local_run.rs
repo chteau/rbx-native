@@ -529,6 +529,31 @@ impl LocalRun {
 /// Starts the server's scripts with the avatars already in: a server
 /// Script's first lines may build a character, and Run builds them too
 /// with no player of its own.
+/// Scripts measure GUI text with the renderer's typesetter, `TextService`
+/// and the layout's `TextBounds` alike, so what they read is what's drawn.
+pub(super) fn measure_text_as_drawn() {
+    rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
+    rbx_sim::gui::set_text_fitter(Arc::new(DrawnText));
+}
+
+struct DrawnText;
+
+impl rbx_sim::gui::TextFitter for DrawnText {
+    fn fit(
+        &self,
+        properties: &std::collections::BTreeMap<String, Variant>,
+        area: [f32; 2],
+        scale: f32,
+        size_bounds: Option<(f32, f32)>,
+    ) -> ([f32; 2], bool) {
+        rbx_viewer::text_fit(properties, area, scale, size_bounds)
+    }
+
+    fn generation(&self) -> u64 {
+        rbx_viewer::text_faces_generation()
+    }
+}
+
 fn start_with_avatars(session: &mut rbx_sim::Session, avatars: impl rbx_sim::Avatars + 'static) {
     session.set_avatars(std::rc::Rc::new(avatars));
     session.start();
@@ -1065,7 +1090,7 @@ impl Shell {
     ) -> (Worker, Pending<Started>, Plan) {
         let arriving = self.play.live.local.arriving.take();
         let network = local_network(&self.play.network.applied.conditions);
-        rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
+        measure_text_as_drawn();
         let mode = data::mode(&self.path);
         let mut services = data::services(&self.path, mode);
         let data_line = data::go_live(&self.path, mode, &mut services);

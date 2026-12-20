@@ -49,7 +49,9 @@ pub use particles::gui_particle_burst;
 use particles::Sims;
 use space::Space;
 use text::Typesetter;
-pub use text::{measure_text, GuiTextEdit, GuiTextLine, GuiTextMap};
+pub use text::{
+    measure_text, text_faces_generation, text_fit, GuiTextEdit, GuiTextLine, GuiTextMap,
+};
 pub(crate) use viewport::Look as FrameLook;
 use viewport::Viewports;
 

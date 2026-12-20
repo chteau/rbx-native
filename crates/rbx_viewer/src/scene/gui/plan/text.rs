@@ -187,7 +187,7 @@ pub(crate) fn span_face(base: &Face, span: &Span) -> Face {
 
 /// Reads a text object's properties. `text_box` selects the `TextBox` rule:
 /// an empty `Text` shows `PlaceholderText` in `PlaceholderColor3` instead.
-pub(super) fn text(
+pub(crate) fn text(
     properties: &BTreeMap<String, Variant>,
     text_box: bool,
     size_bounds: Option<(f32, f32)>,

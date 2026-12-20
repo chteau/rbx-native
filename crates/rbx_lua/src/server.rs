@@ -60,8 +60,8 @@ pub use remote::{decode_all, encode_args, Caller, Outgoing, Packet, To, Wire};
 pub(crate) use services::product_info;
 pub use services::snapshot::{Stores, StoresRestored};
 pub use services::{
-    set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators, Device,
-    LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,
+    measure_text, set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators,
+    Device, LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,
     TextMeasure, UserSettings, WebSession,
 };
 pub use terrain::{voxels as terrain_voxels, TerrainOp, TerrainReply};

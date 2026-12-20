@@ -304,6 +304,7 @@ fn a_repeated_measurement_or_shape_is_served_from_the_cache() {
     assert_eq!(fonts.measured.len(), 3, "and is no part of a measurement");
 }
 
+mod script;
 mod studio;
 
 // Two families naming the same face file, as Roblox's `LegacyArial.json` and
