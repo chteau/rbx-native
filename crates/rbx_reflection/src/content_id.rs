@@ -89,6 +89,25 @@ impl ReflectionDatabase {
             .find(|twin| self.is_content(class, twin))
     }
 
+    /// The ContentId a `Content` property is the twin of on `class`
+    /// (`MeshPart.TextureContent` is `TextureID`'s, `Sound.AudioContent`
+    /// `SoundId`'s): the other name of the same property. `None` when it
+    /// has none.
+    pub fn content_id_of_twin(&self, class: &str, twin: &str) -> Option<String> {
+        let base = twin.strip_suffix("Content")?;
+        let renamed = RENAMED_TWINS
+            .iter()
+            .filter(|(_, new)| *new == base)
+            .map(|(old, _)| (*old).to_owned());
+        [base.to_owned(), format!("{base}Id"), format!("{base}ID")]
+            .into_iter()
+            .chain(renamed)
+            .find(|name| {
+                self.is_content_id(class, name)
+                    && self.content_twin(class, name).as_deref() == Some(twin)
+            })
+    }
+
     /// Every `Content` property `class` saves to a file, its own and
     /// inherited, with what a fresh instance holds there: its default, or
     /// none. Studio writes each one into a place, set or not.
