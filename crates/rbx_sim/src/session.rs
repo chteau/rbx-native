@@ -28,6 +28,9 @@ pub mod snapshot;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// Where an instance keeps its attributes.
+const ATTRIBUTES_SERIALIZE: &str = "AttributesSerialize";
+
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, Outgoing, Packet, To, Wire};
 
@@ -112,6 +115,10 @@ pub struct Client {
     inputs: crate::authority::InputBuffer,
     /// The instances it said it predicts, at the server.
     predicts: Vec<Ref>,
+    /// The `AttributesSerialize` the server last sent per instance: what a
+    /// newer one changed is all that reaches the client's own (see
+    /// [`rbx_dom::attributes::merge_replicated`]).
+    server_attributes: HashMap<Ref, Variant>,
 }
 
 /// A client's side of instance streaming. The server decides (`have` is
@@ -779,6 +786,7 @@ impl Session {
             stream,
             inputs: Default::default(),
             predicts: Vec::new(),
+            server_attributes: HashMap::new(),
         });
         Ok(index)
     }
@@ -1913,6 +1921,9 @@ impl Client {
     /// values again: what this client changed on it is lost.
     fn stream_in(&mut self, r: Ref, parent: Option<Ref>, nodes: Vec<Node>) {
         let back = self.sim.dom().get(r).is_some() && !self.sim.dom().in_tree(r);
+        if back {
+            self.note_attributes(&nodes);
+        }
         if !back {
             self.place(r, parent, Some(nodes));
             return;
@@ -2061,6 +2072,22 @@ impl Client {
                     }
                 }
             } else {
+                // Attributes replicate one at a time: a client script's own
+                // stay when the server changes another one.
+                let value = if name == ATTRIBUTES_SERIALIZE {
+                    let old = match &value {
+                        Some(v) => self.server_attributes.insert(r, v.clone()),
+                        None => self.server_attributes.remove(&r),
+                    };
+                    rbx_dom::attributes::merge_replicated(
+                        target.properties().get(name),
+                        old.as_ref(),
+                        value.as_ref(),
+                    )
+                    .or(value)
+                } else {
+                    value
+                };
                 match value {
                     Some(value) if target.properties().get(name) != Some(&value) => {
                         let _ = dom.set_property(r, name, value);
@@ -2088,7 +2115,26 @@ impl Client {
 
     /// An instance added or moved on the server: moved if the client has
     /// it, else copied in.
+    /// The attributes the server sent `nodes` with, so a later change can
+    /// tell which the server removed (see `property`) from the ones this
+    /// client set itself.
+    fn note_attributes(&mut self, nodes: &[Node]) {
+        for (at, _, _, _, properties) in nodes {
+            match properties.get(ATTRIBUTES_SERIALIZE) {
+                Some(value) => {
+                    self.server_attributes.insert(*at, value.clone());
+                }
+                None => {
+                    self.server_attributes.remove(at);
+                }
+            }
+        }
+    }
+
     fn place(&mut self, r: Ref, parent: Option<Ref>, nodes: Option<Vec<Node>>) {
+        if let Some(nodes) = &nodes {
+            self.note_attributes(nodes);
+        }
         let present = self.sim.dom().get(r).is_some();
         let own_player = r == self.player && !self.loaded;
         if present && !own_player {
