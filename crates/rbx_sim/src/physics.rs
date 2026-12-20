@@ -173,8 +173,8 @@ pub struct Shared {
     pub(crate) ownership: crate::ownership::Ownership,
     /// Server Authority: who predicts what.
     pub(crate) prediction: crate::authority::Prediction,
-    /// Engine calls on a humanoid another peer simulates, for the session
-    /// to hand to its owner: (humanoid, method, arguments).
+    /// Engine calls on a humanoid or a part another peer simulates, for
+    /// the session to hand to its owner: (instance, method, arguments).
     pub(crate) forwarded: Vec<(Ref, String, Vec<rbx_lua::server::Arg>)>,
     /// A client's GUI: layout, focus, the core GUI switches.
     pub(crate) gui: crate::gui::Gui,
@@ -2170,7 +2170,24 @@ impl World {
             let Some(placed) = self.parts.get(&part) else {
                 continue;
             };
-            let handle = self.assemblies[placed.assembly].body;
+            let assembly = &self.assemblies[placed.assembly];
+            if assembly.remote {
+                // A client simulates it: the server hands the impulse to
+                // the client auto ownership gave it to, and drops it on one
+                // a script gave a player, as Roblox does (ImpulseOwned).
+                let mut shared = self.shared.borrow_mut();
+                if !shared.ownership.client && shared.ownership.is_auto(part) {
+                    let method = if angular {
+                        "ApplyAngularImpulse"
+                    } else {
+                        "ApplyImpulse"
+                    };
+                    let arg = rbx_lua::server::Arg::Vector3(impulse.map(|c| c as f32));
+                    shared.forwarded.push((part, method.to_owned(), vec![arg]));
+                }
+                continue;
+            }
+            let handle = assembly.body;
             self.thaw(handle);
             if let Some(body) = self.bodies.get_mut(handle) {
                 let impulse = Vector::from_array(impulse);
