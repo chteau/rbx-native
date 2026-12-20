@@ -36,7 +36,17 @@ impl AssetCache {
     }
 
     pub fn get_id(&self, id: u64) -> Option<Vec<u8>> {
-        let path = self.id_path(id);
+        self.get_id_as(id, None)
+    }
+
+    pub fn put_id(&self, id: u64, bytes: &[u8]) -> Result<(), CacheError> {
+        self.put_id_as(id, None, bytes)
+    }
+
+    /// [`AssetCache::get_id`] for the representation `format` of the asset
+    /// (`ids/<id>.<format>`), its source with `None`.
+    pub fn get_id_as(&self, id: u64, format: Option<&str>) -> Option<Vec<u8>> {
+        let path = self.id_path(id, format);
         // No asset is empty: an empty entry is a write that never finished,
         // fetched again rather than failing every load.
         let bytes = std::fs::read(&path).ok().filter(|b| !b.is_empty())?;
@@ -44,8 +54,8 @@ impl AssetCache {
         Some(bytes)
     }
 
-    pub fn put_id(&self, id: u64, bytes: &[u8]) -> Result<(), CacheError> {
-        write_atomic(&self.id_path(id), bytes)
+    pub fn put_id_as(&self, id: u64, format: Option<&str>, bytes: &[u8]) -> Result<(), CacheError> {
+        write_atomic(&self.id_path(id, format), bytes)
     }
 
     pub fn get_native(&self, relative_path: &str) -> Option<Vec<u8>> {
@@ -178,8 +188,12 @@ impl AssetCache {
         write_atomic(&self.native_path(relative_path), bytes)
     }
 
-    fn id_path(&self, id: u64) -> PathBuf {
-        self.root.join("ids").join(id.to_string())
+    fn id_path(&self, id: u64, format: Option<&str>) -> PathBuf {
+        let name = match format {
+            Some(format) => format!("{id}.{format}"),
+            None => id.to_string(),
+        };
+        self.root.join("ids").join(name)
     }
 
     fn native_path(&self, relative_path: &str) -> PathBuf {
@@ -315,7 +329,7 @@ mod tests {
         for id in 1..=4 {
             let file = std::fs::File::options()
                 .write(true)
-                .open(cache.id_path(id))
+                .open(cache.id_path(id, None))
                 .unwrap();
             file.set_modified(old + std::time::Duration::from_secs(id))
                 .unwrap();
@@ -349,6 +363,22 @@ mod tests {
         assert_eq!(cache.unpin("place-a"), 100, "2 is still place-b's");
         assert!(!cache.contains(&AssetRef::Id(1)));
         assert!(cache.contains(&AssetRef::Id(2)));
+    }
+
+    /// A representation is kept beside the source, never in its place.
+    #[test]
+    fn a_format_is_cached_apart_from_the_source() {
+        let cache = AssetCache::new(Some(temp_dir())).unwrap();
+        cache.put_id(7, b"source").unwrap();
+        assert_eq!(cache.get_id_as(7, Some("avatar_meshpart_head")), None);
+        cache
+            .put_id_as(7, Some("avatar_meshpart_head"), b"meshpart")
+            .unwrap();
+        assert_eq!(cache.get_id(7).as_deref(), Some(&b"source"[..]));
+        assert_eq!(
+            cache.get_id_as(7, Some("avatar_meshpart_head")).as_deref(),
+            Some(&b"meshpart"[..])
+        );
     }
 
     #[test]

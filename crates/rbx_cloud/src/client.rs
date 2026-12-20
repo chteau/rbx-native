@@ -65,7 +65,7 @@ pub(crate) struct RawResponse {
     pub body: Vec<u8>,
 }
 
-type GetBuilder = ureq::RequestBuilder<ureq::typestate::WithoutBody>;
+pub(crate) type GetBuilder = ureq::RequestBuilder<ureq::typestate::WithoutBody>;
 type BodyBuilder = ureq::RequestBuilder<ureq::typestate::WithBody>;
 
 impl Client {
