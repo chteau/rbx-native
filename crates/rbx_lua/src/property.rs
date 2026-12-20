@@ -8,7 +8,7 @@ pub(crate) mod pseudo;
 pub(crate) mod to_lua;
 
 use mlua::{Lua, Result, Value};
-use rbx_dom::{Ref, Variant};
+use rbx_dom::{Content, Ref, Variant};
 
 use crate::ctx::Ctx;
 
@@ -222,10 +222,49 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
     if existing.as_ref() == Some(&variant) {
         return Ok(true);
     }
+    let twin = twin_write(ctx, referent, name, &variant);
     ctx.dom_mut()
         .set_property(referent, &key, variant)
         .map_err(|error| mlua::Error::runtime(error.to_string()))?;
+    if let Some((twin, value)) = twin {
+        ctx.dom_mut()
+            .set_property(referent, &twin, value)
+            .map_err(|error| mlua::Error::runtime(error.to_string()))?;
+    }
     Ok(true)
+}
+
+/// A ContentId and its `Content` twin (`TextureID` and `TextureContent`)
+/// are one property in Roblox: a write to either reads back through the
+/// other. What the twin then holds, when `name` has one.
+fn twin_write(
+    ctx: &Ctx,
+    referent: Ref,
+    name: &str,
+    variant: &Variant,
+) -> Option<(String, Variant)> {
+    let dom = ctx.dom();
+    let class = dom.get_or_destroyed(referent)?.class().to_owned();
+    let database = ctx.database();
+    let text = |s: &str| match s {
+        "" => Content::None,
+        uri => Content::Uri(uri.to_owned()),
+    };
+    match variant {
+        Variant::String(id) => database
+            .content_twin(&class, name)
+            .map(|twin| (twin, Variant::Content(text(id)))),
+        Variant::Content(content) => {
+            let id = database.content_id_of_twin(&class, name)?;
+            let uri = match content {
+                Content::Uri(uri) => uri.clone(),
+                Content::None | Content::Object(_) => String::new(),
+            };
+            let key = database.stored_names(&class, &id)[0].to_owned();
+            Some((key, Variant::String(uri)))
+        }
+        _ => None,
+    }
 }
 
 /// Narrows a freshly built `Variant` to the representation the file already used

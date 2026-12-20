@@ -217,6 +217,19 @@ impl World {
         }
     }
 
+    /// The collision groups of `root`'s own collider: a humanoid only
+    /// stands on, and walks up to, what its root could collide with
+    /// (Roblox: two NPCs in a group not collidable with itself pass
+    /// through each other instead of standing on each other's heads).
+    fn root_groups(&self, root: Ref, body: RigidBodyHandle) -> Option<InteractionGroups> {
+        let body = self.bodies.get(body)?;
+        body.colliders()
+            .iter()
+            .find(|h| self.by_collider.get(h) == Some(&root))
+            .and_then(|h| self.colliders.get(*h))
+            .map(|c| c.collision_groups())
+    }
+
     /// The floor under `root` within `reach` of its standing height: a thin
     /// box the size of the root's footprint cast straight down.
     pub fn floor_under(
@@ -242,6 +255,10 @@ impl World {
             .exclude_rigid_body(body)
             .exclude_sensors()
             .predicate(&others);
+        let filter = match self.root_groups(root, body) {
+            Some(groups) => filter.groups(groups),
+            None => filter,
+        };
         let pipeline = self.broad.as_query_pipeline(
             self.narrow.query_dispatcher(),
             &self.bodies,
@@ -301,6 +318,10 @@ impl World {
             .exclude_rigid_body(body)
             .exclude_sensors()
             .predicate(&others);
+        let filter = match self.root_groups(root, body) {
+            Some(groups) => filter.groups(groups),
+            None => filter,
+        };
         let pipeline = self.broad.as_query_pipeline(
             self.narrow.query_dispatcher(),
             &self.bodies,

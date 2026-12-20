@@ -1153,6 +1153,14 @@ pub(crate) fn call(
                 Some("LoadCharacter#build"),
             ))
         }
+        // Deferred signals run `CharacterAdded`'s handlers once the character
+        // is on its spawn (Studio 0.751: Parent Workspace, root on the
+        // SpawnLocation, a PivotTo there sticks); immediate ones before.
+        ("Player", "LoadCharacter#build") if signals_deferred(dom) => {
+            let added = players.build(dom, db, referent);
+            players.place(dom, db, referent);
+            Ok(single(added, None))
+        }
         ("Player", "LoadCharacter#build") => Ok(single(
             players.build(dom, db, referent),
             Some("LoadCharacter#parent"),
@@ -1307,4 +1315,19 @@ pub(crate) fn model_move_to(
         return Err(error);
     }
     Ok(CallReply::default())
+}
+
+/// Whether the place runs `Workspace.SignalBehavior` Deferred (saved as
+/// `SignalBehavior2`): handlers run after what fired them has finished.
+pub(crate) fn signals_deferred(dom: &WeakDom) -> bool {
+    const DEFERRED: u32 = 2;
+    service(dom, "Workspace")
+        .and_then(|w| dom.get(w))
+        .is_some_and(|w| {
+            let props = w.properties();
+            matches!(
+                props.get("SignalBehavior2").or(props.get("SignalBehavior")),
+                Some(Variant::Enum(DEFERRED))
+            )
+        })
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Local Run: NPCs in a group that doesn't collide with itself walk through each other.** A Humanoid's floor sensor stood it on any part under its root, even one its root can't collide with, so two NPCs in a non-colliding collision group stood on each other's heads, and a pair walking through each other launched (one up to y 360, the other through the floor). Its floor and step sensors now only see what its root can collide with, like Roblox (@chteau)
+- **Local Run: with deferred signals, `CharacterAdded` sees the character on its spawn.** Under `Workspace.SignalBehavior` Deferred, Roblox runs `CharacterAdded` once the character is in Workspace on its SpawnLocation, so a `PivotTo` there sticks; ours ran it before the spawn moved the character, which then undid the pivot. Measured in Studio 0.751 on the first spawn and on `LoadCharacter`; Immediate still runs it first, like Roblox (@chteau)
+- **`TextureID` and `TextureContent` are one property.** A script writing `MeshPart.TextureID` left `TextureContent` on the old id, and the same for every asset id with a `Content` twin (`Decal.Texture`, `Sound.SoundId` and `AudioContent`, …). A write to either now reads back through the other, like Roblox (@chteau)
+
 ## v0.4.2
 
 - **Big places with cars and lights keep up in Local Run.** A city of 100k parts with a car spawner ran its server at 0.2 to 7 Heartbeats a second in the editor. Every weld, constraint or attachment a script touched rebuilt the whole physics world, `CollectionService:GetTagged` walked every instance in the place each call, the raycast index re-indexed every part whenever one came or went, streaming re-measured every part the client already had each frame, and the viewport re-read every light in the place whenever a car's headlights moved. Each now redoes only what changed: welds and constraints rebuild just the assemblies they touch, tags are indexed, the raycast tree updates leaf by leaf, and moved lights are read off the parts that hold them. (@chteau)
