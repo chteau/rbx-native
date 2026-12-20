@@ -349,7 +349,9 @@ function MODEL.ScaleTo(model, scale)
 	host.raw_set(host.id(model), "ScaleFactor", scale)
 end
 
--- A model with no part to move stays as it is, its WorldPivot too.
+-- A model with no parts to move stays as it is, its WorldPivot too
+-- (recorded: an empty Model's WorldPivot is still at the origin after
+-- TranslateBy).
 function MODEL.TranslateBy(model, delta)
 	check(delta, "Vector3", 1)
 	if not model:FindFirstChildWhichIsA("BasePart", true) then

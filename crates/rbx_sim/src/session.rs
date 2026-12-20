@@ -1921,6 +1921,9 @@ impl Client {
     /// values again: what this client changed on it is lost.
     fn stream_in(&mut self, r: Ref, parent: Option<Ref>, nodes: Vec<Node>) {
         let back = self.sim.dom().get(r).is_some() && !self.sim.dom().in_tree(r);
+        if back {
+            self.note_attributes(&nodes);
+        }
         if !back {
             self.place(r, parent, Some(nodes));
             return;
@@ -1928,9 +1931,6 @@ impl Client {
         {
             let mut dom = self.sim.dom_mut();
             for (at, _, _, _, properties) in &nodes {
-                if let Some(blob) = properties.get(ATTRIBUTES_SERIALIZE) {
-                    self.server_attributes.insert(*at, blob.clone());
-                }
                 let Some(target) = dom.get(*at) else {
                     continue;
                 };
@@ -2115,7 +2115,26 @@ impl Client {
 
     /// An instance added or moved on the server: moved if the client has
     /// it, else copied in.
+    /// The attributes the server sent `nodes` with, so a later change can
+    /// tell which the server removed (see `property`) from the ones this
+    /// client set itself.
+    fn note_attributes(&mut self, nodes: &[Node]) {
+        for (at, _, _, _, properties) in nodes {
+            match properties.get(ATTRIBUTES_SERIALIZE) {
+                Some(value) => {
+                    self.server_attributes.insert(*at, value.clone());
+                }
+                None => {
+                    self.server_attributes.remove(at);
+                }
+            }
+        }
+    }
+
     fn place(&mut self, r: Ref, parent: Option<Ref>, nodes: Option<Vec<Node>>) {
+        if let Some(nodes) = &nodes {
+            self.note_attributes(nodes);
+        }
         let present = self.sim.dom().get(r).is_some();
         let own_player = r == self.player && !self.loaded;
         if present && !own_player {
@@ -2142,11 +2161,6 @@ impl Client {
         let outer = self.sim.holding_scripts();
         self.sim.hold_scripts();
         for (at, class, name, parent, properties) in order {
-            // The attributes it arrives with are the server's: a later
-            // change removing one reaches this client.
-            if let Some(blob) = properties.get(ATTRIBUTES_SERIALIZE) {
-                self.server_attributes.insert(at, blob.clone());
-            }
             if self.sim.dom().get(at).is_some() {
                 if at == self.player && own_player {
                     // What the server set on it since the join (its
