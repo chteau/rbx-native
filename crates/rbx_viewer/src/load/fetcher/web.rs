@@ -70,6 +70,7 @@ async fn resolve(base: &str, want: Want, reference: AssetRef) -> Landed {
 async fn image(base: &str, reference: &AssetRef) -> Result<assets::Image, Failure> {
     let mut asset = asset(get(base, reference).await?);
     if let Some(inner) = assets::wrapped_image(&asset) {
+        assets::decal_stand_in(reference, &inner)?;
         asset = self::asset(get(base, &inner).await?);
     }
     assets::image(reference, &asset)
