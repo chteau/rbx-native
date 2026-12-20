@@ -127,9 +127,13 @@ enum Drive {
         reaction: bool,
     },
     LinearVelocity {
-        velocity: Vector,
+        /// The directions it holds, in the `relative` frame (unused ones
+        /// zero), each with its target speed and its own force cap.
+        axes: [Axis; 3],
+        /// Cap on the whole force.
         max_force: Real,
         relative: Relative,
+        reaction: bool,
     },
     AngularVelocity {
         velocity: Vector,
@@ -165,6 +169,14 @@ enum Drive {
         velocity: Vector,
         max_torque: Vector,
     },
+}
+
+/// One direction a `LinearVelocity` holds the velocity along.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Axis {
+    direction: Vector,
+    speed: Real,
+    max_force: Real,
 }
 
 #[derive(Clone, Copy)]
@@ -220,6 +232,13 @@ fn enum_name(db: &ReflectionDatabase, instance: &Instance, name: &str, enum_: &s
     match prop(db, instance, name) {
         Some(Variant::Enum(raw)) => db.enum_name(enum_, *raw).unwrap_or_default().to_owned(),
         _ => String::new(),
+    }
+}
+
+fn vector2(db: &ReflectionDatabase, instance: &Instance, name: &str) -> [Real; 2] {
+    match prop(db, instance, name) {
+        Some(Variant::Vector2(v)) => [Real::from(v.x), Real::from(v.y)],
+        _ => [0.0; 2],
     }
 }
 
@@ -341,11 +360,7 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
             max_torque: cap(num(db, instance, "MaxTorque", 10000.0)),
             reaction: flag(db, instance, "ReactionTorqueEnabled", false),
         },
-        "LinearVelocity" => Drive::LinearVelocity {
-            velocity: vector(db, instance, "VectorVelocity"),
-            max_force: cap(num(db, instance, "MaxForce", 1000.0)),
-            relative: relative(db, instance, Relative::World),
-        },
+        "LinearVelocity" => linear_velocity(db, instance),
         "AngularVelocity" => Drive::AngularVelocity {
             velocity: vector(db, instance, "AngularVelocity"),
             max_torque: cap(num(db, instance, "MaxTorque", 0.0)),
@@ -395,6 +410,81 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
         },
         _ => return None,
     })
+}
+
+/// A `LinearVelocity`: along a line, in a plane or in all three
+/// directions, the force capped as a whole (`Magnitude`), per axis of the
+/// `RelativeTo` frame (`PerAxis`), or not at all. Relative to an
+/// attachment, the plane is that attachment's `Axis` and `SecondaryAxis`.
+fn linear_velocity(db: &ReflectionDatabase, instance: &Instance) -> Drive {
+    let relative = relative(db, instance, Relative::World);
+    let limited = flag(db, instance, "ForceLimitsEnabled", true);
+    let per_axis =
+        limited && enum_name(db, instance, "ForceLimitMode", "ForceLimitMode") == "PerAxis";
+    let max_force = cap(num(db, instance, "MaxForce", 1000.0));
+    let axis = |direction: Vector, speed: Real, max: Real| Axis {
+        direction: direction.normalize_or_zero(),
+        speed,
+        max_force: if per_axis { cap(max) } else { Real::MAX },
+    };
+    let axes = match enum_name(
+        db,
+        instance,
+        "VelocityConstraintMode",
+        "VelocityConstraintMode",
+    )
+    .as_str()
+    {
+        "Line" => [
+            axis(
+                vector(db, instance, "LineDirection"),
+                num(db, instance, "LineVelocity", 0.0),
+                max_force,
+            ),
+            Axis::default(),
+            Axis::default(),
+        ],
+        "Plane" => {
+            let (primary, secondary) = if relative == Relative::World {
+                let u = vector(db, instance, "PrimaryTangentAxis").normalize_or_zero();
+                let v = vector(db, instance, "SecondaryTangentAxis");
+                (u, v - u * u.dot(v))
+            } else {
+                (Vector::X, Vector::Y)
+            };
+            let (speed, max) = (
+                vector2(db, instance, "PlaneVelocity"),
+                vector2(db, instance, "MaxPlanarAxesForce"),
+            );
+            [
+                axis(primary, speed[0], max[0]),
+                axis(secondary, speed[1], max[1]),
+                Axis::default(),
+            ]
+        }
+        _ => {
+            let (velocity, max) = (
+                vector(db, instance, "VectorVelocity"),
+                vector(db, instance, "MaxAxesForce"),
+            );
+            [
+                axis(Vector::X, velocity.x, max.x),
+                axis(Vector::Y, velocity.y, max.y),
+                axis(Vector::Z, velocity.z, max.z),
+            ]
+        }
+    };
+    Drive::LinearVelocity {
+        axes,
+        max_force: if limited && !per_axis {
+            max_force
+        } else {
+            Real::MAX
+        },
+        relative,
+        reaction: relative == Relative::Attachment1
+            && flag(db, instance, "ReactionForceEnabled", true),
+    }
 }
 
 /// Whether `class` is one of the constraints this module drives.
@@ -904,21 +994,24 @@ impl World {
                     self.turn(constraint, w + alpha * h, max_torque);
                 }
                 Drive::LinearVelocity {
-                    velocity,
+                    axes,
                     max_force,
                     relative,
+                    reaction,
                 } => {
-                    let end = constraint.ends[0];
-                    let goal = self.oriented(constraint, velocity, relative);
-                    let Some(body) = self.bodies.get(end.body) else {
-                        continue;
+                    let ends = constraint.ends;
+                    let reaction = reaction && constraint.two && ends[1].body != ends[0].body;
+                    let force =
+                        self.linear_velocity_force(constraint, &axes, relative, reaction, h, g);
+                    let force = if force.length() > max_force {
+                        force * (max_force / force.length())
+                    } else {
+                        force
                     };
-                    let mass = body.mass();
-                    let mut dv = goal - body.linvel() - g * (h * body.gravity_scale());
-                    if mass * dv.length() / h > max_force {
-                        dv *= max_force * h / (mass * dv.length());
+                    self.push(ends[0].body, force * h, None, h);
+                    if reaction {
+                        self.push(ends[1].body, -force * h, None, h);
                     }
-                    self.push(end.body, dv * mass, None, h);
                 }
                 Drive::AngularVelocity {
                     velocity,
@@ -1036,6 +1129,49 @@ impl World {
                 Drive::BallSocket | Drive::Rope { .. } | Drive::Animation { .. } => {}
             }
         }
+    }
+
+    /// The force a `LinearVelocity` needs this substep to bring its part's
+    /// velocity (relative to `Attachment1`'s part, when that is the frame)
+    /// to the target along each of `axes`, each within its own cap. The
+    /// solver adds gravity after this, so it holds against it too.
+    fn linear_velocity_force(
+        &self,
+        constraint: &Constraint,
+        axes: &[Axis; 3],
+        relative: Relative,
+        reaction: bool,
+        h: Real,
+        g: Vector,
+    ) -> Vector {
+        let ends = constraint.ends;
+        let Some(body) = self.bodies.get(ends[0].body).filter(|b| b.mass() > 0.0) else {
+            return Vector::ZERO;
+        };
+        let mut v = body.linvel() + g * (h * body.gravity_scale());
+        let mut inverse_mass = 1.0 / body.mass();
+        let other =
+            (relative == Relative::Attachment1 && constraint.two && ends[1].body != ends[0].body)
+                .then(|| self.bodies.get(ends[1].body))
+                .flatten();
+        if let Some(other) = other {
+            let at = self.frame_of(&ends[0]).translation;
+            v -= other.velocity_at_point(at);
+            if other.is_dynamic() {
+                v -= g * (h * other.gravity_scale());
+                if reaction && other.mass() > 0.0 {
+                    inverse_mass += 1.0 / other.mass();
+                }
+            }
+        }
+        axes.iter()
+            .filter(|axis| axis.direction != Vector::ZERO)
+            .map(|axis| {
+                let direction = self.oriented(constraint, axis.direction, relative);
+                let force = (axis.speed - v.dot(direction)) / (inverse_mass * h);
+                direction * force.clamp(-axis.max_force, axis.max_force)
+            })
+            .sum()
     }
 
     /// `v` in world space, from the frame `relative` names.

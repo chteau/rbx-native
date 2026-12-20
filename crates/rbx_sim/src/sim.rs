@@ -1512,14 +1512,20 @@ impl Simulation {
 
     /// Where the unanchored parts this peer simulates are.
     /// [`Self::moved_parts`], plus the parts that moved last time and came
-    /// to rest since (`last`), at rest: the others' copies stop too.
+    /// to rest since (`last`), at rest: the others' copies stop too. One
+    /// handed to another peer meanwhile didn't stop: its new owner carries
+    /// on from the velocities already sent.
     pub(crate) fn moved_parts_since(
         &self,
         last: &mut std::collections::HashSet<Ref>,
     ) -> Vec<Placed> {
         let mut moved = self.moved_parts();
         let now: std::collections::HashSet<Ref> = moved.iter().map(|p| p.part).collect();
-        let stopped: Vec<Ref> = last.difference(&now).copied().collect();
+        let stopped: Vec<Ref> = last
+            .difference(&now)
+            .copied()
+            .filter(|&part| !self.world.is_remote(part))
+            .collect();
         moved.extend(self.poses(&stopped));
         *last = now;
         moved
@@ -1761,7 +1767,7 @@ impl Simulation {
                 reach,
             );
         }
-        self.world.sync_ownership();
+        self.world.sync_ownership(&self.dom.borrow(), self.db);
     }
 
     fn resume(&mut self) {

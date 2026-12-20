@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`LinearVelocity` holds a line or a plane, with per-axis force limits.** Local Run only ever read `VectorVelocity` and `MaxForce`, so a `LinearVelocity` set to `Line` or `Plane` mode held the part still on every axis instead of pushing it, and `PerAxis` limits were ignored. Now `VelocityConstraintMode` Line, Plane and Vector all work, along with `LineDirection`, `LineVelocity`, `PlaneVelocity`, the tangent axes (or the attachment's `Axis` and `SecondaryAxis` when it's relative to one), `ForceLimitsEnabled`, `ForceLimitMode` with `MaxAxesForce` and `MaxPlanarAxesForce`, and `RelativeTo` `Attachment1` with its reaction force. Directions the mode leaves out stay free, so a part held on a line still falls. I checked the numbers against real Studio: same speeds, same ramp under each cap, a line along `MaxForce` even in `PerAxis` mode, and a slanted secondary tangent taken square to the primary one. (@chteau)
+- **A velocity a script gives a part survives the part changing hands.** When a server script made a part and set its `AssemblyLinearVelocity` or `AssemblyAngularVelocity` near a player, the part went to that player's client a couple of frames later, and the server sent it "at rest" on the way out, so the client started it from zero: the spin and the push were just gone, and the server then read back whatever the client did with it. Now the part carries on at the velocity it had, and a part a client takes over keeps Roblox's spin damping too. (@chteau)
+
 - **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams. (@chteau)
 
 ## v0.4.1

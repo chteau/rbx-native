@@ -910,6 +910,11 @@ pub const TESTS: &[Test] = &[
         tolerance: &[("*", 0.15), ("*_rz_*", 1.0), ("*_fastest", 15.0)],
     },
     Test {
+        name: "RagdollPush",
+        source: include_str!("../conformance/tests/RagdollPush.luau"),
+        tolerance: &[("*", 0.5), ("*_fastest", 15.0), ("*_farthest", 2.0)],
+    },
+    Test {
         name: "HingeDoor",
         source: include_str!("../conformance/tests/HingeDoor.luau"),
         tolerance: &[("*", 5.0)],

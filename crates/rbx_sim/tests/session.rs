@@ -1570,3 +1570,35 @@ fn a_place_s_own_character_sounds_replace_ours() {
         "{lines:#?}"
     );
 }
+
+#[test]
+fn a_velocity_written_as_a_part_goes_to_its_player_carries_on() {
+    // A part a server script launches the frame it makes it goes to the
+    // nearby player two frames on; the client takes over at the speed and
+    // spin the server gave it, as Roblox hands over a moving assembly.
+    let mut s = session(
+        place(
+            "local players = game:GetService('Players') \
+             local player = players:GetPlayers()[1] or players.PlayerAdded:Wait() \
+             local char = player.Character or player.CharacterAdded:Wait() \
+             task.wait(1) \
+             local p = Instance.new('Part') p.Size = Vector3.new(2, 1, 4) \
+             p.Position = char:WaitForChild('HumanoidRootPart').Position + Vector3.new(0, 200, 10) p.Parent = workspace \
+             p.AssemblyAngularVelocity = Vector3.new(5, 0, 0) p.AssemblyLinearVelocity = Vector3.new(0, 0, 10) \
+             task.wait(0.3) \
+             print('owner', p:GetNetworkOwner()) \
+             print('spin', math.floor(p.AssemblyAngularVelocity.X * 10 + 0.5) / 10) \
+             print('speed', math.floor(p.AssemblyLinearVelocity.Z * 10 + 0.5) / 10)",
+            "",
+        ),
+        1,
+    );
+    let mut lines = Vec::new();
+    for _ in 0..180 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    for line in ["owner Player1", "spin 4.9", "speed 10"] {
+        assert!(has(&lines, Peer::Server, line), "{line}: {lines:#?}");
+    }
+}
