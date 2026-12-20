@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use rbx_assets::{AssetCache, MemoryFetcher};
+use rbx_assets::{AssetCache, AssetFetcher, FetchError, MemoryFetcher};
 use rbx_dom::{Content, Ref, Variant};
 use rbx_sim::{conformance, Peer, Session};
 
@@ -59,6 +59,16 @@ end)
 print("preloaded", preloaded.IsLoaded, wrapped.IsLoaded)
 "#;
 
+/// The mocked network, as one whose assets may be kept: a `MemoryFetcher`
+/// alone never fills the cache, and this binary's cache is a scratch one.
+struct Keeping(MemoryFetcher);
+
+impl AssetFetcher for Keeping {
+    fn fetch_id(&self, id: u64) -> Result<Vec<u8>, FetchError> {
+        self.0.fetch_id(id)
+    }
+}
+
 #[test]
 fn an_image_label_is_loaded_once_its_image_decodes() {
     let dir = std::env::temp_dir().join(format!("rbx_sim_images_{}", std::process::id()));
@@ -100,7 +110,7 @@ fn an_image_label_is_loaded_once_its_image_decodes() {
     dom.take_changes();
 
     let mut session = Session::new(dom).unwrap();
-    session.set_fetcher(Arc::new(fetcher));
+    session.set_fetcher(Arc::new(Keeping(fetcher)));
     session.set_services(rbx_lua::server::Services::default());
     session.start();
     session.join("Player1", -1, None).expect("joins");

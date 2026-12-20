@@ -1928,6 +1928,9 @@ impl Client {
         {
             let mut dom = self.sim.dom_mut();
             for (at, _, _, _, properties) in &nodes {
+                if let Some(blob) = properties.get(ATTRIBUTES_SERIALIZE) {
+                    self.server_attributes.insert(*at, blob.clone());
+                }
                 let Some(target) = dom.get(*at) else {
                     continue;
                 };
@@ -2139,6 +2142,11 @@ impl Client {
         let outer = self.sim.holding_scripts();
         self.sim.hold_scripts();
         for (at, class, name, parent, properties) in order {
+            // The attributes it arrives with are the server's: a later
+            // change removing one reaches this client.
+            if let Some(blob) = properties.get(ATTRIBUTES_SERIALIZE) {
+                self.server_attributes.insert(at, blob.clone());
+            }
             if self.sim.dom().get(at).is_some() {
                 if at == self.player && own_player {
                     // What the server set on it since the join (its
