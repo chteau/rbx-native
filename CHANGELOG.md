@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Local Run: vehicles with seated characters drive like Roblox.** A Humanoid welded into a vehicle still tried to stand and walk, so it dragged on the whole car: a character on a seat a script welded it to only got carried half as far sideways as the seat went. A Humanoid whose root is welded into an assembly with a Seat or VehicleSeat in it is just mass in the car now, no standing, walking or turning, whatever made the weld. Network ownership is per assembly now too, like Roblox: an assembly goes to its root part's owner, so an NPC the server owns that gets welded into a car a player owns joins the car and the player. Before, the NPC kept the server as its owner, the server threw away the client's updates for it and it stayed behind while the car drove off. And jumping out of a seat on your own client frees the seat on the server, `SeatWeld`, `Occupant` and `Sit`, so a server script waiting on `Occupant` hears you leave. (@chteau)
+
 - **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams. (@chteau)
 
 ## v0.4.1
