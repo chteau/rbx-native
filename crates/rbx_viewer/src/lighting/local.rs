@@ -7,7 +7,7 @@
 //! light shines through walls, and `Light.Shadows` is ignored).
 
 use glam::{Mat4, Vec3};
-use rbx_dom::{Instance, Variant, WeakDom};
+use rbx_dom::{Instance, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::{boolean, color, number};
@@ -98,17 +98,63 @@ pub(crate) struct LocalLight {
 /// `WeakDom` has no parent lookup, and a light only counts when the part it
 /// hangs on is one this renderer draws anyway, which, same as `Scene::from_dom`,
 /// means a part actually parented under `Workspace`.
-pub(crate) fn local_lights(
+/// The place's local lights, and the parts they hang on, for
+/// [`local_lights_on`] to read again when only those parts moved.
+pub(crate) fn local_lights_and_holders(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     center: Vec3,
+) -> (Vec<LocalLight>, Vec<Ref>) {
+    let mut holders = Vec::new();
+    let mut lights = Vec::new();
+    for referent in workspace_descendants(dom, database) {
+        if !is_drawable(dom, database, referent) {
+            continue;
+        }
+        let Some(part) = dom.get(referent) else {
+            continue;
+        };
+        let on = on_part(dom, database, part);
+        if !on.is_empty() {
+            holders.push(referent);
+            lights.extend(on);
+        }
+    }
+    (nearest_kept(lights, center), holders)
+}
+
+/// The lights on `holders` as they stand: what [`local_lights_and_holders`] gives when
+/// only parts that already held lights moved, without walking the whole
+/// workspace (a city's cars driving their headlights around did that
+/// every frame).
+pub(crate) fn local_lights_on(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    holders: &[Ref],
+    center: Vec3,
 ) -> Vec<LocalLight> {
-    let mut lights: Vec<LocalLight> = workspace_descendants(dom, database)
-        .filter(|&referent| is_drawable(dom, database, referent))
-        .filter_map(|referent| dom.get(referent))
+    let lights = holders
+        .iter()
+        .filter(|&&referent| in_workspace(dom, referent) && is_drawable(dom, database, referent))
+        .filter_map(|&referent| dom.get(referent))
         .flat_map(|part| on_part(dom, database, part))
         .collect();
+    nearest_kept(lights, center)
+}
 
+fn in_workspace(dom: &WeakDom, referent: Ref) -> bool {
+    let mut at = referent;
+    while let Some(parent) = dom.parent(at) {
+        at = parent;
+        if dom.get(at).is_some_and(|i| i.class() == "Workspace") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Past [`MAX_LOCAL_LIGHTS`], the nearest the scene centre.
+fn nearest_kept(mut lights: Vec<LocalLight>, center: Vec3) -> Vec<LocalLight> {
     if lights.len() > MAX_LOCAL_LIGHTS {
         eprintln!(
             "rbxview: {} local lights, keeping the {MAX_LOCAL_LIGHTS} nearest the scene centre",
@@ -123,8 +169,6 @@ pub(crate) fn local_lights(
     lights
 }
 
-/// The lights on one part: its own children, plus those of its `Attachment`
-/// children, whose `CFrame` is relative to the part.
 fn on_part(dom: &WeakDom, database: &ReflectionDatabase, part: &Instance) -> Vec<LocalLight> {
     let Some(frame) = frame_of(part) else {
         return Vec::new();

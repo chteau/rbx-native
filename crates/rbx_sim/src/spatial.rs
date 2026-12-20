@@ -208,9 +208,10 @@ impl Spatial {
         if touched.is_empty() && came_or_went.is_empty() {
             return true;
         }
-        // A few parts moved in place: their leaves move in the tree. Many,
-        // or parts that came or went (slots shift), and it is built again.
-        let in_place = came_or_went.is_empty() && touched.len() * 8 < self.entries.len();
+        // A few parts moved, came or went: their leaves change in the tree
+        // (a car spawning in a city of 100k parts doesn't index them all
+        // again). Many, and it is built again.
+        let mut changed = touched.len();
         for root in came_or_went {
             let placed = in_workspace(dom, root);
             let subtree = if dom.get(root).is_some() {
@@ -227,10 +228,28 @@ impl Spatial {
                         } else {
                             let built = self.read(db, instance, None);
                             self.place(r, built);
+                            if let Some(&slot) = self.slots.get(&r) {
+                                let entry = &self.entries[slot];
+                                self.tree
+                                    .insert(entry.shape.compute_aabb(&entry.pose), slot as u32);
+                                changed += 1;
+                            }
                         }
                     }
                     _ => {
                         touched.remove(&r);
+                        if let Some(&slot) = self.slots.get(&r) {
+                            // The last entry takes the slot: its leaf too.
+                            let last = self.entries.len() - 1;
+                            self.tree.remove(slot as u32);
+                            if slot != last {
+                                self.tree.remove(last as u32);
+                                let entry = &self.entries[last];
+                                self.tree
+                                    .insert(entry.shape.compute_aabb(&entry.pose), slot as u32);
+                            }
+                            changed += 1;
+                        }
                         self.take_out(r);
                     }
                 }
@@ -246,14 +265,12 @@ impl Spatial {
                 return false;
             };
             let slot = self.slots[&referent];
-            if in_place {
-                self.tree
-                    .insert(entry.shape.compute_aabb(&entry.pose), slot as u32);
-            }
+            self.tree
+                .insert(entry.shape.compute_aabb(&entry.pose), slot as u32);
             self.entries[slot] = entry.clone();
             self.built_from.insert(referent, built);
         }
-        if !in_place {
+        if changed * 8 >= self.entries.len() {
             self.index();
         }
         true

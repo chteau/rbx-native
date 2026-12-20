@@ -15,7 +15,7 @@ pub mod sun;
 pub(crate) use clouds::Clouds;
 pub(crate) use effects::{Effects, Tonemap};
 pub use local::light_guides;
-pub(crate) use local::{local_lights, LocalLight};
+pub(crate) use local::{local_lights_and_holders, local_lights_on, LocalLight};
 use sun::sun_direction;
 
 use glam::Vec3;

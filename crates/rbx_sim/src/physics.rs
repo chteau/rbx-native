@@ -1338,16 +1338,20 @@ impl World {
         db: &ReflectionDatabase,
         groups: &CollisionGroups,
         roots: &[Ref],
+        later: &mut Vec<Ref>,
+        rig: &mut Vec<Ref>,
     ) -> bool {
         let mut parts = Vec::new();
         let mut joints = Vec::new();
         let mut seen = HashSet::new();
-        let mut stack = roots.to_vec();
+        // In the order a whole build meets them (pre-order), so a world
+        // built bit by bit steps as one built at once.
+        let mut stack: Vec<Ref> = roots.iter().rev().copied().collect();
         while let Some(at) = stack.pop() {
             let Some(instance) = dom.get(at).filter(|_| seen.insert(at)) else {
                 continue;
             };
-            stack.extend(instance.children().iter().copied());
+            stack.extend(instance.children().iter().rev().copied());
             if self.parts.contains_key(&at) || self.joints.contains(&at) {
                 continue;
             }
@@ -1357,12 +1361,15 @@ impl World {
                 }
                 parts.push(part);
             } else if let Some(joint) = Joint::read(dom, db, instance) {
+                // Joined to what's built: its assemblies are built again
+                // with it (see [`World::rejoin`]).
                 if self.parts.contains_key(&joint.part0) || self.parts.contains_key(&joint.part1) {
-                    return false;
+                    later.push(at);
+                    continue;
                 }
                 joints.push(joint);
             } else if is_constraint(instance.class()) {
-                return false;
+                rig.push(at);
             }
         }
         if parts.is_empty() && joints.is_empty() {
@@ -1376,10 +1383,17 @@ impl World {
 
     /// Takes out the parts and joints in `gone` (no longer in Workspace),
     /// whole assemblies at a time, leaving the rest of the world as it is.
-    /// `false`, with nothing changed, when the world needs a rebuild: an
-    /// assembly losing only some of its parts, a joint between two parts
-    /// that stay, a constraint or its attachments.
-    pub fn remove(&mut self, gone: &[Ref], present: impl Fn(Ref) -> bool) -> bool {
+    /// A joint between two parts that stay goes to `later`, for
+    /// [`World::rejoin`]. `false`, with nothing changed, when the world
+    /// needs a rebuild: an assembly losing only some of its parts, a
+    /// constraint or its attachments.
+    pub fn remove(
+        &mut self,
+        gone: &[Ref],
+        present: impl Fn(Ref) -> bool,
+        later: &mut Vec<Ref>,
+        rig: &mut Vec<Ref>,
+    ) -> bool {
         let mut assemblies = std::collections::BTreeSet::new();
         for &r in gone {
             if let Some(placed) = self.parts.get(&r) {
@@ -1389,21 +1403,34 @@ impl World {
                     .iter()
                     .all(|&p| self.parts.contains_key(&p) && present(p))
                 {
+                    later.push(r);
+                }
+            } else if self.is_rigged(r) {
+                rig.push(r);
+            } else if self.joints.contains(&r) {
+                let on = self.rigged_on(r);
+                if on.is_empty() {
                     return false;
                 }
-            } else if self.joints.contains(&r) {
-                return false;
+                rig.extend(on);
             }
         }
         if assemblies
             .iter()
-            .any(|&i| self.assemblies[i].parts.iter().any(|&p| present(p)) || self.constrained(i))
+            .any(|&i| self.assemblies[i].parts.iter().any(|&p| present(p)))
         {
             return false;
         }
+        let bodies = assemblies
+            .iter()
+            .map(|&i| self.assemblies[i].body)
+            .collect();
+        rig.extend(self.unrig(&bodies));
         for &r in gone {
-            self.joints.remove(&r);
-            self.joint_ends.remove(&r);
+            if !later.contains(&r) {
+                self.joints.remove(&r);
+                self.joint_ends.remove(&r);
+            }
         }
         if assemblies.is_empty() {
             return true;
@@ -1424,14 +1451,12 @@ impl World {
         db: &ReflectionDatabase,
         groups: &CollisionGroups,
         parts: &[Ref],
+        rig: &mut Vec<Ref>,
     ) -> bool {
         let assemblies: std::collections::BTreeSet<usize> = parts
             .iter()
             .filter_map(|p| self.parts.get(p).map(|placed| placed.assembly))
             .collect();
-        if assemblies.iter().any(|&i| self.constrained(i)) {
-            return false;
-        }
         let mut rebuilt = Vec::new();
         for &i in &assemblies {
             let Some(data) = self.assemblies[i]
@@ -1444,6 +1469,11 @@ impl World {
             };
             rebuilt.push(data);
         }
+        let bodies = assemblies
+            .iter()
+            .map(|&i| self.assemblies[i].body)
+            .collect();
+        rig.extend(self.unrig(&bodies));
         for i in assemblies {
             self.take_out(i);
         }
@@ -1458,10 +1488,106 @@ impl World {
         true
     }
 
-    /// Whether a constraint acts on assembly `i`.
-    fn constrained(&self, i: usize) -> bool {
-        let body = self.assemblies[i].body;
-        self.constraints.iter().any(|c| c.holds(body))
+    /// Builds again the assemblies the joints in `changed` join or used to
+    /// join, grouped by the joints as they are now: a weld made, broken or
+    /// moved to other parts. The rest of the world stays as it is, so a
+    /// script welding a car together doesn't rebuild a whole city. `false`,
+    /// with nothing changed, when that isn't enough: a part they name that
+    /// is in the workspace but not built, or a constraint on one of them.
+    pub fn rejoin(
+        &mut self,
+        dom: &WeakDom,
+        db: &ReflectionDatabase,
+        groups: &CollisionGroups,
+        changed: &[Ref],
+        placed: impl Fn(Ref) -> bool,
+        rig: &mut Vec<Ref>,
+    ) -> bool {
+        if changed.is_empty() {
+            return true;
+        }
+        // In the order given, so a replay rebuilds the same way.
+        let mut once = HashSet::new();
+        let now: Vec<(Ref, Option<Joint>)> = changed
+            .iter()
+            .filter(|&&r| once.insert(r))
+            .map(|&r| {
+                let joint = dom
+                    .get(r)
+                    .filter(|_| placed(r))
+                    .and_then(|instance| Joint::read(dom, db, instance));
+                (r, joint)
+            })
+            .collect();
+        let mut touched = HashSet::new();
+        for (r, joint) in &now {
+            if let Some(&(a, b)) = self.joint_ends.get(r) {
+                touched.extend([a, b]);
+            }
+            if let Some(joint) = joint {
+                touched.extend([joint.part0, joint.part1]);
+            }
+        }
+        let mut assemblies = std::collections::BTreeSet::new();
+        for &part in &touched {
+            match self.parts.get(&part) {
+                Some(placed) => {
+                    assemblies.insert(placed.assembly);
+                }
+                None if placed(part) => return false,
+                None => {}
+            }
+        }
+        let ordered: Vec<Ref> = assemblies
+            .iter()
+            .flat_map(|&i| self.assemblies[i].parts.iter().copied())
+            .collect();
+        let members: HashSet<Ref> = ordered.iter().copied().collect();
+        let Some(data) = ordered
+            .iter()
+            .map(|p| PartData::read(db, dom.get(*p)?))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        for (r, _) in &now {
+            self.joints.remove(r);
+            self.joint_ends.remove(r);
+        }
+        let mut joints: Vec<Joint> = self
+            .joint_ends
+            .iter()
+            .filter(|(_, (a, b))| members.contains(a) && members.contains(b))
+            .map(|(&referent, &(part0, part1))| Joint {
+                referent,
+                part0,
+                part1,
+            })
+            .collect();
+        joints.sort_by_key(|j| j.referent);
+        joints.extend(now.into_iter().filter_map(|(_, joint)| joint));
+        let bodies = assemblies
+            .iter()
+            .map(|&i| self.assemblies[i].body)
+            .collect();
+        rig.extend(self.unrig(&bodies));
+        for i in assemblies {
+            self.take_out(i);
+        }
+        self.add_assemblies(&data, &joints, groups);
+        // Joined or let go, they move from here, as a whole build's would.
+        for part in &ordered {
+            if let Some(placed) = self.parts.get(part) {
+                let handle = self.assemblies[placed.assembly].body;
+                if let Some(body) = self.bodies.get_mut(handle) {
+                    body.wake_up(true);
+                }
+                self.thaw(handle);
+            }
+        }
+        self.shared.borrow_mut().generation += 1;
+        self.fresh = true;
+        true
     }
 
     /// Takes assembly `i`'s body and parts out of the world; it stays in
