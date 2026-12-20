@@ -8,7 +8,7 @@ pub(crate) use assets::{game_member as asset_game_member, member as asset_member
 pub use assets::{set_model_loader, ModelLoader};
 mod legacy;
 mod members;
-mod raycast;
+pub(crate) mod raycast;
 mod standin;
 #[cfg(test)]
 mod tests;
@@ -67,7 +67,7 @@ pub(crate) fn service(lua: &Lua, name: &str) -> Result<Option<Value>> {
 }
 
 /// `Workspace:Raycast`, `FindPartsInRegion3`, `GetPartBoundsInBox` and
-/// `GetPartsInPart`; `None` for any other member.
+/// `GetPartsInPart`, on a `WorldModel` too; `None` for any other member.
 pub(crate) fn class_member(
     lua: &Lua,
     ctx: &Ctx,
@@ -122,7 +122,7 @@ pub(crate) fn class_member(
     if let Some(value) = asset_member(lua, ctx, class, key)? {
         return Ok(Some(value));
     }
-    if class != "Workspace" {
+    if !matches!(class, "Workspace" | "WorldModel") {
         return Ok(None);
     }
     raycast::member(lua, ctx, referent, key)

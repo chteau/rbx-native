@@ -11,7 +11,7 @@ use rbx_dom::{Ref, Variant, WeakDom};
 const LEGACY: u32 = 0;
 const SERVER: u32 = 1;
 
-fn enabled(dom: &WeakDom, script: Ref) -> bool {
+pub(crate) fn enabled(dom: &WeakDom, script: Ref) -> bool {
     let Some(instance) = dom.get(script) else {
         return false;
     };

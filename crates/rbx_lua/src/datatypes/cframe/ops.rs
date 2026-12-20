@@ -182,7 +182,7 @@ pub(crate) fn lerp(a: &LuaCFrame, b: &LuaCFrame, t: f32) -> LuaCFrame {
     quat_to_matrix(q, position)
 }
 
-fn orthonormalize(c: &LuaCFrame) -> LuaCFrame {
+pub(crate) fn orthonormalize(c: &LuaCFrame) -> LuaCFrame {
     let x = unit(column(c, 0)).unwrap_or(v3(1.0, 0.0, 0.0));
     let y0 = column(c, 1);
     let y = unit(sub(y0, scale(x, dot(x, y0)))).unwrap_or_else(|| {

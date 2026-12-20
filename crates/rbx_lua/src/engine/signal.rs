@@ -56,6 +56,8 @@ pub(crate) struct Connection {
     /// changes logged before it, which Roblox would have fired before the
     /// connection existed.
     pub(crate) since: Option<u64>,
+    /// The script whose thread made it: disabling that script drops it.
+    pub(crate) script: Option<Ref>,
 }
 
 /// One VM's connections.
@@ -84,6 +86,7 @@ impl Signals {
         func: Function,
         once: bool,
         since: Option<u64>,
+        script: Option<Ref>,
     ) -> u32 {
         self.next += 1;
         let id = self.next;
@@ -95,6 +98,7 @@ impl Signals {
                 func,
                 once,
                 since,
+                script,
             });
         id
     }
@@ -273,9 +277,11 @@ pub(crate) fn fire_from_script(lua: &Lua, key: &SignalKey, args: MultiValue) -> 
     if !deferred_signals(lua) {
         return deliver(lua, key, args, None);
     }
-    for (_, func) in take_listeners(lua, key, None) {
+    for (_, func, script) in take_listeners(lua, key, None) {
         if let Some(depth) = handler_depth(lua, key, None, &func) {
-            scheduler::defer_handler(lua, func, args.clone(), (key.clone(), depth))?;
+            scheduler::as_script(lua, script, || {
+                scheduler::defer_handler(lua, func, args.clone(), (key.clone(), depth))
+            })?;
         }
     }
     Ok(())
@@ -351,8 +357,8 @@ pub(crate) fn fire_deferred(lua: &Lua, key: &SignalKey, args: &[Arg]) -> Result<
         return Ok(());
     }
     let values = arg::to_lua_multi(lua, &engine.ctx, args)?;
-    for (_, func) in take_listeners(lua, key, None) {
-        scheduler::defer(lua, func, values.clone())?;
+    for (_, func, script) in take_listeners(lua, key, None) {
+        scheduler::as_script(lua, script, || scheduler::defer(lua, func, values.clone()))?;
     }
     Ok(())
 }
@@ -394,7 +400,7 @@ pub(crate) fn fire_values_at(
 /// script woken by `Wait` dropping its other connections) no longer runs
 /// (TweenRuntime `client_phase`).
 fn deliver(lua: &Lua, key: &SignalKey, args: MultiValue, change: Option<u64>) -> Result<()> {
-    for (id, func) in take_listeners(lua, key, change) {
+    for (id, func, script) in take_listeners(lua, key, change) {
         let connected = id.is_none_or(|id| {
             engine(lua)
                 .signals
@@ -407,16 +413,22 @@ fn deliver(lua: &Lua, key: &SignalKey, args: MultiValue, change: Option<u64>) ->
             continue;
         }
         if let Some(depth) = handler_depth(lua, key, change, &func) {
-            scheduler::spawn_handler(lua, func, args.clone(), (key.clone(), depth))?;
+            scheduler::as_script(lua, script, || {
+                scheduler::spawn_handler(lua, func, args.clone(), (key.clone(), depth))
+            })?;
         }
     }
     Ok(())
 }
 
+/// A handler: its connection's id (`None` for a `Once`), its function and
+/// the script that connected it.
+type Listener = (Option<u32>, Function, Option<Ref>);
+
 /// The handlers that hear a firing of `key` (see [`fire_at`] for
 /// `change`), with the `Once` ones among them disconnected: each with its
 /// connection's id, `None` for a `Once`, which runs whatever happens.
-fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<(Option<u32>, Function)> {
+fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<Listener> {
     let hears = |c: &Connection| match (change, c.since) {
         (Some(change), Some(since)) => since < change,
         _ => true,
@@ -426,10 +438,10 @@ fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<(Optio
     let Some(list) = signals.connections.get_mut(key) else {
         return Vec::new();
     };
-    let mut funcs: Vec<(Option<u32>, Function)> = list
+    let mut funcs: Vec<Listener> = list
         .iter()
         .filter(|c| hears(c))
-        .map(|c| ((!c.once).then_some(c.id), c.func.clone()))
+        .map(|c| ((!c.once).then_some(c.id), c.func.clone(), c.script))
         .collect();
     if engine.host.newest_first() {
         funcs.reverse();
@@ -445,8 +457,9 @@ fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<(Optio
 pub(crate) fn connect_now(lua: &Lua, key: &SignalKey, func: Function, once: bool) -> u32 {
     let engine = engine(lua);
     let since = engine.ctx.dom().mutations();
+    let script = scheduler::running_script(lua);
     let mut signals = engine.signals.borrow_mut();
-    signals.connect(key, func, once, Some(since))
+    signals.connect(key, func, once, Some(since), script)
 }
 
 /// Drops every connection (plugin unload, a cancelled command-bar run).

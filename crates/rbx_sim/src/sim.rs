@@ -2545,8 +2545,17 @@ impl Simulation {
         }
         if !(is_part || is_joint) {
             if matches!(class, "Script" | "LocalScript") && name != "Source" {
+                let disabled =
+                    matches!(name, "Enabled" | "Disabled") && !scripts::enabled(&dom, referent);
                 drop(dom);
-                self.start_scripts_under(referent);
+                if disabled {
+                    if let Err(err) = self.vm.stop_script(referent) {
+                        self.output
+                            .push_text(rbx_lua::LineKind::Error, err.to_string());
+                    }
+                } else {
+                    self.start_scripts_under(referent);
+                }
             }
             return;
         }

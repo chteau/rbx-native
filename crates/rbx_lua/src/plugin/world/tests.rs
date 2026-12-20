@@ -131,3 +131,21 @@ fn a_missing_asset_errors_like_studio() {
     );
     assert!(out.starts_with("false "), "{out}");
 }
+
+#[test]
+fn bounds_in_box_answers_on_every_world_root() {
+    let out = eval(&format!(
+        r#"{WALL}
+        local params = OverlapParams.new()
+        local plain = workspace:GetPartBoundsInBox(CFrame.new(10, 0, 0), Vector3.new(1, 1, 1))
+        local with = ws:GetPartBoundsInBox(CFrame.new(10, 0, 0), Vector3.new(1, 1, 1), params)
+        local model = Instance.new("WorldModel")
+        model.Parent = ws
+        local inside = wall:Clone()
+        inside.Position = Vector3.new(100, 0, 0)
+        inside.Parent = model
+        local found = model:GetPartBoundsInBox(CFrame.new(100, 0, 0), Vector3.new(1, 1, 1))
+        return typeof(plain) .. #plain .. " " .. #with .. " " .. typeof(found) .. tostring(found and found[1] == inside)"#
+    ));
+    assert_eq!(out, "table1 1 tabletrue");
+}
