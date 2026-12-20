@@ -11,8 +11,8 @@
 use std::collections::HashMap;
 
 use rbx_dom::Ref;
-use wgpu::util::DeviceExt;
 
+use crate::gpu::BufferInit;
 use crate::pick::Selected;
 use crate::scene::Placement;
 

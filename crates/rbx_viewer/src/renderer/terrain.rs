@@ -18,12 +18,12 @@ use std::collections::{BTreeSet, HashMap};
 use glam::Vec3;
 use rbx_terrain::mesh::{mesh_chunk, meshable_chunks, ChunkMesh};
 use rbx_terrain::{ChunkKey, Material, CHUNK, VOXEL_STUDS};
-use wgpu::util::DeviceExt;
 
 use super::instance::InstanceRaw;
 use super::mesh::Vertex;
 use super::pipeline::{Bindings, Target};
 use super::shadow::casters::MeshGeometry;
+use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
 use crate::scene::terrain::Terrain;
 use crate::scene::{Catalog, Slot};

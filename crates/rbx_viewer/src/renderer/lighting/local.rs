@@ -7,8 +7,8 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use wgpu::util::DeviceExt;
 
+use crate::gpu::BufferInit;
 use crate::lighting::LocalLight;
 
 /// One light, as four `vec4`s.

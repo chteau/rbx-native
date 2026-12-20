@@ -223,6 +223,7 @@ impl Atlas {
         images: &Answered,
         quality: &QualityProfile,
     ) {
+        self.release_gone_editables(device, queue, quality);
         let mut downloads = Vec::with_capacity(references.len());
         for reference in references {
             match crate::textures::editable_of(reference) {
@@ -296,6 +297,42 @@ impl Atlas {
             },
         );
         self.editables.insert(reference.clone(), (version, upload));
+    }
+
+    /// Lets go of the texture of every `EditableImage` whose object is gone,
+    /// a stopped playtest's: each object is a slot of its own, so a session
+    /// of playtests otherwise held one texture per image per run. The slot
+    /// stays, on a blank texel, so no other image's slot moves.
+    fn release_gone_editables(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        quality: &QualityProfile,
+    ) {
+        let gone: Vec<AssetRef> = (self.editables.keys())
+            .filter(|reference| crate::textures::editable_of(reference).is_none())
+            .cloned()
+            .collect();
+        let blank = Image {
+            width: 1,
+            height: 1,
+            pixels: vec![0; 4],
+        };
+        let max = quality.texture_max_size;
+        for reference in gone {
+            let Some((_, upload)) = self.editables.remove(&reference) else {
+                continue;
+            };
+            self.upload_of.remove(&reference);
+            let uploaded = texture::Uploaded::color(device, queue, &blank);
+            if let Some(slot) = self.slot_of.remove(&reference) {
+                self.groups[slot.linear] =
+                    uploaded.bind(device, &self.image_layout, &self.sampler, max);
+                self.groups[slot.nearest] =
+                    uploaded.bind(device, &self.image_layout, &self.nearest_sampler, max);
+            }
+            self.uploads[upload] = uploaded;
+        }
     }
 
     /// Uploads `image` once and binds it twice, linear then nearest, the two

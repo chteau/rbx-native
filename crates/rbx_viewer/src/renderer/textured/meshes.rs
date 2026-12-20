@@ -4,9 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use wgpu::util::DeviceExt;
-
 use super::super::mesh::Vertex;
+use crate::gpu::BufferInit;
 use crate::scene::Resolved;
 use crate::textures::MeshFace;
 

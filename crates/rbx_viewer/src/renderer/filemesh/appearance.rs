@@ -8,12 +8,12 @@
 
 use bytemuck::{Pod, Zeroable};
 use rbx_materials::MapKind;
-use wgpu::util::DeviceExt;
 
 use super::super::rebuild::take_spare;
 use super::super::texture;
 use super::images::Binding;
 use crate::assets::Image;
+use crate::gpu::BufferInit;
 use crate::scene::{AlphaMode, Appearance, Resolved};
 
 /// What a map kind contributes where the set does not carry it. White at zero

@@ -2,12 +2,14 @@
 //! file-mesh counterpart of `renderer::shaped::Shaped::sync` and
 //! `renderer::translucent::Translucent::sync`.
 
+use std::collections::HashMap;
+
 use rbx_dom::Ref;
 
 use super::super::skinning::Layout;
 use super::pipelines::Skin;
 use super::vertex::{AppearanceVertex, TexturedVertex};
-use super::{blends, build, center, raw, vertex_bytes, Blended, FileMeshes, GroupKey, Images};
+use super::{blends, build, center, raw, vertex_bytes, Blended, FileMeshes, GroupKey};
 use super::{Binding, Geometry};
 use crate::scene::{Resolved, ResolvedInstance};
 
@@ -204,7 +206,9 @@ impl FileMeshes {
             sampler: &self.sampler,
             max_size: self.texture_max_size,
         };
-        let skin = Images::slot(&mut self.images, device, queue, binding, resolved, key)?;
+        let skin =
+            self.images
+                .slot((device, queue), binding, resolved, key, &mut HashMap::new())?;
         Some(build(device, &key.mesh, mesh, skin))
     }
 }

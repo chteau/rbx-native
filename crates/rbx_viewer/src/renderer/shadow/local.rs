@@ -12,8 +12,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::camera::rh::proj::directx::perspective;
 use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, Vec3};
-use wgpu::util::DeviceExt;
 
+use crate::gpu::BufferInit;
 use crate::lighting::LocalLight;
 
 /// Roblox has no near plane of its own for a light; this is close enough that

@@ -27,7 +27,6 @@ use std::ops::Range;
 use glam::Vec3;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
-use wgpu::util::DeviceExt;
 
 use super::cull::{visible_runs, Extents, MainCull, Sphere};
 use super::instance::InstanceRaw;
@@ -37,6 +36,7 @@ use super::rebuild::take_spare;
 use super::slots::keyed::Keyed;
 use super::slots::Roster;
 use super::texture;
+use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
 use crate::scene::{Resolved, ResolvedInstance};
 use blended::{blends, Blended};
@@ -205,12 +205,16 @@ impl FileMeshes {
                 .collect();
         self.blended_index.clear();
         self.order.clear();
+        let mut spare_images = self.images.recycle();
 
         for (key, group) in group_by_mesh_and_skin(resolved) {
             let Some(mesh) = resolved.meshes.get(&key.mesh) else {
                 continue;
             };
-            let Some(skin) = self.images.slot(device, queue, binding, resolved, &key) else {
+            let Some(skin) =
+                self.images
+                    .slot((device, queue), binding, resolved, &key, &mut spare_images)
+            else {
                 continue;
             };
             // A skin's index can move between two scenes (see `Skin`), so a
