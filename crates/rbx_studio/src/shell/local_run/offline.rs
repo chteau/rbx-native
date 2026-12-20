@@ -122,7 +122,7 @@ fn pack(
     let mut seeds = rbx_assets::refs::in_dom(dom);
     seeds.extend(offline_pack::engine_seeds());
     let (avatar, note) = super::avatars::pack_seeds();
-    seeds.extend(avatar.into_iter().map(rbx_assets::AssetRef::Id));
+    seeds.extend(avatar);
     let manifest = offline_pack::build(&resolver, key, seeds, cancel, &|p| {
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = p;
     });

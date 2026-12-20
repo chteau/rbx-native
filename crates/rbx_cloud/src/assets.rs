@@ -5,7 +5,7 @@
 
 use serde::Deserialize;
 
-use crate::client::{Auth, Client, RawResponse};
+use crate::client::{Auth, Client, GetBuilder, RawResponse};
 use crate::error::{self, AssetRefusal, CloudError};
 
 const ANONYMOUS_URL: &str = "https://assetdelivery.roblox.com/v1/asset";
@@ -40,10 +40,21 @@ impl Client {
     /// route. Any other error surfaces immediately rather than spending a
     /// signed request on e.g. a plain 404.
     pub fn asset(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
+        self.asset_as(asset_id, None)
+    }
+
+    /// [`Client::asset`] in the representation `format` names (sent as
+    /// `Roblox-AssetFormat`), or its source with `None`; see
+    /// [`avatar_format`].
+    pub fn asset_as(
+        &self,
+        asset_id: u64,
+        format: Option<&str>,
+    ) -> Result<AssetContent, CloudError> {
         anonymous_then_signed(
             self.is_signed_in(),
-            || self.asset_anonymous(asset_id),
-            || self.asset_signed(asset_id),
+            || self.anonymous_as(asset_id, format),
+            || self.signed_as(asset_id, format),
         )
     }
 
@@ -62,11 +73,19 @@ impl Client {
     }
 
     pub fn asset_anonymous(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
+        self.anonymous_as(asset_id, None)
+    }
+
+    fn anonymous_as(
+        &self,
+        asset_id: u64,
+        format: Option<&str>,
+    ) -> Result<AssetContent, CloudError> {
         let url = format!("{}?id={asset_id}", self.anonymous_root());
         // Follow the 302 ourselves (rather than let ureq auto-follow) so we
         // can read the `Roblox-AssetTypeId` header off the redirect, which is
         // not guaranteed to survive onto the final CDN response.
-        let first = self.get_raw(&url, Auth::Anonymous, false)?;
+        let first = self.get_with(&url, Auth::Anonymous, false, in_format(format))?;
 
         if is_redirect(first.status) {
             let asset_type_id = header_u32(&first.headers, "roblox-assettypeid");
@@ -98,9 +117,14 @@ impl Client {
     }
 
     pub fn asset_signed(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
+        self.signed_as(asset_id, None)
+    }
+
+    fn signed_as(&self, asset_id: u64, format: Option<&str>) -> Result<AssetContent, CloudError> {
         let mut content = self.signed_delivery(
             &format!("{}/{asset_id}", self.signed_root()),
             Some(asset_id),
+            format,
         )?;
         content.signed = true;
         Ok(content)
@@ -114,8 +138,9 @@ impl Client {
         &self,
         url: &str,
         asset_id: Option<u64>,
+        format: Option<&str>,
     ) -> Result<AssetContent, CloudError> {
-        let response = self.get_raw(url, Auth::Session, false)?;
+        let response = self.get_with(url, Auth::Session, false, in_format(format))?;
         if let (Some(asset_id), 401 | 403) = (asset_id, response.status) {
             return Err(signed_refusal(asset_id, response.status, &response.body));
         }
@@ -153,7 +178,26 @@ impl Client {
         place_id: u64,
         version: u64,
     ) -> Result<Vec<u8>, CloudError> {
-        place_bytes(self.signed_delivery(&versioned_url(place_id, version), None)?)
+        place_bytes(self.signed_delivery(&versioned_url(place_id, version), None, None)?)
+    }
+}
+
+/// The representation Studio loads an avatar asset of `asset_type` in,
+/// when it isn't the asset's source. A dynamic head (79) comes as a
+/// `MeshPart` on its FACS mesh, with its `FaceControls` and cage; its
+/// source is a `SpecialMesh` on a static mesh whose face never moves.
+/// Studio 0.751: `CreateHumanoidModelFromDescription` with the Silly Fun
+/// head builds the `MeshPart` form's mesh, and `JawDrop` opens its mouth
+/// but not the `SpecialMesh` form's.
+pub fn avatar_format(asset_type: u32) -> Option<&'static str> {
+    (asset_type == 79).then_some("avatar_meshpart_head")
+}
+
+/// Asks for `format` (see [`Client::asset_as`]) on a delivery request.
+fn in_format(format: Option<&str>) -> impl Fn(GetBuilder) -> GetBuilder + '_ {
+    move |request| match format {
+        Some(format) => request.header("Roblox-AssetFormat", format),
+        None => request,
     }
 }
 
@@ -584,11 +628,19 @@ mod tests {
         assert_eq!(header_u32(&headers, "roblox-assettypeid"), None);
     }
 
+    type Reply = (u16, Option<(&'static str, String)>, Vec<u8>);
+
     /// A loopback server answering each request with `route(path, has_key)`
     /// as (status, extra header, body).
-    fn serve(
-        route: impl Fn(&str, bool) -> (u16, Option<(&'static str, String)>, Vec<u8>) + Send + 'static,
-    ) -> String {
+    fn serve(route: impl Fn(&str, bool) -> Reply + Send + 'static) -> String {
+        serve_heads(move |head| {
+            let path = head.split_whitespace().nth(1).unwrap_or("");
+            route(path, head.contains("cookie: .roblosecurity="))
+        })
+    }
+
+    /// [`serve`], routing on the request's whole head, lowercased.
+    fn serve_heads(route: impl Fn(&str) -> Reply + Send + 'static) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let root = format!("http://{}", listener.local_addr().unwrap());
@@ -597,8 +649,7 @@ mod tests {
                 let mut buf = [0u8; 4096];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
-                let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
-                let (status, header, body) = route(&path, head.contains("cookie: .roblosecurity="));
+                let (status, header, body) = route(&head);
                 // Redirect targets must be absolute: `@` stands for this server.
                 let root = format!("http://{}", listener.local_addr().unwrap());
                 let body: Vec<u8> = String::from_utf8_lossy(&body).replace('@', &root).into();
@@ -624,6 +675,39 @@ mod tests {
         };
         client.asset_roots = Some((format!("{root}/anon"), format!("{root}/keyed")));
         client
+    }
+
+    /// A dynamic head is asked for as the `MeshPart` Studio builds, on
+    /// both routes; anything else as its source.
+    #[test]
+    fn a_dynamic_head_is_fetched_as_its_meshpart() {
+        let root = serve_heads(|head| {
+            let meshpart = head.contains("roblox-assetformat: avatar_meshpart_head");
+            match head.split_whitespace().nth(1).unwrap_or("") {
+                p if p.starts_with("/anon/") || p.starts_with("/anon?") => {
+                    if p.ends_with("id=2") {
+                        (401, None, vec![])
+                    } else {
+                        let body = if meshpart { "meshpart" } else { "source" };
+                        (200, None, body.as_bytes().to_vec())
+                    }
+                }
+                p if p.starts_with("/keyed") && meshpart => {
+                    let json = br#"{"locations":[{"location":"@/cdn/meshpart"}],"assetTypeId":79}"#;
+                    (200, None, json.to_vec())
+                }
+                p if p.starts_with("/cdn/meshpart") => (200, None, b"signed meshpart".to_vec()),
+                _ => (500, None, vec![]),
+            }
+        });
+        let client = mock_client(&root, true);
+        let head = super::avatar_format(79);
+        assert_eq!(client.asset_as(1, head).unwrap().bytes, b"meshpart");
+        assert_eq!(client.asset_as(2, head).unwrap().bytes, b"signed meshpart");
+        assert_eq!(
+            client.asset_as(1, super::avatar_format(8)).unwrap().bytes,
+            b"source"
+        );
     }
 
     #[test]

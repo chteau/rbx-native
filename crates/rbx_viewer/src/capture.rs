@@ -431,13 +431,24 @@ impl Offscreen {
     /// Hands back the queued frame without drawing another, which is how the last
     /// frame before the view came to rest still reaches the screen.
     pub(crate) fn take_frame(&mut self) -> Result<Option<Rendered>, String> {
+        self.take_frame_in(self.stream.bgra)
+    }
+
+    /// [`Offscreen::take_frame`] in RGBA order, whatever the stream's: a
+    /// one-off frame (a capture, a thumbnail) is encoded as RGBA by whoever
+    /// asked for it.
+    pub(crate) fn take_frame_rgba(&mut self) -> Result<Option<Rendered>, String> {
+        self.take_frame_in(false)
+    }
+
+    fn take_frame_in(&mut self, bgra: bool) -> Result<Option<Rendered>, String> {
         let (Some(pending), Some(target)) = (self.pending.take(), &self.target) else {
             return Ok(None);
         };
 
         let waited = Instant::now();
         let mut pixels = self.stream.buffer();
-        target.collect_into(&self.device, pending, &mut pixels, self.stream.bgra)?;
+        target.collect_into(&self.device, pending, &mut pixels, bgra)?;
         Ok(Some(Rendered {
             pixels,
             render: Duration::ZERO,
