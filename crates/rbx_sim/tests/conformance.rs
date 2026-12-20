@@ -144,7 +144,9 @@ fn a_rig_standing_on_a_ragdoll_flings_nothing() {
     let result = &ours["RagdollPush"];
     for pass in ["server", "player", "pusher"] {
         let num = |name: &str| result[format!("{pass}_{name}")].as_f64().unwrap();
-        assert!(num("fastest") < 60.0, "{pass}: {result:#}");
+        // A block teleported through a limb pushes it out at up to ~70
+        // stud/s; a fling is hundreds and leaves it far away.
+        assert!(num("fastest") < 100.0, "{pass}: {result:#}");
         assert!(num("farthest") < 15.0, "{pass}: {result:#}");
         assert!(num("walker_y").abs() < 10.0, "{pass}: {result:#}");
     }
