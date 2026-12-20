@@ -186,6 +186,7 @@ pub struct Shared {
     pub(crate) gui_bursts: Vec<(Ref, crate::Burst)>,
     pub(crate) sounds: crate::sound::Sounds,
     pub(crate) videos: crate::video::Videos,
+    pub(crate) images: crate::images::Images,
     /// `require(assetId)`'s modules, by asset id: a second require of the
     /// same id gets the same module (and so its cached result).
     pub(crate) modules: HashMap<u64, Ref>,
@@ -871,6 +872,10 @@ pub struct World {
     /// [`Quiet`]); `None` on a server.
     listened: Option<HashSet<Ref>>,
     assemblies: Vec<Assembly>,
+    /// The indices of the unanchored assemblies, in order: what every
+    /// per-frame walk goes through, so a map's anchored parts cost a step
+    /// nothing however many there are.
+    free: Vec<usize>,
     /// Joints and parts the last build saw, so a change can tell whether
     /// it touches physics.
     joints: HashSet<Ref>,
@@ -936,6 +941,7 @@ impl World {
             by_collider: HashMap::new(),
             listened: None,
             assemblies: Vec::new(),
+            free: Vec::new(),
             joints: HashSet::new(),
             joint_ends: HashMap::new(),
             jointed: HashSet::new(),
@@ -1042,7 +1048,11 @@ impl World {
         if shared.terrain.shapes.is_empty() {
             return;
         }
-        for assembly in self.assemblies.iter().filter(|a| !a.anchored && !a.remote) {
+        for &i in &self.free {
+            let assembly = &self.assemblies[i];
+            if assembly.remote {
+                continue;
+            }
             let Some(body) = self.bodies.get(assembly.body).filter(|b| !b.is_sleeping()) else {
                 continue;
             };
@@ -1082,7 +1092,7 @@ impl World {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for assembly in self.assemblies.iter().filter(|a| !a.anchored && !a.remote) {
+        for assembly in self.unanchored_assemblies().filter(|a| !a.remote) {
             let Some(body) = self.bodies.get(assembly.body).filter(|b| !b.is_sleeping()) else {
                 continue;
             };
@@ -1464,6 +1474,9 @@ impl World {
             shared.masses.remove(&part);
         }
         assembly.anchored = true;
+        if let Ok(at) = self.free.binary_search(&i) {
+            self.free.remove(at);
+        }
         let handle = assembly.body;
         drop(shared);
         // What rested on it wakes and falls (SleepWake `upper_dy_30`).
@@ -1583,6 +1596,9 @@ impl World {
                 .map(|c| c.volume())
                 .sum()
         });
+        if !anchored {
+            self.free.push(self.assemblies.len());
+        }
         self.assemblies.push(Assembly {
             body,
             volume,
@@ -1679,7 +1695,8 @@ impl World {
     pub fn sync_ownership(&mut self) {
         let shared = self.shared.clone();
         let shared = shared.borrow();
-        for assembly in self.assemblies.iter_mut().filter(|a| !a.anchored) {
+        for &i in &self.free {
+            let assembly = &mut self.assemblies[i];
             let remote = shared.ownership.remote(&assembly.parts);
             let client = shared.players.client;
             if remote == assembly.remote {
@@ -1723,11 +1740,13 @@ impl World {
 
     /// The parts of every unanchored assembly, its root part first.
     pub fn unanchored(&self) -> Vec<Vec<Ref>> {
-        self.assemblies
-            .iter()
-            .filter(|a| !a.anchored)
+        self.unanchored_assemblies()
             .map(|a| a.parts.clone())
             .collect()
+    }
+
+    fn unanchored_assemblies(&self) -> impl Iterator<Item = &Assembly> + '_ {
+        self.free.iter().map(|&i| &self.assemblies[i])
     }
 
     /// How far to move `body` to take it out of everything it has gone
@@ -1854,8 +1873,9 @@ impl World {
     /// freezes: its body turns fixed.
     fn freeze_resting(&mut self, driven: &HashSet<RigidBodyHandle>) {
         let mut freeze = Vec::new();
-        for (i, assembly) in self.assemblies.iter().enumerate() {
-            if assembly.anchored || assembly.remote || assembly.frozen {
+        for &i in &self.free {
+            let assembly = &self.assemblies[i];
+            if assembly.remote || assembly.frozen {
                 continue;
             }
             let handle = assembly.body;
@@ -1913,7 +1933,7 @@ impl World {
     /// speed touches, as Roblox wakes a sleeping assembly that is hit.
     fn wake_touched(&mut self) {
         let mut thaw = Vec::new();
-        for assembly in self.assemblies.iter().filter(|a| !a.anchored && !a.frozen) {
+        for assembly in self.unanchored_assemblies().filter(|a| !a.frozen) {
             let Some(body) = self.bodies.get(assembly.body) else {
                 continue;
             };
@@ -1946,7 +1966,7 @@ impl World {
     /// free this frame, which come out the way they went in (`way_out`).
     fn push_out_deep(&mut self, skip: &HashSet<RigidBodyHandle>) {
         let mut moves: Vec<(RigidBodyHandle, Vector)> = Vec::new();
-        for assembly in self.assemblies.iter().filter(|a| !a.anchored && !a.remote) {
+        for assembly in self.unanchored_assemblies().filter(|a| !a.remote) {
             let handle = assembly.body;
             let Some(body) = self.bodies.get(handle) else {
                 continue;
@@ -2077,7 +2097,11 @@ impl World {
         let g = Vector::new(0.0, -gravity, 0.0);
         let h = self.params.dt;
         let mut kicked: Vec<(RigidBodyHandle, u32, bool)> = Vec::new();
-        for assembly in self.assemblies.iter().filter(|a| !a.anchored && !a.remote) {
+        for &i in &self.free {
+            let assembly = &self.assemblies[i];
+            if assembly.remote {
+                continue;
+            }
             let free = adaptive
                 && !driven.contains(&assembly.body)
                 && !wet.iter().any(|w| w.0 == assembly.body)
@@ -2225,8 +2249,8 @@ impl World {
     pub fn write_back(&self, dom: &mut WeakDom, db: &ReflectionDatabase) {
         let mut shared = self.shared.borrow_mut();
         shared.awake = 0;
-        for assembly in &self.assemblies {
-            if assembly.anchored || assembly.remote {
+        for assembly in self.unanchored_assemblies() {
+            if assembly.remote {
                 continue;
             }
             let Some(body) = self.bodies.get(assembly.body) else {
@@ -2276,9 +2300,8 @@ impl World {
     /// wrote `CFrame` for (awake assemblies, and ones that just fell
     /// asleep).
     pub fn moving_parts(&self) -> impl Iterator<Item = Ref> + '_ {
-        self.assemblies
-            .iter()
-            .filter(|a| !a.anchored && !a.remote && a.moved.get())
+        self.unanchored_assemblies()
+            .filter(|a| !a.remote && a.moved.get())
             .flat_map(|a| a.parts.iter().copied())
     }
 
@@ -2287,11 +2310,7 @@ impl World {
     /// too when `remote` (the server destroys what clients drop).
     pub fn fallen(&self, height: f64, remote: bool) -> Vec<Ref> {
         let mut out = Vec::new();
-        for assembly in self
-            .assemblies
-            .iter()
-            .filter(|a| !a.anchored && (remote || !a.remote))
-        {
+        for assembly in self.unanchored_assemblies().filter(|a| remote || !a.remote) {
             let Some(body) = self.bodies.get(assembly.body) else {
                 continue;
             };
