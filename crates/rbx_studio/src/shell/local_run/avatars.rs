@@ -18,6 +18,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use rbx_assets::AssetRef;
 use rbx_cloud::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client};
 use rbx_dom::{Ref, Variant, WeakDom};
 use serde::{Deserialize, Serialize};
@@ -59,9 +60,10 @@ fn noob(note: String) -> Player {
 
 /// The noob: the rig Studio's Rig Builder makes (R15, Block) in the classic
 /// colours (Bright yellow head and arms, Bright blue torso, Br. yellowish
-/// green legs) with the default face, when its meshes can be had, online or
-/// all in the asset cache. `None` otherwise, and the simulation's own blocky
-/// noob plays.
+/// green legs), its face its dynamic head's own (Studio 0.751 builds a blank
+/// description's R15 head with no `Decal`), when its meshes can be had,
+/// online or all in the asset cache. `None` otherwise, and the simulation's
+/// own blocky noob plays.
 fn rig_builder_noob() -> Option<WeakDom> {
     let mut options = RigOptions::rig_builder_block();
     options.colors = BodyColors::default();
@@ -78,9 +80,6 @@ fn rig_builder_noob() -> Option<WeakDom> {
     let mut scratch = WeakDom::new();
     let folder = scratch.new_instance("Folder", "Folder", None);
     let rig = build_rig(&mut scratch, &options, folder);
-    if let Some(head) = find(&scratch, rig, "Head") {
-        rbx_sim::character::add_face(&mut scratch, head);
-    }
     let mut model = WeakDom::new();
     rbx_sim::players::graft(&mut model, &scratch, rig, None);
     Some(model)
@@ -136,27 +135,31 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
 /// What an offline pack keeps for Play (local)'s player: the Rig Builder
 /// noob's meshes and, signed in and online, your avatar (refreshed into
 /// the avatar cache, which an offline run plays from) with every asset it
-/// wears. Blocking (network). The note says whose avatar it is.
-pub(super) fn pack_seeds() -> (Vec<u64>, String) {
-    let mut ids = RigOptions::rig_builder_block().asset_ids();
+/// wears, and what those carry (a dynamic head's own meshes, see
+/// [`StudioAvatars::download`]). Blocking (network). The note says whose
+/// avatar it is.
+pub(super) fn pack_seeds() -> (Vec<AssetRef>, String) {
+    let mut seeds: Vec<AssetRef> = (RigOptions::rig_builder_block().asset_ids())
+        .into_iter()
+        .map(AssetRef::Id)
+        .collect();
     let avatars = StudioAvatars::new(Client::signed_in());
     if !avatars.client.is_signed_in() {
-        return (ids, t!("localrun2-pack-not-signed-in").to_owned());
+        return (seeds, t!("localrun2-pack-not-signed-in").to_owned());
     }
     let user = match avatars.client.whoami() {
         Ok(account) => account.id,
-        Err(err) => return (ids, t!("localrun2-pack-failed", why = err)),
+        Err(err) => return (seeds, t!("localrun2-pack-failed", why = err)),
     };
-    if let Err(why) = avatars.online(user) {
-        return (ids, t!("localrun2-pack-failed", why = why));
+    let fetched = match avatars.online(user) {
+        Ok(fetched) => fetched,
+        Err(why) => return (seeds, t!("localrun2-pack-failed", why = why)),
+    };
+    seeds.extend(fetched.avatar.assets.iter().map(|a| AssetRef::Id(a.id)));
+    for dom in fetched.worn.iter().filter_map(|w| w.dom.as_ref().ok()) {
+        seeds.extend(rbx_assets::refs::in_dom(dom));
     }
-    let worn = root()
-        .and_then(|root| fs::read(root.join(user.to_string()).join("avatar.json")).ok())
-        .and_then(|json| Avatar::from_json(&json).ok())
-        .map(|avatar| avatar.assets.iter().map(|a| a.id).collect::<Vec<_>>())
-        .unwrap_or_default();
-    ids.extend(worn);
-    (ids, t!("localrun2-pack-done").to_owned())
+    (seeds, t!("localrun2-pack-done").to_owned())
 }
 
 fn last_user() -> Option<u64> {
@@ -242,7 +245,7 @@ impl StudioAvatars {
                 let _ = fs::write(root.join("last_user"), user.to_string());
             }
         }
-        Ok(gather(avatar, |id| self.download(id)))
+        Ok(gather(avatar, |asset| self.download(asset)))
     }
 
     /// The avatar as the cache last saw it.
@@ -250,29 +253,43 @@ impl StudioAvatars {
         let dir = root()?.join(user.to_string());
         let avatar = Avatar::from_json(&fs::read(dir.join("avatar.json")).ok()?).ok()?;
         self.learn(&avatar);
-        Some(gather(avatar, |id| self.download(id)))
+        Some(gather(avatar, |asset| self.download(asset)))
     }
 
-    /// An asset by id: from the shared asset cache when it's there (an
-    /// id's content doesn't change; older builds kept avatar assets under
-    /// `avatars/assets/`, still read), else from Roblox, kept for next time.
-    fn download(&self, id: u64) -> Result<Vec<u8>, String> {
+    /// An asset, in the form Studio loads it (see
+    /// [`rbx_cloud::avatar_format`]): from the shared asset cache when it's
+    /// there (an id's content doesn't change; older builds kept avatar
+    /// assets under `avatars/assets/`, still read), else from Roblox, kept
+    /// for next time.
+    fn download(&self, asset: &AvatarAsset) -> Result<Vec<u8>, String> {
+        let id = asset.id;
+        let format = rbx_cloud::avatar_format(asset.asset_type.id);
         let cache = rbx_assets::AssetCache::new(None).ok();
-        if let Some(bytes) = cache.as_ref().and_then(|c| c.get_id(id)) {
+        if let Some(bytes) = cache.as_ref().and_then(|c| c.get_id_as(id, format)) {
             return Ok(bytes);
         }
-        let legacy = root().map(|root| root.join("assets").join(format!("{id}.rbxm")));
+        let legacy = root()
+            .filter(|_| format.is_none())
+            .map(|root| root.join("assets").join(format!("{id}.rbxm")));
         let bytes = match legacy.and_then(|file| fs::read(file).ok()) {
             Some(bytes) => bytes,
-            None => {
-                self.client
-                    .asset(id)
-                    .map_err(|err| format!("asset {id}: {err}"))?
-                    .bytes
-            }
+            None => match self.client.asset_as(id, format) {
+                Ok(content) => content.bytes,
+                // Offline with only the source kept: the head, if not its face.
+                Err(_) if format.is_some() => {
+                    return self.download(&AvatarAsset {
+                        asset_type: AssetType {
+                            id: 0,
+                            name: String::new(),
+                        },
+                        ..asset.clone()
+                    })
+                }
+                Err(err) => return Err(format!("asset {id}: {err}")),
+            },
         };
         if let Some(cache) = cache {
-            let _ = cache.put_id(id, &bytes);
+            let _ = cache.put_id_as(id, format, &bytes);
         }
         Ok(bytes)
     }
@@ -486,13 +503,13 @@ impl rbx_sim::Avatars for StudioAvatars {
         let id = u64::try_from(outfit_id).map_err(|_| format!("Outfit {outfit_id} not found"))?;
         let avatar = self.client.outfit(id).map_err(|err| err.to_string())?;
         self.learn(&avatar);
-        description_of(&gather(avatar, |id| self.download(id)))
+        description_of(&gather(avatar, |asset| self.download(asset)))
     }
 
     fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
         let root = *description.root_refs().first().ok_or("no description")?;
         let avatar = self.avatar_of(description, root);
-        let fetched = gather(avatar, |id| self.download(id));
+        let fetched = gather(avatar, |asset| self.download(asset));
         Ok(build(&fetched, Some(colors_of(description, root))))
     }
 }
