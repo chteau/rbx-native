@@ -86,7 +86,7 @@ pub(super) fn begin(dom: &WeakDom, only: Option<String>) -> Result<Step, String>
             None => "StarterGui has no ScreenGui to check".to_owned(),
         });
     }
-    let dom = dom.clone();
+    let dom = without_world(dom);
     let (sender, receiver) = channel();
     std::thread::Builder::new()
         .name("ui_check".into())
@@ -103,6 +103,34 @@ pub(super) fn progress(step: &Step) -> Option<JobOutcome> {
         Err(TryRecvError::Empty) => None,
         Err(TryRecvError::Disconnected) => Some(Err("ui_check stopped".to_owned())),
     }
+}
+
+/// A copy of `dom` with nothing in `Workspace` but its cameras (which a
+/// `ViewportFrame` may look through). A canvas is drawn with no scene behind
+/// it, yet building the viewer bakes every `SurfaceGui` in the world into a
+/// texture of its own on a device next to the viewport's: a few hundred signs
+/// took gigabytes and left the canvas' own target out of memory, so every
+/// readback failed.
+fn without_world(dom: &WeakDom) -> WeakDom {
+    let mut copy = dom.clone();
+    let workspace = copy
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| copy.get(*r).is_some_and(|i| i.class() == "Workspace"));
+    let Some(workspace) = workspace.and_then(|r| copy.get(r)) else {
+        return copy;
+    };
+    let world: Vec<Ref> = workspace
+        .children()
+        .iter()
+        .copied()
+        .filter(|r| copy.get(*r).is_some_and(|i| i.class() != "Camera"))
+        .collect();
+    for r in world {
+        copy.remove(r);
+    }
+    copy
 }
 
 fn screens(dom: &WeakDom, only: Option<&str>) -> Vec<Ref> {
@@ -350,55 +378,4 @@ fn sheet(rows: &[Vec<RgbaImage>]) -> RgbaImage {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rbx_dom::{UDim, UDim2, Variant};
-
-    fn udim2(xs: f32, xo: i32, ys: f32, yo: i32) -> Variant {
-        Variant::UDim2(UDim2 {
-            x: UDim {
-                scale: xs,
-                offset: xo,
-            },
-            y: UDim {
-                scale: ys,
-                offset: yo,
-            },
-        })
-    }
-
-    /// One button too small to tap and hanging off the right edge, one
-    /// fine button, and nothing else: the check names the first only.
-    #[test]
-    fn a_small_button_off_the_edge_is_reported() {
-        let mut dom = WeakDom::new();
-        let gui = dom.new_instance("StarterGui", "StarterGui", None);
-        let screen = dom.new_instance("ScreenGui", "Hud", Some(gui));
-        let bad = dom.new_instance("TextButton", "Tiny", Some(screen));
-        let _ = dom.set_property(bad, "Position", udim2(1.0, -10, 0.5, 0));
-        let _ = dom.set_property(bad, "Size", udim2(0.0, 30, 0.0, 30));
-        let good = dom.new_instance("TextButton", "Play", Some(screen));
-        let _ = dom.set_property(good, "Position", udim2(0.5, -100, 0.5, -30));
-        let _ = dom.set_property(good, "Size", udim2(0.0, 200, 0.0, 60));
-        let _ = dom.set_property(good, "TextSize", Variant::Float32(28.0));
-        let step = begin(&dom, None).expect("a screen to check");
-        let outcome = step
-            .recv_timeout(std::time::Duration::from_secs(120))
-            .expect("ui_check to finish")
-            .expect("ui_check to succeed");
-        let text = format!("{:?}", outcome[0]);
-        assert!(text.contains("Hud.Tiny: off_screen"), "{text}");
-        assert!(text.contains("Hud.Tiny: small_tap_target"), "{text}");
-        assert!(!text.contains("Hud.Play: off_screen"), "{text}");
-        assert!(!text.contains("Hud.Play: small_tap_target"), "{text}");
-        assert_eq!(outcome.len(), 2, "text and the contact sheet");
-    }
-
-    #[test]
-    fn no_screen_is_an_error() {
-        let mut dom = WeakDom::new();
-        dom.new_instance("StarterGui", "StarterGui", None);
-        assert!(begin(&dom, None).is_err());
-        assert!(begin(&dom, Some("Missing".into())).is_err());
-    }
-}
+mod tests;
