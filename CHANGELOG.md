@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Local Run keeps up in big places with lots of ProximityPrompts.** A city of about 100k anchored parts with a few thousand prompts in it ran the server at 4 to 10 Heartbeats a second, so game time crawled 6 to 14 times slower than real time (`task.wait(0.5)` took 3 seconds), even with every game script off. It wasn't the anchored parts: each client frame, our ProximityPrompt code checked every prompt in the workspace from Luau, a handful of engine calls each, and the server steps on the same thread. Now the engine cuts the list down to the prompts that could be in reach before the Luau looks, and that place runs at 60 Hz in real time again. Same fix for AI assistants on MCP: the server's whole tree was copied for them every frame, now it's copied once and then kept up to date with what changed. (@chteau)
+- **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams. (@chteau)
 
 ## v0.4.1
 
