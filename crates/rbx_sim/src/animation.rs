@@ -13,7 +13,7 @@ use std::sync::Arc;
 use rbx_animation::animator::{Animator, Event as TrackEvent, Prepared, TrackId};
 use rbx_animation::clip::{Clip, Priority};
 use rbx_animation::import::asset::{clip_from_model, content_id};
-use rbx_assets::{AssetCache, AssetFetcher};
+use rbx_assets::AssetFetcher;
 use rbx_dom::{CFrameData, Content, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
@@ -200,16 +200,13 @@ fn inner_animation(bytes: &[u8]) -> Option<u64> {
 
 /// An asset's bytes: the asset cache's, else the fetcher's, kept.
 fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Vec<u8>, String> {
-    let cache = AssetCache::new(None).ok();
     let bytes = match crate::replay::cached(fetcher.as_ref(), id) {
         Some(bytes) => bytes,
         None => {
             let fetcher = fetcher
                 .ok_or_else(|| format!("animation {id} is not cached and we are offline"))?;
             let bytes = fetcher.fetch_id(id).map_err(|e| e.to_string())?;
-            if let Some(cache) = &cache {
-                let _ = cache.put_id(id, &bytes);
-            }
+            crate::replay::keep_asset(&*fetcher, id, &bytes);
             bytes
         }
     };

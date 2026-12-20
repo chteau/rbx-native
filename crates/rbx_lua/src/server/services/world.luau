@@ -349,13 +349,15 @@ function MODEL.ScaleTo(model, scale)
 	host.raw_set(host.id(model), "ScaleFactor", scale)
 end
 
--- A model with nothing to move stays as it is.
+-- A model with no parts to move stays as it is, its WorldPivot too
+-- (recorded: an empty Model's WorldPivot is still at the origin after
+-- TranslateBy).
 function MODEL.TranslateBy(model, delta)
 	check(delta, "Vector3", 1)
-	local ok, pivot = pcall(model.GetPivot, model)
-	if ok then
-		model:PivotTo(pivot + delta)
+	if not model:FindFirstChildWhichIsA("BasePart", true) then
+		return
 	end
+	model:PivotTo(model:GetPivot() + delta)
 end
 
 local function players(model)

@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rbx_animation::import::asset::content_id;
-use rbx_assets::{AssetCache, AssetFetcher};
+use rbx_assets::AssetFetcher;
 use rbx_dom::editable::VIDEO_PICTURE;
 use rbx_dom::{Content, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
@@ -171,9 +171,7 @@ fn absolute_size(dom: &WeakDom, r: Ref) -> [f32; 2] {
 fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Movie, String> {
     let fetcher = fetcher.ok_or_else(|| format!("video {id} is not cached and we are offline"))?;
     let bytes = fetcher.fetch_id(id).map_err(|e| e.to_string())?;
-    if let Ok(cache) = AssetCache::new(None) {
-        let _ = cache.put_id(id, &bytes);
-    }
+    crate::replay::keep_asset(&*fetcher, id, &bytes);
     picture::demux(&bytes).map_err(|e| format!("video {id}: {e}"))
 }
 

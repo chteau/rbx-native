@@ -537,6 +537,52 @@ pub fn set_attribute(
     Some(blob(count, body, value))
 }
 
+/// What a client's attributes become when the server's blob for the same
+/// instance goes from `old` to `new`: Roblox replicates attributes one at a
+/// time, so only the entries the server changed, added or removed reach the
+/// client, and one a client's own script set (which never replicates up)
+/// stays. `old` is `None` when the client hasn't seen the server's blob
+/// yet: then nothing counts as removed. `None` when a blob can't be read.
+pub fn merge_replicated(
+    client: Option<&Variant>,
+    old: Option<&Variant>,
+    new: Option<&Variant>,
+) -> Option<Variant> {
+    let entries = |v: Option<&Variant>| match v {
+        Some(v) => split_entries(v),
+        None => Some(Vec::new()),
+    };
+    let kind = client.or(new);
+    let (mine, old, new) = (entries(client)?, entries(old)?, entries(new)?);
+    let raw_in = |list: &[(String, Variant, Vec<u8>)], name: &str| {
+        list.iter()
+            .find(|(n, _, _)| n == name)
+            .map(|(_, _, raw)| raw.clone())
+    };
+    let mut out: Vec<(String, Vec<u8>)> = mine
+        .iter()
+        .filter(|(name, _, _)| {
+            // Removed on the server since it was last sent.
+            !(raw_in(&old, name).is_some() && raw_in(&new, name).is_none())
+        })
+        .map(|(name, _, raw)| (name.clone(), raw.clone()))
+        .collect();
+    for (name, _, raw) in &new {
+        if raw_in(&old, name).as_ref() == Some(raw) {
+            continue;
+        }
+        match out.iter_mut().find(|(n, _)| n == name) {
+            Some(entry) => entry.1 = raw.clone(),
+            None => out.push((name.clone(), raw.clone())),
+        }
+    }
+    let body = out
+        .iter()
+        .flat_map(|(_, raw)| raw.iter().copied())
+        .collect();
+    Some(blob(out.len() as u32, body, kind))
+}
+
 /// The blob of only those entries of `value` that `keep` picks, by index
 /// into its entries (see [`split_entries`]); `None` when it can't be read.
 pub fn keep_entries(
