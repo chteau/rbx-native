@@ -140,6 +140,26 @@ impl Plan {
         seen
     }
 
+    /// `part`'s faces, placed by `model` now, the part having only moved:
+    /// what a face projects is measured in the part's own box, so where
+    /// the part stands is all that changed about them.
+    pub(crate) fn move_faces(&mut self, part: Ref, model: Mat4) -> Vec<(AssetRef, FaceInstance)> {
+        let Some(&held) = self.held.get(&part) else {
+            return Vec::new();
+        };
+        let Some(at) = self.faces.iter().position(|planned| planned.part == part) else {
+            return Vec::new();
+        };
+        let end = (at + held).min(self.faces.len());
+        self.faces[at..end]
+            .iter_mut()
+            .map(|planned| {
+                planned.face.model = model;
+                (planned.reference.clone(), planned.face)
+            })
+            .collect()
+    }
+
     /// Swaps one part's faces for `faces`, in the place its old ones held.
     ///
     /// In place, not appended: the order the faces are planned in is the order

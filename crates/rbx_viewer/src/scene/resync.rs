@@ -6,7 +6,8 @@ mod pieces;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use rbx_dom::{Ref, WeakDom};
+use glam::Mat4;
+use rbx_dom::{CFrameData, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::patch::{Assets, Replanned};
@@ -394,6 +395,39 @@ impl Scene {
         if standing_still != old {
             return None;
         }
+        self.file_mesh_plan.poses.track(dom, referent);
+        self.parts[index] = part;
+        self.note_extent(Some(&old), Some(&part));
+        Some(PartSync {
+            drawn: Drawn::Box(part),
+            dropped: 0..0,
+        })
+    }
+
+    /// [`Scene::move_part`] for a part whose `CFrame` is all that changed
+    /// since it was last built, as a running game's motion between two of
+    /// its steps is: placed at `cframe` without reading the DOM again.
+    /// `None` where the part is not one plain box of this scene.
+    pub(crate) fn move_box(
+        &mut self,
+        dom: &WeakDom,
+        referent: Ref,
+        cframe: &CFrameData,
+    ) -> Option<PartSync> {
+        let (Some(index), 0) = self.standing_of(referent) else {
+            return None;
+        };
+        let old = self.parts[index];
+        if old.suppressed {
+            return None;
+        }
+        let transform = super::cframe_matrix(cframe)
+            * Mat4::from_translation(old.offset)
+            * Mat4::from_scale(old.size);
+        if !transform.is_finite() {
+            return None;
+        }
+        let part = Part { transform, ..old };
         self.file_mesh_plan.poses.track(dom, referent);
         self.parts[index] = part;
         self.note_extent(Some(&old), Some(&part));

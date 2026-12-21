@@ -161,6 +161,10 @@ pub(crate) struct Part {
     /// `transform`. Kept apart from it because a `Texture`'s studs-per-tile is a
     /// physical length along the part, which a full matrix no longer spells out.
     size: Vec3,
+    /// Where the unit mesh sits in the part's own frame (a `SpecialMesh`'s
+    /// `Offset`), the rest of what `transform` folds in besides `CFrame`,
+    /// kept so a part only moved is placed again without re-reading it.
+    offset: Vec3,
     /// Which box in the picture this is: the DOM instance it stands in for,
     /// so a later-resolved file mesh can find and hide it instead of drawing
     /// both on top of each other, plus which piece of that instance it is
@@ -1108,6 +1112,7 @@ pub(super) fn assemble_part(
         },
         casts_shadow: casts_shadow(properties),
         size: geometry.size,
+        offset: geometry.offset,
         id,
         suppressed: false,
         isolated_out: false,

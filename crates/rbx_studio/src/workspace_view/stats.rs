@@ -30,6 +30,14 @@ pub(super) struct Stats {
     upload: AtomicU64,
     /// Steps of a running game taken off its feed (`pump::feed`).
     poses: AtomicU64,
+    /// The last upload on its own, not a total: the render thread reads it to
+    /// charge the whole round trip to the frame rate manager, and a running
+    /// average over a window it never resets would lag a level change.
+    latest_upload: AtomicU64,
+    /// When the last new picture was painted, in nanoseconds since the
+    /// shared start; zero before the first. The render thread keeps its
+    /// own beat in step with it, see `pump::phase`.
+    painted: AtomicU64,
     /// Nanoseconds since the last line was printed, against a start the whole
     /// process shares so both threads can read the same clock without one.
     opened: AtomicU64,
@@ -90,6 +98,9 @@ impl Stats {
     /// window's atlas texture: `took` is that paint, the UI thread's share of
     /// a frame (see the viewport's own canvas in `WorkspaceView::render`).
     pub(super) fn uploaded(&self, took: Duration) {
+        self.latest_upload.store(nanos(took), Ordering::Relaxed);
+        self.painted
+            .store(nanos(started().elapsed()).max(1), Ordering::Relaxed);
         if !self.sampling() {
             return;
         }
@@ -101,6 +112,23 @@ impl Stats {
     pub(super) fn posed(&self, steps: u32) {
         if steps > 0 && self.sampling() {
             self.poses.fetch_add(u64::from(steps), Ordering::Relaxed);
+        }
+    }
+
+    /// What the UI thread last spent turning a frame into an image.
+    ///
+    /// One frame behind by construction, the upload of a frame happens after
+    /// the render thread has asked for the next one, which is close enough for
+    /// a decision taken over a second of them.
+    pub(super) fn last_upload(&self) -> Duration {
+        Duration::from_nanos(self.latest_upload.load(Ordering::Relaxed))
+    }
+
+    /// When the UI thread last painted a new picture.
+    pub(super) fn last_paint(&self) -> Option<Instant> {
+        match self.painted.load(Ordering::Relaxed) {
+            0 => None,
+            at => Some(started() + Duration::from_nanos(at)),
         }
     }
 

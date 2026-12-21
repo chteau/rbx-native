@@ -297,6 +297,11 @@ fn find<'a>(
 /// `Scene::resolve_materials`), a frame's parts pointing at the same
 /// layers the workspace's do, and its meshes (see
 /// `Scene::resolve_viewport_meshes`).
+/// Whether [`each_viewport`] would find anything under `node`.
+pub(in crate::scene::gui) fn holds_viewport(node: &super::Node) -> bool {
+    node.viewport.is_some() || node.children.iter().any(holds_viewport)
+}
+
 pub(in crate::scene::gui) fn each_viewport(
     node: &mut super::Node,
     apply: &mut impl FnMut(&mut Viewport),

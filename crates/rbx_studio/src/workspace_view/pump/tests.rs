@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use std::time::Instant;
 
-use super::{coalesce, deadline, due_pose, step, Command};
+use super::{coalesce, deadline, due_pose, phase, step, Command};
 
 const INTERVAL: Duration = Duration::from_millis(13);
 
@@ -43,6 +43,28 @@ fn a_frame_that_ran_long_gives_up_on_the_beat_it_missed() {
     let started = Instant::now();
     let late = started + Duration::from_secs(1);
     assert_eq!(deadline(started, INTERVAL, late), late);
+}
+
+// Handed over late in the UI thread's beat, the next picture is drawn a
+// little earlier, and the beat settles where pictures land just after a
+// paint, one between every two paints.
+#[test]
+fn the_beat_settles_just_after_the_ui_threads_paints() {
+    let due = Instant::now() + Duration::from_secs(1);
+    assert_eq!(phase(due, INTERVAL, due, None), due);
+    let painted = due - INTERVAL * 2;
+    let mut handed = painted + INTERVAL * 2 / 3;
+    for _ in 0..60 {
+        let next = phase(due, INTERVAL, handed, Some(painted));
+        handed = match next >= due {
+            true => handed + (next - due),
+            false => handed - (due - next),
+        };
+    }
+    let at = handed.duration_since(painted).as_secs_f64() % INTERVAL.as_secs_f64();
+    assert!((at / INTERVAL.as_secs_f64() - 0.1).abs() < 0.01, "{at}");
+    // A paint long ago says nothing about the beat now.
+    assert_eq!(phase(due, INTERVAL, due, Some(due - INTERVAL * 20)), due);
 }
 
 // Still orbiting: `Headless::pose` reports `None`, so there is nothing to sync.

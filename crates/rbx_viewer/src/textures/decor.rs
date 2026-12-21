@@ -353,4 +353,47 @@ mod tests {
 
         assert!(decor.groups.is_empty());
     }
+
+    /// Moving a part's planned faces lands them where reading them again
+    /// for the part's new place would: a projection is measured in the
+    /// part's own box, so only where it stands changes.
+    #[test]
+    fn faces_moved_with_their_part_match_faces_read_again() {
+        let mut dom = rbx_dom::WeakDom::new();
+        let workspace = dom.new_instance("Workspace", "Workspace", None);
+        let wall = dom.new_instance("Part", "Wall", Some(workspace));
+        let other = dom.new_instance("Part", "Other", Some(workspace));
+        for (class, parent) in [("Decal", wall), ("Texture", wall), ("Decal", other)] {
+            let made = dom.new_instance(class, class, Some(parent));
+            let image = rbx_dom::Variant::String("rbxassetid://9".into());
+            dom.set_property(made, "Texture", image).unwrap();
+        }
+        let database = rbx_reflection::ReflectionDatabase::embedded();
+        let size = Vec3::new(8.0, 4.0, 1.0);
+        let placed = |model: Mat4| Placement {
+            kind: ShapeKind::Box,
+            model: model * Mat4::from_scale(size),
+            size,
+        };
+        let from = placed(Mat4::IDENTITY);
+        let to = placed(Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::X * 5.0));
+        let mut plan = Plan::default();
+        for part in [wall, other] {
+            plan.replace_faces(part, crate::textures::faces(&dom, &database, part, &from));
+        }
+
+        let moved = plan.move_faces(wall, to.model);
+
+        assert_eq!(moved, crate::textures::faces(&dom, &database, wall, &to));
+        let listed: Vec<_> = (plan.faces.iter())
+            .map(|planned| (planned.reference.clone(), planned.face))
+            .collect();
+        let expected = [
+            crate::textures::faces(&dom, &database, wall, &to),
+            crate::textures::faces(&dom, &database, other, &from),
+        ]
+        .concat();
+        assert_eq!(listed, expected);
+        assert!(plan.move_faces(Ref::new(99), to.model).is_empty());
+    }
 }

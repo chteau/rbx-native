@@ -11,8 +11,9 @@
 //! an undo hands over the very log its mutation produced against the restored
 //! tree and the mirror ends up restored too.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use super::WeakDom;
 use crate::change::Change;
@@ -20,6 +21,9 @@ use crate::instance::Instance;
 use crate::prop_name::PropName;
 use crate::reference::Ref;
 use crate::variant::Variant;
+
+/// The values a [`Held::Motion`] snapshot carries.
+type Moved = Arc<[(PropName, Variant)]>;
 
 /// One instance as the DOM that produced a change log holds it now, with the
 /// parent it hangs under, or its absence, or only where it moved to.
@@ -87,10 +91,10 @@ impl WeakDom {
     /// its siblings rather than at the end.
     pub fn snapshot(&self, changes: &[Change]) -> Vec<Snapshot> {
         let mut wanted = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         // Of those, the ones the log did more to than move, see
         // `Held::Motion`.
-        let mut whole = HashSet::new();
+        let mut whole = HashSet::default();
         let mut want = |referent: Ref, moved: bool| {
             if !moved {
                 whole.insert(referent);
@@ -170,18 +174,18 @@ impl WeakDom {
         // and only where it ended up is worth hanging it; one taken out by
         // an early log and put back by a later one is there.
         let mut order = Vec::with_capacity(snapshots.len());
-        let mut last: HashMap<Ref, Snapshot> = HashMap::with_capacity(snapshots.len());
-        let mut moves: HashMap<Ref, Vec<(PropName, Variant)>> = HashMap::new();
+        let mut last: HashMap<Ref, Snapshot> = HashMap::default();
+        // In the order handed; `cut` says where an instance was last handed
+        // whole, which voids the moves handed for it before that.
+        let mut moves: Vec<(Ref, Moved)> = Vec::new();
+        let mut cut: HashMap<Ref, usize> = HashMap::default();
         for snapshot in snapshots {
             let referent = snapshot.referent;
             if let Held::Motion(values) = snapshot.held {
-                moves
-                    .entry(referent)
-                    .or_default()
-                    .extend(values.iter().cloned());
+                moves.push((referent, values));
                 continue;
             }
-            moves.remove(&referent);
+            cut.insert(referent, moves.len());
             if last.insert(referent, snapshot).is_none() {
                 order.push(referent);
             }
@@ -216,13 +220,16 @@ impl WeakDom {
         for referent in absent {
             self.mirror_absent(referent);
         }
-        for (referent, values) in moves {
+        for (at, (referent, values)) in moves.into_iter().enumerate() {
+            if cut.get(&referent).is_some_and(|&from| at < from) {
+                continue;
+            }
             let Some(instance) = self.instances.get_mut(&referent) else {
                 continue;
             };
             let properties = Arc::make_mut(instance).properties_mut();
-            for (name, value) in values {
-                properties.insert(name, value);
+            for (name, value) in values.iter() {
+                properties.insert(*name, value.clone());
             }
         }
     }
@@ -464,8 +471,11 @@ mod tests {
         dom.set_parent(a, Some(fixture.storage));
         let log = dom.take_changes();
         let snapshots = dom.snapshot(&log);
-        let named: HashSet<Ref> = snapshots.iter().map(|s| s.referent).collect();
-        assert_eq!(named, HashSet::from([a, fixture.model, fixture.storage]));
+        let named: std::collections::HashSet<Ref> = snapshots.iter().map(|s| s.referent).collect();
+        assert_eq!(
+            named,
+            std::collections::HashSet::from([a, fixture.model, fixture.storage])
+        );
     }
 
     // A consumer that fell behind takes several logs' snapshots as one

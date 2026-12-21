@@ -12,6 +12,7 @@
 //! [`Rebuild`] end in a reload.
 
 mod pending;
+mod posed;
 
 use rbx_assets::AssetRef;
 use rbx_dom::{Change, Ref, WeakDom};
@@ -44,10 +45,15 @@ impl Headless {
     /// before hitting such a change is simply overtaken by the rebuild.
     pub fn apply_changes(&mut self, dom: &WeakDom, changes: &[Change]) -> Result<Applied, String> {
         let touched = fold(changes);
+        let ran = self.patcher(dom).run(&touched);
+        self.patched(dom, ran)
+    }
+
+    fn patcher<'a>(&'a mut self, dom: &'a WeakDom) -> Patcher<'a> {
         let known_layers = self
             .offscreen
             .with_renderer(|renderer, _, _| renderer.material_layers());
-        let mut patcher = Patcher {
+        Patcher {
             dom,
             database: &self.database,
             roles: &mut self.roles,
@@ -60,8 +66,17 @@ impl Headless {
             gui_owed: &mut self.gui_owed,
             clothing_owed: &mut self.clothing_owed,
             pending: Pending::default(),
-        };
-        match patcher.run(&touched) {
+        }
+    }
+
+    /// What a patch that ran (`ran`) leaves to do: the new extent taken
+    /// up, or the reload it could not do without.
+    fn patched(
+        &mut self,
+        dom: &WeakDom,
+        ran: Result<Option<Bounds>, Rebuild>,
+    ) -> Result<Applied, String> {
+        match ran {
             Ok(bounds) => {
                 self.redress();
                 if let Some(bounds) = bounds {
@@ -493,6 +508,18 @@ impl Patcher<'_> {
         // image landing later would re-assemble at the placement this
         // part had when the file was read.
         self.loaded.replan_faces(self.dom, self.database, referent);
+        self.follow(referent, with_children, None)
+    }
+
+    /// What follows a part to where it stands now, its own faces' plan
+    /// aside. `faces` are its faces as they now project, where the caller
+    /// already has them.
+    fn follow(
+        &mut self,
+        referent: Ref,
+        with_children: bool,
+        faces: Option<Vec<(AssetRef, textures::FaceInstance)>>,
+    ) -> Result<(), Rebuild> {
         self.pending.parts = true;
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
@@ -510,7 +537,7 @@ impl Patcher<'_> {
             self.pending.effect(crate::scene::EffectKind::Adornments);
         }
         if with_children {
-            self.sync_children(referent)?;
+            self.sync_children(referent, faces)?;
         }
         Ok(())
     }
@@ -595,14 +622,17 @@ impl Patcher<'_> {
         }
     }
 
-    fn sync_children(&mut self, referent: Ref) -> Result<(), Rebuild> {
+    fn sync_children(
+        &mut self,
+        referent: Ref,
+        mut faces: Option<Vec<(AssetRef, textures::FaceInstance)>>,
+    ) -> Result<(), Rebuild> {
         let dom = self.dom;
         let Some(instance) = dom.get(referent) else {
             return Ok(());
         };
         // `sync_part` has just replanned this part's faces, so its decals
         // only need projecting again, from one reading of the lot.
-        let mut faces = None;
         for &child in instance.children() {
             let Some(instance) = dom.get(child) else {
                 continue;

@@ -307,6 +307,16 @@ impl Loaded {
             .collect()
     }
 
+    /// [`Loaded::replan_faces`] for a part only moved, to `model`: its faces
+    /// as they now project, none where it held none.
+    pub(crate) fn move_faces(
+        &mut self,
+        part: Ref,
+        model: glam::Mat4,
+    ) -> Vec<(AssetRef, textures::FaceInstance)> {
+        self.decor_plan.move_faces(part, model)
+    }
+
     /// Re-reads every `Decal`/`Texture` hanging off `part` into the decor
     /// plan, against the placement this scene now draws that part at,
     /// keeping the plan in step the way `Renderer::sync_part` keeps the GPU

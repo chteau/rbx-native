@@ -210,8 +210,10 @@ pub(crate) struct Screen {
     /// A `UIPadding` child of a `ScreenGui`: it pads the screen's canvas
     /// as it would a frame's (live: a game's HUD with 2% bottom padding).
     pub(in crate::scene::gui) padding: Option<super::constraints::Padding>,
-    pub(in crate::scene::gui) roots: Vec<Node>,
-    pub(in crate::scene::gui) groups: Vec<Group>,
+    /// Shared: the renderer keeps the trees it draws, and a GUI re-plan
+    /// hands it every one again, almost all of them unchanged.
+    pub(in crate::scene::gui) roots: Arc<Vec<Node>>,
+    pub(in crate::scene::gui) groups: Arc<Vec<Group>>,
 }
 
 impl Screen {
@@ -232,7 +234,11 @@ impl Screen {
 
     /// Every `ViewportFrame` on the screen, see `viewport::each_viewport`.
     pub(crate) fn viewports(&mut self, apply: &mut impl FnMut(&mut Viewport)) {
-        for root in &mut self.roots {
+        // Looked for first: a tree with none is left shared.
+        if !self.roots.iter().any(viewport::holds_viewport) {
+            return;
+        }
+        for root in Arc::make_mut(&mut self.roots) {
             viewport::each_viewport(root, apply);
         }
     }
