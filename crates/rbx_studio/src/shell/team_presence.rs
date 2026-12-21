@@ -20,6 +20,7 @@ mod panel;
 mod viewport;
 
 pub(super) use hooks::PresenceMark;
+pub(super) use panel::avatar;
 
 use std::time::Instant;
 

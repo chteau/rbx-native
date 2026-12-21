@@ -143,7 +143,16 @@ impl Shell {
         self.viewport
             .update(cx, |viewport, _| viewport.set_canvas(canvas));
         match self.document {
-            Document::Viewport => self.viewport(window, cx).into_any_element(),
+            Document::Viewport => v_flex()
+                .size_full()
+                .child(self.viewport_strip(cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.viewport(window, cx)),
+                )
+                .into_any_element(),
             Document::Scripts => self.script_editor(window, cx).into_any_element(),
             Document::UiEditor => self.ui_editor(window, cx),
             Document::Animation => self.animation_editor(window, cx),

@@ -73,6 +73,7 @@ mod permissions;
 mod pivot;
 mod place_merge;
 mod play;
+mod play_bar;
 mod play_sandbox;
 mod playtests;
 mod plugins;
@@ -167,6 +168,7 @@ mod update_planning;
 mod video_upload;
 mod view_snap;
 mod viewport_dock;
+mod viewport_strip;
 mod wally_dock;
 mod wally_sync;
 mod workspace;
@@ -2791,9 +2793,9 @@ impl Render for Shell {
 }
 
 impl Shell {
-    /// The title bar, the menu strip, the places and document tabs, the
-    /// toolbars docked above the document and the replay bar: one cached
-    /// region, see `shell::part_view`.
+    /// The title bar, the menu strip, the places, the play bar, the
+    /// ribbon and toolbars docked on top, the document tabs and the replay
+    /// bar, Studio's order: one cached region, see `shell::part_view`.
     fn top_region(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let registry = self.toolbar_registry();
         let top_bars = self.bars_across(BarPlace::Top, &registry, cx);
@@ -2803,8 +2805,9 @@ impl Shell {
             .children(self.credential_notice(cx))
             .child(crate::menu_bar::bar(&self.menu_bar))
             .children(self.places_bar(cx))
-            .child(self.document_tabs(cx))
+            .child(self.play_bar(cx))
             .children(top_bars)
+            .child(self.document_tabs(cx))
             .children(self.replay_bar(window, cx))
             .into_any_element()
     }

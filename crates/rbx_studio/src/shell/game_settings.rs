@@ -110,6 +110,15 @@ impl Shell {
         self.show_game_settings(Tab::BasicInfo, cx);
     }
 
+    /// Game Settings on Permissions, where people are added as editors or
+    /// players: the play bar's Share.
+    pub(crate) fn open_game_sharing(&mut self, cx: &mut Context<Self>) {
+        if self.offline_refuses(t!("gamesettings-window-title"), cx) {
+            return;
+        }
+        self.show_game_settings(Tab::Permissions, cx);
+    }
+
     /// Game Settings on the experience's page or the place's.
     pub(crate) fn configure_game(&mut self, page: crate::cli::Configure, cx: &mut Context<Self>) {
         let tab = match page {

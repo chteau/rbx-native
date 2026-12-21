@@ -2546,12 +2546,10 @@ mod tests {
         use crate::shell::ribbon::{test_tile_order, TestTile};
         assert!(!crate::beta::enabled("local-run"));
 
+        let modes = crate::shell::play_bar::TestMode::ALL;
+        assert_eq!(modes.len(), 4, "Play, Play Here, Run, Server & Clients");
         let tiles = test_tile_order();
         for tile in [
-            TestTile::Play,
-            TestTile::Stop,
-            TestTile::PlayHere,
-            TestTile::ServerClients,
             TestTile::Replay,
             TestTile::Players,
             TestTile::Data,

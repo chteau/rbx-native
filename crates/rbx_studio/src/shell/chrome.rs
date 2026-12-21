@@ -196,22 +196,6 @@ impl Shell {
     /// the only minimize/maximize/close there are.
     pub(super) fn topbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.title.clone();
-        // Collaborators' faces sit just left of the window buttons, outside
-        // the block the title is centred against, so the title stays put.
-        let presence = self.presence_strip(cx);
-        let offline = offline_indicator(cx);
-        let strip = (presence.is_some() || offline.is_some()).then(|| {
-            h_flex()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right(WINDOW_ACTIONS_WIDTH + px(8.))
-                .gap(px(8.))
-                .items_center()
-                .children(offline)
-                .children(presence)
-        });
-
         topbar_frame(title).child(
             h_flex()
                 .relative()
@@ -219,7 +203,6 @@ impl Shell {
                 .w(WINDOW_ACTIONS_WIDTH)
                 .h_full()
                 .justify_end()
-                .children(strip)
                 .child(window_button(
                     &self.tab_order.claim(cx),
                     "window-minimize",
@@ -259,7 +242,7 @@ impl Shell {
 
 /// The editor's [`offline_pill`]: a click opens Settings › Account, where
 /// the switch is.
-fn offline_indicator(cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub(super) fn offline_indicator(cx: &mut Context<Shell>) -> Option<AnyElement> {
     let shell = cx.entity().downgrade();
     offline_pill(move |_, cx| {
         let _ = shell.update(cx, |shell, cx| shell.open_settings_on("account", cx));

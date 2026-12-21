@@ -210,6 +210,8 @@ pub(super) struct Play {
     gpui_window: Option<gpui_kit::WindowId>,
     /// The running server's `game.JobId`, once its hello arrived.
     pub(super) job_id: Option<String>,
+    /// What the bar's Play button starts (`play_bar`).
+    pub(super) mode: super::play_bar::TestMode,
     /// The Client/Server views of the running game (`play::live`).
     pub(super) live: live::Live,
     /// The scripts debugged in this test (`play::debug`).
@@ -271,6 +273,7 @@ impl Play {
             origin_said: false,
             main_window: None,
             gpui_window: None,
+            mode: Default::default(),
             live: live::Live::new(),
             debug: debug::PlayDebug::default(),
             window_handle: None,
