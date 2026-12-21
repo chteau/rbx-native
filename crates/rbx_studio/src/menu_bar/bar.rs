@@ -354,7 +354,15 @@ impl MenuBar {
                     .compact()
                     .ghost()
                     .tab_stop(false)
-                    .label(name)
+                    // A child rather than `label`: the kit's small button
+                    // sets a text size of its own, bigger than the chrome's.
+                    .accessibility_label(name.clone())
+                    .child(
+                        div()
+                            .text_size(tokens::text_sm())
+                            .line_height(tokens::line_sm())
+                            .child(name),
+                    )
                     .selected(open)
                     .on_mouse_down(
                         MouseButton::Left,
