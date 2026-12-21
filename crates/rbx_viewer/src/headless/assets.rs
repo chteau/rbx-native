@@ -71,7 +71,7 @@ impl Headless {
         self.warnings.extend(settled.warnings);
         self.landed.extend(settled.references);
         if self.landed.is_empty() {
-            return false;
+            return self.redress();
         }
         // Everything is in: this is the landing that finishes the place, and
         // holding it back would leave the last assets out of the picture for
@@ -89,16 +89,46 @@ impl Headless {
         // touched on the way out: nothing was swapped in, so the next batch
         // that matters must not be held back on this one's account.
         if !self.loaded.wants_any(&landed) {
-            return false;
+            return self.redress();
         }
 
         let began = Instant::now();
-        let warnings = self.loaded.resolve_landed(&mut self.resident, &landed);
-        self.warnings.extend(warnings);
+        // Clothing owed a join takes the whole resolve, which covers what
+        // landed too.
+        let warnings = match std::mem::take(&mut self.clothing_owed) {
+            true => self.loaded.resolve(&mut self.resident),
+            false => self.loaded.resolve_landed(&mut self.resident, &landed),
+        };
+        for warning in warnings {
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
+        }
         self.offscreen.reload(self.loaded.world(), &self.view);
         self.uploaded_material_layers = self.loaded.scene().materials().layers();
         self.meshes_changed = true;
         // Counted from the swap's end: the rest is time given to frames.
+        self.swapped = Instant::now();
+        self.swap_cost = self.swapped.duration_since(began);
+        true
+    }
+
+    /// Joins the clothing a patch left owed (see `clothing_owed`) once the
+    /// last swap-in has rested as long as its cost asks. On a place with a
+    /// crowd of dressed characters spawning, that join is the whole place's
+    /// resolve and upload on every batch, and run back to back it held the
+    /// render thread for seconds, frames and `screen_capture` with it.
+    /// `true` when the frame changed.
+    pub(super) fn redress(&mut self) -> bool {
+        if !self.clothing_owed || self.swapped.elapsed() < swap_wait(self.swap_cost, true) {
+            return false;
+        }
+        self.clothing_owed = false;
+        let began = Instant::now();
+        let _ = self.loaded.resolve(&mut self.resident);
+        self.offscreen.reload(self.loaded.world(), &self.view);
+        self.uploaded_material_layers = self.loaded.scene().materials().layers();
+        self.meshes_changed = true;
         self.swapped = Instant::now();
         self.swap_cost = self.swapped.duration_since(began);
         true
@@ -124,10 +154,13 @@ impl Headless {
     /// streamed load has finished arriving, and an idle host's cue that
     /// [`Headless::tick`] still has something to collect, so it can stop
     /// ticking once this reaches zero. Landings held back for their swap-in
-    /// (see [`SWAP_REST`]) count as one more: they are not in the picture
-    /// yet, and only another tick puts them there.
+    /// (see [`SWAP_REST`]) count as one more, and so does clothing waiting
+    /// for its join: they are not in the picture yet, and only another tick
+    /// puts them there.
     pub fn assets_in_flight(&self) -> usize {
-        self.resident.in_flight() + usize::from(!self.landed.is_empty())
+        self.resident.in_flight()
+            + usize::from(!self.landed.is_empty())
+            + usize::from(self.clothing_owed)
     }
 
     /// [`Headless::tick`]'s asset half on its own, without advancing the

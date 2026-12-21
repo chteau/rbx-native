@@ -589,6 +589,34 @@ fn a_backed_image_fills_its_empty_texels_with_what_shows_through() {
     assert_eq!(backed(&texture, Backing::Image, red, &mut images), texture);
 }
 
+/// Far more tinted copies in use than the cache's spare room are all kept:
+/// a heavy place draws hundreds, and dropping them whenever the cap was
+/// reached made every resolve blend each of them again.
+#[test]
+fn tinted_copies_in_use_are_never_blended_twice() {
+    let texture = AssetRef::Thumb("see-through".to_string());
+    let source = Arc::new(Image {
+        width: 1,
+        height: 1,
+        pixels: vec![0, 0, 0, 0],
+    });
+    let tints: Vec<[f32; 3]> = (0..3 * MOST_DERIVED)
+        .map(|i| [i as f32 / 1000.0, 0.5, 0.5])
+        .collect();
+    let resolve = || {
+        let mut images = HashMap::from([(texture.clone(), source.clone())]);
+        for tint in &tints {
+            backed(&texture, Backing::Color, *tint, &mut images);
+        }
+        images
+    };
+    let first = resolve();
+    let again = resolve();
+    for (key, image) in &first {
+        assert!(Arc::ptr_eq(image, &again[key]), "{key:?} was blended again");
+    }
+}
+
 /// A script's `EditableMesh` as the VM publishes it.
 struct Built(rbx_dom::editable::Triangles);
 

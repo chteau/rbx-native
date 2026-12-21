@@ -72,10 +72,26 @@ fn nothing_moves_before_the_warm_up_is_over() {
     assert_eq!(trail.first(), Some(&17));
 }
 
+/// A GPU-bound machine: each level costs its share of the top one's
+/// `top` frames, so every step down buys something.
+fn bound(top: f32) -> impl Fn(u8) -> f32 {
+    move |level| top * f32::from(level) / f32::from(QualityLevel::MAX)
+}
+
+/// Above 12 the frames are 20 % to 44 % over budget, rising with the level;
+/// 12 and below leaves 15 % of the budget spare, not enough to climb back.
+fn over_above_twelve(level: u8) -> f32 {
+    if level > 12 {
+        1.2 + 0.03 * f32::from(level - 13)
+    } else {
+        0.85
+    }
+}
+
 #[test]
 fn a_machine_over_budget_walks_down_one_level_at_a_time() {
     let mut manager = FrameRateManager::new(TARGET_HZ);
-    let trail = feed(&mut manager, Duration::from_secs(4), 1.5);
+    let trail = drive(&mut manager, Duration::from_secs(4), bound(1.5));
 
     assert_eq!(trail.first(), Some(&20));
     for pair in trail.windows(2) {
@@ -88,16 +104,18 @@ fn a_machine_over_budget_walks_down_one_level_at_a_time() {
 #[test]
 fn a_machine_far_over_budget_falls_four_levels_at_a_time() {
     let mut manager = FrameRateManager::new(TARGET_HZ);
-    let trail = feed(&mut manager, Duration::from_secs(5), 3.0);
+    let trail = drive(&mut manager, Duration::from_secs(10), bound(6.0));
 
-    assert_eq!(trail, vec![17, 13, 9, 5, 1], "{trail:?}");
+    assert_eq!(trail[..4], [17, 13, 9, 5], "{trail:?}");
 }
 
 // Nothing ever asks the renderer for a level it has no profile for.
 #[test]
 fn a_machine_that_never_catches_up_stops_at_the_bottom_level() {
     let mut manager = FrameRateManager::new(TARGET_HZ);
-    let trail = feed(&mut manager, Duration::from_secs(60), 3.0);
+    let trail = drive(&mut manager, Duration::from_secs(60), |level| {
+        1.2 + bound(3.0)(level)
+    });
 
     assert_eq!(trail.last(), Some(&QualityLevel::MIN));
     assert_eq!(manager.level(), QualityLevel::MIN);
@@ -106,9 +124,7 @@ fn a_machine_that_never_catches_up_stops_at_the_bottom_level() {
 
 #[test]
 fn a_machine_settles_at_the_level_it_can_hold_and_stays_there() {
-    // Everything above 12 costs it 40 % more than it has; 12 and below leaves it
-    // 15 % of the budget spare, not enough headroom to climb back.
-    let cost = |level: u8| if level > 12 { 1.4 } else { 0.85 };
+    let cost = over_above_twelve;
 
     let mut manager = FrameRateManager::new(TARGET_HZ);
     let walked = drive(&mut manager, Duration::from_secs(20), cost);
@@ -137,13 +153,7 @@ fn an_alternating_machine_does_not_flap() {
 #[test]
 fn a_machine_far_under_budget_climbs_four_levels_at_a_time() {
     let mut manager = FrameRateManager::new(TARGET_HZ);
-    drive(&mut manager, Duration::from_secs(20), |level| {
-        if level > 12 {
-            1.4
-        } else {
-            0.85
-        }
-    });
+    drive(&mut manager, Duration::from_secs(20), over_above_twelve);
     assert_eq!(manager.level(), 12);
 
     let climbed = feed(&mut manager, Duration::from_secs(60), 0.1);
@@ -211,7 +221,13 @@ fn an_impossible_target_still_yields_a_usable_budget() {
 // room for one level's worth of detail are not room for that.
 #[test]
 fn the_low_end_level_is_left_only_with_room_for_four_times_the_pixels() {
-    let cost = |level: u8| if level > 1 { 2.5 } else { 0.6 };
+    let cost = |level: u8| {
+        if level > 1 {
+            1.6 + 0.1 * f32::from(level)
+        } else {
+            0.6
+        }
+    };
     let mut manager = FrameRateManager::new(TARGET_HZ);
     drive(&mut manager, Duration::from_secs(10), cost);
     assert_eq!(manager.level(), 1);
@@ -221,4 +237,46 @@ fn the_low_end_level_is_left_only_with_room_for_four_times_the_pixels() {
 
     let trail = feed(&mut manager, Duration::from_secs(10), 0.1);
     assert_eq!(trail.first(), Some(&5), "{trail:?}");
+}
+
+// Frames slow for a reason no level touches, the game's scripts or asset
+// landings, cost the same at every level: stepping the picture down for them
+// is detail lost for nothing, so the level goes back up and stays there.
+#[test]
+fn frames_the_level_does_not_speed_up_never_keep_the_picture_down() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    let trail = feed(&mut manager, Duration::from_secs(20), 1.5);
+
+    assert_eq!(trail.last(), Some(&QualityLevel::MAX), "{trail:?}");
+    assert!(trail.iter().all(|level| *level >= 13), "{trail:?}");
+
+    let held = feed(&mut manager, Duration::from_secs(10), 1.5);
+    assert!(held.is_empty(), "{held:?}");
+    assert_eq!(manager.level(), QualityLevel::MAX);
+}
+
+// The same for frames far over budget: no leap to the bottom level.
+#[test]
+fn a_stall_the_level_does_not_touch_does_not_leap_to_the_bottom() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    let trail = feed(&mut manager, Duration::from_secs(10), 4.0);
+
+    assert_eq!(manager.level(), QualityLevel::MAX, "{trail:?}");
+    assert!(!trail.contains(&QualityLevel::MIN), "{trail:?}");
+}
+
+// A floor only lasts a while: a scene that turns GPU-bound later still gets
+// its level lowered.
+#[test]
+fn a_floor_gives_way_once_its_hold_is_over() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    feed(&mut manager, Duration::from_secs(10), 1.5);
+    assert_eq!(manager.level(), QualityLevel::MAX);
+
+    let trail = drive(
+        &mut manager,
+        FLOOR_HOLD + Duration::from_secs(10),
+        bound(1.5),
+    );
+    assert!(manager.level() < 15, "{trail:?}");
 }

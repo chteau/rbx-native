@@ -1300,6 +1300,13 @@ impl WorkspaceView {
         let slash = play_input::key_code(&keystroke.key, layout == Layout::Azerty).as_deref()
             == Some("Slash");
         if self.play.is_some() && self.core_gui.key(keystroke, pressed, slash) {
+            // Roblox's menu takes Escape and the game still hears it, as
+            // input the engine already processed.
+            if keystroke.key == "escape" && !chatting {
+                if let Some(play) = self.play.as_mut() {
+                    play.keystroke(keystroke, pressed, layout == Layout::Azerty);
+                }
+            }
             if self.core_gui.take_release() || self.core_gui.has_keys() {
                 if let Some(play) = self.play.as_mut() {
                     play.release();

@@ -735,30 +735,41 @@ fn rig_type(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> Option<u
 /// step, never drawing, and `screen_capture` waiting behind it.
 struct Derived;
 
-/// Past this many held, the ones no scene draws any more are let go.
+/// How many that no scene draws any more may pile up before they are let
+/// go; the ones in use are kept on top of these.
+/// Those in use are never dropped: a heavy place draws hundreds of tinted
+/// textures, and dropping them all whenever the cap was reached made every
+/// resolve blend each of them again.
 const MOST_DERIVED: usize = 64;
 
 type Made = (Arc<Image>, Arc<Vec<bool>>);
 
+/// What is held, and the size at which the unused are next swept.
+#[derive(Default)]
+struct Held {
+    made: HashMap<AssetRef, Made>,
+    sweep_at: usize,
+}
+
 thread_local! {
-    static DERIVED: std::cell::RefCell<HashMap<AssetRef, Made>> =
-        std::cell::RefCell::new(HashMap::new());
+    static DERIVED: std::cell::RefCell<Held> = std::cell::RefCell::default();
 }
 
 impl Derived {
     fn get(key: &AssetRef) -> Option<Made> {
-        DERIVED.with_borrow(|held| held.get(key).cloned())
+        DERIVED.with_borrow(|held| held.made.get(key).cloned())
     }
 
     fn put(key: AssetRef, image: Arc<Image>, covered: Arc<Vec<bool>>) {
         DERIVED.with_borrow_mut(|held| {
-            if held.len() >= MOST_DERIVED {
-                held.retain(|_, (image, _)| Arc::strong_count(image) > 1);
-                if held.len() >= MOST_DERIVED {
-                    held.clear();
-                }
+            if held.made.len() >= held.sweep_at.max(MOST_DERIVED) {
+                held.made
+                    .retain(|_, (image, _)| Arc::strong_count(image) > 1);
+                // Swept again only once as many more came in, so a scene
+                // holding thousands costs a sweep now and then, not per put.
+                held.sweep_at = held.made.len() + MOST_DERIVED;
             }
-            held.insert(key, (image, covered));
+            held.made.insert(key, (image, covered));
         });
     }
 }

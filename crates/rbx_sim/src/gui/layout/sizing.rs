@@ -149,11 +149,15 @@ fn content_of(
     } else if let Some(grid) = child_of(dom, db, r, "UIGridLayout") {
         need = grid_cells(dom, db, grid, inner, kids.len()).3;
     } else {
+        // Measured in a box zero wide along the automatic axes, so a scale
+        // counts for nothing there, but a child's own `AutomaticSize` still
+        // grows it, and that growth reaches this object too.
+        let probe = [0, 1].map(|axis| if auto[axis] { 0.0 } else { inner[axis] });
         for &c in &kids {
-            let s = udim2(dom, db, c, "Size");
+            let s = size_of(dom, db, c, probe, scale, texts);
             let p = udim2(dom, db, c, "Position");
-            need[0] = need[0].max(p[1] + s[1]);
-            need[1] = need[1].max(p[3] + s[3]);
+            need[0] = need[0].max(p[1] + s[0]);
+            need[1] = need[1].max(p[3] + s[1]);
         }
     }
     if is_text(db, dom, r) {

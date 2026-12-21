@@ -69,6 +69,11 @@ pub struct Headless {
     /// the rebuild waits for the next draw, so a burst of patches between
     /// two frames (every pose step moving a billboard) costs one.
     gui_owed: bool,
+    /// A patch left clothing to join again (a limb new to a dressed model,
+    /// a garment changed): that join resolves every mesh of the place and
+    /// uploads the scene again, so it is spaced like an asset swap-in (see
+    /// `Headless::redress`) instead of run on every batch.
+    clothing_owed: bool,
     /// The level the host asked for; what is drawn is capped by `rung`.
     quality: QualityLevel,
     /// What the place fit in GPU memory at: its level caps every
@@ -406,6 +411,7 @@ impl Headless {
         });
         let mut headless = Headless {
             gui_owed: false,
+            clothing_owed: false,
             offscreen,
             quality: QualityLevel::Level(built.level),
             rung: gpu::Rung {

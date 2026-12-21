@@ -628,7 +628,7 @@ impl Scene {
         }
     }
 
-    fn each_viewport(&mut self, apply: &mut impl FnMut(&mut GuiViewport)) {
+    pub(crate) fn each_viewport(&mut self, apply: &mut impl FnMut(&mut GuiViewport)) {
         for screen in &mut self.gui {
             screen.viewports(apply);
         }

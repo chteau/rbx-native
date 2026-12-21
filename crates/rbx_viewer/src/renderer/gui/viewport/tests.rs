@@ -419,6 +419,32 @@ fn mesh_place() -> (WeakDom, rbx_mesh::SkinnedMesh) {
     (dom, mesh)
 }
 
+/// Every GUI re-plan asks every frame to join its meshes again; a frame
+/// whose assets are the very same keeps the join it has (twenty avatar
+/// frames re-joined on each batch held the render thread for seconds).
+#[test]
+fn a_frame_joins_its_meshes_again_only_when_they_change() {
+    let database = ReflectionDatabase::embedded();
+    let (dom, mesh) = mesh_place();
+    let mut scene = Scene::from_dom(&dom, &database).unwrap();
+    let landed = std::collections::HashMap::from([(AssetRef::Id(7), std::sync::Arc::new(mesh))]);
+    let none = std::collections::HashMap::new();
+    let joins = |scene: &mut Scene| {
+        let mut joins = Vec::new();
+        scene.each_viewport(&mut |viewport| joins.push(viewport.meshes.joins));
+        joins
+    };
+    scene.resolve_viewport_meshes(&landed, &none);
+    scene.resolve_viewport_meshes(&landed, &none);
+    assert_eq!(joins(&mut scene), [1]);
+    let again = std::collections::HashMap::from([(
+        AssetRef::Id(7),
+        std::sync::Arc::new((*landed[&AssetRef::Id(7)]).clone()),
+    )]);
+    scene.resolve_viewport_meshes(&again, &none);
+    assert_eq!(joins(&mut scene), [2]);
+}
+
 #[test]
 fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
     let Some((device, queue)) = crate::gpu::for_tests() else {

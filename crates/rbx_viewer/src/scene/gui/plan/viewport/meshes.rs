@@ -4,10 +4,11 @@
 //! in. Until then, and for good where one never arrives, the part's box
 //! stands in, as it does in the workspace.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rbx_assets::AssetRef;
+use rbx_dom::Ref;
 
 use crate::assets::Image;
 use crate::scene::filemesh::{self, Appearance, Plan};
@@ -20,6 +21,24 @@ pub(crate) struct ViewportMeshes {
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: HashMap<AssetRef, Arc<Image>>,
     appearances: Vec<Appearance>,
+    /// The assets the last join was made from, and the parts it hid. Every
+    /// GUI re-plan anywhere asks every frame to join again, and a join is a
+    /// whole `filemesh::resolve` (an avatar's clothing and layered garments
+    /// with it): twenty avatar frames in a shop made each batch cost
+    /// seconds. One over the very same assets keeps the answer it has.
+    joined: Option<Joined>,
+    /// How many joins actually ran, for the tests.
+    #[cfg(test)]
+    pub(crate) joins: usize,
+}
+
+/// What [`ViewportMeshes::resolve`] last joined from: the same `Arc`s
+/// again give the same answer, since the plan never changes under it.
+#[derive(Clone)]
+struct Joined {
+    meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    images: HashMap<AssetRef, Arc<Image>>,
+    hidden: HashSet<Ref>,
 }
 
 impl ViewportMeshes {
@@ -47,20 +66,33 @@ impl ViewportMeshes {
     ) {
         let (mut wanted_meshes, mut wanted_images) = (Vec::new(), Vec::new());
         self.assets(&mut wanted_meshes, &mut wanted_images);
-        let (resolved, hidden) = filemesh::resolve(
-            &self.plan,
-            pick(&wanted_meshes, meshes),
-            pick(&wanted_images, images),
-        );
+        let (meshes, images) = (pick(&wanted_meshes, meshes), pick(&wanted_images, images));
+        let unchanged = self
+            .joined
+            .as_ref()
+            .is_some_and(|joined| same(&joined.meshes, &meshes) && same(&joined.images, &images));
+        if !unchanged {
+            let (resolved, hidden) = filemesh::resolve(&self.plan, meshes.clone(), images.clone());
+            self.instances = resolved.instances;
+            self.meshes = resolved.meshes;
+            self.images = resolved.images;
+            self.appearances = resolved.appearances;
+            self.joined = Some(Joined {
+                meshes,
+                images,
+                hidden,
+            });
+            #[cfg(test)]
+            {
+                self.joins += 1;
+            }
+        }
+        let hidden = self.joined.as_ref().map(|joined| &joined.hidden);
         for part in parts.iter_mut() {
-            if hidden.contains(&part.referent()) {
+            if hidden.is_some_and(|hidden| hidden.contains(&part.referent())) {
                 part.suppressed = true;
             }
         }
-        self.instances = resolved.instances;
-        self.meshes = resolved.meshes;
-        self.images = resolved.images;
-        self.appearances = resolved.appearances;
     }
 
     /// What the renderer draws the frame's meshes from.
@@ -106,6 +138,13 @@ impl std::fmt::Debug for ViewportMeshes {
             .field("instances", &self.instances.len())
             .finish()
     }
+}
+
+/// Whether two picks hold the very same assets.
+fn same<T>(a: &HashMap<AssetRef, Arc<T>>, b: &HashMap<AssetRef, Arc<T>>) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .all(|(key, value)| b.get(key).is_some_and(|other| Arc::ptr_eq(value, other)))
 }
 
 /// The entries of `from` that `wanted` names.
