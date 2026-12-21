@@ -41,8 +41,15 @@ pub(crate) enum Role {
     /// A `Shirt`, `Pants` or `ShirtGraphic`: what the parts of the character
     /// it hangs off wear, read off the garment's template and `Color3`.
     Clothing,
-    /// A `ScreenGui`/`BillboardGui`/`SurfaceGui` or anything inside one.
+    /// A `ScreenGui`/`BillboardGui`/`SurfaceGui` or anything inside one:
+    /// a change to it is a change to the one tree it sits in.
     Gui,
+    /// The styling family (`StyleSheet`, `StyleRule`, `StyleDerive`,
+    /// `StyleLink`): nothing of theirs is drawn, yet any GUI tree may be
+    /// planned through them, so a change to one reaches them all. Told
+    /// apart from [`Role::Gui`] so that it still can be once the instance
+    /// is gone.
+    Styling,
     /// A `MaterialVariant` or `MaterialService`: see [`Rebuild::Materials`].
     Material,
     /// `Workspace.Terrain`: its voxels, material colours and water look,
@@ -57,7 +64,10 @@ pub(crate) enum Role {
 
 impl Role {
     pub(crate) fn of(database: &ReflectionDatabase, class: &str) -> Self {
-        let is = |ancestor: &str| database.is_subclass_of(class, ancestor);
+        // One lookup of the class's chain, then every question asked of
+        // it: this is asked of each instance a batch of changes names.
+        let chain = database.superclasses(class);
+        let is = |ancestor: &str| chain.iter().any(|name| &**name == ancestor);
         if class == crate::scene::EXCLUDED_CLASS {
             return Role::Terrain;
         }
@@ -101,23 +111,17 @@ impl Role {
         // `StyleDerive`/`StyleLink` hang off `Instance` directly) never
         // draws, but every GUI tree is planned through it, see
         // `scene::gui::style`: so an edit to a rule has to reach the same
-        // pass an edit to the styled `Frame` would. A sheet lives outside
-        // any `ScreenGui`, so `gui_changed`'s walk up from it finds no
-        // canvas and replans them all, which is what a sheet's reach
-        // demands.
+        // pass an edit to the styled `Frame` would, and every tree of it:
+        // a sheet can sit in one tree and style another through a
+        // `StyleLink` anywhere.
         //
-        // `StarterGui` is no `GuiBase`, but `ShowDevelopmentGui` decides
-        // whether anything under it is drawn at all (see
-        // `scene::gui::plan::starter`), so toggling it has to re-plan the
-        // GUI. The service sits outside every canvas, so `gui_changed`'s
-        // walk up from it finds none and re-plans both lists.
-        if is("GuiBase")
-            || is("UIBase")
-            || is("StarterGui")
-            || is("StyleBase")
-            || is("StyleDerive")
-            || is("StyleLink")
-        {
+        // `StarterGui` has no role here: a write to it is the one thing
+        // that reaches the GUI (see `Headless::apply_changes`), and gone,
+        // its screens are gone with it.
+        if is("StyleBase") || is("StyleDerive") || is("StyleLink") {
+            return Role::Styling;
+        }
+        if is("GuiBase") || is("UIBase") {
             return Role::Gui;
         }
         if is("MaterialVariant") || is("MaterialService") {
@@ -140,8 +144,12 @@ impl Role {
 /// from.
 pub(crate) fn holds_gui(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> bool {
     descendants_of(dom, referent).any(|descendant| {
-        dom.get(descendant)
-            .is_some_and(|instance| Role::of(database, instance.class()) == Role::Gui)
+        dom.get(descendant).is_some_and(|instance| {
+            matches!(
+                Role::of(database, instance.class()),
+                Role::Gui | Role::Styling
+            )
+        })
     })
 }
 
@@ -162,6 +170,9 @@ pub(crate) struct Known {
 #[derive(Debug, Default)]
 pub(crate) struct Roles {
     known: HashMap<Ref, Known>,
+    /// How many of them are of the styling family, see
+    /// [`Roles::any_styling`].
+    styling: usize,
 }
 
 impl Roles {
@@ -172,6 +183,7 @@ impl Roles {
     pub(crate) fn of_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Self {
         let mut by_class: HashMap<String, Role> = HashMap::new();
         let mut known = HashMap::new();
+        let mut styling = 0;
         for referent in descendants(dom) {
             let Some(instance) = dom.get(referent) else {
                 continue;
@@ -179,6 +191,7 @@ impl Roles {
             let role = *by_class
                 .entry(instance.class().to_string())
                 .or_insert_with(|| Role::of(database, instance.class()));
+            styling += usize::from(role == Role::Styling);
             known.insert(
                 referent,
                 Known {
@@ -187,15 +200,28 @@ impl Roles {
                 },
             );
         }
-        Roles { known }
+        Roles { known, styling }
     }
 
     pub(crate) fn insert(&mut self, referent: Ref, known: Known) {
-        self.known.insert(referent, known);
+        self.styling += usize::from(known.role == Role::Styling);
+        if let Some(was) = self.known.insert(referent, known) {
+            self.styling -= usize::from(was.role == Role::Styling);
+        }
     }
 
     pub(crate) fn remove(&mut self, referent: Ref) -> Option<Known> {
-        self.known.remove(&referent)
+        let was = self.known.remove(&referent)?;
+        self.styling -= usize::from(was.role == Role::Styling);
+        Some(was)
+    }
+
+    /// Whether the DOM holds anything of the styling family (a
+    /// `StyleSheet`, a `StyleRule`, a `StyleDerive`, a `StyleLink`): where
+    /// it holds none, no GUI tree is styled from outside itself, and one
+    /// planned alone has no link to look for on the way down to it.
+    pub(crate) fn any_styling(&self) -> bool {
+        self.styling > 0
     }
 
     pub(crate) fn get(&self, referent: Ref) -> Option<Known> {
@@ -243,21 +269,19 @@ mod tests {
             ("Pants", Role::Clothing),
             ("ShirtGraphic", Role::Clothing),
             ("ScreenGui", Role::Gui),
-            // Not drawn itself, but `ShowDevelopmentGui` hides every screen
-            // and canvas beneath it.
-            ("StarterGui", Role::Gui),
+            ("StarterGui", Role::Inert),
             ("SurfaceGui", Role::Gui),
             ("BillboardGui", Role::Gui),
             ("Frame", Role::Gui),
             ("ImageLabel", Role::Gui),
             ("UIListLayout", Role::Gui),
             // Nothing in the styling family draws by itself, but the GUI
-            // plan is read through it, so an edit to one has to rebuild the
-            // GUI the way an edit to a `Frame` does.
-            ("StyleSheet", Role::Gui),
-            ("StyleRule", Role::Gui),
-            ("StyleDerive", Role::Gui),
-            ("StyleLink", Role::Gui),
+            // plan is read through it, so an edit to one has to rebuild
+            // every GUI tree.
+            ("StyleSheet", Role::Styling),
+            ("StyleRule", Role::Styling),
+            ("StyleDerive", Role::Styling),
+            ("StyleLink", Role::Styling),
             ("MaterialVariant", Role::Material),
             ("MaterialService", Role::Material),
         ] {

@@ -3,7 +3,7 @@
 
 mod pieces;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use rbx_dom::{Ref, WeakDom};
@@ -563,24 +563,43 @@ impl Scene {
         self.gui = super::gui::plan(dom, database, &mut self.materials);
     }
 
-    /// Re-plans the GUI trees `roots` alone, each where it stands in the
-    /// list. `false`, leaving the list to be re-planned whole, when one
-    /// of them is not in it yet: a new tree's place is tree order, which
-    /// only the whole walk knows.
+    /// Re-plans the GUI trees `roots` alone. One the list holds is planned
+    /// again where it stands, or taken out once it is no tree any more; one
+    /// in `placed`, whose own place in the tree may have changed, and one
+    /// the list does not hold yet, are put where tree order has them now
+    /// (see `order`), which is where the whole walk would list them.
+    ///
+    /// `false`, leaving the list to be re-planned whole, when a place
+    /// cannot be read, or when more trees need one than the whole walk is
+    /// worth saving. `links` is whether the place holds anything of the
+    /// styling family, which a tree is then planned through.
     pub(crate) fn replan_gui_roots(
         &mut self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         roots: &[Ref],
+        placed: &HashSet<Ref>,
+        links: bool,
     ) -> bool {
+        let mut budget = MOST_PLACED;
         for &root in roots {
-            let Some(index) = self.gui.iter().position(|screen| screen.referent == root) else {
-                return false;
-            };
-            match super::gui::plan_root(dom, database, &mut self.materials, root) {
-                Some(screen) => self.gui[index] = screen,
-                None => {
-                    self.gui.remove(index);
+            let planned = super::gui::plan_root(dom, database, &mut self.materials, root, links);
+            let at = self.gui.iter().position(|screen| screen.referent == root);
+            match (at, planned) {
+                (Some(index), Some(screen)) if !placed.contains(&root) => self.gui[index] = screen,
+                (at, planned) => {
+                    if let Some(index) = at {
+                        self.gui.remove(index);
+                    }
+                    let Some(screen) = planned else {
+                        continue;
+                    };
+                    if budget == 0
+                        || !super::order::insert(dom, &mut self.gui, |s| s.referent, screen)
+                    {
+                        return false;
+                    }
+                    budget -= 1;
                 }
             }
         }
@@ -599,35 +618,57 @@ impl Scene {
         self.sweep_effects(&|at| dom.parent(at));
     }
 
-    /// Re-plans the canvases `roots` alone, each where it stands in the
-    /// list. `false`, leaving the list to be re-planned whole, when one of
-    /// them is newly placeable: its place is tree order, which only the
-    /// whole walk knows. A root that was not listed and still is not costs
-    /// nothing, a disabled name tag on a moving part being the usual one.
+    /// Re-plans the canvases `roots` alone, as [`Scene::replan_gui_roots`]
+    /// does the trees: planned again in place, taken out, or put where tree
+    /// order has one that is newly placeable or in `placed`. A root that was
+    /// not listed and still is not costs nothing, a disabled name tag on a
+    /// moving part being the usual one.
     pub(crate) fn replan_gui_space_roots(
         &mut self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         roots: &[Ref],
+        placed: &HashSet<Ref>,
+        links: bool,
     ) -> bool {
         let placements = self.placements();
+        let mut budget = MOST_PLACED;
         for &root in roots {
-            let planned =
-                super::gui::plan_space_one(dom, database, &placements, &mut self.materials, root);
-            match (
-                self.gui_spaces.iter().position(|gui| gui.referent == root),
-                planned,
-            ) {
-                (Some(index), Some(gui)) => self.gui_spaces[index] = gui,
-                (Some(index), None) => {
-                    self.gui_spaces.remove(index);
+            let planned = super::gui::plan_space_one(
+                dom,
+                database,
+                &placements,
+                &mut self.materials,
+                root,
+                links,
+            );
+            let at = self.gui_spaces.iter().position(|gui| gui.referent == root);
+            match (at, planned) {
+                (Some(index), Some(gui)) if !placed.contains(&root) => self.gui_spaces[index] = gui,
+                (at, planned) => {
+                    if let Some(index) = at {
+                        self.gui_spaces.remove(index);
+                    }
+                    let Some(gui) = planned else {
+                        continue;
+                    };
+                    if budget == 0
+                        || !super::order::insert(dom, &mut self.gui_spaces, |g| g.referent, gui)
+                    {
+                        return false;
+                    }
+                    budget -= 1;
                 }
-                (None, Some(_)) => return false,
-                (None, None) => {}
             }
         }
         self.sweep_effects(&|at| dom.parent(at));
         true
+    }
+
+    /// Every tree and every canvas this scene lists.
+    pub(crate) fn gui_roots(&self) -> impl Iterator<Item = Ref> + '_ {
+        (self.gui.iter().map(|screen| screen.referent))
+            .chain(self.gui_spaces.iter().map(|gui| gui.referent))
     }
 
     /// The `BillboardGui`/`SurfaceGui` canvases this scene placed that hang
@@ -652,6 +693,12 @@ impl Scene {
         found
     }
 }
+
+/// How many GUI trees one batch finds a place in the list for before the
+/// list is planned whole instead: each reads a dozen places off the DOM,
+/// and a place under a parent of a hundred thousand children is a scan of
+/// them.
+const MOST_PLACED: usize = 32;
 
 /// The same box [`Scene::from_dom`] computes: every instance's own box as
 /// the DOM lists it, suppressed or not, but not a failed union's recovered

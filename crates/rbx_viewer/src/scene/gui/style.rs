@@ -63,7 +63,23 @@ impl<'db> Styled<'db> {
     /// link applies to its parent's tree, so only one on `root`'s path or
     /// inside it can reach it. The walk keeps the whole pass's order, which
     /// is what decides which of two colliding links wins.
-    pub(super) fn for_tree(dom: &WeakDom, database: &'db ReflectionDatabase, root: Ref) -> Self {
+    ///
+    /// `links` is whether the place holds anything of the styling family at
+    /// all. Where it holds none, and most places hold none, the path is not
+    /// walked: looking for a link on it reads every child of every ancestor,
+    /// and a name tag on a part in a `Workspace` of a hundred thousand
+    /// children paid for all of them each time its text changed.
+    pub(super) fn for_tree(
+        dom: &WeakDom,
+        database: &'db ReflectionDatabase,
+        root: Ref,
+        links: bool,
+    ) -> Self {
+        if !links {
+            let mut styled = Styled::empty(database);
+            styled.gather(dom, root);
+            return styled;
+        }
         let mut path = HashSet::new();
         let mut up = dom.parent(root);
         while let Some(ancestor) = up {

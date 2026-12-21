@@ -84,13 +84,27 @@ pub(crate) struct Beam {
 /// dropped outright, mirroring `Enabled = false`: Roblox itself simply does
 /// not display such a beam.
 pub(crate) fn plan(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Beam> {
-    let parents = ParentMap::build(dom);
+    plan_among(dom, &candidates(dom, database))
+}
+
+/// Every `Beam` in the DOM, placeable or not, in the order [`plan`] lists
+/// them: the walk of the whole place [`plan`] starts with, for a caller
+/// that keeps it (see `Scene::replan_effect`).
+pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Ref> {
     descendants(dom)
         .filter(|&referent| {
             dom.get(referent)
                 .is_some_and(|instance| database.is_subclass_of(instance.class(), CLASS))
         })
-        .filter_map(|referent| build(dom, &parents, referent, dom.get(referent)?.properties()))
+        .collect()
+}
+
+/// [`plan`] over the beams `among` alone; one gone from the DOM is skipped.
+pub(crate) fn plan_among(dom: &WeakDom, among: &[Ref]) -> Vec<Beam> {
+    let parents = ParentMap::build(dom);
+    among
+        .iter()
+        .filter_map(|&referent| build(dom, &parents, referent, dom.get(referent)?.properties()))
         .collect()
 }
 

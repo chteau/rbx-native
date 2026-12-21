@@ -213,28 +213,33 @@ pub(crate) fn plan(
     database: &ReflectionDatabase,
     placements: &HashMap<Ref, Placement>,
 ) -> Vec<Adornment> {
-    // Memoised per class, not asked per instance: this walks every instance
-    // in the place, a superclass chain is several hash lookups deep, and a
-    // place of tens of thousands of instances holds a few dozen distinct
-    // classes, the same trick `scene::gui::space` already plays on the
-    // same walk.
-    let mut adornments: HashMap<String, bool> = HashMap::new();
-    let mut found = Vec::new();
-    for referent in in_order(dom) {
-        let Some(instance) = dom.get(referent) else {
-            continue;
-        };
-        let is_adornment = *adornments
-            .entry(instance.class().to_string())
-            .or_insert_with(|| database.is_subclass_of(instance.class(), BASE_CLASS));
-        if !is_adornment || !rendered(dom, database, referent) {
-            continue;
-        }
-        if let Some(adornment) = build(dom, database, placements, referent) {
-            found.push(adornment);
-        }
-    }
-    found
+    plan_among(dom, database, placements, &candidates(dom, database))
+}
+
+/// Every adornment in the DOM, drawn or not, in the order [`plan`] lists
+/// them (see `beam::candidates`).
+pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Ref> {
+    in_order(dom)
+        .filter(|&referent| {
+            dom.get(referent)
+                .is_some_and(|instance| database.is_subclass_of(instance.class(), BASE_CLASS))
+        })
+        .collect()
+}
+
+/// [`plan`] over the adornments `among` alone; one gone from the DOM is
+/// skipped.
+pub(crate) fn plan_among(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    placements: &HashMap<Ref, Placement>,
+    among: &[Ref],
+) -> Vec<Adornment> {
+    among
+        .iter()
+        .filter(|&&referent| dom.get(referent).is_some() && rendered(dom, database, referent))
+        .filter_map(|&referent| build(dom, database, placements, referent))
+        .collect()
 }
 
 /// Every instance in pre-order with siblings first to last, unlike

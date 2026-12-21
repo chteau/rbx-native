@@ -34,6 +34,35 @@ use super::Headless;
 /// never held back by it: the last one is what completes the picture.
 const SWAP_INTERVAL: Duration = Duration::from_millis(100);
 
+/// A swap-in this long or longer is one the frames around it feel.
+const HEAVY_SWAP: Duration = Duration::from_millis(20);
+
+/// How many times its own length a heavy swap-in leaves before the next.
+///
+/// A swap-in resolves every mesh of the place again and uploads the scene
+/// again, so its cost is the place's, not the landing's: a few milliseconds
+/// on most, a quarter of a second on one with tens of thousands of meshes,
+/// where ten a second, or one a tick once nothing is in flight, left the
+/// thread doing nothing else while a character's assets came in. Spaced by
+/// their own cost, they take a ninth of the thread at most whatever the
+/// place, and a light one is not spaced at all.
+const SWAP_REST: u32 = 8;
+
+/// How long after a swap-in that took `cost` the next one waits, `last`
+/// being whether nothing else is in flight.
+fn swap_wait(cost: Duration, last: bool) -> Duration {
+    let rest = if cost >= HEAVY_SWAP {
+        cost * SWAP_REST
+    } else {
+        Duration::ZERO
+    };
+    if last {
+        rest
+    } else {
+        rest.max(SWAP_INTERVAL)
+    }
+}
+
 impl Headless {
     /// Collects everything the background pool has finished, and folds it into
     /// the picture once a swap-in is due. `true` when the frame changed.
@@ -48,7 +77,7 @@ impl Headless {
         // holding it back would leave the last assets out of the picture for
         // another tenth of a second for no reason.
         let last = self.resident.in_flight() == 0;
-        if !last && self.swapped.elapsed() < SWAP_INTERVAL {
+        if self.swapped.elapsed() < swap_wait(self.swap_cost, last) {
             return false;
         }
 
@@ -63,12 +92,15 @@ impl Headless {
             return false;
         }
 
-        self.swapped = Instant::now();
+        let began = Instant::now();
         let warnings = self.loaded.resolve_landed(&mut self.resident, &landed);
         self.warnings.extend(warnings);
         self.offscreen.reload(self.loaded.world(), &self.view);
         self.uploaded_material_layers = self.loaded.scene().materials().layers();
         self.meshes_changed = true;
+        // Counted from the swap's end: the rest is time given to frames.
+        self.swapped = Instant::now();
+        self.swap_cost = self.swapped.duration_since(began);
         true
     }
 
@@ -91,9 +123,11 @@ impl Headless {
     /// How many asset fetches are still running: the harness's cue that a
     /// streamed load has finished arriving, and an idle host's cue that
     /// [`Headless::tick`] still has something to collect, so it can stop
-    /// ticking once this reaches zero.
+    /// ticking once this reaches zero. Landings held back for their swap-in
+    /// (see [`SWAP_REST`]) count as one more: they are not in the picture
+    /// yet, and only another tick puts them there.
     pub fn assets_in_flight(&self) -> usize {
-        self.resident.in_flight()
+        self.resident.in_flight() + usize::from(!self.landed.is_empty())
     }
 
     /// [`Headless::tick`]'s asset half on its own, without advancing the
@@ -106,5 +140,23 @@ impl Headless {
     /// should tick.
     pub fn swap_assets(&mut self) -> bool {
         self.take_landed_assets()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_light_swap_in_is_spaced_as_before_and_a_heavy_one_by_its_own_cost() {
+        let ms = Duration::from_millis;
+        // Light: ten a second while more is coming, at once for the last.
+        assert_eq!(swap_wait(ms(3), false), SWAP_INTERVAL);
+        assert_eq!(swap_wait(ms(3), true), Duration::ZERO);
+        // Heavy: whatever is in flight, the thread keeps eight parts in
+        // nine for its frames.
+        assert_eq!(swap_wait(ms(250), false), ms(2000));
+        assert_eq!(swap_wait(ms(250), true), ms(2000));
+        assert_eq!(swap_wait(ms(20), false), ms(160));
     }
 }

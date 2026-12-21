@@ -33,12 +33,7 @@ impl Shell {
     /// starts loading the ones it names for the first time. Called whenever
     /// the Explorer is rebuilt.
     pub(super) fn refresh_explorer_icons(&mut self, cx: &mut Context<Self>) {
-        let wanted: Vec<String> = self
-            .explorer
-            .custom_icon_uris()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let wanted = self.explorer.custom_icon_uris();
         if wanted.is_empty() {
             return;
         }

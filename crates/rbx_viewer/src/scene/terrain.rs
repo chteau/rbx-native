@@ -60,8 +60,13 @@ pub(crate) struct Terrain {
 
 /// The `Terrain` directly under `Workspace`, the only one Roblox draws.
 pub(crate) fn find(dom: &WeakDom) -> Option<Ref> {
-    let workspace =
-        super::descendants(dom).find(|&r| dom.get(r).is_some_and(|i| i.class() == "Workspace"))?;
+    // A service, so a root in all but a hand-built tree: the walk of
+    // everything is the fallback, not the way there. A game writes to
+    // `Workspace` all the time, and each write asks this.
+    let is_workspace = |&r: &Ref| dom.get(r).is_some_and(|i| i.class() == "Workspace");
+    let workspace = (dom.root_refs().iter().copied())
+        .find(is_workspace)
+        .or_else(|| super::descendants(dom).find(is_workspace))?;
     dom.get(workspace)?
         .children()
         .iter()

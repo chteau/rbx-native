@@ -170,6 +170,9 @@ pub fn decode(bytes: Vec<u8>) -> Result<Clip, String> {
     if let Some(frames) = length {
         samples.truncate(frames as usize * channels);
     }
+    // Grown packet by packet, so up to twice the room the sound needs,
+    // and a clip is kept for as long as its game runs.
+    samples.shrink_to_fit();
     Ok(Clip {
         samples,
         channels: channels as u16,
@@ -209,6 +212,7 @@ fn opus(
     if samples.is_empty() {
         return Err("the file holds no audio".into());
     }
+    samples.shrink_to_fit();
     Ok(Clip {
         samples,
         channels: channels as u16,
@@ -338,6 +342,14 @@ mod tests {
         assert!((clip.seconds() - 1.).abs() < 0.01);
         let peak = clip.samples.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!((peak - 16000. / 32768.).abs() < 0.01);
+    }
+
+    /// A clip is kept for as long as its game runs: it holds its samples
+    /// and none of the room the decoder grew them in.
+    #[test]
+    fn a_decoded_clip_keeps_no_spare_room() {
+        let clip = decode(tone_wav(44_100, 3.7)).unwrap();
+        assert_eq!(clip.samples.capacity(), clip.samples.len());
     }
 
     #[test]

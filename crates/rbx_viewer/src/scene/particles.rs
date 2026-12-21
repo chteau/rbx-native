@@ -16,6 +16,6 @@ pub(crate) mod flat;
 pub(crate) mod sequence;
 mod sim;
 
-pub(crate) use emitter::{plan, Emitter};
+pub(crate) use emitter::{candidates, plan, plan_among, Emitter};
 pub use layers::set_particle_layers;
 pub(crate) use sim::Simulation;

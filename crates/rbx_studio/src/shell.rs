@@ -34,6 +34,7 @@ mod dragger_modes;
 mod edit;
 mod explorer_edit;
 mod explorer_icons;
+mod explorer_lag;
 mod export;
 mod folder_color;
 mod format;
@@ -405,6 +406,8 @@ pub(crate) struct Shell {
     edits: edit::Edits,
     image_sizes: image_size::ImageSizes,
     explorer_icons: explorer_icons::ExplorerIcons,
+    /// What a running game has left the Explorer's rows behind by.
+    explorer_lag: explorer_lag::ExplorerLag,
     sound_preview: sound_preview::SoundPreview,
     /// The Attributes/Tags section's own rename box and add-attribute/add-tag
     /// fields; see `shell::attributes_panel`.
@@ -1153,6 +1156,7 @@ impl Shell {
             edits: edit::Edits::default(),
             image_sizes: image_size::ImageSizes::default(),
             explorer_icons: explorer_icons::ExplorerIcons::default(),
+            explorer_lag: explorer_lag::ExplorerLag::default(),
             sound_preview: sound_preview::SoundPreview::default(),
             attribute_edits: attributes_panel::AttributeEdits::default(),
             selection: Selection::new(selected),
