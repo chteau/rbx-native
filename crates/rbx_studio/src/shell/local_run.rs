@@ -39,6 +39,7 @@ mod experience;
 mod frame;
 mod live_prompt;
 pub(in crate::shell) mod mcp;
+mod memory;
 mod offline;
 pub(in crate::shell) mod owners;
 mod pace;
@@ -138,6 +139,11 @@ struct Running {
     /// Server & Clients: the tabs to open, on their peer's DataModel as
     /// the next frame has it.
     opening: Vec<windows::Home>,
+    /// Server & Clients: lines printed by a peer whose tab isn't open yet
+    /// (a player's first frames come before their tab), for that tab.
+    unrouted: Vec<(rbx_sim::Peer, rbx_lua::Output)>,
+    /// Warns when the system is nearly out of memory.
+    memory: memory::Watch,
     /// What the Remote inspector captured, shared with every test tab's
     /// dock.
     remotes: crate::shell::remote_inspector::Shared,
@@ -177,6 +183,8 @@ impl Running {
             test_window: None,
             audible: None,
             opening: Vec::new(),
+            unrouted: Vec::new(),
+            memory: memory::Watch::default(),
             remotes: Default::default(),
             resync: false,
             mcp: Vec::new(),
@@ -1900,6 +1908,25 @@ impl Shell {
         // DataModel a frame, which a big place feels: only while an
         // assistant is connected.
         let mcp = self.mcp.as_ref().is_some_and(|server| server.clients() > 0);
+        let low = self.play.live.local.running.as_mut().and_then(|run| {
+            (run.memory).check(Instant::now(), rbx_lua::profiler::system_memory_mb)
+        });
+        if let Some((available, total)) = low {
+            let (available, total) = (available.round(), total.round());
+            let used = rbx_lua::profiler::resident_mb().round();
+            // Into the session log too: if the system kills the editor
+            // next, this is the last thing it says.
+            eprintln!(
+                "memory low during a run: {available} MB available of {total} MB, editor resident {used} MB"
+            );
+            self.output.push_warning(&t!(
+                "localrun-memory-low",
+                available = available,
+                total = total,
+                used = used
+            ));
+            cx.notify();
+        }
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
@@ -2107,6 +2134,17 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
+        // What the frame's scripts printed goes to the Output first: a
+        // frame that shows nothing else (the one the view starts over on
+        // when the player joins, a kicked player's) dropped its lines, a
+        // LocalScript's first prints among them.
+        let output = std::mem::take(&mut frame.output);
+        let printed = output.iter().any(|(_, output)| !output.lines().is_empty());
+        if run.playtest {
+            let logs = playtest::output_logs(run.status.time, &output);
+            playtest::feed(&mut self.playtests.recorder, logs);
+        }
+        push_rows(&mut self.output, output, run.playing);
         let Some(view) = frame.views.pop() else {
             return;
         };
@@ -2223,13 +2261,6 @@ impl Shell {
             snapshots.extend(self.dom.snapshot(&painted));
             changes = dedupe([changes, painted].concat());
         }
-        let output = std::mem::take(&mut frame.output);
-        let printed = output.iter().any(|(_, output)| !output.lines().is_empty());
-        if run.playtest {
-            let logs = playtest::output_logs(run.status.time, &output);
-            playtest::feed(&mut self.playtests.recorder, logs);
-        }
-        push_rows(&mut self.output, output, run.playing);
         let fed = run.fed;
         if follows && viewing_client {
             let projection = play_projection(&self.dom);

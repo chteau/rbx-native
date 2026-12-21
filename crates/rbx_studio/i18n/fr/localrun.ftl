@@ -36,6 +36,7 @@ localrun-purchase-text = { $who } veut acheter { $what }. Ceci est un test : ri
 localrun-getting-avatar = Jouer : récupération de votre avatar…
 localrun-start-failed = Impossible de démarrer l’exécution locale : { $why }
 localrun-session-lost = La session de l’exécution locale a cessé de fonctionner, l’exécution s’est arrêtée
+localrun-memory-low = La mémoire vient à manquer : { $available } Mo libres sur { $total } Mo, et l’éditeur en utilise { $used } Mo. Enregistrez votre travail : le système peut fermer l’éditeur.
 localrun-clients-started = Serveur et clients démarrés
 localrun-play-started = Jouer démarré
 localrun-run-started = Exécution locale démarrée

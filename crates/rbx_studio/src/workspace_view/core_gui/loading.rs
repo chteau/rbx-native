@@ -95,7 +95,35 @@ pub(crate) struct LoadingScreen {
     joined: Option<Instant>,
 }
 
+/// The card the window last drew a loading screen from. GPUI keeps every
+/// picture it drew in the window's sprite atlas until told to drop it, and
+/// a card is 16 of them, made anew for each Play.
+#[derive(Default)]
+pub(crate) struct Drawn(Option<Arc<Card>>);
+
+impl Drawn {
+    /// Takes note of the card `showing` now (`None`: no loading screen is
+    /// up). Returns the pictures of the one before it once it is gone,
+    /// for the caller to drop from the atlas.
+    pub(crate) fn retire(&mut self, showing: Option<&Arc<Card>>) -> Vec<Arc<RenderImage>> {
+        let same = match (&self.0, showing) {
+            (Some(was), Some(now)) => Arc::ptr_eq(was, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return Vec::new();
+        }
+        let gone = std::mem::replace(&mut self.0, showing.cloned());
+        gone.map_or_else(Vec::new, |card| card.images().to_vec())
+    }
+}
+
 impl LoadingScreen {
+    pub(crate) fn card(&self) -> &Arc<Card> {
+        &self.card
+    }
+
     pub(crate) fn new(card: Arc<Card>) -> Self {
         LoadingScreen {
             card,

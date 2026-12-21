@@ -48,6 +48,11 @@ impl Card {
         }
     }
 
+    /// Every picture the screen may have drawn.
+    pub(super) fn images(&self) -> &[Arc<RenderImage>] {
+        &self.tilts
+    }
+
     /// The icon tilted as near `degrees` as there is a picture for.
     pub(super) fn tilt(&self, degrees: f32) -> Option<Arc<RenderImage>> {
         let index = degrees.round().clamp(0., TILT) as usize;

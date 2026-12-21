@@ -36,6 +36,7 @@ localrun-purchase-text = { $who } möchte { $what } kaufen. Dies ist ein Test: N
 localrun-getting-avatar = Spielen: Ihr Avatar wird abgerufen…
 localrun-start-failed = Local Run konnte nicht gestartet werden: { $why }
 localrun-session-lost = Die Sitzung von Local Run funktioniert nicht mehr, der Lauf wurde beendet
+localrun-memory-low = Der Arbeitsspeicher wird knapp: { $available } MB frei von { $total } MB, der Editor belegt { $used } MB. Speichere deine Arbeit: Das System kann den Editor beenden.
 localrun-clients-started = Server & Clients gestartet
 localrun-play-started = Spielen gestartet
 localrun-run-started = Local Run gestartet
