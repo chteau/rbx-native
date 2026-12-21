@@ -60,10 +60,12 @@ impl Headless {
             view: &self.view,
             known_layers,
             gui_owed: &mut self.gui_owed,
+            clothing_owed: &mut self.clothing_owed,
             pending: Pending::default(),
         };
         match patcher.run(&touched) {
             Ok(bounds) => {
+                self.redress();
                 if let Some(bounds) = bounds {
                     // The controller reads these every tick; unlike a reload,
                     // nothing about the camera is started over for them.
@@ -105,6 +107,8 @@ struct Patcher<'a> {
     known_layers: usize,
     /// Set where the GUI passes are owed a rebuild, see `Headless::gui_owed`.
     gui_owed: &'a mut bool,
+    /// Set where clothing is owed a join, see `Headless::clothing_owed`.
+    clothing_owed: &'a mut bool,
     pending: Pending,
 }
 

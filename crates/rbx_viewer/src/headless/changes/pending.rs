@@ -360,9 +360,10 @@ impl Patcher<'_> {
             // The decals and the composites are joined from the plan and the
             // images already resident, and a template this session has not
             // seen is asked for by `sync_part` and lands the way any asset
-            // does. Nothing is read from the file again.
-            let _ = self.loaded.resolve(self.resident);
-            self.offscreen.reload(self.loaded.world(), self.view);
+            // does. Nothing is read from the file again. Done by
+            // `Headless::redress`, right after this batch unless the last
+            // heavy one is still resting.
+            *self.clothing_owed = true;
         }
         Ok(moved)
     }
