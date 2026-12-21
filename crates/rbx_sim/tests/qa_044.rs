@@ -33,7 +33,11 @@ fn place_with(server: &str, client: &str) -> WeakDom {
         })
     });
     let scripts = found.unwrap_or_else(|| {
-        dom.new_instance("StarterPlayerScripts", "StarterPlayerScripts", Some(starter))
+        dom.new_instance(
+            "StarterPlayerScripts",
+            "StarterPlayerScripts",
+            Some(starter),
+        )
     });
     let local = dom.new_instance("LocalScript", "Client", Some(scripts));
     let _ = dom.set_property(local, "Source", Variant::String(client.into()));

@@ -241,7 +241,11 @@ fn billboards(
     out: &mut Vec<Laid>,
     pass: &mut Pass,
 ) {
-    let kids = |r: Ref| dom.get(r).map(|i| i.children().to_vec()).unwrap_or_default();
+    let kids = |r: Ref| {
+        dom.get(r)
+            .map(|i| i.children().to_vec())
+            .unwrap_or_default()
+    };
     let found: Vec<Ref> = kids(root)
         .into_iter()
         .flat_map(|c| {
