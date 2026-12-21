@@ -25,6 +25,7 @@ from mcp_client import McpClient, McpError  # noqa: E402
 SIDES = ("studio", "rbxn")
 NAMES = {"studio": "Roblox Studio", "rbxn": "rbx-native"}
 RANK = {"high": 3, "medium": 2, "low": 1}
+ARGS = None
 
 
 def default_command(side):
@@ -166,10 +167,15 @@ def editor_usage(side, exclude):
     """(RSS MB, CPU seconds) summed over the editor's processes and children."""
     rows = processes()
     executable = re.compile(r"(?:^|[/\\])(?:%s)[\w.-]*(?:\s|$)" % "|".join(PROCESS[side]))
-    roots = {
-        pid for pid, _, _, _, command in rows
-        if pid not in exclude and "--mcp" not in command and "StudioMCP" not in command and executable.search(command)
-    }
+    wanted = getattr(ARGS, f"{side}_pid", None)
+    matches = [
+        row for row in rows
+        if row[0] not in exclude and "--mcp" not in row[4] and "StudioMCP" not in row[4] and executable.search(row[4])
+    ]
+    if wanted:
+        matches = [row for row in rows if row[0] == wanted]
+    # Several copies running (another window, a helper): the biggest is the editor.
+    roots = {max(matches, key=lambda row: row[2])[0]} if matches else set()
     picked, grew = set(roots), True
     while grew:
         grew = False
@@ -204,6 +210,12 @@ def run_lighting(sides, run_dir, args, gaps, notes):
         for side in SIDES:
             if built[side] != "ok":
                 notes.append(f"{NAMES[side]} refused part of scene `{name}`: {built[side]}")
+        if built["studio"] != built["rbxn"]:
+            gaps.append({
+                "category": "behaviour", "id": f"scene-build/{name}", "severity": "medium", "score": 1,
+                "summary": f"building `{name}` went differently: Studio `{built['studio'][:120]}` vs rbx-native `{built['rbxn'][:120]}`",
+                "evidence": {"studio": built["studio"], "rbxn": built["rbxn"], "scene_luau": f"scripts/{name}.luau"},
+            })
         studio_pic, rbxn_pic = imaging.load(files["studio"]), imaging.load(files["rbxn"])
         metrics, (a, b, heat) = imaging.compare(studio_pic, rbxn_pic)
         pair = os.path.join(shots, f"{name}-compare.png")
@@ -255,7 +267,10 @@ def measure(sides, side, datamodel, args, exclude):
 
 def start_play(sides, args):
     for side in SIDES:
-        sides[side].client.text("start_stop_play", {"is_start": True}, timeout=120)
+        try:
+            sides[side].client.text("start_stop_play", {"is_start": True}, timeout=120)
+        except McpError as err:
+            print(f"  {side}: starting play: {err}")
     for side in SIDES:
         deadline = time.monotonic() + args.play_timeout
         while True:
@@ -320,6 +335,11 @@ def perf_gaps(name, mode, result, gaps):
                      "summary": f"`{name}` in {mode}: rbx-native could not be measured: {rbxn['error'][:200]}", "evidence": result})
         return
     checks = []
+    if mode == "Edit" and studio.get("frames", 0) > 0 and rbxn.get("frames", 1) == 0:
+        gaps.append({"category": "behaviour", "id": f"perf/{name}/Edit/no-frames", "severity": "medium", "score": 1,
+                     "summary": f"`{name}` in Edit: RunService's {studio.get('event')} never fired in rbx-native (Studio: {studio['fps']:.0f}/s), so Edit frame times can't be compared",
+                     "evidence": result})
+        rbxn = {k: v for k, v in rbxn.items() if k not in ("fps", "frame_p95_ms")}
 
     def ratio(key, cap=None):
         a, b = studio.get(key), rbxn.get(key)
@@ -352,7 +372,13 @@ def perf_gaps(name, mode, result, gaps):
 def run_behaviour(sides, run_dir, args, gaps, notes):
     rows = []
 
+    folder = os.path.join(run_dir, "behaviour")
+    os.makedirs(folder, exist_ok=True)
+
     def compare(name, where, outputs):
+        for side in SIDES:
+            with open(os.path.join(folder, f"{name}-{side}.txt"), "w") as file:
+                file.write(outputs[side] + "\n")
         studio, rbxn = outputs["studio"].splitlines(), outputs["rbxn"].splitlines()
         diffs = [(i + 1, a, b) for i, (a, b) in enumerate(zip_longest(studio, rbxn)) if a != b]
         rows.append((name, where, outputs, diffs))
@@ -371,7 +397,7 @@ def run_behaviour(sides, run_dir, args, gaps, notes):
             try:
                 outputs[side] = sides[side].luau(code, datamodel)
             except McpError as err:
-                outputs[side] = f"PROBE FAILED: {err}"
+                outputs[side] = "PROBE FAILED: " + re.sub(r"^\w+: execute_luau: ([^:]*:\d+: )?", "", str(err))
         return outputs
 
     for name, body in selected(behaviour.EDIT, args.scenes):
@@ -539,7 +565,10 @@ def main():
     parser.add_argument("--perf-seconds", type=float, default=6)
     parser.add_argument("--settle", type=float, default=3, help="seconds to let a scene render before a shot")
     parser.add_argument("--play-timeout", type=float, default=90)
-    args = parser.parse_args()
+    parser.add_argument("--studio-pid", type=int, help="Studio's process id, when ps finds the wrong one")
+    parser.add_argument("--rbxn-pid", type=int, help="rbx-native's process id, when ps finds the wrong one")
+    global ARGS
+    args = ARGS = parser.parse_args()
     probes = args.only or ["lighting", "perf", "behaviour"]
     if args.user_place:
         probes = ["perf"]
@@ -579,7 +608,9 @@ def main():
         exclude = {sides[s].client.proc.pid for s in SIDES}
         versions = {}
         for side in SIDES:
-            versions[side] = sides[side].luau('return "<<PP>>" .. version() .. "<<PP>>"')
+            server = sides[side].client.server_info
+            luau_version = sides[side].luau('return "<<PP>>" .. version() .. "<<PP>>"')
+            versions[side] = f"{server.get('name', '?')} {server.get('version', '')}, version() {luau_version}"
             if not args.user_place:
                 marked = sides[side].luau(f'return "<<PP>>" .. tostring(workspace:GetAttribute("{scenes.MARK}")) .. "<<PP>>"')
                 if marked != "true":

@@ -21,7 +21,9 @@ TAIL = '\nreturn "<<PP>>" .. table.concat(out, "\\n") .. "<<PP>>"\n'
 
 
 def wrap(body):
-    return HEAD + body + TAIL
+    """The probe as one script; an error the probe didn't catch ends it with
+    an `ERR` line instead of losing every line before it."""
+    return HEAD + 'try("PROBE", function()\n' + body + "\nend)" + TAIL
 
 
 EDIT = {
@@ -163,9 +165,10 @@ part.Size, part.Position, part.Anchored = Vector3.new(2, 2, 2), Vector3.new(500,
 part.Parent = workspace
 local started = os.clock()
 task.wait(1)
-local fell = 100 - part.Position.Y
-p("fell_1s", math.floor(fell / 5 + 0.5) * 5, "elapsed", string.format("%.1f", os.clock() - started))
-p("velocity_y", math.floor(part.AssemblyLinearVelocity.Y / 10 + 0.5) * 10)
+local elapsed = os.clock() - started
+-- Gravity as each engine applied it, rounded so frame timing doesn't count.
+p("fall_g", math.floor(2 * (100 - part.Position.Y) / elapsed ^ 2 / 10 + 0.5) * 10)
+p("velocity_g", math.floor(-part.AssemblyLinearVelocity.Y / elapsed / 10 + 0.5) * 10)
 p("gravity", workspace.Gravity)
 part:Destroy()
 """,

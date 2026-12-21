@@ -39,7 +39,10 @@ local defaults = {{
 \tShadowSoftness = 0.2, Technology = Enum.Technology.Future,
 }}
 local function lighting(overrides)
-\tfor property, value in defaults do set(Lighting, property, overrides[property] == nil and value or overrides[property]) end
+\tfor property, value in defaults do
+\t\tif overrides[property] ~= nil then set(Lighting, property, overrides[property])
+\t\telse pcall(function() Lighting[property] = value end) end
+\tend
 \tfor property, value in overrides do if defaults[property] == nil then set(Lighting, property, value) end end
 end
 local root = Instance.new("Folder")

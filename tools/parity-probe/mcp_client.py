@@ -81,7 +81,7 @@ class McpClient:
             return reply["result"]
 
     def start(self):
-        self.request(
+        self.server_info = self.request(
             "initialize",
             {
                 "protocolVersion": "2025-06-18",
@@ -89,7 +89,7 @@ class McpClient:
                 "clientInfo": {"name": "parity-probe", "version": "1"},
             },
             timeout=60,
-        )
+        ).get("serverInfo", {})
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         listed = self.request("tools/list", timeout=60)
         self.tools = {tool["name"]: tool for tool in listed.get("tools", [])}
