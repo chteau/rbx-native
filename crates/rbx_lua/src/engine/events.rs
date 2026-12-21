@@ -415,13 +415,21 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
         // (`MaterialService.BrickName`), which never fires anyway.
         "GetPropertyChangedSignal" => {
             lua.create_function(move |_, (_this, name): (Value, String)| {
-                let hidden = {
+                // `None`: the instance is gone; `Some(None)`: no such property.
+                let found = {
                     let dom = ctx.dom();
-                    dom.get(referent)
-                        .and_then(|i| ctx.database().resolve_property(i.class(), &name))
-                        .is_some_and(|d| d.tags.iter().any(|tag| tag == "NotScriptable"))
+                    dom.get(referent).map(|i| {
+                        ctx.database()
+                            .resolve_property(i.class(), &name)
+                            .map(|d| d.tags.iter().any(|tag| tag == "NotScriptable"))
+                    })
                 };
-                if hidden {
+                if found == Some(None) {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} is not a valid property name."
+                    )));
+                }
+                if found == Some(Some(true)) {
                     return Err(mlua::Error::runtime(format!(
                         "{name} is not a scriptable property."
                     )));

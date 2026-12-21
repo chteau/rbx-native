@@ -82,6 +82,11 @@ pub(crate) fn new_vm() -> mlua::Lua {
         .raw_set("_VERSION", "Luau")
         .and_then(|()| globals.raw_set("loadstring", lua.create_function(loadstring)?))
         .expect("a fresh VM's globals are writable");
+    // Roblox locks the string metatable: `getmetatable("")` is a message.
+    lua.load("return getmetatable('')")
+        .eval::<mlua::Table>()
+        .and_then(|meta| meta.raw_set("__metatable", "The metatable is locked"))
+        .expect("a fresh VM's string metatable is writable");
     lua
 }
 

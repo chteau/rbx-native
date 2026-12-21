@@ -133,6 +133,9 @@ impl CollisionGroups {
     }
 
     fn register(&mut self, name: &str) -> std::result::Result<(), String> {
+        if name.is_empty() {
+            return Err("Collision group requires a valid name.".to_owned());
+        }
         if self.is_registered(name) {
             return Ok(());
         }
@@ -659,14 +662,9 @@ impl ServerHooks {
                 },
             ),
             "CollisionGroupsAreCollidable" => {
+                // An unknown group collides with everything (Studio: true).
                 method(lua, move |_, (_s, a, b): (Value, String, String)| {
-                    let groups = groups.borrow();
-                    for name in [&a, &b] {
-                        if !groups.is_registered(name) {
-                            return Err(fail(format!("Collision group does not exist: {name}")));
-                        }
-                    }
-                    Ok(groups.collides(&a, &b))
+                    Ok(groups.borrow().collides(&a, &b))
                 })
             }
             "IsCollisionGroupRegistered" => method(lua, move |_, (_s, name): (Value, String)| {

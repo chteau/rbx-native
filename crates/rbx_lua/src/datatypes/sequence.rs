@@ -217,6 +217,21 @@ pub(crate) fn color_sequence_keypoint(lua: &Lua) -> Result<Table> {
 const NUMBER_SEQUENCE_USAGE: &str =
     "NumberSequence.new expects a number, two numbers, or a table of keypoints";
 
+/// Studio's refusal of a keypoint list that doesn't span 0 to 1.
+fn ends(what: &str, mut times: impl DoubleEndedIterator<Item = f32>) -> Result<()> {
+    if times.next() != Some(0.0) {
+        return Err(mlua::Error::runtime(format!(
+            "{what} must start at time=0.0"
+        )));
+    }
+    match times.next_back() {
+        Some(last) if last != 1.0 => {
+            Err(mlua::Error::runtime(format!("{what} must end at time=1.0")))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(crate) fn number_sequence(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     table.set(
@@ -230,6 +245,7 @@ pub(crate) fn number_sequence(lua: &Lua) -> Result<Table> {
                 if keypoints.is_empty() {
                     return Err(mlua::Error::runtime(NUMBER_SEQUENCE_USAGE));
                 }
+                ends("NumberSequence", keypoints.iter().map(|k| k.time))?;
                 Ok(LuaNumberSequence(NumberSequence { keypoints }))
             }
             [single] => {
@@ -290,6 +306,7 @@ pub(crate) fn color_sequence(lua: &Lua) -> Result<Table> {
                 if keypoints.is_empty() {
                     return Err(mlua::Error::runtime(COLOR_SEQUENCE_USAGE));
                 }
+                ends("ColorSequence", keypoints.iter().map(|k| k.time))?;
                 Ok(LuaColorSequence(ColorSequence { keypoints }))
             }
             [single] => {

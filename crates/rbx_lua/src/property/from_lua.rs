@@ -184,9 +184,20 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
             }
             Ok(Variant::Enum(item.value()))
         }
-        // Roblox accepts the ordinal and the item name as well as the EnumItem.
-        Value::Integer(ordinal) => Ok(Variant::Enum(*ordinal as u32)),
-        Value::Number(ordinal) => Ok(Variant::Enum(*ordinal as u32)),
+        // Roblox accepts the ordinal and the item name as well as the EnumItem,
+        // but only an ordinal the enum has.
+        Value::Integer(_) | Value::Number(_) => {
+            let ordinal = value.as_f64().unwrap_or(f64::NAN);
+            u32::try_from(ordinal as i64)
+                .ok()
+                .filter(|n| ordinal.fract() == 0.0 && ctx.database().enum_name(enum_name, *n).is_some())
+                .map(Variant::Enum)
+                .ok_or_else(|| {
+                    mlua::Error::runtime(format!(
+                        "Unable to assign property {name}. Invalid value {ordinal} for enum {enum_name}"
+                    ))
+                })
+        }
         Value::String(text) => {
             let item = text.to_str()?.to_string();
             ctx.database()

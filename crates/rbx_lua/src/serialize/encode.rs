@@ -271,7 +271,9 @@ impl Walk<'_> {
             }
             "PhysicalProperties" => {
                 out.push(tag::PHYSICAL_PROPERTIES);
-                match data.borrow::<LuaPhysicalProperties>()?.0 {
+                let LuaPhysicalProperties(properties, acoustic) =
+                    *data.borrow::<LuaPhysicalProperties>()?;
+                match properties {
                     PhysicalProperties::Default => out.push(0),
                     PhysicalProperties::Custom {
                         density,
@@ -281,8 +283,6 @@ impl Walk<'_> {
                         elasticity_weight,
                     } => {
                         out.push(1);
-                        // The sixth float is AcousticAbsorption, which this
-                        // datatype doesn't carry yet: 1 is its default.
                         put_f32s(
                             out,
                             &[
@@ -291,7 +291,7 @@ impl Walk<'_> {
                                 elasticity,
                                 friction_weight,
                                 elasticity_weight,
-                                1.0,
+                                acoustic,
                             ],
                         );
                     }

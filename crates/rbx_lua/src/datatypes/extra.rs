@@ -38,7 +38,8 @@ impl LuaRay {
                 y: point.y - self.origin.y,
                 z: point.z - self.origin.z,
             };
-            (dot(rel, d) / len_sq).clamp(0.0, 1.0)
+            // Studio runs it past the end: the ray is a half-line, not a segment.
+            (dot(rel, d) / len_sq).max(0.0)
         };
         Vector3Data {
             x: self.origin.x + d.x * t,

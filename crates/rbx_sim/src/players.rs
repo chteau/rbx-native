@@ -134,10 +134,14 @@ pub(crate) fn property(
     class: &str,
     key: &str,
 ) -> Option<Arg> {
-    if class == "Players" && key == "LocalPlayer" {
-        return Some(shared.players.local.map_or(Arg::Nil, Arg::Instance));
+    match (class, key) {
+        ("Players", "LocalPlayer") => Some(shared.players.local.map_or(Arg::Nil, Arg::Instance)),
+        // What a running game reads in Studio 0.751; the file's values are
+        // the editor's (`false`, 0).
+        ("Players", "ClassicChat") => Some(Arg::Bool(true)),
+        ("Players", "PreferredPlayers") => Some(Arg::Number(1.0)),
+        _ => None,
     }
-    None
 }
 
 fn service(dom: &WeakDom, class: &str) -> Option<Ref> {

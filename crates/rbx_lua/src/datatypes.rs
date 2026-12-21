@@ -31,6 +31,19 @@ pub(crate) fn number_arg(value: &Value) -> Option<f32> {
     }
 }
 
+/// `typeof(value)`: a datatype's `__type`, `number` for any number.
+pub(crate) fn typeof_name(value: &Value) -> String {
+    match value {
+        Value::Integer(_) | Value::Number(_) => "number".into(),
+        Value::UserData(data) => data
+            .metatable()
+            .ok()
+            .and_then(|meta| meta.get::<Option<String>>("__type").ok().flatten())
+            .unwrap_or_else(|| "userdata".into()),
+        other => other.type_name().into(),
+    }
+}
+
 /// `value` the way Roblox writes the numbers of a `NumberRange`, a
 /// sequence, a `Color3` or a `TweenInfo` in `tostring`: C's `%g`, six
 /// significant digits, no trailing zeros, an exponent past them
@@ -177,6 +190,15 @@ fn buffer_vectors(lua: &Lua) -> Result<()> {
 /// An error the original raised, as if the script had called it directly:
 /// no mlua traceback, and `luaL_error`'s position of the calling line.
 fn raised(lua: &Lua, error: mlua::Error) -> mlua::Error {
+    match crate::instance::untraced(error) {
+        mlua::Error::RuntimeError(message) => located(lua, &message),
+        other => other,
+    }
+}
+
+/// `message` with `luaL_error`'s position of the calling line in front
+/// (`Server:74: invalid argument #2 (Vector3 expected, got number)`).
+pub(crate) fn located(lua: &Lua, message: &str) -> mlua::Error {
     let where_ = lua
         .inspect_stack(1, |debug| {
             let line = debug.current_line()?;
@@ -184,10 +206,7 @@ fn raised(lua: &Lua, error: mlua::Error) -> mlua::Error {
         })
         .flatten()
         .unwrap_or_default();
-    match crate::instance::untraced(error) {
-        mlua::Error::RuntimeError(message) => mlua::Error::RuntimeError(where_ + &message),
-        other => other,
-    }
+    mlua::Error::RuntimeError(where_ + message)
 }
 
 /// `Vector3.fromNormalId`, `CFrame.fromAxisAngle`…: Roblox answers to the

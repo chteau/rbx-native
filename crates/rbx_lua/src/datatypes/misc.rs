@@ -6,6 +6,27 @@ use rbx_dom::{BrickColor, Color3Data, NumberRange, Vector2Data, DEFAULT_BRICK_CO
 use super::color3::LuaColor3;
 use super::{from_userdata, g6, g9, number_arg};
 
+/// `Instance.Capabilities`: a capability set. Only the empty one a fresh
+/// instance carries prints as Studio does (`""`); named capabilities aren't
+/// mapped from their bits yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LuaSecurityCapabilities(pub(crate) u64);
+
+impl UserData for LuaSecurityCapabilities {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(MetaMethod::Type, "SecurityCapabilities");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(match this.0 {
+                0 => String::new(),
+                bits => format!("{bits:#x}"),
+            })
+        });
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LuaVector2(pub(crate) Vector2Data);
 
@@ -258,6 +279,9 @@ pub(crate) fn number_range(lua: &Lua) -> Result<Table> {
     table.set(
         "new",
         lua.create_function(|_, (min, max): (f32, Option<f32>)| {
+            if max.is_some_and(|max| max < min) {
+                return Err(mlua::Error::runtime("NumberRange: invalid range"));
+            }
             Ok(LuaNumberRange(NumberRange {
                 min,
                 max: max.unwrap_or(min),

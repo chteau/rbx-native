@@ -7,7 +7,9 @@ use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
 use crate::datatypes::color3::LuaColor3;
 use crate::datatypes::font::LuaFont;
-use crate::datatypes::misc::{LuaBrickColor, LuaNumberRange, LuaUDim, LuaUDim2, LuaVector2};
+use crate::datatypes::misc::{
+    LuaBrickColor, LuaNumberRange, LuaSecurityCapabilities, LuaUDim, LuaUDim2, LuaVector2,
+};
 use crate::datatypes::physical_properties::LuaPhysicalProperties;
 use crate::datatypes::rect::LuaRect;
 use crate::datatypes::sequence::{LuaColorSequence, LuaNumberSequence};
@@ -73,8 +75,9 @@ pub(crate) fn variant_to_lua(
         Variant::ColorSequence(value) => LuaColorSequence(value.clone()).into_lua(lua),
         Variant::Rect(value) => LuaRect(*value).into_lua(lua),
         // Roblox itself reads a `Default` physics property as `nil`, not an object.
+        Variant::SecurityCapabilities(bits) => LuaSecurityCapabilities(*bits).into_lua(lua),
         Variant::PhysicalProperties(PhysicalProperties::Default) => Ok(Value::Nil),
-        Variant::PhysicalProperties(custom) => LuaPhysicalProperties(*custom).into_lua(lua),
+        Variant::PhysicalProperties(custom) => LuaPhysicalProperties(*custom, 1.0).into_lua(lua),
         Variant::Font(value) => LuaFont(value.clone()).into_lua(lua),
         // A `Content` property reads as a `Content`; its `ContentId` twin
         // and anything older as the URI string.
@@ -113,7 +116,6 @@ fn variant_kind(variant: &Variant) -> &'static str {
         Variant::Vector3int16 { .. } => "Vector3int16",
         Variant::SharedString(_) => "SharedString",
         Variant::UniqueId(_) => "UniqueId",
-        Variant::SecurityCapabilities(_) => "SecurityCapabilities",
         _ => "this property type",
     }
 }

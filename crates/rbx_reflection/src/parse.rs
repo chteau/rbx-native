@@ -193,8 +193,9 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
 
 /// The first capability a game script lacks for a member with this
 /// security and capability list: the plugin and local-user securities, or
-/// a list made only of capabilities game scripts never hold. (A list that
-/// mixes them with ordinary ones was not measured, and stays open.)
+/// any capability game scripts never hold. A list that mixes one in with
+/// ordinary ones is refused too (`ScreenGui.InputSinkEnabled`, `UI` +
+/// `PluginOrOpenCloud`, errors in a Studio game script).
 fn game_lacks(security: &serde_json::Value, capabilities: &serde_json::Value) -> Option<String> {
     const KEPT: [&str; 5] = [
         "PluginOrOpenCloud",
@@ -214,10 +215,9 @@ fn game_lacks(security: &serde_json::Value, capabilities: &serde_json::Value) ->
         .iter()
         .filter_map(|c| c.as_str())
         .collect();
-    let first = *list.first()?;
-    list.iter()
-        .all(|c| KEPT.contains(c))
-        .then(|| first.to_owned())
+    list.into_iter()
+        .find(|c| KEPT.contains(c))
+        .map(str::to_owned)
 }
 
 fn convert_enum(raw: RawEnum) -> EnumDescriptor {

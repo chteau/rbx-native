@@ -451,7 +451,13 @@ local function axisRead(detector, key)
 	if key == "WorldAxis" or key == "WorldSecondaryAxis" then
 		vector = referenceFrame(detector):VectorToWorldSpace(vector)
 	end
-	return vector
+	-- Studio reads a right-angle turn exactly (`0, 1, 0`), without the
+	-- degree-to-radian noise (`4.37e-08`).
+	local function snap(c)
+		local r = math.round(c)
+		return if math.abs(c - r) < 1e-6 then r else c
+	end
+	return Vector3.new(snap(vector.X), snap(vector.Y), snap(vector.Z))
 end
 
 local AXES = { Axis = true, SecondaryAxis = true, WorldAxis = true, WorldSecondaryAxis = true }

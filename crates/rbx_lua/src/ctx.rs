@@ -1,10 +1,10 @@
 //! State shared between every binding.
 
 use std::cell::{RefCell, RefMut};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use rbx_dom::{Ref, WeakDom};
+use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::output::{LineKind, Output};
@@ -36,9 +36,10 @@ pub(crate) struct Ctx {
     /// Where `print`/`warn` lines are recorded for `GetLogHistory`, when
     /// the VM keeps a history (see `log_history`).
     log: Rc<RefCell<Option<crate::LogHistory>>>,
-    /// The change numbers of scripts' own property writes; see
+    /// The change numbers of scripts' own property writes, with an
+    /// attachment's frame from before its `CFrame` write; see
     /// [`Ctx::script_write`].
-    script_writes: Rc<RefCell<BTreeSet<u64>>>,
+    script_writes: Rc<RefCell<BTreeMap<u64, Option<CFrameData>>>>,
 }
 
 /// Stands host handles in for instances in `Instance`-typed properties
@@ -137,23 +138,43 @@ impl Ctx {
     /// derives (`Position` for `CFrame`), and not for a part a model's
     /// `PivotTo` carried or the engine moved (see `changes::derived`).
     pub(crate) fn script_write<T>(&self, referent: Ref, write: impl FnOnce() -> T) -> T {
-        let before = self.dom.borrow().mutations();
+        let (before, frame) = {
+            let dom = self.dom.borrow();
+            // Which of an attachment's views fire depends on what moved.
+            let frame = dom
+                .get(referent)
+                .filter(|i| self.database.is_subclass_of(i.class(), "Attachment"))
+                .map(|i| match i.properties().get("CFrame") {
+                    Some(Variant::CFrame(frame)) => *frame,
+                    _ => CFrameData {
+                        position: Vector3Data {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        rotation: rbx_dom::rotation::IDENTITY,
+                    },
+                });
+            (dom.mutations(), frame)
+        };
         let out = write();
         let dom = self.dom.borrow();
         let logged = dom.changes().iter().rev();
         let mut marks = self.script_writes.borrow_mut();
         for (number, change) in (before + 1..=dom.mutations()).rev().zip(logged) {
-            if matches!(change, rbx_dom::Change::Property { referent: r, .. } if *r == referent) {
-                marks.insert(number);
+            if let rbx_dom::Change::Property { referent: r, name } = change {
+                if *r == referent {
+                    marks.insert(number, frame.filter(|_| name == "CFrame"));
+                }
             }
         }
         out
     }
 
     /// Whether change `number` is a script's own write (see
-    /// [`Ctx::script_write`]); marks before it are dropped, as changes
-    /// fire in order.
-    pub(crate) fn take_script_write(&self, number: u64) -> bool {
+    /// [`Ctx::script_write`]), with the attachment frame it replaced;
+    /// marks before it are dropped, as changes fire in order.
+    pub(crate) fn take_script_write(&self, number: u64) -> Option<Option<CFrameData>> {
         let mut marks = self.script_writes.borrow_mut();
         *marks = marks.split_off(&number);
         marks.remove(&number)
