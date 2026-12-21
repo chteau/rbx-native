@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **CFraming an anchored part onto a sleeping one leaves it be.** Moving an anchored part with `CFrame` right into a part asleep on the floor fired `Touched` on both and shoved the sleeper two studs aside. Roblox fires neither and doesn't move it, and now neither do we; the sleeper only notices once something else wakes it. Into a part that's awake, both still fire (@chteau)
 - **Changing a label's `Font` updates its `TextBounds`.** Without the editor's own text renderer (headless runs, tests), a label was measured the same in every font, so going from the default `Legacy` to Arial fired `Font` and `FontFace` but not `TextBounds` as Studio does. The fallback measure now draws `Legacy` half again as big as its `TextSize`, which is what Studio's `GetTextSize` gives, and a `TextScaled` label counts as fitting (@chteau)
 - **A destroyed instance keeps the attributes you set on it.** After `m:Destroy()`, `m:SetAttribute("A", 1)` was dropped and `GetAttribute("A")` read nil; Roblox keeps it (only `Parent` is locked), and so do we now (@chteau)
 - **Game scripts can't get `CoreGui` or `StudioService`.** `game:GetService("CoreGui")` and `GetService("StudioService")` gave a Script or LocalScript the service, where Roblox gives nil (so `game:GetService("CoreGui"):GetChildren()` errors with "attempt to index nil"). They're nil to game scripts now; the Command Bar and plugins still get both (@chteau)

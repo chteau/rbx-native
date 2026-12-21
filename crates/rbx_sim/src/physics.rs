@@ -720,7 +720,38 @@ struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
     Option<Quiet<'a>>,
+    Unnoticed<'a>,
 );
+
+/// What a sleeping assembly doesn't notice: an anchored part a script
+/// moved into it this frame. Roblox fires no `Touched` on either and
+/// leaves the sleeper where it is until something wakes it; Rapier would
+/// wake it on the new contact and push it out. What the moved part
+/// already touched before the move is kept.
+struct Unnoticed<'a> {
+    moved: &'a HashMap<ColliderHandle, bool>,
+    touching: &'a HashSet<(ColliderHandle, RigidBodyHandle)>,
+}
+
+impl Unnoticed<'_> {
+    fn ignores(&self, context: &PairFilterContext) -> bool {
+        [
+            (context.collider1, context.rigid_body2),
+            (context.collider2, context.rigid_body1),
+        ]
+        .into_iter()
+        .any(|(moved, other)| {
+            self.moved.contains_key(&moved)
+                && other.is_some_and(|other| {
+                    !self.touching.contains(&(moved, other))
+                        && context
+                            .bodies
+                            .get(other)
+                            .is_some_and(|b| b.is_sleeping() || b.is_fixed())
+                })
+        })
+    }
+}
 
 /// On a client, what keeps contacts between two bodies it doesn't simulate
 /// (remote ones and anchored ones) from being worked out: only a touch a
@@ -798,7 +829,7 @@ impl Mixer<'_> {
 
 impl PhysicsHooks for Mixer<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        self.wanted(context)
+        (!self.3.ignores(context) && self.wanted(context))
             .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
 
@@ -935,6 +966,10 @@ pub struct World {
     constraints: Vec<constraints::Constraint>,
     /// Bodies a constraint acts on: always at 240 Hz.
     constrained: HashSet<RigidBodyHandle>,
+    /// Colliders of anchored parts a script moved since the last step,
+    /// each with whether it already asked for the pair filter (see
+    /// [`Unnoticed`]).
+    moved_anchored: HashMap<ColliderHandle, bool>,
     /// A fixed body with no colliders, the world end of the joints that
     /// carry a one-sided drive's torque.
     ground: Option<RigidBodyHandle>,
@@ -997,6 +1032,7 @@ impl World {
             events: Events::default(),
             constraints: Vec::new(),
             constrained: HashSet::new(),
+            moved_anchored: HashMap::new(),
             ground: None,
             terrain: TerrainColliders::default(),
         }
@@ -1887,6 +1923,10 @@ impl World {
         let was = *body.position();
         body.set_position(pose, true);
         let assembly = &self.assemblies[index];
+        if assembly.anchored {
+            self.note_moved_anchored(handle);
+        }
+        let assembly = &self.assemblies[index];
         if !assembly.anchored || assembly.parts.len() < 2 {
             return Vec::new();
         }
@@ -1906,6 +1946,21 @@ impl World {
             self.set_offset(other, pose.inverse() * at);
         }
         carried
+    }
+
+    /// Has the pair filter look at `handle`'s colliders' new contacts this
+    /// step (see [`Unnoticed`]).
+    fn note_moved_anchored(&mut self, handle: RigidBodyHandle) {
+        let Some(body) = self.bodies.get(handle) else {
+            return;
+        };
+        for &collider in body.colliders() {
+            if let Some(c) = self.colliders.get_mut(collider) {
+                let had = c.active_hooks().contains(ActiveHooks::FILTER_CONTACT_PAIRS);
+                self.moved_anchored.entry(collider).or_insert(had);
+                c.set_active_hooks(c.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS);
+            }
+        }
     }
 
     /// Moves `part` on its own, its assembly left where it is: a script's
@@ -2498,6 +2553,24 @@ impl World {
             kicked.push((assembly.body, rate, switched));
         }
         let free_bodies: HashSet<RigidBodyHandle> = kicked.iter().map(|k| k.0).collect();
+        let moved_anchored = std::mem::take(&mut self.moved_anchored);
+        let (narrow, colliders) = (&self.narrow, &self.colliders);
+        let touching: HashSet<(ColliderHandle, RigidBodyHandle)> = moved_anchored
+            .keys()
+            .flat_map(|&c| {
+                narrow
+                    .contact_pairs_with(c)
+                    .filter(|pair| pair.has_any_active_contact())
+                    .filter_map(move |pair| {
+                        let other = if pair.collider1 == c {
+                            pair.collider2
+                        } else {
+                            pair.collider1
+                        };
+                        Some((c, colliders.get(other)?.parent()?))
+                    })
+            })
+            .collect();
         let impulses = std::mem::take(&mut self.shared.borrow_mut().impulses);
         for (part, impulse, angular) in impulses {
             let Some(placed) = self.parts.get(&part) else {
@@ -2550,7 +2623,11 @@ impl World {
                 by_collider: &self.by_collider,
                 listened,
             });
-            let mixer = Mixer(&self.surfaces, &free_bodies, quiet);
+            let unnoticed = Unnoticed {
+                moved: &moved_anchored,
+                touching: &touching,
+            };
+            let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed);
             pool::install(|| {
                 self.pipeline.step(
                     g,
@@ -2569,6 +2646,11 @@ impl World {
                 )
             });
             self.push_water(&wet, -1.0);
+        }
+        for (collider, had) in moved_anchored {
+            if let (Some(c), false) = (self.colliders.get_mut(collider), had) {
+                c.set_active_hooks(c.active_hooks() - ActiveHooks::FILTER_CONTACT_PAIRS);
+            }
         }
         self.push_out_deep(&driven.union(&free_bodies).copied().collect());
         self.freeze_resting(&driven);

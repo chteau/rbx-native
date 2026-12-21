@@ -369,3 +369,44 @@ print("S|font|" .. table.concat(t, ","))
     );
     assert_eq!(value(&lines, "font"), "Font,FontFace,TextBounds");
 }
+
+/// An anchored part `CFrame`d onto a part asleep on the floor: Studio
+/// fires no `Touched` on either and leaves the sleeper where it is
+/// (`touch_cframe_into_resting 0 1 1.00 -20.00`, its one touch the
+/// floor's, from before the move).
+#[test]
+fn cframing_onto_a_sleeper_neither_touches_nor_moves_it() {
+    let lines = run(
+        r#"
+local function part(props)
+    local p = Instance.new("Part")
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    for k, v in props do p[k] = v end
+    p.Parent = workspace
+    return p
+end
+local o = Vector3.new(0, 0, 0)
+part({ Anchored = true, Size = Vector3.new(60, 2, 60), CFrame = CFrame.new(o - Vector3.new(0, 1, 0)) })
+local function counts(p)
+    local c = { t = 0 }
+    p.Touched:Connect(function() c.t += 1 end)
+    return c
+end
+task.wait(0.5)
+local rest = part({ Size = Vector3.new(2, 2, 2), Position = o + Vector3.new(-20, 1, 0) })
+local rc = counts(rest)
+task.wait(2)
+local mover = part({ Anchored = true, Size = Vector3.new(2, 2, 2), Position = o + Vector3.new(-20, 10, 0) })
+local mc = counts(mover)
+task.wait(0.3)
+local before = rc.t
+mover.CFrame = rest.CFrame
+task.wait(0.5)
+print(string.format("S|resting|%d %d %.2f %.2f", mc.t, rc.t - before, rest.Position.Y - o.Y, rest.Position.X - o.X))
+"#,
+        4.0,
+        false,
+    );
+    assert_eq!(value(&lines, "resting"), "0 0 1.00 -20.00");
+}
