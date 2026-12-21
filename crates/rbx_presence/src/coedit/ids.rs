@@ -110,7 +110,7 @@ impl IdMap {
                 let id = unique_hex(&u)?;
                 dom.get_mut(r)?
                     .properties_mut()
-                    .insert("UniqueId".to_string(), Variant::UniqueId(u));
+                    .insert("UniqueId".into(), Variant::UniqueId(u));
                 id
             }
         };

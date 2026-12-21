@@ -522,7 +522,7 @@ impl Lighting {
 
 /// `ClockTime` when the file carries it, otherwise the `TimeOfDay` string
 /// Studio actually serializes ("14:30:00").
-fn clock_of(properties: &std::collections::BTreeMap<String, Variant>) -> Option<f32> {
+fn clock_of(properties: &rbx_dom::Properties) -> Option<f32> {
     number(properties.get("ClockTime")).or_else(|| {
         properties
             .get("TimeOfDay")

@@ -150,7 +150,7 @@ fn apply_properties(
         match (name, value) {
             (NAME_PROPERTY, Variant::String(new_name)) => instance.set_name(new_name),
             (_, value) => {
-                instance.properties_mut().insert(name.to_owned(), value);
+                instance.properties_mut().insert(name.into(), value);
             }
         }
     }

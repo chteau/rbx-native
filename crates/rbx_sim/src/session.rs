@@ -26,7 +26,7 @@
 
 pub mod snapshot;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Where an instance keeps its attributes.
 const ATTRIBUTES_SERIALIZE: &str = "AttributesSerialize";
@@ -244,7 +244,7 @@ enum Snap {
 
 /// An instance being copied in: (referent, class, name, parent,
 /// properties).
-type Node = (Ref, String, String, Option<Ref>, BTreeMap<String, Variant>);
+type Node = (Ref, String, String, Option<Ref>, rbx_dom::Properties);
 
 /// What the server sends its clients after a frame.
 enum Op {
@@ -1951,7 +1951,7 @@ impl Client {
                 let changed: Vec<(String, Variant)> = properties
                     .iter()
                     .filter(|(k, v)| target.properties().get(k.as_str()) != Some(*v))
-                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .map(|(k, v)| (k.to_string(), v.clone()))
                     .collect();
                 let dropped: Vec<String> = target
                     .properties()

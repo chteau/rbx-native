@@ -122,8 +122,8 @@ fn a_billboards_offset_adds_its_pixels_to_the_canvas() {
 /// The fountain sign boards of `marked.rbxl`: a 7.09 × 9.14 stud face.
 const BOARD_FACE: [f32; 2] = [7.0938597, 9.136839];
 
-fn fixed_size() -> BTreeMap<String, Variant> {
-    BTreeMap::from([("SizingMode".to_string(), Variant::Enum(FIXED_SIZE))])
+fn fixed_size() -> rbx_dom::Properties {
+    rbx_dom::Properties::from([("SizingMode".into(), Variant::Enum(FIXED_SIZE))])
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn a_fixed_size_canvas_of_zero_falls_back_to_the_default_per_axis() {
     let mut properties = fixed_size();
     assert_eq!(surface_canvas(&properties, BOARD_FACE), DEFAULT_CANVAS);
 
-    properties.insert("CanvasSize".to_string(), vector2_of(0.0, 600.0));
+    properties.insert("CanvasSize".into(), vector2_of(0.0, 600.0));
     assert_eq!(
         surface_canvas(&properties, BOARD_FACE),
         [DEFAULT_CANVAS[0], 600.0]
@@ -141,7 +141,7 @@ fn a_fixed_size_canvas_of_zero_falls_back_to_the_default_per_axis() {
 #[test]
 fn a_fixed_size_canvas_is_read_whole_and_ignores_the_face() {
     let mut properties = fixed_size();
-    properties.insert("CanvasSize".to_string(), vector2_of(800.0, 600.0));
+    properties.insert("CanvasSize".into(), vector2_of(800.0, 600.0));
     assert_eq!(surface_canvas(&properties, BOARD_FACE), [800.0, 600.0]);
 }
 
@@ -152,15 +152,15 @@ fn a_fixed_size_canvas_is_read_whole_and_ignores_the_face() {
 
 #[test]
 fn pixels_per_stud_is_the_default_and_sizes_the_canvas_from_the_face() {
-    let properties = BTreeMap::from([("CanvasSize".to_string(), vector2_of(800.0, 600.0))]);
+    let properties = rbx_dom::Properties::from([("CanvasSize".into(), vector2_of(800.0, 600.0))]);
     assert_eq!(surface_canvas(&properties, BOARD_FACE), [355.0, 457.0]);
 }
 
 #[test]
 fn pixels_per_stud_scales_the_canvas_by_the_density() {
-    let properties = BTreeMap::from([
-        ("SizingMode".to_string(), Variant::Enum(1)),
-        ("PixelsPerStud".to_string(), Variant::Float32(10.0)),
+    let properties = rbx_dom::Properties::from([
+        ("SizingMode".into(), Variant::Enum(1)),
+        ("PixelsPerStud".into(), Variant::Float32(10.0)),
     ]);
     assert_eq!(surface_canvas(&properties, [4.0, 2.0]), [40.0, 20.0]);
 }

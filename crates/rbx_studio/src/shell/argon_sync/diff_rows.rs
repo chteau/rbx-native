@@ -95,7 +95,7 @@ impl Shell {
         let mut rest = Vec::new();
         for (property, encoded) in update.properties.iter().flatten() {
             let after = argon_client::decode_value(encoded);
-            let before = instance.and_then(|i| i.properties().get(property).cloned());
+            let before = instance.and_then(|i| i.properties().get(property.as_str()).cloned());
             if property == "Source" && is_script_class(&class) {
                 source = Some(SourceChange {
                     old: string_of(before.as_ref()),

@@ -102,7 +102,7 @@ pub(crate) fn plan(
         let class = instance.class();
         let Some(property) = database.resolve_property(class, database.canonical_name(class, key))
         else {
-            plan.kept.push(key.clone());
+            plan.kept.push(key.to_string());
             continue;
         };
         let holds = database
@@ -110,14 +110,14 @@ pub(crate) fn plan(
             .is_some_and(|there| there.value_type == property.value_type);
         if !holds {
             plan.dropped.push(property.name.clone());
-            plan.removed.push(key.clone());
+            plan.removed.push(key.to_string());
         } else if let Some(fresh) =
             restock(database, instance.class(), target, &property.name, value)
         {
-            plan.reset.push(key.clone());
-            plan.defaults.push((key.clone(), fresh.clone()));
+            plan.reset.push(key.to_string());
+            plan.defaults.push((key.to_string(), fresh.clone()));
         } else {
-            plan.kept.push(key.clone());
+            plan.kept.push(key.to_string());
         }
     }
     let held = |key: &str| plan.kept.iter().chain(&plan.reset).any(|held| held == key);
@@ -173,7 +173,7 @@ pub(crate) fn apply(dom: &mut WeakDom, referent: Ref, target: &str, plan: &Plan)
         // Untracked, and safely so: the `Change::Class` just logged already
         // has every consumer re-read this instance whole.
         for key in &plan.removed {
-            instance.properties_mut().remove(key);
+            instance.properties_mut().remove(key.as_str());
         }
     }
     for (key, value) in &plan.defaults {

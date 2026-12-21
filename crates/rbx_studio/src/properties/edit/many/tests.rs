@@ -12,8 +12,7 @@ fn two_parts(left: &[(&str, Variant)], right: &[(&str, Variant)]) -> WeakDom {
     for (reference, name, values) in [(LEFT, "Left", left), (RIGHT, "Right", right)] {
         let mut part = Instance::new(reference, "Part", name);
         for (key, value) in values {
-            part.properties_mut()
-                .insert((*key).to_owned(), value.clone());
+            part.properties_mut().insert((*key).into(), value.clone());
         }
         dom.insert(part);
     }

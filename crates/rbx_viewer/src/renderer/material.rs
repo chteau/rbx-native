@@ -479,7 +479,7 @@ fn fit(image: &Image, resolution: u32) -> Image {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     use rbx_assets::AssetRef;
@@ -499,8 +499,8 @@ mod tests {
         let items = database.enum_items("Material").unwrap();
         for name in materials {
             let value = items.iter().find(|(item, _)| item == name).unwrap().1;
-            let properties: BTreeMap<String, Variant> =
-                [("Material".to_string(), Variant::Enum(value))].into();
+            let properties: rbx_dom::Properties =
+                [("Material".into(), Variant::Enum(value))].into();
             catalog.slot_for(&properties, &database);
         }
         let images: HashMap<_, _> = catalog

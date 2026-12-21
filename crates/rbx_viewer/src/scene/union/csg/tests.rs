@@ -572,7 +572,7 @@ fn rotated_leaf(kind: ShapeKind, size: Vec3, at: Vec3, rotation: Quat, negate: b
 fn colored(mut node: Node, color: [u8; 3]) -> Node {
     if let Node::Leaf(leaf) = &mut node {
         leaf.properties.insert(
-            "Color3uint8".to_string(),
+            "Color3uint8".into(),
             Variant::Color3uint8 {
                 r: color[0],
                 g: color[1],

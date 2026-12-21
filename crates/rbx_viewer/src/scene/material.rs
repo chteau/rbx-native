@@ -10,7 +10,6 @@
 //! `Kind` is what keeps Neon and ForceField procedural, but none of its maps
 //! are projected: see `scene::filemesh::appearance`.
 
-use std::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -132,7 +131,7 @@ impl Catalog {
     /// has not been seen yet.
     pub(crate) fn slot_for(
         &mut self,
-        properties: &BTreeMap<String, Variant>,
+        properties: &rbx_dom::Properties,
         database: &ReflectionDatabase,
     ) -> Slot {
         let def = self.define(properties, database);
@@ -258,7 +257,7 @@ impl Catalog {
 
     /// Builds the definition a part's `Material`/`MaterialVariantSerialized`
     /// pair stands for, without adding it to the catalog.
-    fn define(&self, properties: &BTreeMap<String, Variant>, database: &ReflectionDatabase) -> Def {
+    fn define(&self, properties: &rbx_dom::Properties, database: &ReflectionDatabase) -> Def {
         let name = material_name(properties, database);
         match self.service.variant_for(name, properties) {
             Some(def) => Def {
@@ -280,7 +279,7 @@ impl Service {
     /// `BaseMaterial` is the part's material (Studio ignores
     /// `SetBaseMaterialOverride(Wood, "BrickVariant")`), and a name nothing
     /// matches falls through to the substitution.
-    fn variant_for(&self, material: &str, properties: &BTreeMap<String, Variant>) -> Option<&Def> {
+    fn variant_for(&self, material: &str, properties: &rbx_dom::Properties) -> Option<&Def> {
         let find = |name: &str| self.variants.get(&(material.to_owned(), name.to_owned()));
         properties
             .get("MaterialVariantSerialized")
@@ -294,7 +293,7 @@ impl Service {
     /// none for a built-in material.
     pub(super) fn variant_maps(
         &self,
-        properties: &BTreeMap<String, Variant>,
+        properties: &rbx_dom::Properties,
         database: &ReflectionDatabase,
     ) -> Vec<AssetRef> {
         self.variant_for(material_name(properties, database), properties)
@@ -304,7 +303,7 @@ impl Service {
 }
 
 fn material_name<'a>(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     database: &'a ReflectionDatabase,
 ) -> &'a str {
     match properties.get(MATERIAL_ENUM) {

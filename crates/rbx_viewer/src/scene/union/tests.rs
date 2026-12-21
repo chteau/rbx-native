@@ -20,10 +20,10 @@ pub(super) fn operation(referent: Ref, class: &str, asset_id: Option<&str>) -> I
     let mut instance = Instance::new(referent, class, "Rock");
     let properties = instance.properties_mut();
     if let Some(id) = asset_id {
-        properties.insert("AssetId".to_string(), Variant::String(id.to_string()));
+        properties.insert("AssetId".into(), Variant::String(id.to_string()));
     }
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: 1.0,
@@ -34,7 +34,7 @@ pub(super) fn operation(referent: Ref, class: &str, asset_id: Option<&str>) -> I
         }),
     );
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: 4.0,
             y: 2.0,
@@ -42,7 +42,7 @@ pub(super) fn operation(referent: Ref, class: &str, asset_id: Option<&str>) -> I
         }),
     );
     properties.insert(
-        "InitialSize".to_string(),
+        "InitialSize".into(),
         Variant::Vector3(Vector3Data {
             x: 4.0,
             y: 2.0,
@@ -356,7 +356,7 @@ fn test_leaf(at: f32, negate: bool, color: Option<[u8; 3]>) -> tree::Node {
 
     let mut properties = BTreeMap::new();
     if let Some([r, g, b]) = color {
-        properties.insert("Color3uint8".to_string(), Variant::Color3uint8 { r, g, b });
+        properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
     }
     tree::Node::Leaf(tree::Leaf {
         negate,
@@ -393,12 +393,12 @@ fn carving(children: Vec<tree::Node>, carved: bool) -> Evaluated {
 fn union_dom() -> WeakDom {
     let mut instance = operation(Ref::new(1), "UnionOperation", Some("rbxassetid://42"));
     instance.properties_mut().insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 { r: 255, g: 0, b: 0 },
     );
     instance
         .properties_mut()
-        .insert("UsePartColor".to_string(), Variant::Bool(true));
+        .insert("UsePartColor".into(), Variant::Bool(true));
     dom_with(instance)
 }
 

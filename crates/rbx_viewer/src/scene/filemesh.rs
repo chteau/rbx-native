@@ -538,7 +538,7 @@ fn from_mesh_part(
     if texture.is_some() && material.kind == Kind::Neon {
         let mut plain = properties.clone();
         if let Some(value) = database.enum_value("Material", "SmoothPlastic") {
-            plain.insert("Material".to_owned(), Variant::Enum(value));
+            plain.insert("Material".into(), Variant::Enum(value));
         }
         material = materials.slot_for(&plain, database);
     }

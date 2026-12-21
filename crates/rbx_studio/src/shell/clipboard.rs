@@ -25,7 +25,7 @@
 //! existing parent, "the same branch" real Studio duplicates into, rather
 //! than `Workspace`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use gpui_kit::{ClipboardItem, Context, Keystroke, Modifiers};
 use rbx_dom::{Content, Ref, Variant, WeakDom};
@@ -103,7 +103,7 @@ pub(super) struct Clipped {
     origin: Ref,
     class: String,
     name: String,
-    properties: BTreeMap<String, Variant>,
+    properties: rbx_dom::Properties,
     children: Vec<Clipped>,
 }
 
@@ -138,7 +138,7 @@ pub(super) fn snapshot(dom: &WeakDom, reference: Ref) -> Option<Clipped> {
 
 /// `Archivable`'s documented default is `true`; only an explicit `false`
 /// excludes an instance from a copy.
-fn archivable(properties: &BTreeMap<String, Variant>) -> bool {
+fn archivable(properties: &rbx_dom::Properties) -> bool {
     !matches!(properties.get(ARCHIVABLE), Some(Variant::Bool(false)))
 }
 

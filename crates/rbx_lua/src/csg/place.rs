@@ -267,12 +267,9 @@ fn rebake(dom: &mut WeakDom, db: &ReflectionDatabase, op: Ref) {
         return;
     };
     let props = instance.properties_mut();
+    props.insert("SolidMeshHolder".into(), shared(solidmesh::encode(&local)));
     props.insert(
-        "SolidMeshHolder".to_owned(),
-        shared(solidmesh::encode(&local)),
-    );
-    props.insert(
-        "TriangleCount".to_owned(),
+        "TriangleCount".into(),
         Variant::Int32(triangle_count(&local)),
     );
 }

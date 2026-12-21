@@ -24,7 +24,7 @@
 //! A part's model is the outermost `Model` holding it below the `Workspace`;
 //! a part in no model is a row of its own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use glam::Vec3;
 use rbx_dom::{Instance, Ref, Variant, WeakDom};
@@ -66,7 +66,7 @@ pub(super) struct Extra {
 }
 
 impl Extra {
-    pub(super) fn of(properties: &BTreeMap<String, Variant>, size: Vec3) -> Extra {
+    pub(super) fn of(properties: &rbx_dom::Properties, size: Vec3) -> Extra {
         let transparency = match properties.get("Transparency") {
             Some(&Variant::Float32(t)) => t,
             _ => 0.0,

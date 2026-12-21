@@ -13,22 +13,22 @@ fn with_appearance(properties: Vec<(&str, Variant)>) -> WeakDom {
     let mut part = Instance::new(part_ref, "MeshPart", "Rock");
     let owned = part.properties_mut();
     owned.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
     owned.insert(
-        "TextureID".to_string(),
+        "TextureID".into(),
         Variant::String("rbxassetid://2".to_string()),
     );
-    owned.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-    owned.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    owned.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+    owned.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(part);
     dom.set_parent(part_ref, Some(workspace));
 
     let child_ref = Ref::new(2);
     let mut child = Instance::new(child_ref, "SurfaceAppearance", "SurfaceAppearance");
     for (name, value) in properties {
-        child.properties_mut().insert(name.to_string(), value);
+        child.properties_mut().insert(name.into(), value);
     }
     dom.insert(child);
     dom.set_parent(child_ref, Some(part_ref));
@@ -157,19 +157,19 @@ fn resolve_drops_the_maps_that_never_downloaded_and_deduplicates_the_sets() {
     let mut twin = Instance::new(twin_ref, "MeshPart", "Rock");
     let owned = twin.properties_mut();
     owned.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
-    owned.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-    owned.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    owned.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+    owned.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(twin);
     dom.set_parent(twin_ref, Some(Ref::new(9000)));
     let appearance_ref = Ref::new(4);
     let mut appearance = Instance::new(appearance_ref, "SurfaceAppearance", "SurfaceAppearance");
     let owned = appearance.properties_mut();
-    owned.insert("ColorMap".to_string(), content(10));
-    owned.insert("NormalMap".to_string(), content(11));
-    owned.insert("AlphaMode".to_string(), Variant::Enum(1));
+    owned.insert("ColorMap".into(), content(10));
+    owned.insert("NormalMap".into(), content(11));
+    owned.insert("AlphaMode".into(), Variant::Enum(1));
     dom.insert(appearance);
     dom.set_parent(appearance_ref, Some(twin_ref));
 
@@ -236,7 +236,7 @@ fn a_part_carrying_two_appearances_keeps_the_first_as_studio_does() {
     let mut second = Instance::new(second_ref, "SurfaceAppearance", "SurfaceAppearance");
     second
         .properties_mut()
-        .insert("ColorMap".to_string(), content(99));
+        .insert("ColorMap".into(), content(99));
     dom.insert(second);
     dom.set_parent(second_ref, Some(Ref::new(1)));
 

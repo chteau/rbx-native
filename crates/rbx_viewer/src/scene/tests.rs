@@ -122,7 +122,7 @@ fn a_part_reads_its_transparency_and_reflectance_off_the_dom() {
 
 #[test]
 fn a_block_packs_the_surface_patterns_it_shows_three_bits_a_face() {
-    let properties: std::collections::BTreeMap<String, Variant> = [
+    let properties: rbx_dom::Properties = [
         ("TopSurface", Variant::Enum(3)),
         ("BottomSurface", Variant::Enum(4)),
         ("FrontSurface", Variant::Enum(2)),
@@ -130,14 +130,14 @@ fn a_block_packs_the_surface_patterns_it_shows_three_bits_a_face() {
         ("RightSurface", Variant::Enum(6)),
     ]
     .into_iter()
-    .map(|(name, value)| (name.to_owned(), value))
+    .map(|(name, value)| (name.into(), value))
     .collect();
     assert_eq!(surfaces(&properties), 3 << 3 | 4 << 12 | 2 << 15);
     assert_eq!(surfaces(&Default::default()), 0);
     let mut smooth = properties.clone();
-    smooth.insert("Material".to_owned(), Variant::Enum(272));
+    smooth.insert("Material".into(), Variant::Enum(272));
     assert_eq!(surfaces(&smooth), 0, "SmoothPlastic shows no surfaces");
-    smooth.insert("Material".to_owned(), Variant::Enum(256));
+    smooth.insert("Material".into(), Variant::Enum(256));
     assert_eq!(surfaces(&smooth), surfaces(&properties));
 }
 
@@ -199,10 +199,10 @@ fn cast_shadow_is_on_unless_a_place_says_otherwise() {
     let mut properties = std::collections::BTreeMap::new();
     assert!(casts_shadow(&properties));
 
-    properties.insert("CastShadow".to_string(), Variant::Bool(true));
+    properties.insert("CastShadow".into(), Variant::Bool(true));
     assert!(casts_shadow(&properties));
 
-    properties.insert("CastShadow".to_string(), Variant::Bool(false));
+    properties.insert("CastShadow".into(), Variant::Bool(false));
     assert!(!casts_shadow(&properties));
 }
 
@@ -401,7 +401,7 @@ fn a_place_knows_whether_anything_in_it_reads_behind() {
     dom.get_mut(part)
         .unwrap()
         .properties_mut()
-        .insert("Material".to_string(), Variant::Enum(1568));
+        .insert("Material".into(), Variant::Enum(1568));
 
     assert!(Scene::from_dom(&dom, &database).unwrap().reads_behind());
 
@@ -410,7 +410,7 @@ fn a_place_knows_whether_anything_in_it_reads_behind() {
         dom.get_mut(part)
             .unwrap()
             .properties_mut()
-            .insert(key.to_string(), value);
+            .insert(key.into(), value);
         Scene::from_dom(&dom, &database).unwrap().reads_behind()
     };
     assert!(!set("Material", Variant::Enum(288)));

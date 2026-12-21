@@ -57,6 +57,7 @@ impl Headless {
             toggles: self.toggles,
             view: &self.view,
             known_layers,
+            gui_owed: &mut self.gui_owed,
             pending: Pending::default(),
         };
         match patcher.run(&touched) {
@@ -100,6 +101,8 @@ struct Patcher<'a> {
     /// past it needs maps only a reload uploads, and a refused part must
     /// not raise the bar for the next one.
     known_layers: usize,
+    /// Set where the GUI passes are owed a rebuild, see `Headless::gui_owed`.
+    gui_owed: &'a mut bool,
     pending: Pending,
 }
 

@@ -3,12 +3,15 @@
 //!
 //! ```text
 //! cargo run -p rbx_sim --example play -- place.rbxl --seconds 20 [--walk 3] [--jump]
-//!     [--place-id N] [--game-id N] [--track] [--live] [--live-write]
+//!     [--place-id N] [--game-id N] [--track] [--record] [--mirror] [--live] [--live-write]
 //! ```
 //!
 //! `--walk N` holds W from second N for two seconds; `--jump` presses Space
 //! once the walk ends; `--track` prints the character's root and health
-//! every second. `--place-id`/`--game-id` are what `game.PlaceId`/`GameId`
+//! every second. `--record` records the run as the editor's Play does,
+//! and `--mirror` keeps a copy of the client's tree in step after every
+//! step the way the editor's view does (the cost of its hand-offs).
+//! `--place-id`/`--game-id` are what `game.PlaceId`/`GameId`
 //! read. `--live` runs the DataStores against `--game-id`'s real ones,
 //! read-only (writes kept in the run) unless `--live-write` also says so. `PLAY_UID` sets the player's user id (1 by default). Assets come
 //! from Roblox through `rbx_cloud`, signed in with the session rbxstudio stored.
@@ -79,6 +82,7 @@ fn main() {
     let (mut place, mut seconds, mut walk, mut jump) = (None, 10.0, None, false);
     let (mut live, mut live_write) = (false, false);
     let (mut place_id, mut game_id, mut track) = (0, 0, false);
+    let (mut mirror, mut record) = (false, false);
     while let Some(arg) = args.next() {
         let mut number = || args.next().and_then(|s| s.parse::<f64>().ok());
         match arg.as_str() {
@@ -86,6 +90,8 @@ fn main() {
             "--walk" => walk = Some(number().expect("--walk N")),
             "--jump" => jump = true,
             "--track" => track = true,
+            "--mirror" => mirror = true,
+            "--record" => record = true,
             "--live" => live = true,
             "--live-write" => live_write = true,
             "--place-id" => place_id = number().expect("--place-id N") as i64,
@@ -124,6 +130,9 @@ fn main() {
     }
     session.set_services(services);
     session.set_join_after(rbx_sim::JOIN_AFTER);
+    if record {
+        session.record(1);
+    }
     session.start();
     let uid = std::env::var("PLAY_UID")
         .ok()
@@ -131,6 +140,12 @@ fn main() {
         .unwrap_or(1);
     session.join("Player1", uid, None).expect("join");
     let started = std::time::Instant::now();
+    // The editor's Play view: a copy of the client's tree brought up to
+    // date after every step, the last hand-off still held while the next
+    // step runs (the session thread runs ahead of the editor).
+    let mut shown: Option<rbx_dom::WeakDom> = None;
+    let mut held: Vec<rbx_dom::Snapshot> = Vec::new();
+    let (mut handed, handoffs) = (0usize, 0usize);
     let frames = (seconds * rbx_sim::FRAME_HZ).round() as u64;
     for frame in 0..frames {
         let t = frame as f64 / rbx_sim::FRAME_HZ;
@@ -165,6 +180,25 @@ fn main() {
             }
         }
         session.step();
+        if mirror {
+            if let Some(client) = session.clients.first_mut() {
+                match shown.as_mut() {
+                    None => {
+                        client.sim.watch_view_changes();
+                        let mut dom = client.sim.dom().clone();
+                        dom.take_changes();
+                        shown = Some(dom);
+                    }
+                    Some(dom) => {
+                        let changes = client.sim.take_view_changes();
+                        let snapshots = client.sim.dom().snapshot(&changes);
+                        handed += snapshots.len();
+                        dom.mirror(snapshots.clone());
+                        held = snapshots;
+                    }
+                }
+            }
+        }
         for (name, message) in session.kicked.drain(..) {
             println!("[{t:7.3} S] kicked: {name}: {message}");
         }
@@ -186,6 +220,10 @@ fn main() {
     let t = session.time();
     session.shutdown();
     print_output(&mut session, t);
+    drop(held);
+    if mirror {
+        println!("-- mirror: {handed} instances over {handoffs} hand-offs");
+    }
     println!(
         "-- {seconds}s in {:.2}s wall",
         started.elapsed().as_secs_f64()

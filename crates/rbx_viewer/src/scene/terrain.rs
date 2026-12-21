@@ -6,7 +6,7 @@
 //! `renderer::terrain`. A `SmoothGrid` this cannot read draws no terrain and
 //! says why, rather than guessing at bytes.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
 use rbx_dom::{Ref, Variant, WeakDom};
@@ -170,8 +170,10 @@ impl Terrain {
         for material in
             Material::paintable().filter(|m| m.is_solid() && present[usize::from(m.slot())])
         {
-            let properties =
-                BTreeMap::from([("Material".to_string(), Variant::Enum(material.enum_value()))]);
+            let properties = rbx_dom::Properties::from([(
+                "Material".into(),
+                Variant::Enum(material.enum_value()),
+            )]);
             self.slots
                 .insert(material, catalog.slot_for(&properties, database));
         }

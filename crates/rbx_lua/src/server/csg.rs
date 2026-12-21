@@ -297,7 +297,7 @@ fn fragment_part(
                 db.resolve_property(CLASS, db.canonical_name(CLASS, k))
                     .is_some()
             })
-            .map(|(k, v)| (k.clone(), v.clone()))
+            .map(|(k, v)| (k.to_string(), v.clone()))
             .collect();
         let local = cell.transformed(at.inverse());
         let (lo, hi) = local.bounds().unwrap_or_default();

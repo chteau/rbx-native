@@ -80,8 +80,7 @@ mod tests {
         let mut dom = WeakDom::new();
         let part_ref = Ref::new(1);
         let mut part = Instance::new(part_ref, "Part", "Part");
-        part.properties_mut()
-            .insert("CFrame".to_string(), part_cframe);
+        part.properties_mut().insert("CFrame".into(), part_cframe);
         dom.insert(part);
         dom.set_parent(part_ref, None);
 
@@ -89,7 +88,7 @@ mod tests {
         let mut attachment = Instance::new(attachment_ref, "Attachment", "Attachment");
         attachment
             .properties_mut()
-            .insert("CFrame".to_string(), attachment_cframe);
+            .insert("CFrame".into(), attachment_cframe);
         dom.insert(attachment);
         dom.set_parent(attachment_ref, Some(part_ref));
 
@@ -133,7 +132,7 @@ mod tests {
         let mut attachment = Instance::new(attachment_ref, "Attachment", "Attachment");
         attachment
             .properties_mut()
-            .insert("CFrame".to_string(), cframe(Vec3::ZERO, IDENTITY_ROTATION));
+            .insert("CFrame".into(), cframe(Vec3::ZERO, IDENTITY_ROTATION));
         dom.insert(attachment);
         dom.set_parent(attachment_ref, None);
 

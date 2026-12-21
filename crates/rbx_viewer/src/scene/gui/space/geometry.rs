@@ -2,8 +2,6 @@
 //! the face of a part a `SurfaceGui` covers, and the stud size a
 //! `BillboardGui` asks for.
 
-use std::collections::BTreeMap;
-
 use glam::Vec3;
 use rbx_dom::Variant;
 
@@ -13,7 +11,7 @@ use crate::scene::Placement;
 use crate::textures::NormalId;
 
 /// `Face`, Front by default like Roblox itself.
-pub(in crate::scene::gui) fn face(properties: &BTreeMap<String, Variant>) -> NormalId {
+pub(in crate::scene::gui) fn face(properties: &rbx_dom::Properties) -> NormalId {
     match properties.get("Face") {
         Some(&Variant::Enum(raw)) => NormalId::from_ordinal(raw).unwrap_or(NormalId::Front),
         _ => NormalId::Front,
@@ -41,7 +39,7 @@ pub(in crate::scene::gui) fn billboard_canvas(size: Span) -> [f32; 2] {
 /// Falls back to [`DEFAULT_CANVAS`] per axis where the result is degenerate,
 /// a zero axis would ask for a texture no adapter will allocate.
 pub(in crate::scene::gui) fn surface_canvas(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     face_studs: [f32; 2],
 ) -> [f32; 2] {
     let raw = match properties.get("SizingMode") {

@@ -616,20 +616,19 @@ mod tests {
         dom.insert(Instance::new(model, "Model", "Rig"));
         dom.set_parent(model, Some(workspace));
         let mut cloth = Instance::new(Ref::new(11), "Shirt", "Shirt");
-        cloth.properties_mut().insert(
-            "ShirtTemplate".to_string(),
-            Variant::String(shirt.to_string()),
-        );
+        cloth
+            .properties_mut()
+            .insert("ShirtTemplate".into(), Variant::String(shirt.to_string()));
         dom.insert(cloth);
         dom.set_parent(Ref::new(11), Some(model));
         let mut torso = Instance::new(Ref::new(12), "MeshPart", "UpperTorso");
         let properties = torso.properties_mut();
         properties.insert(
-            "MeshId".to_string(),
+            "MeshId".into(),
             Variant::String("rbxassetid://1".to_string()),
         );
         properties.insert(
-            "size".to_string(),
+            "size".into(),
             Variant::Vector3(Vector3Data {
                 x: 2.0,
                 y: 1.0,
@@ -637,7 +636,7 @@ mod tests {
             }),
         );
         properties.insert(
-            "CFrame".to_string(),
+            "CFrame".into(),
             Variant::CFrame(CFrameData {
                 position: Vector3Data {
                     x: 0.0,
@@ -702,7 +701,7 @@ mod tests {
     fn a_body_with_its_own_texture_shows_it_wherever_the_shirt_is_clear() {
         let mut dom = character("rbxassetid://5");
         dom.get_mut(Ref::new(12)).unwrap().properties_mut().insert(
-            "TextureID".to_string(),
+            "TextureID".into(),
             Variant::String("rbxassetid://6".to_string()),
         );
         let database = ReflectionDatabase::embedded();

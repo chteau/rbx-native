@@ -18,8 +18,7 @@ fn dom_with(values: &[(&str, Variant)]) -> WeakDom {
     let mut dom = WeakDom::new();
     let mut part = Instance::new(part_ref(), "Part", "Baseplate");
     for (name, value) in values {
-        part.properties_mut()
-            .insert((*name).to_owned(), value.clone());
+        part.properties_mut().insert((*name).into(), value.clone());
     }
     dom.insert(part);
     dom
@@ -589,9 +588,7 @@ fn label_with(values: &[(&str, Variant)]) -> WeakDom {
     let mut dom = WeakDom::new();
     let mut label = Instance::new(part_ref(), "TextLabel", "Label");
     for (name, value) in values {
-        label
-            .properties_mut()
-            .insert((*name).to_owned(), value.clone());
+        label.properties_mut().insert((*name).into(), value.clone());
     }
     dom.insert(label);
     dom

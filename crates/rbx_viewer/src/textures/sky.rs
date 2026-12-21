@@ -86,8 +86,8 @@ impl SkyFace {
 /// The properties of the place's `Sky`, or none at all for a place without
 /// one, which the real client draws exactly like a `Sky` left at its
 /// defaults: the default panels, sun, moon and stars.
-fn sky_properties(dom: &WeakDom, referent: Option<Ref>) -> Option<&BTreeMap<String, Variant>> {
-    static NONE: BTreeMap<String, Variant> = BTreeMap::new();
+fn sky_properties(dom: &WeakDom, referent: Option<Ref>) -> Option<&rbx_dom::Properties> {
+    static NONE: rbx_dom::Properties = BTreeMap::new();
     match referent {
         Some(referent) => dom.get(referent).map(|instance| instance.properties()),
         None => Some(&NONE),
@@ -209,8 +209,7 @@ mod tests {
         let referent = Ref::new(1);
         let mut sky = Instance::new(referent, "Sky", "Sky");
         for (name, value) in properties {
-            sky.properties_mut()
-                .insert((*name).to_string(), value.clone());
+            sky.properties_mut().insert((*name).into(), value.clone());
         }
         dom.insert(sky);
         dom.set_parent(referent, None);

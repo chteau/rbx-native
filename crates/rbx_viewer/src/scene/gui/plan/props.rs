@@ -2,14 +2,12 @@
 //! the default Roblox itself falls back to when the property is absent, a
 //! tree built in code, unlike a saved place, serializes nothing.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::Variant;
 
 use super::Span;
 use crate::scene::srgb_to_linear;
 
-pub(in crate::scene::gui) fn span(properties: &BTreeMap<String, Variant>, name: &str) -> Span {
+pub(in crate::scene::gui) fn span(properties: &rbx_dom::Properties, name: &str) -> Span {
     match properties.get(name) {
         Some(Variant::UDim2(value)) => Span {
             scale: [value.x.scale, value.y.scale],
@@ -19,10 +17,7 @@ pub(in crate::scene::gui) fn span(properties: &BTreeMap<String, Variant>, name: 
     }
 }
 
-pub(in crate::scene::gui) fn vector2(
-    properties: &BTreeMap<String, Variant>,
-    name: &str,
-) -> [f32; 2] {
+pub(in crate::scene::gui) fn vector2(properties: &rbx_dom::Properties, name: &str) -> [f32; 2] {
     match properties.get(name) {
         Some(Variant::Vector2(value)) => [value.x, value.y],
         _ => [0.0, 0.0],
@@ -32,7 +27,7 @@ pub(in crate::scene::gui) fn vector2(
 /// A `Color3` linearized, since the display target re-encodes on write, same
 /// reasoning as [`crate::scene::srgb_to_linear`]'s own callers.
 pub(in crate::scene::gui) fn color(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
     default: [f32; 3],
 ) -> [f32; 3] {
@@ -47,7 +42,7 @@ pub(in crate::scene::gui) fn color(
 }
 
 /// `Rotation`, 0 degrees (unrotated) where the property is missing.
-pub(in crate::scene::gui) fn degrees(properties: &BTreeMap<String, Variant>, name: &str) -> f32 {
+pub(in crate::scene::gui) fn degrees(properties: &rbx_dom::Properties, name: &str) -> f32 {
     float(properties, name, 0.0)
 }
 
@@ -55,7 +50,7 @@ pub(in crate::scene::gui) fn degrees(properties: &BTreeMap<String, Variant>, nam
 /// one), `default` where it is missing or not finite, NaN and infinity both
 /// come out of a corrupt file, never out of Studio.
 pub(in crate::scene::gui) fn float(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
     default: f32,
 ) -> f32 {
@@ -72,7 +67,7 @@ pub(in crate::scene::gui) fn float(
 }
 
 /// A `string` property, empty where it is missing.
-pub(in crate::scene::gui) fn string(properties: &BTreeMap<String, Variant>, name: &str) -> String {
+pub(in crate::scene::gui) fn string(properties: &rbx_dom::Properties, name: &str) -> String {
     match properties.get(name) {
         Some(Variant::String(value)) => value.clone(),
         _ => String::new(),
@@ -80,7 +75,7 @@ pub(in crate::scene::gui) fn string(properties: &BTreeMap<String, Variant>, name
 }
 
 /// `1 - Transparency`, 1 (fully opaque) where the property is missing.
-pub(in crate::scene::gui) fn alpha(properties: &BTreeMap<String, Variant>, name: &str) -> f32 {
+pub(in crate::scene::gui) fn alpha(properties: &rbx_dom::Properties, name: &str) -> f32 {
     let transparency = match properties.get(name) {
         Some(Variant::Float32(value)) => *value,
         Some(Variant::Float64(value)) => *value as f32,
@@ -94,7 +89,7 @@ pub(in crate::scene::gui) fn alpha(properties: &BTreeMap<String, Variant>, name:
 }
 
 pub(in crate::scene::gui) fn flag(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
     default: bool,
 ) -> bool {
@@ -105,7 +100,7 @@ pub(in crate::scene::gui) fn flag(
 }
 
 pub(in crate::scene::gui) fn integer(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
     default: i32,
 ) -> i32 {
@@ -117,7 +112,7 @@ pub(in crate::scene::gui) fn integer(
 }
 
 pub(in crate::scene::gui) fn enum_of(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
     default: u32,
 ) -> u32 {
@@ -130,7 +125,7 @@ pub(in crate::scene::gui) fn enum_of(
 /// One `UDim` as its `(scale, offset)` pair, `None` where the property is
 /// missing so a caller can tell "unset" from `UDim.new(0, 0)`.
 pub(in crate::scene::gui) fn udim(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
 ) -> Option<(f32, f32)> {
     match properties.get(name) {

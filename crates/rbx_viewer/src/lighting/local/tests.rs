@@ -68,7 +68,7 @@ impl Fixture {
         for (name, value) in properties {
             instance
                 .properties_mut()
-                .insert((*name).to_string(), value.clone());
+                .insert((*name).into(), value.clone());
         }
         self.dom.insert(instance);
         self.dom.set_parent(referent, parent);

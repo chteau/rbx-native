@@ -284,16 +284,16 @@ fn compare_trees(
         let expected_properties: std::collections::BTreeMap<String, Variant> = original
             .properties()
             .iter()
-            .map(|(name, value)| (name.clone(), remap(value, &ref_map)))
+            .map(|(name, value)| (name.to_string(), remap(value, &ref_map)))
             .collect();
         let actual_properties: std::collections::BTreeMap<String, Variant> = round_tripped
             .properties()
             .iter()
             .filter(|(name, value)| {
-                expected_properties.contains_key(*name)
+                expected_properties.contains_key(name.as_str())
                     || default(round_tripped.class(), name.as_str()).as_ref() != Some(*value)
             })
-            .map(|(name, value)| (name.clone(), value.clone()))
+            .map(|(name, value)| (name.to_string(), value.clone()))
             .collect();
         if let Some((name, expected, actual)) =
             first_property_mismatch(&expected_properties, &actual_properties)

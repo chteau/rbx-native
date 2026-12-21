@@ -56,9 +56,7 @@ pub fn apply(target: &mut WeakDom, from: &WeakDom, to: &WeakDom) {
         let new_ref = map[&r];
         let mut instance = Instance::new(new_ref, src.class(), src.name());
         for (key, value) in src.properties() {
-            instance
-                .properties_mut()
-                .insert(key.clone(), translate(value));
+            instance.properties_mut().insert(*key, translate(value));
         }
         target.insert(instance);
         if parent.is_some() {

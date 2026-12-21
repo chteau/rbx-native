@@ -65,6 +65,10 @@ pub struct GuiCanvas {
 /// actually displayed, and only when [`Headless::tick`] says the view moved.
 pub struct Headless {
     offscreen: Offscreen,
+    /// A patch re-planned GUI trees whose GPU passes are not rebuilt yet:
+    /// the rebuild waits for the next draw, so a burst of patches between
+    /// two frames (every pose step moving a billboard) costs one.
+    gui_owed: bool,
     /// The level the host asked for; what is drawn is capped by `rung`.
     quality: QualityLevel,
     /// What the place fit in GPU memory at: its level caps every
@@ -401,6 +405,7 @@ impl Headless {
             (offscreen, rung, cap)
         });
         let mut headless = Headless {
+            gui_owed: false,
             offscreen,
             quality: QualityLevel::Level(built.level),
             rung: gpu::Rung {
@@ -998,6 +1003,7 @@ impl Headless {
     /// Where the last [`Headless::render_gui`] put the edited `TextBox`'s
     /// characters, for the host to place the caret and hit-test clicks.
     pub fn gui_text_map(&mut self) -> Option<crate::GuiTextMap> {
+        self.settle_gui();
         self.offscreen
             .with_renderer(|renderer, _, _| renderer.gui_text_map())
     }
@@ -1005,6 +1011,7 @@ impl Headless {
     /// The overlay's text objects that overflow under the pseudo locale, as
     /// last drawn, in paint order.
     pub fn gui_overflows(&mut self) -> Vec<Ref> {
+        self.settle_gui();
         self.offscreen
             .with_renderer(|renderer, _, _| renderer.gui_overflows(false).to_vec())
     }
@@ -1049,6 +1056,7 @@ impl Headless {
         (width, height): (u32, u32),
         backdrop: [f32; 3],
     ) -> Result<GuiCanvas, String> {
+        self.settle_gui();
         self.offscreen.gui_canvas((width, height), screen, backdrop)
     }
 
@@ -1080,6 +1088,7 @@ impl Headless {
         backdrop: [f32; 3],
         background: bool,
     ) -> Result<Vec<u8>, String> {
+        self.settle_gui();
         self.offscreen
             .viewport_frame((width, height), frame, backdrop, background)
     }
@@ -1297,6 +1306,7 @@ impl Headless {
         if self.unavailable.is_some() {
             return Ok(None);
         }
+        self.settle_gui();
         if self.ooms != gpu::ooms() {
             self.recover();
         }
@@ -1315,6 +1325,16 @@ impl Headless {
     /// sleep through. For that one call; without it nothing is waited for.
     pub fn set_frame_deadline(&mut self, deadline: Instant) {
         self.deadline = Some(deadline);
+    }
+
+    /// Rebuilds the GUI passes a patch left owed (see `gui_owed`).
+    fn settle_gui(&mut self) {
+        if std::mem::take(&mut self.gui_owed) {
+            let world = self.loaded.world();
+            self.offscreen.with_renderer(|renderer, device, queue| {
+                renderer.refresh_gui(device, queue, world)
+            });
+        }
     }
 
     /// Tells the renderer whether `from` puts the eye under the terrain's
@@ -1377,6 +1397,7 @@ impl Headless {
             return Err(why.to_string());
         }
         self.offscreen.take_frame()?;
+        self.settle_gui();
         let from = match at {
             Some((eye, look_at)) => {
                 let mut pose = camera::look_at_pose(Vec3::from(eye), Vec3::from(look_at));

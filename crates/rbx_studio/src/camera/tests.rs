@@ -41,7 +41,7 @@ fn set(dom: &mut WeakDom, referent: Ref, property: &str, value: Variant) {
     dom.get_mut(referent)
         .expect("an inserted instance")
         .properties_mut()
-        .insert(property.to_string(), value);
+        .insert(property.into(), value);
 }
 
 fn cframe(position: [f32; 3], rotation: [f32; 9]) -> Variant {

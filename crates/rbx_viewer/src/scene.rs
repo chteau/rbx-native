@@ -1033,7 +1033,7 @@ pub fn resolved_shape_label(
 /// union's recovered leaf becomes a part, whose `cframe` is composed from its
 /// operation tree rather than read off any instance.
 pub(super) fn assemble_part(
-    properties: &std::collections::BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     database: &ReflectionDatabase,
     materials: &mut Catalog,
     geometry: shape::Geometry,
@@ -1071,7 +1071,7 @@ pub(super) fn assemble_part(
 /// a ForceField: Roblox draws one as a shell however solid the part claims
 /// to be, so it is capped at half-opaque, which also routes it through the
 /// renderer's blended pass, a file mesh's as much as a box's.
-pub(super) fn alpha(properties: &std::collections::BTreeMap<String, Variant>, kind: Kind) -> f32 {
+pub(super) fn alpha(properties: &rbx_dom::Properties, kind: Kind) -> f32 {
     let local = 1.0 - number(properties.get("LocalTransparencyModifier")).clamp(0.0, 1.0);
     let alpha = (1.0 - number(properties.get("Transparency")).clamp(0.0, 1.0)) * local;
     match kind {
@@ -1089,7 +1089,7 @@ pub(super) fn alpha(properties: &std::collections::BTreeMap<String, Variant>, ki
 /// the hinges and motors are left flat. The real client paints them on
 /// Plastic only: a SmoothPlastic or Metal floor saved with studded tops
 /// shows none.
-fn surfaces(properties: &std::collections::BTreeMap<String, Variant>) -> u32 {
+fn surfaces(properties: &rbx_dom::Properties) -> u32 {
     const PLASTIC: u32 = 256;
     if properties
         .get("Material")
@@ -1114,7 +1114,7 @@ fn surfaces(properties: &std::collections::BTreeMap<String, Variant>) -> u32 {
         })
 }
 
-pub(super) fn casts_shadow(properties: &std::collections::BTreeMap<String, Variant>) -> bool {
+pub(super) fn casts_shadow(properties: &rbx_dom::Properties) -> bool {
     !matches!(properties.get("CastShadow"), Some(Variant::Bool(false)))
 }
 

@@ -5,8 +5,6 @@
 //! Only the properties are read here; the arithmetic lives in
 //! [`crate::scene::gui::layout`], which is where a pixel rect is known.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -225,7 +223,7 @@ pub(in crate::scene::gui) fn flex_item(
     })
 }
 
-fn list(properties: &BTreeMap<String, Variant>) -> List {
+fn list(properties: &rbx_dom::Properties) -> List {
     let vertical = enum_of(properties, "FillDirection", FILL_VERTICAL) == FILL_VERTICAL;
     let horizontal_flex = flex(properties, "HorizontalFlex");
     let vertical_flex = flex(properties, "VerticalFlex");
@@ -248,7 +246,7 @@ fn list(properties: &BTreeMap<String, Variant>) -> List {
     }
 }
 
-fn grid(properties: &BTreeMap<String, Variant>) -> Grid {
+fn grid(properties: &rbx_dom::Properties) -> Grid {
     let start = enum_of(properties, "StartCorner", 0);
     Grid {
         // The two `UDim2` defaults the docs quote for a grid built in code.
@@ -264,7 +262,7 @@ fn grid(properties: &BTreeMap<String, Variant>) -> Grid {
     }
 }
 
-fn table(properties: &BTreeMap<String, Variant>) -> Table {
+fn table(properties: &rbx_dom::Properties) -> Table {
     Table {
         row_major: enum_of(properties, "MajorAxis", 0) == 0,
         padding: span(properties, "Padding"),
@@ -278,7 +276,7 @@ fn table(properties: &BTreeMap<String, Variant>) -> Table {
     }
 }
 
-fn page(dom: &WeakDom, properties: &BTreeMap<String, Variant>) -> Page {
+fn page(dom: &WeakDom, properties: &rbx_dom::Properties) -> Page {
     Page {
         // Unlike every other `UIGridStyleLayout`, a page layout's own default
         // fill direction is Horizontal, a row of pages.
@@ -295,7 +293,7 @@ fn page(dom: &WeakDom, properties: &BTreeMap<String, Variant>) -> Page {
 /// `SortOrder`: a layout made in code sorts by `Name`, what Studio
 /// reports for every `UIGridStyleLayout`, not by `LayoutOrder`, which
 /// Studio's Insert sets.
-fn by_name(properties: &BTreeMap<String, Variant>) -> bool {
+fn by_name(properties: &rbx_dom::Properties) -> bool {
     enum_of(properties, "SortOrder", SORT_NAME) == SORT_NAME
 }
 
@@ -304,7 +302,7 @@ fn by_name(properties: &BTreeMap<String, Variant>) -> bool {
 /// Top` are both 1), which is what Studio reports for every
 /// `UIGridStyleLayout` and what a file that leaves them out means; Center
 /// is 0.
-fn align(properties: &BTreeMap<String, Variant>, name: &str) -> Align {
+fn align(properties: &rbx_dom::Properties, name: &str) -> Align {
     match enum_of(properties, name, 1) {
         1 => Align::Start,
         2 => Align::End,
@@ -312,7 +310,7 @@ fn align(properties: &BTreeMap<String, Variant>, name: &str) -> Align {
     }
 }
 
-fn flex(properties: &BTreeMap<String, Variant>, name: &str) -> Flex {
+fn flex(properties: &rbx_dom::Properties, name: &str) -> Flex {
     match enum_of(properties, name, 0) {
         1 => Flex::Fill,
         2 => Flex::SpaceAround,
@@ -322,7 +320,7 @@ fn flex(properties: &BTreeMap<String, Variant>, name: &str) -> Flex {
     }
 }
 
-fn line_align(properties: &BTreeMap<String, Variant>) -> LineAlign {
+fn line_align(properties: &rbx_dom::Properties) -> LineAlign {
     match enum_of(properties, "ItemLineAlignment", 0) {
         1 => LineAlign::Start,
         2 => LineAlign::Center,
@@ -333,13 +331,13 @@ fn line_align(properties: &BTreeMap<String, Variant>) -> LineAlign {
 }
 
 /// One `UDim`, zero where absent.
-fn udim(properties: &BTreeMap<String, Variant>, name: &str) -> (f32, f32) {
+fn udim(properties: &rbx_dom::Properties, name: &str) -> (f32, f32) {
     udim_of(properties, name).unwrap_or((0.0, 0.0))
 }
 
 /// A `UDim2` whose absence means a non-zero pixel default rather than zero,
 /// which is the case for both of `UIGridLayout`'s cell spans.
-fn udim2_or(properties: &BTreeMap<String, Variant>, name: &str, offset: [f32; 2]) -> Span {
+fn udim2_or(properties: &rbx_dom::Properties, name: &str, offset: [f32; 2]) -> Span {
     match properties.contains_key(name) {
         true => span(properties, name),
         false => Span {

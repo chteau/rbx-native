@@ -255,9 +255,7 @@ fn finish(decoded: Decoded) -> Result<Baked, Error> {
 
 /// The `SolidMeshHolder`, `MeshData2` or `MeshData` a union or
 /// `PartOperationAsset` carries, the first one filled.
-pub(super) fn mesh_data(
-    properties: &std::collections::BTreeMap<String, rbx_dom::Variant>,
-) -> Option<&[u8]> {
+pub(super) fn mesh_data(properties: &rbx_dom::Properties) -> Option<&[u8]> {
     ["SolidMeshHolder", "MeshData2", "MeshData"]
         .iter()
         .find_map(|key| match properties.get(*key) {

@@ -120,7 +120,7 @@ pub(crate) fn of(dom: &WeakDom, part: &Instance) -> Option<Appearance> {
         let legacy = property_of(kind);
         [legacy.to_owned(), format!("{legacy}Content")]
             .iter()
-            .find_map(|key| super::parsed_asset_ref(properties.get(key)?))
+            .find_map(|key| super::parsed_asset_ref(properties.get(key.as_str())?))
     });
     let alpha_mode = match properties.get("AlphaMode") {
         Some(&Variant::Enum(TRANSPARENCY)) => AlphaMode::Transparency,

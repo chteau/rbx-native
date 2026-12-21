@@ -39,16 +39,16 @@ fn block(referent: u32, size: [f32; 3], z: f32, rgb: [u8; 3]) -> Instance {
     let mut instance = Instance::new(Ref::new(referent), "Part", "Part");
     let properties = instance.properties_mut();
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: size[0],
             y: size[1],
             z: size[2],
         }),
     );
-    properties.insert("CFrame".to_string(), cframe(0.0, z));
+    properties.insert("CFrame".into(), cframe(0.0, z));
     let [r, g, b] = rgb;
-    properties.insert("Color3uint8".to_string(), Variant::Color3uint8 { r, g, b });
+    properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
     instance
 }
 
@@ -63,7 +63,7 @@ fn place() -> WeakDom {
     let mut lighting = Instance::new(Ref::new(LIGHTING), "Lighting", "Lighting");
     lighting
         .properties_mut()
-        .insert("ClockTime".to_string(), Variant::Float32(0.0));
+        .insert("ClockTime".into(), Variant::Float32(0.0));
     dom.insert(lighting);
     dom.set_parent(Ref::new(WORKSPACE), None);
     dom.set_parent(Ref::new(LIGHTING), None);

@@ -8,7 +8,7 @@
 //! [`super::layout`], unchanged.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use glam::Vec3;
 use rbx_assets::AssetRef;
@@ -348,7 +348,7 @@ fn read(
     })
 }
 
-fn always_on_top(properties: &BTreeMap<String, Variant>) -> bool {
+fn always_on_top(properties: &rbx_dom::Properties) -> bool {
     flag(properties, "AlwaysOnTop", false)
 }
 
@@ -363,7 +363,7 @@ fn always_on_top(properties: &BTreeMap<String, Variant>) -> bool {
 /// control over the appearance". This viewer has no per-canvas light probe, so
 /// full influence is taken as the canvas' own colours unscaled and the two are
 /// mixed across the range.
-fn brightness(properties: &BTreeMap<String, Variant>) -> f32 {
+fn brightness(properties: &rbx_dom::Properties) -> f32 {
     if always_on_top(properties) {
         return 1.0;
     }
@@ -378,7 +378,7 @@ fn brightness(properties: &BTreeMap<String, Variant>) -> f32 {
 /// away" (`BillboardGui.MaxDistance`); a billboard's own default is `inf` and
 /// a `SurfaceGui`'s is 1000 ("the default value of 1000 works fine for most
 /// cases").
-fn max_distance(properties: &BTreeMap<String, Variant>, billboard: bool) -> f32 {
+fn max_distance(properties: &rbx_dom::Properties, billboard: bool) -> f32 {
     let default = match billboard {
         true => f32::INFINITY,
         false => SURFACE_MAX_DISTANCE,
@@ -394,7 +394,7 @@ fn max_distance(properties: &BTreeMap<String, Variant>, billboard: bool) -> f32 
 /// the parent rather than complementing it.
 pub(super) fn adornee(
     dom: &WeakDom,
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     parent: Option<Ref>,
 ) -> Option<Ref> {
     match properties.get("Adornee") {
@@ -457,7 +457,7 @@ fn half_extents(context: Context<'_>, adornee: Ref) -> Vec3 {
     }
 }
 
-fn vector3(properties: &BTreeMap<String, Variant>, name: &str) -> Vec3 {
+fn vector3(properties: &rbx_dom::Properties, name: &str) -> Vec3 {
     match properties.get(name) {
         Some(Variant::Vector3(value)) => Vec3::new(value.x, value.y, value.z),
         _ => Vec3::ZERO,

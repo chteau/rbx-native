@@ -15,7 +15,7 @@ fn dom_with_unresolvable_decal() -> WeakDom {
     let part_ref = Ref::new(9101);
     let mut part = Instance::new(part_ref, "Part", "Part");
     part.properties_mut().insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: 4.0,
             y: 4.0,
@@ -23,7 +23,7 @@ fn dom_with_unresolvable_decal() -> WeakDom {
         }),
     );
     part.properties_mut().insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: 0.0,
@@ -40,10 +40,10 @@ fn dom_with_unresolvable_decal() -> WeakDom {
     let mut decal = Instance::new(decal_ref, "Decal", "Decal");
     let properties = decal.properties_mut();
     properties.insert(
-        "Texture".to_string(),
+        "Texture".into(),
         Variant::String("rbxasset://unknown-native-package/none.png".to_string()),
     );
-    properties.insert("Face".to_string(), Variant::Enum(0));
+    properties.insert("Face".into(), Variant::Enum(0));
     dom.insert(decal);
     dom.set_parent(decal_ref, Some(part_ref));
 
@@ -62,7 +62,7 @@ fn dom_with_unresolvable_particle_emitter() -> WeakDom {
     let emitter_ref = Ref::new(9103);
     let mut emitter = Instance::new(emitter_ref, "ParticleEmitter", "ParticleEmitter");
     emitter.properties_mut().insert(
-        "Texture".to_string(),
+        "Texture".into(),
         Variant::String("rbxasset://unknown-native-package/none.png".to_string()),
     );
     dom.insert(emitter);
@@ -377,9 +377,9 @@ fn dom_with_a_text_label_in(family: &str, weight: u16) -> WeakDom {
     let label = Ref::new(9202);
     let mut label_instance = Instance::new(label, "TextLabel", "TextLabel");
     let properties = label_instance.properties_mut();
-    properties.insert("Text".to_string(), Variant::String("bold".to_string()));
+    properties.insert("Text".into(), Variant::String("bold".to_string()));
     properties.insert(
-        "FontFace".to_string(),
+        "FontFace".into(),
         Variant::Font(rbx_dom::Font {
             family: format!("rbxasset://fonts/families/{family}.json"),
             weight,

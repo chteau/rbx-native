@@ -3,8 +3,6 @@
 //! only exists in the DOM once something has set it, but the renderer reads
 //! it first, so a stale one would hold the sky still.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::Variant;
 
 /// The other half of a write to `prop_name` on a `class`, and its value.
@@ -12,7 +10,7 @@ pub(super) fn synced(
     class: &str,
     prop_name: &str,
     value: &Variant,
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
 ) -> Option<(&'static str, Variant)> {
     if class != "Lighting" {
         return None;
@@ -44,8 +42,8 @@ pub(super) fn synced(
 mod tests {
     use super::*;
 
-    fn with_clock() -> BTreeMap<String, Variant> {
-        BTreeMap::from([("ClockTime".to_owned(), Variant::Float32(1.0))])
+    fn with_clock() -> rbx_dom::Properties {
+        rbx_dom::Properties::from([("ClockTime".into(), Variant::Float32(1.0))])
     }
 
     #[test]
@@ -55,7 +53,7 @@ mod tests {
                 "Lighting",
                 "ClockTime",
                 &Variant::Float32(13.5),
-                &BTreeMap::new()
+                &rbx_dom::Properties::new()
             ),
             Some(("TimeOfDay", Variant::String("13:30:00".to_owned())))
         );
@@ -69,7 +67,7 @@ mod tests {
             Some(("ClockTime", Variant::Float32(6.25)))
         );
         assert_eq!(
-            synced("Lighting", "TimeOfDay", &value, &BTreeMap::new()),
+            synced("Lighting", "TimeOfDay", &value, &rbx_dom::Properties::new()),
             None
         );
     }

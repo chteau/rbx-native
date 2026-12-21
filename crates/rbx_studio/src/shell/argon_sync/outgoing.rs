@@ -125,7 +125,8 @@ impl Shell {
                         .properties()
                         .iter()
                         .filter_map(|(name, variant)| {
-                            argon_client::encode_value(variant).map(|value| (name.clone(), value))
+                            argon_client::encode_value(variant)
+                                .map(|value| (name.to_string(), value))
                         })
                         .collect()
                 } else {

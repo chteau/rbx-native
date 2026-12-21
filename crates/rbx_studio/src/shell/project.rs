@@ -614,7 +614,7 @@ fn json_properties(dom: &WeakDom, reference: Ref) -> Map<String, Value> {
                 }
                 _ => return None,
             };
-            Some((key.clone(), json))
+            Some((key.to_string(), json))
         })
         .collect()
 }

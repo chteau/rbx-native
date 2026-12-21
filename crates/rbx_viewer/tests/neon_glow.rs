@@ -28,7 +28,7 @@ fn part(
     let properties = part.properties_mut();
     let [sx, sy, sz] = size;
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: sx,
             y: sy,
@@ -36,7 +36,7 @@ fn part(
         }),
     );
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x,
@@ -47,9 +47,9 @@ fn part(
         }),
     );
     let [r, g, b] = color;
-    properties.insert("Color3uint8".to_string(), Variant::Color3uint8 { r, g, b });
-    properties.insert("Material".to_string(), Variant::Enum(material));
-    properties.insert("Transparency".to_string(), Variant::Float32(transparency));
+    properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
+    properties.insert("Material".into(), Variant::Enum(material));
+    properties.insert("Transparency".into(), Variant::Float32(transparency));
     dom.insert(part);
     dom.set_parent(Ref::new(id), Some(Ref::new(1)));
 }
@@ -164,9 +164,9 @@ fn with_template_bloom(mut dom: WeakDom) -> WeakDom {
     dom.set_parent(lighting, None);
     let mut bloom = Instance::new(Ref::new(21), "BloomEffect", "Bloom");
     let properties = bloom.properties_mut();
-    properties.insert("Intensity".to_string(), Variant::Float32(1.0));
-    properties.insert("Size".to_string(), Variant::Float32(24.0));
-    properties.insert("Threshold".to_string(), Variant::Float32(2.0));
+    properties.insert("Intensity".into(), Variant::Float32(1.0));
+    properties.insert("Size".into(), Variant::Float32(24.0));
+    properties.insert("Threshold".into(), Variant::Float32(2.0));
     dom.insert(bloom);
     dom.set_parent(Ref::new(21), Some(lighting));
     dom.take_changes();
@@ -288,7 +288,7 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
     dom.get_mut(Ref::new(20))
         .expect("Lighting")
         .properties_mut()
-        .insert("Technology".to_string(), Variant::Enum(4));
+        .insert("Technology".into(), Variant::Enum(4));
     dom.take_changes();
     // Studio's own framing: the parts 22, 16, 10 and 4 studs left of the eye
     // and 8 above it.
@@ -389,21 +389,18 @@ fn future(mut dom: WeakDom, exposure: f32, bloom: Option<bool>) -> WeakDom {
     let lighting = Ref::new(20);
     let mut instance = Instance::new(lighting, "Lighting", "Lighting");
     let properties = instance.properties_mut();
-    properties.insert("Technology".to_string(), Variant::Enum(4));
-    properties.insert("Brightness".to_string(), Variant::Float32(3.0));
-    properties.insert("ClockTime".to_string(), Variant::Float32(14.5));
-    properties.insert("GeographicLatitude".to_string(), Variant::Float32(0.0));
-    properties.insert(
-        "ExposureCompensation".to_string(),
-        Variant::Float32(exposure),
-    );
+    properties.insert("Technology".into(), Variant::Enum(4));
+    properties.insert("Brightness".into(), Variant::Float32(3.0));
+    properties.insert("ClockTime".into(), Variant::Float32(14.5));
+    properties.insert("GeographicLatitude".into(), Variant::Float32(0.0));
+    properties.insert("ExposureCompensation".into(), Variant::Float32(exposure));
     dom.insert(instance);
     dom.set_parent(lighting, None);
     if let Some(enabled) = bloom {
         let mut effect = Instance::new(Ref::new(21), "BloomEffect", "Bloom");
         effect
             .properties_mut()
-            .insert("Enabled".to_string(), Variant::Bool(enabled));
+            .insert("Enabled".into(), Variant::Bool(enabled));
         dom.insert(effect);
         dom.set_parent(Ref::new(21), Some(lighting));
     }

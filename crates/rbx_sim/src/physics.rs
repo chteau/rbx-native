@@ -2714,7 +2714,7 @@ pub(crate) fn set_motion(
         match props.get_mut(key) {
             Some(old) => *old = value,
             None => {
-                props.insert(key.to_owned(), value);
+                props.insert(key.into(), value);
             }
         }
     }

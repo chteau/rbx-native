@@ -23,7 +23,7 @@ pub(crate) struct Sides<'a> {
 pub(crate) struct Content {
     pub(crate) name: String,
     pub(crate) class: String,
-    pub(crate) properties: BTreeMap<String, Variant>,
+    pub(crate) properties: crate::Properties,
 }
 
 /// A conflict found in one instance's content; values as `Conflict`
@@ -283,12 +283,12 @@ pub(crate) fn merge_content(
 
     let name = ctx.string(Target::Name, Instance::name);
     let class = ctx.string(Target::Class, Instance::class);
-    let mut properties = BTreeMap::new();
+    let mut properties = crate::Properties::new();
     if let Some(id) = ctx.ours.1.properties().get("UniqueId") {
-        properties.insert("UniqueId".to_string(), id.clone());
+        properties.insert("UniqueId".into(), id.clone());
     }
     if let Some(t) = ctx.tags() {
-        properties.insert("Tags".to_string(), t);
+        properties.insert("Tags".into(), t);
     }
     let mut special: Vec<&str> = vec!["UniqueId", "Tags"];
     for (key, merged) in [
@@ -298,7 +298,7 @@ pub(crate) fn merge_content(
         if let Some(value) = merged {
             special.push(key);
             if let Some(v) = value {
-                properties.insert(key.to_string(), v);
+                properties.insert(key.into(), v);
             }
         }
     }
@@ -306,8 +306,8 @@ pub(crate) fn merge_content(
     let mut keys: Vec<String> = Vec::new();
     for (_, inst) in ctx.base.into_iter().chain([ctx.ours, ctx.theirs]) {
         for key in inst.properties().keys() {
-            if !special.contains(&key.as_str()) && !keys.contains(key) {
-                keys.push(key.clone());
+            if !special.contains(&key.as_str()) && !keys.iter().any(|k| k == key) {
+                keys.push(key.to_string());
             }
         }
     }
@@ -317,7 +317,7 @@ pub(crate) fn merge_content(
         let o = ctx.prop(Some(ctx.ours), &key);
         let t = ctx.prop(Some(ctx.theirs), &key);
         if let Some(v) = ctx.value(Target::Property(key.clone()), b, o, t) {
-            properties.insert(key, v);
+            properties.insert(key.into(), v);
         }
     }
 

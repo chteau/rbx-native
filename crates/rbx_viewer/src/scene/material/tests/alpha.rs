@@ -13,7 +13,7 @@ fn variant_slot(mode: Option<u32>, alpha_modes: bool, resolved: bool) -> Slot {
     let mut catalog = Catalog::build(&dom, &ReflectionDatabase::embedded(), alpha_modes);
     let mut part = material_of("Rock");
     part.insert(
-        "MaterialVariantSerialized".to_string(),
+        "MaterialVariantSerialized".into(),
         Variant::String("Painted".to_string()),
     );
     let layer = slot(&mut catalog, &part).layer;
@@ -67,7 +67,7 @@ fn the_same_maps_under_two_modes_take_two_layers() {
     let named = |name: &str| {
         let mut part = material_of("Rock");
         part.insert(
-            "MaterialVariantSerialized".to_string(),
+            "MaterialVariantSerialized".into(),
             Variant::String(name.to_string()),
         );
         part

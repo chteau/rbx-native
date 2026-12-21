@@ -134,7 +134,7 @@ fn update_surface(dom: &mut WeakDom, part: Ref, scratch: &WeakDom, incoming: Ref
         i.properties()
             .iter()
             .filter(|(key, value)| is_map(key) && !is_empty(value))
-            .map(|(key, value)| (key.clone(), value.clone()))
+            .map(|(key, value)| (*key, value.clone()))
             .collect::<Vec<_>>()
     }) else {
         return;

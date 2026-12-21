@@ -2,8 +2,6 @@
 //! [`plan`] reads the tree on the UI thread, [`resolve`] downloads and
 //! parses the meshes and textures it names off it.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::{Content, Ref, Variant, WeakDom};
 use rbx_ugc::spec::R15_PARTS;
 use rbx_ugc::{
@@ -79,7 +77,7 @@ pub(super) struct Plan {
 /// `key`'s asset URI. A file Studio saves now holds a `FooId` property as
 /// the `FooContent` that replaced it (`ReferenceMeshContent`,
 /// `CageMeshContent`), so that is read when `key` is missing.
-fn uri<'a>(props: &'a BTreeMap<String, Variant>, key: &str) -> Option<&'a str> {
+fn uri<'a>(props: &'a rbx_dom::Properties, key: &str) -> Option<&'a str> {
     let renamed = key.strip_suffix("Id").map(|stem| format!("{stem}Content"));
     let value = props.get(key).or_else(|| props.get(renamed.as_deref()?))?;
     let text = match value {
@@ -106,11 +104,11 @@ pub(in crate::shell::ugc) fn mesh_key(text: &str) -> Option<Key> {
     }
 }
 
-pub(super) fn cframe_of(props: &BTreeMap<String, Variant>) -> CFrame {
+pub(super) fn cframe_of(props: &rbx_dom::Properties) -> CFrame {
     cframe_at(props, "CFrame")
 }
 
-fn cframe_at(props: &BTreeMap<String, Variant>, key: &str) -> CFrame {
+fn cframe_at(props: &rbx_dom::Properties, key: &str) -> CFrame {
     match props.get(key) {
         Some(Variant::CFrame(c)) => {
             let r = c.rotation;
@@ -333,7 +331,7 @@ pub(super) fn plan(dom: &WeakDom, root: Ref, kind: ItemKind) -> Result<Plan, Str
     Ok(plan)
 }
 
-fn cage_of(name: &str, props: &BTreeMap<String, Variant>) -> Option<(CageKind, Key)> {
+fn cage_of(name: &str, props: &rbx_dom::Properties) -> Option<(CageKind, Key)> {
     let kind = if name.ends_with("_InnerCage") {
         CageKind::Inner
     } else if name.ends_with("_OuterCage") {

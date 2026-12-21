@@ -25,7 +25,7 @@ fn fixture(properties: Vec<(&str, Variant)>) -> (WeakDom, Ref) {
     let mut instance = Instance::new(part0, "Part", "Part");
     instance
         .properties_mut()
-        .insert("CFrame".to_string(), cframe(Vec3::ZERO));
+        .insert("CFrame".into(), cframe(Vec3::ZERO));
     dom.insert(instance);
     dom.set_parent(part0, None);
 
@@ -33,7 +33,7 @@ fn fixture(properties: Vec<(&str, Variant)>) -> (WeakDom, Ref) {
     let mut instance = Instance::new(attachment0, "Attachment", "Attachment");
     instance
         .properties_mut()
-        .insert("CFrame".to_string(), cframe(Vec3::ZERO));
+        .insert("CFrame".into(), cframe(Vec3::ZERO));
     dom.insert(instance);
     dom.set_parent(attachment0, Some(part0));
 
@@ -41,7 +41,7 @@ fn fixture(properties: Vec<(&str, Variant)>) -> (WeakDom, Ref) {
     let mut instance = Instance::new(part1, "Part", "Part");
     instance
         .properties_mut()
-        .insert("CFrame".to_string(), cframe(Vec3::new(10.0, 0.0, 0.0)));
+        .insert("CFrame".into(), cframe(Vec3::new(10.0, 0.0, 0.0)));
     dom.insert(instance);
     dom.set_parent(part1, None);
 
@@ -49,7 +49,7 @@ fn fixture(properties: Vec<(&str, Variant)>) -> (WeakDom, Ref) {
     let mut instance = Instance::new(attachment1, "Attachment", "Attachment");
     instance
         .properties_mut()
-        .insert("CFrame".to_string(), cframe(Vec3::ZERO));
+        .insert("CFrame".into(), cframe(Vec3::ZERO));
     dom.insert(instance);
     dom.set_parent(attachment1, Some(part1));
 
@@ -57,12 +57,12 @@ fn fixture(properties: Vec<(&str, Variant)>) -> (WeakDom, Ref) {
     let mut instance = Instance::new(beam, "Beam", "Beam");
     instance
         .properties_mut()
-        .insert("Attachment0".to_string(), Variant::Ref(attachment0));
+        .insert("Attachment0".into(), Variant::Ref(attachment0));
     instance
         .properties_mut()
-        .insert("Attachment1".to_string(), Variant::Ref(attachment1));
+        .insert("Attachment1".into(), Variant::Ref(attachment1));
     for (key, value) in properties {
-        instance.properties_mut().insert(key.to_string(), value);
+        instance.properties_mut().insert(key.into(), value);
     }
     dom.insert(instance);
     dom.set_parent(beam, None);
@@ -119,10 +119,10 @@ fn a_dangling_attachment_ref_builds_nothing() {
     let mut instance = Instance::new(beam, "Beam", "Beam");
     instance
         .properties_mut()
-        .insert("Attachment0".to_string(), Variant::Ref(Ref::new(999)));
+        .insert("Attachment0".into(), Variant::Ref(Ref::new(999)));
     instance
         .properties_mut()
-        .insert("Attachment1".to_string(), Variant::Ref(Ref::new(998)));
+        .insert("Attachment1".into(), Variant::Ref(Ref::new(998)));
     dom.insert(instance);
     dom.set_parent(beam, None);
 

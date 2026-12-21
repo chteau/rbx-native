@@ -3,8 +3,6 @@
 //! into a [`Curve`], everything [`super::ribbon`]-equivalent GPU code needs
 //! without touching the DOM again.
 
-use std::collections::BTreeMap;
-
 use glam::Vec3;
 use rbx_assets::AssetRef;
 use rbx_dom::{
@@ -112,7 +110,7 @@ fn build(
     dom: &WeakDom,
     parents: &ParentMap<'_>,
     referent: Ref,
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
 ) -> Option<Beam> {
     if !bool_or(properties, "Enabled", true) {
         return None;
@@ -156,14 +154,14 @@ fn build(
     })
 }
 
-fn bool_or(properties: &BTreeMap<String, Variant>, key: &str, default: bool) -> bool {
+fn bool_or(properties: &rbx_dom::Properties, key: &str, default: bool) -> bool {
     match properties.get(key) {
         Some(Variant::Bool(value)) => *value,
         _ => default,
     }
 }
 
-fn float_or(properties: &BTreeMap<String, Variant>, key: &str, default: f32) -> f32 {
+fn float_or(properties: &rbx_dom::Properties, key: &str, default: f32) -> f32 {
     match properties.get(key) {
         Some(Variant::Float32(value)) if value.is_finite() => *value,
         Some(Variant::Float64(value)) if value.is_finite() => *value as f32,
@@ -171,7 +169,7 @@ fn float_or(properties: &BTreeMap<String, Variant>, key: &str, default: f32) -> 
     }
 }
 
-fn int_or(properties: &BTreeMap<String, Variant>, key: &str, default: u32) -> u32 {
+fn int_or(properties: &rbx_dom::Properties, key: &str, default: u32) -> u32 {
     match properties.get(key) {
         Some(&Variant::Int32(value)) if value > 0 => value as u32,
         Some(&Variant::Int64(value)) if value > 0 => value as u32,
@@ -179,7 +177,7 @@ fn int_or(properties: &BTreeMap<String, Variant>, key: &str, default: u32) -> u3
     }
 }
 
-fn ref_or(properties: &BTreeMap<String, Variant>, key: &str) -> Option<Ref> {
+fn ref_or(properties: &rbx_dom::Properties, key: &str) -> Option<Ref> {
     match properties.get(key)? {
         Variant::Ref(referent) => Some(*referent),
         _ => None,
@@ -187,7 +185,7 @@ fn ref_or(properties: &BTreeMap<String, Variant>, key: &str) -> Option<Ref> {
 }
 
 fn number_sequence_or(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     key: &str,
     default: &[(f32, f32)],
 ) -> NumberSequence {
@@ -207,7 +205,7 @@ fn number_sequence_or(
 }
 
 fn color_sequence_or(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     key: &str,
     default: [f32; 3],
 ) -> ColorSequence {
@@ -231,7 +229,7 @@ fn color_sequence_or(
 }
 
 fn texture_mode_or(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     key: &str,
     default: TextureMode,
 ) -> TextureMode {
@@ -244,7 +242,7 @@ fn texture_mode_or(
 
 /// `Texture` reaches us either as a plain string or wrapped in a `Content`;
 /// absent, empty or unparsable all mean "no texture" (see [`Beam::texture`]).
-fn texture_ref(properties: &BTreeMap<String, Variant>) -> AssetRef {
+fn texture_ref(properties: &rbx_dom::Properties) -> AssetRef {
     properties
         .get("Texture")
         .and_then(asset_uri)

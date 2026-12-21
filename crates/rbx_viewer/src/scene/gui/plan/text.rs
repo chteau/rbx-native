@@ -7,8 +7,6 @@
 
 mod rich;
 
-use std::collections::BTreeMap;
-
 use rbx_assets::AssetRef;
 use rbx_dom::{Font, FontStyle, Variant};
 
@@ -188,7 +186,7 @@ pub(crate) fn span_face(base: &Face, span: &Span) -> Face {
 /// Reads a text object's properties. `text_box` selects the `TextBox` rule:
 /// an empty `Text` shows `PlaceholderText` in `PlaceholderColor3` instead.
 pub(crate) fn text(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     text_box: bool,
     size_bounds: Option<(f32, f32)>,
 ) -> Text {
@@ -262,7 +260,7 @@ const REPLACED_FAMILIES: [(&str, &str); 2] = [
 
 /// `FontFace` where the place carries one; the legacy `Font` enum otherwise,
 /// which older places serialize alone.
-fn face(properties: &BTreeMap<String, Variant>) -> Face {
+fn face(properties: &rbx_dom::Properties) -> Face {
     let face_of = |font: &Font| {
         let family = REPLACED_FAMILIES
             .iter()

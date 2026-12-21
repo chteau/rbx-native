@@ -364,7 +364,7 @@ pub fn build(
                     db.resolve_property(class, db.canonical_name(class, k))
                         .is_some()
                 })
-                .map(|(k, v)| (k.clone(), v.clone()))
+                .map(|(k, v)| (*k, v.clone()))
                 .collect();
             clear_stale_geometry(instance);
         }

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::prop_name::Properties;
 use crate::reference::Ref;
 use crate::variant::Variant;
 
@@ -17,7 +18,7 @@ pub struct Instance {
     name: String,
     // BTreeMap over HashMap: deterministic iteration order, useful for
     // snapshot-style tests and the future CLI output.
-    properties: BTreeMap<String, Variant>,
+    properties: Properties,
     children: Vec<Ref>,
 }
 
@@ -27,7 +28,7 @@ impl Instance {
             referent,
             class: class.into(),
             name: name.into(),
-            properties: BTreeMap::new(),
+            properties: Properties::new(),
             children: Vec::new(),
         }
     }
@@ -57,14 +58,14 @@ impl Instance {
         self.name = name.into();
     }
 
-    pub fn properties(&self) -> &BTreeMap<String, Variant> {
+    pub fn properties(&self) -> &Properties {
         &self.properties
     }
 
     // Same bypass as `set_name`: this is the raw escape hatch bulk construction uses.
     // A tracked write on an instance already in a DOM should go through
     // `WeakDom::set_property` instead.
-    pub fn properties_mut(&mut self) -> &mut BTreeMap<String, Variant> {
+    pub fn properties_mut(&mut self) -> &mut Properties {
         &mut self.properties
     }
 

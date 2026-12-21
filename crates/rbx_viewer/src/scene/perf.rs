@@ -33,7 +33,7 @@
 //! records into one metric's figures, worst parts and heat bins.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use glam::Vec3;
@@ -234,7 +234,7 @@ enum Fidelity {
 impl Fidelity {
     /// `Enum.CollisionFidelity`: Default=0, Hull=1, Box=2,
     /// PreciseConvexDecomposition=3.
-    fn of(properties: &BTreeMap<String, Variant>) -> Fidelity {
+    fn of(properties: &rbx_dom::Properties) -> Fidelity {
         match properties.get("CollisionFidelity") {
             Some(Variant::Enum(1)) => Fidelity::Hull,
             Some(Variant::Enum(2)) => Fidelity::Box,

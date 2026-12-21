@@ -244,7 +244,7 @@ fn updated_of(
         .properties()
         .keys()
         .chain(ai.properties().keys())
-        .map(String::as_str)
+        .map(|k| k.as_str())
         .collect();
     for key in keys {
         let before_v = bi.properties().get(key);
@@ -307,7 +307,7 @@ fn added_node(dom: &WeakDom, referent: Ref, path: String, ids: &mut Ids) -> Diff
             continue;
         }
         properties.push(PropertyChange {
-            name: key.clone(),
+            name: key.to_string(),
             before: None,
             after: Some(value.clone()),
         });

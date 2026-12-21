@@ -13,8 +13,6 @@
 //! from, so the reader folds each `__attrRef_` property into it and the
 //! writer splits them back out.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::{attributes, Ref, Variant};
 
 use crate::value::STRING_TYPE_ID;
@@ -32,7 +30,7 @@ fn bytes(value: Option<&Variant>) -> &[u8] {
 
 /// Moves every `__attrRef_` `Ref` in `properties` into the blob, appended
 /// after the entries already there, which are kept byte for byte.
-pub(crate) fn fold(properties: &mut BTreeMap<String, Variant>) {
+pub(crate) fn fold(properties: &mut rbx_dom::Properties) {
     let refs: Vec<(String, Ref)> = properties
         .iter()
         .filter_map(|(key, value)| match (key.strip_prefix(PREFIX), value) {
@@ -54,7 +52,7 @@ pub(crate) fn fold(properties: &mut BTreeMap<String, Variant>) {
         blob.extend(name.as_bytes());
         blob.push(attributes::INSTANCE_TYPE_ID);
         blob.extend(target.value().to_le_bytes());
-        properties.remove(&format!("{PREFIX}{name}"));
+        properties.remove(format!("{PREFIX}{name}").as_str());
     }
     let blob = match String::from_utf8(blob) {
         Ok(text) => Variant::String(text),
@@ -63,7 +61,7 @@ pub(crate) fn fold(properties: &mut BTreeMap<String, Variant>) {
             raw: e.into_bytes(),
         },
     };
-    properties.insert(BLOB.to_owned(), blob);
+    properties.insert(BLOB.into(), blob);
 }
 
 /// For a property about to be written: when it is a blob holding `Instance`
@@ -89,13 +87,13 @@ mod tests {
 
     #[test]
     fn fold_and_split_are_inverses_and_keep_other_attributes() {
-        let mut map = BTreeMap::new();
+        let mut map = std::collections::BTreeMap::new();
         map.insert("Speed".to_owned(), Variant::Float64(2.));
         let blob = attributes::encode(&map, |_| None).unwrap();
         let blob = Variant::String(String::from_utf8(blob).unwrap());
-        let mut properties = BTreeMap::new();
-        properties.insert(BLOB.to_owned(), blob.clone());
-        properties.insert(format!("{PREFIX}Target"), Variant::Ref(Ref::new(7)));
+        let mut properties = rbx_dom::Properties::new();
+        properties.insert(BLOB.into(), blob.clone());
+        properties.insert(format!("{PREFIX}Target").into(), Variant::Ref(Ref::new(7)));
 
         fold(&mut properties);
         assert_eq!(properties.len(), 1);

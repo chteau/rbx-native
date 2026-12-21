@@ -303,7 +303,7 @@ fn enabled(
     dom: &WeakDom,
     lighting: Ref,
     is_a_match: impl Fn(&rbx_dom::Instance) -> bool,
-) -> Option<&std::collections::BTreeMap<String, Variant>> {
+) -> Option<&rbx_dom::Properties> {
     let children = dom.get(lighting)?.children();
 
     children
@@ -327,7 +327,7 @@ fn strongest_blur<'a>(
     dom: &'a WeakDom,
     database: &ReflectionDatabase,
     lighting: Ref,
-) -> Option<&'a std::collections::BTreeMap<String, Variant>> {
+) -> Option<&'a rbx_dom::Properties> {
     let children = dom.get(lighting)?.children();
 
     children
@@ -339,7 +339,7 @@ fn strongest_blur<'a>(
         .max_by(|a, b| blur_size(a).total_cmp(&blur_size(b)))
 }
 
-fn bloom(properties: &std::collections::BTreeMap<String, Variant>) -> Bloom {
+fn bloom(properties: &rbx_dom::Properties) -> Bloom {
     Bloom {
         intensity: number(properties.get("Intensity"))
             .unwrap_or(DEFAULT_BLOOM_INTENSITY)
@@ -352,7 +352,7 @@ fn bloom(properties: &std::collections::BTreeMap<String, Variant>) -> Bloom {
     }
 }
 
-fn blur(properties: &std::collections::BTreeMap<String, Variant>) -> Blur {
+fn blur(properties: &rbx_dom::Properties) -> Blur {
     Blur {
         size: blur_size(properties),
     }
@@ -362,13 +362,13 @@ fn blur(properties: &std::collections::BTreeMap<String, Variant>) -> Blur {
 /// way [`bloom`]'s does, shared by [`blur`] and [`strongest_blur`], which both
 /// need the exact same number: the second must compare the sizes it will
 /// ultimately hand to the first.
-fn blur_size(properties: &std::collections::BTreeMap<String, Variant>) -> f32 {
+fn blur_size(properties: &rbx_dom::Properties) -> f32 {
     number(properties.get("Size"))
         .unwrap_or(DEFAULT_BLUR_SIZE)
         .max(0.0)
 }
 
-fn color_correction(properties: &std::collections::BTreeMap<String, Variant>) -> ColorCorrection {
+fn color_correction(properties: &rbx_dom::Properties) -> ColorCorrection {
     ColorCorrection {
         brightness: number(properties.get("Brightness")).unwrap_or(0.0),
         contrast: number(properties.get("Contrast")).unwrap_or(0.0),
@@ -379,14 +379,14 @@ fn color_correction(properties: &std::collections::BTreeMap<String, Variant>) ->
 
 /// Any value but `Retro`: including no `TonemapperPreset` at all, which is
 /// what a place that never touched it serializes, defaults to `Default`.
-fn tonemap(properties: &std::collections::BTreeMap<String, Variant>) -> Tonemap {
+fn tonemap(properties: &rbx_dom::Properties) -> Tonemap {
     match properties.get("TonemapperPreset") {
         Some(&Variant::Enum(TONEMAPPER_PRESET_RETRO)) => Tonemap::Retro,
         _ => Tonemap::Default,
     }
 }
 
-fn sun_rays(properties: &std::collections::BTreeMap<String, Variant>) -> SunRays {
+fn sun_rays(properties: &rbx_dom::Properties) -> SunRays {
     SunRays {
         intensity: number(properties.get("Intensity"))
             .unwrap_or(DEFAULT_SUN_RAYS_INTENSITY)
@@ -397,7 +397,7 @@ fn sun_rays(properties: &std::collections::BTreeMap<String, Variant>) -> SunRays
     }
 }
 
-fn depth_of_field(properties: &std::collections::BTreeMap<String, Variant>) -> DepthOfField {
+fn depth_of_field(properties: &rbx_dom::Properties) -> DepthOfField {
     DepthOfField {
         focus_distance: number(properties.get("FocusDistance"))
             .unwrap_or(DEFAULT_FOCUS_DISTANCE)

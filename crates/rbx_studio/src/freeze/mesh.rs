@@ -10,8 +10,6 @@
 //! the uploaded mesh itself, Blender's Apply › Rotation & Scale, Roblox
 //! having no scale channel apart from `Size`.
 
-use std::collections::BTreeMap;
-
 use glam::{Mat3, Mat4, Vec3};
 use rbx_dom::{CFrameData, Content, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
@@ -197,7 +195,7 @@ pub(crate) fn apply(
 
 /// The asset id in a `MeshPart`'s `MeshId` (or `MeshContent`), where it is
 /// an uploaded asset rather than one shipped with Studio.
-pub(crate) fn mesh_asset_id(properties: &BTreeMap<String, Variant>) -> Option<u64> {
+pub(crate) fn mesh_asset_id(properties: &rbx_dom::Properties) -> Option<u64> {
     match rbx_assets::AssetRef::parse(mesh_uri(properties)?).ok()? {
         rbx_assets::AssetRef::Id(id) => Some(id),
         _ => None,
@@ -205,7 +203,7 @@ pub(crate) fn mesh_asset_id(properties: &BTreeMap<String, Variant>) -> Option<u6
 }
 
 /// The URI of the mesh a `MeshPart` draws, empty strings counting as none.
-pub(crate) fn mesh_uri(properties: &BTreeMap<String, Variant>) -> Option<&str> {
+pub(crate) fn mesh_uri(properties: &rbx_dom::Properties) -> Option<&str> {
     ["MeshId", "MeshContent"].iter().find_map(|key| {
         let uri = match properties.get(*key)? {
             Variant::String(text) => text.as_str(),

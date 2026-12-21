@@ -38,7 +38,7 @@ pub(super) fn widget_dom(host: &PluginHost, widget: UiId) -> Option<WeakDom> {
         if let Some(gui) = host.lot.parked.get(root) {
             top = Instance::new(root, gui.class(), gui.name());
             top.properties_mut()
-                .extend(gui.properties().iter().map(|(k, v)| (k.clone(), v.clone())));
+                .extend(gui.properties().iter().map(|(k, v)| (*k, v.clone())));
         }
     }
     // Neither a widget nor Studio's edit view has a top bar: the GUI starts
@@ -74,12 +74,8 @@ pub(super) fn adornments(host: &PluginHost) -> Vec<Instance> {
                 return None;
             }
             let mut copy = Instance::new(referent, class, instance.name());
-            copy.properties_mut().extend(
-                instance
-                    .properties()
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone())),
-            );
+            copy.properties_mut()
+                .extend(instance.properties().iter().map(|(k, v)| (*k, v.clone())));
             Some(copy)
         })
         .collect()

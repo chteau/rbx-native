@@ -15,7 +15,7 @@ fn part(dom: &mut WeakDom, class: &str) -> Ref {
 
 fn set_vector3(dom: &mut WeakDom, referent: Ref, property: &str, v: [f32; 3]) {
     dom.get_mut(referent).unwrap().properties_mut().insert(
-        property.to_string(),
+        property.into(),
         Variant::Vector3(Vector3Data {
             x: v[0],
             y: v[1],
@@ -47,7 +47,7 @@ fn part_shape_ball_clamps_to_the_smallest_dimension() {
     dom.get_mut(referent)
         .unwrap()
         .properties_mut()
-        .insert("shape".to_string(), Variant::Enum(0));
+        .insert("shape".into(), Variant::Enum(0));
 
     let geometry = resolve(
         &dom,
@@ -67,7 +67,7 @@ fn part_shape_cylinder_is_cylinder_x_with_the_parts_own_size() {
     dom.get_mut(referent)
         .unwrap()
         .properties_mut()
-        .insert("shape".to_string(), Variant::Enum(2));
+        .insert("shape".into(), Variant::Enum(2));
 
     let geometry = resolve(
         &dom,
@@ -89,7 +89,7 @@ fn a_particle_emitter_shape_property_is_never_confused_for_a_part_shape() {
     dom.get_mut(referent)
         .unwrap()
         .properties_mut()
-        .insert("Shape".to_string(), Variant::Enum(0));
+        .insert("Shape".into(), Variant::Enum(0));
 
     let geometry = resolve(
         &dom,
@@ -180,7 +180,7 @@ fn a_special_mesh_sphere_is_an_ellipsoid_not_clamped_like_part_shape_ball() {
     dom.get_mut(mesh_ref)
         .unwrap()
         .properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(3));
+        .insert("MeshType".into(), Variant::Enum(3));
 
     let geometry = resolve(
         &dom,
@@ -202,7 +202,7 @@ fn a_special_mesh_file_mesh_leaves_the_box_untouched() {
     dom.get_mut(mesh_ref)
         .unwrap()
         .properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(5));
+        .insert("MeshType".into(), Variant::Enum(5));
 
     let geometry = resolve(
         &dom,
@@ -224,7 +224,7 @@ fn a_corner_wedge_mesh_type_maps_to_the_corner_wedge_shape() {
     dom.get_mut(mesh_ref)
         .unwrap()
         .properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(11));
+        .insert("MeshType".into(), Variant::Enum(11));
 
     let geometry = resolve(
         &dom,
@@ -245,7 +245,7 @@ fn part_shape_cylinder_keeps_a_circular_cross_section() {
     dom.get_mut(referent)
         .unwrap()
         .properties_mut()
-        .insert("shape".to_string(), Variant::Enum(2));
+        .insert("shape".into(), Variant::Enum(2));
 
     let geometry = resolve(
         &dom,
@@ -295,7 +295,7 @@ fn a_special_mesh_cylinder_lies_along_x() {
     dom.get_mut(mesh_ref)
         .unwrap()
         .properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(4));
+        .insert("MeshType".into(), Variant::Enum(4));
 
     let geometry = resolve(
         &dom,
@@ -331,7 +331,7 @@ fn set_enum(dom: &mut WeakDom, referent: Ref, property: &str, raw: u32) {
     dom.get_mut(referent)
         .unwrap()
         .properties_mut()
-        .insert(property.to_string(), Variant::Enum(raw));
+        .insert(property.into(), Variant::Enum(raw));
 }
 
 #[test]

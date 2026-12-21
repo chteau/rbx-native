@@ -97,7 +97,7 @@ impl JointSolver {
             if let Some(instance) = dom.get_mut(part) {
                 instance
                     .properties_mut()
-                    .insert("CFrame".to_owned(), Variant::CFrame(value));
+                    .insert("CFrame".into(), Variant::CFrame(value));
                 out.push(Change::Property {
                     referent: part,
                     name: "CFrame".to_owned(),
