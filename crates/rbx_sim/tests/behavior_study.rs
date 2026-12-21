@@ -669,3 +669,30 @@ print("core", game:GetService("CoreGui"), game:GetService("StudioService"),
     session.run_for(0.2);
     has(&lines(&mut session), "bar CoreGui StudioService");
 }
+
+/// Finding 38: a destroyed instance still takes attributes (Studio reads
+/// back 1), and only its Parent is locked.
+#[test]
+fn a_destroyed_instance_keeps_its_attributes() {
+    let out = play(
+        r#"
+local m = Instance.new("Model")
+m.Parent = workspace
+m:Destroy()
+m:SetAttribute("A", 1)
+print("attr", m:GetAttribute("A"), m:GetAttributes().A)
+m:SetAttribute("A", nil)
+print("cleared", m:GetAttribute("A"))
+print("parent", pcall(function() m.Parent = workspace end))
+"#,
+        0.3,
+    );
+    has(&out, "attr 1 1");
+    has(&out, "cleared nil");
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("parent false")
+                && l.contains("Parent property of Model is locked")),
+        "{out:#?}"
+    );
+}

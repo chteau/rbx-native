@@ -177,7 +177,7 @@ pub(crate) fn ref_key(referent: Ref) -> String {
 pub(super) fn read_attributes(ctx: &Ctx, referent: Ref) -> BTreeMap<String, Variant> {
     let dom = ctx.dom();
     let blob = dom
-        .get(referent)
+        .get_or_destroyed(referent)
         .and_then(|i| i.properties().get(ATTRIBUTES));
     rbx_dom::attributes::decode(blob)
 }
@@ -188,7 +188,7 @@ fn read_attribute_values(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<BTreeMap
     let enums = {
         let dom = ctx.dom();
         let blob = dom
-            .get(referent)
+            .get_or_destroyed(referent)
             .and_then(|i| i.properties().get(ATTRIBUTES));
         rbx_dom::attributes::enum_types(blob)
     };
@@ -278,7 +278,7 @@ fn set_attribute(
     // names included.
     let old = ctx
         .dom()
-        .get(referent)
+        .get_or_destroyed(referent)
         .and_then(|i| i.properties().get(ATTRIBUTES).cloned());
     let blob = match old.clone() {
         Some(Variant::String(text)) => Variant::Unknown {
