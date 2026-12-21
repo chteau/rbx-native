@@ -694,7 +694,8 @@ impl UserData for LuaInstance {
                         };
                     }
                     "ContentText" => {
-                        let text = content_text::of(&this.ctx.dom(), this.referent);
+                        let text =
+                            content_text::of(&this.ctx.dom(), this.ctx.database(), this.referent);
                         if let Some(text) = text {
                             return text.into_lua(lua);
                         }
@@ -905,7 +906,8 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
                 if let Some(parent) = target {
                     ctx.check_write(parent)?;
                 }
-                let referent = ctx.dom_mut().new_instance(&class, &class, target);
+                let name = defaults::name(&class);
+                let referent = ctx.dom_mut().new_instance(&class, name, target);
                 if target.is_none() {
                     ctx.dom_mut().unparent(referent);
                 }

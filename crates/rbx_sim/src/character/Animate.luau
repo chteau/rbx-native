@@ -51,8 +51,10 @@ local toolWatch: RBXScriptConnection? = nil
 local moveSpeed = 0
 -- Each character rolls its weighted variants from its own generator, so
 -- what other scripts draw from `math.random` does not change which idle a
--- fresh character starts on (Roblox seeds its Animate from the clock).
-local rolls = Random.new(1)
+-- fresh character starts on (Roblox seeds its Animate from the clock). This
+-- seed's first dozen rolls all land on the common idle, the one Roblox
+-- plays nine times in ten, so a playtest starts on it like most do there.
+local rolls = Random.new(4)
 -- Bumped by every pose change, so a delayed follow-up knows it is stale.
 local epoch = 0
 

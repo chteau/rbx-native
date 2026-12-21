@@ -742,7 +742,7 @@ pub(crate) fn call(
             };
             let point = [number(0)?, number(1)? + TOPBAR_INSET];
             let within = class != "PlayerGui";
-            let found = layout::hits(&gui.laid, point)
+            let found = layout::objects_at(&gui.laid, point)
                 .into_iter()
                 .filter(|r| {
                     !within

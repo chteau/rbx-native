@@ -60,8 +60,9 @@ fn look_at(at: Vector3Data, target: Vector3Data, up: Vector3Data) -> LuaCFrame {
     let Some(back) = unit(sub(at, target)) else {
         return LuaCFrame::at(at);
     };
+    // Straight down Roblox's right is +Z, straight up -Z.
     let right = unit(cross(up, back))
-        .unwrap_or_else(|| v3(0.0, 0.0, if back.y > 0.0 { -1.0 } else { 1.0 }));
+        .unwrap_or_else(|| v3(0.0, 0.0, if back.y > 0.0 { 1.0 } else { -1.0 }));
     let new_up = cross(back, right);
     from_columns(at, right, new_up, back)
 }
@@ -261,6 +262,18 @@ pub(super) fn register(lua: &Lua, table: &Table) -> Result<()> {
                 Ok(look_at(
                     at.0,
                     target.0,
+                    up.map_or(v3(0.0, 1.0, 0.0), |u| u.0),
+                ))
+            },
+        )?,
+    )?;
+    table.set(
+        "lookAlong",
+        lua.create_function(
+            |_, (at, direction, up): (LuaVector3, LuaVector3, Option<LuaVector3>)| {
+                Ok(look_at(
+                    at.0,
+                    sub(at.0, scale(direction.0, -1.0)),
                     up.map_or(v3(0.0, 1.0, 0.0), |u| u.0),
                 ))
             },

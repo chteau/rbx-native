@@ -3,7 +3,7 @@
 //! writing either updates both. The quirks are Studio's, read off its
 //! command bar.
 
-use mlua::{Result, Value};
+use mlua::{AnyUserData, Lua, ObjectLike, Result, Value};
 use rbx_dom::{Ref, Variant};
 
 use crate::ctx::Ctx;
@@ -23,6 +23,43 @@ pub(super) fn get(ctx: &Ctx, referent: Ref) -> Result<Option<Value>> {
     Ok(seconds_of(text)
         .ok()
         .map(|seconds| Value::Number(f64::from(hours(seconds)))))
+}
+
+/// `Lighting:GetMinutesAfterMidnight` / `SetMinutesAfterMidnight`, both
+/// in whole seconds of `TimeOfDay`. A set goes through the instance's own write, so
+/// `ClockTime` and `TimeOfDay` fire, and it wraps past a day like
+/// `TimeOfDay`, which the classic `Get() + 1` day loop relies on.
+pub(super) fn method(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<Value>> {
+    let is_lighting = ctx
+        .dom()
+        .get(referent)
+        .is_some_and(|instance| instance.class() == "Lighting");
+    let function = match name {
+        _ if !is_lighting => return Ok(None),
+        // From the whole seconds: `ClockTime` is a float32 of hours.
+        "GetMinutesAfterMidnight" => {
+            let ctx = ctx.clone();
+            lua.create_function(move |_, _: AnyUserData| {
+                let dom = ctx.dom();
+                let stored = dom
+                    .get(referent)
+                    .and_then(|i| ctx.database().stored_or_default(i, "TimeOfDay"));
+                Ok(match stored {
+                    Some((_, Variant::String(text))) => seconds_of(text).ok(),
+                    _ => None,
+                }
+                .map(|seconds| seconds as f64 / 60.0))
+            })?
+        }
+        "SetMinutesAfterMidnight" => {
+            lua.create_function(|_, (this, minutes): (AnyUserData, f64)| {
+                let seconds = (minutes * 60.0).rem_euclid(DAY as f64).floor() as i64;
+                this.set("TimeOfDay", spelled(seconds))
+            })?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(Value::Function(function)))
 }
 
 /// Applies a write to `ClockTime` or `TimeOfDay`. False when it isn't one
