@@ -22,6 +22,25 @@ fn place(server: &str) -> WeakDom {
     dom
 }
 
+/// [`place`] with `client` as a LocalScript in StarterPlayerScripts.
+fn place_with(server: &str, client: &str) -> WeakDom {
+    let mut dom = place(server);
+    let starter = service(&dom, "StarterPlayer");
+    let found = dom.get(starter).and_then(|s| {
+        s.children().iter().copied().find(|c| {
+            dom.get(*c)
+                .is_some_and(|i| i.class() == "StarterPlayerScripts")
+        })
+    });
+    let scripts = found.unwrap_or_else(|| {
+        dom.new_instance("StarterPlayerScripts", "StarterPlayerScripts", Some(starter))
+    });
+    let local = dom.new_instance("LocalScript", "Client", Some(scripts));
+    let _ = dom.set_property(local, "Source", Variant::String(client.into()));
+    dom.take_changes();
+    dom
+}
+
 /// The first `class` under `root`, depth first.
 fn find(dom: &WeakDom, root: rbx_dom::Ref, class: &str) -> Option<rbx_dom::Ref> {
     dom.get(root)?.children().iter().find_map(|&c| {
@@ -197,4 +216,192 @@ end)
         client.get(humanoid).unwrap().properties().get("Sit"),
         Some(&Variant::Bool(true))
     );
+}
+
+/// Floors a sidewalk can be: each variant's parts, built at `x` with
+/// their top at `y`, and the NPC stood on top.
+const FLOORS: &str = r#"
+local function part(props)
+	local p = Instance.new(props.class or "Part")
+	p.Anchored = true
+	for k, v in props do
+		if k ~= "class" then
+			p[k] = v
+		end
+	end
+	p.Parent = workspace
+	return p
+end
+local variants = {
+	plain = function(x, y) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0) }) end,
+	thin = function(x, y) part({ Size = Vector3.new(12, 0.05, 12), CFrame = CFrame.new(x, y - 0.025, 0) }) end,
+	long = function(x, y) part({ Size = Vector3.new(12, 1, 2048), CFrame = CFrame.new(x, y - 0.5, 0) }) end,
+	far = function(x, y) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 9000) }) end,
+	seam = function(x, y)
+		part({ Size = Vector3.new(12, 1, 6), CFrame = CFrame.new(x, y - 0.5, -3) })
+		part({ Size = Vector3.new(12, 1, 6), CFrame = CFrame.new(x, y - 0.5, 3) })
+	end,
+	step = function(x, y)
+		part({ Size = Vector3.new(12, 1, 6), CFrame = CFrame.new(x, y - 0.5, -3) })
+		part({ Size = Vector3.new(12, 1, 6), CFrame = CFrame.new(x, y - 0.55, 3) })
+	end,
+	turned = function(x, y) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0) * CFrame.Angles(0, math.rad(90), 0) }) end,
+	flipped = function(x, y) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0) * CFrame.Angles(math.pi, 0, 0) }) end,
+	upright = function(x, y) part({ Size = Vector3.new(1, 12, 12), CFrame = CFrame.new(x, y - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)) }) end,
+	tilted = function(x, y) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0) * CFrame.Angles(math.rad(0.5), 0, 0) }) end,
+	mesh = function(x, y) part({ class = "MeshPart", Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0) }) end,
+	noquery = function(x, y) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0), CanQuery = false }) end,
+	wedge = function(x, y) part({ class = "WedgePart", Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 1.5, 0) * CFrame.Angles(0, 0, 0) }) part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0) }) end,
+	textured = function(x, y)
+		local p = part({ Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(x, y - 0.5, 0), Material = Enum.Material.Concrete })
+		Instance.new("Texture", p).Face = Enum.NormalId.Top
+	end,
+}
+local order = {}
+for name in variants do
+	table.insert(order, name)
+end
+table.sort(order)
+local counts = {}
+if PLAYER then
+	local player = game:GetService("Players").PlayerAdded:Wait()
+	local char = player.Character or player.CharacterAdded:Wait()
+	local hum = char:WaitForChild("Humanoid")
+	task.wait(1)
+	local current
+	hum.StateChanged:Connect(function(_, new)
+		if current then
+			counts[current] += 1
+		end
+	end)
+	for i, name in order do
+		local x, y = i * 60, 20
+		variants[name](x, y)
+		char:PivotTo(CFrame.new(x, y + 3, name == "far" and 9000 or 0))
+		task.wait(1.5)
+		counts[name] = 0
+		current = name
+		task.wait(2)
+		current = nil
+		print(name, counts[name], hum:GetState().Name, math.floor(char.HumanoidRootPart.Position.Y * 100 + 0.5) / 100)
+	end
+	return
+end
+for i, name in order do
+	local x, y = i * 60, 20
+	variants[name](x, y)
+	local rig = game:GetService("ReplicatedStorage").Template:Clone()
+	rig.Name = name
+	rig:PivotTo(CFrame.new(x, y + 3, name == "far" and 9000 or 0))
+	rig.Parent = workspace
+	counts[name] = 0
+	local hum = rig:FindFirstChildOfClass("Humanoid")
+	task.delay(2, function()
+		hum.StateChanged:Connect(function(_, new)
+			counts[name] += 1
+		end)
+	end)
+end
+task.wait(6)
+for _, name in order do
+	local rig = workspace[name]
+	print(name, counts[name], rig.Humanoid:GetState().Name, math.floor(rig.HumanoidRootPart.Position.Y * 100 + 0.5) / 100)
+end
+"#;
+
+/// Bug 8: a character standing still on a flat anchored floor stays
+/// Running, whatever the floor: no Freefall and Landed back and forth.
+#[test]
+fn standing_still_stays_running_on_any_floor() {
+    let mut dom = place(&FLOORS.replace("PLAYER", "false"));
+    let storage = service(&dom, "ReplicatedStorage");
+    rbx_sim::character::noob(&mut dom, "Template", Some(storage));
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.run_for(7.0);
+    let out = lines(&mut session);
+    println!("{out:#?}");
+    let flickers: Vec<&String> = out
+        .iter()
+        .filter(|l| l.split(' ').nth(1).is_some_and(|n| n != "0"))
+        .collect();
+    assert!(flickers.is_empty(), "{out:#?}");
+}
+
+/// Bug 8, a player's own character, which its client simulates.
+#[test]
+fn a_player_standing_still_stays_running_on_any_floor() {
+    let mut dom = place(&FLOORS.replace("PLAYER", "true"));
+    let storage = service(&dom, "ReplicatedStorage");
+    rbx_sim::character::noob(&mut dom, "Template", Some(storage));
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(55.0);
+    let out = lines(&mut session);
+    println!("{out:#?}");
+    let flickers: Vec<&String> = out
+        .iter()
+        .filter(|l| l.split(' ').nth(1).is_some_and(|n| n != "0"))
+        .collect();
+    assert!(flickers.is_empty(), "{out:#?}");
+}
+
+/// Bug 4: a prompt on an NPC's root, two studs away, held for 1.7 s with a
+/// 1.2 s `HoldDuration`: shown once (the NPC's own torso, around its root,
+/// doesn't hide it), triggered once, and its default card has a size.
+#[test]
+fn holding_an_npcs_prompt_triggers_it() {
+    let mut dom = place_with(
+        r#"
+local Players = game:GetService("Players")
+local player = Players.PlayerAdded:Wait()
+local char = player.Character or player.CharacterAdded:Wait()
+local root = char:WaitForChild("HumanoidRootPart")
+task.wait(0.5)
+local npc = game:GetService("ReplicatedStorage").Template:Clone()
+npc.Name = "Vendor"
+npc:PivotTo(root.CFrame * CFrame.new(0, 0, -3) * CFrame.Angles(0, math.pi, 0))
+local prompt = Instance.new("ProximityPrompt")
+prompt.HoldDuration = 1.2
+prompt.ActionText = "Talk"
+prompt.Parent = npc.HumanoidRootPart
+npc.Parent = workspace
+prompt.Triggered:Connect(function(who) print("triggered", who.Name) end)
+"#,
+        r#"
+local pps = game:GetService("ProximityPromptService")
+pps.PromptShown:Connect(function(p)
+	print("shown")
+	task.wait(0.1)
+	local card = game.Players.LocalPlayer.PlayerGui.ProximityPrompts.Prompt
+	print("card", card.AbsoluteSize.X > 0, card.Frame.AbsoluteSize.Y)
+end)
+pps.PromptHidden:Connect(function() print("hidden") end)
+pps.PromptButtonHoldEnded:Connect(function() print("hold ended") end)
+"#,
+    );
+    let storage = service(&dom, "ReplicatedStorage");
+    rbx_sim::character::noob(&mut dom, "Template", Some(storage));
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(3.0);
+    let key = |down| rbx_sim::Input::Key {
+        code: "E".into(),
+        down,
+    };
+    session.input(0, key(true));
+    session.run_for(1.7);
+    session.input(0, key(false));
+    session.run_for(0.5);
+    let out = lines(&mut session);
+    let count = |line: &str| out.iter().filter(|l| *l == line).count();
+    assert_eq!(count("shown"), 1, "{out:#?}");
+    assert_eq!(count("hidden"), 0, "{out:#?}");
+    assert_eq!(count("card true 72"), 1, "{out:#?}");
+    assert_eq!(count("triggered Player1"), 1, "{out:#?}");
 }
