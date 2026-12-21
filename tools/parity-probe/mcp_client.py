@@ -6,8 +6,10 @@ over the launched process's stdin/stdout, one JSON-RPC message per line.
 
 import base64
 import json
+import os
 import queue
 import shlex
+import signal
 import subprocess
 import threading
 import time
@@ -31,6 +33,9 @@ class McpClient:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            # Its own process group, so closing it also ends what it started
+            # (Wine's helpers, a Flatpak sandbox).
+            start_new_session=os.name != "nt",
         )
         self.replies = queue.Queue()
         self.next_id = 0
@@ -88,7 +93,8 @@ class McpClient:
                 "capabilities": {},
                 "clientInfo": {"name": "parity-probe", "version": "1"},
             },
-            timeout=60,
+            # Studio's proxy can wait on Studio itself before it answers.
+            timeout=180,
         ).get("serverInfo", {})
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         listed = self.request("tools/list", timeout=60)
@@ -144,6 +150,13 @@ class McpClient:
             self.proc.stdin.close()
             self.proc.wait(timeout=5)
         except Exception:
+            pass
+        if os.name != "nt":
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        elif self.proc.poll() is None:
             self.proc.kill()
         self.log.close()
 

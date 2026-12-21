@@ -605,7 +605,7 @@ def main():
             print(f"connecting to {NAMES[side]}...")
             sides[side] = Side(side, args, run_dir)
             with open(os.path.join(run_dir, f"{side}-tools.json"), "w") as file:
-                json.dump(sorted(sides[side].client.tools), file, indent=1)
+                json.dump(sides[side].client.tools, file, indent=1)
         exclude = {sides[s].client.proc.pid for s in SIDES}
         versions = {}
         for side in SIDES:
