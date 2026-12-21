@@ -49,7 +49,9 @@ fn host(lua: &Lua) -> Result<Table> {
             let target = target.borrow::<LuaInstance>()?.referent();
             let dom = ctx.dom();
             let db = ctx.database();
-            let Some(class) = dom.get(target).map(|i| i.class().to_owned()) else {
+            // A destroyed instance still has its properties: a tween on
+            // one is made and plays, as in Roblox.
+            let Some(class) = dom.get_or_destroyed(target).map(|i| i.class().to_owned()) else {
                 return Ok(None);
             };
             Ok(db.resolve_property(&class, &name).map(|p| {

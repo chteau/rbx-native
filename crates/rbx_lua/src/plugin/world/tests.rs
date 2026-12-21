@@ -149,3 +149,23 @@ fn bounds_in_box_answers_on_every_world_root() {
     ));
     assert_eq!(out, "table1 1 tabletrue");
 }
+
+/// A `WorldModel` is a world of its own: Workspace's queries don't return
+/// the parts in one, here in Edit as in a run.
+#[test]
+fn workspace_queries_skip_parts_in_a_world_model() {
+    let out = eval(&format!(
+        r#"{WALL}
+        local model = Instance.new("WorldModel")
+        model.Parent = ws
+        local inside = wall:Clone()
+        inside.Position = Vector3.new(100, 0, 0)
+        inside.Parent = model
+        local at = CFrame.new(100, 0, 0)
+        local box = ws:GetPartBoundsInBox(at, Vector3.new(1, 1, 1))
+        local ray = ws:Raycast(Vector3.new(100, 50, 0), Vector3.new(0, -100, 0))
+        local own = model:Raycast(Vector3.new(100, 50, 0), Vector3.new(0, -100, 0))
+        return #box .. " " .. tostring(ray) .. " " .. tostring(own and own.Instance == inside)"#
+    ));
+    assert_eq!(out, "0 nil true");
+}

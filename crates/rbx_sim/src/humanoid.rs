@@ -333,6 +333,9 @@ pub struct Humanoids {
     /// frames), so losing it still kills them.
     necked: BTreeSet<Ref>,
     pub events: Vec<Event>,
+    /// `Seat:Sit` calls waiting for their character to reach Workspace:
+    /// (humanoid, seat).
+    seating: Vec<(Ref, Ref)>,
     /// Instances to destroy (broken joints), in order.
     pub destroy: Vec<Ref>,
     pub frame: u64,
@@ -664,6 +667,11 @@ impl Humanoids {
         self.deaths.retain(|model, _| dom.get(*model).is_some());
         for humanoid in self.found.clone() {
             self.register(dom, db, humanoid);
+        }
+        for (humanoid, seat) in std::mem::take(&mut self.seating) {
+            if dom.get(seat).is_some() && dom.get(humanoid).is_some() {
+                self.sit(dom, db, humanoid, seat);
+            }
         }
         let (found, characters) = (&self.found, &self.characters);
         self.last_state
@@ -1506,6 +1514,15 @@ impl Humanoids {
         seat: Ref,
     ) -> bool {
         if !self.register(dom, db, humanoid) {
+            // A character not in Workspace yet (`CharacterAdded` with
+            // immediate signals runs before it is parented) sits once it
+            // is there.
+            let unplaced = dom
+                .parent(humanoid)
+                .is_some_and(|model| dom.parent(model).is_none());
+            if unplaced && !self.seating.contains(&(humanoid, seat)) {
+                self.seating.push((humanoid, seat));
+            }
             return false;
         }
         let c = self.characters[&humanoid].clone();
@@ -1519,8 +1536,14 @@ impl Humanoids {
             return false;
         };
         let up = (vector(dom, db, seat, "Size")[1] / 2.0) as f32;
-        let c0 = translated(identity(), [0.0, up, 0.0]);
-        let c1 = translated(identity(), [0.0, -0.5, 0.0]);
+        // Both ends are turned a quarter back about X, as Roblox's
+        // SeatWeld reads; the turns cancel in the pose.
+        let turned = CFrameData {
+            rotation: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0],
+            ..identity()
+        };
+        let c0 = translated(turned, [0.0, up, 0.0]);
+        let c1 = translated(turned, [0.0, -0.5, 0.0]);
         let target = mul(&mul(&seat_cf, &c0), &inverse(&c1));
         let delta = mul(&target, &inverse(&root_cf));
         for part in descendants(dom, c.model) {

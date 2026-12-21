@@ -138,6 +138,14 @@ function WORLD_ROOT.BulkMoveTo(self, partList, cframeList, mode)
 			error(string.format("Unable to cast value to CFrame at cframeList[%d].", i), 2)
 		end
 	end
+	-- FireCFrameChanged skips what a script's own write derives
+	-- (`Position`, `Orientation`, ...): only `CFrame` reports the move.
+	if mode == Enum.BulkMoveMode.FireCFrameChanged then
+		for i, p in partList do
+			host.place(host.id(p), cframeList[i])
+		end
+		return
+	end
 	for i, p in partList do
 		p.CFrame = cframeList[i]
 	end

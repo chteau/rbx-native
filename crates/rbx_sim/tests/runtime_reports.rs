@@ -1,7 +1,7 @@
 //! Bugs found by playing real games in Local Run: GUI under a UIScale,
 //! attributes a client sets, client output, characters without parts.
 
-use rbx_dom::{Variant, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_sim::{conformance, Session};
 
 /// A bare place with `source` as a LocalScript in StarterPlayerScripts
@@ -646,4 +646,567 @@ task.wait(0.3)
 check("grows", s1.AbsoluteCanvasSize == Vector2.new(200, 414), s1.AbsoluteCanvasSize)
 "#,
     );
+}
+
+/// A server script that builds an anchored root with four followers and
+/// prints where each stands from the root after every kind of move.
+const WELDED_RIG: &str = r#"
+local function part(name, anchored, at)
+    local p = Instance.new("Part")
+    p.Name = name p.Anchored = anchored p.Size = Vector3.new(2, 1, 2) p.CFrame = at
+    return p
+end
+local model = Instance.new("Model") model.Name = "Rig"
+local root = part("Root", true, CFrame.new(0, 20, 0))
+local a = part("Constraint", false, CFrame.new(3, 20, 0))
+local b = part("Weld", false, CFrame.new(0, 23, 0))
+local c = part("Motor", false, CFrame.new(0, 20, 3))
+local d = part("Held", true, CFrame.new(-3, 20, 0))
+for _, p in { root, a, b, c, d } do p.Parent = model end
+model.PrimaryPart = root
+local function join(class, to, c0)
+    local j = Instance.new(class) j.Part0 = root j.Part1 = to
+    if c0 then j.C0 = c0 end
+    j.Parent = root
+end
+join("WeldConstraint", a) join("Weld", b, CFrame.new(0, 3, 0)) join("Motor6D", c, CFrame.new(0, 0, 3))
+join("WeldConstraint", d)
+model.Parent = workspace
+local function rel(p)
+    local v = root.CFrame:ToObjectSpace(p.CFrame).Position
+    return string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z)
+end
+local stage = 0
+local function at(tag)
+    task.wait(0.1)
+    print(tag, rel(a), rel(b), rel(c), string.format("%.1f", d.Position.X))
+    stage += 1
+    model:SetAttribute("Stage", tag)
+    task.wait(0.2)
+end
+local positions = 0
+root:GetPropertyChangedSignal("Position"):Connect(function() positions += 1 end)
+local cframes = 0
+root:GetPropertyChangedSignal("CFrame"):Connect(function() cframes += 1 end)
+task.wait(0.5)
+at("start")
+root.CFrame = CFrame.new(10, 20, 0) at("cframe")
+workspace:BulkMoveTo({ root }, { CFrame.new(20, 20, 0) * CFrame.Angles(0, math.pi / 2, 0) }) at("bulk")
+print("signals", positions, cframes)
+workspace:BulkMoveTo({ root }, { CFrame.new(30, 20, 0) }, Enum.BulkMoveMode.FireCFrameChanged) at("quiet")
+print("signals", positions, cframes)
+model:PivotTo(CFrame.new(40, 20, 0)) at("pivot")
+a.Position += Vector3.new(0, 5, 0) at("position")
+for i = 1, 30 do
+    workspace:BulkMoveTo({ root }, { CFrame.new(40 + i, 20, 0) })
+    task.wait()
+end
+at("driven")
+c.CFrame = CFrame.new(100, 20, 3) at("follower")
+print("root", root.Position.X)
+"#;
+
+/// An anchored root moved by script takes what is welded to it along:
+/// `CFrame`, `BulkMoveTo` (either mode) and the model's `PivotTo` keep a
+/// `WeldConstraint`'s offset and a `Weld`'s or `Motor6D`'s `C0`, on the
+/// server and on a client. Another anchored part welded to it stays (two
+/// anchored parts are two assemblies), a `Position` write moves a
+/// `WeldConstraint`'s part alone and keeps the new offset, and a follower's
+/// `CFrame` takes the root along. Ours moved the root's collider and left
+/// every follower where it was.
+#[test]
+fn welded_parts_follow_an_anchored_root_moved_by_script() {
+    let (out, _) = play(
+        r#"
+local rig = workspace:WaitForChild("Rig")
+local root = rig:WaitForChild("Root")
+local parts = { rig:WaitForChild("Constraint"), rig:WaitForChild("Weld"), rig:WaitForChild("Motor") }
+rig:GetAttributeChangedSignal("Stage"):Connect(function()
+    task.wait(0.1)
+    local line = { "client", rig:GetAttribute("Stage") }
+    for _, p in parts do
+        local v = root.CFrame:ToObjectSpace(p.CFrame).Position
+        table.insert(line, string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z))
+    end
+    table.insert(line, string.format("%.1f", rig.Held.Position.X))
+    print(table.concat(line, " "))
+end)
+"#,
+        WELDED_RIG,
+        6.0,
+    );
+    let together = "3.0,0.0,0.0 0.0,3.0,0.0 0.0,0.0,3.0";
+    let raised = "3.0,5.0,0.0 0.0,3.0,0.0 0.0,0.0,3.0";
+    for (tag, rig, held) in [
+        ("start", together, "-3.0"),
+        ("cframe", together, "-3.0"),
+        ("bulk", together, "-3.0"),
+        ("quiet", together, "-3.0"),
+        ("pivot", together, "7.0"),
+        ("position", raised, "7.0"),
+        ("driven", raised, "7.0"),
+        ("follower", raised, "7.0"),
+    ] {
+        for side in ["", "client "] {
+            let line = format!("{side}{tag} {rig} {held}");
+            assert!(out.contains(&line), "{line}: {out:#?}");
+        }
+    }
+    // The default mode fires what a script's write does, the quiet one
+    // `CFrame` alone.
+    for line in ["signals 2 2", "signals 2 3", "root 100"] {
+        assert!(out.iter().any(|l| l == line), "{line}: {out:#?}");
+    }
+}
+
+/// `Seat:Sit` called right in `CharacterAdded` seats the character. With
+/// immediate signals the handler runs before the character is parented
+/// (PlayersCharacter `added:nil`), and ours dropped the call. The SeatWeld's
+/// `C0` and `C1` read turned a quarter back about X, as Roblox's do, with
+/// the character upright on the seat all the same.
+#[test]
+fn seat_sit_in_character_added_seats_the_character() {
+    for deferred in [false, true] {
+        let mut dom = place(
+            "",
+            r#"
+local seat = Instance.new("Seat")
+seat.Anchored = true
+seat.Position = Vector3.new(20, 1, 20)
+seat.Parent = workspace
+game:GetService("Players").PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(character)
+        local humanoid = character:WaitForChild("Humanoid")
+        seat:Sit(humanoid)
+        print("at once", humanoid.Sit, seat.Occupant == humanoid)
+        task.wait(1)
+        print("seated", seat.Occupant == humanoid, humanoid.Sit, humanoid.SeatPart == seat, humanoid:GetState().Name)
+        local weld = seat:FindFirstChild("SeatWeld")
+        print("weld", weld ~= nil and weld.Part1 == character.HumanoidRootPart)
+        local turned = CFrame.Angles(-math.pi / 2, 0, 0)
+        print("ends", weld.C0:FuzzyEq(CFrame.new(0, seat.Size.Y / 2, 0) * turned), weld.C1.Rotation:FuzzyEq(turned))
+        local root = character.HumanoidRootPart
+        print("upright", root.CFrame:FuzzyEq(seat.CFrame * weld.C0 * weld.C1:Inverse(), 0.01), root.CFrame.UpVector:FuzzyEq(Vector3.yAxis, 0.01))
+        print("near", (character.HumanoidRootPart.Position - seat.Position).Magnitude < 4)
+    end)
+end)
+"#,
+        );
+        if deferred {
+            let workspace = dom
+                .root_refs()
+                .iter()
+                .copied()
+                .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+                .expect("Workspace");
+            let _ = dom.set_property(workspace, "SignalBehavior", Variant::Enum(2));
+            dom.take_changes();
+        }
+        let (out, _) = play_in(dom, 3.0);
+        // With immediate signals the handler runs before the character is
+        // in Workspace: the sit lands once it is.
+        let at_once = if deferred {
+            "at once true true"
+        } else {
+            "at once false false"
+        };
+        for line in [
+            at_once,
+            "seated true true true Seated",
+            "weld true",
+            "ends true true",
+            "upright true true",
+            "near true",
+        ] {
+            assert!(
+                out.iter().any(|l| l == line),
+                "{line} ({deferred}): {out:#?}"
+            );
+        }
+    }
+}
+
+/// `InputHoldBegin` and `InputHoldEnd` on a prompt, from a LocalScript on
+/// one the player is shown and from a server Script: with a
+/// `HoldDuration`, `PromptButtonHoldBegan` then `Triggered` once it has
+/// passed, and with none `Triggered` at once.
+#[test]
+fn prompt_input_hold_triggers_from_a_client_and_from_the_server() {
+    let (out, _) = play(
+        r#"
+local quick = workspace:WaitForChild("Quick"):WaitForChild("ProximityPrompt")
+local slow = workspace:WaitForChild("Slow"):WaitForChild("ProximityPrompt")
+for name, prompt in { quick = quick, slow = slow } do
+    prompt.PromptButtonHoldBegan:Connect(function() print("client", name, "hold began") end)
+    prompt.PromptButtonHoldEnded:Connect(function() print("client", name, "hold ended") end)
+    prompt.Triggered:Connect(function() print("client", name, "triggered") end)
+    prompt.TriggerEnded:Connect(function() print("client", name, "trigger ended") end)
+end
+task.wait(1)
+quick:InputHoldBegin()
+quick:InputHoldEnd()
+task.wait(0.2)
+slow:InputHoldBegin()
+task.wait(0.1)
+print("client slow early")
+task.wait(0.5)
+slow:InputHoldEnd()
+"#,
+        r#"
+local Players = game:GetService("Players")
+local player = Players.PlayerAdded:Wait()
+local character = player.Character or player.CharacterAdded:Wait()
+local root = character:WaitForChild("HumanoidRootPart")
+local function prompt(name, hold, offset)
+    local box = Instance.new("Part")
+    box.Name = name box.Anchored = true box.Position = root.Position + offset
+    local p = Instance.new("ProximityPrompt")
+    p.HoldDuration = hold p.RequiresLineOfSight = false
+    p.KeyboardKeyCode = name == "Quick" and Enum.KeyCode.E or Enum.KeyCode.F
+    p.Parent = box
+    p.PromptButtonHoldBegan:Connect(function(who) print("server", name, "hold began", who and who.Name) end)
+    p.PromptButtonHoldEnded:Connect(function(who) print("server", name, "hold ended", who and who.Name) end)
+    p.Triggered:Connect(function(who) print("server", name, "triggered", who and who.Name) end)
+    p.TriggerEnded:Connect(function(who) print("server", name, "trigger ended", who and who.Name) end)
+    box.Parent = workspace
+    return p
+end
+prompt("Quick", 0, Vector3.new(3, 0, -3))
+prompt("Slow", 0.3, Vector3.new(-3, 0, -3))
+local far = prompt("Far", 0.3, Vector3.new(0, 0, -500))
+local farQuick = prompt("FarQuick", 0, Vector3.new(0, 0, -520))
+task.wait(2.5)
+farQuick:InputHoldBegin()
+farQuick:InputHoldEnd()
+far:InputHoldBegin()
+task.wait(0.1)
+print("server far early")
+task.wait(0.5)
+far:InputHoldEnd()
+"#,
+        5.0,
+    );
+    let order = |lines: &[&str]| {
+        let mut from = 0;
+        for line in lines {
+            match out[from..].iter().position(|l| l == line) {
+                Some(at) => from += at + 1,
+                None => panic!("{line} (in order {lines:?}): {out:#?}"),
+            }
+        }
+    };
+    order(&["client quick triggered", "client quick trigger ended"]);
+    order(&[
+        "server Quick triggered Player1",
+        "server Quick trigger ended Player1",
+    ]);
+    order(&[
+        "client slow hold began",
+        "client slow early",
+        "client slow triggered",
+        "client slow trigger ended",
+        "client slow hold ended",
+    ]);
+    order(&[
+        "server Slow hold began Player1",
+        "server Slow triggered Player1",
+        "server Slow trigger ended Player1",
+        "server Slow hold ended Player1",
+    ]);
+    order(&[
+        "server FarQuick triggered nil",
+        "server FarQuick trigger ended nil",
+    ]);
+    order(&[
+        "server Far hold began nil",
+        "server far early",
+        "server Far triggered nil",
+        "server Far trigger ended nil",
+        "server Far hold ended nil",
+    ]);
+}
+
+/// A LocalScript holding a model the server then destroys keeps using it
+/// every frame without an error, as in Roblox, where a destroyed instance
+/// still answers its properties and methods: reads, queries, an
+/// `ObjectValue` pointing at it, a tween made on its part (ours said the
+/// part had no such property).
+#[test]
+fn a_destroyed_models_members_keep_working_on_the_client() {
+    for streaming in [false, true] {
+        for how in ["model:Destroy()", "holder:Destroy()", "part:Destroy()"] {
+            let mut dom = place(
+                r#"
+local RunService = game:GetService("RunService")
+local model = workspace:WaitForChild("Holder"):WaitForChild("Car")
+local part = model:WaitForChild("Part")
+local value = workspace:WaitForChild("Ref")
+local hum = model:WaitForChild("Humanoid")
+local tries = {
+    primary = function() return model.PrimaryPart end,
+    name = function() return model.Name end,
+    parent = function() return model.Parent end,
+    children = function() return #model:GetChildren() end,
+    descendants = function() return #model:GetDescendants() end,
+    find = function() return model:FindFirstChild("Part") end,
+    findclass = function() return model:FindFirstChildWhichIsA("BasePart") end,
+    findofclass = function() return model:FindFirstChildOfClass("Humanoid") end,
+    pivot = function() return model:GetPivot() end,
+    bounds = function() return model:GetBoundingBox() end,
+    extents = function() return model:GetExtentsSize() end,
+    scale = function() return model:GetScale() end,
+    attribute = function() return model:GetAttribute("Speed") end,
+    attributes = function() return model:GetAttributes() end,
+    tags = function() return model:GetTags() end,
+    hastag = function() return model:HasTag("Car") end,
+    isA = function() return model:IsA("Model") end,
+    descendant = function() return model:IsDescendantOf(workspace) end,
+    ancestor = function() return model:IsAncestorOf(part) end,
+    full = function() return model:GetFullName() end,
+    str = function() return tostring(model) end,
+    worldpivot = function() return model.WorldPivot end,
+    partpos = function() return part.Position end,
+    partcf = function() return part.CFrame end,
+    partsize = function() return part.Size end,
+    partparent = function() return part.Parent end,
+    partvel = function() return part.AssemblyLinearVelocity end,
+    partmass = function() return part:GetMass() end,
+    partamass = function() return part.AssemblyMass end,
+    partroot = function() return part.AssemblyRootPart end,
+    parttouching = function() return #part:GetTouchingParts() end,
+    partjoints = function() return #part:GetConnectedParts() end,
+    partpivot = function() return part:GetPivot() end,
+    value = function() return value.Value end,
+    valueprimary = function() local v = value.Value return v and v.PrimaryPart end,
+    setattr = function() model:SetAttribute("X", 1) end,
+    setname = function() model.Name = "Car" end,
+    connect = function() model.AncestryChanged:Connect(function() end):Disconnect() end,
+    changed = function() part:GetPropertyChangedSignal("Position"):Connect(function() end):Disconnect() end,
+    health = function() return hum.Health end,
+    state = function() return hum:GetState() end,
+    humroot = function() return hum.RootPart end,
+    move = function() hum:Move(Vector3.zero) end,
+    animator = function() return hum:FindFirstChildOfClass("Animator") end,
+    player = function() return game:GetService("Players"):GetPlayerFromCharacter(model) end,
+    raycast = function() local p = RaycastParams.new() p.FilterDescendantsInstances = { model } return workspace:Raycast(Vector3.new(0, 50, 0), Vector3.new(0, -100, 0), p) end,
+    distance = function() return game:GetService("Players").LocalPlayer:DistanceFromCharacter(part.Position) end,
+    pivotto = function() model:PivotTo(CFrame.new()) end,
+    setcf = function() part.CFrame = CFrame.new() end,
+    clone = function() return model:Clone() end,
+    waitchild = function() return model:WaitForChild("Part", 0) end,
+    tween = function() game:GetService("TweenService"):Create(part, TweenInfo.new(1), { Transparency = 1 }):Play() end,
+    w2s = function() return workspace.CurrentCamera:WorldToViewportPoint(part.Position) end,
+    collection = function() return #game:GetService("CollectionService"):GetTagged("Car") end,
+}
+local seen = {}
+RunService.RenderStepped:Connect(function()
+    for name, try in tries do
+        local ok, err = pcall(try)
+        if not ok and not seen[name] then
+            seen[name] = true
+            print("THREW", name, err)
+        end
+    end
+end)
+while part.Parent do task.wait() end
+task.wait(0.3)
+print("gone")
+"#,
+                &r#"
+local model = Instance.new("Model")
+model.Name = "Car"
+model:SetAttribute("Speed", 3)
+model:AddTag("Car")
+local part = Instance.new("Part")
+part.Anchored = true
+part.Position = Vector3.new(0, 10, 0)
+part.Parent = model
+local hum = Instance.new("Humanoid") hum.Parent = model
+model.PrimaryPart = part
+local holder = Instance.new("Folder")
+holder.Name = "Holder"
+holder.Parent = workspace
+model.Parent = holder
+local ref = Instance.new("ObjectValue") ref.Name = "Ref" ref.Value = model ref.Parent = workspace
+task.wait(0.6)
+HOW
+"#
+                .replace("HOW", how),
+            );
+            let workspace = dom
+                .root_refs()
+                .iter()
+                .copied()
+                .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+                .expect("Workspace");
+            let _ = dom.set_property(workspace, "StreamingEnabled", Variant::Bool(streaming));
+            dom.take_changes();
+            let (out, _) = play_in(dom, 1.8);
+            assert!(
+                out.iter().any(|l| l == "gone") && !out.iter().any(|l| l.contains("THREW")),
+                "streaming {streaming}, {how}: {out:#?}"
+            );
+        }
+    }
+}
+
+/// A child of `parent` with this class, made when it isn't there.
+fn child(dom: &mut WeakDom, parent: Option<Ref>, class: &str) -> Ref {
+    let found = match parent {
+        Some(parent) => dom.get(parent).map(|p| p.children().to_vec()),
+        None => Some(dom.root_refs().to_vec()),
+    }
+    .unwrap_or_default()
+    .into_iter()
+    .find(|c| dom.get(*c).is_some_and(|i| i.class() == class));
+    found.unwrap_or_else(|| dom.new_instance(class, class, parent))
+}
+
+/// LocalScripts wherever a client runs them (StarterPlayerScripts,
+/// StarterGui, a ScreenGui, ReplicatedFirst, StarterCharacterScripts) and
+/// the ModuleScript they require: every print, warning and error, the ones
+/// of the first frame too, reaches the client's output and its
+/// `LogService` (`MessageOut` and `GetLogHistory`).
+#[test]
+fn every_client_scripts_output_reaches_the_console_and_log_service() {
+    let mut dom = place(
+        r#"
+local LogService = game:GetService("LogService")
+local heard = {}
+LogService.MessageOut:Connect(function(message, kind) heard[message] = kind.Name end)
+task.wait(2)
+local history = {}
+for _, e in LogService:GetLogHistory() do history[e.message] = true end
+local missed = {}
+for _, from in { "First", "Gui", "Screen", "Character", "Players" } do
+    for _, what in { "print", "module", "warn", "late" } do
+        local message = from .. " " .. what
+        if what ~= "late" or from ~= "Players" then
+            if not heard[message] and from ~= "First" then table.insert(missed, "MessageOut " .. message) end
+            if not history[message] then table.insert(missed, "history " .. message) end
+        end
+    end
+end
+print("missed", #missed, table.concat(missed, ", "))
+"#,
+        "",
+    );
+    let source = |from: &str| {
+        format!(
+            r#"
+print("{from} print")
+require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"))("{from}")
+warn("{from} warn")
+task.spawn(function() error("{from} error") end)
+task.wait(0.5)
+print("{from} late")
+"#
+        )
+    };
+    let storage = child(&mut dom, None, "ReplicatedStorage");
+    let module = dom.new_instance("ModuleScript", "Shared", Some(storage));
+    let _ = dom.set_property(
+        module,
+        "Source",
+        Variant::String("return function(from) print(from .. ' module') end".into()),
+    );
+    let first = child(&mut dom, None, "ReplicatedFirst");
+    let gui = child(&mut dom, None, "StarterGui");
+    let screen = dom.new_instance("ScreenGui", "ScreenGui", Some(gui));
+    let player = child(&mut dom, None, "StarterPlayer");
+    let character = child(&mut dom, Some(player), "StarterCharacterScripts");
+    let scripts = child(&mut dom, Some(player), "StarterPlayerScripts");
+    for (from, parent) in [
+        ("First", first),
+        ("Gui", gui),
+        ("Screen", screen),
+        ("Character", character),
+        ("Players", scripts),
+    ] {
+        let script = dom.new_instance("LocalScript", from, Some(parent));
+        let _ = dom.set_property(script, "Source", Variant::String(source(from)));
+    }
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(4.0);
+    let client: Vec<String> = session
+        .take_output()
+        .into_iter()
+        .filter(|(peer, _)| matches!(peer, rbx_sim::Peer::Client(_)))
+        .flat_map(|(_, o)| o.lines().to_vec())
+        .collect();
+    for from in ["First", "Gui", "Screen", "Character", "Players"] {
+        for what in ["print", "module", "warn", "error", "late"] {
+            let line = format!("{from} {what}");
+            assert!(
+                client.iter().any(|l| l.contains(&line)),
+                "{line}: {client:#?}"
+            );
+        }
+    }
+    assert!(client.iter().any(|l| l == "missed 0 "), "{client:#?}");
+}
+
+/// Workspace's spatial queries leave out the parts in a `WorldModel` (one
+/// under Workspace, one in a `ViewportFrame` there): it is a world of its
+/// own, and its own queries still find them. Ours returned them from
+/// `Raycast`, `GetPartBoundsInBox`, `GetPartBoundsInRadius`,
+/// `GetPartsInPart` and `FindPartsInRegion3`.
+#[test]
+fn workspace_queries_leave_out_world_model_parts() {
+    let (out, _) = play(
+        "",
+        r#"
+local function part(parent, position)
+    local p = Instance.new("Part")
+    p.Anchored = true p.Size = Vector3.new(4, 4, 4) p.Position = position p.Parent = parent
+    return p
+end
+local at = Vector3.new(0, 50, 0)
+local model = Instance.new("WorldModel") model.Parent = workspace
+local inModel = part(model, at)
+local gui = Instance.new("SurfaceGui") gui.Parent = workspace
+local frame = Instance.new("ViewportFrame") frame.Parent = gui
+local framed = Instance.new("WorldModel") framed.Parent = frame
+part(framed, at)
+part(frame, at)
+task.wait()
+local probe = part(nil, at)
+local function count()
+    local region = Region3.new(at - Vector3.one, at + Vector3.one)
+    probe.Parent = workspace
+    local inPart = #workspace:GetPartsInPart(probe)
+    probe.Parent = nil
+    return table.concat({
+        workspace:Raycast(at + Vector3.new(0, 20, 0), Vector3.new(0, -40, 0)) and 1 or 0,
+        #workspace:GetPartBoundsInBox(CFrame.new(at), Vector3.one),
+        #workspace:GetPartBoundsInRadius(at, 1),
+        inPart,
+        #workspace:FindPartsInRegion3(region),
+        workspace:Blockcast(CFrame.new(at + Vector3.new(0, 20, 0)), Vector3.one, Vector3.new(0, -40, 0)) and 1 or 0,
+    }, " ")
+end
+print("empty", count())
+local own = model:Raycast(at + Vector3.new(0, 20, 0), Vector3.new(0, -40, 0))
+print("own", own and own.Instance == inModel, #model:GetPartBoundsInBox(CFrame.new(at), Vector3.one))
+-- Moved into Workspace it is found, moved back into the WorldModel it isn't.
+inModel.Parent = workspace
+task.wait()
+print("out", count())
+inModel.Parent = model
+task.wait()
+print("back", count())
+"#,
+        1.0,
+    );
+    for line in [
+        "empty 0 0 0 0 0 0",
+        "own true 1",
+        "out 1 1 1 1 1 1",
+        "back 0 0 0 0 0 0",
+    ] {
+        assert!(out.iter().any(|l| l == line), "{line}: {out:#?}");
+    }
 }

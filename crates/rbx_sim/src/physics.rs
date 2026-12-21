@@ -119,12 +119,19 @@ struct Placed {
     /// The part's pose in its body's frame.
     offset: Pose,
     can_touch: bool,
+    anchored: bool,
+    collider: ColliderHandle,
 }
 
 struct Assembly {
     body: RigidBodyHandle,
     parts: Vec<Ref>,
     anchored: bool,
+    /// The anchored part its unanchored ones hang from: the root when
+    /// that is anchored, else the first anchored one. Roblox makes every
+    /// anchored part the root of its own assembly, so the other anchored
+    /// parts joined to it stay where they are when it is moved.
+    holder: Option<Ref>,
     /// Another peer simulates it: this one moves it where it is told.
     remote: bool,
     /// Largest `Size` component of its parts: the adaptive thresholds scale
@@ -176,6 +183,10 @@ pub struct Shared {
     /// Engine calls on a humanoid or a part another peer simulates, for
     /// the session to hand to its owner: (instance, method, arguments).
     pub(crate) forwarded: Vec<(Ref, String, Vec<rbx_lua::server::Arg>)>,
+    /// Parts a script wrote the `Position` or `Orientation` of since the
+    /// last changes were applied: a `WeldConstraint` lets such a part go
+    /// alone, where a `CFrame` write takes what it holds along.
+    pub(crate) placed_alone: HashSet<Ref>,
     /// A client's GUI: layout, focus, the core GUI switches.
     pub(crate) gui: crate::gui::Gui,
     pub(crate) tools: crate::tools::Tools,
@@ -605,6 +616,11 @@ impl Physics for Bridge {
             return Vec::new();
         };
         let mut shared = self.0.borrow_mut();
+        if matches!(key, "Position" | "Orientation" | "Rotation")
+            && db.is_subclass_of(class, "BasePart")
+        {
+            shared.placed_alone.insert(referent);
+        }
         if shared.players.client {
             return Vec::new();
         }
@@ -894,6 +910,9 @@ pub struct World {
     /// assemblies.
     joint_ends: HashMap<Ref, (Ref, Ref)>,
     jointed: HashSet<Ref>,
+    /// The joints naming each part, from `joint_ends`: built when asked
+    /// for, dropped when a joint comes or goes.
+    joints_by_part: RefCell<Option<HashMap<Ref, Vec<Ref>>>>,
     shared: Rc<RefCell<Shared>>,
     /// Built since the last step, so no contact is known yet.
     fresh: bool,
@@ -955,6 +974,7 @@ impl World {
             joints: HashSet::new(),
             joint_ends: HashMap::new(),
             jointed: HashSet::new(),
+            joints_by_part: RefCell::new(None),
             shared,
             fresh: true,
             events: Events::default(),
@@ -1321,6 +1341,7 @@ impl World {
             self.joints.insert(joint.referent);
             self.joint_ends
                 .insert(joint.referent, (joint.part0, joint.part1));
+            *self.joints_by_part.get_mut() = None;
             self.jointed.extend([joint.part0, joint.part1]);
             if let (Some(&a), Some(&b)) = (index.get(&joint.part0), index.get(&joint.part1)) {
                 sets.union(a, b);
@@ -1440,6 +1461,7 @@ impl World {
             if !later.contains(&r) {
                 self.joints.remove(&r);
                 self.joint_ends.remove(&r);
+                *self.joints_by_part.get_mut() = None;
             }
         }
         if assemblies.is_empty() {
@@ -1563,6 +1585,7 @@ impl World {
         for (r, _) in &now {
             self.joints.remove(r);
             self.joint_ends.remove(r);
+            *self.joints_by_part.get_mut() = None;
         }
         let mut joints: Vec<Joint> = self
             .joint_ends
@@ -1722,6 +1745,8 @@ impl World {
                     assembly,
                     offset,
                     can_touch: part.can_touch,
+                    anchored: part.anchored,
+                    collider: handle,
                 },
             );
         }
@@ -1735,11 +1760,16 @@ impl World {
         if !anchored {
             self.free.push(self.assemblies.len());
         }
+        let holder = std::iter::once(root)
+            .chain(member.iter().copied())
+            .find(|&i| parts[i].anchored)
+            .map(|i| parts[i].referent);
         self.assemblies.push(Assembly {
             body,
             volume,
             parts: referents,
             anchored,
+            holder,
             remote,
             size: member
                 .iter()
@@ -1773,18 +1803,114 @@ impl World {
         }
     }
 
-    /// Moves `part`'s whole assembly so that `part` lands on `cframe`, as a
-    /// script's `CFrame`/`Position` write does.
-    pub fn teleport(&mut self, part: Ref, cframe: &CFrameData) {
+    /// Moves `part` to `cframe` as a script's `CFrame` write does: what is
+    /// rigidly joined to it comes along, keeping its offset. An anchored
+    /// part joined to another anchored one is its own assembly in Roblox,
+    /// so it stays when the other moves and moves alone when written.
+    ///
+    /// Returns the parts an anchored assembly carried along, with where
+    /// they stand now: physics writes back the unanchored assemblies only.
+    pub fn teleport(&mut self, part: Ref, cframe: &CFrameData) -> Vec<(Ref, CFrameData)> {
+        let Some(placed) = self.parts.get(&part) else {
+            return Vec::new();
+        };
+        let (index, offset, anchored) = (placed.assembly, placed.offset, placed.anchored);
+        let (handle, holder) = {
+            let assembly = &self.assemblies[index];
+            (assembly.body, assembly.holder)
+        };
+        if anchored && holder != Some(part) {
+            self.place_alone(part, cframe);
+            return Vec::new();
+        }
+        let pose = pose_of(cframe) * offset.inverse();
+        self.thaw(handle);
+        let Some(body) = self.bodies.get_mut(handle) else {
+            return Vec::new();
+        };
+        let was = *body.position();
+        body.set_position(pose, true);
+        let assembly = &self.assemblies[index];
+        if !assembly.anchored || assembly.parts.len() < 2 {
+            return Vec::new();
+        }
+        let mut carried = Vec::new();
+        let mut stay = Vec::new();
+        for &other in assembly.parts.iter().filter(|&&other| other != part) {
+            let Some(placed) = self.parts.get(&other) else {
+                continue;
+            };
+            if placed.anchored && holder != Some(other) {
+                stay.push((other, was * placed.offset));
+            } else {
+                carried.push((other, cframe_of(&(pose * placed.offset))));
+            }
+        }
+        for (other, at) in stay {
+            self.set_offset(other, pose.inverse() * at);
+        }
+        carried
+    }
+
+    /// Moves `part` on its own, its assembly left where it is: a script's
+    /// `Position` write to a part held by a `WeldConstraint`, which keeps
+    /// the new offset from then on (the docs' "Repositioning behavior").
+    pub fn place_alone(&mut self, part: Ref, cframe: &CFrameData) {
         let Some(placed) = self.parts.get(&part) else {
             return;
         };
-        let pose = pose_of(cframe) * placed.offset.inverse();
-        let handle = self.assemblies[placed.assembly].body;
+        let (handle, offset) = (self.assemblies[placed.assembly].body, placed.offset);
         self.thaw(handle);
-        if let Some(body) = self.bodies.get_mut(handle) {
+        let Some(body) = self.bodies.get_mut(handle) else {
+            return;
+        };
+        if body.colliders().len() < 2 {
+            let pose = pose_of(cframe) * offset.inverse();
             body.set_position(pose, true);
+            return;
         }
+        let offset = body.position().inverse() * pose_of(cframe);
+        body.wake_up(true);
+        self.set_offset(part, offset);
+    }
+
+    /// Puts `part`'s collider at `offset` in its body's frame.
+    fn set_offset(&mut self, part: Ref, offset: Pose) {
+        let Some(placed) = self.parts.get_mut(&part) else {
+            return;
+        };
+        placed.offset = offset;
+        if let Some(collider) = self.colliders.get_mut(placed.collider) {
+            collider.set_position_wrt_parent(offset);
+        }
+    }
+
+    /// Whether `part`'s assembly is anchored.
+    pub fn is_held(&self, part: Ref) -> bool {
+        self.parts
+            .get(&part)
+            .is_some_and(|p| self.assemblies[p.assembly].anchored)
+    }
+
+    /// Whether a `WeldConstraint` holds `part`.
+    pub fn weld_constrained(&self, dom: &WeakDom, part: Ref) -> bool {
+        if !self.jointed.contains(&part) {
+            return false;
+        }
+        let mut index = self.joints_by_part.borrow_mut();
+        let index = index.get_or_insert_with(|| {
+            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::new();
+            for (&joint, &(a, b)) in &self.joint_ends {
+                index.entry(a).or_default().push(joint);
+                index.entry(b).or_default().push(joint);
+            }
+            index
+        });
+        index.get(&part).is_some_and(|joints| {
+            joints
+                .iter()
+                .any(|j| dom.get(*j).is_some_and(|i| i.class() == "WeldConstraint"))
+        })
     }
 
     /// A script's velocity write.

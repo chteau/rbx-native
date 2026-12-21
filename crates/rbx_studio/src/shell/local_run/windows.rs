@@ -183,6 +183,29 @@ fn take_rows(
     mine
 }
 
+/// Most frames of lines kept for tabs that aren't open yet.
+const MOST_UNROUTED: usize = 512;
+
+/// What is left of a frame's lines once every open tab took its own, to
+/// keep for the tabs still to open: a player's LocalScripts print from
+/// their first frame, a few frames before their tab is there. Lines of a
+/// client that is gone are dropped.
+fn unrouted(
+    mut output: Vec<(Peer, rbx_lua::Output)>,
+    clients: usize,
+) -> Vec<(Peer, rbx_lua::Output)> {
+    output.retain(|(peer, output)| {
+        !output.is_empty()
+            && match peer {
+                Peer::Server => true,
+                Peer::Client(i) => *i < clients,
+            }
+    });
+    let extra = output.len().saturating_sub(MOST_UNROUTED);
+    output.drain(..extra);
+    output
+}
+
 /// The shown player tab's keys and mouse to that player's client, every
 /// player's screen size to theirs; the Controller Emulator's pad to the
 /// player whose tab last had input.
@@ -643,7 +666,7 @@ impl Shell {
         mut output: Vec<(Peer, rbx_lua::Output)>,
         cx: &mut Context<Self>,
     ) {
-        let Some(run) = self.play.live.local.running.as_ref() else {
+        let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
         for window in &run.windows {
@@ -659,6 +682,8 @@ impl Shell {
                 });
             }
         }
+        let clients = run.status.clients.len();
+        run.unrouted.extend(unrouted(output, clients));
     }
 
     /// One frame of the session to every test window: each its peer's
@@ -703,7 +728,8 @@ impl Shell {
                 _ => None,
             })
             .collect();
-        let mut output = std::mem::take(&mut frame.output);
+        let mut output = std::mem::take(&mut run.unrouted);
+        output.append(&mut frame.output);
         let mut done = Vec::new();
         let mut closed = Vec::new();
         let mut dropped = Vec::new();
@@ -766,6 +792,7 @@ impl Shell {
                 done.push((player, actions, menu_open));
             }
         }
+        run.unrouted = unrouted(output, run.status.clients.len());
         let mut leaving = Vec::new();
         let mut changed = None;
         for (player, actions, menu_open) in done {
@@ -1142,5 +1169,46 @@ impl Shell {
             }
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rbx_sim::Peer;
+
+    use super::{take_rows, unrouted, MOST_UNROUTED};
+
+    fn said(peer: Peer, line: &str) -> (Peer, rbx_lua::Output) {
+        let mut output = rbx_lua::Output::default();
+        output.push_text(rbx_lua::LineKind::Print, line.to_owned());
+        (peer, output)
+    }
+
+    /// A client's first prints come before its tab is open: they wait for
+    /// it instead of being dropped with the frame, in order, while a tab
+    /// that is open takes its own and a client that left leaves nothing.
+    #[test]
+    fn lines_printed_before_a_tab_opens_wait_for_it() {
+        let mut frame = vec![
+            said(Peer::Server, "server"),
+            said(Peer::Client(0), "first frame"),
+            (Peer::Client(0), rbx_lua::Output::default()),
+            said(Peer::Client(3), "gone"),
+        ];
+        let server = take_rows(&mut frame, Some(Peer::Server));
+        assert_eq!(server.len(), 1);
+        let mut waiting = unrouted(frame, 1);
+        assert_eq!(waiting.len(), 1);
+        // The next frame's lines come after the ones that waited.
+        waiting.push(said(Peer::Client(0), "second frame"));
+        let lines: Vec<String> = take_rows(&mut waiting, Some(Peer::Client(0)))
+            .iter()
+            .flat_map(|(_, o)| o.lines().to_vec())
+            .collect();
+        assert_eq!(lines, ["first frame", "second frame"]);
+        let flood = (0..MOST_UNROUTED + 9)
+            .map(|_| said(Peer::Server, "x"))
+            .collect();
+        assert_eq!(unrouted(flood, 0).len(), MOST_UNROUTED);
     }
 }
