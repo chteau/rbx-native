@@ -173,7 +173,7 @@ impl Shell {
     /// and a failed upload's "Change place…": brings the game picker
     /// forward, opening it if it isn't.
     pub(crate) fn open_roblox_link(&mut self, then: Option<PublishMode>, cx: &mut Context<Self>) {
-        self.open_picker(then, false, cx);
+        self.open_game_picker(then, false, cx);
     }
 
     /// File › Publish as New Experience…: the picker on its New experience
@@ -190,10 +190,15 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.open_picker(Some(PublishMode::Published), true, cx);
+        self.open_game_picker(Some(PublishMode::Published), true, cx);
     }
 
-    fn open_picker(&mut self, then: Option<PublishMode>, start_new: bool, cx: &mut Context<Self>) {
+    fn open_game_picker(
+        &mut self,
+        then: Option<PublishMode>,
+        start_new: bool,
+        cx: &mut Context<Self>,
+    ) {
         let command = if start_new {
             t!("robloxpublish-new-command")
         } else {
