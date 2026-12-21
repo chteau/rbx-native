@@ -4,7 +4,9 @@
 //! with, and lands parented to nil, as on Roblox. The download blocks the
 //! call, as an editable's does in Edit (see `editable::assets`).
 
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use mlua::{IntoLua, Lua, Result, Value};
 use rbx_assets::AssetRef;
@@ -23,12 +25,26 @@ pub fn set_model_loader(loader: ModelLoader) {
     let _ = MODELS.set(loader);
 }
 
-fn download(method: &str, id: u64) -> Result<WeakDom> {
+/// The download is off the script's time budget: Roblox's call yields
+/// while it waits, and a yield doesn't count toward the timeout, so a run
+/// that loads many assets in a row isn't killed for the network's time.
+fn download(lua: &Lua, method: &str, id: u64) -> Result<WeakDom> {
     let fail = |why: &str| mlua::Error::runtime(format!("{method} failed because {why}"));
     let loader = MODELS
         .get()
         .ok_or_else(|| fail("assets can't be downloaded here"))?;
-    loader(id).map_err(|why| fail(&why))
+    let started = Instant::now();
+    let model = loader(id);
+    let waited = started.elapsed();
+    crate::engine::scheduler::Deadline::extend(lua, waited);
+    if let Some(env) = lua.app_data_ref::<Rc<crate::plugin::env::Env>>() {
+        if let Ok(mut shared) = env.shared.try_borrow_mut() {
+            if let Some(deadline) = &mut shared.deadline {
+                *deadline += waited;
+            }
+        }
+    }
+    model.map_err(|why| fail(&why))
 }
 
 /// The id an asset URL names: `rbxassetid://`, a roblox.com `asset/?id=`
@@ -71,7 +87,7 @@ pub(crate) fn member(lua: &Lua, ctx: &Ctx, class: &str, key: &str) -> Result<Opt
     let f = match (class, key) {
         ("InsertService", "LoadAsset") => {
             lua.create_function(move |lua, (_, id): (Value, i64)| {
-                let model = download("InsertService:LoadAsset()", id.max(0) as u64)?;
+                let model = download(lua, "InsertService:LoadAsset()", id.max(0) as u64)?;
                 let holder = graft(&ctx, &model, true)[0];
                 LuaInstance::new(holder, ctx.clone()).into_lua(lua)
             })?
@@ -81,7 +97,7 @@ pub(crate) fn member(lua: &Lua, ctx: &Ctx, class: &str, key: &str) -> Result<Opt
                 let id = asset_id(&url).ok_or_else(|| {
                     mlua::Error::runtime(format!("GetObjects: \"{url}\" is not an asset URL"))
                 })?;
-                let model = download("DataModel:GetObjects()", id)?;
+                let model = download(lua, "DataModel:GetObjects()", id)?;
                 let list = lua.create_table()?;
                 for top in graft(&ctx, &model, false) {
                     list.push(LuaInstance::new(top, ctx.clone()))?;
@@ -100,12 +116,15 @@ pub(crate) fn game_member(lua: &Lua, key: &str) -> Result<Option<Value>> {
     member(lua, &ctx, "DataModel", key)
 }
 
-/// Asset 1 is a model holding one `Part` named `Crate` with a `Decal`;
-/// any other id is missing, as asset delivery answers.
+/// Asset 1 is a model holding one `Part` named `Crate` with a `Decal`,
+/// asset 3 the same after a 50 ms download; any other id is missing, as
+/// asset delivery answers.
 #[cfg(test)]
 pub(crate) fn mock_models() {
     set_model_loader(Arc::new(|id| {
-        if id != 1 {
+        if id == 3 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        } else if id != 1 {
             return Err("HTTP 404 (Not Found)".to_owned());
         }
         let mut model = WeakDom::new();

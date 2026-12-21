@@ -7,7 +7,7 @@ use rbx_dom::WeakDom;
 
 use super::{RunState, Runtime, Step};
 use crate::engine::changes::{fire_changes, first_number};
-use crate::engine::scheduler::{self, Scheduler};
+use crate::engine::scheduler::{self, Deadline, Scheduler};
 use crate::engine::{engine, signal, Host};
 use crate::output::LineKind;
 
@@ -87,12 +87,13 @@ impl Runtime {
     /// the DOM changes they made call for, and says what comes next.
     ///
     /// The run gets a fresh time budget (10 seconds) each resume: time spent
-    /// sleeping between resumes does not count. The DOM's change log is
-    /// read, never drained, so the host still sees every change a run made.
+    /// sleeping between resumes, or waiting on a download, does not count.
+    /// The DOM's change log is read, never drained, so the host still sees
+    /// every change a run made.
     pub fn resume(&mut self) -> Step {
-        let deadline = Instant::now() + self.budget;
+        let deadline = Deadline::arm(&self.lua, self.budget);
         self.lua.set_interrupt(move |_| {
-            if Instant::now() >= deadline {
+            if Instant::now() >= deadline.get() {
                 Err(mlua::Error::runtime(TIMEOUT))
             } else {
                 Ok(VmState::Continue)
@@ -123,10 +124,13 @@ impl Runtime {
             self.host.output(LineKind::Error, error.to_string());
         }
         let output = std::mem::take(&mut *self.output.borrow_mut());
-        Step {
-            output,
-            state: self.state(),
-        }
+        let state = self.state();
+        let failure = match &state {
+            RunState::Failed(error) => Some(error.to_string()),
+            _ => None,
+        };
+        self.settle_reported(failure, &output);
+        Step { output, state }
     }
 
     /// [`Runtime::resume`] on the host's `dom`, which is the runtime's for

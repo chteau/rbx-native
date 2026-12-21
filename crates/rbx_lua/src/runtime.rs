@@ -94,6 +94,8 @@ pub struct Runtime {
     /// How long one resume lets scripts go before the running thread
     /// errors, so a `while true do end` cannot freeze the editor for good.
     budget: Duration,
+    /// `start_reported` runs still waiting for their answer, by thread.
+    reported: Vec<(mlua::Thread, Reported)>,
 }
 
 /// How long one resume of a run may go on: Studio's 10 seconds. It is a
@@ -147,6 +149,7 @@ impl Runtime {
             output,
             host,
             budget: BUDGET,
+            reported: Vec::new(),
         })
     }
 
@@ -287,7 +290,9 @@ impl Runtime {
             output,
             host,
             budget: _,
+            reported,
         } = self;
+        drop(reported);
         // Closing the VM drops every userdata still holding a handle on the DOM,
         // which is what makes the unwrap below the normal path.
         drop(lua);

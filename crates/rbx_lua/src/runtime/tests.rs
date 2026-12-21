@@ -48,6 +48,21 @@ fn a_script_that_never_ends_times_out() {
     assert!(runtime.run("print(1)").is_ok(), "the runtime stays usable");
 }
 
+/// Time spent downloading is spent yielded on Roblox: a run of many
+/// `LoadAsset` calls in a row isn't killed for the network's time.
+#[test]
+fn downloads_do_not_count_toward_the_timeout() {
+    crate::plugin::world::mock_models();
+    let mut runtime = runtime();
+    runtime.budget = Duration::from_millis(100);
+
+    let output = runtime
+        .run("for _ = 1, 6 do game:GetService('InsertService'):LoadAsset(3) end print('done')")
+        .expect("six 50 ms downloads fit a 100 ms budget");
+
+    assert_eq!(output.lines(), ["done"]);
+}
+
 #[test]
 fn a_run_yields_and_resumes_on_the_host_clock() {
     let (mut runtime, clock) = with_fake_clock();
