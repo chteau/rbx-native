@@ -165,3 +165,4 @@ menubar-app-quit = Quitter RbxNative
 menubar-select-all = Tout sélectionner
 menubar-play-here = Jouer ici
 menubar-server-clients = Serveur et clients
+menubar-publish-new = Publier comme nouvelle expérience…

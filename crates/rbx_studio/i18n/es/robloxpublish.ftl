@@ -92,3 +92,5 @@ robloxpublish-tag-latest = ÚLTIMA
 robloxpublish-rename-label = Renombrar etiqueta
 robloxpublish-open = Abrir
 robloxpublish-restore-ellipsis = Restaurar…
+robloxpublish-new-command = Publicar como experiencia nueva
+robloxpublish-new-signed-out = Primero inicia sesión con Roblox (Configuración › Cuenta): solo una cuenta con sesión iniciada puede crear una experiencia.

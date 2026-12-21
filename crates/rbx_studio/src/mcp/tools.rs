@@ -8,6 +8,7 @@ mod edit;
 mod input;
 mod luau;
 mod permissions;
+mod publish;
 mod scripts;
 mod skills;
 mod snapshots;
@@ -133,6 +134,7 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
         luau::SCREEN_CAPTURE => luau::capture(arguments, session),
         luau::SAVE_PLACE => luau::save(arguments, session),
         luau::UI_CHECK => luau::ui_check(arguments, session),
+        publish::NAME => publish::run(arguments, session),
         snapshots::SNAPSHOT | snapshots::RESTORE | snapshots::LIST | snapshots::DELETE => {
             snapshots::run(name, arguments, session)
         }

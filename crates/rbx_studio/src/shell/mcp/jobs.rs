@@ -173,6 +173,11 @@ impl Shell {
                 let text = console_text(&self.output);
                 return request.answer(Some(job_reply(id, Ok(vec![text_content(&text)]))));
             }
+            Job::PublishNew {
+                details,
+                group_name,
+                mode,
+            } => return self.mcp_publish_new(request, id, details, group_name, mode, cx),
             Job::Save { path } => {
                 let saved = self.save_for_mcp(path.as_deref(), cx);
                 return request.answer(Some(job_reply(id, text_outcome(saved))));

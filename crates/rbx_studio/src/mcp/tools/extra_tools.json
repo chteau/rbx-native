@@ -323,5 +323,68 @@
       "idempotentHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "publish_new_experience",
+    "title": "Publish as New Experience",
+    "description": "rbx-native's own tool, not one of Studio's (Studio's MCP cannot publish). Does File > Publish as New Experience: Roblox makes a new private experience owned by the signed-in user or one of their groups, it is named and described, the place is uploaded over its start place, and the open file is linked to it so later publishes (File > Publish) go there. Needs the editor signed in to Roblox. This creates something on the user's Roblox account: only call it when the user asked for a new experience, never to retry a publish, and never twice for one place (a file that is already linked should be published with File > Publish instead). If a step after creating fails, the answer says so and the experience still exists and is linked. Answers with universeId, placeId, the uploaded version, the Creator Hub dashboard link and any warnings.",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "description": "The experience's name, 1 to 50 characters.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The experience's description, up to 1000 characters.",
+          "type": "string"
+        },
+        "groupId": {
+          "description": "Create it in this group, where the user's role may create experiences. Leave out (with groupName) for the user's own.",
+          "type": "integer"
+        },
+        "groupName": {
+          "description": "Create it in the group of this name, instead of groupId. An unknown name is refused with the groups the user may create in.",
+          "type": "string"
+        },
+        "devices": {
+          "description": "Where it can be played. Leave out for Roblox's default.",
+          "items": {
+            "enum": [
+              "Computer",
+              "Phone",
+              "Tablet",
+              "Console",
+              "VR"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "description": "\"publish\" (default) makes the upload the live version, as Studio's Publish to Roblox As does; \"save\" saves it without publishing. The experience stays private either way.",
+          "enum": [
+            "publish",
+            "save"
+          ],
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Publish as New Experience",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
   }
 ]

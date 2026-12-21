@@ -61,3 +61,5 @@ launcher2-link-no-access = Ihr Konto kann diesen Place nicht öffnen. Er gehört
 launcher2-link-unreachable = Roblox nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.
 launcher2-resolving = Wird gesucht…
 launcher2-add = Hinzufügen
+launcher2-field-devices = Geräte
+launcher2-devices-none = Wählen Sie mindestens ein Gerät.

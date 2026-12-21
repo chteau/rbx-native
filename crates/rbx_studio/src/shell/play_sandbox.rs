@@ -117,7 +117,12 @@ fn create(client: &Client, cookie: &SessionCookie) -> Result<Made, String> {
         place_id: created.root_place_id,
     };
     // The experience exists from here on, so problems are warnings.
-    let mut warning = rbx_cloud::name_experience(cookie, created, NAME, DESCRIPTION)
+    let details = rbx_cloud::NewExperience {
+        name: NAME.to_owned(),
+        description: DESCRIPTION.to_owned(),
+        ..rbx_cloud::NewExperience::default()
+    };
+    let mut warning = rbx_cloud::name_experience(cookie, created, &details)
         .err()
         .map(|err| {
             t!(

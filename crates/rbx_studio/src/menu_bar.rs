@@ -72,6 +72,7 @@ actions!(
         MenuSaveAsTemplate,
         MenuSaveToRoblox,
         MenuPublishToRoblox,
+        MenuPublishAsNew,
         MenuLinkRobloxPlace,
         MenuJoinTeamCreate,
         MenuLeaveTeamCreate,

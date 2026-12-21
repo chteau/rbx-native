@@ -347,10 +347,12 @@ impl HomeWindow {
     }
 
     /// The editor's game picker: Home's My Games page, listing, cache and
-    /// add-by-link, with no editor to boot from it.
+    /// add-by-link, with no editor to boot from it. `start_new` opens it on
+    /// the New experience form (File › Publish as New Experience…).
     pub(super) fn picker(
         pick: Pick,
         shell: Option<WeakEntity<crate::shell::Shell>>,
+        start_new: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -361,6 +363,9 @@ impl HomeWindow {
         if let Some(shell) = shell.and_then(|shell| shell.upgrade()) {
             // The keyring read in `new` misses a sign-in that lands while
             // the picker is open; follow the shell's whenever it changes.
+            // The keyring read in `new` lands later; the form's group list
+            // needs the session now.
+            this.session = this.session.take().or(shell.read(cx).roblox_session());
             let mut seen = shell.read(cx).roblox_session().is_some();
             this._subscriptions
                 .push(cx.observe(&shell, move |this, shell, cx| {
@@ -371,6 +376,9 @@ impl HomeWindow {
                         cx.notify();
                     }
                 }));
+        }
+        if start_new && this.offer_new && this.session.is_some() {
+            this.open_new_experience(window, cx);
         }
         this
     }

@@ -8,8 +8,8 @@ use gpui_kit::Action;
 
 use crate::menu_bar::{
     MenuDataStores, MenuGameSettings, MenuImportImage, MenuImportModel, MenuImportVideo,
-    MenuInsertMesh, MenuJoinTeamCreate, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishToRoblox,
-    MenuSaveToRoblox, MenuVersionHistory,
+    MenuInsertMesh, MenuJoinTeamCreate, MenuLinkRobloxPlace, MenuPublishAll, MenuPublishAsNew,
+    MenuPublishToRoblox, MenuSaveToRoblox, MenuVersionHistory,
 };
 
 /// The tooltip on a command greyed out offline.
@@ -27,6 +27,7 @@ pub(crate) fn needs_roblox(action: &dyn Action) -> bool {
     let any = action.as_any();
     any.is::<MenuSaveToRoblox>()
         || any.is::<MenuPublishToRoblox>()
+        || any.is::<MenuPublishAsNew>()
         || any.is::<MenuPublishAll>()
         || any.is::<MenuLinkRobloxPlace>()
         || any.is::<MenuJoinTeamCreate>()
@@ -41,11 +42,12 @@ pub(crate) fn needs_roblox(action: &dyn Action) -> bool {
 
 /// The MCP tools that only call Roblox: refused at once offline, with
 /// [`mcp_refusal`], rather than failing on the first request.
-pub(crate) const MCP_TOOLS: [&str; 5] = [
+pub(crate) const MCP_TOOLS: [&str; 6] = [
     "search_asset",
     "insert_asset",
     "import_model",
     "upload_image",
+    "publish_new_experience",
     "http_get",
 ];
 
@@ -67,6 +69,7 @@ mod tests {
         for action in [
             &MenuSaveToRoblox as &dyn Action,
             &MenuPublishToRoblox,
+            &MenuPublishAsNew,
             &MenuPublishAll,
             &MenuLinkRobloxPlace,
             &MenuVersionHistory,

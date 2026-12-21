@@ -198,6 +198,7 @@ pub(crate) fn open_document(path: std::path::PathBuf, cx: &mut App) {
 pub(crate) fn open_game_picker(
     on_pick: impl Fn(rbx_cloud::Experience, Option<String>, &mut App) + 'static,
     shell: Option<WeakEntity<crate::shell::Shell>>,
+    start_new: bool,
     cx: &mut App,
 ) -> Option<WindowHandle<Root>> {
     let options = options(
@@ -207,7 +208,7 @@ pub(crate) fn open_game_picker(
         cx,
     );
     cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| HomeWindow::picker(Rc::new(on_pick), shell, window, cx));
+        let view = cx.new(|cx| HomeWindow::picker(Rc::new(on_pick), shell, start_new, window, cx));
         cx.new(|cx| Root::new(crate::window_blur::wrap(view, cx), window, cx))
     })
     .ok()
