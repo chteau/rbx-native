@@ -545,6 +545,35 @@ fn yaw_of(c: &CFrameData) -> f64 {
     (-look[0]).atan2(-look[1])
 }
 
+/// How far under the root's centre, in its own space, the hips are: the
+/// mean of the LowerTorso's `LeftHipRigAttachment` and
+/// `RightHipRigAttachment`, `None` without them.
+fn hip_depth(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    model: Ref,
+    root: &CFrameData,
+) -> Option<f64> {
+    let torso = children_named(dom, model, "LowerTorso")?;
+    let torso_cf = cframe(dom, db, torso)?;
+    let to_root = inverse(root);
+    let mut depths = Vec::new();
+    for name in ["LeftHipRigAttachment", "RightHipRigAttachment"] {
+        let Some(attachment) = children_named(dom, torso, name) else {
+            continue;
+        };
+        let Some(Variant::CFrame(local)) = dom
+            .get(attachment)
+            .and_then(|i| i.properties().get("CFrame"))
+        else {
+            continue;
+        };
+        let at = mul(&to_root, &mul(&torso_cf, local));
+        depths.push(-f64::from(at.position.y));
+    }
+    (!depths.is_empty()).then(|| depths.iter().sum::<f64>() / depths.len() as f64)
+}
+
 fn children_named(dom: &WeakDom, parent: Ref, name: &str) -> Option<Ref> {
     dom.get(parent)?
         .children()
@@ -1603,9 +1632,13 @@ impl Humanoids {
     }
 
     /// Seats `humanoid` on `seat`: a `SeatWeld` from the seat's top to the
-    /// root (HumanoidSeat `weld`: C0 0.5 up on a 1 stud seat, C1 0.5 down,
-    /// the root facing the seat's way), `Sit`, `SeatPart`, `Occupant`,
-    /// Seated. The character is moved onto the seat first.
+    /// root (HumanoidSeat `weld`: C0 0.5 up on a 1 stud seat, the root
+    /// facing the seat's way), `Sit`, `SeatPart`, `Occupant`, Seated. The
+    /// character is moved onto the seat first. C1 puts the hips (the
+    /// LowerTorso's hip rig attachments) half a stud over the seat: 1.486
+    /// down on Studio's default R15, whose hips are 0.99 under the root; a
+    /// rig without them sits its root 0.5 up (HumanoidSeat's plain-part
+    /// R15).
     pub fn sit(
         &mut self,
         dom: &mut WeakDom,
@@ -1643,7 +1676,8 @@ impl Humanoids {
             ..identity()
         };
         let c0 = translated(turned, [0.0, up, 0.0]);
-        let c1 = translated(turned, [0.0, -0.5, 0.0]);
+        let drop = hip_depth(dom, db, c.model, &root_cf).map_or(0.5, |d| d + 0.5);
+        let c1 = translated(turned, [0.0, -drop as f32, 0.0]);
         let target = mul(&mul(&seat_cf, &c0), &inverse(&c1));
         let delta = mul(&target, &inverse(&root_cf));
         for part in descendants(dom, c.model) {

@@ -43,6 +43,15 @@ fn place_with(server: &str, client: &str) -> WeakDom {
     dom
 }
 
+/// `server` with the conformance `Harness` in scope (its plain-part
+/// characters).
+fn with_harness(server: &str) -> String {
+    format!(
+        "local Harness = (function()\n{}\nend)()\n{server}",
+        include_str!("../conformance/tests/Harness.luau")
+    )
+}
+
 fn run(server: &str, seconds: f64) -> Vec<String> {
     let mut session = Session::new(place(server)).expect("the place runs");
     session.start();
@@ -125,4 +134,44 @@ print("client", shown, table.concat(names, ", "))
             == "client true BubbleChat true false true, Chat true false true, Freecam true false true"),
         "{out:#?}"
     );
+}
+
+/// A rig with hip rig attachments sits with its hips half a stud over the
+/// seat: Studio's default R15 (hips 0.986 under the root) gets a SeatWeld
+/// C1 of 1.486 down and its root 1.986 over the seat's centre. One without
+/// them keeps the 0.5 the HumanoidSeat golden has.
+#[test]
+fn a_seated_rig_sits_on_its_hips() {
+    let out = run(
+        &with_harness(
+            r#"
+Harness.floor(Vector3.zero, Vector3.new(200, 2, 200))
+local function sit(hips, x)
+	local seat = Instance.new("Seat")
+	seat.Anchored, seat.Size, seat.CFrame = true, Vector3.new(2, 1, 2), CFrame.new(x, 3, 0)
+	seat.Parent = workspace
+	local model, humanoid, root = Harness.character(Vector3.new(x, 0, 8), "R15")
+	if hips then
+		for _, side in { -1, 1 } do
+			local a = Instance.new("Attachment")
+			a.Name = if side < 0 then "LeftHipRigAttachment" else "RightHipRigAttachment"
+			a.Position = Vector3.new(side * 0.5, -0.186, 0)
+			a.Parent = model.LowerTorso
+		end
+	end
+	task.wait(0.5)
+	seat:Sit(humanoid)
+	task.wait(0.5)
+	local c1 = seat.SeatWeld.C1.Position
+	local offset = seat.CFrame:ToObjectSpace(root.CFrame).Position
+	print(string.format("seat %s %.3f %.3f", tostring(hips), c1.Y, offset.Y))
+end
+sit(false, 0)
+sit(true, 20)
+"#,
+        ),
+        3.0,
+    );
+    assert!(out.iter().any(|l| l == "seat false -0.500 1.000"), "{out:#?}");
+    assert!(out.iter().any(|l| l == "seat true -1.486 1.986"), "{out:#?}");
 }
