@@ -415,7 +415,10 @@ function CONTENT.PreloadAsync(self, list, callback)
 	end
 	setQueue(self, #contents)
 	for _, content in contents do
-		local ok = fetched[content] == Enum.AssetFetchStatus.Success or pcall(host.preload_asset, content)
+		-- A failed asset stays failed for the run: warned again, not asked again.
+		local known = fetched[content]
+		local ok = known == Enum.AssetFetchStatus.Success
+			or (known ~= Enum.AssetFetchStatus.Failure and pcall(host.preload_asset, content))
 		setQueue(self, -1)
 		local status = if ok then Enum.AssetFetchStatus.Success else Enum.AssetFetchStatus.Failure
 		fetched[content] = status

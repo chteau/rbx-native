@@ -255,6 +255,7 @@ impl Shell {
         self.title = experience.name.clone().into();
         self.retitle = true;
         self.roblox.changes += 1;
+        self.front_asset_place();
         self.output.push(
             SOURCE,
             Feedback::Output(t!(
@@ -430,6 +431,9 @@ impl Shell {
             self.output.push(SOURCE, Feedback::Warning(warning));
         }
         self.roblox.changes += u64::from(result.is_ok());
+        if result.is_ok() {
+            self.front_asset_place();
+        }
         if let Err(failure) = result {
             self.roblox.dialog = Some(Dialog::Failed {
                 mode,

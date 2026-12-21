@@ -614,7 +614,9 @@ impl Shell {
             return;
         };
         let host_name = announced.name.clone();
-        let fetcher = super::Fetcher(rbx_cloud::Client::signed_in());
+        // The host's place, whose id this editor isn't told, not the one in
+        // front here.
+        let fetcher = super::Fetcher(rbx_cloud::Client::signed_in().with_place(None));
         self.play.live.local.remote.guest = Some(Guest {
             host,
             host_name: host_name.clone(),
