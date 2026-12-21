@@ -35,7 +35,8 @@ impl UserData for LuaEnums {
                 ctx: this.ctx.clone(),
             })
         });
-        methods.add_meta_method(MetaMethod::ToString, |_, _, ()| Ok("Enum"));
+        // As Roblox prints them: `Enums`, and an enum by its bare name.
+        methods.add_meta_method(MetaMethod::ToString, |_, _, ()| Ok("Enums"));
     }
 }
 
@@ -116,9 +117,7 @@ impl UserData for LuaEnum {
             let item = db.enum_name(&this.name, value).map_or(item, str::to_owned);
             LuaEnumItem::new(this.name.clone(), item, value, this.ctx.clone()).interned(lua)
         });
-        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("Enum.{}", this.name))
-        });
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| Ok(this.name.clone()));
     }
 }
 

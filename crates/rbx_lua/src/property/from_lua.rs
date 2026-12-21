@@ -27,10 +27,17 @@ fn type_error(name: &str, expected: &str, value: &Value) -> mlua::Error {
     ))
 }
 
+/// A number, or a string that reads as one (`Transparency = "0.5"`, a
+/// TextBox's text assigned as it is), as Roblox coerces.
 fn number(name: &str, value: &Value) -> Result<f64> {
     match value {
         Value::Number(n) => Ok(*n),
         Value::Integer(i) => Ok(*i as f64),
+        Value::String(text) => text
+            .to_str()
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .ok_or_else(|| type_error(name, "number", value)),
         other => Err(type_error(name, "number", other)),
     }
 }
@@ -77,6 +84,10 @@ pub(crate) fn lua_to_variant(
         "bool" => match value {
             Value::Boolean(flag) => Ok(Variant::Bool(*flag)),
             Value::Nil => Ok(Variant::Bool(false)),
+            // A string is taken too (`Anchored = "yes"` raises nothing in
+            // Studio 0.751); what it reads back was not measured, and
+            // ours goes by Luau's truthiness.
+            Value::String(_) => Ok(Variant::Bool(true)),
             other => Err(type_error(name, "boolean", other)),
         },
         // A ContentId (`Decal.Texture`) is the asset URI as a plain string,
@@ -89,8 +100,10 @@ pub(crate) fn lua_to_variant(
         },
         "float" => Ok(Variant::Float32(number(name, value)? as f32)),
         "double" => Ok(Variant::Float64(number(name, value)?)),
-        "int" => Ok(Variant::Int32(number(name, value)? as i32)),
-        "int64" => Ok(Variant::Int64(number(name, value)? as i64)),
+        // A fraction rounds, half away from zero (`IntValue.Value = 2.7`
+        // reads 3).
+        "int" => Ok(Variant::Int32(number(name, value)?.round() as i32)),
+        "int64" => Ok(Variant::Int64(number(name, value)?.round() as i64)),
         "Vector3" => Ok(Variant::Vector3(
             datatype::<LuaVector3>(name, "Vector3", value)?.0,
         )),
@@ -182,7 +195,7 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
                 .map(|(_, ordinal)| Variant::Enum(*ordinal))
                 .ok_or_else(|| {
                     mlua::Error::runtime(format!(
-                        "Unable to assign property {name}: {item} is not a valid Enum.{enum_name}"
+                        "Unable to assign property {name}. Invalid value \"{item}\" for enum {enum_name}"
                     ))
                 })
         }

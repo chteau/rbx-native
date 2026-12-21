@@ -1699,7 +1699,9 @@ impl Simulation {
             // Its owner jumped it out of a seat: the server's seat lets go
             // too, weld, `Occupant` and all.
             let unsat = c.state == State::Seated && self.role == Role::Server;
-            shared.humanoids.replicate_state(humanoid, state);
+            shared
+                .humanoids
+                .replicate_state(&mut self.dom.borrow_mut(), self.db, humanoid, state);
             if unsat {
                 shared
                     .humanoids
@@ -1957,8 +1959,17 @@ impl Simulation {
             .borrow()
             .players
             .removing(&self.dom.borrow(), player);
-        if let Some((owner, name, args)) = removing {
-            self.fire(Event::Signal { owner, name, args });
+        // Deferred signals see the character already on its spawn, and the
+        // old one already out (Studio 0.751: `CharacterRemoving` finds its
+        // Parent nil and `Player.Character` the new one).
+        let deferred = crate::players::signals_deferred(&self.dom.borrow());
+        let fire_removing = |sim: &mut Self| {
+            if let Some((owner, name, args)) = removing.clone() {
+                sim.fire(Event::Signal { owner, name, args });
+            }
+        };
+        if !deferred {
+            fire_removing(self);
         }
         let added = {
             let mut dom = self.dom.borrow_mut();
@@ -1967,8 +1978,9 @@ impl Simulation {
                 .players
                 .build(&mut dom, self.db, player)
         };
-        // Deferred signals see the character already on its spawn.
-        let deferred = crate::players::signals_deferred(&self.dom.borrow());
+        if deferred {
+            fire_removing(self);
+        }
         if !deferred {
             if let Some((owner, name, args)) = added.clone() {
                 self.fire(Event::Signal { owner, name, args });

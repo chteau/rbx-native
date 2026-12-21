@@ -515,7 +515,7 @@ impl ServerHooks {
                 method(lua, move |_, args: MultiValue| {
                     if client {
                         return Err(mlua::Error::runtime(
-                            "Network Ownership API can only be called from the server",
+                            "Network Ownership API can only be called from the Server.",
                         ));
                     }
                     let owner = match args.get(1) {
@@ -742,6 +742,97 @@ impl ServerHooks {
 /// Game scripts can neither read nor write a property the API dump tags
 /// `NotScriptable` (`Workspace.SignalBehavior`): Roblox answers as if the
 /// member did not exist, which the SignalBehavior golden shows.
+/// Whose code the running thread is in, by its innermost Luau frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Running {
+    /// A script of the place (its environment holds `script`).
+    Game,
+    /// A Command Bar line, which Studio runs as the local user's
+    /// plugin-level code.
+    CommandBar,
+    /// The engine's own Luau.
+    Engine,
+}
+
+/// Whose code asked for what the running callback is doing. `direct`
+/// asks who called it *as Luau*: native engine code in between (a binding
+/// a script called, writing a property on its way) counts as the engine.
+pub(crate) fn running(lua: &Lua, direct: bool) -> Running {
+    for level in 1.. {
+        let Some((what, source, game)) = lua.inspect_stack(level, |debug| {
+            let source = debug.source();
+            let game = debug
+                .function()
+                .environment()
+                .is_some_and(|env| matches!(env.raw_get("script"), Ok(Value::UserData(_))));
+            (
+                source.what,
+                source.source.map(|s| s.into_owned()).unwrap_or_default(),
+                game,
+            )
+        }) else {
+            break;
+        };
+        if source.starts_with("=__mlua") || source.starts_with("__mlua") {
+            continue;
+        }
+        if what == "C" {
+            if direct {
+                break;
+            }
+            continue;
+        }
+        return match (game, source.as_str()) {
+            (true, _) => Running::Game,
+            (false, "=CommandBar") => Running::CommandBar,
+            _ => Running::Engine,
+        };
+    }
+    Running::Engine
+}
+
+/// Refuses a game script a property the API dump keeps for plugins, Open
+/// Cloud, the local user or Roblox's tests (`MeshPart.CollisionFidelity`,
+/// `Script.Source`, `HttpService.HttpEnabled`), in Roblox's words. A
+/// Command Bar line keeps all but the test-only ones; the engine's own
+/// Luau keeps everything. A write to a property the dump tags `ReadOnly`
+/// (`Players.MaxPlayers`) is refused for both.
+fn game_capability(lua: &Lua, ctx: &Ctx, class: &str, key: &str, write: bool) -> Result<()> {
+    let Some((name, lacks, read_only)) = ctx.database().resolve_property(class, key).map(|p| {
+        let lacks = if write {
+            &p.game_write_lacks
+        } else {
+            &p.game_read_lacks
+        };
+        let read_only = write && p.tags.iter().any(|t| t == "ReadOnly");
+        (p.name.clone(), lacks.clone(), read_only)
+    }) else {
+        return Ok(());
+    };
+    if lacks.is_none() && !read_only {
+        return Ok(());
+    }
+    let running = running(lua, true);
+    if running == Running::Engine {
+        return Ok(());
+    }
+    if let Some(lacks) = lacks {
+        let internal = matches!(lacks.as_str(), "InternalTest" | "RobloxScript");
+        if running == Running::Game || internal {
+            let verb = if write { "write" } else { "read" };
+            return Err(mlua::Error::runtime(crate::unreleased::lacking(
+                verb, &name, &lacks,
+            )));
+        }
+    }
+    if read_only {
+        return Err(mlua::Error::runtime(format!(
+            "Unable to assign property {name}. Property is read only"
+        )));
+    }
+    Ok(())
+}
+
 fn not_scriptable(ctx: &Ctx, referent: Ref, class: &str, key: &str) -> Result<()> {
     let hidden = ctx
         .database()
@@ -810,6 +901,10 @@ pub(crate) fn wait_for_child(lua: &Lua) -> Result<Function> {
 }
 
 impl Hooks for ServerHooks {
+    fn simulates_touches(&self) -> bool {
+        true
+    }
+
     fn require_asset(&self, id: f64) -> std::result::Result<Ref, String> {
         let reply =
             self.physics
@@ -828,6 +923,21 @@ impl Hooks for ServerHooks {
         class: &str,
         key: &str,
     ) -> Result<Option<Value>> {
+        // Studio's own calls, which a game script lacks the capability
+        // for (Studio 0.751, server and client alike).
+        let plugin_only = match (class, key) {
+            ("RunService", "IsEdit") => Some("PluginOrOpenCloud"),
+            ("RunService", "Run")
+            | ("Selection", "Get")
+            | ("ChangeHistoryService", "TryBeginRecording") => Some("Plugin"),
+            _ => None,
+        };
+        if let Some(capability) = plugin_only.filter(|_| running(lua, true) == Running::Game) {
+            let message = crate::unreleased::lacking("call", key, capability);
+            return method(lua, move |_, _: MultiValue| -> Result<()> {
+                Err(mlua::Error::runtime(message.clone()))
+            });
+        }
         if let Some(value) = super::remote::member(
             lua,
             ctx,
@@ -858,6 +968,7 @@ impl Hooks for ServerHooks {
         if let Some(error) = crate::unreleased::game_property(class, key, false) {
             return Err(error);
         }
+        game_capability(lua, ctx, class, key, false)?;
         if let Some(value) = crate::serialize::member(lua, ctx, class, key, Caller::Game)? {
             return Ok(Some(value));
         }
@@ -972,6 +1083,7 @@ impl Hooks for ServerHooks {
         if let Some(error) = crate::unreleased::game_property(class, key, true) {
             return Err(error);
         }
+        game_capability(lua, ctx, class, key, true)?;
         self.mark.set(ctx.dom().changes().len());
         let mut written = false;
         if let Some(stored) = self

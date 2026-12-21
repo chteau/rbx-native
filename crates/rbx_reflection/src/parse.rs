@@ -56,6 +56,9 @@ struct RawMember {
     // `{Read, Write}` on a property, a plain string on other members.
     #[serde(rename = "Security", default)]
     security: serde_json::Value,
+    // `{Read, Write}` lists on a property, one list on other members.
+    #[serde(rename = "Capabilities", default)]
+    capabilities: serde_json::Value,
     // `Full-API-Dump.json` only: a property's value on a fresh instance.
     #[serde(rename = "Default", default)]
     default: Option<String>,
@@ -166,6 +169,11 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 script_writable: member.security["Write"] != "NotAccessibleSecurity",
                 roblox_write: member.security["Write"] == "RobloxScriptSecurity",
                 roblox_read: member.security["Read"] == "RobloxScriptSecurity",
+                game_read_lacks: game_lacks(&member.security["Read"], &member.capabilities["Read"]),
+                game_write_lacks: game_lacks(
+                    &member.security["Write"],
+                    &member.capabilities["Write"],
+                ),
                 dump_default: member.default,
                 simulation: member.simulation,
             })
@@ -181,6 +189,35 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
         callbacks,
         tags: raw.tags,
     }
+}
+
+/// The first capability a game script lacks for a member with this
+/// security and capability list: the plugin and local-user securities, or
+/// a list made only of capabilities game scripts never hold. (A list that
+/// mixes them with ordinary ones was not measured, and stays open.)
+fn game_lacks(security: &serde_json::Value, capabilities: &serde_json::Value) -> Option<String> {
+    const KEPT: [&str; 5] = [
+        "PluginOrOpenCloud",
+        "Plugin",
+        "LocalUser",
+        "InternalTest",
+        "RobloxScript",
+    ];
+    match security.as_str() {
+        Some("PluginSecurity") => return Some("Plugin".to_owned()),
+        Some("LocalUserSecurity") => return Some("LocalUser".to_owned()),
+        Some("None") => {}
+        _ => return None,
+    }
+    let list: Vec<&str> = capabilities
+        .as_array()?
+        .iter()
+        .filter_map(|c| c.as_str())
+        .collect();
+    let first = *list.first()?;
+    list.iter()
+        .all(|c| KEPT.contains(c))
+        .then(|| first.to_owned())
 }
 
 fn convert_enum(raw: RawEnum) -> EnumDescriptor {

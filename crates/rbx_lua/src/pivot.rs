@@ -247,7 +247,7 @@ fn cframe(
     }
 }
 
-const IDENTITY: CFrameData = CFrameData {
+pub(crate) const IDENTITY: CFrameData = CFrameData {
     position: Vector3Data {
         x: 0.0,
         y: 0.0,

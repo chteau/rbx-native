@@ -135,6 +135,20 @@ pub(crate) fn apply(ctx: &Ctx, class: &str, referent: Ref) {
             let _ = ctx.dom_mut().set_property(referent, "Deadzone", deadzone);
             return;
         }
+        // Missing from the dump's defaults (Studio reads 1).
+        "ColorCorrectionEffect" => {
+            let _ =
+                ctx.dom_mut()
+                    .set_property(referent, "ColorLutIntensity", Variant::Float32(1.0));
+            return;
+        }
+        // A new button or TextBox takes the clicks it gets (`Activate`).
+        "TextButton" | "ImageButton" | "TextBox" => {
+            let _ = ctx
+                .dom_mut()
+                .set_property(referent, "InputSink", Variant::Enum(1));
+            return;
+        }
         _ => {}
     }
     if !ctx.database().is_subclass_of(class, "BasePart") {
@@ -144,7 +158,36 @@ pub(crate) fn apply(ctx: &Ctx, class: &str, referent: Ref) {
     for (key, value) in base_part_defaults() {
         let _ = dom.set_property(referent, key, value);
     }
-    if class == "Part" {
-        let _ = dom.set_property(referent, "shape", Variant::Enum(PART_TYPE_BLOCK));
+    match class {
+        "Part" => {
+            let _ = dom.set_property(referent, "shape", Variant::Enum(PART_TYPE_BLOCK));
+        }
+        "TrussPart" => {
+            let size = Vector3Data {
+                x: 2.0,
+                y: 2.0,
+                z: 2.0,
+            };
+            let _ = dom.set_property(referent, "size", Variant::Vector3(size));
+        }
+        _ => {}
+    }
+}
+
+/// The `Name` `Instance.new` gives `class`: its class name, except where
+/// Studio's reads otherwise.
+pub(crate) fn name(class: &str) -> &str {
+    match class {
+        "IntValue" | "NumberValue" | "StringValue" | "BoolValue" | "ObjectValue"
+        | "CFrameValue" | "Vector3Value" => "Value",
+        "BloomEffect" => "Bloom",
+        "BlurEffect" => "Blur",
+        "ColorCorrectionEffect" => "ColorCorrection",
+        "SunRaysEffect" => "SunRays",
+        "DepthOfFieldEffect" => "DepthOfField",
+        "SpecialMesh" => "Mesh",
+        "WedgePart" => "Wedge",
+        "TrussPart" => "Truss",
+        _ => class,
     }
 }

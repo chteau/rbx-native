@@ -124,7 +124,9 @@ fn allowed(
     groups: &CollisionGroups,
     skip: Option<Ref>,
 ) -> bool {
-    entry.can_query
+    // CanQuery only takes a part out when it doesn't collide (Roblox's
+    // rays hit a CanCollide part whatever its CanQuery).
+    (entry.can_query || entry.can_collide)
         && Some(entry.referent) != skip
         && (!filter.respect_can_collide || entry.can_collide)
         && groups.collides(&entry.group, &filter.collision_group)

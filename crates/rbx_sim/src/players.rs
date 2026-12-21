@@ -67,6 +67,8 @@ pub struct Players {
     pub(crate) tape: Option<rbx_lua::tape::Tape>,
     /// Old characters to destroy, once their removal has been seen.
     pub old: Vec<Ref>,
+    /// Spawn ForceFields, each with the frame it goes at.
+    shields: Vec<(u64, Ref)>,
     pub frame: u64,
     /// A client: characters come from the server, `LoadCharacter` and
     /// `ApplyDescription` refuse.
@@ -609,6 +611,12 @@ impl Players {
         let players = service(dom, "Players");
         let auto = players.is_some_and(|p| flag(dom, db, p, "CharacterAutoLoads"));
         let frame = self.frame;
+        let (gone, kept) = std::mem::take(&mut self.shields)
+            .into_iter()
+            .partition(|(at, _)| *at <= frame);
+        self.shields = kept;
+        self.old
+            .extend(gone.into_iter().map(|(_, shield): (u64, Ref)| shield));
         for member in &mut self.members {
             let player = member.player;
             if dom.get(player).is_none() {
@@ -707,9 +715,13 @@ impl Players {
         let Some(workspace) = service(dom, "Workspace") else {
             return;
         };
+        let mut shield = 0.0;
         let mut spawn = match self.here.take() {
             Some(here) => Some(here),
-            None => self.pick_spawn(dom, db, player),
+            None => self.pick_spawn(dom, db, player).map(|(from, top)| {
+                shield = number(dom, db, from, "Duration");
+                top
+            }),
         };
         // Like `Model:MoveTo`, a spawn someone is standing on puts the new
         // character on top of them.
@@ -728,8 +740,15 @@ impl Players {
             }
         }
         put_on(dom, db, character, spawn);
-        dom.set_parent(character, Some(workspace));
         let frame = self.frame;
+        // A SpawnLocation shields who it spawns for its `Duration` (10 s
+        // unless the place says otherwise, 0 for none).
+        if shield > 0.0 {
+            let field = dom.new_instance("ForceField", "ForceField", Some(character));
+            self.shields
+                .push((frame + (shield * 60.0).round() as u64, field));
+        }
+        dom.set_parent(character, Some(workspace));
         let mut first = false;
         if let Some(member) = self.members.iter_mut().find(|m| m.player == player) {
             member.appearance.push((frame + 1, character));
@@ -812,6 +831,9 @@ impl Players {
             (None, None) => crate::character::noob(dom, &local.name, None),
         };
         let _ = dom.set_name(model, &local.name);
+        // A character is not Archivable: `Clone` on it gives nil until a
+        // script turns that on.
+        set(dom, db, model, "Archivable", Variant::Bool(false));
         // `UserEmotesEnabled` off keeps the player's own emotes out of their
         // description; the game's scripts can still give them some.
         let own_emotes =
@@ -862,7 +884,7 @@ impl Players {
         dom: &WeakDom,
         db: &ReflectionDatabase,
         player: Ref,
-    ) -> Option<CFrameData> {
+    ) -> Option<(Ref, CFrameData)> {
         let neutral_player = flag(dom, db, player, "Neutral");
         let team_color = match dom
             .get(player)
@@ -916,7 +938,7 @@ impl Players {
         top.position.x += r[0] * dx + r[1] * up + r[2] * dz;
         top.position.y += r[3] * dx + r[4] * up + r[5] * dz;
         top.position.z += r[6] * dx + r[7] * up + r[8] * dz;
-        Some(top)
+        Some((at, top))
     }
 }
 
@@ -1169,18 +1191,26 @@ pub(crate) fn call(
             if !players.members.iter().any(|m| m.player == referent) {
                 return Err("LoadCharacter can only be called on a player in the game".into());
             }
-            Ok(single(
-                players.removing(dom, referent),
-                Some("LoadCharacter#build"),
-            ))
+            // Deferred signals run `CharacterRemoving`'s handlers once
+            // the old character is out and the new one is `Character`
+            // (Studio 0.751); immediate ones while it still stands.
+            let removing = match signals_deferred(dom) {
+                true => None,
+                false => players.removing(dom, referent),
+            };
+            Ok(single(removing, Some("LoadCharacter#build")))
         }
         // Deferred signals run `CharacterAdded`'s handlers once the character
         // is on its spawn (Studio 0.751: Parent Workspace, root on the
         // SpawnLocation, a PivotTo there sticks); immediate ones before.
         ("Player", "LoadCharacter#build") if signals_deferred(dom) => {
+            let removing = players.removing(dom, referent);
             let added = players.build(dom, db, referent);
             players.place(dom, db, referent);
-            Ok(single(added, None))
+            Ok(CallReply {
+                fire: removing.into_iter().chain(added).collect(),
+                ..CallReply::default()
+            })
         }
         ("Player", "LoadCharacter#build") => Ok(single(
             players.build(dom, db, referent),

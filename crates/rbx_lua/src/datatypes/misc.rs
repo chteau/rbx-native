@@ -322,6 +322,19 @@ pub(crate) fn brick_color(lua: &Lua) -> Result<Table> {
             }
         })?,
     )?;
+    // One of the palette's colours, off the session's tape so a replay
+    // draws the same.
+    let random = lua.create_function(|lua, ()| {
+        use std::hash::BuildHasher;
+        let roll = crate::tape::entropy(lua, || {
+            std::collections::hash_map::RandomState::new().hash_one(0u8)
+        });
+        Ok(BrickColor::from_palette((roll % 128) as u8)
+            .map(LuaBrickColor)
+            .unwrap_or_else(|| LuaBrickColor::from_number(DEFAULT_BRICK_COLOR)))
+    })?;
+    table.set("random", random.clone())?;
+    table.set("Random", random)?;
     table.set(
         "palette",
         lua.create_function(|_, index: u8| {

@@ -65,6 +65,12 @@ pub(crate) trait Hooks {
     fn after_write(&self, _lua: &Lua) -> Result<()> {
         Ok(())
     }
+
+    /// Whether parts here are simulated, so a touch connection gives its
+    /// part a `TouchInterest` (not in the edited place).
+    fn simulates_touches(&self) -> bool {
+        false
+    }
 }
 
 /// [`Hooks::after_write`] of the VM's hooks, if it has any.

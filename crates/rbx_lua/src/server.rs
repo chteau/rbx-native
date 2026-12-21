@@ -46,7 +46,7 @@ use crate::engine::{self, engine, scheduler, Engine, Host};
 use crate::hooks::HookSlot;
 use crate::instance::tree::full_name;
 use crate::instance::LuaInstance;
-use crate::log_history::LogHistory;
+use crate::log_history::{LogHistory, MessageType};
 use crate::output::{LineKind, Output};
 pub use crate::plugin::api::Arg;
 use crate::runtime::{install_globals, install_require, install_shared};
@@ -310,6 +310,9 @@ pub enum Event {
     },
 }
 
+/// Marks a VM that runs a place, frame after frame, as its app data.
+pub(crate) struct Playing;
+
 struct ServerHost {
     output: Rc<RefCell<Output>>,
     now: Cell<f64>,
@@ -342,14 +345,33 @@ impl ServerHost {
         let mut fired = Ok(());
         if let Some(log) = log {
             let key = instance_key(log, "MessageOut");
-            for line in lines {
+            // A script error's stack comes as lines of its own, each a
+            // `MessageInfo`, after the message alone (Studio 0.751). An
+            // engine error keeps its stack in the message (the
+            // ScriptLimits golden's `defer_logs`).
+            let split = lines.into_iter().flat_map(|line| {
+                if line.kind != MessageType::Error || line.message.contains("\n    Stack Begin") {
+                    return vec![(line.message, line.kind)];
+                }
+                let (message, frames) = engine::thread_error::split(&line.message);
+                if frames.is_empty() {
+                    return vec![(line.message, line.kind)];
+                }
+                let info = |text: String| (text, MessageType::Info);
+                let mut out = vec![(message.to_owned(), line.kind), info("Stack Begin".into())];
+                out.extend(frames.iter().map(|(script, at, name)| {
+                    info(match name {
+                        Some(name) => format!("Script '{script}', Line {at} - function {name}"),
+                        None => format!("Script '{script}', Line {at}"),
+                    })
+                }));
+                out.push(info("Stack End".into()));
+                out
+            });
+            for (message, kind) in split {
                 // Studio passes a third argument, the line's structured-log
                 // context: an empty table for a plain line.
-                let args = [
-                    Arg::String(line.message),
-                    line.kind.arg(),
-                    Arg::Table(Vec::new()),
-                ];
+                let args = [Arg::String(message), kind.arg(), Arg::Table(Vec::new())];
                 fired = signal::fire(lua, &key, &args);
                 if fired.is_err() {
                     break;
@@ -485,6 +507,43 @@ impl ServerVm {
             styles: styles.clone(),
         })));
         install_globals(&lua, &ctx)?;
+        lua.set_app_data(Playing);
+        // `loadstring` is off for a place's scripts unless its
+        // `ServerScriptService.LoadStringEnabled` is on, and always on a
+        // client; a Command Bar line keeps it.
+        {
+            let plain: Function = lua.globals().get("loadstring")?;
+            let (client, ctx) = (client.clone(), ctx.clone());
+            let guarded = lua.create_function(move |lua, args: MultiValue| {
+                let enabled = || {
+                    let dom = ctx.dom();
+                    dom.root_refs()
+                        .iter()
+                        .filter_map(|r| dom.get(*r))
+                        .find(|i| i.class() == "ServerScriptService")
+                        .is_some_and(|i| {
+                            matches!(
+                                i.properties().get("LoadStringEnabled"),
+                                Some(Variant::Bool(true))
+                            )
+                        })
+                };
+                if hooks::running(lua, false) == hooks::Running::Game
+                    && (client.get() || !enabled())
+                {
+                    return Err(mlua::Error::runtime("loadstring() is not available"));
+                }
+                plain.call::<MultiValue>(args)
+            })?;
+            lua.globals().raw_set("loadstring", guarded)?;
+            // `settings()` is Studio's, for plugins.
+            let settings = lua.create_function(|_, _: MultiValue| -> mlua::Result<()> {
+                Err(mlua::Error::runtime(crate::unreleased::lacking(
+                    "call", "settings", "Plugin",
+                )))
+            })?;
+            lua.globals().raw_set("settings", settings)?;
+        }
         lua.globals().set(
             "printidentity",
             crate::runtime::printidentity(&lua, &ctx, 2)?,
@@ -831,11 +890,12 @@ impl ServerVm {
     }
 
     /// A client's render step: the `BindToRenderStep` callbacks in priority
-    /// order, then `PreRender` and `RenderStepped`.
+    /// order, then `RenderStepped` and `PreRender` (Studio 0.751 runs them
+    /// in that order).
     pub fn render_step(&mut self, dt: f64) -> Vec<Change> {
         self.guarded(|lua| {
             input::render(lua, dt)?;
-            for name in ["PreRender", "RenderStepped"] {
+            for name in ["RenderStepped", "PreRender"] {
                 signal::fire(
                     lua,
                     &SignalKey::new(Owner::Service("RunService"), name),

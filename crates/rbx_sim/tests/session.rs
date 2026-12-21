@@ -179,7 +179,7 @@ fn http_requests_reach_a_local_server_and_fail_like_roblox_offline() {
     let script = format!(
         "local http = game:GetService('HttpService') \
          print('off', select(2, pcall(http.GetAsync, http, 'http://127.0.0.1:{port}/'))) \
-         http.HttpEnabled = true \
+         repeat task.wait() until http.HttpEnabled \
          local answer = http:RequestAsync({{ Url = 'http://127.0.0.1:{port}/save', Method = 'POST', Body = 'hi' }}) \
          print('answer', answer.StatusCode, http:JSONDecode(answer.Body).ok) \
          print('offline', select(2, pcall(http.GetAsync, http, 'https://example.com/')))"
@@ -189,9 +189,17 @@ fn http_requests_reach_a_local_server_and_fail_like_roblox_offline() {
     let mut lines = Vec::new();
     // The requests run on worker threads: wait on what they print, not
     // on a number of frames (a loaded machine needs many more).
+    // A game script can't switch `HttpEnabled` on (it lacks the LocalUser
+    // capability, as in Roblox): the Command Bar does, as Studio's would.
+    let mut enabled = false;
     for _ in 0..20_000 {
         s.step();
         printed(&mut s, &mut lines);
+        if !enabled && lines.iter().any(|(_, l)| l.starts_with("off")) {
+            enabled = true;
+            s.server
+                .run_command("game:GetService('HttpService').HttpEnabled = true");
+        }
         if lines.iter().any(|(_, l)| l.starts_with("offline")) {
             break;
         }
@@ -203,7 +211,7 @@ fn http_requests_reach_a_local_server_and_fail_like_roblox_offline() {
         has(
             &lines,
             Peer::Server,
-            "off Http requests are not enabled. Enable via game settings"
+            "off HTTP requests are not enabled. Enable via Experience Settings"
         ),
         "{lines:#?}"
     );
@@ -1394,19 +1402,25 @@ fn a_dead_character_respawns_even_once_its_root_is_gone() {
 
 #[test]
 fn falling_into_the_void_kills_and_respawns_the_character() {
-    let mut s = session(
-        place(
-            "local Players = game:GetService('Players') Players.RespawnTime = 1 \
-             workspace.FallenPartsDestroyHeight = -20 \
-             local spawns = 0 \
-             Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function(c) \
-               spawns += 1 print('spawned', spawns) local h = c:WaitForChild('Humanoid') \
-               h.Died:Connect(function() print('died', spawns) end) \
-               if spawns == 1 then task.wait(0.5) c:PivotTo(CFrame.new(5000, -10, 0)) end end) end)",
-            "",
-        ),
-        1,
+    // The place file sets the height: a game script may not (it lacks the
+    // PluginOrOpenCloud capability, as in Roblox).
+    let mut dom = place(
+        "local Players = game:GetService('Players') Players.RespawnTime = 1 \
+         local spawns = 0 \
+         Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function(c) \
+           spawns += 1 print('spawned', spawns) local h = c:WaitForChild('Humanoid') \
+           h.Died:Connect(function() print('died', spawns) end) \
+           if spawns == 1 then task.wait(0.5) c:PivotTo(CFrame.new(5000, -10, 0)) end end) end)",
+        "",
     );
+    let workspace = service(&dom, "Workspace");
+    let _ = dom.set_property(
+        workspace,
+        "FallenPartsDestroyHeight",
+        Variant::Float32(-20.0),
+    );
+    dom.take_changes();
+    let mut s = session(dom, 1);
     let mut lines = Vec::new();
     for _ in 0..480 {
         s.step();
