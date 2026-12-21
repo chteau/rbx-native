@@ -192,6 +192,8 @@ pub struct Shared {
     pub(crate) gui: crate::gui::Gui,
     pub(crate) tools: crate::tools::Tools,
     pub(crate) teams: crate::teams::Teams,
+    /// What each `ViewportFrame` looks through, see [`crate::viewport_camera`].
+    pub(crate) viewport_cameras: crate::viewport_camera::ViewportCameras,
     /// `ParticleEmitter:Emit`/`Clear` calls not yet handed to a renderer.
     pub(crate) bursts: Vec<(Ref, crate::Burst)>,
     /// `ParticleEmitter2D:Emit`/`Clear` calls not yet taken.
@@ -631,6 +633,7 @@ impl Physics for Bridge {
         {
             shared.placed_alone.insert(referent);
         }
+        (shared.viewport_cameras).written(&mut dom, db, referent, class, key);
         if shared.players.client {
             return Vec::new();
         }
