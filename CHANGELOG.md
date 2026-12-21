@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local Run: a server's `Seat:Sit` on a player holds.** Called on the server (from a `ProximityPrompt.Triggered` handler, say), it set `Occupant` and then cleared it a frame later: the player's client was still reporting the state it had before the seat reached it, and the server took that as the player jumping off. Those stale reports are ignored now until the client says it's seated, so the player stays put and their humanoid goes `Seated` like in Roblox (@chteau)
 - **`Random` swaps reversed bounds, and `Debris` waits a frame.** `Random:NextInteger(5, 1)` errored with "interval is empty" and `NextNumber(5, 1)` counted down; Roblox swaps them (seed 1 gives 5 and 4.79374, same here now). `Debris:AddItem(x, 0)` destroyed the item before the next `task.wait()` returned; in Roblox it's still there after one and gone within a tenth of a second, same here now (@chteau)
 
 ## v0.4.3

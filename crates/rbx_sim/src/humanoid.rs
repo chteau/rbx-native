@@ -311,6 +311,9 @@ pub struct Character {
     /// The frame it last left a seat: a seat it is still touching doesn't
     /// take it back straight away (HumanoidSeat `jump_sit`).
     left_seat: Option<u64>,
+    /// Seated here by `Seat:Sit` while another peer simulates it: that
+    /// peer's reports from before the seat reached it don't get it up.
+    pub(crate) seated_here: bool,
 }
 
 /// Every humanoid in the place, by referent, and what's waiting to fire.
@@ -843,6 +846,7 @@ impl Humanoids {
                 approach: 0.0,
                 died_at: dead.then(|| self.deaths.get(&model).copied()).flatten(),
                 left_seat: None,
+                seated_here: false,
             },
         );
         self.health_seen
@@ -1661,6 +1665,9 @@ impl Humanoids {
         set(dom, db, humanoid, "SeatPart", Variant::Ref(seat));
         set(dom, db, seat, "Occupant", Variant::Ref(humanoid));
         self.change(humanoid, State::Seated);
+        if let Some(c) = self.characters.get_mut(&humanoid) {
+            c.seated_here = true;
+        }
         self.events.push(signal(
             humanoid,
             "Seated",
@@ -1683,6 +1690,7 @@ impl Humanoids {
         let frame = self.frame;
         if let Some(c) = self.characters.get_mut(&humanoid) {
             c.left_seat = Some(frame);
+            c.seated_here = false;
         }
     }
 

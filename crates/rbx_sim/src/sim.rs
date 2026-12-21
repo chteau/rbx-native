@@ -1690,10 +1690,16 @@ impl Simulation {
     pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State) {
         let unsat = {
             let mut shared = self.shared.borrow_mut();
-            let Some(c) = shared.humanoids.characters.get(&humanoid) else {
+            let Some(c) = shared.humanoids.characters.get_mut(&humanoid) else {
                 return;
             };
-            if c.state == state || !self.world.is_remote(c.root) {
+            if state == State::Seated {
+                c.seated_here = false;
+            }
+            // Seated here, the owner still reporting what it was doing
+            // before `Sit` reached it: Roblox's client takes the seat too.
+            let stale = c.seated_here && c.state == State::Seated && state != State::Dead;
+            if c.state == state || !self.world.is_remote(c.root) || stale {
                 return;
             }
             // Its owner jumped it out of a seat: the server's seat lets go
