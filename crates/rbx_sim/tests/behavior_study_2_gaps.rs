@@ -290,3 +290,132 @@ E("particles", function() local p = Instance.new("ParticleEmitter") return p.War
         "ok rbxassetid://136564188360271 rbxassetid://114817445425875"
     );
 }
+
+/// A fired `RocketPropulsion` flies its part to the target 30 studs away
+/// and holds it there against gravity, firing `ReachedTarget` once; it
+/// does nothing before `Fire()` and lets go after `Abort()` (Studio:
+/// `rocket_60 30.00,0,0`, after a small overshoot).
+#[test]
+fn rocket_propulsion_reaches_and_holds() {
+    let lines = run(
+        r#"
+local function part(props)
+    local p = Instance.new("Part")
+    for k, v in props do p[k] = v end
+    p.Parent = workspace
+    return p
+end
+local o = Vector3.new(0, 100, 0)
+local p = part({ Size = Vector3.new(2, 2, 2), Position = o })
+local tgt = part({ Anchored = true, Size = Vector3.new(1, 1, 1), Position = o + Vector3.new(30, 0, 0), CanCollide = false })
+local rp = Instance.new("RocketPropulsion")
+rp.Target = tgt
+rp.Parent = p
+local reached = 0
+rp.ReachedTarget:Connect(function() reached += 1 end)
+local function pos() local d = p.Position - o return string.format("%.2f,%.2f,%.2f", d.X, d.Y, d.Z) end
+task.wait(0.5)
+print("S|idle|" .. pos())
+p.Position = o
+p.AssemblyLinearVelocity = Vector3.zero
+rp:Fire()
+task.wait(3)
+print("S|held|" .. pos() .. " " .. reached .. " " .. #p:GetAttributes())
+rp:Abort()
+task.wait(0.5)
+print("S|aborted|" .. pos())
+"#,
+        4.5,
+        false,
+    );
+    let idle = numbers(value(&lines, "idle"));
+    assert!(idle[1] < -1.0, "falls before Fire: {idle:?}");
+    let held = numbers(value(&lines, "held"));
+    assert!((held[0] - 30.0).abs() < 0.05, "{held:?}");
+    assert!(held[1].abs() < 0.05 && held[2].abs() < 0.05, "{held:?}");
+    assert_eq!(&held[3..], [1.0, 0.0], "reached once, no attributes");
+    let aborted = numbers(value(&lines, "aborted"));
+    assert!(aborted[1] < -1.0, "falls after Abort: {aborted:?}");
+}
+
+/// A label going from the default `Legacy` face to Arial is measured
+/// again: Studio fires `Font`, `FontFace` and `TextBounds`.
+#[test]
+fn a_font_change_moves_text_bounds() {
+    let lines = run_in(
+        with_local(
+            place(""),
+            r#"
+local sg = Instance.new("ScreenGui")
+sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+local lbl = Instance.new("TextLabel")
+lbl.Size = UDim2.fromOffset(200, 50)
+lbl.TextSize = 30
+lbl.RichText = true
+lbl.Text = "<b>Hi</b>"
+lbl.Parent = sg
+task.wait() task.wait()
+local seen = {}
+local c = lbl.Changed:Connect(function(n) seen[n] = true end)
+lbl.Font = Enum.Font.Arial
+task.wait() task.wait()
+c:Disconnect()
+local t = {} for k in seen do table.insert(t, k) end table.sort(t)
+print("S|font|" .. table.concat(t, ","))
+"#,
+        ),
+        1.0,
+        true,
+    );
+    assert_eq!(value(&lines, "font"), "Font,FontFace,TextBounds");
+}
+
+/// An anchored part `CFrame`d onto a part asleep on the floor: Studio
+/// fires no `Touched` on either and leaves the sleeper where it is
+/// (`touch_cframe_into_resting 0 1 1.00 -20.00`, its one touch the
+/// floor's, from before the move). Taken off again, Studio fires
+/// `TouchEnded` on both.
+#[test]
+fn cframing_onto_a_sleeper_neither_touches_nor_moves_it() {
+    let lines = run(
+        r#"
+local function part(props)
+    local p = Instance.new("Part")
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    for k, v in props do p[k] = v end
+    p.Parent = workspace
+    return p
+end
+local o = Vector3.new(0, 0, 0)
+part({ Anchored = true, Size = Vector3.new(60, 2, 60), CFrame = CFrame.new(o - Vector3.new(0, 1, 0)) })
+local function counts(p)
+    local c = { t = 0, e = 0 }
+    p.Touched:Connect(function() c.t += 1 end)
+    p.TouchEnded:Connect(function() c.e += 1 end)
+    return c
+end
+task.wait(0.5)
+local rest = part({ Size = Vector3.new(2, 2, 2), Position = o + Vector3.new(-20, 1, 0) })
+local rc = counts(rest)
+task.wait(2)
+local mover = part({ Anchored = true, Size = Vector3.new(2, 2, 2), Position = o + Vector3.new(-20, 10, 0) })
+local mc = counts(mover)
+task.wait(0.3)
+local before = rc.t
+mover.CFrame = rest.CFrame
+task.wait(0.5)
+print(string.format("S|resting|%d %d %.2f %.2f", mc.t, rc.t - before, rest.Position.Y - o.Y, rest.Position.X - o.X))
+local ended = rc.e
+mover.CFrame = rest.CFrame + Vector3.new(0, 20, 0)
+task.wait(0.3)
+print(string.format("S|out|%d %d", mc.e, rc.e - ended))
+"#,
+        4.5,
+        false,
+    );
+    assert_eq!(value(&lines, "resting"), "0 0 1.00 -20.00");
+    // Moved off again, both end the touch they never began
+    // (`touch_anchored_cframe_out 1 1`).
+    assert_eq!(value(&lines, "out"), "1 1");
+}

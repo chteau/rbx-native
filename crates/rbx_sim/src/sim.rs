@@ -1905,6 +1905,14 @@ impl Simulation {
             .step(gravity, steps, self.adaptive_stepping(), &mut drives);
         self.world.write_back(&mut self.dom.borrow_mut(), self.db);
         self.world.write_constraints(&mut self.dom.borrow_mut());
+        let reached = std::mem::take(&mut self.shared.borrow_mut().reached);
+        for owner in reached {
+            self.fire(Event::Signal {
+                owner,
+                name: "ReachedTarget".into(),
+                args: Vec::new(),
+            });
+        }
         self.lay_out_rigs();
         self.shared
             .borrow_mut()

@@ -61,6 +61,7 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
         || (class == "SoundService" && matches!(key, "PlayLocalSound" | "GetMixerTime"))
         || crate::joints::is_method(class, key)
         || (class == "Model" && key == "MoveTo")
+        || (class == "RocketPropulsion" && matches!(key, "Fire" | "fire" | "Abort"))
 }
 
 pub(crate) fn is_signal(class: &str, key: &str) -> bool {
@@ -74,6 +75,7 @@ pub(crate) fn is_signal(class: &str, key: &str) -> bool {
         || crate::video::is_signal(class, key)
         || crate::teams::is_signal(class, key)
         || (class == "Explosion" && key == "Hit")
+        || (class == "RocketPropulsion" && key == "ReachedTarget")
 }
 
 pub(crate) fn call(
@@ -92,6 +94,16 @@ pub(crate) fn call(
         let bridge = crate::physics::Bridge(shared.clone());
         let dom = dom.borrow();
         return crate::joints::call(&bridge, &dom, db, referent, method, &args);
+    }
+    // Fired or not is the simulation's own state, out of scripts' sight.
+    if class == "RocketPropulsion" {
+        let rockets = &mut shared.borrow_mut().rockets;
+        if method == "Abort" {
+            rockets.remove(&referent);
+        } else {
+            rockets.insert(referent, false);
+        }
+        return Ok(CallReply::default());
     }
     let mut dom = dom.borrow_mut();
     if class == "Model" && method == "MoveTo" {

@@ -1120,6 +1120,12 @@ impl Hooks for ServerHooks {
         Ok(None)
     }
 
+    /// Roblox's core and Studio services are out of a game script's reach
+    /// (`GetService` gives nil); the Command Bar and the engine keep them.
+    fn hidden_service(&self, lua: &Lua, name: &str) -> bool {
+        matches!(name, "CoreGui" | "StudioService") && running(lua, true) == Running::Game
+    }
+
     /// Studio puts `Selection` in a test's DataModels too, so the command
     /// bar's `game.Selection` works during Play as it does in Edit.
     fn implicit_service(&self, name: &str) -> bool {
