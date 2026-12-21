@@ -330,3 +330,89 @@ print("done")
     assert!(has("applied true"), "{lines:#?}");
     assert!(has("second true true true"), "{lines:#?}");
 }
+
+/// `Humanoid:AddAccessory` on a character outside Workspace still holds
+/// the handle (with the RigidConstraint a live server makes), and once the
+/// character is in, the hat follows a posed head. A joint is `Active` only
+/// with both parts set, in Workspace.
+#[test]
+fn an_accessory_added_outside_workspace_follows_the_posed_head() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Hat", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local model = Instance.new("Model")
+local function part(name, y, parent)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = Vector3.one
+	p.CFrame = CFrame.new(0, y, 0)
+	p.Parent = parent
+	return p
+end
+local torso = part("Torso", 10, model)
+torso.Anchored = true
+local head = part("Head", 11.5, model)
+local neck = Instance.new("Motor6D")
+neck.Part0 = torso
+neck.Part1 = head
+neck.C0 = CFrame.new(0, 1.5, 0)
+neck.Parent = torso
+Instance.new("Humanoid", model)
+local at = Instance.new("Attachment")
+at.Name = "HatAttachment"
+at.Position = Vector3.new(0, 0.5, 0)
+at.Parent = head
+local hat = Instance.new("Accessory")
+local handle = part("Handle", 0, hat)
+local held = Instance.new("Attachment")
+held.Name = "HatAttachment"
+held.Position = Vector3.new(0, -0.5, 0)
+held.Parent = handle
+model.Humanoid:AddAccessory(hat)
+print("held", handle:FindFirstChild("AccessoryRigidConstraint") ~= nil, handle.Position.Y)
+local weld = Instance.new("Weld")
+weld.Part0 = torso
+print("half", weld.Active)
+weld.Part1 = part("Arm", 10, model)
+weld.Parent = torso
+print("outside", weld.Active, neck.Active)
+model.Parent = workspace
+print("inside", weld.Active, neck.Active)
+neck.Transform = CFrame.new(3, 0, 0)
+for _ = 1, 3 do
+	task.wait()
+end
+print("followed", head.Position.X, handle.Position.X, handle.Position.Y - head.Position.Y)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.start();
+    let mut lines = Vec::new();
+    while sim.time() < 5.0 && !lines.iter().any(|l: &String| l == "done") {
+        sim.step();
+        lines.extend(sim.take_output().lines().iter().cloned());
+    }
+    let has = |want: &str| lines.iter().any(|l| l == want);
+    assert!(has("held true 12.5"), "{lines:#?}");
+    assert!(has("half false"), "{lines:#?}");
+    assert!(has("outside false false"), "{lines:#?}");
+    assert!(has("inside true true"), "{lines:#?}");
+    assert!(has("followed 3 3 1"), "{lines:#?}");
+}

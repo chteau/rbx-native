@@ -122,7 +122,15 @@ impl JointsUnder {
         let mut found = self.found.borrow_mut();
         let joints = found.entry((model, welds)).or_insert_with(|| {
             let classes: &[&str] = match welds {
-                true => &["Motor6D", "Weld", "ManualWeld", "Snap", "Glue", "Motor"],
+                true => &[
+                    "Motor6D",
+                    "Weld",
+                    "ManualWeld",
+                    "Snap",
+                    "Glue",
+                    "Motor",
+                    "RigidConstraint",
+                ],
                 false => &["Motor6D"],
             };
             of_classes(dom, model, classes).into()
@@ -875,8 +883,6 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
             .under(dom, model, true)
             .iter()
             .filter_map(|&j| {
-                let p0 = reference(dom, j, "Part0")?;
-                let p1 = reference(dom, j, "Part1")?;
                 let instance = dom.get(j)?;
                 // A disabled joint holds nothing: physics has its parts.
                 if matches!(
@@ -885,10 +891,23 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
                 ) {
                     return None;
                 }
-                let get = |key: &str| match instance.properties().get(key) {
+                let frame = |at: Ref, key: &str| match dom.get(at)?.properties().get(key) {
                     Some(Variant::CFrame(c)) => Some(*c),
                     _ => None,
                 };
+                // `Humanoid:AddAccessory`'s RigidConstraint holds its
+                // attachments' parts with the attachments together.
+                if instance.class() == "RigidConstraint" {
+                    let a0 = reference(dom, j, "Attachment0")?;
+                    let a1 = reference(dom, j, "Attachment1")?;
+                    let (p0, p1) = (dom.parent(a0)?, dom.parent(a1)?);
+                    let c0 = frame(a0, "CFrame").unwrap_or(IDENTITY);
+                    let c1 = frame(a1, "CFrame").unwrap_or(IDENTITY);
+                    return Some((p0, p1, mul(&c0, &inverse(&c1)), false));
+                }
+                let p0 = reference(dom, j, "Part0")?;
+                let p1 = reference(dom, j, "Part1")?;
+                let get = |key: &str| frame(j, key);
                 let motor = instance.class() == "Motor6D";
                 let c0 = get("C0").unwrap_or(IDENTITY);
                 let c1 = get("C1").unwrap_or(IDENTITY);

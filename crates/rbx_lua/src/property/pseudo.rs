@@ -313,6 +313,44 @@ fn is_class(ctx: &Ctx, referent: Ref, class: &str) -> Result<bool> {
     Ok(ctx.database().is_subclass_of(instance.class(), class))
 }
 
+/// `JointInstance.Active`: the joint is built in the world, so it holds its
+/// parts. It is enabled, both parts are set, and it and both parts are in
+/// the Workspace (a character not parented there holds nothing yet).
+fn joint_active(ctx: &Ctx, joint: Ref) -> bool {
+    let dom = ctx.dom();
+    let database = ctx.database();
+    let Some(instance) = dom.get(joint) else {
+        return false;
+    };
+    if matches!(
+        database.stored_or_default(instance, "Enabled"),
+        Some((_, Variant::Bool(false)))
+    ) {
+        return false;
+    }
+    let in_workspace = |mut at: Ref| loop {
+        match dom.get(at) {
+            Some(i) if i.class() == "Workspace" => return true,
+            Some(_) => match dom.parent(at) {
+                Some(parent) => at = parent,
+                None => return false,
+            },
+            None => return false,
+        }
+    };
+    let part = |name: &str| match instance.properties().get(name) {
+        Some(Variant::Ref(part)) => dom
+            .get(*part)
+            .filter(|p| database.is_subclass_of(p.class(), "BasePart"))
+            .map(|_| *part),
+        _ => None,
+    };
+    match (part("Part0"), part("Part1")) {
+        (Some(p0), Some(p1)) => in_workspace(joint) && in_workspace(p0) && in_workspace(p1),
+        _ => false,
+    }
+}
+
 /// Reads a pseudo-property, returning `Ok(None)` for anything that isn't one so
 /// the caller falls back to the generic reflected-property path.
 pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<Value>> {
@@ -336,6 +374,9 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
                 disabled,
                 Some(Value::Boolean(true))
             ))))
+        }
+        "Active" if is_class(ctx, referent, "JointInstance")? => {
+            Ok(Some(Value::Boolean(joint_active(ctx, referent))))
         }
         "Position" => {
             let Some(frame) = cframe(ctx, referent)? else {
