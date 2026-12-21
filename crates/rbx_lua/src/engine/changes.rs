@@ -332,6 +332,10 @@ pub(crate) fn fire_changes(lua: &Lua, changes: &[Change], first: Option<u64>) ->
             last_parented: &last_parented,
         };
         match change {
+            // Nothing listens to it: its `Changed` (attribute ones too) would
+            // find no handler. Tags also tell CollectionService.
+            Change::Property { referent, name }
+                if name != "Tags" && !engine.signals.borrow().may_listen(*referent) => {}
             Change::Property { referent, name } => firing.property(&ctx, *referent, name)?,
             // Gone by now (an undo took back an insert): its `Destroying`
             // comes from `Removed`, and a `ChildAdded` handler reading the
@@ -357,6 +361,10 @@ pub(crate) fn fire_changes(lua: &Lua, changes: &[Change], first: Option<u64>) ->
             Change::Class(_) => {}
         }
     }
+    // The script-write marks of changes skipped above go too.
+    if let (Some(first), Some(last)) = (first, changes.len().checked_sub(1)) {
+        ctx.take_script_write(first + last as u64);
+    }
     Ok(())
 }
 
@@ -376,18 +384,11 @@ pub(crate) fn destroy(lua: &Lua, ctx: &Ctx, root: Ref) -> Result<()> {
     if let Some(engine) = lua.app_data_ref::<std::rc::Rc<super::Engine>>() {
         if !gone.is_empty() {
             let gone: std::collections::HashSet<Ref> = gone.into_iter().collect();
-            engine
-                .signals
-                .borrow_mut()
-                .connections
-                .retain(|key, _| match key.owner {
-                    signal::Owner::Instance(owner) => !gone.contains(&owner),
-                    _ => true,
-                });
-            engine
-                .attributes
-                .borrow_mut()
-                .retain(|r, _| !gone.contains(r));
+            engine.signals.borrow_mut().forget(&gone);
+            let mut attributes = engine.attributes.borrow_mut();
+            for r in &gone {
+                attributes.remove(r);
+            }
         }
     }
     destroyed

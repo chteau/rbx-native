@@ -1604,20 +1604,27 @@ impl Simulation {
         self.world
             .moving_parts()
             .filter_map(|part| {
-                let cframe = match dom.get(part)?.properties().get("CFrame") {
+                let instance = dom.get(part)?;
+                let cframe = match instance.properties().get("CFrame") {
                     Some(Variant::CFrame(cf)) => *cf,
                     _ => return None,
                 };
-                let v = |name| {
-                    let [x, y, z] =
-                        crate::humanoid::vector(&dom, self.db, part, name).map(|c| c as f32);
-                    rbx_dom::Vector3Data { x, y, z }
+                // Where physics wrote them (`set_motion`), else as a
+                // property read finds them.
+                let keys = (self.shared.borrow_mut().motion_keys).of(self.db, instance.class());
+                let v = |key, name| match instance.properties().get(key) {
+                    Some(Variant::Vector3(v)) => *v,
+                    _ => {
+                        let [x, y, z] =
+                            crate::humanoid::vector(&dom, self.db, part, name).map(|c| c as f32);
+                        rbx_dom::Vector3Data { x, y, z }
+                    }
                 };
                 Some(Placed {
                     part,
                     cframe,
-                    linear: v("AssemblyLinearVelocity"),
-                    angular: v("AssemblyAngularVelocity"),
+                    linear: v(keys[0], "AssemblyLinearVelocity"),
+                    angular: v(keys[1], "AssemblyAngularVelocity"),
                 })
             })
             .collect()
@@ -1652,30 +1659,19 @@ impl Simulation {
                 let Some(instance) = dom.get_mut(*part) else {
                     return;
                 };
-                let class = instance.class().to_owned();
-                let props = instance.properties_mut();
-                props.insert("CFrame".into(), Variant::CFrame(*cf));
                 // The owner's velocity comes along: the part reads it, and
                 // it carries the part on between two updates.
-                for (name, value) in [
-                    ("AssemblyLinearVelocity", placed.linear),
-                    ("AssemblyAngularVelocity", placed.angular),
-                ] {
-                    let key = self
-                        .db
-                        .stored_names(&class, name)
-                        .first()
-                        .copied()
-                        .unwrap_or(name);
-                    props.insert(key.into(), Variant::Vector3(value));
-                }
+                let keys = (self.shared.borrow_mut().motion_keys).of(self.db, instance.class());
+                crate::physics::set_motion(instance, keys, *cf, placed.linear, placed.angular);
             }
             self.world.teleport(*part, cf);
             self.shared.borrow_mut().moved.insert(*part);
-            self.seen(&[Change::Property {
-                referent: *part,
-                name: "CFrame".into(),
-            }]);
+            if self.view_changes.is_some() || self.traced.is_some() {
+                self.seen(&[Change::Property {
+                    referent: *part,
+                    name: "CFrame".into(),
+                }]);
+            }
         }
     }
 
@@ -2328,10 +2324,15 @@ impl Simulation {
         if !self.dirty {
             let present = |r| dom.get(r).is_some() && in_workspace(&dom, r);
             let roots: Vec<Ref> = added.into_iter().filter(|&r| present(r)).collect();
-            if self
-                .world
-                .remove(&removed, present, &mut rejoined, &mut rig)
-                && self.world.refit(&dom, self.db, &groups, &refit, &mut rig)
+            if self.world.remove(
+                &dom,
+                self.db,
+                &groups,
+                &removed,
+                present,
+                &mut rejoined,
+                &mut rig,
+            ) && self.world.refit(&dom, self.db, &groups, &refit, &mut rig)
                 && self
                     .world
                     .add(&dom, self.db, &groups, &roots, &mut rejoined, &mut rig)
@@ -2648,7 +2649,7 @@ impl Simulation {
                     };
                     if alone {
                         self.world.place_alone(referent, &cf);
-                    } else {
+                    } else if !self.world.stands_at(referent, &cf) {
                         let carried = self.world.teleport(referent, &cf);
                         self.carry(carried);
                     }
@@ -2677,17 +2678,7 @@ impl Simulation {
         let mut dom = self.dom.borrow_mut();
         for (part, cf) in carried {
             let there = match dom.get(part).map(|i| i.properties().get("CFrame")) {
-                Some(Some(Variant::CFrame(at))) => {
-                    let near = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.abs().max(1.0);
-                    near(at.position.x, cf.position.x)
-                        && near(at.position.y, cf.position.y)
-                        && near(at.position.z, cf.position.z)
-                        && at
-                            .rotation
-                            .iter()
-                            .zip(&cf.rotation)
-                            .all(|(a, b)| near(*a, *b))
-                }
+                Some(Some(Variant::CFrame(at))) => crate::physics::same_place(at, &cf),
                 Some(_) => false,
                 None => continue,
             };

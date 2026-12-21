@@ -258,8 +258,13 @@ const SEAT_JUMP_LIFT: f64 = 0.945;
 pub struct Character {
     pub humanoid: Ref,
     pub model: Ref,
-    /// The model's descendants this frame, for its floor and truss checks.
+    /// The model's descendants this frame, for its floor and truss checks;
+    /// gathered again after an edit adds to, takes from or moves within it.
     own: Arc<HashSet<Ref>>,
+    own_stale: bool,
+    /// Whether the model has its neck, as [`has_neck`] last found; `None`
+    /// once an edit to the model may have changed it.
+    neck: Option<bool>,
     pub root: Ref,
     pub state: State,
     rig: Rig,
@@ -365,6 +370,45 @@ fn track(found: &mut BTreeSet<Ref>, dom: &WeakDom, changes: &[Change]) {
                 found.remove(r);
             }
             _ => {}
+        }
+    }
+}
+
+/// Marks the characters whose model `changes` add to, take from or move
+/// within, for their descendants to be gathered again, and those where a
+/// joint may have been made or broken, for their neck to be looked for again.
+fn reshape(characters: &mut BTreeMap<Ref, Character>, dom: &WeakDom, changes: &[Change]) {
+    let under = |r: Ref, model: Ref| {
+        std::iter::successors(Some(r), |&at| dom.parent(at)).any(|at| at == model)
+    };
+    for change in changes {
+        let (a, b, tree) = match change {
+            Change::Added(r) => (dom.parent(*r), None, true),
+            Change::Parent { old, new, .. } => (*old, *new, true),
+            Change::Class(r) => (Some(*r), None, false),
+            Change::Property { referent, name }
+                if matches!(name.as_str(), "Name" | "Part0" | "Part1") =>
+            {
+                (Some(*referent), None, false)
+            }
+            // Gone from the tree: it was the model's if the model held it.
+            Change::Removed(r) => {
+                for c in characters.values_mut() {
+                    if c.own_stale || c.own.contains(r) || *r == c.model {
+                        c.own_stale = true;
+                        c.neck = None;
+                    }
+                }
+                continue;
+            }
+            Change::Property { .. } => continue,
+        };
+        for c in characters.values_mut() {
+            let within = |r: Option<Ref>| r.is_some_and(|r| under(r, c.model));
+            if within(a) || within(b) {
+                c.neck = None;
+                c.own_stale |= tree;
+            }
         }
     }
 }
@@ -603,7 +647,11 @@ impl Humanoids {
     pub fn sync(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase) {
         let log = self.journal.log(dom);
         track(&mut self.found, dom, log);
+        reshape(&mut self.characters, dom, log);
         if !self.journal.reset(dom) {
+            for c in self.characters.values_mut() {
+                c.own_stale = true;
+            }
             self.found.clear();
             let mut stack: Vec<Ref> = dom.root_refs().to_vec();
             while let Some(at) = stack.pop() {
@@ -702,6 +750,7 @@ impl Humanoids {
     pub(crate) fn note(&mut self, dom: &WeakDom, first: u64, changes: &[Change]) {
         let fresh = self.journal.fresh(first, changes);
         track(&mut self.found, dom, fresh);
+        reshape(&mut self.characters, dom, fresh);
     }
 
     /// Takes `humanoid` over if it has a rig and isn't run yet.
@@ -765,6 +814,8 @@ impl Humanoids {
                 humanoid,
                 model,
                 own: Arc::default(),
+                own_stale: true,
+                neck: None,
                 root,
                 state: if dead { State::Dead } else { State::Running },
                 rig,
@@ -976,8 +1027,9 @@ impl Humanoids {
         let mut drives = Vec::new();
         for id in ids {
             self.health(dom, db, id);
-            if let Some(c) = self.characters.get_mut(&id) {
+            if let Some(c) = self.characters.get_mut(&id).filter(|c| c.own_stale) {
                 c.own = Arc::new(descendants(dom, c.model).into_iter().collect());
+                c.own_stale = false;
             }
             // Another peer simulates it: its state comes from there, but
             // for `FloorMaterial`, which never replicates and each peer
@@ -1011,6 +1063,14 @@ impl Humanoids {
         drives
     }
 
+    /// [`has_neck`] for character `id`, kept until an edit to its model.
+    fn neck(&mut self, dom: &WeakDom, db: &ReflectionDatabase, id: Ref) -> bool {
+        let Some(c) = self.characters.get_mut(&id) else {
+            return false;
+        };
+        *c.neck.get_or_insert_with(|| has_neck(dom, db, c.model))
+    }
+
     fn health(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref) {
         let Some(c) = self.characters.get(&id) else {
             return;
@@ -1031,7 +1091,7 @@ impl Humanoids {
         if had_neck
             && state != State::Physics
             && flag(dom, db, id, "RequiresNeck")
-            && !has_neck(dom, db, model)
+            && !self.neck(dom, db, id)
         {
             set(dom, db, id, "Health", Variant::Float64(0.0));
         }

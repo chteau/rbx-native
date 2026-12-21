@@ -65,6 +65,8 @@ impl ReflectionDatabase {
             })
             .collect();
         self.lineages = Arc::new(lineages);
+        // What names a property is stored under follows the lineage.
+        self.defaults = Arc::new((*self.defaults).clone());
     }
 
     /// Adds what the API dump leaves out, class defaults and the names

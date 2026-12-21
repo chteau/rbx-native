@@ -1,6 +1,6 @@
 //! `RBXScriptSignal` / `RBXScriptConnection`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, MultiValue, Result, UserData, UserDataFields,
@@ -65,9 +65,33 @@ pub(crate) struct Connection {
 pub(crate) struct Signals {
     pub(crate) connections: HashMap<SignalKey, Vec<Connection>>,
     pub(crate) next: u32,
+    /// The signals connected to with a `since` since the last settle.
+    unsettled: Vec<SignalKey>,
+    /// Every instance a connection was made on, until it is destroyed:
+    /// one not in it has no listener, and its property changes fire
+    /// nothing.
+    listened: HashSet<Ref>,
 }
 
 impl Signals {
+    /// Whether anything may listen to one of `referent`'s own events.
+    pub(crate) fn may_listen(&self, referent: Ref) -> bool {
+        self.listened.contains(&referent)
+    }
+
+    /// Takes `gone` (destroyed) instances' connections out.
+    pub(crate) fn forget(&mut self, gone: &HashSet<Ref>) {
+        if gone.iter().any(|r| self.listened.contains(r)) {
+            self.connections.retain(|key, _| match key.owner {
+                Owner::Instance(owner) => !gone.contains(&owner),
+                _ => true,
+            });
+        }
+        for r in gone {
+            self.listened.remove(r);
+        }
+    }
+
     pub(crate) fn has(&self, key: &SignalKey) -> bool {
         self.connections.get(key).is_some_and(|c| !c.is_empty())
     }
@@ -75,9 +99,11 @@ impl Signals {
     /// Whether any connection is on an instance in `refs`' owners
     /// (any event).
     pub(crate) fn watches_instance(&self, referent: Ref) -> bool {
-        self.connections
-            .iter()
-            .any(|(key, c)| key.owner == Owner::Instance(referent) && !c.is_empty())
+        self.listened.contains(&referent)
+            && self
+                .connections
+                .iter()
+                .any(|(key, c)| key.owner == Owner::Instance(referent) && !c.is_empty())
     }
 
     pub(crate) fn connect(
@@ -90,6 +116,12 @@ impl Signals {
     ) -> u32 {
         self.next += 1;
         let id = self.next;
+        if since.is_some() {
+            self.unsettled.push(key.clone());
+        }
+        if let Owner::Instance(referent) = key.owner {
+            self.listened.insert(referent);
+        }
         self.connections
             .entry(key.clone())
             .or_default()
@@ -106,8 +138,10 @@ impl Signals {
     /// Once the change log a run made has been fired, every connection
     /// hears whatever comes next.
     pub(crate) fn settle(&mut self) {
-        for connection in self.connections.values_mut().flatten() {
-            connection.since = None;
+        for key in std::mem::take(&mut self.unsettled) {
+            for connection in self.connections.get_mut(&key).into_iter().flatten() {
+                connection.since = None;
+            }
         }
     }
 
