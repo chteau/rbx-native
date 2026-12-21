@@ -12,7 +12,7 @@
 
 use gpui_kit::*;
 
-use super::layout::Edge;
+use super::layout::{Edge, Layout, Panel};
 use super::Shell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,6 +45,7 @@ pub(super) struct PartView {
 impl Render for PartView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let part = self.part;
+        crate::workspace_view::dock_built();
         let content = self.shell.update(cx, |shell, cx| {
             shell.tab_order.enter(part.segment());
             let content = shell.part_content(part, window, cx);
@@ -108,6 +109,64 @@ impl Shell {
                 .into_any_element(),
         }
     }
+}
+
+impl Shell {
+    /// Rebuilds the docks showing any of `panels` for the next frame, and
+    /// only those: every dock and bar renders from the shell, so notifying
+    /// the shell itself rebuilds them all, whichever one the change is in.
+    /// `false` when none of them is on screen and nothing was rebuilt.
+    ///
+    /// Falls back to exactly that where there is no dock view to single
+    /// out: for a panel floating in a window of its own, and while a game
+    /// is embedded and the regions are built inline (see [`Shell::part`]).
+    pub(super) fn refresh_panels(&mut self, panels: &[Panel], cx: &mut Context<Self>) -> bool {
+        if panels.is_empty() {
+            return false;
+        }
+        let floating = (self.layout.floating().iter()).any(|panel| panels.contains(panel));
+        if floating || self.play_embedding() {
+            cx.notify();
+            return true;
+        }
+        let parts = showing(&self.layout, panels);
+        self.rebuild(&parts, cx);
+        !parts.is_empty()
+    }
+
+    /// Rebuilds every dock for the next frame and leaves the bars above and
+    /// below the document as they are, with the same fallback as
+    /// [`Shell::refresh_panels`].
+    pub(super) fn refresh_docks(&mut self, cx: &mut Context<Self>) {
+        if !self.layout.floating().is_empty() || self.play_embedding() {
+            cx.notify();
+            return;
+        }
+        let docks: Vec<Part> = (self.part_views.keys().copied())
+            .filter(|part| matches!(part, Part::Dock(..)))
+            .collect();
+        self.rebuild(&docks, cx);
+    }
+
+    fn rebuild(&self, parts: &[Part], cx: &mut Context<Self>) {
+        for view in parts.iter().filter_map(|part| self.part_views.get(part)) {
+            view.update(cx, |_, cx| cx.notify());
+        }
+    }
+}
+
+/// The docks whose open tab is one of `panels`. A panel behind another tab
+/// is not on screen, and its dock has nothing to rebuild.
+fn showing(layout: &Layout, panels: &[Panel]) -> Vec<Part> {
+    let mut parts = Vec::new();
+    for edge in Edge::ALL {
+        for (index, group) in layout.groups(edge).iter().enumerate() {
+            if group.active().is_some_and(|open| panels.contains(&open)) {
+                parts.push(Part::Dock(edge, index));
+            }
+        }
+    }
+    parts
 }
 
 #[cfg(test)]

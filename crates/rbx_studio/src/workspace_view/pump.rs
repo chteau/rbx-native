@@ -527,6 +527,11 @@ impl Pump {
         self.resting.load(Ordering::Relaxed)
     }
 
+    /// The same counters, for a paint that outlives the borrow.
+    pub(super) fn stats_handle(&self) -> Arc<Stats> {
+        self.stats.clone()
+    }
+
     pub(super) fn stats(&self) -> &Stats {
         &self.stats
     }
@@ -639,6 +644,11 @@ fn run(
         ) {
             return;
         }
+        if idle {
+            // Woken from rest: this tick's beat starts now, not when the
+            // rest began.
+            due = Instant::now();
+        }
         if std::mem::take(&mut park) {
             match parked(viewer.park(), &mirror, commands, resting) {
                 Some((resumed, waiting)) => {
@@ -704,6 +714,11 @@ fn run(
         let held = wanted && unseen.load(Ordering::Relaxed) >= MOST_UNSEEN;
         owed = held;
         let draw = wanted && !held;
+        // The frame about to be drawn comes back in this very tick if the
+        // GPU is done with it before the next one is due: time this thread
+        // would only sleep through, and a whole frame less between a key
+        // and its picture.
+        viewer.set_frame_deadline(due + interval - AFTER_FRAME);
         let frame = next_frame(&mut viewer, size, draw, &mut in_flight, stats);
         // Nothing to draw, and the last frame queued already collected: wait
         // for an event rather than for the clock, for no longer than a frame
@@ -800,6 +815,10 @@ fn run(
     }
 }
 
+/// What the rest of a tick needs once its frame is back: handing it over
+/// and the bookkeeping after, with room for a late wake.
+const AFTER_FRAME: Duration = Duration::from_millis(2);
+
 /// When the next frame is due: one budget after the last one was, never in the
 /// past.
 ///
@@ -815,7 +834,9 @@ fn deadline(previous: Instant, interval: Duration, now: Instant) -> Instant {
 struct Frame {
     pixels: Vec<u8>,
     /// Render plus readback. The upload is the UI thread's share and is added
-    /// where the manager is fed, not here.
+    /// where the manager is fed, not here. Time spent waiting for the GPU out
+    /// of the tick's spare time (`Rendered::awaited`) is not a cost: the
+    /// thread would have slept it.
     cost: Duration,
     level: u8,
 }
@@ -861,7 +882,7 @@ fn next_frame(
 
     match rendered {
         Ok(Some(rendered)) => {
-            stats.drew(rendered.render, rendered.readback);
+            stats.drew(rendered.render, rendered.readback + rendered.awaited);
             Some(Frame {
                 pixels: rendered.pixels,
                 cost: rendered.render + rendered.readback,
@@ -882,7 +903,7 @@ fn drain_pending_frame(viewer: &mut Headless, stats: &Stats) -> Option<Frame> {
     let level = viewer.quality().resolved();
     match viewer.take_frame() {
         Ok(Some(rendered)) => {
-            stats.drew(rendered.render, rendered.readback);
+            stats.drew(rendered.render, rendered.readback + rendered.awaited);
             Some(Frame {
                 pixels: rendered.pixels,
                 cost: rendered.render + rendered.readback,

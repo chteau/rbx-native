@@ -34,6 +34,7 @@ mod presence;
 mod pump;
 mod quality;
 mod readout;
+mod repaint;
 mod scroll;
 mod stats;
 mod summon;
@@ -70,6 +71,7 @@ pub(crate) use pump::feed::{PlayFeed, Pose as PlayPose};
 use pump::Pump;
 pub(crate) use pump::TerrainChunks;
 pub(crate) use scroll::{scrolled, Scroll};
+pub(crate) use stats::dock_built;
 pub(crate) use stats::requested as stats_requested;
 pub(crate) use summon::install as install_key_bindings;
 pub(crate) use terrain::{Dial, TerrainInput, TerrainPhase};
@@ -347,6 +349,13 @@ pub(crate) struct WorkspaceView {
     /// `Pump::resting`.
     resting: bool,
     frame: Option<Arc<RenderImage>>,
+    /// Set with every new `frame`, taken by the paint that uploads it: that
+    /// paint is the one to time (see `Stats::uploaded`).
+    fresh: Rc<Cell<bool>>,
+    /// What a new picture notifies in place of the view, see [`repaint`].
+    repaint: repaint::Repaint,
+    /// The frame rate the Viewport dock was last told of, as `f32` bits.
+    fps_told: u32,
     /// While a test runs where the game can't be shown here (macOS), the
     /// view is veiled: a blurred copy of the last frame stands in for the
     /// live one. `Some(None)`: veiled with no frame to blur.
@@ -649,6 +658,9 @@ impl WorkspaceView {
             missed_paints: 0,
             resting: false,
             frame: None,
+            fresh: Rc::new(Cell::new(false)),
+            repaint: repaint::Repaint::new(cx),
+            fps_told: 0,
             veil: None,
             full_interval,
             interval,
@@ -856,6 +868,13 @@ impl WorkspaceView {
             self.level = level;
             cx.notify();
         }
+        // The Viewport dock reads the rate off this view, and a new picture
+        // no longer tells it to (see `repaint`): once a second, this does.
+        let fps = self.pump.stats().latest_fps().to_bits();
+        if fps != self.fps_told {
+            self.fps_told = fps;
+            cx.notify();
+        }
         if let Some(image) = latest {
             self.show_frame(image, window, cx);
             // A frame is up, so the overlay it carries has been laid out:
@@ -908,7 +927,6 @@ impl WorkspaceView {
     }
 
     fn show_frame(&mut self, image: Arc<RenderImage>, window: &mut Window, cx: &mut Context<Self>) {
-        let started = Instant::now();
         if let Some(previous) = self.frame.take() {
             // Every image GPUI has drawn stays in the window's sprite atlas
             // until it is dropped: at 60 fps the atlas would grow by 300 MB/s.
@@ -920,8 +938,15 @@ impl WorkspaceView {
             // Veiled before any frame was drawn: the first one is the still.
             self.veil = Some(self.frame.as_deref().and_then(blurred));
         }
-        cx.notify();
-        self.pump.stats().uploaded(started.elapsed());
+        self.fresh.set(true);
+        self.repaint(cx);
+    }
+
+    /// Draws the view again for something only it shows, a new picture or
+    /// the running game's own GUI, without rebuilding the docks that read
+    /// it: see [`repaint`]. A change a dock shows too is a `cx.notify()`.
+    pub(crate) fn repaint(&self, cx: &mut App) {
+        self.repaint.request(cx);
     }
 
     /// Puts the flight speed on screen for a moment after the wheel changes it,
@@ -1785,6 +1810,7 @@ impl Render for WorkspaceView {
         // Only called while the dock actually mounts this panel, see
         // `advance` and the `painted` field.
         self.painted.set(true);
+        self.repaint.track(cx);
         self.apply_play_settings(cx);
         let viewport = self.viewport.clone();
         let panel = self.panel.clone();
@@ -2114,7 +2140,20 @@ impl Render for WorkspaceView {
                         logical(shown.size.1),
                     )
                 });
-                let image = img(frame).object_fit(ObjectFit::Fill);
+                // Painted here rather than by an `img`, to time the paint
+                // that uploads a new picture: the first one of each.
+                let (fresh, stats) = (self.fresh.clone(), self.pump.stats_handle());
+                let image = canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        let started = Instant::now();
+                        let painted =
+                            window.paint_image(bounds, bounds, Corners::default(), frame, 0, false);
+                        if fresh.take() && painted.is_ok() {
+                            stats.uploaded(started.elapsed());
+                        }
+                    },
+                );
                 this.child(match placed {
                     Some((left, top, width, height)) => {
                         image.absolute().left(left).top(top).w(width).h(height)

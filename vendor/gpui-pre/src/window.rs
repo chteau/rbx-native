@@ -1806,8 +1806,12 @@ impl Window {
                                     // atlas tile references after a GPU device recovery.
                                     window.refresh();
                                 }
+                                // rbx-native addition: timed, see `frame_times`.
+                                let started = std::time::Instant::now();
                                 let arena_clear_needed = window.draw(cx);
+                                let drawn = std::time::Instant::now();
                                 window.present();
+                                crate::frame_times::record(drawn - started, drawn.elapsed());
                                 arena_clear_needed.clear(cx);
                             })
                             .log_err();
@@ -3631,6 +3635,20 @@ impl Window {
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             line_layout_index: self.text_system.layout_index(),
         }
+    }
+
+    /// rbx-native addition: [`Self::reuse_prepaint`] for a view that rendered
+    /// while it was laid out (`Entity::cached_to_content`). The element
+    /// state its render read lies before its prepaint range, so a frame that
+    /// reused the view let go of it, and the next render started every
+    /// popup anchor, hover blend and `use_state` in it from nothing.
+    pub(crate) fn reuse_layout(&mut self, range: Range<PrepaintStateIndex>) {
+        self.next_frame.accessed_element_states.extend(
+            self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
+                ..range.end.accessed_element_states_index]
+                .iter()
+                .map(|(id, type_id)| (id.clone(), *type_id)),
+        );
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {

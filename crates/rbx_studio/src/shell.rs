@@ -1025,7 +1025,14 @@ impl Shell {
                     reason = rbx_net::status().reason()
                 ));
             }
-            cx.notify();
+            // Only the Output shows them. A place whose assets fail one
+            // after the other as the camera moves through it rebuilt every
+            // dock and bar for each; a running game's docks catch up by
+            // themselves when the Output is behind another tab.
+            let shown = shell.refresh_panels(&[layout::Panel::Output], cx);
+            if !shown && shell.local_run_status().is_none() {
+                cx.notify();
+            }
         });
         // The UI editor's canvas is drawn on the viewport's render thread
         // but shown here, so a new frame of it is this entity's to repaint.

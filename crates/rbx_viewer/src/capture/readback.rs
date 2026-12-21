@@ -1,13 +1,18 @@
-//! Getting a rendered texture back into system memory one frame ahead of the
-//! one being drawn.
+//! Getting a rendered texture back into system memory, in the call that
+//! drew it when the GPU is quick enough, one frame behind when it is not.
 //!
 //! A texture-to-buffer copy is only *queued* by the CPU; the bytes exist once the
-//! GPU has run it, and waiting for that right away idles the CPU for a whole
-//! frame. So two buffers alternate: the copy of frame N is queued and its
-//! mapping asked for, then frame N-1, whose copy the GPU finished long ago, is
-//! trimmed and handed back. One frame of latency buys the entire overlap.
+//! GPU has run it, and waiting for that with no limit idles the CPU for as
+//! long as the GPU takes. So two buffers alternate, and a caller says how
+//! long it can wait (see [`Target::ready`]): a host pacing itself to a
+//! display would only sleep that time away, so a frame the GPU finishes
+//! within it is handed back at once, a whole frame sooner. A frame that
+//! takes longer is left in flight and the one before it handed back
+//! instead, as [`Pace`] decides: one frame of latency then buys the entire
+//! overlap.
 
 use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
 /// What frames are drawn into: sRGB, with the GUI overlay compositing through
 /// its non-sRGB twin (see `renderer::gui::pipeline::encoded`). A device that
@@ -148,6 +153,31 @@ impl Target {
         }
     }
 
+    /// Whether the GPU has `pending`'s bytes ready, waiting up to `patience`
+    /// for them.
+    pub(super) fn ready(
+        &self,
+        device: &wgpu::Device,
+        pending: &Pending,
+        patience: Duration,
+    ) -> bool {
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(pending.submission.clone()),
+                timeout: Some(patience),
+            })
+            .is_ok()
+    }
+
+    /// Lets go of a copy nobody will read: a newer one is already [`ready`],
+    /// so this one's mapping has landed and only has to be undone for its
+    /// buffer to take another copy.
+    ///
+    /// [`ready`]: Target::ready
+    pub(super) fn skip(&self, pending: Pending) {
+        self.readback[pending.slot].unmap();
+    }
+
     /// Waits for `pending` and returns its tightly packed RGBA8 (sRGB) rows.
     pub(super) fn collect(
         &self,
@@ -205,6 +235,46 @@ impl Target {
         buffer.unmap();
 
         Ok(())
+    }
+}
+
+/// Whether a frame is waited for in the call that queued it.
+///
+/// It is, until one misses the wait. Then the frames come back one behind
+/// for a while, since a GPU that missed once will likely miss again and
+/// every miss costs the wait for nothing; after that a frame is tried
+/// again, and each further miss doubles the stretch before the next try.
+#[derive(Debug, Default)]
+pub(super) struct Pace {
+    /// Frames left to hand back one behind before the next try.
+    sitting_out: u32,
+    /// How many the last miss sat out, zero when the last try made it.
+    stretch: u32,
+}
+
+/// A first miss sits out half a second of frames at 60 a second.
+const FIRST_STRETCH: u32 = 30;
+/// And however often it misses, a try comes at least this often.
+const LONGEST_STRETCH: u32 = 480;
+
+impl Pace {
+    /// Whether the frame just queued is worth waiting for.
+    pub(super) fn tries(&mut self) -> bool {
+        if self.sitting_out == 0 {
+            return true;
+        }
+        self.sitting_out -= 1;
+        false
+    }
+
+    /// A frame that was waited for came `in_time`, or did not.
+    pub(super) fn came(&mut self, in_time: bool) {
+        if in_time {
+            self.stretch = 0;
+        } else {
+            self.stretch = (self.stretch * 2).clamp(FIRST_STRETCH, LONGEST_STRETCH);
+            self.sitting_out = self.stretch;
+        }
     }
 }
 
@@ -267,7 +337,58 @@ fn extent(size: (u32, u32)) -> wgpu::Extent3d {
 
 #[cfg(test)]
 mod tests {
-    use super::{padded_row, to_bgra, Stream};
+    use super::{padded_row, to_bgra, Pace, Stream, FIRST_STRETCH, LONGEST_STRETCH};
+
+    /// How many frames in a row `pace` hands back one behind.
+    fn sat_out(pace: &mut Pace) -> u32 {
+        let mut frames = 0;
+        while !pace.tries() {
+            frames += 1;
+        }
+        frames
+    }
+
+    #[test]
+    fn a_quick_gpu_has_every_frame_waited_for() {
+        let mut pace = Pace::default();
+        for _ in 0..1000 {
+            assert!(pace.tries());
+            pace.came(true);
+        }
+    }
+
+    #[test]
+    fn a_missed_wait_sits_out_a_stretch_that_doubles_with_every_miss() {
+        let mut pace = Pace::default();
+        assert!(pace.tries());
+        pace.came(false);
+        assert_eq!(sat_out(&mut pace), FIRST_STRETCH);
+        pace.came(false);
+        assert_eq!(sat_out(&mut pace), FIRST_STRETCH * 2);
+        for _ in 0..10 {
+            pace.came(false);
+            sat_out(&mut pace);
+        }
+        pace.came(false);
+        assert_eq!(sat_out(&mut pace), LONGEST_STRETCH, "but never for good");
+    }
+
+    #[test]
+    fn a_frame_that_makes_it_again_forgets_the_misses() {
+        let mut pace = Pace::default();
+        pace.came(false);
+        sat_out(&mut pace);
+        pace.came(false);
+        sat_out(&mut pace);
+        pace.came(true);
+        assert!(pace.tries(), "waited for again at once");
+        pace.came(false);
+        assert_eq!(
+            sat_out(&mut pace),
+            FIRST_STRETCH,
+            "and the stretch starts over"
+        );
+    }
 
     #[test]
     fn red_and_blue_swap_places() {

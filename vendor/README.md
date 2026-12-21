@@ -159,6 +159,18 @@ piece marked "rbx-native addition":
   every entity the callback read, not only those nothing read earlier in
   the frame, so a cached view rendering from the root view's state counts
   the root as read. Both tested in `rbx_studio`'s `shell/part_view/tests.rs`.
+- `src/view.rs`, `src/window.rs`: a `cached_to_content` view keeps the
+  element state its render read (`Window::reuse_layout`, and
+  `ViewElementState::layout_range`). It renders while it is laid out, ahead
+  of the prepaint range a reused view carries over, so every frame the view
+  sat out dropped that state: the next render made each popup's anchor,
+  hover blend and `use_state` anew, and the popups asked for another frame
+  to find their triggers again. Tested in the same file.
+- `src/frame_times.rs` (new), `src/window.rs`: `frame_times()`, the frames
+  the windows have drawn and what `Window::draw` and the present after it
+  took, as totals. The 3D viewport's statistics line reads it
+  (`workspace_view::stats`): a view fed pictures from another thread cannot
+  time the frame they land in from its own code.
 
 GPUI has no property transitions of its own, so this is what lets every
 `hover`/`group_hover` style in the editor — and in `gpui-base`'s widgets —

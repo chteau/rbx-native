@@ -26,6 +26,8 @@ pub(crate) use platform_scheduler::PlatformScheduler;
 mod geometry;
 mod gestures;
 mod global;
+// rbx-native addition: what a frame costs the UI thread.
+mod frame_times;
 // rbx-native addition: eased hover styles.
 mod hover_transition;
 mod input;
@@ -107,6 +109,7 @@ pub use executor::*;
 pub use geometry::*;
 pub use gestures::*;
 pub use global::*;
+pub use frame_times::{frame_times, FrameTimes};
 pub use hover_transition::*;
 pub use gpui_macros::{
     AppContext, IntoElement, Render, VisualContext, bench, property_test, register_action, test,
