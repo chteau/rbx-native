@@ -56,6 +56,7 @@ use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
 use crate::workspace_view::core_gui::loading::Card;
 use crate::workspace_view::core_gui::CoreAction;
+pub(super) use frame::mirror_shown;
 use frame::{Frame, Step, View, ViewAsk};
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
@@ -821,13 +822,6 @@ fn dedupe(changes: Vec<Change>) -> Vec<Change> {
             _ => true,
         })
         .collect()
-}
-
-fn structural(changes: &[Change]) -> bool {
-    changes.iter().any(|change| match change {
-        Change::Property { name, .. } => name == "Name",
-        _ => true,
-    })
 }
 
 /// What each side of the run printed, as game rows like real Play's:
@@ -2218,7 +2212,10 @@ impl Shell {
         let (voices, graph) = frame.sound.take().unwrap_or_default();
         run.sound
             .update(voices, graph, follows && !run.paused && viewing_client);
-        frame::mirror_shown(&mut self.dom, &mut snapshots);
+        self.mirror_run(&changes, &mut snapshots, cx);
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
         let generation = rbx_dom::editable::generation();
         if generation != run.editables {
             run.editables = generation;
@@ -2264,15 +2261,11 @@ impl Shell {
             self.viewport
                 .update(cx, |viewport, _| viewport.end_play_projection());
         }
-        let structural = structural(&changes);
         if !changes.is_empty() {
             let sent = changes.clone();
             self.viewport
                 .update(cx, |viewport, _| viewport.apply_changes(snapshots, sent));
             self.properties.dom_changed(&changes);
-            if structural {
-                self.rebuild_explorer(cx);
-            }
         }
         // Every dock is a view of the shell (see `part_view`), so notifying
         // it lays them all out again, which cost more than the rest of a
@@ -2280,10 +2273,10 @@ impl Shell {
         // `PANEL_REFRESH` (the bars with them every `BARS_REFRESH`, or
         // every time while a replay's bar shows where it has got to), and in
         // between a frame rebuilds only the dock showing what it changed:
-        // the Output for one that printed, the Explorer for one that
-        // reshaped the tree, the Properties for one that wrote to the
-        // selection. A game that prints or spawns things every frame
-        // rebuilt every dock and bar for every frame otherwise. The
+        // the Output for one that printed, the Properties for one that
+        // wrote to the selection. A game that prints or spawns things
+        // every frame rebuilt every dock and bar for every frame otherwise.
+        // The Explorer keeps its own time (see `explorer_lag`). The
         // viewport and its game GUI still draw every frame.
         let selected = self.selected_all();
         let wrote_selection = changes.iter().any(
@@ -2308,7 +2301,6 @@ impl Shell {
         use crate::shell::layout::Panel;
         let changed: Vec<Panel> = [
             (printed, Panel::Output),
-            (structural, Panel::Explorer),
             (wrote_selection, Panel::Properties),
         ]
         .into_iter()

@@ -105,6 +105,8 @@ pub(crate) fn local_lights_and_holders(
     database: &ReflectionDatabase,
     center: Vec3,
 ) -> (Vec<LocalLight>, Vec<Ref>) {
+    #[cfg(test)]
+    WHOLE_READS.set(WHOLE_READS.get() + 1);
     let mut holders = Vec::new();
     let mut lights = Vec::new();
     for referent in workspace_descendants(dom, database) {
@@ -140,6 +142,22 @@ pub(crate) fn local_lights_on(
         .flat_map(|part| on_part(dom, database, part))
         .collect();
     nearest_kept(lights, center)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread walked a workspace for its lights.
+    pub(crate) static WHOLE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether `part` is one [`local_lights_and_holders`] would list: a part
+/// under `Workspace` this renderer draws, with a light on it.
+pub(crate) fn holds_lights(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> bool {
+    in_workspace(dom, part)
+        && is_drawable(dom, database, part)
+        && dom
+            .get(part)
+            .is_some_and(|part| !on_part(dom, database, part).is_empty())
 }
 
 fn in_workspace(dom: &WeakDom, referent: Ref) -> bool {

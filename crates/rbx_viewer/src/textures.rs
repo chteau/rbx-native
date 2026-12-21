@@ -109,6 +109,11 @@ pub(crate) struct Planned {
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Plan {
     faces: Vec<Planned>,
+    /// How many of `faces` each part holds, side by side in the list; a
+    /// part with none is left out. What lets a part that moved with no
+    /// decal on it, which is nearly every part that moves, leave the list
+    /// unread.
+    held: HashMap<Ref, usize>,
     sky: Option<Vec<(AssetRef, Quad)>>,
     bodies: Vec<(AssetRef, Body)>,
     /// How many stars the `Sky` asks for; the field itself is generated in
@@ -143,18 +148,32 @@ impl Plan {
     /// end of the plan would redraw the scene's translucent decals in a
     /// different order than a build from the same DOM would.
     pub(crate) fn replace_faces(&mut self, part: Ref, faces: Vec<(AssetRef, FaceInstance)>) {
-        let at = self
-            .faces
-            .iter()
-            .position(|planned| planned.part == part)
-            .unwrap_or(self.faces.len());
-        self.faces.retain(|planned| planned.part != part);
+        let held = self.held.get(&part).copied().unwrap_or(0);
+        if held == 0 && faces.is_empty() {
+            return;
+        }
+        // A part's faces are planned together and replaced together, so
+        // they stand side by side from the first of them.
+        let at = match held {
+            0 => self.faces.len(),
+            _ => self
+                .faces
+                .iter()
+                .position(|planned| planned.part == part)
+                .unwrap_or(self.faces.len()),
+        };
+        let end = (at + held).min(self.faces.len());
+        debug_assert!(self.faces[at..end].iter().all(|p| p.part == part));
+        match faces.len() {
+            0 => self.held.remove(&part),
+            count => self.held.insert(part, count),
+        };
         let replaced = faces.into_iter().map(|(reference, face)| Planned {
             part,
             reference,
             face,
         });
-        self.faces.splice(at..at, replaced);
+        self.faces.splice(at..end, replaced);
     }
 }
 
@@ -181,7 +200,11 @@ pub(crate) fn plan(
                     face,
                 })
         })
-        .collect();
+        .collect::<Vec<Planned>>();
+    let mut held = HashMap::new();
+    for planned in &faces {
+        *held.entry(planned.part).or_insert(0) += 1;
+    }
 
     // A place with no `Sky` gets Roblox's own default skybox, sun, moon and
     // stars, which is what the real client shows for it.
@@ -189,6 +212,7 @@ pub(crate) fn plan(
 
     Plan {
         faces,
+        held,
         sky: Some(sky::default::panels_or_default(dom, sky)),
         bodies: sky::celestial_bodies(dom, sky),
         stars: sky::star_count(dom, sky),

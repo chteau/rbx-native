@@ -75,12 +75,30 @@ pub(crate) struct Highlight {
 /// Workspace is the *adornee*, which [`parts_under`] enforces by only keeping
 /// referents the scene actually draws.
 pub(crate) fn plan(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Highlight> {
+    plan_among(dom, database, &candidates(dom, database))
+}
+
+/// Every `Highlight` in the DOM, drawn or not, in the order [`plan`] lists
+/// them (see `beam::candidates`).
+pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Ref> {
     descendants(dom)
         .filter(|&referent| {
             dom.get(referent)
                 .is_some_and(|instance| database.is_subclass_of(instance.class(), CLASS))
         })
-        .filter_map(|referent| build(dom, database, referent))
+        .collect()
+}
+
+/// [`plan`] over the highlights `among` alone; one gone from the DOM is
+/// skipped.
+pub(crate) fn plan_among(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    among: &[Ref],
+) -> Vec<Highlight> {
+    among
+        .iter()
+        .filter_map(|&referent| build(dom, database, referent))
         .take(MAX_HIGHLIGHTS)
         .collect()
 }

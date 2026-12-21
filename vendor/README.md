@@ -42,6 +42,13 @@ and `set_selected_ids`/`is_selected` so every row of the caller's
 multi-selection reports itself selected (`aria_selected`).
 `TreeState::set_subtree_expanded` opens or closes a row and everything under
 it for the Explorer's Expand All / Collapse All.
+`TreeItem::children` is an `Rc<Vec<TreeItem>>` rather than a `Vec` (marked
+"rbx-native change"): a row is cloned wherever a list of rows is handed
+on, and a place's Explorer is hundreds of thousands of them, so a clone
+shares the rows under it instead of copying every one.
+`TreeState::refresh_items` is `set_items` for a tree whose rows changed
+under a reader's eyes (a game adding and removing instances): it keeps the
+selection and the cursor on their rows by id where `set_items` drops both.
 Selecting a row moves the cursor to it; the toolkit's own key handlers act
 on the cursor. All are marked
 "rbx-native addition"; the last is tested from `rbx_studio`

@@ -3,6 +3,8 @@
 //! member of, each once per batch, however many members changed, and the
 //! extent, the lighting and the local lights the same way.
 
+use std::collections::HashSet;
+
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
@@ -22,6 +24,9 @@ pub(super) struct Pending {
     /// Only parts that already held lights (or their attachments) moved:
     /// the lights are read again off those parts alone.
     pub(super) lights_moved: bool,
+    /// The parts a light was made, changed or dropped on: each is looked
+    /// at alone for whether it holds lights now, see [`Pending::lit`].
+    pub(super) lit: HashSet<Ref>,
     /// By `EffectKind`: see [`Pending::effect`].
     pub(super) effects: [bool; 5],
     /// The GUI trees (every `ScreenGui`, and every `BillboardGui`/
@@ -30,6 +35,13 @@ pub(super) struct Pending {
     /// only have carried a canvas.
     pub(super) screens: Screens,
     pub(super) spaces: Screens,
+    /// The GUI trees among those whose own place in the tree may not be
+    /// what it was: made, moved, or under something that moved. Re-planned
+    /// like the rest, then put where tree order has them now.
+    pub(super) placed: HashSet<Ref>,
+    /// The GUI trees and canvases the scene lists as the batch began, read
+    /// once, by the first GUI instance the batch finds gone.
+    pub(super) listed: Option<HashSet<Ref>>,
     /// An `Attachment` moved, came or went. What hangs off one, a `Beam`
     /// or `Trail` end, a `Light`: is re-planned only if the scene has any
     /// of that kind at all (see [`Pending::attachment_due`]): attachments
@@ -45,12 +57,13 @@ pub(super) struct Pending {
 
 /// Which GUI trees a batch re-plans.
 ///
-/// A property written inside one tree, every step of an editor's drag,
-/// re-plans that tree alone: the whole list costs a walk of the entire DOM
-/// (twice: once for style links, once for roots) and a plan of every tree
-/// in the place, which is what made a drag cost the place rather than the
-/// edit.
-#[derive(Default)]
+/// A change inside one tree, every step of an editor's drag, every name
+/// tag a game hangs on what it spawns, re-plans that tree alone: the whole
+/// list costs a walk of the entire DOM (twice: once for style links, once
+/// for roots) and a plan of every tree in the place, which is what made a
+/// drag cost the place rather than the edit, and a game that spawns things
+/// every frame cost the place every frame.
+#[derive(Default, Debug, PartialEq)]
 pub(super) enum Screens {
     #[default]
     None,
@@ -58,12 +71,19 @@ pub(super) enum Screens {
     All,
 }
 
+/// Past this many trees in one batch the whole list is re-planned in one
+/// walk instead: each tree planned alone pays for finding its styles and
+/// its place, which a walk of everything does once for all of them.
+const MOST_ROOTS: usize = 256;
+
 impl Screens {
     pub(super) fn root(&mut self, root: Ref) {
         match self {
             Screens::None => *self = Screens::Roots(vec![root]),
-            Screens::Roots(roots) if !roots.contains(&root) => roots.push(root),
-            Screens::Roots(_) | Screens::All => {}
+            Screens::Roots(roots) if roots.contains(&root) => {}
+            Screens::Roots(roots) if roots.len() < MOST_ROOTS => roots.push(root),
+            Screens::Roots(_) => *self = Screens::All,
+            Screens::All => {}
         }
     }
 
@@ -72,19 +92,37 @@ impl Screens {
     }
 }
 
+/// The most parts one batch looks at one by one for the lights they hold:
+/// past it the workspace is walked once for them all, as a batch that
+/// rewrote that many lights is about as much work either way.
+const MOST_LIT: usize = 256;
+
 impl Pending {
+    /// A light on `holder` was made, changed or dropped, `holder` being the
+    /// part it hangs on (or would, were it one): the lights are owed a read,
+    /// of that part alone. The whole workspace used to be walked for it, so
+    /// a game cloning a lamp, or a template with one in it kept in storage,
+    /// read every part of the place on each step it did.
+    pub(super) fn lit(&mut self, holder: Option<Ref>) {
+        let Some(holder) = holder else {
+            return;
+        };
+        if self.lights {
+            return;
+        }
+        self.lit.insert(holder);
+        if self.lit.len() > MOST_LIT {
+            self.lit.clear();
+            self.lights = true;
+        }
+    }
+
     pub(super) fn effect(&mut self, kind: EffectKind) {
         self.effects[Self::slot(kind)] = true;
     }
 
     pub(super) fn slot(kind: EffectKind) -> usize {
-        match kind {
-            EffectKind::Particles => 0,
-            EffectKind::Beams => 1,
-            EffectKind::Trails => 2,
-            EffectKind::Highlights => 3,
-            EffectKind::Adornments => 4,
-        }
+        kind.slot()
     }
 
     /// An `Attachment` moved, came or went: it can be the endpoint of any
@@ -102,55 +140,70 @@ impl Pending {
 }
 
 impl Patcher<'_> {
-    /// Which GUI list a changed instance belongs to, from the container it
+    /// Which GUI trees a changed instance stales, from the container it
     /// sits in, `start` being the instance itself, or the parent it left
     /// once it is gone. A `ScreenGui` is an overlay, a `BillboardGui`/
-    /// `SurfaceGui` a canvas, and a `Frame` whichever holds it; with no
-    /// container to be found (the parent went too), both lists are owed.
+    /// `SurfaceGui` a canvas (and a tree for an editor's canvas, planned
+    /// with the screens, see `scene::gui::plan`), and a `Frame` whichever
+    /// holds it. The outermost container counts: one nested in another is
+    /// part of that one's tree and no tree of its own.
     ///
-    /// `written` is a property write on a live instance, which re-plans only
-    /// the tree it sits in (see [`Screens`]). Anything structural re-plans
-    /// every tree, and so does a write to the styling family: a sheet can
-    /// sit in one tree and style another through a `StyleLink` anywhere.
+    /// Only that tree is re-planned, whatever happened in it (see
+    /// [`Screens`]). `written` is a property write on a live instance, which
+    /// leaves the tree where it stands in the list; anything else on the
+    /// container itself may have made, moved or hidden the tree, which is
+    /// then found its place again. Outside every container nothing is
+    /// drawn and nothing is owed: a template a game keeps in storage and
+    /// writes to is no tree.
     pub(super) fn gui_changed(&mut self, start: Option<Ref>, written: bool) {
         let dom = self.dom;
-        let styling = start
-            .and_then(|start| dom.get(start))
-            .is_some_and(|instance| {
-                ["StyleBase", "StyleDerive", "StyleLink"]
-                    .iter()
-                    .any(|class| self.database.is_subclass_of(instance.class(), class))
-            });
+        let mut found = None;
         let mut current = start;
         while let Some(referent) = current {
             let Some(instance) = dom.get(referent) else {
                 break;
             };
-            let class = instance.class();
-            let screen = self.database.is_subclass_of(class, "ScreenGui");
-            // Both lists for these: the canvas an editor lays one out on is
-            // planned with the screens (see `scene::gui::plan`).
-            let space = self.database.is_subclass_of(class, "BillboardGui")
-                || self.database.is_subclass_of(class, "SurfaceGui");
-            if screen || space {
-                match written && !styling {
-                    true => {
-                        self.pending.screens.root(referent);
-                        if space {
-                            self.pending.spaces.root(referent);
-                        }
-                    }
-                    false => {
-                        self.pending.screens = Screens::All;
-                        if space {
-                            self.pending.spaces = Screens::All;
-                        }
-                    }
-                }
-                return;
+            let chain = self.database.superclasses(instance.class());
+            let is = |class: &str| chain.iter().any(|name| &**name == class);
+            let space = is("BillboardGui") || is("SurfaceGui");
+            if space || is("ScreenGui") {
+                found = Some((referent, space));
             }
             current = dom.parent(referent);
         }
+        let Some((container, space)) = found else {
+            return;
+        };
+        self.pending.screens.root(container);
+        if space {
+            self.pending.spaces.root(container);
+        }
+        if !written && start == Some(container) {
+            self.pending.placed.insert(container);
+        }
+    }
+
+    /// A GUI instance left the DOM: when it was a tree itself it comes out
+    /// of the lists, and otherwise the tree it was in is stale.
+    ///
+    /// A parent that is gone too answers for itself: it is in this batch
+    /// as well, and either it was the tree, or the walk up from what is
+    /// left of the tree finds the container.
+    pub(super) fn gui_gone(&mut self, referent: Ref, parent: Option<Ref>) {
+        let scene = self.loaded.scene();
+        let listed = (self.pending.listed).get_or_insert_with(|| scene.gui_roots().collect());
+        if listed.contains(&referent) {
+            self.pending.screens.root(referent);
+            self.pending.spaces.root(referent);
+            self.pending.placed.insert(referent);
+        } else if parent.is_none_or(|parent| self.dom.get(parent).is_some()) {
+            self.gui_changed(parent, true);
+        }
+    }
+
+    /// The styling family changed, or `StarterGui` was written to: every
+    /// tree is planned through them (see `Role::Styling`).
+    pub(super) fn gui_restyled(&mut self) {
         self.pending.screens = Screens::All;
         self.pending.spaces = Screens::All;
     }
@@ -197,6 +250,15 @@ impl Patcher<'_> {
             self.loaded.set_lighting(lighting);
             self.offscreen
                 .with_renderer(|renderer, _, _| renderer.set_lighting(lighting));
+        }
+        if self.toggles.lights && !self.pending.lights && !self.pending.lit.is_empty() {
+            // Where one of them cannot be placed among the holders, the
+            // walk that lists them all is what is left.
+            let lit = std::mem::take(&mut self.pending.lit);
+            match self.loaded.relight(dom, database, &lit) {
+                true => self.pending.lights_moved = true,
+                false => self.pending.lights = true,
+            }
         }
         if self.pending.lights || self.pending.lights_moved {
             // The same list a full build collects, off the same centre,
@@ -257,14 +319,15 @@ impl Patcher<'_> {
             Screens::None => {}
             Screens::All => self.loaded.scene_mut().replan_gui_screens(dom, database),
             Screens::Roots(roots) => {
-                // A root the list does not hold yet, one this batch made,
-                // has no place in it to go to but the one a whole re-plan
-                // finds for it.
-                if !self
-                    .loaded
-                    .scene_mut()
-                    .replan_gui_roots(dom, database, roots)
-                {
+                // Whole after all only where a tree's place in the list
+                // could not be read off the DOM.
+                if !self.loaded.scene_mut().replan_gui_roots(
+                    dom,
+                    database,
+                    roots,
+                    &self.pending.placed,
+                    self.roles.any_styling(),
+                ) {
                     self.loaded.scene_mut().replan_gui_screens(dom, database);
                 }
             }
@@ -273,10 +336,13 @@ impl Patcher<'_> {
         let whole = match &spaces {
             Screens::None => false,
             Screens::All => true,
-            Screens::Roots(roots) => !self
-                .loaded
-                .scene_mut()
-                .replan_gui_space_roots(dom, database, roots),
+            Screens::Roots(roots) => !self.loaded.scene_mut().replan_gui_space_roots(
+                dom,
+                database,
+                roots,
+                &self.pending.placed,
+                self.roles.any_styling(),
+            ),
         };
         if whole {
             self.loaded.scene_mut().replan_gui_spaces(dom, database);

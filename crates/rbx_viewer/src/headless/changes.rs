@@ -175,7 +175,11 @@ impl Patcher<'_> {
                 Ok(())
             }
             Some(Role::Gui) => {
-                self.gui_changed(Some(old_parent), false);
+                self.gui_changed(Some(old_parent), true);
+                Ok(())
+            }
+            Some(Role::Styling) => {
+                self.gui_restyled();
                 Ok(())
             }
             Some(Role::Inert) if dom.get(moved).is_some_and(|i| i.class() == "FaceControls") => {
@@ -187,7 +191,7 @@ impl Patcher<'_> {
             // with it, so the container it left is stale for the same
             // reason a `Frame`'s would be.
             Some(_) if holds_gui(dom, self.database, moved) => {
-                self.gui_changed(Some(old_parent), false);
+                self.gui_changed(Some(old_parent), true);
                 Ok(())
             }
             _ => Ok(()),
@@ -207,13 +211,16 @@ impl Patcher<'_> {
         // pass it leaves still draws it until told otherwise: a part turned
         // into a `Folder` would stay on screen, a light turned into a value
         // object would keep lighting.
-        if self
-            .roles
-            .get(referent)
-            .is_some_and(|known| known.role != role)
-        {
+        let known = self.roles.get(referent);
+        if let Some(was) = known.filter(|known| known.role != role) {
+            // Still in the DOM, so not skipped the way one gone is.
+            if let Role::Effect(kind) = was.role {
+                self.loaded.scene_mut().effects_reshaped(kind);
+            }
             self.forget(referent)?;
         }
+        // New to its role, or somewhere else in the tree than it was.
+        let reshaped = !with_children || known.is_none_or(|known| known.role != role);
         self.roles.insert(
             referent,
             Known {
@@ -225,7 +232,8 @@ impl Patcher<'_> {
             Role::Part => self.sync_part(referent, with_children),
             Role::Face => self.sync_face(referent),
             Role::Light => {
-                self.pending.lights = true;
+                let holder = self.light_holder(dom.parent(referent));
+                self.pending.lit(holder);
                 Ok(())
             }
             Role::Lighting => {
@@ -234,6 +242,9 @@ impl Patcher<'_> {
             }
             Role::Sky => Err(Rebuild::Sky),
             Role::Effect(kind) => {
+                if reshaped {
+                    self.loaded.scene_mut().effects_reshaped(kind);
+                }
                 self.pending.effect(kind);
                 Ok(())
             }
@@ -258,11 +269,21 @@ impl Patcher<'_> {
                 self.gui_changed(Some(referent), with_children);
                 Ok(())
             }
+            Role::Styling => {
+                self.gui_restyled();
+                Ok(())
+            }
             Role::Material => Err(Rebuild::Materials),
             Role::Terrain => self.sync_terrain(),
             // `Workspace.GlobalWind` sways the terrain's grass. Re-reading
             // the terrain with its voxels unchanged costs one byte compare.
             Role::Inert if instance.class() == "Workspace" => self.sync_terrain(),
+            // Not drawn itself, but `ShowDevelopmentGui` hides every screen
+            // and canvas beneath it (see `scene::gui::plan::starter`).
+            Role::Inert if with_children && instance.class() == "StarterGui" => {
+                self.gui_restyled();
+                Ok(())
+            }
             // A rig joint whose `C0`/`C1` moved moves the rest its skinned
             // meshes bind against.
             Role::Inert => {
@@ -320,7 +341,8 @@ impl Patcher<'_> {
                 Ok(())
             }
             Role::Light => {
-                self.pending.lights = true;
+                let holder = self.light_holder(known.parent);
+                self.pending.lit(holder);
                 Ok(())
             }
             Role::Lighting => {
@@ -345,7 +367,11 @@ impl Patcher<'_> {
                 None => Ok(()),
             },
             Role::Gui => {
-                self.gui_changed(known.parent, false);
+                self.gui_gone(referent, known.parent);
+                Ok(())
+            }
+            Role::Styling => {
+                self.gui_restyled();
                 Ok(())
             }
             Role::Material => Err(Rebuild::Materials),
@@ -471,8 +497,21 @@ impl Patcher<'_> {
             if self.loaded.holds_lights(part) {
                 self.pending.lights_moved = true;
             } else {
-                self.pending.lights = true;
+                self.pending.lit(Some(part));
             }
+        }
+    }
+
+    /// The part a light under `parent` hangs on: `parent` itself, or the
+    /// part an `Attachment` is on when the light is on one. Read off the
+    /// roles where the DOM no longer has the attachment's place.
+    fn light_holder(&self, parent: Option<Ref>) -> Option<Ref> {
+        let parent = parent?;
+        match self.roles.get(parent) {
+            Some(known) if known.role == Role::Attachment => {
+                self.dom.parent(parent).or(known.parent)
+            }
+            _ => Some(parent),
         }
     }
 
@@ -492,7 +531,7 @@ impl Patcher<'_> {
                 Role::Light if self.loaded.holds_lights(referent) => {
                     self.pending.lights_moved = true
                 }
-                Role::Light => self.pending.lights = true,
+                Role::Light => self.pending.lit(Some(referent)),
                 Role::Effect(kind) => self.pending.effect(kind),
                 Role::Attachment => {
                     self.pending.attachment();

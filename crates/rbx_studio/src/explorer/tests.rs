@@ -427,10 +427,10 @@ fn only_tagged_folders_have_a_row_tint() {
 
     let explorer = Explorer::from_dom(&dom, IconPack::Dark, &colors, &place);
     let expected = HashMap::from([(item_id(tagged), (200, 60, 60))]);
-    assert_eq!(explorer.folder_tints(), &expected);
+    assert_eq!(explorer.folder_tints(), expected);
 
     let switched = explorer.set_icon_pack(IconPack::Light, &colors, &place);
-    assert_eq!(switched.folder_tints(), &expected);
+    assert_eq!(switched.folder_tints(), expected);
 }
 
 #[test]
@@ -718,7 +718,7 @@ fn an_explorer_icon_content_replaces_the_class_icon_once_loaded() {
     );
 
     let explorer = from_dom(&dom);
-    assert_eq!(explorer.custom_icon_uris(), HashSet::from([uri]));
+    assert_eq!(explorer.custom_icon_uris(), HashSet::from([uri.to_owned()]));
     let bytes = |explorer: &Explorer, id: &str| match explorer.icon(&id.into()) {
         ClassIcon::Sprite(image) => image.as_bytes(0).map(<[u8]>::to_vec),
         ClassIcon::Lucide(_) => None,

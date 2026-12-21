@@ -15,4 +15,4 @@ mod instance;
 pub(crate) use attachment::{world_cframe, ParentMap};
 #[cfg(test)]
 pub(crate) use curve::Curve;
-pub(crate) use instance::{plan, Beam, TextureMode};
+pub(crate) use instance::{candidates, plan, plan_among, Beam, TextureMode};

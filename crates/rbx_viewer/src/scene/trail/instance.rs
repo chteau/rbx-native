@@ -79,13 +79,26 @@ pub(crate) struct Trail {
 /// endpoints, resolved through `ParentMap`, only ever walk *up* from a
 /// `Trail` already found there, so they stay inside `Workspace` for free.
 pub(crate) fn plan(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Trail> {
-    let parents = ParentMap::build(dom);
+    plan_among(dom, &candidates(dom, database))
+}
+
+/// Every `Trail` under `Workspace`, placeable or not, in the order [`plan`]
+/// lists them (see `beam::candidates`).
+pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Ref> {
     workspace_descendants(dom, database)
         .filter(|&referent| {
             dom.get(referent)
                 .is_some_and(|instance| database.is_subclass_of(instance.class(), CLASS))
         })
-        .filter_map(|referent| build(dom, &parents, referent, dom.get(referent)?.properties()))
+        .collect()
+}
+
+/// [`plan`] over the trails `among` alone; one gone from the DOM is skipped.
+pub(crate) fn plan_among(dom: &WeakDom, among: &[Ref]) -> Vec<Trail> {
+    let parents = ParentMap::build(dom);
+    among
+        .iter()
+        .filter_map(|&referent| build(dom, &parents, referent, dom.get(referent)?.properties()))
         .collect()
 }
 

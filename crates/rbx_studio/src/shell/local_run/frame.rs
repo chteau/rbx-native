@@ -197,7 +197,7 @@ pub(super) fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snaps
 /// root level (an `InputObject`, a service it asked for) or parented to
 /// nil stays out, as the old in-thread mirror kept it, unless the copy
 /// already has it there.
-pub(super) fn mirror_shown(dom: &mut WeakDom, snapshots: &mut [rbx_dom::Snapshot]) {
+pub(in crate::shell) fn mirror_shown(dom: &mut WeakDom, snapshots: &mut [rbx_dom::Snapshot]) {
     for snapshot in snapshots.iter_mut() {
         let at = snapshot.referent();
         let rooted =

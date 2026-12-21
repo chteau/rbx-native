@@ -146,7 +146,7 @@ impl ReflectionDatabase {
             let old = self.classes[&name].superclass.clone();
             let keeps_lineage = match (&superclass, &old) {
                 (Some(new), Some(old)) => {
-                    self.is_subclass_of(new, old) && !self.is_subclass_of(new, &name)
+                    self.descends_from(new, old) && !self.descends_from(new, &name)
                 }
                 _ => false,
             };
@@ -156,6 +156,7 @@ impl ReflectionDatabase {
                 }
             }
         }
+        self.index();
         for (name, theirs) in newer.enums {
             let Some(ours) = self.enums.get_mut(&name) else {
                 report.enums += 1;

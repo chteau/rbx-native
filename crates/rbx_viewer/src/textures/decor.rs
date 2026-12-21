@@ -178,19 +178,9 @@ mod tests {
     }
 
     fn plan_of(faces: Vec<(AssetRef, FaceInstance)>) -> Plan {
-        Plan {
-            faces: faces
-                .into_iter()
-                .map(|(reference, face)| crate::textures::Planned {
-                    part: part(),
-                    reference,
-                    face,
-                })
-                .collect(),
-            sky: None,
-            bodies: Vec::new(),
-            stars: 0,
-        }
+        let mut plan = Plan::default();
+        plan.replace_faces(part(), faces);
+        plan
     }
 
     fn drawn() -> HashMap<Ref, Placement> {
@@ -267,6 +257,45 @@ mod tests {
     // A part whose real mesh has landed since the plan was made no longer
     // draws the box these faces were projected onto, so they are dropped
     // rather than left hanging in the air where it was.
+    // A part's faces are swapped where its old ones stood, however many
+    // there were and are, which is what the plan did when it read the whole
+    // list for every part that moved: the same list, for any run of edits.
+    #[test]
+    fn a_parts_faces_are_replaced_where_they_stood() {
+        fn naive(list: &mut Vec<(Ref, u64)>, part: Ref, faces: &[u64]) {
+            let at = (list.iter().position(|(p, _)| *p == part)).unwrap_or(list.len());
+            list.retain(|(p, _)| *p != part);
+            list.splice(at..at, faces.iter().map(|&id| (part, id)));
+        }
+        let mut plan = Plan::default();
+        let mut expected: Vec<(Ref, u64)> = Vec::new();
+        let mut seed = 7u64;
+        let mut next = |below: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % below
+        };
+        for step in 0..600u64 {
+            let part = Ref::new(1 + next(12) as u32);
+            let ids: Vec<u64> = (0..next(4)).map(|i| step * 10 + i).collect();
+            naive(&mut expected, part, &ids);
+            let faces = (ids.iter())
+                .map(|&id| (AssetRef::Id(id), instance(1.0)))
+                .collect();
+            plan.replace_faces(part, faces);
+            let listed: Vec<(Ref, u64)> = (plan.faces.iter())
+                .map(|planned| match planned.reference {
+                    AssetRef::Id(id) => (planned.part, id),
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(listed, expected);
+            assert_eq!(plan.held.values().sum::<usize>(), expected.len());
+            assert!(plan.held.values().all(|&count| count > 0));
+        }
+    }
+
     #[test]
     fn a_face_on_a_part_that_stopped_drawing_is_dropped() {
         let plan = plan_of(vec![(AssetRef::Id(1), instance(1.0))]);

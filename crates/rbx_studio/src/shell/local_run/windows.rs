@@ -31,7 +31,7 @@ use super::tabs::TestWindow;
 use super::worker::Slot;
 use super::{
     dedupe, editable_bindings, eye_and_target, pad_inputs, play_projection, push_row, push_rows,
-    structural, Running, MAX_PLAYERS,
+    Running, MAX_PLAYERS,
 };
 use crate::command_bar::Feedback;
 use crate::properties::Properties;
@@ -931,7 +931,7 @@ impl Shell {
         }
         push_rows(&mut self.output, rows, true);
         let (mut changes, mut snapshots) = (changes, snapshots);
-        super::frame::mirror_shown(&mut self.dom, &mut snapshots);
+        self.mirror_run(&changes, &mut snapshots, cx);
         if editables {
             let painted = editable_bindings(&self.dom);
             snapshots.extend(self.dom.snapshot(&painted));
@@ -982,9 +982,6 @@ impl Shell {
             self.viewport
                 .update(cx, |viewport, _| viewport.apply_changes(snapshots, sent));
             self.properties.dom_changed(&changes);
-            if structural(&changes) {
-                self.rebuild_explorer(cx);
-            }
         }
         if repaint {
             cx.notify();

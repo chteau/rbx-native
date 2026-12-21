@@ -420,10 +420,14 @@ impl WeakDom {
         self.touch();
         match self.parents.remove(&child) {
             Some(old_parent) => {
-                if let Some(parent_instance) =
-                    self.instances.get_mut(&old_parent).map(Arc::make_mut)
-                {
-                    remove_one(parent_instance.children_mut(), child);
+                // Looked for before the parent is made writable: a parent
+                // shared with another DOM is copied by that, and one that
+                // does not list the child (a mirror's, already replaced by
+                // its source's) has nothing to be copied for.
+                if let Some(parent_instance) = self.instances.get_mut(&old_parent) {
+                    if let Some(at) = position_of(parent_instance.children(), child) {
+                        Arc::make_mut(parent_instance).children_mut().remove(at);
+                    }
                 }
             }
             None if self.unparented.remove(&child) => {}
@@ -436,9 +440,13 @@ impl WeakDom {
 /// what moves is mostly what just arrived (a new instance starts as a
 /// root), and a big folder's scan is what made reparenting slow.
 fn remove_one(list: &mut Vec<Ref>, child: Ref) {
-    if let Some(at) = list.iter().rposition(|&r| r == child) {
+    if let Some(at) = position_of(list, child) {
         list.remove(at);
     }
+}
+
+fn position_of(list: &[Ref], child: Ref) -> Option<usize> {
+    list.iter().rposition(|&r| r == child)
 }
 
 #[cfg(test)]

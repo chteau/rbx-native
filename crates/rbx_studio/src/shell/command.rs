@@ -5,8 +5,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use gpui_kit::component::tree::TreeItem;
-use gpui_kit::{Context, ScrollStrategy, SharedString};
+use gpui_kit::{Context, ScrollStrategy};
 use rbx_dom::{Change, Ref};
 
 use crate::cli::Launch;
@@ -367,8 +366,8 @@ impl Shell {
         let mut open = HashSet::new();
         // Every root, so the overrides don't matter here.
         let all = explorer::ServiceOverrides::new();
-        expanded_ids(&self.explorer.items(true, &all), &mut open);
-        reopen(&explorer.items(true, &all), &open);
+        explorer::expanded_ids(&self.explorer.items(true, &all), &mut open);
+        explorer::reopen(&explorer.items(true, &all), &open);
         // A rename, reparent or destroy can invalidate the selection; kept
         // only if its referent still resolves in the rebuilt tree.
         let kept = self
@@ -377,33 +376,13 @@ impl Shell {
         let preselected = kept.and_then(|reference| explorer.item(reference));
 
         self.explorer = Rc::new(explorer);
+        self.explorer_lag.clear();
         self.refresh_explorer_icons(cx);
         let items = self.explorer_items();
         self.tree.update(cx, |tree, cx| {
             tree.set_items(items, cx);
             tree.set_selected_item(preselected.as_ref(), cx);
         });
-    }
-}
-
-/// Every row under `items` that is open, by id.
-fn expanded_ids(items: &[TreeItem], into: &mut HashSet<SharedString>) {
-    for item in items {
-        if item.is_expanded() {
-            into.insert(item.id.clone());
-        }
-        expanded_ids(&item.children, into);
-    }
-}
-
-/// Opens every row under `items` whose id `open` holds. A `TreeItem`'s
-/// expansion is shared by its clones, so opening a clone opens the row.
-fn reopen(items: &[TreeItem], open: &HashSet<SharedString>) {
-    for item in items {
-        if open.contains(&item.id) {
-            let _ = item.clone().expanded(true);
-        }
-        reopen(&item.children, open);
     }
 }
 
@@ -646,9 +625,9 @@ mod tests {
         let before = tree(["gui", "card", "row"]);
         let _ = before[0].children[0].clone().expanded(true);
         let mut open = std::collections::HashSet::new();
-        super::expanded_ids(&before, &mut open);
+        crate::explorer::expanded_ids(&before, &mut open);
         let after = tree(["gui", "card", "row"]);
-        super::reopen(&after, &open);
+        crate::explorer::reopen(&after, &open);
         assert!(after[0].children[0].is_expanded());
         assert!(!after[0].is_expanded(), "only what was open opens");
     }

@@ -10,6 +10,7 @@ mod highlight;
 mod identity;
 mod isolation;
 mod material;
+mod order;
 mod particles;
 mod patch;
 pub mod perf;
@@ -68,6 +69,10 @@ pub use gui::{
     player_gui, pseudo_localize, rich_runs, set_player_gui, set_ui_blur, shows_screen, GuiScrolls,
     PseudoLocale, RichRun, SafeInsets, ScrollTarget, ThumbGrab, Translations, NO_PLAYER_GUI,
 };
+#[cfg(test)]
+pub(crate) use gui::{
+    resolve as gui_layout, resolve_canvas as gui_canvas_layout, WHOLE_PLANS as WHOLE_GUI_PLANS,
+};
 pub(crate) use highlight::{DepthMode, Highlight, MAX_HIGHLIGHTS};
 pub(crate) use identity::PartId;
 pub use isolation::STAGE_REACH;
@@ -76,6 +81,7 @@ pub use material::set_variant_alpha_modes;
 #[cfg(test)]
 pub(crate) use material::VariantAlpha;
 pub(crate) use material::{Catalog, Kind, Maps, Slot};
+pub(crate) use order::insert_last_first as place_in_walk_order;
 #[cfg(test)]
 pub(crate) use particles::flat::read as read_gui_emitter;
 #[cfg(test)]
@@ -285,6 +291,9 @@ pub(crate) struct Scene {
     highlights: Vec<Highlight>,
     /// Every 3D adornment this scene draws; see [`Scene::adornments`].
     adornments: Vec<Adornment>,
+    /// By `EffectKind`: the instances each list above is planned from, once
+    /// a re-plan has found them; see [`Scene::replan_effect`].
+    effect_candidates: [Option<Vec<Ref>>; effects::EFFECT_KINDS],
     /// Every enabled `ScreenGui`; see [`Scene::gui_screens`].
     gui: Vec<GuiScreen>,
     /// The roots drawing is limited to, if any, see `scene::isolation`.
@@ -363,6 +372,7 @@ impl Scene {
             trails: Vec::new(),
             highlights: Vec::new(),
             adornments: Vec::new(),
+            effect_candidates: Default::default(),
             gui,
             isolation: None,
             gui_spaces: Vec::new(),

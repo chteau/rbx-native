@@ -46,6 +46,8 @@ pub(crate) use plan::read_text as gui_read_text;
 pub(crate) use plan::GroupTint;
 pub(crate) use plan::TextSpan;
 pub(crate) use plan::BLUR_SIGMAS;
+#[cfg(test)]
+pub(crate) use plan::WHOLE_PLANS;
 pub(crate) use plan::{
     plan, plan_root, span_face, Align, GradientKind, Join, Screen, Text, Tile, ViewCamera, Viewport,
 };

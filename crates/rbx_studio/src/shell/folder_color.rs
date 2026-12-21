@@ -40,7 +40,7 @@ impl Shell {
     /// of the theme's default (see `shell::rows::row`; the row's *icon* is
     /// recolored separately, baked in at `explorer::items` build time).
     pub(super) fn folder_tints(&self) -> HashMap<SharedString, Rgb> {
-        self.explorer.folder_tints().clone()
+        self.explorer.folder_tints()
     }
 
     /// Routes an "Explorer Colour" row's commit to the local colour store
