@@ -368,6 +368,41 @@ impl Scene {
 
     /// Where `referent`'s own box sits in `parts`, and how many recovered
     /// pieces stand under it.
+    /// [`Scene::resync_part`] for a part only its `CFrame` was written on,
+    /// when it is a plain box: rebuilt from the DOM and swapped in if all
+    /// that differs is where it stands. `None` for anything else, which a
+    /// full resync answers.
+    pub(crate) fn move_part(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        referent: Ref,
+    ) -> Option<PartSync> {
+        let (Some(index), 0) = self.standing_of(referent) else {
+            return None;
+        };
+        let old = self.parts[index];
+        if old.suppressed {
+            return None;
+        }
+        let mut part = build_part(dom, database, referent, &mut self.materials)?;
+        part.isolated_out = old.isolated_out;
+        let standing_still = Part {
+            transform: old.transform,
+            ..part
+        };
+        if standing_still != old {
+            return None;
+        }
+        self.file_mesh_plan.poses.track(dom, referent);
+        self.parts[index] = part;
+        self.note_extent(Some(&old), Some(&part));
+        Some(PartSync {
+            drawn: Drawn::Box(part),
+            dropped: 0..0,
+        })
+    }
+
     fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
         match self.standing.get(&referent) {
             Some(standing) => (standing.whole, standing.pieces),
@@ -613,7 +648,10 @@ impl Scene {
     /// tree order, and a canvas re-placed on its own would lose its place in
     /// it.
     pub(crate) fn replan_gui_spaces(&mut self, dom: &WeakDom, database: &ReflectionDatabase) {
-        let placements = self.placements();
+        let placements = super::Standings {
+            parts: &self.parts,
+            standing: &self.standing,
+        };
         self.gui_spaces = super::gui::plan_space(dom, database, &placements, &mut self.materials);
         self.sweep_effects(&|at| dom.parent(at));
     }
@@ -631,7 +669,10 @@ impl Scene {
         placed: &HashSet<Ref>,
         links: bool,
     ) -> bool {
-        let placements = self.placements();
+        let placements = super::Standings {
+            parts: &self.parts,
+            standing: &self.standing,
+        };
         let mut budget = MOST_PLACED;
         for &root in roots {
             let planned = super::gui::plan_space_one(
@@ -663,6 +704,36 @@ impl Scene {
         }
         self.sweep_effects(&|at| dom.parent(at));
         true
+    }
+
+    /// The listed canvases among `canvases` hung again off what they hang
+    /// from, where only that moved (see `gui::placed_again`); the rest are
+    /// handed back for a re-plan.
+    pub(crate) fn rehang_gui_spaces(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        canvases: &[Ref],
+        links: bool,
+    ) -> Vec<Ref> {
+        let placements = super::Standings {
+            parts: &self.parts,
+            standing: &self.standing,
+        };
+        let mut again = Vec::new();
+        for &canvas in canvases {
+            let gui = self
+                .gui_spaces
+                .iter_mut()
+                .find(|gui| gui.referent == canvas);
+            let anchor = (gui.as_deref())
+                .and_then(|gui| super::gui::placed_again(dom, database, &placements, gui, links));
+            match (gui, anchor) {
+                (Some(gui), Some(anchor)) => gui.anchor = anchor,
+                _ => again.push(canvas),
+            }
+        }
+        again
     }
 
     /// Every tree and every canvas this scene lists.

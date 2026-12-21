@@ -104,7 +104,10 @@ impl Scene {
                 self.highlights = highlight::plan_among(dom, database, &among)
             }
             EffectKind::Adornments => {
-                let placements = self.placements();
+                let placements = super::Standings {
+                    parts: &self.parts,
+                    standing: &self.standing,
+                };
                 self.adornments = adornment::plan_among(dom, database, &placements, &among);
             }
         }

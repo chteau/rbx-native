@@ -8,7 +8,7 @@ use rbx_dom::Ref;
 use super::{highlight, lighting, shadow, Renderer, World};
 use crate::lighting::{Lighting, LocalLight};
 use crate::load::Answered;
-use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene};
+use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene, SpaceGui};
 use crate::textures::FaceInstance;
 
 impl Renderer {
@@ -333,6 +333,13 @@ impl Renderer {
             world.fonts,
             &quality,
         );
+    }
+
+    /// The canvases hang where `spaces` says, nothing they paint having
+    /// changed since the last [`Renderer::refresh_gui`]: `false` where the
+    /// list is not the one those canvases were baked from.
+    pub(crate) fn rehang_gui_spaces(&mut self, spaces: &[SpaceGui]) -> bool {
+        self.gui.rehang(spaces)
     }
 
     /// Re-frames on a scene whose extent moved, exactly as a rebuild does:

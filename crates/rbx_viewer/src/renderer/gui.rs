@@ -269,7 +269,9 @@ impl Gui {
         for gui in spaces {
             gui.fonts(&mut faces);
         }
-        self.text.adopt(fonts, &faces);
+        if self.text.adopt(fonts, &faces) {
+            self.space.forget_bakes();
+        }
         text::share_faces(fonts, &faces);
 
         self.planned = screens.to_vec();
@@ -293,6 +295,11 @@ impl Gui {
             materials,
             spaces,
         );
+    }
+
+    /// See `Renderer::rehang_gui_spaces`.
+    pub(super) fn rehang(&mut self, spaces: &[SpaceGui]) -> bool {
+        !self.enabled || self.space.rehang(spaces)
     }
 
     /// Rebuilds the in-world pipelines for a new sample count, see

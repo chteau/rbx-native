@@ -337,22 +337,24 @@ fn f32_bits(f: f32) -> [u8; 4] {
 
 /// What each traced change left, keyed by (instance path, what), with the
 /// value's hash: written twice in a frame, it counts once, as it ended.
-fn entries(paths: &Paths, changes: &[Change]) -> BTreeMap<(String, String), u64> {
+/// Keys borrow what they can: a frame that moves thousands of parts makes
+/// thousands of them.
+fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> BTreeMap<(Rc<str>, &'a str), u64> {
     let dom = paths.dom;
     let mut out = BTreeMap::new();
     for change in changes {
         let (r, what) = match change {
-            Change::Property { referent, name } => (*referent, name.clone()),
-            Change::Parent { referent, .. } => (*referent, "^parent".into()),
-            Change::Added(r) => (*r, "^added".into()),
-            Change::Removed(r) => (*r, "^removed".into()),
-            Change::Class(r) => (*r, "^class".into()),
+            Change::Property { referent, name } => (*referent, name.as_str()),
+            Change::Parent { referent, .. } => (*referent, "^parent"),
+            Change::Added(r) => (*r, "^added"),
+            Change::Removed(r) => (*r, "^removed"),
+            Change::Class(r) => (*r, "^class"),
         };
         let Some(instance) = dom.get(r) else {
-            out.insert(("(gone)".to_owned(), what), 0);
+            out.insert((Rc::from("(gone)"), what), 0);
             continue;
         };
-        let h = match what.as_str() {
+        let h = match what {
             "^parent" => Fnv::new().str(&dom.parent(r).map_or(Rc::from(""), |p| paths.of(p))),
             "^added" | "^class" => {
                 let mut props: Vec<_> = instance.properties().iter().collect();
@@ -368,15 +370,15 @@ fn entries(paths: &Paths, changes: &[Change]) -> BTreeMap<(String, String), u64>
                 None => Fnv::new().str("nil"),
             },
         };
-        out.insert((paths.of(r).to_string(), what), h.0);
+        out.insert((paths.of(r), what), h.0);
     }
     out
 }
 
-fn entry_hash(key: &(String, String), value: u64) -> u32 {
+fn entry_hash(key: &(Rc<str>, &str), value: u64) -> u32 {
     let h = Fnv::new()
         .str(&key.0)
-        .str(&key.1)
+        .str(key.1)
         .bytes(&value.to_le_bytes())
         .0;
     (h ^ (h >> 32)) as u32
@@ -389,7 +391,7 @@ fn peer_hash(sim: &Simulation, changes: &[Change]) -> PeerHash {
     let entries = entries(&paths, changes);
     let mut total = Fnv::new();
     for (key, v) in &entries {
-        total = total.str(&key.0).str(&key.1).bytes(&v.to_le_bytes());
+        total = total.str(&key.0).str(key.1).bytes(&v.to_le_bytes());
     }
     let mut moving: Vec<(Rc<str>, u64)> = sim
         .world()
@@ -1086,7 +1088,7 @@ fn describe(dom: &WeakDom, changes: &[Change], recorded: &[u32]) -> String {
         let (at, what) = key;
         let shown = find(dom, &at)
             .and_then(|r| dom.get(r))
-            .and_then(|i| i.properties().get(what.as_str()))
+            .and_then(|i| i.properties().get(what))
             .map(|v| format!(" = {v:?}"))
             .unwrap_or_default();
         lines.push(format!("{at}.{what}{shown}"));

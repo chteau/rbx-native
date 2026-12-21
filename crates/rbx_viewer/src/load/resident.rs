@@ -363,6 +363,12 @@ struct Table<T> {
     /// How often each reference has already been asked again this load,
     /// against [`RETRIES`].
     retried: HashMap<AssetRef, u32>,
+    /// How many results have gone into `entries`, and that count with the
+    /// editables' generation at the last stale sweep: nothing turns stale
+    /// unless an editable moved on or a result came in, and a game moving a
+    /// thousand parts asks for every one's assets each frame.
+    added: u64,
+    swept: Option<(u64, u64)>,
 }
 
 impl<T> Default for Table<T> {
@@ -374,6 +380,8 @@ impl<T> Default for Table<T> {
             skipped: Vec::new(),
             retry: Vec::new(),
             retried: HashMap::new(),
+            added: 0,
+            swept: None,
         }
     }
 }
@@ -416,6 +424,7 @@ impl<T: Clone> Table<T> {
             .collect();
         if !missing.is_empty() {
             self.entries.extend(load(&missing));
+            self.added += 1;
         }
 
         let mut found = HashMap::new();
@@ -506,6 +515,7 @@ impl<T: Clone> Table<T> {
             _ => None,
         };
         self.entries.insert(reference.clone(), result);
+        self.added += 1;
         Some((reference, warning))
     }
 
@@ -534,6 +544,11 @@ impl<T: Clone> Table<T> {
     /// Drops what a script's editable object decoded to at a version it has
     /// since left, so a canvas painted every frame does not pile up copies.
     fn drop_stale_editables(&mut self) {
+        let now = (rbx_dom::editable::generation(), self.added);
+        if self.swept == Some(now) {
+            return;
+        }
+        self.swept = Some(now);
         self.entries
             .retain(|reference, _| !crate::textures::editable_stale(reference));
     }
