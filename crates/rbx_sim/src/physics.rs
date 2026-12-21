@@ -204,6 +204,11 @@ pub struct Shared {
     pub(crate) modules: HashMap<u64, Ref>,
     pub(crate) audio: crate::audio_api::Audio,
     pub(crate) terrain: crate::terrain::Terrain,
+    /// The fired `RocketPropulsion`s, each with whether it has reached its
+    /// target since.
+    pub(crate) rockets: HashMap<Ref, bool>,
+    /// Rockets that reached their target this frame, for `ReachedTarget`.
+    pub(crate) reached: Vec<Ref>,
 }
 
 /// What spatial queries read: the live DOM, the groups, the index.

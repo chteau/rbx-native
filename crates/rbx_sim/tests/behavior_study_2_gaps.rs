@@ -290,3 +290,50 @@ E("particles", function() local p = Instance.new("ParticleEmitter") return p.War
         "ok rbxassetid://136564188360271 rbxassetid://114817445425875"
     );
 }
+
+/// A fired `RocketPropulsion` flies its part to the target 30 studs away
+/// and holds it there against gravity, firing `ReachedTarget` once; it
+/// does nothing before `Fire()` and lets go after `Abort()` (Studio:
+/// `rocket_60 30.00,0,0`, after a small overshoot).
+#[test]
+fn rocket_propulsion_reaches_and_holds() {
+    let lines = run(
+        r#"
+local function part(props)
+    local p = Instance.new("Part")
+    for k, v in props do p[k] = v end
+    p.Parent = workspace
+    return p
+end
+local o = Vector3.new(0, 100, 0)
+local p = part({ Size = Vector3.new(2, 2, 2), Position = o })
+local tgt = part({ Anchored = true, Size = Vector3.new(1, 1, 1), Position = o + Vector3.new(30, 0, 0), CanCollide = false })
+local rp = Instance.new("RocketPropulsion")
+rp.Target = tgt
+rp.Parent = p
+local reached = 0
+rp.ReachedTarget:Connect(function() reached += 1 end)
+local function pos() local d = p.Position - o return string.format("%.2f,%.2f,%.2f", d.X, d.Y, d.Z) end
+task.wait(0.5)
+print("S|idle|" .. pos())
+p.Position = o
+p.AssemblyLinearVelocity = Vector3.zero
+rp:Fire()
+task.wait(3)
+print("S|held|" .. pos() .. " " .. reached .. " " .. #p:GetAttributes())
+rp:Abort()
+task.wait(0.5)
+print("S|aborted|" .. pos())
+"#,
+        4.5,
+        false,
+    );
+    let idle = numbers(value(&lines, "idle"));
+    assert!(idle[1] < -1.0, "falls before Fire: {idle:?}");
+    let held = numbers(value(&lines, "held"));
+    assert!((held[0] - 30.0).abs() < 0.05, "{held:?}");
+    assert!(held[1].abs() < 0.05 && held[2].abs() < 0.05, "{held:?}");
+    assert_eq!(&held[3..], [1.0, 0.0], "reached once, no attributes");
+    let aborted = numbers(value(&lines, "aborted"));
+    assert!(aborted[1] < -1.0, "falls after Abort: {aborted:?}");
+}
