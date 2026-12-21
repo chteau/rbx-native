@@ -39,8 +39,9 @@ pub(super) enum Wait {
     Ack(u64),
     /// play_start, until it reaches Running or falls back to Idle; `begun`
     /// once play_start has been called, so the Idle before it is not taken
-    /// for a failed start.
-    PlayStart { begun: bool },
+    /// for a failed start; `asked` once it was sent, which waits for a
+    /// Local Run that is still stopping, or play_start would refuse it.
+    PlayStart { begun: bool, asked: bool },
     /// screen_capture's steps.
     Capture(capture::Step),
     /// ui_check's thread.
@@ -204,9 +205,15 @@ impl Shell {
                     return request.answer(Some(reply));
                 }
                 PlayAction::Start => {
-                    self.mcp_play_start(cx);
+                    let asked = !self.local_run_stopping();
+                    if asked {
+                        self.mcp_play_start(cx);
+                    }
                     (
-                        Wait::PlayStart { begun: false },
+                        Wait::PlayStart {
+                            begun: false,
+                            asked,
+                        },
                         PLAY_DEADLINE,
                         "Start play hasn't finished yet",
                     )
@@ -277,7 +284,7 @@ impl Shell {
                 this.update(cx, |shell, cx| {
                     shell.play_start(window, cx);
                     for pending in &mut shell.mcp_jobs.pending {
-                        if let Wait::PlayStart { begun } = &mut pending.wait {
+                        if let Wait::PlayStart { begun, asked: true } = &mut pending.wait {
                             *begun = true;
                         }
                     }
@@ -323,7 +330,14 @@ impl Shell {
         match wait {
             Wait::Luau(reported) => reported.borrow().clone().map(text_outcome),
             Wait::Ack(id) => self.mcp_jobs.acks.remove(id).map(text_outcome),
-            Wait::PlayStart { begun } => match self.mcp_play_phase() {
+            Wait::PlayStart { asked, .. } if !*asked => {
+                if !self.local_run_stopping() {
+                    *asked = true;
+                    self.mcp_play_start(cx);
+                }
+                None
+            }
+            Wait::PlayStart { begun, .. } => match self.mcp_play_phase() {
                 Phase::Running => Some(text_outcome(Ok("Game Started".to_owned()))),
                 Phase::Idle if *begun => Some(Err(last_play_error(&self.output)
                     .unwrap_or_else(|| "Play did not start".to_owned()))),

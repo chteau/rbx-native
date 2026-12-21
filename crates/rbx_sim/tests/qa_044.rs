@@ -409,3 +409,186 @@ pps.PromptButtonHoldEnded:Connect(function() print("hold ended") end)
     assert_eq!(count("card true 72"), 1, "{out:#?}");
     assert_eq!(count("triggered Player1"), 1, "{out:#?}");
 }
+
+/// A Frame with `AutomaticSize` Y holding a Frame that is also `AutomaticSize`
+/// Y with a `UIListLayout`: the inner one grows with its items, and the outer
+/// one grows with it, as in Roblox.
+#[test]
+fn a_nested_automatic_size_grows_its_parent_too() {
+    let dom = place_with(
+        "",
+        r#"
+local gui = Instance.new("ScreenGui")
+local outer = Instance.new("Frame")
+outer.Size = UDim2.fromOffset(200, 0)
+outer.AutomaticSize = Enum.AutomaticSize.Y
+outer.Parent = gui
+local inner = Instance.new("Frame")
+inner.Size = UDim2.new(1, 0, 0, 0)
+inner.AutomaticSize = Enum.AutomaticSize.Y
+inner.Parent = outer
+Instance.new("UIListLayout").Parent = inner
+for i = 1, 3 do
+	local item = Instance.new("Frame")
+	item.Size = UDim2.new(1, 0, 0, 30)
+	item.Parent = inner
+end
+gui.Parent = game.Players.LocalPlayer.PlayerGui
+task.wait(0.2)
+print("sizes", inner.AbsoluteSize.Y, outer.AbsoluteSize.Y)
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
+    let out = lines(&mut session);
+    assert!(out.iter().any(|l| l == "sizes 90 90"), "{out:#?}");
+}
+
+/// `Lighting:GetSunDirection()` answers a Vector3 on both sides: noon at the
+/// tropic is straight up, 6:00 is due +X.
+#[test]
+fn the_sun_direction_is_a_vector_on_the_client_and_the_server() {
+    let probe = r#"
+local L = game:GetService("Lighting")
+L.GeographicLatitude = 23.5
+L.ClockTime = 12
+local noon = L:GetSunDirection()
+L.ClockTime = 6
+local dawn = L:GetSunDirection()
+print(SIDE, typeof(noon), math.round(noon.Y * 100), math.round(dawn.X * 100))
+"#;
+    let dom = place_with(
+        &probe.replace("SIDE", "'server'"),
+        &probe.replace("SIDE", "'client'"),
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(1.0);
+    let out = lines(&mut session);
+    for side in ["server", "client"] {
+        let line = format!("{side} Vector3 100 100");
+        assert!(out.contains(&line), "{out:#?}");
+    }
+}
+
+/// Code run from outside the game (MCP's execute_luau, the Command Bar
+/// during play) shares the game's `_G` and module cache, as Studio's
+/// command bar does: a module it requires is the game's very table.
+#[test]
+fn outside_code_shares_the_games_g_and_modules() {
+    let mut dom = place(
+        r#"
+local M = require(game.ReplicatedStorage.Tuning)
+_G.owner = "game"
+while not (M.tune == 5 and _G.seen) do
+	task.wait(0.05)
+end
+print("shared")
+"#,
+    );
+    let storage = service(&dom, "ReplicatedStorage");
+    let module = dom.new_instance("ModuleScript", "Tuning", Some(storage));
+    let _ = dom.set_property(
+        module,
+        "Source",
+        Variant::String("return { tune = 1 }".into()),
+    );
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.run_for(0.5);
+    let sim = session.sim(rbx_sim::Peer::Server).expect("a server");
+    let reported = sim.vm().start_reported(
+        "local M = require(game.ReplicatedStorage.Tuning) M.tune = 5 _G.seen = true return _G.owner",
+        "return function(v) return tostring(v) end",
+    );
+    session.run_for(0.5);
+    let answer = reported.borrow().clone();
+    assert_eq!(answer, Some(Ok("game".to_owned())));
+    let out = lines(&mut session);
+    assert!(out.iter().any(|l| l == "shared"), "{out:#?}");
+}
+
+/// Two 8.5 stud boxes whose corners touch leave no gap at all between them:
+/// a path from one side of that corner to the other goes around the boxes
+/// (or fails), never through the corner.
+#[test]
+fn a_path_never_squeezes_through_two_touching_corners() {
+    let dom = place(
+        r#"
+local floor = Instance.new("Part")
+floor.Anchored = true
+floor.Size = Vector3.new(120, 1, 120)
+floor.Position = Vector3.new(0, -0.5, 0)
+floor.Parent = workspace
+local corners = { Vector3.new(0, 0, 0), Vector3.new(0.3, 0, 0.6), Vector3.new(0.5, 0, 0.5), Vector3.new(964.37, 0, -224.81), Vector3.new(-0.21, 0, 0.77) }
+for _, c in corners do
+	local boxes = {}
+	for _, at in { Vector3.new(-4.25, 4.25, -4.25), Vector3.new(4.25, 4.25, 4.25) } do
+		local box = Instance.new("Part")
+		box.Anchored = true
+		box.Size = Vector3.new(8.5, 8.5, 8.5)
+		box.Position = c + at
+		box.Parent = workspace
+		table.insert(boxes, box)
+	end
+	floor.Position = c + Vector3.new(0, -0.5, 0)
+	local path = game:GetService("PathfindingService"):CreatePath({ AgentRadius = 2, AgentCanJump = false })
+	path:ComputeAsync(c + Vector3.new(-6, 0, 6), c + Vector3.new(6, 0, -6))
+	local through = false
+	for _, w in path:GetWaypoints() do
+		local p = w.Position - c
+		if math.abs(p.X) < 1.5 and math.abs(p.Z) < 1.5 then
+			through = true
+		end
+	end
+	print("path", path.Status.Name, through)
+	for _, box in boxes do
+		box:Destroy()
+	end
+end
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.run_for(2.0);
+    let out = lines(&mut session);
+    let paths: Vec<&String> = out.iter().filter(|l| l.starts_with("path ")).collect();
+    assert_eq!(paths.len(), 5, "{out:#?}");
+    assert!(paths.iter().all(|l| l.ends_with(" false")), "{out:#?}");
+}
+
+/// Escape reaches the game as Roblox delivers it while its menu takes the
+/// key: `InputBegan` fires, with gameProcessedEvent true.
+#[test]
+fn escape_reaches_the_game_processed() {
+    let dom = place_with(
+        "",
+        r#"
+game:GetService("UserInputService").InputBegan:Connect(function(input, processed)
+	if input.KeyCode == Enum.KeyCode.Escape then
+		print("escape", processed)
+	end
+end)
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(1.0);
+    for down in [true, false] {
+        session.input(
+            0,
+            rbx_sim::Input::Key {
+                code: "Escape".into(),
+                down,
+            },
+        );
+    }
+    session.run_for(0.5);
+    let out = lines(&mut session);
+    assert!(out.iter().any(|l| l == "escape true"), "{out:#?}");
+}
