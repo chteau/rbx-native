@@ -337,3 +337,35 @@ print("S|aborted|" .. pos())
     let aborted = numbers(value(&lines, "aborted"));
     assert!(aborted[1] < -1.0, "falls after Abort: {aborted:?}");
 }
+
+/// A label going from the default `Legacy` face to Arial is measured
+/// again: Studio fires `Font`, `FontFace` and `TextBounds`.
+#[test]
+fn a_font_change_moves_text_bounds() {
+    let lines = run_in(
+        with_local(
+            place(""),
+            r#"
+local sg = Instance.new("ScreenGui")
+sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+local lbl = Instance.new("TextLabel")
+lbl.Size = UDim2.fromOffset(200, 50)
+lbl.TextSize = 30
+lbl.RichText = true
+lbl.Text = "<b>Hi</b>"
+lbl.Parent = sg
+task.wait() task.wait()
+local seen = {}
+local c = lbl.Changed:Connect(function(n) seen[n] = true end)
+lbl.Font = Enum.Font.Arial
+task.wait() task.wait()
+c:Disconnect()
+local t = {} for k in seen do table.insert(t, k) end table.sort(t)
+print("S|font|" .. table.concat(t, ","))
+"#,
+        ),
+        1.0,
+        true,
+    );
+    assert_eq!(value(&lines, "font"), "Font,FontFace,TextBounds");
+}

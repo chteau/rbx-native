@@ -41,22 +41,37 @@ fn fitter() -> Option<Arc<dyn TextFitter>> {
     FITTER.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// How much larger than `TextSize` the `Legacy` face (a new label's
+/// default) draws: Studio's `GetTextSize` gives "Click me" 127x36 in
+/// `Legacy` at 24, as in Arimo at 36 (the renderer's `em.rs` has the same).
+const LEGACY_SCALE: f32 = 1.5;
+
 /// No typesetter: `TextService`'s measure (a coarse per-character estimate
-/// unless one was set) at `TextSize`, wrapped where the box wraps it.
+/// unless one was set) at `TextSize`, wrapped where the box wraps it. A
+/// scaled text is sized to its box, so it fits.
 fn estimate(properties: &rbx_dom::Properties, area: [f32; 2], scale: f32) -> ([f32; 2], bool) {
     let text = match properties.get("Text") {
         Some(Variant::String(text)) => text.as_str(),
         _ => "",
     };
+    // The face the renderer picks: `FontFace`, else the `Font` enum's.
+    let family = match (properties.get("FontFace"), properties.get("Font")) {
+        (Some(Variant::Font(font)), _) => Some(font.family.clone()),
+        (_, Some(&Variant::Enum(font))) => rbx_dom::Font::from_legacy(font).map(|f| f.family),
+        _ => None,
+    };
+    let legacy = family.is_none_or(|f| f.ends_with("fonts/families/LegacyArial.json"));
     let size = match properties.get("TextSize") {
         Some(Variant::Float32(size)) => *size,
         _ => 14.0,
-    } * scale;
+    } * scale
+        * if legacy { LEGACY_SCALE } else { 1.0 };
     let free_x = matches!(properties.get("AutomaticSize"), Some(Variant::Enum(1 | 3)));
     let wraps = matches!(properties.get("TextWrapped"), Some(Variant::Bool(true))) && !free_x;
     let area = area.map(|length| length * scale);
     let bounds = rbx_lua::server::measure_text(text, size, "", wraps.then_some(area[0]));
-    let fits = bounds[0] <= area[0] + 0.5 && bounds[1] <= area[1] + 0.5;
+    let fits = matches!(properties.get("TextScaled"), Some(Variant::Bool(true)))
+        || bounds[0] <= area[0] + 0.5 && bounds[1] <= area[1] + 0.5;
     (bounds, fits)
 }
 
