@@ -192,14 +192,21 @@ fn a_built_accessory_has_its_asset_types_accessory_type() {
     dress(
         &mut dom,
         rig,
-        &[worn_asset(1, 8, cap()), worn_asset(2, 41, cap()), worn_asset(3, 68, jacket)],
+        &[
+            worn_asset(1, 8, cap()),
+            worn_asset(2, 41, cap()),
+            worn_asset(3, 68, jacket),
+        ],
     );
     let mut types: Vec<Variant> = children_of(&dom, rig, "Accessory")
         .into_iter()
         .filter_map(|a| dom.get(a)?.properties().get("AccessoryType").cloned())
         .collect();
     types.sort_by_key(|v| format!("{v:?}"));
-    assert_eq!(types, [Variant::Enum(1), Variant::Enum(2), Variant::Enum(13)]);
+    assert_eq!(
+        types,
+        [Variant::Enum(1), Variant::Enum(2), Variant::Enum(13)]
+    );
 }
 
 #[test]

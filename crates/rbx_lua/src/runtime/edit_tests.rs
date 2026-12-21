@@ -227,7 +227,10 @@ fn load_asset_and_get_objects_download_the_asset() {
 fn create_humanoid_model_from_description_builds_in_edit() {
     crate::set_avatar_builder(std::sync::Arc::new(|description| {
         let root = description.root_refs()[0];
-        assert_eq!(description.get(root).unwrap().class(), "HumanoidDescription");
+        assert_eq!(
+            description.get(root).unwrap().class(),
+            "HumanoidDescription"
+        );
         let mut dom = WeakDom::new();
         let model = dom.new_instance("Model", "Built", None);
         dom.new_instance("Humanoid", "Humanoid", Some(model));

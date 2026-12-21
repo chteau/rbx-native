@@ -40,10 +40,16 @@ pub fn set_avatar_builder(builder: AvatarBuilder) {
 /// description under its `Humanoid`, as Studio's command bar gets.
 fn build_avatar(ctx: &Ctx, description: &Value) -> Result<Ref> {
     let description = crate::instance::instance_arg(description)?
-        .filter(|&d| ctx.dom().get(d).is_some_and(|i| i.class() == "HumanoidDescription"))
+        .filter(|&d| {
+            ctx.dom()
+                .get(d)
+                .is_some_and(|i| i.class() == "HumanoidDescription")
+        })
         .ok_or_else(|| mlua::Error::runtime("Argument 1 missing or nil"))?;
     let builder = AVATARS.get().ok_or_else(|| {
-        mlua::Error::runtime("CreateHumanoidModelFromDescription failed: avatars can't be built here")
+        mlua::Error::runtime(
+            "CreateHumanoidModelFromDescription failed: avatars can't be built here",
+        )
     })?;
     let mut alone = WeakDom::new();
     crate::plugin::loader::copy_tree(&ctx.dom(), description, &mut alone, None);

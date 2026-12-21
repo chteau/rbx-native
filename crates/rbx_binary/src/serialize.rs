@@ -775,7 +775,14 @@ mod tests {
 
         let reloaded = deserialize(&serialize(&dom).unwrap()).unwrap();
 
-        let got = |r: Ref| reloaded.get(r).unwrap().properties().get("BrickColor").cloned();
+        let got = |r: Ref| {
+            reloaded
+                .get(r)
+                .unwrap()
+                .properties()
+                .get("BrickColor")
+                .cloned()
+        };
         assert_eq!(got(handle), Some(Variant::BrickColor(21)));
         assert_eq!(
             got(head),
