@@ -109,14 +109,13 @@ struct LightingUniform {
 // is (see `shade` for why). Verified against the material-sample fixture
 // (scale 1, glossy) and marked.rbxl (scale 0, matte).
 const PLASTIC_SHININESS: f32 = 15.0;
-// How much of `spec_strength` the sun's own highlight takes, at
-// EnvironmentSpecularScale 0 and at 1. Fitted on the stage and material
-// fidelity scenes (M9): the real client's sun highlight is broad and about half
-// as strong as the reflection's dial, and does not vanish at scale 0, where
-// a small one is left (`default_lighting`). Refitted with the view-angle
-// Fresnel below (fidelity pass 4).
-const SUN_SPECULAR_AT_ZERO: f32 = 0.15;
-const SUN_SPECULAR_AT_FULL: f32 = 0.35;
+// How much of `spec_strength` the sun's own highlight takes. Fitted on the
+// stage and material fidelity scenes (M9): the real client's sun highlight is
+// broad and about half as strong as the reflection's dial. It does not follow
+// EnvironmentSpecularScale: in Studio the stage floor near the camera, looking
+// toward the sun, reads 145 at scale 1 and still 138 at scale 0 (`v_env0`),
+// where a highlight cut to half of this left it at 114.
+const SUN_SPECULAR: f32 = 0.35;
 // The strength itself is `lighting.calibration.y`, 0.28 unless the user has
 // recalibrated it (Studio Settings › Viewport › Advanced).
 const PLASTIC_ROUGHNESS: f32 = 0.25;
@@ -470,12 +469,10 @@ fn shade(surface: Surface) -> vec3<f32> {
         u32(max(lighting.locals.x, 0.0))
     );
 
-    // The sun's own highlight follows EnvironmentSpecularScale (`tuning.y`),
-    // the dial the environment reflection below is under, between the two
-    // fitted strengths: a place at scale 0 reads nearly matte, its flat colours
-    // unwashed, but keeps the small highlight the real client leaves there.
+    // Only the environment reflection follows EnvironmentSpecularScale
+    // (`tuning.y`); the sun's own highlight stays whole at every value.
     var color = surface.albedo * (direct + ambient + locals.diffuse)
-        + (specular * lighting.sun_color.rgb * mix(SUN_SPECULAR_AT_ZERO, SUN_SPECULAR_AT_FULL, lighting.tuning.y)
+        + (specular * lighting.sun_color.rgb * SUN_SPECULAR
             + locals.specular
             + environment * lighting.tuning.y * lighting.env_specular.x * surface.spec_strength
                 * env_fresnel(normal, to_eye))
