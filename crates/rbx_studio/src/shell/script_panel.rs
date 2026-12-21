@@ -21,8 +21,8 @@ use crate::script_editor::tabs::View;
 use crate::script_editor::{find, outline, source};
 
 use super::Shell;
-use crate::tokens;
 use crate::shortcuts::Command;
+use crate::tokens;
 
 impl Shell {
     /// The Script Editor panel. Reconciles every open tab against the DOM

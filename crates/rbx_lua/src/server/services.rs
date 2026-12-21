@@ -102,6 +102,13 @@ pub struct Creators {
 /// remembered).
 pub trait AssetOwners: Send + Sync + std::fmt::Debug {
     fn owners(&self, universe: u64) -> std::result::Result<Creators, String>;
+
+    /// Whether the signed-in user has asset `id` in their inventory, which
+    /// lets the place load a model someone else made. `None` when it can't
+    /// be known.
+    fn owns(&self, _id: u64) -> Option<bool> {
+        None
+    }
 }
 
 impl AssetOwners for Creators {
@@ -1854,15 +1861,39 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
     // `DOWNLOADS` under the answer's number), then made into a Model here.
     let r = runtime.clone();
     let download = lua.create_function(move |lua, id: i64| {
-        let source = r.config.borrow().assets.clone();
+        let config = r.config.borrow();
+        let source = config.assets.clone();
+        let owners = config.asset_owners.clone();
+        let (universe, cache_dir) = (config.game_id as u64, config.cache_dir.clone());
+        drop(config);
         let tape = crate::tape::of(lua);
         Ok(in_background_again(lua, &r, move || {
             let source = source.ok_or_else(|| "HTTP 0 (offline)".to_owned())?;
             let id = id.max(0) as u64;
-            let bytes = match tape {
-                Some(tape) => tape.asset(id, || source.fetch(id))?,
-                None => source.fetch(id)?,
+            let fetch = || {
+                let loadable = owners.is_none_or(|owners| {
+                    crate::editable::loadable(&*owners, universe, cache_dir, id)
+                });
+                if !loadable {
+                    return Err("Requester does not have permission for Asset.".to_owned());
+                }
+                source.fetch(id).map_err(|why| {
+                    if why.contains("HTTP 404") {
+                        return "Request asset was not found".to_owned();
+                    }
+                    why
+                })
             };
+            let bytes = match tape {
+                Some(tape) => tape.asset(id, fetch)?,
+                None => fetch()?,
+            };
+            if !matches!(
+                rbx_assets::sniff(&bytes),
+                rbx_assets::AssetKind::RobloxBinaryModel | rbx_assets::AssetKind::RobloxXmlModel
+            ) {
+                return Err("Asset is not trusted for this place".to_owned());
+            }
             let mut downloads = DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
             let token = downloads.keys().max().map_or(1, |k| k + 1);
             downloads.insert(token, bytes);

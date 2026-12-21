@@ -10,7 +10,7 @@ use crate::explorer::insert::incremented_name;
 use super::bundle::{Family, Piece};
 use super::cframe::{vec3, Cf};
 use super::layout::{Layout, PartSpec};
-use super::proportions::{r15_sizes, RigType, Scales, Sizes};
+use super::proportions::{block_size, r15_sizes, RigType, Scales, Sizes};
 use super::{animate, bundle, r15, r6, BodyColors, JointStyle, RigOptions};
 
 const PLASTIC: u32 = 256;
@@ -194,7 +194,7 @@ pub(crate) fn build_rig(dom: &mut WeakDom, options: &RigOptions, parent: Ref) ->
         set(dom, motor, "C1", Variant::CFrame(joint.c1.data()));
     }
 
-    if r15_rig && Family::of(scales.body_type) == Family::Mannequin {
+    if r15_rig && !options.block && Family::of(scales.body_type) == Family::Mannequin {
         super::bones::add(dom, model);
     }
     if let Some(&primary) = parts.get("HumanoidRootPart") {
@@ -208,6 +208,10 @@ pub(crate) fn build_rig(dom: &mut WeakDom, options: &RigOptions, parent: Ref) ->
 fn sizes_for(options: &RigOptions, scales: &Scales) -> Sizes {
     let mut sizes = r15_sizes(scales, options.shape);
     for (name, piece) in &options.pieces {
+        if piece.family == Family::Block {
+            sizes.insert(name.clone(), block_size(name, piece.init, scales));
+            continue;
+        }
         let (Some(stock), Some(size)) = (
             bundle::piece(options.family(), options.shape, name),
             sizes.get_mut(name),

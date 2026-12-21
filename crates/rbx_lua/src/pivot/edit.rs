@@ -62,15 +62,27 @@ pub fn reset(
 /// Clears `model`'s `PrimaryPart`, and, when it had one, puts its pivot
 /// back on the centre of its bounding box, as [`reset`] does:
 /// `studio/pivot-tools.md` has unassigning a `PrimaryPart` reset the pivot,
-/// where deleting the part ([`keep_pivots`]) leaves it be. The box is squared
-/// to the pivot the part gave it, which is the one on screen. Returns the
-/// value cleared.
+/// where deleting the part ([`keep_pivots`]) leaves it be. A model that
+/// never had a `WorldPivot` of its own still has none, and reads the centre
+/// of its box as before it had a `PrimaryPart`; one that had is given that
+/// centre, squared to the pivot the part gave it, which is the one on
+/// screen. Returns the value cleared.
 pub fn clear_primary_part(
     dom: &mut WeakDom,
     db: &ReflectionDatabase,
     model: Ref,
 ) -> Result<Option<Variant>, String> {
-    let was = primary_part(dom, db, model).and_then(|_| pivot(dom, db, model));
+    let stored = dom.get(model).is_some_and(|model| {
+        [WORLD_PIVOT, "WorldPivotData"].iter().any(|name| {
+            matches!(
+                model.properties().get(*name),
+                Some(Variant::CFrame(_) | Variant::OptionalCFrame(Some(_)))
+            )
+        })
+    });
+    let was = primary_part(dom, db, model)
+        .filter(|_| stored)
+        .and_then(|_| pivot(dom, db, model));
     let cleared = dom
         .remove_property(model, PRIMARY_PART)
         .map_err(|err| err.to_string())?;

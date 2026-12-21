@@ -16,6 +16,9 @@ use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// A world-aligned box: its centre and half extents.
+type Bounds = ([f32; 3], [f32; 3]);
+
 /// `Workspace.StreamingIntegrityMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Integrity {
@@ -87,7 +90,7 @@ pub(crate) struct Unit {
     pub root: Ref,
     pub kind: Kind,
     /// Its parts' world boxes: (centre, half extents).
-    pub boxes: Vec<([f32; 3], [f32; 3])>,
+    pub boxes: Vec<Bounds>,
 }
 
 fn is_part(db: &ReflectionDatabase, class: &str) -> bool {
@@ -148,7 +151,7 @@ fn position(dom: &WeakDom, r: Ref) -> Option<[f32; 3]> {
 }
 
 /// Part `r`'s world box: its centre and axis-aligned half extents.
-fn bounds(dom: &WeakDom, r: Ref) -> Option<([f32; 3], [f32; 3])> {
+fn bounds(dom: &WeakDom, r: Ref) -> Option<Bounds> {
     let props = dom.get(r)?.properties();
     let Some(Variant::CFrame(c)) = props.get("CFrame") else {
         return None;
@@ -174,7 +177,7 @@ pub(crate) fn units(
     player: Ref,
     characters: &HashSet<Ref>,
     persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
-    kept: &mut FxHashMap<Ref, Vec<([f32; 3], [f32; 3])>>,
+    kept: &mut FxHashMap<Ref, Vec<Bounds>>,
 ) -> Vec<Unit> {
     let mut out = Vec::new();
     let Some(ws) = workspace(dom) else {
@@ -232,7 +235,7 @@ fn model_boxes<'d>(
     dom: &'d WeakDom,
     model: Ref,
     is_part: &mut impl FnMut(&'d str) -> bool,
-) -> Vec<([f32; 3], [f32; 3])> {
+) -> Vec<Bounds> {
     let mut boxes = Vec::new();
     let mut inner = vec![model];
     while let Some(at) = inner.pop() {
@@ -521,7 +524,7 @@ impl Units {
         if !self.walked || self.characters != *characters {
             // A lone part's box is its own CFrame and Size: one that didn't
             // move keeps the box the last walk measured.
-            let mut kept: FxHashMap<Ref, Vec<([f32; 3], [f32; 3])>> = FxHashMap::default();
+            let mut kept: FxHashMap<Ref, Vec<Bounds>> = FxHashMap::default();
             for unit in std::mem::take(&mut self.units) {
                 if !self.moved.contains(&unit.root)
                     && dom.get(unit.root).is_some_and(|i| is_part(db, i.class()))

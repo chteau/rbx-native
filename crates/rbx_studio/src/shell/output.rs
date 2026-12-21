@@ -318,9 +318,17 @@ impl Shell {
             let mut previous: Option<&OutputEntry> = None;
             for (index, (entry, count)) in collapse_repeats(&entries).into_iter().enumerate() {
                 // A run's source is echoed once, above its first line.
-                let echo = entry.code
-                    && previous.is_none_or(|last| !last.code || last.run != entry.run);
-                rows = rows.child(rows::output_row(entry, count, echo, index, show, &self.output, cx));
+                let echo =
+                    entry.code && previous.is_none_or(|last| !last.code || last.run != entry.run);
+                rows = rows.child(rows::output_row(
+                    entry,
+                    count,
+                    echo,
+                    index,
+                    show,
+                    &self.output,
+                    cx,
+                ));
                 previous = Some(entry);
             }
             rows

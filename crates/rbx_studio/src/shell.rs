@@ -1224,7 +1224,8 @@ impl Shell {
             output_scroll: ScrollHandle::new(),
             viewport_scroll: ScrollHandle::new(),
             viewport_rows: Rc::default(),
-            output_search: cx.new(|cx| InputState::new(window, cx).placeholder(t!("output-filter-placeholder"))),
+            output_search: cx
+                .new(|cx| InputState::new(window, cx).placeholder(t!("output-filter-placeholder"))),
             lang: crate::i18n::generation(),
             roblox: roblox_publish::RobloxPublish::new(cx),
             close_prompt: false,

@@ -73,10 +73,12 @@ class Side:
         """A viewport shot from the fixed camera; returns the saved file."""
         if self.args.capture == "mcp" and self.client.has("screen_capture"):
             try:
-                data, mime = self.client.image(
-                    "screen_capture",
-                    {"capture_id": os.path.basename(path_stem), "camera_position": list(scenes.EYE), "look_at_position": list(scenes.TARGET)},
-                )
+                wanted = {"capture_id": os.path.basename(path_stem), "camera_position": list(scenes.EYE), "look_at_position": list(scenes.TARGET)}
+                # Newer Studios need to be told which datamodel to shoot.
+                schema = self.client.tools["screen_capture"].get("inputSchema") or {}
+                if "datamodel_type" in schema.get("properties", {}):
+                    wanted["datamodel_type"] = "Edit"
+                data, mime = self.client.image("screen_capture", wanted)
                 path = path_stem + (".png" if "png" in mime else ".jpg")
                 with open(path, "wb") as file:
                     file.write(data)

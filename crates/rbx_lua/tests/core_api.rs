@@ -94,6 +94,53 @@ fn model_bounds() {
     assert_eq!(out[2], "12.000");
 }
 
+/// With no `PrimaryPart` and no `WorldPivot`, Studio squares a model's box
+/// to the part covering the most ground, whatever order they came in; the
+/// numbers are Studio's own.
+#[test]
+fn a_model_without_a_primary_part_is_squared_to_its_widest_part() {
+    let out = lines(
+        r#"
+        local A = CFrame.new(0, 50, 0) * CFrame.Angles(0, 0, 0.3)
+        local C = CFrame.new(3, 52, 1) * CFrame.Angles(0.2, 0.4, 0)
+        local function part(cf, size)
+            local p = Instance.new("Part")
+            p.Size = size or Vector3.new(4, 1, 2)
+            p.CFrame = cf
+            return p
+        end
+        local function show(...)
+            local m = Instance.new("Model")
+            for _, p in { ... } do p.Parent = m end
+            local cf, s = m:GetBoundingBox()
+            print(string.format("%.3f %.3f %.3f | %.3f %.3f %.3f", s.X, s.Y, s.Z, cf.X, cf.Y, cf.Z))
+            return m
+        end
+        show(part(A))
+        show(part(A), part(C))
+        show(part(C), part(A))
+        show(part(A, Vector3.new(6, 1, 2)), part(C))
+        local m = show(part(A), part(C))
+        m.PrimaryPart = m:GetChildren()[1]
+        print(string.format("%.3f", m:GetExtentsSize().X))
+        m.PrimaryPart = nil
+        print(string.format("%.3f", m:GetExtentsSize().X))
+        "#,
+    );
+    assert_eq!(
+        out,
+        [
+            "4.000 1.000 2.000 | 0.000 50.000 0.000",
+            "6.823 3.905 4.389 | 1.235 50.686 0.172",
+            "6.823 3.905 4.389 | 1.235 50.686 0.172",
+            "7.725 4.195 4.706 | 0.757 50.538 0.172",
+            "6.823 3.905 4.389 | 1.235 50.686 0.172",
+            "7.725",
+            "6.823",
+        ]
+    );
+}
+
 #[test]
 fn part_queries_and_non_models() {
     let out = lines(

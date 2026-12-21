@@ -126,6 +126,7 @@ pub(crate) fn options_for(
 ) -> RigOptions {
     let rig_type = rig_type.unwrap_or_else(|| own_type(avatar));
     let mut options = RigOptions::new(rig_type, BodyShape::Masculine, BodyScale::Classic, joints);
+    options.wear_block_body();
     let s = &avatar.scales;
     options.set_scales(Scales {
         height: s.height as f32,

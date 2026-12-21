@@ -548,12 +548,7 @@ fn yaw_of(c: &CFrameData) -> f64 {
 /// How far under the root's centre, in its own space, the hips are: the
 /// mean of the LowerTorso's `LeftHipRigAttachment` and
 /// `RightHipRigAttachment`, `None` without them.
-fn hip_depth(
-    dom: &WeakDom,
-    db: &ReflectionDatabase,
-    model: Ref,
-    root: &CFrameData,
-) -> Option<f64> {
+fn hip_depth(dom: &WeakDom, db: &ReflectionDatabase, model: Ref, root: &CFrameData) -> Option<f64> {
     let torso = children_named(dom, model, "LowerTorso")?;
     let torso_cf = cframe(dom, db, torso)?;
     let to_root = inverse(root);
@@ -572,6 +567,15 @@ fn hip_depth(
         depths.push(-f64::from(at.position.y));
     }
     (!depths.is_empty()).then(|| depths.iter().sum::<f64>() / depths.len() as f64)
+}
+
+/// Half the depth of the upper leg: the thighs rest on the seat, so that is
+/// how far over it the hips sit (Studio's default R15, 0.9727 deep there,
+/// sits 0.48635 up). `None` on a rig without one.
+fn thigh_radius(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> Option<f64> {
+    let leg = children_named(dom, model, "LeftUpperLeg")
+        .or_else(|| children_named(dom, model, "RightUpperLeg"))?;
+    Some(vector(dom, db, leg, "Size")[2] / 2.0)
 }
 
 fn children_named(dom: &WeakDom, parent: Ref, name: &str) -> Option<Ref> {
@@ -598,6 +602,12 @@ fn descendants(dom: &WeakDom, root: Ref) -> Vec<Ref> {
 
 fn is_joint(db: &ReflectionDatabase, class: &str) -> bool {
     db.is_subclass_of(class, "JointInstance") || class == "WeldConstraint"
+}
+
+/// An upgraded rig's `AnimationConstraint`s go with the joints; its ball
+/// sockets stay (Studio: 15 and 14 before `Health` 0, 0 and 14 after).
+fn breaks_on_death(db: &ReflectionDatabase, class: &str) -> bool {
+    is_joint(db, class) || class == "AnimationConstraint"
 }
 
 fn has_neck(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> bool {
@@ -917,6 +927,7 @@ impl Humanoids {
                         self.health_written(dom, db, humanoid, "Health");
                     }
                     self.events.push(signal(humanoid, "Died", Vec::new()));
+                    self.fall_apart(dom, db, humanoid);
                 }
             }
         }
@@ -1108,7 +1119,7 @@ impl Humanoids {
         let Some(c) = self.characters.get(&id) else {
             return;
         };
-        let (model, state, had_neck) = (c.model, c.state, c.had_neck);
+        let (state, had_neck) = (c.state, c.had_neck);
         if state == State::Dead {
             // A dead humanoid's Health goes back to 0 (HumanoidHealth
             // `health:50@91 health:0@91`).
@@ -1141,6 +1152,15 @@ impl Humanoids {
         if let Some(c) = self.characters.get_mut(&id) {
             c.died_at = Some(frame);
         }
+        self.fall_apart(dom, db, id);
+    }
+
+    /// What a death does to the body, on every peer whichever one saw it
+    /// first: the limbs collide again and the joints go.
+    fn fall_apart(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref) {
+        let Some(model) = self.characters.get(&id).map(|c| c.model) else {
+            return;
+        };
         // The limbs collide again once dead (`AvatarCollisionRules.
         // BodyPartsCollidableOnDeath`, true by default; HumanoidDeath: every
         // part reads CanCollide true after Died, and an unbroken body
@@ -1163,7 +1183,7 @@ impl Humanoids {
         }
         if flag(dom, db, id, "BreakJointsOnDeath") {
             for r in descendants(dom, model) {
-                if dom.get(r).is_some_and(|i| is_joint(db, i.class())) {
+                if dom.get(r).is_some_and(|i| breaks_on_death(db, i.class())) {
                     self.destroy.push(r);
                 }
             }
@@ -1676,7 +1696,8 @@ impl Humanoids {
             ..identity()
         };
         let c0 = translated(turned, [0.0, up, 0.0]);
-        let drop = hip_depth(dom, db, c.model, &root_cf).map_or(0.5, |d| d + 0.5);
+        let drop = hip_depth(dom, db, c.model, &root_cf)
+            .map_or(0.5, |d| d + thigh_radius(dom, db, c.model).unwrap_or(0.5));
         let c1 = translated(turned, [0.0, -drop as f32, 0.0]);
         let target = mul(&mul(&seat_cf, &c0), &inverse(&c1));
         let delta = mul(&target, &inverse(&root_cf));

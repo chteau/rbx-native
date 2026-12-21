@@ -141,8 +141,13 @@ class McpClient:
             return wanted
         if not self.has("list_roblox_studios"):
             return None
-        text = self.text("list_roblox_studios", timeout=30)
-        ids = studio_ids(text)
+        # Studio's server lists nothing for its first seconds, until the open
+        # editors have found it.
+        for _ in range(15):
+            ids = studio_ids(self.text("list_roblox_studios", timeout=30))
+            if ids:
+                break
+            time.sleep(1)
         if len(ids) == 1:
             self.studio_id = ids[0]
         elif len(ids) > 1:

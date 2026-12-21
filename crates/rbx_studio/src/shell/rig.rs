@@ -121,6 +121,9 @@ pub(crate) struct RigOptions {
     pub(crate) colors: BodyColors,
     /// The R15 body meshes; a player's own packages replace stock entries.
     pieces: bundle::Pieces,
+    /// Unset body parts are Roblox's block body whatever the body scale, as
+    /// on a player's avatar or a `HumanoidDescription`, not the preset's.
+    block: bool,
     /// Where the soles of the feet stand.
     pub(crate) feet: V3,
 }
@@ -142,6 +145,7 @@ impl RigOptions {
             scales: None,
             colors: BodyColors::default(),
             pieces: bundle::stock(family, shape),
+            block: false,
             feet: [0.; 3],
         }
     }
@@ -156,7 +160,7 @@ impl RigOptions {
             BodyScale::Classic,
             JointStyle::Motor6D,
         );
-        options.pieces = bundle::stock(bundle::Family::Block, BodyShape::Masculine);
+        options.wear_block_body();
         options.colors = BodyColors {
             head: RIG_BUILDER_GREY,
             torso: RIG_BUILDER_GREY,
@@ -186,7 +190,17 @@ impl RigOptions {
     /// Sets the scales and swaps the stock parts for the family they call for.
     pub(crate) fn set_scales(&mut self, scales: Scales) {
         self.scales = Some(scales);
-        self.pieces = bundle::stock(self.family(), self.shape);
+        self.pieces = if self.block {
+            bundle::stock(bundle::Family::Block, self.shape)
+        } else {
+            bundle::stock(self.family(), self.shape)
+        };
+    }
+
+    /// Dresses the rig in the block body, and keeps it across scales.
+    pub(crate) fn wear_block_body(&mut self) {
+        self.block = true;
+        self.pieces = bundle::stock(bundle::Family::Block, self.shape);
     }
 
     fn family(&self) -> bundle::Family {

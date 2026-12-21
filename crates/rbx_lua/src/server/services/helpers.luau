@@ -181,6 +181,10 @@ function PLAYERS.CreateHumanoidModelFromUserIdAsync(self, id)
 	return self:CreateHumanoidModelFromDescription(self:GetHumanoidDescriptionFromUserId(userId(id)))
 end
 
+function PLAYERS.CreateHumanoidModelFromUserId(self, id)
+	return self:CreateHumanoidModelFromUserIdAsync(id)
+end
+
 function PLAYERS.GetCharacterAppearanceInfoAsync(_, id)
 	userId(id)
 	return { assets = {}, bodyColors = {}, scales = {}, playerAvatarType = "R15", emotes = {} }

@@ -132,14 +132,24 @@ pub(super) fn output_row(
 
     let body = if echo {
         // Studio echoes what was run before what it said.
-        v_flex().flex_1().min_w_0().child(
-            h_flex()
-                .min_w_0()
-                .gap(px(6.))
-                .child(div().flex_none().text_color(tokens::text_muted()).child(">"))
-                .child(div().min_w_0().truncate().child(source_text(entry, cx))),
-        )
-        .when(tables || !entry.label().is_empty(), |this| this.child(first))
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(
+                h_flex()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(tokens::text_muted())
+                            .child(">"),
+                    )
+                    .child(div().min_w_0().truncate().child(source_text(entry, cx))),
+            )
+            .when(tables || !entry.label().is_empty(), |this| {
+                this.child(first)
+            })
     } else {
         v_flex().flex_1().min_w_0().child(first)
     };

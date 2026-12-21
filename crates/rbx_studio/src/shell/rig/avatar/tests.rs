@@ -198,15 +198,15 @@ fn a_built_accessory_has_its_asset_types_accessory_type() {
             worn_asset(3, 68, jacket),
         ],
     );
-    let mut types: Vec<Variant> = children_of(&dom, rig, "Accessory")
+    let mut types: Vec<u32> = children_of(&dom, rig, "Accessory")
         .into_iter()
-        .filter_map(|a| dom.get(a)?.properties().get("AccessoryType").cloned())
+        .filter_map(|a| match dom.get(a)?.properties().get("AccessoryType")? {
+            Variant::Enum(kind) => Some(*kind),
+            _ => None,
+        })
         .collect();
-    types.sort_by_key(|v| format!("{v:?}"));
-    assert_eq!(
-        types,
-        [Variant::Enum(1), Variant::Enum(2), Variant::Enum(13)]
-    );
+    types.sort_unstable();
+    assert_eq!(types, [1, 2, 13]);
 }
 
 #[test]
@@ -1079,4 +1079,53 @@ fn a_dynamic_head_wears_its_own_face_not_a_classic_one() {
         dom.get(face).unwrap().properties().get("Texture"),
         Some(&uri("rbxassetid://144080495"))
     );
+}
+
+/// Body parts an avatar leaves unset are the block body at every body
+/// scale, sized as Studio's `CreateHumanoidModelFromDescription` sizes them.
+#[test]
+fn unset_parts_are_the_block_body_at_studios_sizes() {
+    // Body type, proportion, height, width, then Studio's `HipHeight` and
+    // the UpperTorso, LeftHand and LeftLowerLeg sizes.
+    #[rustfmt::skip]
+    let cases: [([f64; 4], f32, [V3; 3]); 5] = [
+        ([0., 0., 1., 1.], 2.0, [[2., 1.6, 1.], [1., 0.3001, 1.], [1., 1.1931, 1.]]),
+        ([0.3, 1., 1., 1.], 2.1924, [[1.9432, 1.698, 1.004], [0.9843, 0.3158, 1.0283], [0.9928, 1.3007, 0.9728]]),
+        ([0.6, 0., 1., 1.], 2.5711, [[2.0396, 1.8966, 1.084], [1.0396, 0.3314, 1.1386], [1.0138, 1.5553, 1.0138]]),
+        ([1., 1., 1., 1.], 2.6414, [[1.8107, 1.9268, 1.0133], [0.9476, 0.3523, 1.0942], [0.9761, 1.5516, 0.9093]]),
+        ([0., 0., 1.05, 0.9], 2.1, [[1.8, 1.68, 1.], [0.9, 0.3151, 1.], [0.9, 1.2528, 1.]]),
+    ];
+    for ([body_type, proportion, height, width], hip, sizes) in cases {
+        let mut avatar = avatar_r15();
+        avatar.assets.clear();
+        avatar.scales.body_type = body_type;
+        avatar.scales.proportion = proportion;
+        avatar.scales.height = height;
+        avatar.scales.width = width;
+        avatar.scales.depth = 1.;
+        avatar.scales.head = 1.;
+        let (dom, rig, _) = rig_of(&avatar);
+        for (name, want) in ["UpperTorso", "LeftHand", "LeftLowerLeg"].iter().zip(sizes) {
+            let part = child_named(&dom, rig, name).unwrap();
+            let Some(Variant::Vector3(got)) = dom.get(part).unwrap().properties().get("size")
+            else {
+                panic!("{name} has no size");
+            };
+            for (got, want) in [got.x, got.y, got.z].iter().zip(want) {
+                assert!(
+                    (got - want).abs() < 5e-4,
+                    "{name} at {body_type}: {got} for {want}"
+                );
+            }
+        }
+        let humanoid = child_named(&dom, rig, "Humanoid").unwrap();
+        let Some(Variant::Float32(got)) = dom.get(humanoid).unwrap().properties().get("HipHeight")
+        else {
+            panic!("no HipHeight");
+        };
+        assert!(
+            (got - hip).abs() < 2e-3,
+            "HipHeight at {body_type}: {got} for {hip}"
+        );
+    }
 }

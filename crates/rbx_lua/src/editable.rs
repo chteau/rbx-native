@@ -5,6 +5,7 @@
 //! `Content::Object` a property holds.
 
 mod assets;
+pub(crate) use assets::loadable;
 pub(crate) mod budget;
 pub(crate) mod image;
 pub(crate) mod mesh;

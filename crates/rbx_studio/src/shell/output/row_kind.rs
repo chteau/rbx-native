@@ -86,7 +86,6 @@ impl RowKind {
 mod tests {
     use std::time::Duration;
 
-    
     use super::{format_timestamp, RowColor, RowKind, UNIX_EPOCH};
     use crate::command_bar::Feedback;
 

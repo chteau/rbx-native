@@ -4,6 +4,8 @@
 //! place may use (the EditableAssets golden's `roblox_mesh`), while
 //! `CreateMeshPartAsync` may use any mesh.
 
+use std::path::PathBuf;
+
 use mlua::{Lua, Result, Value};
 use rbx_assets::AssetRef;
 use rbx_dom::editable::lock;
@@ -11,40 +13,81 @@ use rbx_dom::editable::lock;
 use super::image::{self, LuaEditableImage};
 use super::mesh::{self, MeshData};
 use super::{target, Env, Target};
+use crate::server::AssetOwners;
 
 pub(super) fn error(message: impl Into<String>) -> mlua::Error {
     mlua::Error::runtime(message.into())
 }
 
-/// Whether the place may open asset `id` as an editable: its creator has
-/// to be one of the env's owners. Studio can't load an asset with no
-/// network at all, so offline an asset whose creator was never looked up
-/// (nothing kept under the cache) fails as a download would.
-fn permitted(env: &Env, id: u64) -> std::result::Result<(), Failure> {
-    let Some(owners) = &env.owners else {
-        return Ok(());
-    };
-    let info = match crate::server::product_info(id as i64, "Asset", env.cache_dir.clone()) {
+/// Who made asset `id`: one of the place's owners, or someone else (their
+/// id). `None` when that can't be told: an unknown asset, which the
+/// download reports itself. Studio can't load an asset with no network at
+/// all, so offline an asset whose creator was never looked up (nothing kept
+/// under the cache) fails as a download would.
+fn maker(
+    owners: &dyn AssetOwners,
+    universe: u64,
+    cache_dir: Option<PathBuf>,
+    id: u64,
+) -> std::result::Result<Option<Maker>, Failure> {
+    let info = match crate::server::product_info(id as i64, "Asset", cache_dir) {
         Ok(info) => info,
         Err(why) if rbx_net::is_offline_message(&why) => return Err(Failure::Other),
-        // An unknown asset: the download says what's wrong.
-        Err(_) => return Ok(()),
+        Err(_) => return Ok(None),
     };
     let creator = &info["Creator"];
     let Some(creator_id) = creator["CreatorTargetId"]
         .as_u64()
         .or_else(|| creator["Id"].as_u64())
     else {
+        return Ok(None);
+    };
+    let owners = owners.owners(universe).map_err(|_| Failure::Other)?;
+    let group = creator["CreatorType"].as_str() == Some("Group");
+    let allowed = if group { &owners.groups } else { &owners.users };
+    Ok(Some(if allowed.contains(&creator_id) {
+        Maker::Owner
+    } else if !group && creator_id == ROBLOX {
+        Maker::Roblox
+    } else {
+        Maker::Other
+    }))
+}
+
+enum Maker {
+    Owner,
+    Roblox,
+    Other,
+}
+
+/// Roblox's own user id, whose models every place may load.
+const ROBLOX: u64 = 1;
+
+/// Whether the place may open asset `id` as an editable: its creator has
+/// to be one of the env's owners.
+fn permitted(env: &Env, id: u64) -> std::result::Result<(), Failure> {
+    let Some(owners) = &env.owners else {
         return Ok(());
     };
-    let owners = owners.owners(env.universe).map_err(|_| Failure::Other)?;
-    let allowed = match creator["CreatorType"].as_str() {
-        Some("Group") => &owners.groups,
-        _ => &owners.users,
-    };
-    match allowed.contains(&creator_id) {
-        true => Ok(()),
-        false => Err(Failure::Denied),
+    match maker(&**owners, env.universe, env.cache_dir.clone(), id)? {
+        Some(Maker::Roblox | Maker::Other) => Err(Failure::Denied),
+        Some(Maker::Owner) | None => Ok(()),
+    }
+}
+
+/// Whether `LoadAsset` may load model `id`: made by one of the place's
+/// owners or by Roblox, or in their inventory. Anyone else's fails in
+/// Studio however public it is; what can't be looked up is left to the
+/// download.
+pub(crate) fn loadable(
+    owners: &dyn AssetOwners,
+    universe: u64,
+    cache_dir: Option<PathBuf>,
+    id: u64,
+) -> bool {
+    match maker(owners, universe, cache_dir, id) {
+        Ok(Some(Maker::Other)) => owners.owns(id) != Some(false),
+        _ => true,
     }
 }
 

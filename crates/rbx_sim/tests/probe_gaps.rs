@@ -136,10 +136,10 @@ print("client", shown, table.concat(names, ", "))
     );
 }
 
-/// A rig with hip rig attachments sits with its hips half a stud over the
-/// seat: Studio's default R15 (hips 0.986 under the root) gets a SeatWeld
-/// C1 of 1.486 down and its root 1.986 over the seat's centre. One without
-/// them keeps the 0.5 the HumanoidSeat golden has.
+/// A rig with hip rig attachments rests its thighs on the seat: Studio's
+/// default R15 (hips 1 under the root, upper legs 0.9727 deep) gets a
+/// SeatWeld C1 of 1.486 down and its root 1.986 over the seat's centre. One
+/// without them keeps the 0.5 the HumanoidSeat golden has.
 #[test]
 fn a_seated_rig_sits_on_its_hips() {
     let out = run(
@@ -155,8 +155,10 @@ local function sit(hips, x)
 		for _, side in { -1, 1 } do
 			local a = Instance.new("Attachment")
 			a.Name = if side < 0 then "LeftHipRigAttachment" else "RightHipRigAttachment"
-			a.Position = Vector3.new(side * 0.5, -0.186, 0)
+			a.Position = Vector3.new(side * 0.5, -0.2, 0)
 			a.Parent = model.LowerTorso
+			local leg = if side < 0 then model.LeftUpperLeg else model.RightUpperLeg
+			leg.Size = Vector3.new(leg.Size.X, leg.Size.Y, 0.9727)
 		end
 	end
 	task.wait(0.5)
@@ -172,8 +174,14 @@ sit(true, 20)
         ),
         3.0,
     );
-    assert!(out.iter().any(|l| l == "seat false -0.500 1.000"), "{out:#?}");
-    assert!(out.iter().any(|l| l == "seat true -1.486 1.986"), "{out:#?}");
+    assert!(
+        out.iter().any(|l| l == "seat false -0.500 1.000"),
+        "{out:#?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "seat true -1.486 1.986"),
+        "{out:#?}"
+    );
 }
 
 /// `MoveTo` 30 studs off at WalkSpeed 16: `MoveToFinished(true)` after
@@ -200,11 +208,48 @@ print(string.format("finished %s %.2f %.2f", tostring(finished[1]), finished[2],
         ),
         6.0,
     );
-    let line = out.iter().find(|l| l.starts_with("finished ")).expect("MoveToFinished");
+    let line = out
+        .iter()
+        .find(|l| l.starts_with("finished "))
+        .expect("MoveToFinished");
     let fields: Vec<&str> = line.split(' ').collect();
     let after: f64 = fields[2].parse().unwrap();
     let short: f64 = fields[3].parse().unwrap();
     assert_eq!(fields[1], "true", "{line}");
     assert!((after - 1.85).abs() < 0.05, "{line}");
     assert!((short - 0.677).abs() < 0.1, "{line}");
+}
+
+/// A character its client simulates loses its joints on the server too:
+/// the client's `Dead` can get there before the server's own look at
+/// `Health`. Studio reads 0 joints one frame after `Health = 0`.
+#[test]
+fn a_client_owned_character_loses_its_joints_on_death() {
+    let dom = place(&with_harness(
+        r#"
+Harness.floor(Vector3.zero, Vector3.new(200, 2, 200))
+local player = game:GetService("Players").PlayerAdded:Wait()
+local model, humanoid, root = Harness.character(Vector3.new(12, 0, 0), "R15")
+root:SetNetworkOwner(player)
+task.wait(1)
+local function motors()
+	local n = 0
+	for _, d in model:GetDescendants() do
+		if d:IsA("Motor6D") then n += 1 end
+	end
+	return n
+end
+print("owner", root:GetNetworkOwner() == player, motors())
+humanoid.Health = 0
+task.wait(0.5)
+print("dead", humanoid:GetState().Name, motors(), model.LeftHand.CanCollide)
+"#,
+    ));
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(3.0);
+    let out = lines(&mut session);
+    assert!(out.iter().any(|l| l == "owner true 15"), "{out:#?}");
+    assert!(out.iter().any(|l| l == "dead Dead 0 true"), "{out:#?}");
 }

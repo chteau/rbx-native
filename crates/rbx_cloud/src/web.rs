@@ -198,12 +198,20 @@ pub(crate) mod serve {
         (root, served)
     }
 
-    /// Whether `seen` holds the whole head and as much body as it announced.
+    /// Whether `seen` holds the whole head and as much body as it announced,
+    /// or the last chunk of one sent in chunks (an upload's form), which
+    /// can come in after the head.
     fn request_done(seen: &[u8]) -> bool {
         let text = String::from_utf8_lossy(seen);
         let Some((head, body)) = text.split_once("\r\n\r\n") else {
             return false;
         };
+        if head
+            .to_lowercase()
+            .contains("\r\ntransfer-encoding: chunked")
+        {
+            return body.ends_with("0\r\n\r\n");
+        }
         let length = head
             .lines()
             .find_map(|line| {

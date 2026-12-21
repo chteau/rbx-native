@@ -70,7 +70,13 @@ impl Shell {
             current.label(),
             current != OutputFilter::All,
         );
-        menu::dropdown(self, MenuId::OutputLevel, chrome::Trigger::new(trigger), items, cx)
+        menu::dropdown(
+            self,
+            MenuId::OutputLevel,
+            chrome::Trigger::new(trigger),
+            items,
+            cx,
+        )
     }
 
     /// Studio's "All Contexts" select: Edit, Server, Client, User Plugin.

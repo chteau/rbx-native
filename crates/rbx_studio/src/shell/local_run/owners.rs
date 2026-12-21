@@ -19,6 +19,8 @@ const FRESH: Duration = Duration::from_secs(300);
 #[derive(Debug, Default)]
 pub(in crate::shell) struct StudioOwners {
     known: Mutex<HashMap<u64, (Instant, Creators)>>,
+    /// Which assets the user has in their inventory.
+    owned: Mutex<HashMap<u64, (Instant, bool)>>,
     /// Where answers are kept; `None` keeps them in memory only.
     file: Option<PathBuf>,
 }
@@ -30,6 +32,7 @@ pub(in crate::shell) fn shared() -> Arc<StudioOwners> {
         .get_or_init(|| {
             Arc::new(StudioOwners {
                 known: Mutex::default(),
+                owned: Mutex::default(),
                 file: cache_dir().map(|dir| dir.join("asset-owners.json")),
             })
         })
@@ -103,6 +106,22 @@ impl AssetOwners for StudioOwners {
                 .map_err(|e| e.to_string())
         })
     }
+
+    fn owns(&self, id: u64) -> Option<bool> {
+        let known = |owned: &HashMap<u64, (Instant, bool)>| {
+            owned
+                .get(&id)
+                .filter(|(at, _)| at.elapsed() < FRESH)
+                .map(|(_, owns)| *owns)
+        };
+        if let Some(owns) = known(&self.owned.lock().unwrap_or_else(|e| e.into_inner())) {
+            return Some(owns);
+        }
+        let owns = rbx_cloud::Client::signed_in().owns_asset(id).ok()?;
+        let mut owned = self.owned.lock().unwrap_or_else(|e| e.into_inner());
+        owned.insert(id, (Instant::now(), owns));
+        Some(owns)
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +137,7 @@ mod tests {
     fn owners(file: PathBuf) -> StudioOwners {
         StudioOwners {
             known: Mutex::default(),
+            owned: Mutex::default(),
             file: Some(file),
         }
     }
