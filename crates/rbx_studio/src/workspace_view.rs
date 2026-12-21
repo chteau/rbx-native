@@ -34,6 +34,7 @@ mod presence;
 mod pump;
 mod quality;
 mod readout;
+mod reopen;
 mod repaint;
 mod scroll;
 mod stats;

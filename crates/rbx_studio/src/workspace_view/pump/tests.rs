@@ -155,3 +155,58 @@ fn each_line_layer_keeps_its_own_latest_list() {
 fn nothing_queued_folds_to_nothing() {
     assert!(coalesce(Vec::new()).is_empty());
 }
+
+/// A pump on wgpu's no-op device, for an empty place.
+fn undrawn_pump() -> super::Pump {
+    let path = std::env::temp_dir().join(format!(
+        "rbxstudio-pump-{}-{:?}.rbxlx",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(
+        &path,
+        "<roblox version=\"4\"><Item class=\"Workspace\" referent=\"RBX0\">\
+         <Properties><string name=\"Name\">Workspace</string></Properties></Item></roblox>",
+    )
+    .unwrap();
+    let viewer = rbx_viewer::Headless::load_undrawn(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let mut dom = rbx_dom::WeakDom::new();
+    let data_model = dom.new_instance("DataModel", "DataModel", None);
+    dom.new_instance("Workspace", "Workspace", Some(data_model));
+    super::Pump::spawn(viewer, dom, INTERVAL, rbx_viewer::QualityLevel::default())
+}
+
+/// A panic mid-frame used to end the render thread, after which every
+/// capture answered "the viewport is closed" until the editor restarted.
+#[test]
+fn a_frame_that_panics_rebuilds_the_scene_and_captures_still_answer() {
+    let pump = undrawn_pump();
+    pump.resize((8, 8));
+    pump.commands.send(Command::Panic).unwrap();
+    // One queued in the same batch as the panic goes with it.
+    let _ = pump.capture(None).recv_timeout(Duration::from_secs(120));
+    let answer = pump.capture(None).recv_timeout(Duration::from_secs(120));
+
+    let closed = t!("misc12-capture-closed").to_string();
+    assert!(
+        answer
+            .as_ref()
+            .is_ok_and(|captured| captured.as_ref().err() != Some(&closed)),
+        "{answer:?}"
+    );
+    assert!(pump.alive());
+}
+
+/// What `WorkspaceView::reopen` goes by.
+#[test]
+fn a_stopped_thread_is_no_longer_alive() {
+    let pump = undrawn_pump();
+    assert!(pump.alive());
+    pump.commands.send(Command::Stop).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while pump.alive() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!pump.alive());
+}

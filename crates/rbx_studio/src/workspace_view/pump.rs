@@ -13,6 +13,7 @@
 //! what an editor sits doing; and it sleeps outright once the panel is not
 //! visible, which is what keeps a backgrounded view free.
 
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
@@ -64,6 +65,9 @@ pub(crate) type TerrainChunks = Vec<(rbx_terrain::ChunkKey, Option<Box<[rbx_terr
 pub(crate) type Captured = Result<(u32, u32, Vec<u8>), String>;
 
 enum Command {
+    /// Panics on the render thread, as a bug hit mid-frame would.
+    #[cfg(test)]
+    Panic,
     Input(CameraInput),
     /// A running game's motion comes straight from its session thread
     /// from here on (`None`: no longer), see [`feed`].
@@ -510,6 +514,14 @@ impl Pump {
         let _ = self.commands.send(Command::Refetch);
     }
 
+    /// Whether the thread is still there to draw: it ends once the view is
+    /// dropped, or when a scene it had to rebuild could not be.
+    pub(super) fn alive(&self) -> bool {
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+    }
+
     /// The next message waiting, without ever blocking the UI thread.
     pub(super) fn poll(&self) -> Option<Ready> {
         let ready = self.ready.try_recv().ok()?;
@@ -617,202 +629,228 @@ fn run(
     let mut held = Vec::new();
 
     loop {
-        let wait = (idle && held.is_empty()).then_some(if visible { interval } else { IDLE_WAIT });
-        if !drain(
-            commands,
-            Rendering {
-                viewer: &mut viewer,
-                mirror: &mut mirror,
-                joints: &mut joints,
-                quality: &mut quality,
-                size: &mut size,
-                visible: &mut visible,
-                rebuilt: &mut rebuilt,
-                scrolls: &mut scrolls,
-                interval: &mut interval,
-                canvas: &mut canvas,
-                owed: &mut owed,
-                plugin_adornments: &mut plugin_adornments,
-                park: &mut park,
-                motion: &mut motion,
-                free: &mut free,
-                pseudo: &mut pseudo,
-                translations: &mut translations,
-            },
-            wait,
-            std::mem::take(&mut held),
-        ) {
-            return;
-        }
-        if idle {
-            // Woken from rest: this tick's beat starts now, not when the
-            // rest began.
-            due = Instant::now();
-        }
-        if std::mem::take(&mut park) {
-            match parked(viewer.park(), &mirror, commands, resting) {
-                Some((resumed, waiting)) => {
-                    viewer = resumed;
-                    viewer.set_bgra_frames(true);
-                    viewer.set_pseudo_locale(pseudo);
-                    viewer.set_translations(translations.clone());
-                    held = waiting;
-                    rebuilt = true;
-                    owed = true;
-                    overlay = None;
-                    continue;
-                }
-                None => return,
+        let flow = panic::catch_unwind(AssertUnwindSafe(|| {
+            let wait =
+                (idle && held.is_empty()).then_some(if visible { interval } else { IDLE_WAIT });
+            if !drain(
+                commands,
+                Rendering {
+                    viewer: &mut viewer,
+                    mirror: &mut mirror,
+                    joints: &mut joints,
+                    quality: &mut quality,
+                    size: &mut size,
+                    visible: &mut visible,
+                    rebuilt: &mut rebuilt,
+                    scrolls: &mut scrolls,
+                    interval: &mut interval,
+                    canvas: &mut canvas,
+                    owed: &mut owed,
+                    plugin_adornments: &mut plugin_adornments,
+                    park: &mut park,
+                    motion: &mut motion,
+                    free: &mut free,
+                    pseudo: &mut pseudo,
+                    translations: &mut translations,
+                },
+                wait,
+                std::mem::take(&mut held),
+            ) {
+                return Flow::Stop;
             }
-        }
+            if idle {
+                // Woken from rest: this tick's beat starts now, not when the
+                // rest began.
+                due = Instant::now();
+            }
+            if park {
+                return Flow::Park;
+            }
 
-        // Polled because a theme switch happens on the UI thread and sends
-        // no command; this is one `Arc` read per frame.
-        let colors = rbx_viewer::OverlayColors {
-            selection: crate::tokens::linear(crate::tokens::viewport_selection()),
-            hover: crate::tokens::linear(crate::tokens::viewport_hover()),
-            preview: crate::tokens::linear(crate::tokens::viewport_preview()),
-        };
-        if overlay != Some(colors) {
-            viewer.set_overlay_colors(colors);
-            overlay = Some(colors);
-            owed = true;
-        }
-
-        // A script's `ParticleEmitter2D:Emit`/`Clear`, from the Command Bar,
-        // a plugin or a running game: queued by the VM, played by the GUI pass.
-        for (emitter, burst) in rbx_lua::take_particle_bursts() {
-            rbx_viewer::gui_particle_burst(emitter, burst);
-        }
-        let now = Instant::now();
-        // A running game's parts and camera, where they are between two of
-        // its steps at this instant.
-        let mut moving = false;
-        if let Some(motion) = motion.as_mut() {
-            let moved = motion.advance(now, &mut mirror);
-            stats.posed(moved.steps);
-            owed |= !moved.changes.is_empty() || moved.camera.is_some();
-            patch(&mut viewer, &mirror, &moved.changes, &mut rebuilt);
-            if let Some((eye, target, fov)) = moved.camera {
-                // Where the view's own camera was, for when the game's
-                // lets go of it.
-                free.get_or_insert_with(|| viewer.view_pose());
-                viewer.open_at(eye, target, fov);
-            } else if moved.camera_ended {
-                free_camera(&mut viewer, free.take());
+            // Polled because a theme switch happens on the UI thread and sends
+            // no command; this is one `Arc` read per frame.
+            let colors = rbx_viewer::OverlayColors {
+                selection: crate::tokens::linear(crate::tokens::viewport_selection()),
+                hover: crate::tokens::linear(crate::tokens::viewport_hover()),
+                preview: crate::tokens::linear(crate::tokens::viewport_preview()),
+            };
+            if overlay != Some(colors) {
+                viewer.set_overlay_colors(colors);
+                overlay = Some(colors);
                 owed = true;
             }
-            moving = motion.moving();
-        }
-        let changed = viewer.tick(step(now.duration_since(ticked), interval));
-        ticked = now;
 
-        // Not `||`: `animating` is only worth asking once nothing else asked.
-        let wanted = visible && (std::mem::take(&mut owed) | changed || viewer.animating());
-        // The UI thread is behind on the pictures it already has: this one
-        // waits a tick, still owed.
-        let held = wanted && unseen.load(Ordering::Relaxed) >= MOST_UNSEEN;
-        owed = held;
-        let draw = wanted && !held;
-        // The frame about to be drawn comes back in this very tick if the
-        // GPU is done with it before the next one is due: time this thread
-        // would only sleep through, and a whole frame less between a key
-        // and its picture.
-        viewer.set_frame_deadline(due + interval - AFTER_FRAME);
-        let frame = next_frame(&mut viewer, size, draw, &mut in_flight, stats);
-        // Nothing to draw, and the last frame queued already collected: wait
-        // for an event rather than for the clock, for no longer than a frame
-        // while visible, since the camera and the asset pool are only ever
-        // looked at from here.
-        idle = !draw && !held && frame.is_none() && !in_flight && !moving;
-        resting.store(visible && idle, Ordering::Relaxed);
-        if idle {
-            stats.rested();
-        }
+            // A script's `ParticleEmitter2D:Emit`/`Clear`, from the Command Bar,
+            // a plugin or a running game: queued by the VM, played by the GUI pass.
+            for (emitter, burst) in rbx_lua::take_particle_bursts() {
+                rbx_viewer::gui_particle_burst(emitter, burst);
+            }
+            let now = Instant::now();
+            // A running game's parts and camera, where they are between two of
+            // its steps at this instant.
+            let mut moving = false;
+            if let Some(motion) = motion.as_mut() {
+                let moved = motion.advance(now, &mut mirror);
+                stats.posed(moved.steps);
+                owed |= !moved.changes.is_empty() || moved.camera.is_some();
+                patch(&mut viewer, &mirror, &moved.changes, &mut rebuilt);
+                if let Some((eye, target, fov)) = moved.camera {
+                    // Where the view's own camera was, for when the game's
+                    // lets go of it.
+                    free.get_or_insert_with(|| viewer.view_pose());
+                    viewer.open_at(eye, target, fov);
+                } else if moved.camera_ended {
+                    free_camera(&mut viewer, free.take());
+                    owed = true;
+                }
+                moving = motion.moving();
+            }
+            let changed = viewer.tick(step(now.duration_since(ticked), interval));
+            ticked = now;
 
-        let current = viewer.speed();
-        let told =
-            (current - speed).abs() > f32::EPSILON || viewer.speed_multiplier() != multiplier;
-        speed = current;
-        multiplier = viewer.speed_multiplier();
-        let cost = frame.as_ref().map(|frame| frame.cost);
-        if let Some(frame) = &frame {
-            shown = frame.level;
-        }
+            // Not `||`: `animating` is only worth asking once nothing else asked.
+            let wanted = visible && (std::mem::take(&mut owed) | changed || viewer.animating());
+            // The UI thread is behind on the pictures it already has: this one
+            // waits a tick, still owed.
+            let held = wanted && unseen.load(Ordering::Relaxed) >= MOST_UNSEEN;
+            owed = held;
+            let draw = wanted && !held;
+            // The frame about to be drawn comes back in this very tick if the
+            // GPU is done with it before the next one is due: time this thread
+            // would only sleep through, and a whole frame less between a key
+            // and its picture.
+            viewer.set_frame_deadline(due + interval - AFTER_FRAME);
+            let frame = next_frame(&mut viewer, size, draw, &mut in_flight, stats);
+            // Nothing to draw, and the last frame queued already collected: wait
+            // for an event rather than for the clock, for no longer than a frame
+            // while visible, since the camera and the asset pool are only ever
+            // looked at from here.
+            idle = !draw && !held && frame.is_none() && !in_flight && !moving;
+            resting.store(visible && idle, Ordering::Relaxed);
+            if idle {
+                stats.rested();
+            }
 
-        let view = Some(viewer.view_pose());
-        let pose = due_pose(viewer.pose(), pose_sent, now >= pose_due);
-        if let Some(pose) = pose {
-            pose_sent = Some(pose);
-            pose_due = now + POSE_SYNC_INTERVAL;
-        }
+            let current = viewer.speed();
+            let told =
+                (current - speed).abs() > f32::EPSILON || viewer.speed_multiplier() != multiplier;
+            speed = current;
+            multiplier = viewer.speed_multiplier();
+            let cost = frame.as_ref().map(|frame| frame.cost);
+            if let Some(frame) = &frame {
+                shown = frame.level;
+            }
 
-        let warnings = viewer.drain_warnings();
-        // Either a command rebuilt the scene, or an asset landed on this tick
-        // and was swapped into it, both mean new geometry to pick against.
-        let meshes = (std::mem::take(&mut rebuilt) | viewer.pick_meshes_changed())
-            .then(|| viewer.pick_meshes());
-        // A swap-in is news to the canvas as much as to the scene.
-        if meshes.is_some() {
-            canvas.touch();
-        }
-        let drawn = canvas.draw(&mut viewer);
-        let scrolled = std::mem::take(&mut scrolls);
-        let overflows = Some(viewer.gui_overflows()).filter(|now| *now != overflows_sent);
-        if let Some(now) = &overflows {
-            overflows_sent.clone_from(now);
-        }
+            let view = Some(viewer.view_pose());
+            let pose = due_pose(viewer.pose(), pose_sent, now >= pose_due);
+            if let Some(pose) = pose {
+                pose_sent = Some(pose);
+                pose_due = now + POSE_SYNC_INTERVAL;
+            }
 
-        let image = frame.and_then(|frame| handed.image(frame.pixels, size, &mut viewer));
-        if image.is_some() {
-            unseen.fetch_add(1, Ordering::Relaxed);
-        }
-        if (image.is_some()
-            || told
-            || pose.is_some()
-            || !warnings.is_empty()
-            || meshes.is_some()
-            || !scrolled.is_empty()
-            || drawn.is_some()
-            || overflows.is_some())
-            && frames
-                .send(Ready {
-                    image,
-                    size,
-                    speed,
-                    multiplier,
-                    level: shown,
-                    pose,
-                    view,
-                    meshes,
-                    warnings,
-                    scrolls: scrolled,
-                    canvas: drawn,
-                    overflows,
-                })
-                .is_err()
-        {
+            let warnings = viewer.drain_warnings();
+            // Either a command rebuilt the scene, or an asset landed on this tick
+            // and was swapped into it, both mean new geometry to pick against.
+            let meshes = (std::mem::take(&mut rebuilt) | viewer.pick_meshes_changed())
+                .then(|| viewer.pick_meshes());
+            // A swap-in is news to the canvas as much as to the scene.
+            if meshes.is_some() {
+                canvas.touch();
+            }
+            let drawn = canvas.draw(&mut viewer);
+            let scrolled = std::mem::take(&mut scrolls);
+            let overflows = Some(viewer.gui_overflows()).filter(|now| *now != overflows_sent);
+            if let Some(now) = &overflows {
+                overflows_sent.clone_from(now);
+            }
+
+            let image = frame.and_then(|frame| handed.image(frame.pixels, size, &mut viewer));
+            if image.is_some() {
+                unseen.fetch_add(1, Ordering::Relaxed);
+            }
+            if (image.is_some()
+                || told
+                || pose.is_some()
+                || !warnings.is_empty()
+                || meshes.is_some()
+                || !scrolled.is_empty()
+                || drawn.is_some()
+                || overflows.is_some())
+                && frames
+                    .send(Ready {
+                        image,
+                        size,
+                        speed,
+                        multiplier,
+                        level: shown,
+                        pose,
+                        view,
+                        meshes,
+                        warnings,
+                        scrolls: scrolled,
+                        canvas: drawn,
+                        overflows,
+                    })
+                    .is_err()
+            {
+                return Flow::Stop;
+            }
+
+            // After the frame was handed over, never before: a level change rebuilds
+            // the renderer, and the upload it would otherwise wait behind is the
+            // whole reason this thread exists.
+            if let Some(cost) = cost {
+                quality.record(cost + stats.last_upload(), &mut viewer);
+            }
+
+            stats.report(interval, shown);
+            let now = Instant::now();
+            due = deadline(due, interval, now);
+            if idle {
+                // Nothing to be on time for: the next frame starts when the next
+                // event does.
+                due = now;
+            } else if let Some(rest) = due.checked_duration_since(now) {
+                thread::sleep(rest);
+            }
+            Flow::Next
+        }));
+        // A panic drops the scene where it stood, mid-frame: the frame that
+        // panicked is lost, but the scene is built again from the mirror like
+        // an unparked one, so the viewport (and `screen_capture`) keep going
+        // rather than closing for good.
+        let resumed = match flow {
+            Ok(Flow::Next) => continue,
+            Ok(Flow::Stop) => return,
+            Ok(Flow::Park) => {
+                park = false;
+                parked(viewer.park(), &mirror, commands, resting)
+            }
+            Err(_) => {
+                eprintln!("rbxstudio: the viewport's renderer panicked, rebuilding the scene");
+                in_flight = false;
+                resume(viewer.park(), &mirror).map(|viewer| (viewer, Vec::new()))
+            }
+        };
+        let Some((resumed, waiting)) = resumed else {
             return;
-        }
-
-        // After the frame was handed over, never before: a level change rebuilds
-        // the renderer, and the upload it would otherwise wait behind is the
-        // whole reason this thread exists.
-        if let Some(cost) = cost {
-            quality.record(cost + stats.last_upload(), &mut viewer);
-        }
-
-        stats.report(interval, shown);
-        let now = Instant::now();
-        due = deadline(due, interval, now);
-        if idle {
-            // Nothing to be on time for: the next frame starts when the next
-            // event does.
-            due = now;
-        } else if let Some(rest) = due.checked_duration_since(now) {
-            thread::sleep(rest);
-        }
+        };
+        viewer = resumed;
+        viewer.set_bgra_frames(true);
+        viewer.set_pseudo_locale(pseudo);
+        viewer.set_translations(translations.clone());
+        held = waiting;
+        rebuilt = true;
+        owed = true;
+        overlay = None;
     }
+}
+
+/// How one turn of `run`'s loop ended.
+enum Flow {
+    Next,
+    Park,
+    Stop,
 }
 
 /// What the rest of a tick needs once its frame is back: handing it over
@@ -1025,13 +1063,15 @@ fn parked(
             command => held.push(command),
         }
     }
-    match parked.resume(mirror) {
-        Ok(viewer) => Some((viewer, held)),
-        Err(err) => {
-            eprintln!("rbxstudio: the scene could not be rebuilt: {err}");
-            None
-        }
-    }
+    resume(parked, mirror).map(|viewer| (viewer, held))
+}
+
+/// The scene built again from `mirror`; `None` when it cannot be.
+fn resume(parked: Parked, mirror: &WeakDom) -> Option<Headless> {
+    parked
+        .resume(mirror)
+        .map_err(|err| eprintln!("rbxstudio: the scene could not be rebuilt: {err}"))
+        .ok()
 }
 
 /// Folds every run of consecutive [`Command::Changes`] into one, keeping
@@ -1221,6 +1261,8 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
             Err(err) => eprintln!("rbxstudio: refetch failed: {err}"),
         },
         Command::Stop => return false,
+        #[cfg(test)]
+        Command::Panic => panic!("a frame panicked"),
     }
 
     true
