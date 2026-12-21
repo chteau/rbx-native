@@ -727,15 +727,17 @@ struct Mixer<'a>(
 /// moved into it this frame. Roblox fires no `Touched` on either and
 /// leaves the sleeper where it is until something wakes it; Rapier would
 /// wake it on the new contact and push it out. What the moved part
-/// already touched before the move is kept.
+/// already touched before the move is kept. The pairs left out are noted
+/// (`ghosts`): Roblox does fire `TouchEnded` on both once they part.
 struct Unnoticed<'a> {
     moved: &'a HashMap<ColliderHandle, bool>,
     touching: &'a HashSet<(ColliderHandle, RigidBodyHandle)>,
+    ghosts: &'a Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
 }
 
 impl Unnoticed<'_> {
     fn ignores(&self, context: &PairFilterContext) -> bool {
-        [
+        let ignored = [
             (context.collider1, context.rigid_body2),
             (context.collider2, context.rigid_body1),
         ]
@@ -749,7 +751,13 @@ impl Unnoticed<'_> {
                             .get(other)
                             .is_some_and(|b| b.is_sleeping() || b.is_fixed())
                 })
-        })
+        });
+        if ignored {
+            if let Ok(mut ghosts) = self.ghosts.lock() {
+                ghosts.insert((context.collider1, context.collider2));
+            }
+        }
+        ignored
     }
 }
 
@@ -970,6 +978,9 @@ pub struct World {
     /// each with whether it already asked for the pair filter (see
     /// [`Unnoticed`]).
     moved_anchored: HashMap<ColliderHandle, bool>,
+    /// Pairs [`Unnoticed`] left out that still overlap: they end their
+    /// touch once apart.
+    ghosts: Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
     /// A fixed body with no colliders, the world end of the joints that
     /// carry a one-sided drive's torque.
     ground: Option<RigidBodyHandle>,
@@ -1033,6 +1044,7 @@ impl World {
             constraints: Vec::new(),
             constrained: HashSet::new(),
             moved_anchored: HashMap::new(),
+            ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
         }
@@ -2425,6 +2437,44 @@ impl World {
         }
     }
 
+    /// The pairs [`Unnoticed`] left out that are apart now, as the touch
+    /// ends Roblox fires for them. One the solver has taken up since (the
+    /// sleeper woke) is forgotten.
+    fn parted_ghosts(&mut self) -> Vec<CollisionEvent> {
+        let Ok(ghosts) = self.ghosts.get_mut() else {
+            return Vec::new();
+        };
+        let mut ended = Vec::new();
+        ghosts.retain(|&(c1, c2)| {
+            let (Some(a), Some(b)) = (self.colliders.get(c1), self.colliders.get(c2)) else {
+                return false;
+            };
+            if self
+                .narrow
+                .contact_pair(c1, c2)
+                .is_some_and(|pair| pair.has_any_active_contact())
+            {
+                return false;
+            }
+            let overlapping = rapier3d::parry::query::intersection_test(
+                a.position(),
+                a.shape(),
+                b.position(),
+                b.shape(),
+            )
+            .is_ok_and(|hit| hit.intersecting);
+            if !overlapping {
+                ended.push(CollisionEvent::Stopped(
+                    c1,
+                    c2,
+                    CollisionEventFlags::empty(),
+                ));
+            }
+            overlapping
+        });
+        ended
+    }
+
     /// Whether any of `assembly`'s parts is in contact with something.
     fn in_contact(&self, assembly: &Assembly) -> bool {
         let Some(body) = self.bodies.get(assembly.body) else {
@@ -2626,6 +2676,7 @@ impl World {
             let unnoticed = Unnoticed {
                 moved: &moved_anchored,
                 touching: &touching,
+                ghosts: &self.ghosts,
             };
             let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed);
             pool::install(|| {
@@ -2654,12 +2705,13 @@ impl World {
         }
         self.push_out_deep(&driven.union(&free_bodies).copied().collect());
         self.freeze_resting(&driven);
-        let events = self
+        let mut events = self
             .events
             .0
             .lock()
             .map(|mut list| std::mem::take(&mut *list))
             .unwrap_or_default();
+        events.extend(self.parted_ghosts());
         events
             .into_iter()
             .filter_map(|event| {

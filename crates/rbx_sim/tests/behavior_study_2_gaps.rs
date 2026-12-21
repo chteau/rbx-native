@@ -373,7 +373,8 @@ print("S|font|" .. table.concat(t, ","))
 /// An anchored part `CFrame`d onto a part asleep on the floor: Studio
 /// fires no `Touched` on either and leaves the sleeper where it is
 /// (`touch_cframe_into_resting 0 1 1.00 -20.00`, its one touch the
-/// floor's, from before the move).
+/// floor's, from before the move). Taken off again, Studio fires
+/// `TouchEnded` on both.
 #[test]
 fn cframing_onto_a_sleeper_neither_touches_nor_moves_it() {
     let lines = run(
@@ -389,8 +390,9 @@ end
 local o = Vector3.new(0, 0, 0)
 part({ Anchored = true, Size = Vector3.new(60, 2, 60), CFrame = CFrame.new(o - Vector3.new(0, 1, 0)) })
 local function counts(p)
-    local c = { t = 0 }
+    local c = { t = 0, e = 0 }
     p.Touched:Connect(function() c.t += 1 end)
+    p.TouchEnded:Connect(function() c.e += 1 end)
     return c
 end
 task.wait(0.5)
@@ -404,9 +406,16 @@ local before = rc.t
 mover.CFrame = rest.CFrame
 task.wait(0.5)
 print(string.format("S|resting|%d %d %.2f %.2f", mc.t, rc.t - before, rest.Position.Y - o.Y, rest.Position.X - o.X))
+local ended = rc.e
+mover.CFrame = rest.CFrame + Vector3.new(0, 20, 0)
+task.wait(0.3)
+print(string.format("S|out|%d %d", mc.e, rc.e - ended))
 "#,
-        4.0,
+        4.5,
         false,
     );
     assert_eq!(value(&lines, "resting"), "0 0 1.00 -20.00");
+    // Moved off again, both end the touch they never began
+    // (`touch_anchored_cframe_out 1 1`).
+    assert_eq!(value(&lines, "out"), "1 1");
 }
