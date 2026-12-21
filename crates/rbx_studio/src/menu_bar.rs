@@ -278,8 +278,11 @@ pub(crate) fn bar(menu_bar: &Entity<MenuBar>) -> impl IntoElement {
         })
         .border_b(px(1.))
         .border_color(tokens::border())
-        .text_size(tokens::text_md())
-        .line_height(tokens::line_md())
+        // "File" lines up with the logo above it rather than the window's
+        // edge, and the menus read at the chrome's own size.
+        .pl(px(6.))
+        .text_size(tokens::text_sm())
+        .line_height(tokens::line_sm())
         .child(menu_bar.clone())
 }
 
