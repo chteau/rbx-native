@@ -29,6 +29,9 @@ impl LuaGame {
 
     fn get_service(&self, lua: &mlua::Lua, class: &str) -> mlua::Result<Value> {
         if let Some(hooks) = crate::hooks::hooks(lua) {
+            if hooks.hidden_service(lua, class) {
+                return Ok(Value::Nil);
+            }
             if let Some(service) = hooks.service(lua, &self.ctx, class)? {
                 return Ok(service);
             }

@@ -644,3 +644,28 @@ fn debris_with_no_lifetime_waits_a_frame() {
         "{out:?}"
     );
 }
+
+/// Finding 34: `GetService("CoreGui")` and `GetService("StudioService")`
+/// give a game script (server or local) nil, so indexing the result
+/// errors; the Command Bar keeps both.
+#[test]
+fn core_and_studio_services_are_hidden_from_game_scripts() {
+    const PROBE: &str = r#"
+print("core", game:GetService("CoreGui"), game:GetService("StudioService"),
+    pcall(function() return game:GetService("CoreGui"):GetChildren() end))
+"#;
+    let (out, mut session) = play_in(place(PROBE, PROBE), 0.5);
+    let hidden = out
+        .iter()
+        .filter(|l| {
+            l.starts_with("core nil nil false ")
+                && l.ends_with("attempt to index nil with 'GetChildren'")
+        })
+        .count();
+    assert_eq!(hidden, 2, "server and client: {out:#?}");
+    session.server.run_command(
+        r#"print("bar", game:GetService("CoreGui"), game:GetService("StudioService"))"#,
+    );
+    session.run_for(0.2);
+    has(&lines(&mut session), "bar CoreGui StudioService");
+}
