@@ -175,3 +175,36 @@ sit(true, 20)
     assert!(out.iter().any(|l| l == "seat false -0.500 1.000"), "{out:#?}");
     assert!(out.iter().any(|l| l == "seat true -1.486 1.986"), "{out:#?}");
 }
+
+/// `MoveTo` 30 studs off at WalkSpeed 16: `MoveToFinished(true)` after
+/// 1.85 s of game time, 0.68 studs short, Studio's numbers. (The probe's
+/// miss in Local Run was the server running slow against the wall clock,
+/// not the arrival.)
+#[test]
+fn move_to_finishes_when_studio_does() {
+    let out = run(
+        &with_harness(
+            r#"
+Harness.floor(Vector3.zero, Vector3.new(200, 2, 200))
+local _, humanoid, root = Harness.character(Vector3.zero, "R15")
+task.wait(2)
+local target = root.Position + Vector3.new(30, 0, 0)
+local started, finished = time(), nil
+humanoid.MoveToFinished:Connect(function(reached) finished = { reached, time() - started } end)
+humanoid:MoveTo(target)
+-- Read as the probe does: on the heartbeat after the event.
+while not finished do game:GetService("RunService").Heartbeat:Wait() end
+local flat = (root.Position - target) * Vector3.new(1, 0, 1)
+print(string.format("finished %s %.2f %.2f", tostring(finished[1]), finished[2], flat.Magnitude))
+"#,
+        ),
+        6.0,
+    );
+    let line = out.iter().find(|l| l.starts_with("finished ")).expect("MoveToFinished");
+    let fields: Vec<&str> = line.split(' ').collect();
+    let after: f64 = fields[2].parse().unwrap();
+    let short: f64 = fields[3].parse().unwrap();
+    assert_eq!(fields[1], "true", "{line}");
+    assert!((after - 1.85).abs() < 0.05, "{line}");
+    assert!((short - 0.677).abs() < 0.1, "{line}");
+}
