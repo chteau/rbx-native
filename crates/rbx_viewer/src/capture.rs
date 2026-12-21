@@ -2,6 +2,7 @@
 //! either written out as a PNG or handed to an embedder (see [`crate::headless`]).
 
 mod readback;
+mod upscale;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use crate::renderer::{Fill, Renderer, Segment, World};
 use crate::scene::{Bounds, Scene};
 use crate::view::View;
 use readback::{Pending, Stream, Target};
+use upscale::Upscale;
 
 /// A finished frame and where its time went.
 ///
@@ -49,6 +51,9 @@ pub(crate) struct Offscreen {
     /// What [`Offscreen::viewport_frame`] reads a frame's bake back
     /// through, for the same reason.
     frame: Option<Target>,
+    /// Where a frame drawn below the viewport's size goes first, made the
+    /// first time the quality level asks for one.
+    upscale: Option<Upscale>,
 }
 
 impl Offscreen {
@@ -162,6 +167,7 @@ impl Offscreen {
             stream: Stream::default(),
             canvas: None,
             frame: None,
+            upscale: None,
         };
         offscreen.set_orthographic(view.orthographic);
         offscreen.set_selection(&view.selected, world.scene);
@@ -404,8 +410,23 @@ impl Offscreen {
         };
 
         let queued = Instant::now();
-        self.renderer
-            .draw(&self.device, &self.queue, target.texture(), size, from);
+        let inner = Upscale::scaled(size, self.renderer.render_scale());
+        if inner == size {
+            self.renderer
+                .draw(&self.device, &self.queue, target.texture(), size, from);
+        } else {
+            let format = target.texture().format();
+            let upscale = self
+                .upscale
+                .get_or_insert_with(|| Upscale::new(&self.device, format));
+            let scaled = upscale.texture(&self.device, inner).clone();
+            let (device, queue) = (&self.device, &self.queue);
+            let shown = target.texture();
+            self.renderer
+                .draw_scaled(device, queue, (&scaled, inner), (shown, size), from, || {
+                    upscale.onto(device, queue, shown)
+                });
+        }
         let pending = target.copy(&self.device, &self.queue);
         let render = queued.elapsed();
 

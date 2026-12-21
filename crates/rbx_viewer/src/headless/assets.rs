@@ -64,7 +64,7 @@ impl Headless {
         }
 
         self.swapped = Instant::now();
-        let warnings = self.loaded.resolve(&mut self.resident);
+        let warnings = self.loaded.resolve_landed(&mut self.resident, &landed);
         self.warnings.extend(warnings);
         self.offscreen.reload(self.loaded.world(), &self.view);
         self.uploaded_material_layers = self.loaded.scene().materials().layers();

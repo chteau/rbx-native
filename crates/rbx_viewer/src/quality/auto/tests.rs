@@ -69,7 +69,7 @@ fn nothing_moves_before_the_warm_up_is_over() {
     assert_eq!(manager.level(), QualityLevel::MAX);
 
     let trail = feed(&mut manager, Duration::from_secs(1), 4.0);
-    assert_eq!(trail.first(), Some(&20));
+    assert_eq!(trail.first(), Some(&17));
 }
 
 #[test]
@@ -81,6 +81,16 @@ fn a_machine_over_budget_walks_down_one_level_at_a_time() {
     for pair in trail.windows(2) {
         assert_eq!(pair[1] + 1, pair[0], "{trail:?}");
     }
+}
+
+// A weak GPU, every frame three times its budget whatever the level: down to
+// the bottom four levels at a time, in a few seconds rather than ten or more.
+#[test]
+fn a_machine_far_over_budget_falls_four_levels_at_a_time() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    let trail = feed(&mut manager, Duration::from_secs(5), 3.0);
+
+    assert_eq!(trail, vec![17, 13, 9, 5, 1], "{trail:?}");
 }
 
 // Nothing ever asks the renderer for a level it has no profile for.
@@ -195,4 +205,20 @@ fn an_impossible_target_still_yields_a_usable_budget() {
             "{target} gave level {level}"
         );
     }
+}
+
+// The level above the low-end one shades four times the pixels: frames with
+// room for one level's worth of detail are not room for that.
+#[test]
+fn the_low_end_level_is_left_only_with_room_for_four_times_the_pixels() {
+    let cost = |level: u8| if level > 1 { 2.5 } else { 0.6 };
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    drive(&mut manager, Duration::from_secs(10), cost);
+    assert_eq!(manager.level(), 1);
+
+    let trail = drive(&mut manager, Duration::from_secs(30), cost);
+    assert!(trail.is_empty(), "{trail:?}");
+
+    let trail = feed(&mut manager, Duration::from_secs(10), 0.1);
+    assert_eq!(trail.first(), Some(&5), "{trail:?}");
 }

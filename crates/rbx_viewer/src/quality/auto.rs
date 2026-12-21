@@ -21,7 +21,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::QualityLevel;
+use super::table::LOW_END;
+use super::{QualityLevel, LOW_END_SCALE};
 
 /// Frames measured before the first decision. The level starts at the top and
 /// the warm-up is what estimates the machine from there: 20 frames is a third of
@@ -46,6 +47,13 @@ const UNDER_BUDGET: f32 = 0.7;
 /// climbing on a machine that is nowhere near its limit.
 const LEAP_BUDGET: f32 = 0.4;
 const LEAP_LEVELS: i16 = 4;
+
+/// The same leap on the way down, for frames twice their budget or worse: a
+/// weak GPU opening at the top level would otherwise spend ten seconds or
+/// more of slow frames walking to the level it can draw. Only over a run of
+/// frames, never for one stall, which a single step answers.
+const LEAP_DOWN_BUDGET: f32 = 2.0;
+const LEAP_DOWN_FRAMES: usize = 8;
 /// Falling is deliberately faster than climbing: a level too high is frames the
 /// user is already losing, a level too low is detail they may not notice.
 const DOWN_AFTER: Duration = Duration::from_millis(500);
@@ -123,7 +131,7 @@ impl FrameRateManager {
         if average > self.budget.mul_f32(OVER_BUDGET) {
             self.over += frame;
             self.under = Duration::ZERO;
-        } else if average <= self.budget.mul_f32(UNDER_BUDGET) {
+        } else if average <= self.budget.mul_f32(self.under_budget()) {
             self.under += frame;
             self.over = Duration::ZERO;
         } else {
@@ -132,7 +140,9 @@ impl FrameRateManager {
         }
 
         if self.over >= DOWN_AFTER {
-            self.step(-1);
+            let leap = average > self.budget.mul_f32(LEAP_DOWN_BUDGET)
+                && self.window.len() >= LEAP_DOWN_FRAMES;
+            self.step(if leap { -LEAP_LEVELS } else { -1 });
         } else if self.under >= UP_AFTER && self.hold.is_zero() {
             let leap = if average <= self.budget.mul_f32(LEAP_BUDGET) {
                 LEAP_LEVELS
@@ -145,6 +155,18 @@ impl FrameRateManager {
 
     pub fn level(&self) -> u8 {
         self.level
+    }
+
+    /// The share of the budget frames must stay under to climb. The level
+    /// above the low-end one draws every pixel of the view, not one in
+    /// [`LOW_END_SCALE`] squared, so a GPU only just fast enough down there
+    /// would step up, fall straight back, and do it again every few seconds.
+    fn under_budget(&self) -> f32 {
+        if self.level <= LOW_END {
+            UNDER_BUDGET * LOW_END_SCALE * LOW_END_SCALE
+        } else {
+            UNDER_BUDGET
+        }
     }
 
     /// The new level, once, if the last frames moved it. Taken rather than

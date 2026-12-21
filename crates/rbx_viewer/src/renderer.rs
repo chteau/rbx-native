@@ -760,10 +760,17 @@ impl Renderer {
             .upload_pending(device, queue, &self.quality, usize::MAX);
     }
 
+    /// The share of the viewport's width and height the scene is drawn at,
+    /// see `QualityProfile::low_end`.
+    pub(crate) fn render_scale(&self) -> f32 {
+        self.quality.render_scale()
+    }
+
     /// Whether the next [`Renderer::draw`] would differ from the last one
     /// with the camera and the scene both left alone: something on screen
     /// moves with the clock (a `ForceField`'s shimmer, a `Beam`, a `Trail`,
-    /// a particle), or textures are still being uploaded a few per frame. A
+    /// a particle), textures are still being uploaded a few per frame, or the
+    /// sky grid has a refill under way or owed. A
     /// host that only draws on change keeps drawing while this holds.
     pub(crate) fn animating(&self) -> bool {
         // A skipped pass is not on screen to move, however live it is.
@@ -775,6 +782,7 @@ impl Renderer {
             || (drawn.effects && self.particles.is_live())
             || self.gui.animating()
             || self.textured.has_pending()
+            || (!self.fullbright && !self.isolated && self.sky_grid.pending())
     }
 
     /// Whether a GUI's particles are moving, so a canvas of it is owed frames.
@@ -826,9 +834,62 @@ impl Renderer {
         size: (u32, u32),
         from: Viewpoint,
     ) {
-        // A minimized window reports a zero-sized surface, which no texture can match.
+        self.draw_frame(device, queue, target, size, size.1 as f32, from, true);
+    }
+
+    /// Draws the scene into `scaled`, `inner` pixels, has `blit` stretch it
+    /// onto `target`, then lays the screen GUI over that at `size`. Only the
+    /// 3D frame is cheaper drawn small: a `ScreenGui` laid out at `inner`
+    /// would come out bigger and blurred, and pixel-sized billboards and
+    /// handles keep their size on screen through `size`'s height.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_scaled(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (scaled, inner): (&wgpu::Texture, (u32, u32)),
+        (target, size): (&wgpu::Texture, (u32, u32)),
+        from: Viewpoint,
+        blit: impl FnOnce(),
+    ) {
         if size.0 == 0 || size.1 == 0 {
             return;
+        }
+        let owed = self.draw_frame(device, queue, scaled, inner, size.1 as f32, from, false);
+        blit();
+        if owed {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("rbx_viewer screen gui"),
+            });
+            self.gui.draw(
+                device,
+                queue,
+                &mut encoder,
+                target,
+                size,
+                &self.materials.bind_group,
+            );
+            queue.submit(std::iter::once(encoder.finish()));
+        }
+    }
+
+    /// One frame into `target`, `size` pixels, with pixel-sized overlays
+    /// measured against `layout_height`. Returns whether a screen GUI is
+    /// owed but left out because `screen_gui` is off.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: &wgpu::Texture,
+        size: (u32, u32),
+        layout_height: f32,
+        from: Viewpoint,
+        screen_gui: bool,
+    ) -> bool {
+        // A minimized window reports a zero-sized surface, which no texture can match.
+        if size.0 == 0 || size.1 == 0 {
+            return false;
         }
 
         // Before any pass, the sun map's included: an edit since the last
@@ -867,7 +928,7 @@ impl Renderer {
         // this, see `Fit::visible`, so a caster it culls can still land a
         // shadow inside the frame.
         self.draggers
-            .update(queue, self.handles(from, size.1 as f32), self.gizmo, eye);
+            .update(queue, self.handles(from, layout_height), self.gizmo, eye);
         let frustum = Frustum::new(&self.camera, from, aspect);
         let cull = MainCull::new(&frustum, eye, self.quality.render_distance);
         let drawn = self.surroundings();
@@ -892,7 +953,9 @@ impl Renderer {
         };
         let (lamp, fit) = self.sun_shadow(&lighting, from, aspect);
         // An isolated or fullbright view is open to the sky everywhere: the
-        // grid stays where it is, unread.
+        // grid stays where it is, unread. The low-end level still reads it, a
+        // closed room would light up from the sky without it, but leaves it
+        // as it was filled while the place is edited.
         let sky_grid = if fullbright || self.isolated {
             [[0.0; 4]; 2]
         } else {
@@ -902,6 +965,7 @@ impl Renderer {
                 lighting.fill_direction()
             };
             let voxel_lights = lighting.voxel_locals.then(|| &self.shown[..lights]);
+            self.sky_grid.follow_edits(!self.quality.low_end);
             let mut grid = self.sky_grid.update(queue, eye, toward, voxel_lights);
             grid[1][3] = f32::from(u8::from(lighting.global_shadows));
             grid
@@ -996,17 +1060,18 @@ impl Renderer {
             .prepare(device, queue, size, sun_screen, orthographic)
             .is_none()
         {
-            return;
+            return false;
         }
         // After `prepare`, which is what allocates (or resizes) the targets
         // the copy lives beside; a bind group holding the old view has to be
         // rebuilt before anything samples it.
-        let refracting = self.refracting || (drawn.terrain && self.terrain.has_water());
+        let refracting = !self.quality.low_end
+            && (self.refracting || (drawn.terrain && self.terrain.has_water()));
         if self.post.want_refraction(device, refracting) {
             self.rebind_frames(device);
         }
         let Some(targets) = self.post.targets() else {
-            return;
+            return false;
         };
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1086,7 +1151,7 @@ impl Renderer {
                 targets,
                 eye,
                 view_projection,
-                size.1,
+                layout_height as u32,
             );
         }
 
@@ -1167,7 +1232,8 @@ impl Renderer {
         // the texture rather than a view because it composites through a
         // non-sRGB one of its own (see `renderer::gui::pipeline::encoded`).
         // Not over an isolated view, which shows the rig and nothing else.
-        if drawn.screen_gui && self.screen_gui_shown {
+        let overlay = drawn.screen_gui && self.screen_gui_shown;
+        if overlay && screen_gui {
             self.gui.draw(
                 device,
                 queue,
@@ -1179,6 +1245,7 @@ impl Renderer {
         }
 
         queue.submit(std::iter::once(encoder.finish()));
+        overlay && !screen_gui
     }
 
     /// Which lamp casts this frame, and where its map looks.

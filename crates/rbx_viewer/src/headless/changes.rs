@@ -300,6 +300,7 @@ impl Patcher<'_> {
     /// An instance the DOM no longer has: taken out of the pass its
     /// remembered role put it in.
     fn forget(&mut self, referent: Ref) -> Result<(), Rebuild> {
+        self.loaded.unwear(referent);
         let Some(known) = self.roles.remove(referent) else {
             return Ok(());
         };
@@ -393,8 +394,8 @@ impl Patcher<'_> {
         self.pending.parts = true;
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
-        if self.loaded.scene().adorns(self.dom, referent) {
-            self.pending.spaces = true;
+        for canvas in self.loaded.scene().adorning(self.dom, referent) {
+            self.pending.spaces.root(canvas);
         }
         // A 3D adornment is placed against the part it adorns in the same
         // way, and its geometry is worked out once at plan time rather than
@@ -428,6 +429,10 @@ impl Patcher<'_> {
     /// Their paint is joined and uploaded once, at the batch's end.
     fn sync_wearers(&mut self, model: Ref) -> Result<(), Rebuild> {
         let dom = self.dom;
+        let wardrobe = crate::textures::clothing::Wardrobe::of(dom, model);
+        if !self.loaded.rewear(model, wardrobe.clone()) {
+            return Ok(());
+        }
         let wearers: Vec<Ref> = descendants_of(dom, model)
             .filter(|&part| {
                 dom.get(part)
@@ -439,7 +444,7 @@ impl Patcher<'_> {
         }
         // The garments' images belong to no part's own plan, so no part's
         // sync asks for them.
-        if let Some(wardrobe) = crate::textures::clothing::Wardrobe::of(dom, model) {
+        if let Some(wardrobe) = wardrobe {
             let images: Vec<_> = [wardrobe.pants, wardrobe.shirt, wardrobe.graphic]
                 .into_iter()
                 .flatten()
@@ -493,7 +498,7 @@ impl Patcher<'_> {
                     self.pending.attachment();
                     self.attachment_moved(child, referent);
                 }
-                Role::Gui => self.pending.spaces = true,
+                Role::Gui => self.pending.spaces.root(child),
                 _ => {}
             }
         }
