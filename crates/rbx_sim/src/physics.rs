@@ -169,6 +169,7 @@ pub struct Shared {
     /// Parts moved without a logged edit (physics, replication, animation
     /// posing) since the query index last caught up.
     pub(crate) moved: HashSet<Ref>,
+    pub(crate) motion_keys: MotionKeys,
     queries: Option<Queries>,
     /// The humanoids the simulation runs (scripts call into them).
     pub(crate) humanoids: crate::humanoid::Humanoids,
@@ -1403,13 +1404,18 @@ impl World {
     }
 
     /// Takes out the parts and joints in `gone` (no longer in Workspace),
-    /// whole assemblies at a time, leaving the rest of the world as it is.
-    /// A joint between two parts that stay goes to `later`, for
-    /// [`World::rejoin`]. `false`, with nothing changed, when the world
-    /// needs a rebuild: an assembly losing only some of its parts, a
-    /// constraint or its attachments.
+    /// leaving the rest of the world as it is. An assembly losing only some
+    /// of its parts is built again from the ones that stay, grouped by the
+    /// joints left between them. A joint between two parts that stay goes
+    /// to `later`, for [`World::rejoin`]. `false`, with nothing changed in
+    /// the world, when it needs a rebuild: a joint a constraint's
+    /// attachments hang on, a part that stays but can't be read.
+    #[allow(clippy::too_many_arguments)]
     pub fn remove(
         &mut self,
+        dom: &WeakDom,
+        db: &ReflectionDatabase,
+        groups: &CollisionGroups,
         gone: &[Ref],
         present: impl Fn(Ref) -> bool,
         later: &mut Vec<Ref>,
@@ -1436,12 +1442,21 @@ impl World {
                 rig.extend(on);
             }
         }
-        if assemblies
+        let (split, assemblies): (
+            std::collections::BTreeSet<usize>,
+            std::collections::BTreeSet<usize>,
+        ) = assemblies
+            .into_iter()
+            .partition(|&i| self.assemblies[i].parts.iter().any(|&p| present(p)));
+        let Some(kept) = split
             .iter()
-            .any(|&i| self.assemblies[i].parts.iter().any(|&p| present(p)))
-        {
+            .flat_map(|&i| self.assemblies[i].parts.iter().copied())
+            .filter(|&p| present(p))
+            .map(|p| PartData::read(db, dom.get(p)?))
+            .collect::<Option<Vec<_>>>()
+        else {
             return false;
-        }
+        };
         let bodies = assemblies
             .iter()
             .map(|&i| self.assemblies[i].body)
@@ -1454,13 +1469,15 @@ impl World {
                 *self.joints_by_part.get_mut() = None;
             }
         }
-        if assemblies.is_empty() {
-            return true;
+        if !assemblies.is_empty() {
+            for i in assemblies {
+                self.take_out(i);
+            }
+            self.shared.borrow_mut().generation += 1;
         }
-        for i in assemblies {
-            self.take_out(i);
+        if !split.is_empty() {
+            self.regroup(groups, &split, kept, Vec::new(), rig);
         }
-        self.shared.borrow_mut().generation += 1;
         true
     }
 
@@ -1560,13 +1577,9 @@ impl World {
                 None => {}
             }
         }
-        let ordered: Vec<Ref> = assemblies
+        let Some(data) = assemblies
             .iter()
-            .flat_map(|&i| self.assemblies[i].parts.iter().copied())
-            .collect();
-        let members: HashSet<Ref> = ordered.iter().copied().collect();
-        let Some(data) = ordered
-            .iter()
+            .flat_map(|&i| self.assemblies[i].parts.iter())
             .map(|p| PartData::read(db, dom.get(*p)?))
             .collect::<Option<Vec<_>>>()
         else {
@@ -1577,6 +1590,23 @@ impl World {
             self.joint_ends.remove(r);
             *self.joints_by_part.get_mut() = None;
         }
+        let new = now.into_iter().filter_map(|(_, joint)| joint).collect();
+        self.regroup(groups, &assemblies, data, new, rig);
+        true
+    }
+
+    /// Takes `assemblies` out and builds `parts` (what stays of them, read
+    /// from the DOM) again, joined by the joints kept between them and
+    /// `new` ones.
+    fn regroup(
+        &mut self,
+        groups: &CollisionGroups,
+        assemblies: &std::collections::BTreeSet<usize>,
+        parts: Vec<PartData>,
+        new: Vec<Joint>,
+        rig: &mut Vec<Ref>,
+    ) {
+        let members: HashSet<Ref> = parts.iter().map(|p| p.referent).collect();
         let mut joints: Vec<Joint> = self
             .joint_ends
             .iter()
@@ -1588,19 +1618,19 @@ impl World {
             })
             .collect();
         joints.sort_by_key(|j| j.referent);
-        joints.extend(now.into_iter().filter_map(|(_, joint)| joint));
+        joints.extend(new);
         let bodies = assemblies
             .iter()
             .map(|&i| self.assemblies[i].body)
             .collect();
         rig.extend(self.unrig(&bodies));
-        for i in assemblies {
+        for &i in assemblies {
             self.take_out(i);
         }
-        self.add_assemblies(&data, &joints, groups);
+        self.add_assemblies(&parts, &joints, groups);
         // Joined or let go, they move from here, as a whole build's would.
-        for part in &ordered {
-            if let Some(placed) = self.parts.get(part) {
+        for part in &parts {
+            if let Some(placed) = self.parts.get(&part.referent) {
                 let handle = self.assemblies[placed.assembly].body;
                 if let Some(body) = self.bodies.get_mut(handle) {
                     body.wake_up(true);
@@ -1610,7 +1640,6 @@ impl World {
         }
         self.shared.borrow_mut().generation += 1;
         self.fresh = true;
-        true
     }
 
     /// Takes assembly `i`'s body and parts out of the world; it stays in
@@ -1873,6 +1902,21 @@ impl World {
         if let Some(collider) = self.colliders.get_mut(placed.collider) {
             collider.set_position_wrt_parent(offset);
         }
+    }
+
+    /// Whether `part`'s assembly is anchored and already puts `part` at
+    /// `cframe` (as [`same_place`] has it): moving it there again would
+    /// carry the rest of the assembly nowhere. A script pivoting a welded
+    /// model writes every part, and the first write has moved them all.
+    pub fn stands_at(&self, part: Ref, cframe: &CFrameData) -> bool {
+        let Some(placed) = self.parts.get(&part) else {
+            return false;
+        };
+        let assembly = &self.assemblies[placed.assembly];
+        assembly.anchored
+            && self.bodies.get(assembly.body).is_some_and(|body| {
+                same_place(&cframe_of(&(*body.position() * placed.offset)), cframe)
+            })
     }
 
     /// Whether `part`'s assembly is anchored.
@@ -2523,7 +2567,7 @@ impl World {
     /// Writes every moving part's `CFrame` and its assembly's velocities
     /// into `dom`, unlogged: Roblox fires no `Changed` for what physics
     /// moves. A body asleep since the last frame stays as it was written.
-    pub fn write_back(&self, dom: &mut WeakDom, db: &ReflectionDatabase) {
+    pub fn write_back(&self, dom: &mut WeakDom, db: &'static ReflectionDatabase) {
         let mut shared = self.shared.borrow_mut();
         shared.awake = 0;
         for assembly in self.unanchored_assemblies() {
@@ -2548,26 +2592,10 @@ impl World {
                 let Some(placed) = self.parts.get(part) else {
                     continue;
                 };
-                let Some(instance) = dom.get_mut(*part) else {
-                    continue;
-                };
-                let class = instance.class().to_owned();
-                let props = instance.properties_mut();
-                props.insert(
-                    "CFrame".into(),
-                    Variant::CFrame(cframe_of(&(pose * placed.offset))),
-                );
-                for (name, value) in [
-                    ("AssemblyLinearVelocity", linear),
-                    ("AssemblyAngularVelocity", angular),
-                ] {
-                    let key = db
-                        .stored_names(&class, name)
-                        .first()
-                        .copied()
-                        .unwrap_or(name)
-                        .to_owned();
-                    props.insert(key, Variant::Vector3(value));
+                if let Some(instance) = dom.get_mut(*part) {
+                    let keys = shared.motion_keys.of(db, instance.class());
+                    let cframe = cframe_of(&(pose * placed.offset));
+                    set_motion(instance, keys, cframe, linear, angular);
                 }
             }
         }
@@ -2602,6 +2630,61 @@ impl World {
             }
         }
         out
+    }
+}
+
+/// Whether two CFrames are the same place, to a part in ten thousand of
+/// the larger coordinate (rounding between the DOM's floats and physics').
+pub(crate) fn same_place(a: &CFrameData, b: &CFrameData) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.abs().max(1.0);
+    near(a.position.x, b.position.x)
+        && near(a.position.y, b.position.y)
+        && near(a.position.z, b.position.z)
+        && a.rotation
+            .iter()
+            .zip(&b.rotation)
+            .all(|(a, b)| near(*a, *b))
+}
+
+/// The names each part class stores its assembly's velocities under,
+/// looked up once: physics writes them for every moving part each frame.
+#[derive(Default)]
+pub(crate) struct MotionKeys(Vec<(String, [&'static str; 2])>);
+
+impl MotionKeys {
+    pub(crate) fn of(&mut self, db: &'static ReflectionDatabase, class: &str) -> [&'static str; 2] {
+        if let Some((_, keys)) = self.0.iter().find(|(known, _)| known == class) {
+            return *keys;
+        }
+        let keys = ["AssemblyLinearVelocity", "AssemblyAngularVelocity"]
+            .map(|name| db.saved_name(class, name));
+        self.0.push((class.to_owned(), keys));
+        keys
+    }
+}
+
+/// Writes a part's `CFrame` and its assembly's velocities (under `keys`,
+/// from [`MotionKeys`]), unlogged.
+pub(crate) fn set_motion(
+    instance: &mut rbx_dom::Instance,
+    [linear_key, angular_key]: [&str; 2],
+    cframe: CFrameData,
+    linear: Vector3Data,
+    angular: Vector3Data,
+) {
+    let props = instance.properties_mut();
+    for (key, value) in [
+        ("CFrame", Variant::CFrame(cframe)),
+        (linear_key, Variant::Vector3(linear)),
+        (angular_key, Variant::Vector3(angular)),
+    ] {
+        // In place: a key is only allocated the first time.
+        match props.get_mut(key) {
+            Some(old) => *old = value,
+            None => {
+                props.insert(key.to_owned(), value);
+            }
+        }
     }
 }
 

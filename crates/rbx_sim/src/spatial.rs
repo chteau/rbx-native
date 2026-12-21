@@ -74,6 +74,12 @@ pub struct Spatial {
     /// The DOM edits seen since the last refresh, and what they touched.
     journal: Journal,
     touched: HashSet<Ref>,
+    /// The touched parts with an edit to what their shape is built from;
+    /// the others only moved.
+    reshaped: HashSet<Ref>,
+    /// Leaves moved in place since the tree was last built: past a few
+    /// times the entry count, it is built again rather than refit.
+    drift: usize,
     /// Roots of subtrees with parts that came or went.
     moved: Vec<Ref>,
     structural: bool,
@@ -164,8 +170,13 @@ impl Spatial {
         let whole = self.journal.reset(dom);
         let structural = std::mem::take(&mut self.structural);
         let touched = std::mem::take(&mut self.touched);
+        let reshaped = std::mem::take(&mut self.reshaped);
         let came_or_went = std::mem::take(&mut self.moved);
-        if !(self.built && whole && !structural && self.update(dom, db, touched, came_or_went)) {
+        if !(self.built
+            && whole
+            && !structural
+            && self.update(dom, db, touched, &reshaped, came_or_went))
+        {
             self.rebuild(dom, db);
         }
         self.built = true;
@@ -180,9 +191,12 @@ impl Spatial {
             }
             match change {
                 // A part with no query shape yet may get one.
-                Change::Property { referent, .. } if self.built_from.contains_key(referent) => {
+                Change::Property { referent, name } if self.built_from.contains_key(referent) => {
                     if self.slots.contains_key(referent) {
                         self.touched.insert(*referent);
+                        if SHAPE_KEYS.contains(&name.as_str()) {
+                            self.reshaped.insert(*referent);
+                        }
                     } else {
                         self.structural = true;
                     }
@@ -207,21 +221,23 @@ impl Spatial {
         }
     }
 
-    /// Re-reads the `touched` parts. `false` when a part's entry is gone.
+    /// Re-reads the `touched` parts, only the pose of those not
+    /// `reshaped`. `false` when a part's entry is gone.
     fn update(
         &mut self,
         dom: &WeakDom,
         db: &ReflectionDatabase,
         mut touched: HashSet<Ref>,
+        reshaped: &HashSet<Ref>,
         came_or_went: Vec<Ref>,
     ) -> bool {
         if touched.is_empty() && came_or_went.is_empty() {
             return true;
         }
-        // A few parts moved, came or went: their leaves change in the tree
-        // (a car spawning in a city of 100k parts doesn't index them all
-        // again). Many, and it is built again.
-        let mut changed = touched.len();
+        // A few parts came or went: their leaves change in the tree (a car
+        // spawning in a city of 100k parts doesn't index them all again).
+        // Many, and it is built again. Moved ones are refit in place.
+        let mut changed = 0;
         for root in came_or_went {
             let placed = in_workspace(dom, root);
             let subtree = if dom.get(root).is_some() {
@@ -265,23 +281,56 @@ impl Spatial {
                 }
             }
         }
+        self.drift += touched.len();
         for referent in touched {
             let Some(instance) = dom.get(referent) else {
                 return false;
             };
-            let previous = self.built_from.remove(&referent);
-            let built = self.read(db, instance, previous);
-            let Some(entry) = &built.entry else {
-                return false;
-            };
             let slot = self.slots[&referent];
-            self.tree
-                .insert(entry.shape.compute_aabb(&entry.pose), slot as u32);
-            self.entries[slot] = entry.clone();
-            self.built_from.insert(referent, built);
+            let moved = match (
+                instance.properties().get("CFrame"),
+                reshaped.contains(&referent),
+            ) {
+                (Some(Variant::CFrame(cf)), false) => self
+                    .built_from
+                    .get_mut(&referent)
+                    .and_then(|built| built.entry.as_mut())
+                    .map(|entry| {
+                        entry.pose = pose_of(cf);
+                        entry.pose
+                    }),
+                _ => None,
+            };
+            let aabb = match moved {
+                Some(pose) => {
+                    let entry = &mut self.entries[slot];
+                    entry.pose = pose;
+                    entry.shape.compute_aabb(&pose)
+                }
+                None => {
+                    let previous = self.built_from.remove(&referent);
+                    let built = self.read(db, instance, previous);
+                    let Some(entry) = &built.entry else {
+                        return false;
+                    };
+                    let aabb = entry.shape.compute_aabb(&entry.pose);
+                    self.entries[slot] = entry.clone();
+                    self.built_from.insert(referent, built);
+                    aabb
+                }
+            };
+            if self
+                .tree
+                .update_partially_if_present(aabb, slot as u32, 0.0)
+                .is_none()
+            {
+                self.tree.insert(aabb, slot as u32);
+            }
         }
-        if changed * 8 >= self.entries.len() {
+        if changed * 8 >= self.entries.len() || self.drift >= 4 * self.entries.len() {
             self.index();
+        } else {
+            self.tree.refit_without_opt();
         }
         true
     }
@@ -388,6 +437,7 @@ impl Spatial {
     }
 
     fn index(&mut self) {
+        self.drift = 0;
         self.tree = Bvh::from_iter(
             BvhBuildStrategy::Binned,
             self.entries

@@ -24,7 +24,13 @@ pub(crate) struct Defaults {
     /// for: a place holds thousands of instances of a few dozen classes,
     /// and reading one renames each of them.
     renames: RwLock<HashMap<String, Arc<[Rename]>>>,
+    /// [`ReflectionDatabase::stored_names`] per class and property, worked
+    /// out the first time: physics reads every moving part each frame.
+    stored: RwLock<HashMap<String, StoredNames>>,
 }
+
+/// A class's stored spellings, by property.
+type StoredNames = HashMap<String, Box<[Box<str>]>>;
 
 /// A spelling a file may use for a property, the name Roblox saves it
 /// under, and the property itself, `("Color", "Color3uint8", "Color")`,
@@ -79,7 +85,7 @@ impl Defaults {
         }
         Ok(Defaults {
             classes,
-            renames: RwLock::default(),
+            ..Default::default()
         })
     }
 
@@ -100,7 +106,7 @@ impl Clone for Defaults {
     fn clone(&self) -> Self {
         Defaults {
             classes: self.classes.clone(),
-            renames: RwLock::default(),
+            ..Default::default()
         }
     }
 }
@@ -139,15 +145,7 @@ impl ReflectionDatabase {
     pub fn stored_names<'a>(&'a self, class: &str, name: &'a str) -> Vec<&'a str> {
         let canonical = self.canonical_name(class, name);
         let mut names: Vec<&str> = self
-            .lineage(class)
-            .find_map(|class| {
-                self.defaults
-                    .classes
-                    .get(class)?
-                    .serializes_as
-                    .get(canonical)
-            })
-            .map(String::as_str)
+            .serialized_name(class, canonical)
             .into_iter()
             .chain([canonical])
             .collect();
@@ -163,6 +161,52 @@ impl ReflectionDatabase {
         aliases.dedup();
         names.extend(aliases);
         names
+    }
+
+    /// The first of [`Self::stored_names`], the name Roblox saves `name`
+    /// under, without working out the rest.
+    pub fn saved_name<'a>(&'a self, class: &str, name: &'a str) -> &'a str {
+        let canonical = self.canonical_name(class, name);
+        self.serialized_name(class, canonical).unwrap_or(canonical)
+    }
+
+    fn serialized_name(&self, class: &str, canonical: &str) -> Option<&str> {
+        self.lineage(class)
+            .find_map(|class| {
+                self.defaults
+                    .classes
+                    .get(class)?
+                    .serializes_as
+                    .get(canonical)
+            })
+            .map(String::as_str)
+    }
+
+    /// `f` of [`Self::stored_names`], remembered per class and property.
+    pub(crate) fn with_stored_names<R>(
+        &self,
+        class: &str,
+        name: &str,
+        f: impl FnOnce(&[Box<str>]) -> R,
+    ) -> R {
+        let stored = &self.defaults.stored;
+        if let Ok(memo) = stored.read() {
+            if let Some(names) = memo.get(class).and_then(|names| names.get(name)) {
+                return f(names);
+            }
+        }
+        let names: Box<[Box<str>]> = self
+            .stored_names(class, name)
+            .into_iter()
+            .map(Box::from)
+            .collect();
+        let found = f(&names);
+        if let Ok(mut memo) = stored.write() {
+            memo.entry(class.to_owned())
+                .or_default()
+                .insert(name.to_owned(), names);
+        }
+        found
     }
 
     /// Every spelling a file may use for a property of `class` other than

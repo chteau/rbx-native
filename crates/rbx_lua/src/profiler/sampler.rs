@@ -178,6 +178,10 @@ pub(crate) fn arm(lua: &Lua) {
     let profiler = of(lua);
     profiler.borrow_mut().resumed();
     let sampling = profiler.borrow().profiling();
+    // Not sampling and nothing to unwrap: the usual case, every resumption.
+    if !sampling && !profiler.borrow().wrapped {
+        return;
+    }
     // SAFETY: only the shared callbacks table is read and written.
     let _ = unsafe {
         lua.exec_raw::<()>((), |state| {
@@ -189,9 +193,11 @@ pub(crate) fn arm(lua: &Lua) {
                 {
                     (*callbacks).interrupt = Some(sample_proc);
                     SAMPLING.with(|s| s.borrow_mut().insert(main, (profiler.clone(), previous)));
+                    profiler.borrow_mut().wrapped = true;
                 }
                 (_, false) => {
                     SAMPLING.with(|s| s.borrow_mut().remove(&main));
+                    profiler.borrow_mut().wrapped = false;
                 }
                 _ => {}
             }

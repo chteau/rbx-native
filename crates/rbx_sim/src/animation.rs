@@ -6,7 +6,9 @@
 //! after the fade, a one-shot that ends fires `KeyframeReached`, `Stopped`
 //! and `DidLoop` together and keeps posing its last frame.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
@@ -96,6 +98,37 @@ pub struct Animations {
     pub(crate) scripted: HashSet<Ref>,
     /// The `FaceControls` channels the tracks moved since the last take.
     pub(crate) faced: Vec<(Ref, String)>,
+    joints: JointsUnder,
+}
+
+/// The joints under each rigged model, gathered once while the tree keeps
+/// its shape: every rig is posed and laid out each frame.
+#[derive(Default)]
+struct JointsUnder {
+    at: Cell<Option<u64>>,
+    found: RefCell<Found>,
+}
+
+/// The joints found under a model, by model and whether welds count.
+type Found = HashMap<(Ref, bool), Rc<[Ref]>>;
+
+impl JointsUnder {
+    /// The Motor6Ds under `model`, or with `welds` the C0/C1 welds too.
+    fn under(&self, dom: &WeakDom, model: Ref, welds: bool) -> Rc<[Ref]> {
+        if self.at.get() != Some(dom.tree_version()) {
+            self.found.borrow_mut().clear();
+            self.at.set(Some(dom.tree_version()));
+        }
+        let mut found = self.found.borrow_mut();
+        let joints = found.entry((model, welds)).or_insert_with(|| {
+            let classes: &[&str] = match welds {
+                true => &["Motor6D", "Weld", "ManualWeld", "Snap", "Glue", "Motor"],
+                false => &["Motor6D"],
+            };
+            of_classes(dom, model, classes).into()
+        });
+        Rc::clone(joints)
+    }
 }
 
 const ANIMATOR_METHODS: &[&str] = &["LoadAnimation", "GetPlayingAnimationTracks"];
@@ -713,7 +746,7 @@ impl Animations {
                 }
                 self.events.push(Event::Signal { owner, name, args });
             }
-            pose_rig(dom, *animator, &rig.animator);
+            pose_rig(dom, &self.joints, *animator, &rig.animator);
             if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
                 faces::pose(dom, model, &rig.animator, &mut self.faced);
             }
@@ -724,7 +757,7 @@ impl Animations {
     /// without stepping: over what scripts wrote since the last step.
     pub(crate) fn repose(&self, dom: &mut WeakDom) {
         for (animator, rig) in &self.rigs {
-            pose_rig(dom, *animator, &rig.animator);
+            pose_rig(dom, &self.joints, *animator, &rig.animator);
         }
     }
 }
@@ -754,19 +787,6 @@ fn model_of(dom: &WeakDom, animator: Ref) -> Option<Ref> {
     dom.parent(dom.parent(animator)?)
 }
 
-fn motors(dom: &WeakDom, model: Ref) -> Vec<Ref> {
-    of_classes(dom, model, &["Motor6D"])
-}
-
-/// The Motor6Ds and the C0/C1 welds under `model`.
-fn joints(dom: &WeakDom, model: Ref) -> Vec<Ref> {
-    of_classes(
-        dom,
-        model,
-        &["Motor6D", "Weld", "ManualWeld", "Snap", "Glue", "Motor"],
-    )
-}
-
 fn of_classes(dom: &WeakDom, model: Ref, classes: &[&str]) -> Vec<Ref> {
     let mut out = Vec::new();
     let mut stack = vec![model];
@@ -793,7 +813,7 @@ const IDENTITY: CFrameData = CFrameData {
 /// a track poses. A joint no track poses keeps the last one (AnimationTrack
 /// `rest_hip`: a sliver of the walk's last faded frame, not the rest pose).
 /// Not logged: `Transform` changes every frame and fires no `Changed`.
-fn pose_rig(dom: &mut WeakDom, animator: Ref, rig: &Animator) {
+fn pose_rig(dom: &mut WeakDom, joints: &JointsUnder, animator: Ref, rig: &Animator) {
     let Some(model) = model_of(dom, animator) else {
         return;
     };
@@ -801,17 +821,21 @@ fn pose_rig(dom: &mut WeakDom, animator: Ref, rig: &Animator) {
     if pose.is_empty() {
         return;
     }
-    for motor in motors(dom, model) {
+    for &motor in joints.under(dom, model, false).iter() {
         let Some(part1) = reference(dom, motor, "Part1") else {
             continue;
         };
         let Some(frame) = dom.get(part1).and_then(|i| pose.get(i.name())) else {
             continue;
         };
-        let transform = frame.to_data();
-        if let Some(i) = dom.get_mut(motor) {
-            i.properties_mut()
-                .insert("Transform".into(), Variant::CFrame(transform));
+        let transform = Variant::CFrame(frame.to_data());
+        if let Some(props) = dom.get_mut(motor).map(|i| i.properties_mut()) {
+            match props.get_mut("Transform") {
+                Some(old) => *old = transform,
+                None => {
+                    props.insert("Transform".into(), transform);
+                }
+            }
         }
     }
 }
@@ -847,9 +871,10 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
     models.sort_unstable();
     models.dedup();
     for model in models {
-        let joints: Vec<(Ref, Ref, CFrameData, bool)> = joints(dom, model)
-            .into_iter()
-            .filter_map(|j| {
+        let joints: Vec<(Ref, Ref, CFrameData, bool)> = (animations.joints)
+            .under(dom, model, true)
+            .iter()
+            .filter_map(|&j| {
                 let p0 = reference(dom, j, "Part0")?;
                 let p1 = reference(dom, j, "Part1")?;
                 let instance = dom.get(j)?;

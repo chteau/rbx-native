@@ -103,6 +103,8 @@ pub struct Profiler {
     last: Option<String>,
     /// A running game's VM (a server or client of a run), not edit mode.
     pub(crate) live: bool,
+    /// The sampler wraps this VM's interrupt (see `sampler::arm`).
+    wrapped: bool,
 }
 
 #[derive(Clone)]

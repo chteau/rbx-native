@@ -87,7 +87,16 @@ fn only_unanchored_assemblies_are_walked_through_every_rebuild() {
     assert_eq!(walked(&world), both);
     assert_eq!(world.free.len(), 2, "the 51 anchored parts are not walked");
 
-    assert!(world.remove(&[second], |_| false, &mut Vec::new(), &mut Vec::new()));
+    let (mut later, mut rig) = (Vec::new(), Vec::new());
+    assert!(world.remove(
+        &dom,
+        &db,
+        &groups,
+        &[second],
+        |_| false,
+        &mut later,
+        &mut rig
+    ));
     assert_eq!(walked(&world), vec![first]);
 
     dom.set_property(first, "Anchored", Variant::Bool(true))
@@ -100,4 +109,49 @@ fn only_unanchored_assemblies_are_walked_through_every_rebuild() {
     assert!(world.refit(&dom, &db, &groups, &[ground], &mut Vec::new()));
     assert_eq!(walked(&world), vec![ground]);
     world.step(196.2, 4, true, &mut []);
+}
+
+// A part taken out of a welded assembly leaves the rest built from what
+// stays, split where the welds no longer join it, without a whole rebuild.
+#[test]
+fn removing_part_of_an_assembly_rebuilds_only_what_stays() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use rbx_dom::{Variant, WeakDom};
+    use rbx_lua::server::CollisionGroups;
+    use rbx_reflection::ReflectionDatabase;
+
+    let db = ReflectionDatabase::embedded();
+    let groups = CollisionGroups::default();
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let parts: Vec<_> = (0..3)
+        .map(|_| dom.new_instance("Part", "Part", Some(workspace)))
+        .collect();
+    let weld = |dom: &mut WeakDom, a, b| {
+        let weld = dom.new_instance("WeldConstraint", "Weld", Some(workspace));
+        dom.set_property(weld, "Part0", Variant::Ref(a)).unwrap();
+        dom.set_property(weld, "Part1", Variant::Ref(b)).unwrap();
+    };
+    // A chain: 0 - 1 - 2.
+    weld(&mut dom, parts[0], parts[1]);
+    weld(&mut dom, parts[1], parts[2]);
+    let mut world = super::World::new(Rc::new(RefCell::new(super::Shared::default())));
+    world.rebuild(&dom, &db, &groups);
+    let walked = |world: &super::World| {
+        let mut assemblies = world.unanchored();
+        assemblies.iter_mut().for_each(|a| a.sort());
+        assemblies.sort();
+        assemblies
+    };
+    assert_eq!(walked(&world), vec![parts.clone()]);
+
+    let middle = parts[1];
+    dom.remove(middle);
+    let present = |r| dom.get(r).is_some();
+    let (mut later, mut rig) = (Vec::new(), Vec::new());
+    assert!(world.remove(&dom, &db, &groups, &[middle], present, &mut later, &mut rig));
+    assert_eq!(walked(&world), vec![vec![parts[0]], vec![parts[2]]]);
+    assert!(!world.is_part(middle));
 }

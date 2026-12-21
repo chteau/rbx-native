@@ -21,19 +21,21 @@ impl ReflectionDatabase {
         name: &'a str,
     ) -> Option<(&'a str, &'a Variant)> {
         let class = instance.class();
-        let names = self.stored_names(class, name);
-        names
-            .iter()
-            .find_map(|&key| Some((key, instance.properties().get(key)?)))
-            .or_else(|| {
-                // A few defaults are kept only under the hidden property that
-                // saves them (`Humanoid.Health` as `Health_XML`).
-                let canonical = self.canonical_name(class, name);
-                let default = self
-                    .default_value(class, canonical)
-                    .or_else(|| self.default_value(class, &format!("{canonical}_XML")))?;
-                Some((*names.first()?, default))
-            })
+        let stored = self.with_stored_names(class, name, |names| {
+            names
+                .iter()
+                .find_map(|key| instance.properties().get_key_value(&**key))
+        });
+        if let Some((key, value)) = stored {
+            return Some((key.as_str(), value));
+        }
+        // A few defaults are kept only under the hidden property that
+        // saves them (`Humanoid.Health` as `Health_XML`).
+        let canonical = self.canonical_name(class, name);
+        let default = self
+            .default_value(class, canonical)
+            .or_else(|| self.default_value(class, &format!("{canonical}_XML")))?;
+        Some((self.saved_name(class, name), default))
     }
 
     /// The class default for a property under the name an instance stores

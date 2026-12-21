@@ -47,6 +47,8 @@ pub struct WeakDom {
     mutations: u64,
     // See [`WeakDom::version`].
     version: u64,
+    // See [`WeakDom::tree_version`].
+    tree_version: u64,
     // See [`WeakDom::remove_keeping`].
     destroyed: HashMap<Ref, Arc<Instance>>,
 }
@@ -88,6 +90,14 @@ impl WeakDom {
         name: &str,
         value: Variant,
     ) -> Result<Option<Variant>, DomError> {
+        // Writing back what is already there leaves an instance shared with
+        // a mirror or a snapshot uncopied.
+        let held = (self.instances.get(&referent))
+            .or_else(|| self.destroyed.get(&referent))
+            .and_then(|instance| instance.properties().get(name));
+        if held == Some(&value) {
+            return Ok(Some(value));
+        }
         let (instance, live) = self.writable(referent)?;
         let old = instance.properties_mut().insert(name.to_string(), value);
         // Writing back what was already there changes nothing, so it must not
@@ -200,7 +210,7 @@ impl WeakDom {
                 }
             }
             into.root_refs.push(root);
-            into.touch();
+            into.reshape();
         }
         left
     }
@@ -220,7 +230,23 @@ impl WeakDom {
     fn log(&mut self, change: Change) {
         self.mutations += 1;
         self.touch();
+        if !matches!(change, Change::Property { .. }) {
+            self.tree_version = self.version;
+        }
         self.changes.push(change);
+    }
+
+    /// [`WeakDom::version`] for the tree's shape alone: it changes when an
+    /// instance comes, goes or moves (or its siblings' order does), not on
+    /// a property write. A reader caching what hangs under something checks
+    /// this one.
+    pub fn tree_version(&self) -> u64 {
+        self.tree_version
+    }
+
+    fn reshape(&mut self) {
+        self.touch();
+        self.tree_version = self.version;
     }
 
     /// A stamp for what this DOM holds right now: it changes on every edit,
@@ -400,7 +426,7 @@ impl WeakDom {
         {
             return;
         }
-        self.touch();
+        self.reshape();
         let siblings = match parent {
             Some(parent) => match self.instances.get_mut(&parent).map(Arc::make_mut) {
                 Some(instance) => instance.children_mut(),
@@ -417,7 +443,7 @@ impl WeakDom {
     }
 
     fn detach(&mut self, child: Ref) {
-        self.touch();
+        self.reshape();
         match self.parents.remove(&child) {
             Some(old_parent) => {
                 // Looked for before the parent is made writable: a parent
