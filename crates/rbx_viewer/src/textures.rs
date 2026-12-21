@@ -140,6 +140,11 @@ impl Plan {
         seen
     }
 
+    /// Whether `part` has any face planned on it.
+    pub(crate) fn holds(&self, part: Ref) -> bool {
+        self.held.contains_key(&part)
+    }
+
     /// Swaps one part's faces for `faces`, in the place its old ones held.
     ///
     /// In place, not appended: the order the faces are planned in is the order

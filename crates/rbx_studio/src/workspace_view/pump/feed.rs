@@ -28,10 +28,20 @@ use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
 /// (a respawn, a `PivotTo`, a cut): it shows there at once rather than
 /// sliding across the map. 960 studs a second, past anything that drives.
 const SNAP_STUDS: f32 = 16.0;
-/// A step that moved more parts than this is shown whole when its turn
-/// comes: patching that many parts into the scene every display frame
-/// would cost more than the smoothness is worth.
-const MOST_BLENDED: usize = 512;
+/// Past this many moving parts the scene cannot place from their `CFrame`
+/// alone (meshes, unions: each is read back off the mirror), those parts
+/// are shown whole when a step's turn comes rather than every display
+/// frame: that many re-reads a frame would cost more than the smoothness
+/// is worth. Plain boxes always move at the display's rate.
+const MOST_SLOW_BLENDED: usize = 512;
+/// The longest a step is spread over: past it a stalled session shows a
+/// jump rather than its parts sliding over seconds.
+const MOST_GAP: Duration = Duration::from_millis(250);
+/// The most the picture trails the session's clock by. A session that
+/// cannot keep up publishes every step well after it was due, the clock
+/// having moved on while it ran, so this is far more than the picture
+/// trails what was published, which is about one step.
+const MOST_LAG: Duration = Duration::from_millis(500);
 /// Steps kept for a render thread that is not reading.
 const MOST_QUEUED: usize = 8;
 
@@ -183,6 +193,8 @@ struct Track {
     shown: CFrameData,
     /// The mirror holds `shown` and the scene was told.
     written: bool,
+    /// The scene could not place it from its `CFrame` alone.
+    slow: bool,
     /// The part's `CFrame` as the UI thread's batches last had it, `None`
     /// while the mirror has no such part.
     truth: Option<CFrameData>,
@@ -193,6 +205,9 @@ struct Track {
 pub(super) struct Moved {
     /// `CFrame` changes written into the mirror, for the scene.
     pub(super) changes: Vec<Change>,
+    /// Parts moved in the mirror, and where to: only their `CFrame`
+    /// changed, which the scene can take without the change log.
+    pub(super) posed: Vec<(Ref, CFrameData)>,
     /// The camera's eye, look-at and field of view, when it moved.
     pub(super) camera: Option<([f32; 3], [f32; 3], f32)>,
     /// The game's camera let go of the view: it is the free camera's again.
@@ -208,22 +223,29 @@ fn cframe_of(mirror: &WeakDom, part: Ref) -> Option<CFrameData> {
     }
 }
 
-fn write(mirror: &mut WeakDom, part: Ref, cframe: CFrameData, changes: &mut Vec<Change>) -> bool {
+fn set(mirror: &mut WeakDom, part: Ref, cframe: CFrameData) -> bool {
     let Some(instance) = mirror.get_mut(part) else {
         return false;
     };
     instance
         .properties_mut()
         .insert("CFrame".into(), Variant::CFrame(cframe));
-    changes.push(Change::Property {
-        referent: part,
-        name: "CFrame".to_owned(),
-    });
     true
 }
 
+fn write(mirror: &mut WeakDom, part: Ref, cframe: CFrameData, changes: &mut Vec<Change>) -> bool {
+    let written = set(mirror, part, cframe);
+    if written {
+        changes.push(Change::Property {
+            referent: part,
+            name: "CFrame".to_owned(),
+        });
+    }
+    written
+}
+
 /// The render thread's side of a [`PlayFeed`]: where each moving part and
-/// the camera are between two steps, one step (and [`Motion::late`]) behind
+/// the camera are between two steps, one step (and [`Motion::lag`]) behind
 /// the session, so the step being drawn towards has always landed.
 pub(super) struct Motion {
     feed: Arc<PlayFeed>,
@@ -232,16 +254,27 @@ pub(super) struct Motion {
     tracks: HashMap<Ref, Track>,
     camera: Option<[(CFrameData, f32); 2]>,
     camera_shown: Option<(CFrameData, f32)>,
-    /// When the step every track's `to` belongs to was due, and how long
-    /// it lasts.
+    /// When the step every track's `to` belongs to was due, and when the
+    /// one every `from` belongs to was: the picture goes from one to the
+    /// other over the time the session took between them, which is a
+    /// step's span while it keeps up and longer when it can't.
     due: Instant,
+    before: Instant,
     span: Duration,
-    /// How long after it was due a step has lately been published
-    /// (`wanted`): the picture trails by that much more (`late`), so it is
-    /// still moving when the next step lands instead of waiting on it.
-    /// `late` grows towards `wanted` a tenth as fast as time passes, so a
-    /// longer wait slows the picture for a moment and never runs it back.
-    late: Duration,
+    /// When the newest step taken off the feed was due; `None` before the
+    /// first, and after the view started over.
+    taken: Option<Instant>,
+    /// No step has started yet: the first has no step before it to be
+    /// drawn from.
+    fresh: bool,
+    /// How far behind the session the picture has lately had to be
+    /// (`wanted`) for the next step to have landed by the time the one
+    /// before it has played out: how long after it was due a step is
+    /// published, and how long until the next one is due. The picture
+    /// trails by `lag`, which grows towards `wanted` a tenth as fast as
+    /// time passes, so a longer wait slows the picture for a moment and
+    /// never runs it back.
+    lag: Duration,
     wanted: Duration,
     ticked: Instant,
 }
@@ -255,8 +288,11 @@ impl Motion {
             camera: None,
             camera_shown: None,
             due: Instant::now(),
+            before: Instant::now(),
             span: Duration::from_secs(1) / 60,
-            late: Duration::ZERO,
+            taken: None,
+            fresh: true,
+            lag: Duration::ZERO,
             wanted: Duration::ZERO,
             ticked: Instant::now(),
         }
@@ -264,7 +300,7 @@ impl Motion {
 
     /// The moment of the session's clock the picture shows at `now`.
     fn playhead(&self, now: Instant) -> Instant {
-        now.checked_sub(self.span + self.late).unwrap_or(now)
+        now.checked_sub(self.lag).unwrap_or(now)
     }
 
     /// `step`'s turn: every track moves on to it.
@@ -272,7 +308,7 @@ impl Motion {
         if step.reset {
             self.release(mirror, changes);
         }
-        let blended = step.moved.len() <= MOST_BLENDED;
+        let slow = (self.tracks.values().filter(|track| track.slow).count()) > MOST_SLOW_BLENDED;
         for track in self.tracks.values_mut() {
             track.from = track.to;
         }
@@ -285,16 +321,26 @@ impl Motion {
                     to: shown,
                     shown,
                     written: truth.is_some(),
+                    slow: false,
                     truth,
                 }
             });
-            track.from = if blended { start_of(track.to, &to) } else { to };
+            track.from = match slow && track.slow {
+                true => to,
+                false => start_of(track.to, &to),
+            };
             track.to = to;
         }
         self.camera = step.camera.map(|to| match self.camera {
-            Some([_, was]) if blended => [(start_of(was.0, &to.0), was.1), to],
-            _ => [to, to],
+            Some([_, was]) => [(start_of(was.0, &to.0), was.1), to],
+            None => [to, to],
         });
+        self.before = match step.reset || std::mem::take(&mut self.fresh) {
+            true => step.due.checked_sub(step.span).unwrap_or(step.due),
+            false => self
+                .due
+                .clamp(step.due.checked_sub(MOST_GAP).unwrap_or(step.due), step.due),
+        };
         self.due = step.due;
         self.span = step.span;
     }
@@ -306,12 +352,18 @@ impl Motion {
         let had_camera = self.camera.is_some();
         for step in self.feed.take() {
             moved.steps += 1;
-            self.wanted = step.late.min(step.span).max(self.wanted.mul_f32(0.98));
+            let gap = match self.taken.filter(|_| !step.reset) {
+                Some(taken) => step.due.saturating_duration_since(taken),
+                None => step.span,
+            };
+            self.taken = Some(step.due);
+            let wanted = (step.late + gap.min(MOST_GAP).max(step.span)).min(MOST_LAG);
+            self.wanted = wanted.max(self.wanted.mul_f32(0.98));
             self.ahead.push_back(step);
         }
         let since = now.saturating_duration_since(self.ticked);
         self.ticked = now;
-        self.late = self.wanted.min(self.late + since / 10);
+        self.lag = self.wanted.min(self.lag + since / 10);
         // A step starts once the one before it has played out; all of
         // them at once after a pause in the drawing.
         while self.playhead(now) >= self.due {
@@ -320,13 +372,15 @@ impl Motion {
             };
             self.start(step, mirror, &mut moved.changes);
         }
-        let before = self.due.checked_sub(self.span).unwrap_or(self.due);
-        let alpha = alpha(self.playhead(now), before, self.due);
+        let alpha = alpha(self.playhead(now), self.before, self.due);
         for (part, track) in &mut self.tracks {
             let at = blend(&track.from, &track.to, alpha);
             if at != track.shown || !track.written {
                 track.shown = at;
-                track.written = write(mirror, *part, at, &mut moved.changes);
+                track.written = set(mirror, *part, at);
+                if track.written {
+                    moved.posed.push((*part, at));
+                }
             }
         }
         // A part at rest where the UI thread's batches have it needs no
@@ -351,6 +405,16 @@ impl Motion {
         }
         moved.camera_ended = had_camera && self.camera.is_none();
         moved
+    }
+
+    /// `parts` are ones the scene could not place from their `CFrame`
+    /// alone, see [`MOST_SLOW_BLENDED`].
+    pub(super) fn slowed(&mut self, parts: &[Ref]) {
+        for part in parts {
+            if let Some(track) = self.tracks.get_mut(part) {
+                track.slow = true;
+            }
+        }
     }
 
     /// Whether the picture is still on its way somewhere: the render

@@ -307,6 +307,19 @@ impl Loaded {
             .collect()
     }
 
+    /// [`Loaded::replan_faces`] for a part only moved: where it held no
+    /// face, moving it made none.
+    pub(crate) fn replan_moved_faces(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        part: Ref,
+    ) {
+        if self.decor_plan.holds(part) {
+            self.replan_faces(dom, database, part);
+        }
+    }
+
     /// Re-reads every `Decal`/`Texture` hanging off `part` into the decor
     /// plan, against the placement this scene now draws that part at,
     /// keeping the plan in step the way `Renderer::sync_part` keeps the GPU

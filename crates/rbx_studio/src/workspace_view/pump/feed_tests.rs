@@ -93,7 +93,7 @@ fn the_picture_trails_a_step_and_moves_between_steps() {
     feed.publish(step(base, vec![(part, at(10.))]));
     // Half a step before the picture reaches the first step: half way there.
     let moved = motion.advance(base + SPAN / 2, &mut mirror);
-    assert_eq!((moved.steps, moved.changes.len()), (1, 1));
+    assert_eq!((moved.steps, moved.posed.len()), (1, 1));
     assert!(near(x_of(&mirror, part), 5.));
     assert!(motion.moving());
 
@@ -109,7 +109,7 @@ fn the_picture_trails_a_step_and_moves_between_steps() {
     // Nothing new: nothing to patch.
     assert!(motion
         .advance(base + SPAN * 3, &mut mirror)
-        .changes
+        .posed
         .is_empty());
 
     // A respawn across the map shows there at once.
@@ -206,4 +206,57 @@ fn a_reader_that_is_away_is_not_left_a_pile_of_steps() {
     let moved = motion.advance(base + SPAN * 1001, &mut mirror);
     assert_eq!(moved.steps as usize, MOST_QUEUED);
     assert!(near(x_of(&mirror, part), 99.9));
+}
+
+#[test]
+fn a_session_slower_than_its_span_still_moves_the_picture_every_frame() {
+    let (mut mirror, part, feed, mut motion, _) = fed();
+    let base = Instant::now() + Duration::from_secs(1);
+    // A step every three spans, each published two spans after it was due.
+    let gap = SPAN * 3;
+    let mut published = 0u32;
+    let mut last = x_of(&mirror, part);
+    let mut stood = 0;
+    for frame in 0..(60 * 12) {
+        let now = base + SPAN * frame / 4;
+        while base + gap * published + SPAN * 2 <= now {
+            feed.publish(Pose {
+                late: SPAN * 2,
+                ..step(
+                    base + gap * published,
+                    vec![(part, at(published as f32 * 3.))],
+                )
+            });
+            published += 1;
+        }
+        motion.advance(now, &mut mirror);
+        let x = x_of(&mirror, part);
+        assert!(x >= last, "{x} after {last}");
+        // Past the first second the picture has settled a step behind.
+        if now > base + Duration::from_secs(1) && x == last {
+            stood += 1;
+        }
+        last = x;
+    }
+    assert_eq!(stood, 0, "frames that showed nothing new");
+}
+
+#[test]
+fn many_parts_the_scene_reads_back_are_shown_a_step_at_a_time() {
+    let (mut mirror, _, feed, mut motion, _) = fed();
+    let workspace = mirror.root_refs()[0];
+    let parts: Vec<Ref> = (0..=MOST_SLOW_BLENDED)
+        .map(|_| mirror.new_instance("MeshPart", "MeshPart", Some(workspace)))
+        .collect();
+    for &part in &parts {
+        let _ = mirror.set_property(part, "CFrame", Variant::CFrame(at(0.)));
+    }
+    let base = Instant::now() + Duration::from_secs(1);
+    let moved = |x: f32| parts.iter().map(|&part| (part, at(x))).collect();
+    feed.publish(step(base, moved(1.)));
+    motion.advance(base + SPAN, &mut mirror);
+    motion.slowed(&parts);
+    feed.publish(step(base + SPAN, moved(2.)));
+    motion.advance(base + SPAN * 3 / 2, &mut mirror);
+    assert_eq!(x_of(&mirror, parts[0]), 2.);
 }

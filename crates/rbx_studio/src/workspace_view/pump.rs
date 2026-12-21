@@ -690,9 +690,22 @@ fn run(
             // its steps at this instant.
             let mut moving = false;
             if let Some(motion) = motion.as_mut() {
-                let moved = motion.advance(now, &mut mirror);
+                let mut moved = motion.advance(now, &mut mirror);
                 stats.posed(moved.steps);
-                owed |= !moved.changes.is_empty() || moved.camera.is_some();
+                owed |=
+                    !moved.changes.is_empty() || !moved.posed.is_empty() || moved.camera.is_some();
+                let mut slow = Vec::new();
+                patched(
+                    viewer.pose_parts(&mirror, &moved.posed, &mut slow),
+                    &mut rebuilt,
+                );
+                motion.slowed(&slow);
+                moved
+                    .changes
+                    .extend(slow.into_iter().map(|referent| Change::Property {
+                        referent,
+                        name: "CFrame".to_owned(),
+                    }));
                 patch(&mut viewer, &mirror, &moved.changes, &mut rebuilt);
                 if let Some((eye, target, fov)) = moved.camera {
                     // Where the view's own camera was, for when the game's
@@ -1291,7 +1304,11 @@ fn patch(viewer: &mut Headless, mirror: &WeakDom, changes: &[Change], rebuilt: &
     if changes.is_empty() {
         return;
     }
-    match viewer.apply_changes(mirror, changes) {
+    patched(viewer.apply_changes(mirror, changes), rebuilt);
+}
+
+fn patched(result: Result<Applied, String>, rebuilt: &mut bool) {
+    match result {
         Ok(Applied::Patched) => {}
         Ok(Applied::Rebuilt(why)) => {
             *rebuilt = true;

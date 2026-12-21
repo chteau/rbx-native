@@ -394,13 +394,19 @@ fn size_bounds_clamp_both_a_scaled_and_a_plain_size() {
     dom.set_property(referent, "TextSize", Variant::Float32(14.0))
         .unwrap();
     let mut screens = screens(&dom);
-    let text = screens[0].roots[0].text.as_mut().unwrap();
+    let text = std::sync::Arc::make_mut(&mut screens[0].roots)[0]
+        .text
+        .as_mut()
+        .unwrap();
     text.size_bounds = Some((5.0, 10.0));
 
     let scaled = resolve_with(&screens, VIEWPORT, &mut Fixed);
     assert_eq!(scaled[0].text.as_ref().unwrap().size, 10.0);
 
-    let text = screens[0].roots[0].text.as_mut().unwrap();
+    let text = std::sync::Arc::make_mut(&mut screens[0].roots)[0]
+        .text
+        .as_mut()
+        .unwrap();
     text.scaled = false;
     let plain = resolve_with(&screens, VIEWPORT, &mut Fixed);
     assert_eq!(plain[0].text.as_ref().unwrap().size, 10.0);

@@ -12,6 +12,7 @@
 //! [`Rebuild`] end in a reload.
 
 mod pending;
+mod posed;
 
 use rbx_assets::AssetRef;
 use rbx_dom::{Change, Ref, WeakDom};
@@ -45,8 +46,13 @@ impl Headless {
     /// before hitting such a change is simply overtaken by the rebuild.
     pub fn apply_changes(&mut self, dom: &WeakDom, changes: &[Change]) -> Result<Applied, String> {
         let touched = fold(changes);
+        let ran = self.patcher(dom).run(&touched);
+        self.patched(dom, ran)
+    }
+
+    fn patcher<'a>(&'a mut self, dom: &'a WeakDom) -> Patcher<'a> {
         let known_layers = self.loaded.scene().materials().layers();
-        let mut patcher = Patcher {
+        Patcher {
             dom,
             database: &self.database,
             roles: &mut self.roles,
@@ -59,8 +65,17 @@ impl Headless {
             known_layers,
             gui_owed: &mut self.gui_owed,
             pending: Pending::default(),
-        };
-        match patcher.run(&touched) {
+        }
+    }
+
+    /// What a patch that ran (`ran`) leaves to do: the new extent taken
+    /// up, or the reload it could not do without.
+    fn patched(
+        &mut self,
+        dom: &WeakDom,
+        ran: Result<Option<Bounds>, Rebuild>,
+    ) -> Result<Applied, String> {
+        match ran {
             Ok(bounds) => {
                 if let Some(bounds) = bounds {
                     // The controller reads these every tick; unlike a reload,
@@ -466,6 +481,11 @@ impl Patcher<'_> {
         // image landing later would re-assemble at the placement this
         // part had when the file was read.
         self.loaded.replan_faces(self.dom, self.database, referent);
+        self.follow(referent, with_children)
+    }
+
+    /// What follows a part to where it stands now, its own faces aside.
+    fn follow(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
         self.pending.parts = true;
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
