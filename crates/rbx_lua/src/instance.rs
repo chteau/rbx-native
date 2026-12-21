@@ -419,12 +419,14 @@ impl UserData for LuaInstance {
             crate::engine::parallel::check_method(lua, "PivotTo")?;
             let target: LuaCFrame = from_userdata(&target, "CFrame")?;
             this.ctx.check_write(this.referent)?;
-            let moved = crate::pivot::pivot_to(
-                &mut this.ctx.dom_mut(),
-                this.ctx.database(),
-                this.referent,
-                &target.0,
-            );
+            let moved = this.ctx.script_write(this.referent, || {
+                crate::pivot::pivot_to(
+                    &mut this.ctx.dom_mut(),
+                    this.ctx.database(),
+                    this.referent,
+                    &target.0,
+                )
+            });
             match moved {
                 Some(result) => result.map_err(mlua::Error::runtime),
                 None => Err(this.not_a_member("PivotTo")),

@@ -969,46 +969,56 @@ impl Session {
             client.sim.sync_collision_groups(server);
             let mut unreliable = Vec::new();
             let mut calls = Vec::new();
-            let frame = if client.sent_place {
-                let mut snaps = Vec::new();
-                if let Some(character) = client.deferred.take() {
-                    let parent = server.dom().parent(character);
-                    if parent.is_some() {
-                        snaps.extend(client.snap(server, &Op::Tree(character, parent)));
+            // A client's first frame is the place, which already holds
+            // this frame's tree changes; the packets sent to it (a
+            // `FireClient` from `PlayerAdded`) follow it, so its remotes
+            // queue them until a script connects, as Roblox's do.
+            let joined = !client.sent_place;
+            client.sent_place = true;
+            let mut snaps = Vec::new();
+            if joined {
+                snaps = client.snap_place(server);
+            } else if let Some(character) = client.deferred.take() {
+                let parent = server.dom().parent(character);
+                if parent.is_some() {
+                    snaps.extend(client.snap(server, &Op::Tree(character, parent)));
+                }
+            }
+            for op in ops
+                .iter()
+                .filter(|op| !joined || matches!(op, Op::Packet(_)))
+            {
+                let snap = client.snap(server, op);
+                let call = match (log.as_mut(), op, &snap) {
+                    (Some(log), Op::Packet(out), Some(Snap::Packet(_))) => {
+                        let (sdom, cdom) = (server.dom(), client.sim.dom());
+                        let ends = Ends {
+                            sender: &sdom,
+                            receiver: &cdom,
+                            player: Some(client.player),
+                            name: &client.name,
+                            time,
+                        };
+                        let latency = network.down.latency;
+                        let caller = out.caller.clone();
+                        log.sent(&ends, out.to, caller, &out.packet, Fate::Delivered, latency)
+                    }
+                    _ => None,
+                };
+                match snap {
+                    Some(Snap::Packet(packet)) if unreliable_event(&packet) => {
+                        unreliable.push((packet, call));
+                    }
+                    snap => {
+                        calls.extend(call);
+                        snaps.extend(snap);
                     }
                 }
-                for op in &ops {
-                    let snap = client.snap(server, op);
-                    let call = match (log.as_mut(), op, &snap) {
-                        (Some(log), Op::Packet(out), Some(Snap::Packet(_))) => {
-                            let (sdom, cdom) = (server.dom(), client.sim.dom());
-                            let ends = Ends {
-                                sender: &sdom,
-                                receiver: &cdom,
-                                player: Some(client.player),
-                                name: &client.name,
-                                time,
-                            };
-                            let latency = network.down.latency;
-                            let caller = out.caller.clone();
-                            log.sent(&ends, out.to, caller, &out.packet, Fate::Delivered, latency)
-                        }
-                        _ => None,
-                    };
-                    match snap {
-                        Some(Snap::Packet(packet)) if unreliable_event(&packet) => {
-                            unreliable.push((packet, call));
-                        }
-                        snap => {
-                            calls.extend(call);
-                            snaps.extend(snap);
-                        }
-                    }
-                }
-                Down::Ops(snaps)
+            }
+            let frame = if joined {
+                Down::Place(snaps)
             } else {
-                client.sent_place = true;
-                Down::Place(client.snap_place(server))
+                Down::Ops(snaps)
             };
             if let Down::Place(snaps) | Down::Ops(snaps) = &frame {
                 client.meters[DOWN_DATA].add(sent, snaps.iter().map(snap_size).sum());
@@ -2157,6 +2167,12 @@ impl Client {
         // time (the ReplicationOrder golden), each firing its events
         // before the next arrives.
         let whole = !self.loaded;
+        // A character the client waits for lands as its model first, so
+        // its `CharacterAdded` runs before its Humanoid and parts are
+        // there, as in Roblox, where a client handler must `WaitForChild`
+        // them; they then land together, so a `WaitForChild` one of them
+        // wakes finds the rest.
+        let character = !whole && self.characters.iter().any(|(_, c)| *c == r);
         let mut players = Vec::new();
         let outer = self.sim.holding_scripts();
         self.sim.hold_scripts();
@@ -2186,14 +2202,17 @@ impl Client {
             if class == "Player" {
                 players.push(at);
             }
-            if !whole {
+            if !whole && (!character || at == r) {
                 self.sim.flush();
                 for player in players.drain(..) {
                     self.player_arrived(player);
                 }
+                if character {
+                    self.characters_arrived();
+                }
             }
         }
-        if whole {
+        if whole || character {
             self.sim.flush();
             for player in players {
                 self.player_arrived(player);
