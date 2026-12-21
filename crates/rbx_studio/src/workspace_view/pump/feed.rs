@@ -353,6 +353,22 @@ impl Motion {
         moved
     }
 
+    /// Every step published so far, shown at once: what a capture draws.
+    /// The picture carries on from there without sliding back, each track
+    /// standing at its last step until the next one comes.
+    pub(super) fn catch_up(&mut self, mirror: &mut WeakDom) -> Moved {
+        let now = Instant::now();
+        let moved = self.advance(now + Duration::from_secs(3600), mirror);
+        self.ticked = now;
+        for track in self.tracks.values_mut() {
+            track.from = track.to;
+        }
+        if let Some([_, to]) = self.camera {
+            self.camera = Some([to, to]);
+        }
+        moved
+    }
+
     /// Whether the picture is still on its way somewhere: the render
     /// thread keeps ticking at the display's rate while it is.
     pub(super) fn moving(&self) -> bool {
