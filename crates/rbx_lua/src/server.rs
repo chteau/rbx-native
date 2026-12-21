@@ -33,7 +33,6 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::chunk::Compiler;
 use mlua::{Function, IntoLua, Lua, MultiValue, Table, VmState};
 use rbx_dom::{CFrameData, Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
@@ -466,23 +465,10 @@ impl ServerVm {
         ctx.record_log(host.history.clone());
         let groups = Rc::new(RefCell::new(CollisionGroups::default()));
         let lua = crate::luau::new_vm();
-        // See `Runtime::build`: DOM-backed globals and `pcall`/`xpcall` must
-        // not be import-cached. Local names are kept (debug level 2) so the
-        // leak finder can read a waiting thread's locals; nothing a script
-        // can see changes with them.
-        lua.set_compiler(
-            Compiler::new()
-                .set_debug_level(2)
-                .set_mutable_globals([
-                    "game",
-                    "workspace",
-                    "Workspace",
-                    "script",
-                    "pcall",
-                    "xpcall",
-                ])
-                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
-        );
+        // Local names are kept (debug level 2) so the leak finder can read
+        // a waiting thread's locals; nothing a script can see changes with
+        // them.
+        lua.set_compiler(crate::luau::script_compiler().set_debug_level(2));
         let fired = Rc::new(Cell::new(0));
         let client = Rc::new(Cell::new(false));
         let remotes = remote::Shared::default();

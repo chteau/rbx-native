@@ -1,6 +1,8 @@
 //! `CFrame` datatype.
 
-use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{
+    IntoLua, Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value,
+};
 use rbx_dom::{CFrameData, Vector3Data};
 
 use super::vector3::LuaVector3;
@@ -190,7 +192,7 @@ impl UserData for LuaCFrame {
                         .map(Value::UserData);
                 }
             }
-            let point: LuaVector3 = from_userdata(&rhs, "Vector3").map_err(|_| {
+            let point = LuaVector3::of(&rhs).ok_or_else(|| {
                 located(
                     lua,
                     &format!(
@@ -199,8 +201,7 @@ impl UserData for LuaCFrame {
                     ),
                 )
             })?;
-            lua.create_userdata(LuaVector3(this.transform(point.0)))
-                .map(Value::UserData)
+            LuaVector3(this.transform(point.0)).into_lua(lua)
         });
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaCFrame| {
             Ok(*this == other)

@@ -27,7 +27,6 @@ use crate::datatypes::rect::LuaRect;
 use crate::datatypes::sequence::{
     LuaColorSequence, LuaColorSequenceKeypoint, LuaNumberSequence, LuaNumberSequenceKeypoint,
 };
-use crate::datatypes::vector3::LuaVector3;
 use crate::lua_enum::LuaEnumItem;
 use rbx_dom::{UDim, UDim2, Vector3Data};
 
@@ -175,10 +174,6 @@ impl Walk<'_> {
             return Ok(());
         };
         match &*name.to_str()? {
-            "Vector3" => {
-                out.push(tag::VECTOR3);
-                vector3(out, data.borrow::<LuaVector3>()?.0);
-            }
             "Vector2" => {
                 let v = data.borrow::<LuaVector2>()?.0;
                 out.push(tag::VECTOR2);

@@ -27,10 +27,8 @@ fn to_rad(deg: f32) -> f32 {
 }
 
 fn vector3_arg(name: &str, value: &Value) -> Result<Vector3Data> {
-    if let Value::UserData(data) = value {
-        if let Ok(v) = data.borrow::<LuaVector3>() {
-            return Ok(v.0);
-        }
+    if let Some(v) = LuaVector3::of(value) {
+        return Ok(v.0);
     }
     Err(mlua::Error::runtime(format!(
         "Unable to assign property {name}. Vector3 expected, got {}",
