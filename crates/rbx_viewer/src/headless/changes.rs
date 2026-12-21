@@ -232,7 +232,20 @@ impl Patcher<'_> {
             },
         );
         match role {
-            Role::Part => self.sync_part(referent, with_children),
+            Role::Part => {
+                // A limb new to a model that already wears something: the
+                // garments were joined to the limbs it had then, and the
+                // template may have landed while nothing was drawn with it,
+                // so nothing else would ever dress this one.
+                if reshaped
+                    && dom.parent(referent).is_some_and(|model| {
+                        crate::textures::clothing::Wardrobe::of(dom, model).is_some()
+                    })
+                {
+                    self.pending.clothing = true;
+                }
+                self.sync_part(referent, with_children)
+            }
             Role::Face => self.sync_face(referent),
             Role::Light => {
                 let holder = self.light_holder(dom.parent(referent));

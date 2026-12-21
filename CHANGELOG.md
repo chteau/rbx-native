@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Clothes show up on a character whose limbs come in after its shirt.** When a model's `Shirt` or `Pants` reached the view before its limbs (a streamed-in NPC, or limbs streamed out and back), the template could finish loading while nothing was drawn with it, and the limbs that came later stayed bare until something else happened to land or the garment was moved. A limb new to a model that wears something now joins the clothes again, R6 and R15 (@chteau)
 - **A full-screen overlay covers the top bar strip too.** A `ScreenGui` with `IgnoreGuiInset` off clipped what it holds to the area under the 58 px top bar, so a dim frame pulled up with `Position` y = -72 left the top strip bright. Roblox only clips a screen to the device's safe area (notches and the like, nothing on a desktop window); the top bar inset moves the canvas but never cuts it, and the core top bar's buttons draw over whatever reaches up there. Same here now (@chteau)
 - **`Random` swaps reversed bounds, and `Debris` waits a frame.** `Random:NextInteger(5, 1)` errored with "interval is empty" and `NextNumber(5, 1)` counted down; Roblox swaps them (seed 1 gives 5 and 4.79374, same here now). `Debris:AddItem(x, 0)` destroyed the item before the next `task.wait()` returned; in Roblox it's still there after one and gone within a tenth of a second, same here now (@chteau)
 
