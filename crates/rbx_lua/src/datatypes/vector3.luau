@@ -52,14 +52,15 @@ function methods.Angle(a, b, axis)
 	return angle(a, b, axis)
 end
 
+local function close(x, y, epsilon)
+	return mabs(x - y) <= epsilon * (1 + mmax(mabs(x), mabs(y)))
+end
+
 function methods.FuzzyEq(a, b, epsilon)
 	vectorArg(a, 1, "FuzzyEq")
 	vectorArg(b, 2, "FuzzyEq")
 	epsilon = if epsilon == nil then 1e-5 else numberArg(epsilon, 3, "FuzzyEq")
-	local function close(x, y)
-		return mabs(x - y) <= epsilon * (1 + mmax(mabs(x), mabs(y)))
-	end
-	return close(a.X, b.X) and close(a.Y, b.Y) and close(a.Z, b.Z)
+	return close(a.x, b.x, epsilon) and close(a.y, b.y, epsilon) and close(a.z, b.z, epsilon)
 end
 
 local function unary(name, f)
