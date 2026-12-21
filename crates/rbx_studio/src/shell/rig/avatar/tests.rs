@@ -445,6 +445,31 @@ fn a_dynamic_head_swaps_the_head_mesh_and_texture() {
     assert_eq!(options.pieces["Head"].texture, Some(999));
 }
 
+/// Most of the Dynamic Heads store's heads are textured by a
+/// `SurfaceAppearance`: its maps come along, the missing ones left out.
+#[test]
+fn a_dynamic_head_brings_its_surface_appearance() {
+    let avatar = avatar_r15();
+    let (_, _, mut options) = rig_of(&avatar);
+    let mut source = WeakDom::new();
+    let mesh = source.new_instance("MeshPart", "Head", None);
+    set(&mut source, mesh, "MeshId", uri("rbxassetid://888"));
+    let maps = source.new_instance("SurfaceAppearance", "SurfaceAppearance", Some(mesh));
+    set(&mut source, maps, "ColorMap", uri("rbxassetid://41"));
+    set(&mut source, maps, "NormalMap", uri("rbxassetid://43"));
+    let worn = [worn_asset(12, DYNAMIC_HEAD, source)];
+    assert_eq!(used(&apply_packages(&mut options, &worn)), 1);
+    assert_eq!(options.pieces["Head"].surface, Some([41, 0, 43, 0, 0]));
+    let mut dom = WeakDom::new();
+    let root = dom.new_instance("DataModel", "Game", None);
+    let rig = build_rig(&mut dom, &options, root);
+    let head = child_named(&dom, rig, "Head").unwrap();
+    let built = child_named(&dom, head, "SurfaceAppearance").unwrap();
+    let props = dom.get(built).unwrap().properties();
+    assert_eq!(content_id(&dom, built, "ColorMap"), Some(41));
+    assert!(props.get("MetalnessMap").is_none());
+}
+
 #[test]
 fn an_r6_rig_takes_no_packages() {
     let r6 = Avatar::from_json(&avatar_json("R6", "")).unwrap();

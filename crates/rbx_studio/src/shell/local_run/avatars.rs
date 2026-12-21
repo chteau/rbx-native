@@ -329,7 +329,9 @@ impl StudioAvatars {
             ("GraphicTShirt", 2),
             ("Shirt", 11),
             ("Pants", 12),
-            ("Head", 17),
+            // An R15 head is a dynamic head (79); the classic head type
+            // (17) has no R15 mesh and would be dropped for the stock one.
+            ("Head", 79),
             ("Torso", 27),
             ("RightArm", 28),
             ("LeftArm", 29),
@@ -406,7 +408,7 @@ impl StudioAvatars {
                 .map(|i| i.class().to_owned())
                 .unwrap_or_default();
             let kind = match class.as_str() {
-                "BodyPartDescription" => [17, 27, 29, 28, 30, 31].get(slot as usize).copied(),
+                "BodyPartDescription" => [79, 27, 29, 28, 30, 31].get(slot as usize).copied(),
                 "AccessoryDescription" => {
                     let kinds = [
                         8, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 70, 71, 72,
@@ -560,5 +562,35 @@ mod tests {
             .map(|a| (a.id, a.asset_type.id))
             .collect();
         assert_eq!(worn, [(7178736794, 64), (8516609675, 67)]);
+    }
+
+    /// `HumanoidDescription.Head` (or a Head `BodyPartDescription`) asks
+    /// for a dynamic head, which the R15 build swaps in; as the classic
+    /// head type it was dropped and every model got the stock head.
+    #[test]
+    fn description_head_is_a_dynamic_head() {
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let _ = dom.set_property(description, "Head", Variant::Int64(128395669365885));
+        let avatars = StudioAvatars::new(Client::anonymous());
+        let avatar = avatars.avatar_of(&dom, description);
+        let worn: Vec<(u64, u32)> = avatar
+            .assets
+            .iter()
+            .map(|a| (a.id, a.asset_type.id))
+            .collect();
+        assert_eq!(worn, [(128395669365885, 79)]);
+
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let part = dom.new_instance(
+            "BodyPartDescription",
+            "BodyPartDescription",
+            Some(description),
+        );
+        let _ = dom.set_property(part, "BodyPart", Variant::Enum(0));
+        let _ = dom.set_property(part, "AssetId", Variant::Int64(137288379255043));
+        let avatar = avatars.avatar_of(&dom, description);
+        assert_eq!(avatar.assets[0].asset_type.id, 79);
     }
 }

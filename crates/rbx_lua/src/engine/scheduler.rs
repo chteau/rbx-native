@@ -440,6 +440,15 @@ impl Deadline {
         at.set(Instant::now() + budget);
         out
     }
+
+    /// Pushes the deadline back by `by`: time the thread spent waiting on
+    /// the host (a download) rather than running, which Roblox spends
+    /// yielded.
+    pub(crate) fn extend(lua: &Lua, by: Duration) {
+        if let Some(deadline) = lua.app_data_ref::<Deadline>() {
+            deadline.at.set(deadline.at.get() + by);
+        }
+    }
 }
 
 /// The engine's own Luau chunks: a traceback names scripts only, as
