@@ -20,5 +20,5 @@ mod instance;
 mod ribbon;
 
 pub(crate) use history::Recorder;
-pub(crate) use instance::{plan, Trail};
+pub(crate) use instance::{candidates, plan, plan_among, Trail};
 pub(crate) use ribbon::segments;

@@ -384,6 +384,38 @@ impl Loaded {
         self.light_holders = holders;
     }
 
+    /// Brings the light holders in step with `lit`, the parts a light was
+    /// made, changed or dropped on, without walking the workspace: each is
+    /// listed where the walk would list it if it holds lights now, and
+    /// dropped if it holds none. `false`, with the walk left to do, where
+    /// a part cannot be placed among the others.
+    pub(crate) fn relight(
+        &mut self,
+        dom: &rbx_dom::WeakDom,
+        database: &rbx_reflection::ReflectionDatabase,
+        lit: &std::collections::HashSet<rbx_dom::Ref>,
+    ) -> bool {
+        for &part in lit {
+            let holds = lighting::holds_lights(dom, database, part);
+            let held = self.holds_lights.contains(&part);
+            if holds && !held {
+                if !crate::scene::place_in_walk_order(
+                    dom,
+                    &mut self.light_holders,
+                    |held| *held,
+                    part,
+                ) {
+                    return false;
+                }
+                self.holds_lights.insert(part);
+            } else if !holds && held {
+                self.light_holders.retain(|held| *held != part);
+                self.holds_lights.remove(&part);
+            }
+        }
+        true
+    }
+
     /// Whether `part` held lights at the last full collection.
     pub(crate) fn holds_lights(&self, part: rbx_dom::Ref) -> bool {
         self.holds_lights.contains(&part)

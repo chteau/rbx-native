@@ -246,9 +246,14 @@ fn connected(dom: &WeakDom, db: &ReflectionDatabase, part: Ref, recursive: bool)
 
 /// The assembly's root: an anchored part, else a part with mass over a
 /// massless one, then the higher `RootPriority`, then a
-/// `HumanoidRootPart`, then the biggest.
+/// `HumanoidRootPart`, then the biggest, then the oldest.
 pub(crate) fn root_part(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Ref {
     let parts = crate::ownership::assembly_in_dom(dom, db, part).0;
+    root_of(dom, db, &parts).unwrap_or(part)
+}
+
+/// The root of an assembly made of `parts` (see [`root_part`]).
+pub(crate) fn root_of(dom: &WeakDom, db: &ReflectionDatabase, parts: &[Ref]) -> Option<Ref> {
     let key = |r: &Ref| {
         let priority = match dom
             .get(*r)
@@ -266,15 +271,18 @@ pub(crate) fn root_part(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Re
             priority,
             named,
             (volume * 1000.0) as i64,
+            // A tie goes to the older part (Studio: the first of two
+            // equal blocks welded together).
+            std::cmp::Reverse(*r),
         )
     };
-    parts.into_iter().max_by_key(key).unwrap_or(part)
+    parts.iter().copied().max_by_key(key)
 }
 
 /// Parts in contact with `part`: overlapping it, or resting against a block
 /// within a hundredth of a stud. A part that doesn't collide and has no
 /// `TouchInterest` touches nothing; the others count when they collide or
-/// listen for touches.
+/// listen for touches, and a listening part counts every one.
 fn touching(physics: &dyn Physics, dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Vec<Ref> {
     let listens = |r: Ref| {
         dom.get(r).is_some_and(|i| {
@@ -314,7 +322,10 @@ fn touching(physics: &dyn Physics, dom: &WeakDom, db: &ReflectionDatabase, part:
             }
         }
     }
-    found.retain(|r| flag(dom, db, *r, "CanCollide") || listens(*r));
+    // A listening part reports whatever overlaps it, colliding or not.
+    if !listens(part) {
+        found.retain(|r| flag(dom, db, *r, "CanCollide") || listens(*r));
+    }
     found
 }
 

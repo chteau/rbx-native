@@ -4,7 +4,7 @@
 //! buffers `Scene::resync_part` writes into, so an edit to one is a re-plan of
 //! its list, not a rewrite of one GPU slot.
 
-use rbx_dom::WeakDom;
+use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::{adornment, beam, highlight, particles, trail, Scene};
@@ -21,7 +21,21 @@ pub(crate) enum EffectKind {
     Adornments,
 }
 
+/// How many effect lists there are, see [`EffectKind::slot`].
+pub(crate) const EFFECT_KINDS: usize = 5;
+
 impl EffectKind {
+    /// This kind's place in an array of one entry per kind.
+    pub(crate) fn slot(self) -> usize {
+        match self {
+            EffectKind::Particles => 0,
+            EffectKind::Beams => 1,
+            EffectKind::Trails => 2,
+            EffectKind::Highlights => 3,
+            EffectKind::Adornments => 4,
+        }
+    }
+
     /// `None` for anything that is not one of the four, the caller's cue
     /// that this fast path does not apply. The preconfigured `Fire`,
     /// `Smoke` and `Sparkles` classes are emitters like any other here: they
@@ -70,20 +84,58 @@ impl Scene {
         database: &ReflectionDatabase,
         kind: EffectKind,
     ) {
+        // The instances of this kind, found by one walk of the place and
+        // kept until one comes, moves or changes class (see
+        // `Scene::effects_reshaped`): a game moves the part a beam hangs
+        // off, or tweens an emitter, sixty times a second, and each of
+        // those re-plans walked every instance of the place to find the
+        // same few again.
+        let among = self.effect_candidates[kind.slot()]
+            .take()
+            .unwrap_or_else(|| candidates(dom, database, kind));
         match kind {
             EffectKind::Particles => {
                 let placements = self.emitter_placements();
-                self.emitters = particles::plan(dom, database, &placements);
+                self.emitters = particles::plan_among(dom, database, &placements, &among);
             }
-            EffectKind::Beams => self.beams = beam::plan(dom, database),
-            EffectKind::Trails => self.trails = trail::plan(dom, database),
-            EffectKind::Highlights => self.highlights = highlight::plan(dom, database),
+            EffectKind::Beams => self.beams = beam::plan_among(dom, &among),
+            EffectKind::Trails => self.trails = trail::plan_among(dom, &among),
+            EffectKind::Highlights => {
+                self.highlights = highlight::plan_among(dom, database, &among)
+            }
             EffectKind::Adornments => {
                 let placements = self.placements();
-                self.adornments = adornment::plan(dom, database, &placements);
+                self.adornments = adornment::plan_among(dom, database, &placements, &among);
             }
         }
+        self.effect_candidates[kind.slot()] = Some(among);
         self.sweep_effects(&|at| dom.parent(at));
+    }
+
+    /// An instance of `kind` came into the tree, moved in it or became
+    /// one: which instances the list is planned from, and in what order,
+    /// is found again by the next [`Scene::replan_effect`]. One that left
+    /// the DOM needs no telling: it is skipped where it stands.
+    pub(crate) fn effects_reshaped(&mut self, kind: EffectKind) {
+        self.effect_candidates[kind.slot()] = None;
+    }
+
+    /// The instances `kind`'s list is planned from, where a re-plan has
+    /// found them and nothing has reshaped them since.
+    #[cfg(test)]
+    pub(crate) fn effect_candidates(&self, kind: EffectKind) -> Option<&[Ref]> {
+        self.effect_candidates[kind.slot()].as_deref()
+    }
+}
+
+/// Every instance `kind`'s list is planned from, in that list's order.
+fn candidates(dom: &WeakDom, database: &ReflectionDatabase, kind: EffectKind) -> Vec<Ref> {
+    match kind {
+        EffectKind::Particles => particles::candidates(dom, database),
+        EffectKind::Beams => beam::candidates(dom, database),
+        EffectKind::Trails => trail::candidates(dom, database),
+        EffectKind::Highlights => highlight::candidates(dom, database),
+        EffectKind::Adornments => adornment::candidates(dom, database),
     }
 }
 

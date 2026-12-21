@@ -622,7 +622,7 @@ impl Humanoids {
         self.characters.retain(|h, c| {
             let rig = rig_of(dom, db, *h);
             let keep = found.contains(h) && rig.is_some_and(|(_, r)| r == c.root);
-            if !keep && found.contains(h) && c.state != State::Dead {
+            if !keep && found.contains(h) {
                 last_state.insert(*h, c.state);
             }
             if !keep {
@@ -756,6 +756,9 @@ impl Humanoids {
             set(dom, db, part, "CanCollide", Variant::Bool(false));
         }
         let had_neck = has_neck(dom, db, model) || self.necked.remove(&humanoid);
+        // Taken over again on a new root (the old one fell off the map): a
+        // dead one stays dead and doesn't die twice.
+        let dead = self.last_state.get(&humanoid) == Some(&State::Dead);
         self.characters.insert(
             humanoid,
             Character {
@@ -763,7 +766,7 @@ impl Humanoids {
                 model,
                 own: Arc::default(),
                 root,
-                state: State::Running,
+                state: if dead { State::Dead } else { State::Running },
                 rig,
                 age: 0,
                 no_floor: 0,
@@ -787,12 +790,15 @@ impl Humanoids {
                 half: [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0],
                 launch: None,
                 approach: 0.0,
-                died_at: None,
+                died_at: dead.then(|| self.deaths.get(&model).copied()).flatten(),
                 left_seat: None,
             },
         );
         self.health_seen
             .insert(humanoid, number(dom, db, humanoid, "Health"));
+        if dead {
+            return true;
+        }
         self.events.push(signal(
             humanoid,
             "StateChanged",
@@ -805,16 +811,27 @@ impl Humanoids {
     /// `StateChanged` and the state's own signals fire here too.
     /// It arrives at the start of the next frame, which is when it counts
     /// here (a respawn waits from then: PlayersCharacter `respawn`).
-    pub fn replicate_state(&mut self, humanoid: Ref, to: State) {
+    pub fn replicate_state(
+        &mut self,
+        dom: &mut WeakDom,
+        db: &ReflectionDatabase,
+        humanoid: Ref,
+        to: State,
+    ) {
         let frame = self.frame + 1;
         if to == State::Dead {
             if let Some(c) = self.characters.get_mut(&humanoid) {
                 c.died_at.get_or_insert(frame);
                 // Died fires on every peer, not only the one that saw
                 // Health reach 0: a server script's kill brick on a
-                // character its client simulates hears it too. Before the
-                // state change, as where Health itself runs out (`health`).
+                // character its client simulates hears it too. Health
+                // reads 0 in it, as where Health itself runs out
+                // (`health`), and Died comes before the state change.
                 if c.state != State::Dead {
+                    if number(dom, db, humanoid, "Health") > 0.0 {
+                        set(dom, db, humanoid, "Health", Variant::Float64(0.0));
+                        self.health_written(dom, db, humanoid, "Health");
+                    }
                     self.events.push(signal(humanoid, "Died", Vec::new()));
                 }
             }
@@ -828,6 +845,7 @@ impl Humanoids {
     }
 
     fn transition(&mut self, humanoid: Ref, to: State, local: bool) {
+        let frame = self.frame;
         let Some(c) = self.characters.get_mut(&humanoid) else {
             return;
         };
@@ -835,6 +853,11 @@ impl Humanoids {
             return;
         }
         let from = std::mem::replace(&mut c.state, to);
+        // However it got up, still touching the seat doesn't sit it again
+        // at once.
+        if from == State::Seated {
+            c.left_seat = Some(frame);
+        }
         c.age = 0;
         c.no_floor = 0;
         if to == State::Swimming {
@@ -1099,7 +1122,7 @@ impl Humanoids {
         let Some(c) = self.characters.get(&id) else {
             return;
         };
-        let state = c.state;
+        let (state, root) = (c.state, c.root);
         if state == State::Dead {
             return;
         }
@@ -1112,6 +1135,19 @@ impl Humanoids {
         let sit = flag(dom, db, id, "Sit");
         if sit && state != State::Seated && self.enabled(id, State::Seated) {
             self.change(id, State::Seated);
+        }
+        // `Sit = false`, or the seat's weld to the root gone (destroyed, or
+        // its Part1 moved), gets up: SeatPart and Occupant nil, Running.
+        if state == State::Seated {
+            let welded = |seat| {
+                children_named(dom, seat, "SeatWeld")
+                    .is_some_and(|weld| reference(dom, weld, "Part1") == Some(root))
+            };
+            let held = reference(dom, id, "SeatPart").is_none_or(welded);
+            if !sit || !held {
+                self.unsit(dom, db, id);
+                self.change(id, State::Running);
+            }
         }
     }
 

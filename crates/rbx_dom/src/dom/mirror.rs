@@ -11,7 +11,7 @@
 //! an undo hands over the very log its mutation produced against the restored
 //! tree and the mirror ends up restored too.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::WeakDom;
@@ -124,19 +124,52 @@ impl WeakDom {
     /// children the mirror no longer has.
     pub fn mirror(&mut self, snapshots: Vec<Snapshot>) {
         self.touch();
-        let (present, absent): (Vec<_>, Vec<_>) =
-            snapshots.into_iter().partition(|s| s.instance.is_some());
-        for snapshot in present {
-            if let Some(instance) = snapshot.instance {
-                self.mirror_present(snapshot.referent, snapshot.parent, instance);
+        // What an instance is handed last is the truth about it. Several
+        // logs' snapshots folded into one batch (a consumer that fell
+        // behind takes them that way) name a moving instance once per log,
+        // and only where it ended up is worth hanging it; one taken out by
+        // an early log and put back by a later one is there.
+        let mut order = Vec::with_capacity(snapshots.len());
+        let mut last: HashMap<Ref, Snapshot> = HashMap::with_capacity(snapshots.len());
+        for snapshot in snapshots {
+            let referent = snapshot.referent;
+            if last.insert(referent, snapshot).is_none() {
+                order.push(referent);
             }
         }
-        for snapshot in absent {
-            self.mirror_absent(snapshot.referent);
+        // Every instance goes in before any is hung. A parent the batch
+        // carries is then already the copy that lists its children, in the
+        // source's order, and is neither appended to nor taken from. Hung
+        // as they came, a child reaching a parent whose snapshot had
+        // already landed made that parent writable, which copies an
+        // instance still shared with the source, and the copy stayed: a
+        // game that spawned things left every parent it spawned under
+        // held once more per mirror.
+        let mut hung = Vec::with_capacity(order.len());
+        let mut absent = Vec::new();
+        for referent in order {
+            let Some(snapshot) = last.remove(&referent) else {
+                continue;
+            };
+            match snapshot.instance {
+                Some(instance) => {
+                    self.next_ref = (self.next_ref).max(referent.value().saturating_add(1));
+                    self.instances.insert(referent, instance);
+                    hung.push((referent, snapshot.parent));
+                }
+                None => absent.push(referent),
+            }
+        }
+        for (referent, parent) in hung {
+            self.hang(referent, parent);
+        }
+        for referent in absent {
+            self.mirror_absent(referent);
         }
     }
 
-    fn mirror_present(&mut self, referent: Ref, parent: Option<Ref>, instance: Arc<Instance>) {
+    /// Hangs `referent`, already in, under `parent` if it is not there yet.
+    fn hang(&mut self, referent: Ref, parent: Option<Ref>) {
         let hung_under = self.parents.get(&referent).copied();
         let at_root = hung_under.is_none() && self.root_refs.contains(&referent);
         if hung_under != parent || (parent.is_none() && !at_root) {
@@ -144,19 +177,17 @@ impl WeakDom {
             match parent {
                 Some(parent) => {
                     self.parents.insert(referent, parent);
-                    if let Some(instance) = self.instances.get_mut(&parent).map(Arc::make_mut) {
+                    if let Some(instance) = self.instances.get_mut(&parent) {
                         // Appended only where the parent's own snapshot does
                         // not settle the order, see `snapshot`.
                         if !instance.children().contains(&referent) {
-                            instance.children_mut().push(referent);
+                            Arc::make_mut(instance).children_mut().push(referent);
                         }
                     }
                 }
                 None => self.root_refs.push(referent),
             }
         }
-        self.next_ref = self.next_ref.max(referent.value().saturating_add(1));
-        self.instances.insert(referent, instance);
     }
 
     fn mirror_absent(&mut self, referent: Ref) {
@@ -376,5 +407,84 @@ mod tests {
         let snapshots = dom.snapshot(&log);
         let named: HashSet<Ref> = snapshots.iter().map(|s| s.referent).collect();
         assert_eq!(named, HashSet::from([a, fixture.model, fixture.storage]));
+    }
+
+    // A consumer that fell behind takes several logs' snapshots as one
+    // batch: it ends up where taking them one by one would have left it.
+    #[test]
+    fn several_logs_folded_into_one_batch_end_where_each_in_turn_would() {
+        let (mut dom, fixture) = place();
+        let [a, b, c] = fixture.children;
+        let before = dom.clone();
+        let mut folded = Vec::new();
+        let mut in_turn = dom.clone();
+        type Edit<'a> = Box<dyn Fn(&mut WeakDom) + 'a>;
+        let mut logs: Vec<Edit<'_>> = vec![
+            Box::new(|dom| {
+                dom.set_parent(a, Some(fixture.storage));
+            }),
+            Box::new(|dom| {
+                dom.set_parent(a, Some(fixture.model));
+                dom.set_name(b, "Renamed").unwrap();
+            }),
+            Box::new(|dom| {
+                dom.remove(c);
+            }),
+        ];
+        // And an undo of the removal, which puts back an instance an
+        // earlier log of the same batch took out.
+        let removed = std::rc::Rc::new(std::cell::RefCell::new(None));
+        for edit in logs.drain(..) {
+            let kept = dom.clone();
+            edit(&mut dom);
+            let log = dom.take_changes();
+            *removed.borrow_mut() = Some((kept, log.clone()));
+            let snapshots = dom.snapshot(&log);
+            in_turn.mirror(snapshots.clone());
+            folded.extend(snapshots);
+        }
+        let (kept, log) = removed.borrow_mut().take().unwrap();
+        dom = kept;
+        let snapshots = dom.snapshot(&log);
+        in_turn.mirror(snapshots.clone());
+        folded.extend(snapshots);
+
+        let mut mirror = before;
+        mirror.mirror(folded);
+        assert_in_step(&in_turn, &dom);
+        assert_in_step(&mirror, &dom);
+        assert!(mirror.get(c).is_some(), "put back by the last log");
+    }
+
+    // What a mirror holds of its own: nothing. Every instance a hand-off
+    // names ends up the source's very copy, the parents things were added
+    // under, moved between or taken from included, in whatever order the
+    // snapshots come. A parent copied on the way stayed copied, and a game
+    // that spawns things all the time had each of them held once per mirror.
+    #[test]
+    fn a_mirror_shares_every_instance_a_hand_off_names_with_its_source() {
+        let (mut dom, fixture) = place();
+        let mirror = dom.clone();
+        let [a, b, _] = fixture.children;
+        for name in ["one", "two", "three"] {
+            part(&mut dom, name, Some(fixture.model));
+        }
+        dom.set_parent(a, Some(fixture.storage));
+        dom.set_parent(b, None);
+        let log = dom.take_changes();
+        let snapshots = dom.snapshot(&log);
+
+        for order in [snapshots.clone(), snapshots.into_iter().rev().collect()] {
+            let mut mirror = mirror.clone();
+            let named: Vec<Ref> = order.iter().map(|s| s.referent).collect();
+            mirror.mirror(order);
+            assert_in_step(&mirror, &dom);
+            for referent in named {
+                assert!(
+                    Arc::ptr_eq(&mirror.instances[&referent], &dom.instances[&referent]),
+                    "{referent:?} was copied"
+                );
+            }
+        }
     }
 }

@@ -138,10 +138,40 @@ pub(crate) struct LuaConnection {
 }
 
 fn connect(lua: &Lua, key: &SignalKey, func: Function, once: bool) -> LuaConnection {
+    if let Owner::Instance(part) = key.owner {
+        if matches!(key.event.as_str(), "Touched" | "TouchEnded") {
+            touch_interest(lua, part);
+        }
+    }
     let id = connect_now(lua, key, func, once);
     LuaConnection {
         key: key.clone(),
         id,
+    }
+}
+
+/// A part's first touch connection gives it a `TouchInterest`, as in
+/// Roblox: a part that doesn't collide then touches, and is touched by,
+/// what overlaps it (`GetTouchingParts`).
+fn touch_interest(lua: &Lua, part: Ref) {
+    if !crate::hooks::hooks(lua).is_some_and(|h| h.simulates_touches()) {
+        return;
+    }
+    let ctx = engine(lua).ctx.clone();
+    let listening = {
+        let dom = ctx.dom();
+        let Some(instance) = dom.get(part) else {
+            return;
+        };
+        !ctx.database().is_subclass_of(instance.class(), "BasePart")
+            || instance
+                .children()
+                .iter()
+                .any(|c| dom.get(*c).is_some_and(|c| c.class() == "TouchTransmitter"))
+    };
+    if !listening {
+        ctx.dom_mut()
+            .new_instance("TouchTransmitter", "TouchInterest", Some(part));
     }
 }
 

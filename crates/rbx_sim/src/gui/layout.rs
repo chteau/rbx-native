@@ -411,6 +411,24 @@ fn padded(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, rect: [f32; 4]) -> [f3
 
 /// The objects under `point`, topmost first: shown, inside their box and
 /// their clip. Screens themselves never count.
+/// `GetGuiObjectsAtPosition`'s test, unlike input's: the object's box
+/// turned by its rotation about its centre, right and bottom edges in.
+pub(crate) fn objects_at(laid: &[Laid], point: [f32; 2]) -> Vec<Ref> {
+    let within = |l: &Laid| {
+        let [x, y, w, h] = l.rect;
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        let (sin, cos) = (-l.rotation).to_radians().sin_cos();
+        let (dx, dy) = (point[0] - cx, point[1] - cy);
+        let (u, v) = (dx * cos - dy * sin, dx * sin + dy * cos);
+        u.abs() <= w / 2.0 + 1e-3 && v.abs() <= h / 2.0 + 1e-3
+    };
+    laid.iter()
+        .rev()
+        .filter(|l| !l.screen && l.shown && within(l) && inside(l.clip, point))
+        .map(|l| l.referent)
+        .collect()
+}
+
 pub(crate) fn hits(laid: &[Laid], point: [f32; 2]) -> Vec<Ref> {
     laid.iter()
         .rev()

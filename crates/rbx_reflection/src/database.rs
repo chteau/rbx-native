@@ -18,6 +18,12 @@ use crate::parse::parse_dump;
 #[derive(Debug, Clone)]
 pub struct ReflectionDatabase {
     pub(crate) classes: HashMap<String, ClassDescriptor>,
+    /// Each class's superclass chain, itself first, worked out once (see
+    /// [`ReflectionDatabase::index`]): [`ReflectionDatabase::is_subclass_of`]
+    /// is asked several times of every instance a renderer or a run looks
+    /// at, and walking the chain was a hash lookup per level each time.
+    /// Shared: a database is cloned per Command Bar run.
+    lineages: Arc<HashMap<String, Box<[Box<str>]>>>,
     pub(crate) enums: HashMap<String, EnumDescriptor>,
     /// Shared rather than copied: a database is cloned per Command Bar run.
     pub(crate) defaults: Arc<Defaults>,
@@ -31,12 +37,34 @@ impl ReflectionDatabase {
         let (classes, enums) = parse_dump(json)?;
         let content_id_type = crate::content_id::spelling(&classes);
 
-        Ok(ReflectionDatabase {
+        let mut database = ReflectionDatabase {
             classes: classes.into_iter().map(|c| (c.name.clone(), c)).collect(),
+            lineages: Arc::default(),
             enums: enums.into_iter().map(|e| (e.name.clone(), e)).collect(),
             defaults: Arc::default(),
             content_id_type,
-        })
+        };
+        database.index();
+        Ok(database)
+    }
+
+    /// Works `lineages` out again: after anything adds a class or moves one
+    /// under another superclass.
+    pub(crate) fn index(&mut self) {
+        let lineages = (self.classes.keys())
+            .map(|class| {
+                // A dump that loops a chain back on itself stops there.
+                let mut chain: Vec<Box<str>> = Vec::new();
+                for name in self.lineage(class) {
+                    if chain.iter().any(|known| &**known == name) {
+                        break;
+                    }
+                    chain.push(name.into());
+                }
+                (class.clone(), chain.into_boxed_slice())
+            })
+            .collect();
+        self.lineages = Arc::new(lineages);
     }
 
     /// Adds what the API dump leaves out, class defaults and the names
@@ -165,19 +193,23 @@ impl ReflectionDatabase {
     /// return `false`: we cannot assume anything about unknown names, and assume the dump
     /// is the sole authority on the hierarchy.
     pub fn is_subclass_of(&self, class: &str, ancestor: &str) -> bool {
-        let mut current = self.classes.get(class);
+        self.lineages
+            .get(class)
+            .is_some_and(|chain| chain.iter().any(|name| &**name == ancestor))
+    }
 
-        while let Some(descriptor) = current {
-            if descriptor.name == ancestor {
-                return true;
-            }
-            current = descriptor
-                .superclass
-                .as_deref()
-                .and_then(|name| self.classes.get(name));
-        }
+    /// `class` and every superclass above it, nearest first: what
+    /// [`ReflectionDatabase::is_subclass_of`] looks through, for a caller
+    /// with several ancestors to ask about of one class. Empty for a class
+    /// the dump does not know.
+    pub fn superclasses(&self, class: &str) -> &[Box<str>] {
+        self.lineages.get(class).map_or(&[], |chain| chain)
+    }
 
-        false
+    /// [`ReflectionDatabase::is_subclass_of`] read off the classes as they
+    /// stand, for the middle of a merge, where the index is not yet theirs.
+    pub(crate) fn descends_from(&self, class: &str, ancestor: &str) -> bool {
+        self.lineage(class).any(|name| name == ancestor)
     }
 
     /// Tags carried by a class in the API dump (e.g. `Service`, `NotCreatable`,
@@ -345,6 +377,30 @@ mod tests {
         // SpawnLocation -> Part -> FormFactorPart -> BasePart.
         assert!(db.is_subclass_of("SpawnLocation", "BasePart"));
         assert!(db.is_subclass_of("Part", "Instance"));
+    }
+
+    #[test]
+    fn the_superclasses_of_a_class_are_its_chain_nearest_first() {
+        let db = database();
+
+        let chain: Vec<&str> = (db.superclasses("SpawnLocation").iter())
+            .map(|name| &**name)
+            .collect();
+        assert_eq!(chain.first(), Some(&"SpawnLocation"));
+        // `Instance`, and whatever the dump roots it in after that.
+        assert!(chain.contains(&"Instance"));
+        assert!(chain.contains(&"BasePart"));
+        assert!(db.superclasses("NotAClass").is_empty());
+        // The index answers what a walk up the dump answers, for every pair.
+        for class in db.classes.keys() {
+            for ancestor in ["Instance", "BasePart", "GuiBase", "Folder", class.as_str()] {
+                assert_eq!(
+                    db.is_subclass_of(class, ancestor),
+                    db.descends_from(class, ancestor),
+                    "{class} under {ancestor}"
+                );
+            }
+        }
     }
 
     #[test]

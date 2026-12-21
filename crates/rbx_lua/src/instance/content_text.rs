@@ -2,20 +2,20 @@
 //! taken out (read only, never stored).
 
 use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 /// `referent`'s `ContentText`, `None` for a class without one.
-pub(super) fn of(dom: &WeakDom, referent: Ref) -> Option<String> {
+pub(super) fn of(dom: &WeakDom, db: &ReflectionDatabase, referent: Ref) -> Option<String> {
     let instance = dom.get(referent)?;
     if !matches!(instance.class(), "TextLabel" | "TextButton" | "TextBox") {
         return None;
     }
-    let properties = instance.properties();
-    let text = match properties.get("Text") {
-        Some(Variant::String(text)) => text.as_str(),
+    let text = match db.stored_or_default(instance, "Text") {
+        Some((_, Variant::String(text))) => text.as_str(),
         _ => "",
     };
-    Some(match properties.get("RichText") {
-        Some(Variant::Bool(true)) => plain(text),
+    Some(match db.stored_or_default(instance, "RichText") {
+        Some((_, Variant::Bool(true))) => plain(text),
         _ => text.to_owned(),
     })
 }

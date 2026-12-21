@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use mlua::{Lua, MultiValue, Result, Value};
 use rbx_dom::{Change, Ref, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 use super::engine;
 use super::events::{game_signal, instance_key, read_attributes, ATTRIBUTES};
@@ -202,13 +203,13 @@ impl Firing<'_> {
             self.emit(referent, &format!("Changed:{name}"), &[])?;
         } else {
             let scripted = self.change.is_some_and(|n| ctx.take_script_write(n));
-            let part = {
+            let derived = {
                 let dom = ctx.dom();
                 dom.get(referent)
-                    .is_some_and(|i| ctx.database().is_subclass_of(i.class(), "BasePart"))
+                    .and_then(|i| derived(ctx.database(), i.class(), &name))
             };
-            let names = match derived(&name) {
-                Some(names) if scripted && part => names.to_vec(),
+            let names = match derived {
+                Some(names) if scripted => names.to_vec(),
                 _ => vec![name.as_str()],
             };
             for name in names {
@@ -257,21 +258,44 @@ impl Firing<'_> {
     }
 }
 
-/// What Roblox fires for a script's write to a part's `name`, measured in
-/// Studio (each write's `Changed` names, sorted): a move fires its views
-/// and the assembly's centre of mass, a colour its `BrickColor`, a size
-/// its mass.
-fn derived(name: &str) -> Option<&'static [&'static str]> {
+/// What Roblox fires for a script's write to `name` on a `class`, measured
+/// in Studio (each write's `Changed` names, sorted): a part's move fires its
+/// views and the assembly's centre of mass, a colour its `BrickColor`, what
+/// weighs its assembly's mass, a text its derived text. `TextBounds` is
+/// left out: it fires on its own when the bounds move.
+fn derived(db: &ReflectionDatabase, class: &str, name: &str) -> Option<&'static [&'static str]> {
+    let is = |base| db.is_subclass_of(class, base);
     Some(match name {
-        "CFrame" => &[
+        "CFrame" if is("BasePart") => &[
             "AssemblyCenterOfMass",
             "CFrame",
             "Orientation",
             "Position",
             "Rotation",
         ],
-        "Color" => &["BrickColor", "Color"],
-        "Size" => &["AssemblyMass", "Mass", "Size"],
+        "Color" if is("BasePart") => &["BrickColor", "Color"],
+        "Size" if is("BasePart") => &["AssemblyMass", "Mass", "Size"],
+        "Anchored" if is("BasePart") => &["Anchored", "AssemblyCenterOfMass", "AssemblyMass"],
+        "Massless" if is("BasePart") => &["AssemblyMass", "Massless"],
+        "Shape" if is("BasePart") => &["AssemblyCenterOfMass", "AssemblyMass", "Shape"],
+        "CustomPhysicalProperties" if is("BasePart") => &[
+            "AssemblyCenterOfMass",
+            "AssemblyMass",
+            "CurrentPhysicalProperties",
+            "CustomPhysicalProperties",
+        ],
+        "Material" if is("BasePart") => &["CurrentPhysicalProperties", "Material"],
+        "Text" if matches!(class, "TextLabel" | "TextButton" | "TextBox") => {
+            &["ContentText", "Text", "TextFits"]
+        }
+        "TextSize" if matches!(class, "TextLabel" | "TextButton" | "TextBox") => {
+            &["FontSize", "TextSize"]
+        }
+        "BackgroundColor3" if is("GuiObject") => &["BackgroundColor", "BackgroundColor3"],
+        "FieldOfView" if class == "Camera" => {
+            &["DiagonalFieldOfView", "FieldOfView", "MaxAxisFieldOfView"]
+        }
+        "Disabled" if is("BaseScript") => &["Disabled", "Enabled"],
         _ => return None,
     })
 }

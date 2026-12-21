@@ -450,9 +450,14 @@ fn one_tree_planned_alone_matches_the_whole_places_plan() {
     link(&mut dom, starter, outer);
 
     let database = ReflectionDatabase::embedded();
-    let alone =
-        crate::scene::gui::plan_root(&dom, &database, &mut Catalog::new(&dom, &database), target)
-            .expect("a ScreenGui is a tree");
+    let alone = crate::scene::gui::plan_root(
+        &dom,
+        &database,
+        &mut Catalog::new(&dom, &database),
+        target,
+        true,
+    )
+    .expect("a ScreenGui is a tree");
     let whole = screens(&dom);
     let listed = whole
         .iter()
@@ -470,7 +475,8 @@ fn one_tree_planned_alone_matches_the_whole_places_plan() {
         &dom,
         &database,
         &mut Catalog::new(&dom, &database),
-        target
+        target,
+        true
     )
     .is_none());
 }

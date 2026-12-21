@@ -1703,7 +1703,9 @@ impl Simulation {
             // Its owner jumped it out of a seat: the server's seat lets go
             // too, weld, `Occupant` and all.
             let unsat = c.state == State::Seated && self.role == Role::Server;
-            shared.humanoids.replicate_state(humanoid, state);
+            shared
+                .humanoids
+                .replicate_state(&mut self.dom.borrow_mut(), self.db, humanoid, state);
             if unsat {
                 shared
                     .humanoids

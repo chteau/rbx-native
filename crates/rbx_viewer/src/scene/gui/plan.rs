@@ -99,6 +99,8 @@ pub(crate) fn plan(
     database: &ReflectionDatabase,
     materials: &mut Catalog,
 ) -> Vec<Screen> {
+    #[cfg(test)]
+    WHOLE_PLANS.set(WHOLE_PLANS.get() + 1);
     let styles = Styled::new(dom, database);
     let mut screens = Vec::new();
     for &root in dom.root_refs() {
@@ -107,15 +109,25 @@ pub(crate) fn plan(
     screens
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has walked a whole place for its GUI, the
+    /// trees here or the canvases in `space`: what a test of a change to
+    /// one tree counts to see the others left alone.
+    pub(crate) static WHOLE_PLANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The one tree `root`, a `ScreenGui`, `BillboardGui` or `SurfaceGui`,
 /// planned exactly as [`plan`] plans it, without walking the rest of the
 /// DOM: `None` once it is not a tree [`plan`] would list at all (gone, no
-/// such root, or under a `StarterGui` hiding its contents).
+/// such root, or under a `StarterGui` hiding its contents). `links` is
+/// whether the place holds any styling at all (see `Styled::for_tree`).
 pub(crate) fn plan_root(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     materials: &mut Catalog,
     root: Ref,
+    links: bool,
 ) -> Option<Screen> {
     let mut up = dom.parent(root);
     while let Some(ancestor) = up {
@@ -124,7 +136,7 @@ pub(crate) fn plan_root(
         }
         up = dom.parent(ancestor);
     }
-    let styles = Styled::for_tree(dom, database, root);
+    let styles = Styled::for_tree(dom, database, root, links);
     let mut found = Vec::new();
     gather(dom, database, &styles, materials, root, &mut found);
     found.into_iter().find(|screen| screen.referent == root)

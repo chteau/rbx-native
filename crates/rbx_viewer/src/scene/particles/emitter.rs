@@ -168,19 +168,40 @@ pub(crate) fn plan(
     database: &ReflectionDatabase,
     placements: &HashMap<Ref, Placement>,
 ) -> Vec<Emitter> {
+    plan_among(dom, database, placements, &candidates(dom, database))
+}
+
+/// Every emitter under `Workspace`, placeable or not, in the order [`plan`]
+/// lists them (see `beam::candidates`).
+pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Ref> {
+    scene::workspace_descendants(dom, database)
+        .filter(|&referent| {
+            dom.get(referent).is_some_and(|instance| {
+                database.is_subclass_of(instance.class(), CLASS)
+                    || legacy::is_legacy(instance.class())
+            })
+        })
+        .collect()
+}
+
+/// [`plan`] over the emitters `among` alone; one gone from the DOM is
+/// skipped.
+pub(crate) fn plan_among(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    placements: &HashMap<Ref, Placement>,
+    among: &[Ref],
+) -> Vec<Emitter> {
     let parents = ParentMap::build(dom);
     let mut budget = TOTAL_CAP;
     let mut emitters = Vec::new();
 
-    for referent in scene::workspace_descendants(dom, database) {
+    for &referent in among {
         let Some(instance) = dom.get(referent) else {
             continue;
         };
         let class = instance.class();
         let particle_emitter = database.is_subclass_of(class, CLASS);
-        if !particle_emitter && !legacy::is_legacy(class) {
-            continue;
-        }
         let Some(origin) = origin_of(dom, &parents, placements, referent) else {
             continue;
         };

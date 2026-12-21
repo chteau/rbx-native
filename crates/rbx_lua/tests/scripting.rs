@@ -424,3 +424,39 @@ fn an_error_names_the_chunk_not_a_rust_source_line() {
     assert!(message.contains("CommandBar:2: boom"), "{message}");
     assert!(!message.contains("runtime.rs"), "{message}");
 }
+
+#[test]
+fn a_child_named_like_another_classes_method_is_reached() {
+    let mut runtime = runtime();
+
+    let output = runtime
+        .run(
+            r#"
+            local folder = Instance.new("Folder")
+            for _, name in { "Clear", "Emit", "AddLine", "GetPivot", "PivotTo", "GetBoundingBox", "ScaleTo", "GetTouchingParts" } do
+                local part = Instance.new("Part")
+                part.Name = name
+                part.Parent = folder
+            end
+            print(typeof(folder.Clear), folder.Emit.Name, folder.AddLine.ClassName, folder.GetPivot.Name)
+            print(folder.PivotTo.Name, folder.GetBoundingBox.Name, folder.ScaleTo.Name, folder.GetTouchingParts.Name)
+            local model = Instance.new("Model")
+            local part = Instance.new("Part")
+            part.Name = "GetPivot"
+            part.Parent = model
+            print(typeof(model.GetPivot), typeof(model.ScaleTo), typeof(part.GetTouchingParts), typeof(Instance.new("ParticleEmitter").Emit))
+            print(pcall(function() return Instance.new("Folder").Clear end))
+        "#,
+        )
+        .expect("script must run");
+
+    let lines = output.lines();
+    assert_eq!(lines[0], "Instance Emit Part GetPivot");
+    assert_eq!(lines[1], "PivotTo GetBoundingBox ScaleTo GetTouchingParts");
+    assert_eq!(lines[2], "function function function function");
+    assert!(
+        lines[3].starts_with("false") && lines[3].contains("Clear is not a valid member of Folder"),
+        "{}",
+        lines[3]
+    );
+}

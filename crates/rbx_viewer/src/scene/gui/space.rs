@@ -146,6 +146,8 @@ pub(crate) fn plan(
     placements: &HashMap<Ref, Placement>,
     materials: &mut Catalog,
 ) -> Vec<SpaceGui> {
+    #[cfg(test)]
+    super::plan::WHOLE_PLANS.set(super::plan::WHOLE_PLANS.get() + 1);
     let parents = ParentMap::build(dom);
     let kinds = RefCell::new(HashMap::new());
     let styles = Styled::new(dom, database);
@@ -165,13 +167,15 @@ pub(crate) fn plan(
 }
 
 /// The one canvas `root` as [`plan`] would list it, without walking the rest
-/// of the DOM: `None` where [`plan`] would not list it at all.
+/// of the DOM: `None` where [`plan`] would not list it at all. `links` is
+/// whether the place holds any styling at all (see `Styled::for_tree`).
 pub(crate) fn plan_one(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     placements: &HashMap<Ref, Placement>,
     materials: &mut Catalog,
     root: Ref,
+    links: bool,
 ) -> Option<SpaceGui> {
     let parent = dom.parent(root);
     let mut up = parent;
@@ -183,7 +187,7 @@ pub(crate) fn plan_one(
     }
     let parents = ParentMap::build(dom);
     let kinds = RefCell::new(HashMap::new());
-    let styles = Styled::for_tree(dom, database, root);
+    let styles = Styled::for_tree(dom, database, root, links);
     let context = Context {
         dom,
         database,

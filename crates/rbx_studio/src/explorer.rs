@@ -1,6 +1,7 @@
 //! The place's instance tree, ordered and iconed the way Roblox Studio's own
 //! Explorer shows it.
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -52,6 +53,11 @@ use crate::folder_colors::{FolderColors, Rgb, FOLDER_CLASS};
 
 pub(crate) mod insert;
 pub(crate) mod reparent;
+mod update;
+pub(crate) use update::Stale;
+
+/// The property naming a row's own icon image, see `Node::icon_uri`.
+const ICON_PROPERTY: &str = "ExplorerIconContent";
 
 /// The classes a UI tree hangs from: the `LayerCollector`s a place holds.
 const UI_ROOT_CLASSES: [&str; 3] = ["ScreenGui", "BillboardGui", "SurfaceGui"];
@@ -89,149 +95,219 @@ pub(crate) enum ClassIcon {
 }
 
 /// A whole place, ready to hand to a `TreeState`.
+///
+/// The rows sit behind a `RefCell` so a running game's changes are patched
+/// into them in place (see [`update`]): the tree's row renderer keeps a
+/// handle on this for the icons, so a refresh cannot simply swap in a new
+/// one, and a copy per refresh is the cost this avoids.
 pub(crate) struct Explorer {
+    rows: RefCell<Rows>,
+}
+
+/// What an [`Explorer`] holds. A row costs its `TreeItem` and one small
+/// entry in `classes`; everything else is per class, per `Folder` or per
+/// tag colour.
+#[derive(Clone)]
+struct Rows {
     /// Every root the file has, for the "show all services" toggle.
     all_items: Vec<TreeItem>,
-    icons: HashMap<SharedString, ClassIcon>,
-    /// Every row's class, kept alongside `icons` so [`Explorer::set_icon_pack`]
-    /// can re-resolve icons for the other pack without re-walking `dom`, the
-    /// tree's own `TreeItem`s (and their expansion state) never need to
-    /// change for that, only which sprite each row's icon points at.
-    classes: HashMap<SharedString, String>,
-    /// Every row's own `crate::folder_colors::path_of`, kept alongside
-    /// `classes` so [`Explorer::set_icon_pack`] can re-tint a tagged
-    /// `Folder`'s icon for the other pack without re-walking `dom` either.
-    paths: HashMap<SharedString, String>,
+    pack: IconPack,
+    /// Every class met so far with its icon. Every instance of a class
+    /// shares one icon; resolving it once per class rather than once per
+    /// instance keeps a place with thousands of parts from repeating the
+    /// same lookup thousands of times.
+    kinds: Vec<(String, ClassIcon)>,
+    kind_of: HashMap<String, u32>,
+    /// Every row's class, as an index into `kinds`: what its icon is, and
+    /// what [`Explorer::set_icon_pack`] re-resolves icons from without
+    /// re-walking `dom`. The tree's own `TreeItem`s (and their expansion
+    /// state) never need to change for that.
+    classes: HashMap<Ref, u32>,
+    /// Every `Folder` row's own `crate::folder_colors::path_of`, kept so
+    /// [`Explorer::set_icon_pack`] can re-tint a tagged one for the other
+    /// pack without re-walking `dom` either.
+    folder_paths: HashMap<SharedString, String>,
     /// Every tagged `Folder` row's colour, by row id, see
     /// [`Explorer::folder_tints`].
     tints: HashMap<SharedString, Rgb>,
+    /// The `Folder` icon in each tag colour in use (see
+    /// `class_icons::tint`), shared by every folder carrying that colour.
+    tinted: HashMap<Rgb, ClassIcon>,
     /// Every row whose `ExplorerIconContent` names an image, by row id.
     custom_uris: HashMap<SharedString, String>,
     /// Those rows' images, once loaded (see [`Explorer::with_custom_icons`]),
-    /// ahead of `icons`. Studio's `IconTint` doesn't recolour one, so
+    /// ahead of the class's. Studio's `IconTint` doesn't recolour one, so
     /// neither does a folder colour tag.
     custom_icons: HashMap<SharedString, ClassIcon>,
 }
 
-impl Explorer {
+impl Rows {
+    fn new(pack: IconPack) -> Self {
+        Rows {
+            all_items: Vec::new(),
+            pack,
+            kinds: Vec::new(),
+            kind_of: HashMap::new(),
+            classes: HashMap::new(),
+            folder_paths: HashMap::new(),
+            tints: HashMap::new(),
+            tinted: HashMap::new(),
+            custom_uris: HashMap::new(),
+            custom_icons: HashMap::new(),
+        }
+    }
+
+    /// `class`'s place in `kinds`, its icon resolved the first time.
+    fn kind(&mut self, class: &str) -> u32 {
+        if let Some(&kind) = self.kind_of.get(class) {
+            return kind;
+        }
+        let kind = self.kinds.len() as u32;
+        self.kinds
+            .push((class.to_owned(), resolve_icon(class, self.pack)));
+        self.kind_of.insert(class.to_owned(), kind);
+        kind
+    }
+
+    fn class_of(&self, id: &SharedString) -> Option<&str> {
+        let kind = *self.classes.get(&item_ref(id)?)?;
+        Some(self.kinds.get(kind as usize)?.0.as_str())
+    }
+
+    /// Makes sure the `Folder` icon exists in `color`.
+    fn tint(&mut self, color: Rgb) {
+        if !self.tinted.contains_key(&color) {
+            let folder = self.kind(FOLDER_CLASS) as usize;
+            let icon = tint_icon(&self.kinds[folder].1, color);
+            self.tinted.insert(color, icon);
+        }
+    }
+
+    /// The rows for `nodes`, each noted in the maps beside the tree.
     /// `folder_colors`/`place` are only consulted for a `Folder` node, to
-    /// bake a tagged one's tinted icon (see `class_icons::tint`) into
-    /// `icons` right here, computed once per rebuild rather than once per
-    /// render, and shared (via `tinted`) across every folder that happens to
-    /// carry the same tag colour.
+    /// note a tagged one's colour right here, once per build rather than
+    /// once per render.
+    fn add(&mut self, nodes: &[Node], folder_colors: &FolderColors, place: &Path) -> Vec<TreeItem> {
+        nodes
+            .iter()
+            .map(|node| {
+                let reference = Ref::new(node.id);
+                let id = item_id(reference);
+                let kind = self.kind(&node.class);
+                self.classes.insert(reference, kind);
+                if node.class == FOLDER_CLASS {
+                    match folder_colors.get(place, &node.path) {
+                        Some(color) => {
+                            self.tint(color);
+                            self.tints.insert(id.clone(), color);
+                        }
+                        None => {
+                            self.tints.remove(&id);
+                        }
+                    }
+                    self.folder_paths.insert(id.clone(), node.path.clone());
+                } else {
+                    // No longer a `Folder`, after a class change mid-game.
+                    self.folder_paths.remove(&id);
+                    self.tints.remove(&id);
+                }
+                match &node.icon_uri {
+                    Some(uri) => {
+                        self.custom_uris.insert(id.clone(), uri.clone());
+                    }
+                    None => {
+                        self.custom_uris.remove(&id);
+                        self.custom_icons.remove(&id);
+                    }
+                }
+                TreeItem::new(id, node.name.clone()).children(self.add(
+                    &node.children,
+                    folder_colors,
+                    place,
+                ))
+            })
+            .collect()
+    }
+
+    /// Lets go of what the maps hold for every row under `items` whose
+    /// instance `dom` no longer has.
+    fn forget(&mut self, dom: &WeakDom, items: &[TreeItem]) {
+        for item in items {
+            if let Some(reference) = item_ref(&item.id).filter(|r| dom.get(*r).is_none()) {
+                self.classes.remove(&reference);
+                self.folder_paths.remove(&item.id);
+                self.tints.remove(&item.id);
+                self.custom_uris.remove(&item.id);
+                self.custom_icons.remove(&item.id);
+            }
+            self.forget(dom, &item.children);
+        }
+    }
+}
+
+impl Explorer {
     pub(crate) fn from_dom(
         dom: &WeakDom,
         pack: IconPack,
         folder_colors: &FolderColors,
         place: &Path,
     ) -> Self {
-        let mut icons = HashMap::new();
-        let mut classes = HashMap::new();
-        let mut paths = HashMap::new();
-        let mut custom_uris = HashMap::new();
-        // Every instance of a class shares one icon; resolving it once per
-        // class rather than once per instance keeps a place with thousands of
-        // parts from repeating the same lookup thousands of times.
-        let mut per_class = HashMap::new();
-        let mut tinted = HashMap::new();
-        let roots = roots(dom);
-        let all_items = items(
-            &roots,
-            &mut per_class,
-            &mut icons,
-            &mut classes,
-            &mut paths,
-            &mut custom_uris,
-            pack,
-            folder_colors,
-            place,
-            &mut tinted,
-        );
+        let mut rows = Rows::new(pack);
+        rows.all_items = rows.add(&roots(dom), folder_colors, place);
         Explorer {
-            all_items,
-            icons,
-            tints: tints_of(&classes, &paths, folder_colors, place),
-            classes,
-            paths,
-            custom_uris,
-            custom_icons: HashMap::new(),
+            rows: RefCell::new(rows),
         }
     }
 
-    /// Re-resolves every row's icon for `pack`, keeping the same `TreeItem`s
-    /// (so expansion/selection state, which lives on them, survives) and the
-    /// same `classes`/`paths` maps this was built from. Re-applies a tagged
-    /// `Folder`'s tint on top of the freshly resolved pack icon, `tint`
-    /// overwrites every non-transparent pixel with the tag colour regardless
-    /// of which pack it started from, but the untinted base icon still has
-    /// to come from the pack just switched to.
+    /// Re-resolves every class's icon for `pack`, keeping the same
+    /// `TreeItem`s (so expansion/selection state, which lives on them,
+    /// survives) and the same class and path maps this was built from.
+    /// Re-applies a tagged `Folder`'s tint on top of the freshly resolved
+    /// pack icon, `tint` overwrites every non-transparent pixel with the tag
+    /// colour regardless of which pack it started from, but the untinted
+    /// base icon still has to come from the pack just switched to.
     pub(crate) fn set_icon_pack(
         &self,
         pack: IconPack,
         folder_colors: &FolderColors,
         place: &Path,
     ) -> Explorer {
-        let mut per_class = HashMap::new();
-        let mut tinted = HashMap::new();
-        let icons = self
-            .classes
+        let mut rows = self.rows.borrow().clone();
+        rows.pack = pack;
+        for (class, icon) in &mut rows.kinds {
+            *icon = resolve_icon(class, pack);
+        }
+        rows.tints = rows
+            .folder_paths
             .iter()
-            .map(|(id, class)| {
-                let icon = per_class
-                    .entry(class.clone())
-                    .or_insert_with(|| resolve_icon(class, pack))
-                    .clone();
-                let icon = if class == FOLDER_CLASS {
-                    self.paths
-                        .get(id)
-                        .and_then(|path| folder_colors.get(place, path))
-                        .map(|color| {
-                            tinted
-                                .entry(color)
-                                .or_insert_with(|| tint_icon(&icon, color))
-                                .clone()
-                        })
-                        .unwrap_or(icon)
-                } else {
-                    icon
-                };
-                (id.clone(), icon)
-            })
+            .filter_map(|(id, path)| Some((id.clone(), folder_colors.get(place, path)?)))
             .collect();
-
+        rows.tinted.clear();
+        let colors: HashSet<Rgb> = rows.tints.values().copied().collect();
+        for color in colors {
+            rows.tint(color);
+        }
         Explorer {
-            all_items: self.all_items.clone(),
-            icons,
-            tints: tints_of(&self.classes, &self.paths, folder_colors, place),
-            classes: self.classes.clone(),
-            paths: self.paths.clone(),
-            custom_uris: self.custom_uris.clone(),
-            custom_icons: self.custom_icons.clone(),
+            rows: RefCell::new(rows),
         }
     }
 
     /// Every image an `ExplorerIconContent` in this tree names, once each.
-    pub(crate) fn custom_icon_uris(&self) -> HashSet<&str> {
-        self.custom_uris.values().map(String::as_str).collect()
+    pub(crate) fn custom_icon_uris(&self) -> HashSet<String> {
+        self.rows.borrow().custom_uris.values().cloned().collect()
     }
 
     /// This tree with every custom icon `loaded` has an image for, the same
     /// rows and expansion state.
     pub(crate) fn with_custom_icons(&self, loaded: &HashMap<String, Arc<RenderImage>>) -> Self {
+        let mut rows = self.rows.borrow().clone();
+        rows.custom_icons = rows
+            .custom_uris
+            .iter()
+            .filter_map(|(id, uri)| Some((id.clone(), ClassIcon::Sprite(loaded.get(uri)?.clone()))))
+            .collect();
         Explorer {
-            all_items: self.all_items.clone(),
-            icons: self.icons.clone(),
-            tints: self.tints.clone(),
-            classes: self.classes.clone(),
-            paths: self.paths.clone(),
-            custom_icons: self
-                .custom_uris
-                .iter()
-                .filter_map(|(id, uri)| {
-                    Some((id.clone(), ClassIcon::Sprite(loaded.get(uri)?.clone())))
-                })
-                .collect(),
-            custom_uris: self.custom_uris.clone(),
+            rows: RefCell::new(rows),
         }
     }
 
@@ -240,19 +316,21 @@ impl Explorer {
     /// were, from the same classes and paths their tinted icons came from,
     /// so the two always agree, and never per render: walking the DOM for it
     /// on every frame cost a big place a fifth of the UI thread.
-    pub(crate) fn folder_tints(&self) -> &HashMap<SharedString, Rgb> {
-        &self.tints
+    pub(crate) fn folder_tints(&self) -> HashMap<SharedString, Rgb> {
+        self.rows.borrow().tints.clone()
     }
 
     /// The root items to show: all of them, or the ones the default view
     /// lists (see [`is_listed`]), never one Studio keeps out of every view
-    /// (see [`is_ever_listed`]). Cloning a `TreeItem` shares its expansion
-    /// state, so the tree widget and this list stay in agreement.
+    /// (see [`is_ever_listed`]). Cloning a `TreeItem` shares its children
+    /// and its expansion state, so the tree widget and this list stay in
+    /// agreement.
     pub(crate) fn items(&self, show_all: bool, overrides: &ServiceOverrides) -> Vec<TreeItem> {
-        self.all_items
+        let rows = self.rows.borrow();
+        rows.all_items
             .iter()
             .filter(|item| {
-                self.classes.get(&item.id).is_none_or(|class| {
+                rows.class_of(&item.id).is_none_or(|class| {
                     is_ever_listed(class) && (show_all || is_listed(class, overrides))
                 })
             })
@@ -265,31 +343,36 @@ impl Explorer {
     /// everything beneath it, and nothing that is not beneath one. The rows
     /// are the full tree's own, so expanding one here expands it there.
     pub(crate) fn ui_items(&self) -> Vec<TreeItem> {
-        fn collect(
-            items: &[TreeItem],
-            classes: &HashMap<SharedString, String>,
-            into: &mut Vec<TreeItem>,
-        ) {
+        fn collect(items: &[TreeItem], rows: &Rows, into: &mut Vec<TreeItem>) {
             for item in items {
-                match classes.get(&item.id) {
-                    Some(class) if UI_ROOT_CLASSES.contains(&class.as_str()) => {
+                match rows.class_of(&item.id) {
+                    Some(class) if UI_ROOT_CLASSES.contains(&class) => {
                         into.push(item.clone());
                     }
-                    _ => collect(&item.children, classes, into),
+                    _ => collect(&item.children, rows, into),
                 }
             }
         }
+        let rows = self.rows.borrow();
         let mut roots = Vec::new();
-        collect(&self.all_items, &self.classes, &mut roots);
+        collect(&rows.all_items, &rows, &mut roots);
         roots
     }
 
     pub(crate) fn icon(&self, id: &SharedString) -> ClassIcon {
-        self.custom_icons
-            .get(id)
-            .or_else(|| self.icons.get(id))
-            .cloned()
-            .unwrap_or(ClassIcon::Lucide(IconName::CircleDot))
+        let rows = self.rows.borrow();
+        if let Some(icon) = rows.custom_icons.get(id) {
+            return icon.clone();
+        }
+        if let Some(icon) = rows.tints.get(id).and_then(|color| rows.tinted.get(color)) {
+            return icon.clone();
+        }
+        item_ref(id)
+            .and_then(|reference| rows.classes.get(&reference))
+            .and_then(|&kind| rows.kinds.get(kind as usize))
+            .map_or(ClassIcon::Lucide(IconName::CircleDot), |(_, icon)| {
+                icon.clone()
+            })
     }
 
     /// The tree row standing for `reference`, whatever depth it sits at.
@@ -304,7 +387,32 @@ impl Explorer {
                     .or_else(|| find(&item.children, id))
             })
         }
-        find(&self.all_items, &id)
+        let rows = self.rows.borrow();
+        if !rows.classes.contains_key(&reference) {
+            return None;
+        }
+        find(&rows.all_items, &id)
+    }
+}
+
+/// Every row under `items` that is open, by id.
+pub(crate) fn expanded_ids(items: &[TreeItem], into: &mut HashSet<SharedString>) {
+    for item in items {
+        if item.is_expanded() {
+            into.insert(item.id.clone());
+        }
+        expanded_ids(&item.children, into);
+    }
+}
+
+/// Opens every row under `items` whose id `open` holds. A `TreeItem`'s
+/// expansion is shared by its clones, so opening a clone opens the row.
+pub(crate) fn reopen(items: &[TreeItem], open: &HashSet<SharedString>) {
+    for item in items {
+        if open.contains(&item.id) {
+            let _ = item.clone().expanded(true);
+        }
+        reopen(&item.children, open);
     }
 }
 
@@ -401,7 +509,7 @@ fn node(dom: &WeakDom, reference: Ref, parent_path: &str) -> Option<Node> {
         .filter_map(|child| node(dom, *child, &path))
         .collect();
     sort_children(&mut children);
-    let icon_uri = match instance.properties().get("ExplorerIconContent") {
+    let icon_uri = match instance.properties().get(ICON_PROPERTY) {
         Some(Variant::Content(Content::Uri(uri)) | Variant::String(uri)) if !uri.is_empty() => {
             Some(uri.clone())
         }
@@ -469,117 +577,42 @@ fn explorer_order(class: &str) -> i32 {
 /// Stable, so same-named siblings keep the file's order. Measured against
 /// real Studio's Explorer on one place holding each of these.
 fn sort_children(children: &mut [Node]) {
-    children.sort_by(|left, right| {
-        left.order
-            .cmp(&right.order)
-            .then_with(|| left.name.as_bytes().cmp(right.name.as_bytes()))
-    });
+    children
+        .sort_by(|left, right| child_order((left.order, &left.name), (right.order, &right.name)));
+}
+
+/// How two rows under one parent sort: by their class's `explorer_order`,
+/// then by name.
+fn child_order(left: (i32, &str), right: (i32, &str)) -> Ordering {
+    left.0
+        .cmp(&right.0)
+        .then_with(|| left.1.as_bytes().cmp(right.1.as_bytes()))
 }
 
 /// Services first, in Studio's fixed order (shown by default or ticked to
 /// show alike, see `services::explorer_rank`); everything else
 /// alphabetically after.
 fn sort_roots(roots: &mut [Node]) {
-    roots.sort_by(
-        |left, right| match (explorer_rank(&left.class), explorer_rank(&right.class)) {
-            (Some(left), Some(right)) => left.cmp(&right),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            // Case-insensitive, like Studio's own listing: a lowercase name
-            // must not sort after every uppercase one.
-            (None, None) => left
-                .name
-                .to_lowercase()
-                .cmp(&right.name.to_lowercase())
-                .then_with(|| left.name.cmp(&right.name)),
-        },
-    );
+    roots.sort_by(|left, right| root_order((&left.class, &left.name), (&right.class, &right.name)));
 }
 
-/// Every `Folder` row in `classes` whose path `folder_colors` has a colour for.
-fn tints_of(
-    classes: &HashMap<SharedString, String>,
-    paths: &HashMap<SharedString, String>,
-    folder_colors: &FolderColors,
-    place: &Path,
-) -> HashMap<SharedString, Rgb> {
-    classes
-        .iter()
-        .filter(|(_, class)| *class == FOLDER_CLASS)
-        .filter_map(|(id, _)| {
-            let color = folder_colors.get(place, paths.get(id)?)?;
-            Some((id.clone(), color))
-        })
-        .collect()
+/// How two roots sort, each a `(class, name)`: the services in Studio's
+/// order, then everything else by name.
+fn root_order(left: (&str, &str), right: (&str, &str)) -> Ordering {
+    match (explorer_rank(left.0), explorer_rank(right.0)) {
+        (Some(left), Some(right)) => left.cmp(&right),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        // Case-insensitive, like Studio's own listing: a lowercase name
+        // must not sort after every uppercase one.
+        (None, None) => left
+            .1
+            .to_lowercase()
+            .cmp(&right.1.to_lowercase())
+            .then_with(|| left.1.cmp(right.1)),
+    }
 }
 
-/// `tinted` caches one recolored icon per tag colour actually in use this
-/// rebuild, so two folders sharing a tag share one rasterized bitmap instead
-/// of each paying `class_icons::tint`'s own byte-buffer pass.
-#[allow(clippy::too_many_arguments)]
-fn items(
-    nodes: &[Node],
-    per_class: &mut HashMap<String, ClassIcon>,
-    icons: &mut HashMap<SharedString, ClassIcon>,
-    classes: &mut HashMap<SharedString, String>,
-    paths: &mut HashMap<SharedString, String>,
-    custom_uris: &mut HashMap<SharedString, String>,
-    pack: IconPack,
-    folder_colors: &FolderColors,
-    place: &Path,
-    tinted: &mut HashMap<(u8, u8, u8), ClassIcon>,
-) -> Vec<TreeItem> {
-    nodes
-        .iter()
-        .map(|node| {
-            let id = item_id(Ref::new(node.id));
-            let class_icon = per_class
-                .entry(node.class.clone())
-                .or_insert_with(|| resolve_icon(&node.class, pack))
-                .clone();
-            let class_icon = if node.class == FOLDER_CLASS {
-                folder_colors
-                    .get(place, &node.path)
-                    .map(|color| {
-                        tinted
-                            .entry(color)
-                            .or_insert_with(|| tint_icon(&class_icon, color))
-                            .clone()
-                    })
-                    .unwrap_or(class_icon)
-            } else {
-                class_icon
-            };
-            icons.insert(id.clone(), class_icon);
-            classes.insert(id.clone(), node.class.clone());
-            paths.insert(id.clone(), node.path.clone());
-            if let Some(uri) = &node.icon_uri {
-                custom_uris.insert(id.clone(), uri.clone());
-            }
-
-            TreeItem::new(id, node.name.clone()).children(items(
-                &node.children,
-                per_class,
-                icons,
-                classes,
-                paths,
-                custom_uris,
-                pack,
-                folder_colors,
-                place,
-                tinted,
-            ))
-        })
-        .collect()
-}
-
-/// A tagged `Folder`'s own icon, recolored to its tag, see
-/// `class_icons::tint`. Falls back to `icon` itself (untinted) for the
-/// Lucide stand-in, which is not something this project rasterizes and so
-/// has no bitmap to recolor; unreached in practice today, since the icon kit
-/// always covers `Folder` (`class_icons::CLASS_ICON_SLUGS`), but a class
-/// whose only icon is a glyph should degrade to that glyph rather than panic
-/// if the kit ever stops covering it.
 fn tint_icon(icon: &ClassIcon, color: (u8, u8, u8)) -> ClassIcon {
     match icon {
         ClassIcon::Sprite(image) => class_icons::tint(image, color)

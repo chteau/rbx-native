@@ -41,7 +41,12 @@ struct TreeItemState {
 pub struct TreeItem {
     pub id: SharedString,
     pub label: SharedString,
-    pub children: Vec<TreeItem>,
+    // rbx-native change: shared rather than owned, so cloning an item (the
+    // tree keeps a clone of every visible row, and a caller the roots it
+    // handed over) copies a pointer instead of the whole subtree. On a
+    // place of a few hundred thousand instances the deep copies were most
+    // of every Explorer refresh.
+    pub children: Rc<Vec<TreeItem>>,
     state: Rc<RefCell<TreeItemState>>,
 }
 
@@ -100,7 +105,7 @@ impl TreeItem {
         Self {
             id: id.into(),
             label: label.into(),
-            children: Vec::new(),
+            children: Rc::default(),
             state: Rc::new(RefCell::new(TreeItemState {
                 expanded: false,
                 disabled: false,
@@ -109,12 +114,12 @@ impl TreeItem {
     }
 
     pub fn child(mut self, child: TreeItem) -> Self {
-        self.children.push(child);
+        Rc::make_mut(&mut self.children).push(child);
         self
     }
 
     pub fn children(mut self, children: impl IntoIterator<Item = TreeItem>) -> Self {
-        self.children.extend(children);
+        Rc::make_mut(&mut self.children).extend(children);
         self
     }
 
@@ -148,7 +153,7 @@ impl TreeItem {
             return Some(Vec::new());
         }
 
-        for child in &self.children {
+        for child in self.children.iter() {
             if let Some(mut path) = child.ancestors(target_id) {
                 path.push(self.clone());
                 return Some(path);
@@ -242,6 +247,16 @@ impl TreeState {
         self.selected_ix = None;
         self.hidden_selection = None;
         self.focused_ix = None;
+        self.right_clicked_ix = None;
+        cx.notify();
+    }
+
+    /// rbx-native addition: [`TreeState::set_items`] for the same tree a
+    /// moment later (a running game added or removed instances): the
+    /// selection and the keyboard cursor stay on their items, by id, as
+    /// they do across an expand or collapse (see `rebuild_entries`).
+    pub fn refresh_items(&mut self, items: impl Into<Vec<TreeItem>>, cx: &mut Context<Self>) {
+        self.replace_keeping(items.into());
         self.right_clicked_ix = None;
         cx.notify();
     }
@@ -372,7 +387,7 @@ impl TreeState {
     fn add_entry(&mut self, item: TreeItem, depth: usize) {
         self.entries.push(TreeEntry::new(item.clone(), depth));
         if item.is_expanded() {
-            for child in &item.children {
+            for child in item.children.iter() {
                 self.add_entry(child.clone(), depth + 1);
             }
         }
@@ -405,6 +420,18 @@ impl TreeState {
     // leaves no row selected but is remembered in `hidden_selection`, and
     // selected again once a rebuild shows its row.
     fn rebuild_entries(&mut self) {
+        let roots = self
+            .entries
+            .iter()
+            .filter(|entry| entry.is_root())
+            .map(|entry| entry.item.clone())
+            .collect::<Vec<_>>();
+        self.replace_keeping(roots);
+    }
+
+    // rbx-native addition: `roots` as the tree's rows, the selection and
+    // the cursor following their items.
+    fn replace_keeping(&mut self, roots: Vec<TreeItem>) {
         let selected = self
             .selected_item()
             .map(|item| item.id.clone())
@@ -413,12 +440,6 @@ impl TreeState {
             .focused_ix
             .and_then(|ix| self.entries.get(ix))
             .map(|entry| entry.item.id.clone());
-        let roots = self
-            .entries
-            .iter()
-            .filter(|entry| entry.is_root())
-            .map(|entry| entry.item.clone())
-            .collect::<Vec<_>>();
         self.replace_items(roots);
         self.selected_ix = selected.as_ref().and_then(|id| self.index_of(id));
         if self.selected_ix.is_none() {
@@ -532,7 +553,7 @@ impl TreeState {
             if item.is_folder() {
                 item.state.borrow_mut().expanded = expanded;
             }
-            for child in &item.children {
+            for child in item.children.iter() {
                 apply(child, expanded);
             }
         }
