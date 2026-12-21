@@ -216,7 +216,7 @@ local o = Instance.new("ObjectValue") o.Value = b o.Parent = m
 local w = Instance.new("WeldConstraint") w.Part0 = a w.Part1 = b w.Parent = m
 local c = m:Clone()
 print("clone", #m:GetChildren(), #c:GetChildren(), c:FindFirstChild("B"),
-	c.ObjectValue.Value == b, c.WeldConstraint.Part1 == b, c.WeldConstraint.Part0 == c.A)
+	c:FindFirstChildOfClass("ObjectValue").Value == b, c.WeldConstraint.Part1 == b, c.WeldConstraint.Part0 == c.A)
 m.Archivable = false
 print("root", m:Clone())
 game:GetService("Players").PlayerAdded:Connect(function(player)
