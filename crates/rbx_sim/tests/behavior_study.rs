@@ -621,3 +621,23 @@ print("studio", game:GetService("RunService"):IsStudio())
     }
     has(&out, "studio true");
 }
+
+/// Round 1, finding 37: Studio prints `Workspace Workspace nil`.
+#[test]
+fn debris_with_no_lifetime_waits_a_frame() {
+    let out = play(
+        r#"
+        local p = Instance.new("Part")
+        p.Anchored = true
+        p.Parent = workspace
+        game:GetService("Debris"):AddItem(p, 0)
+        local a = p.Parent and p.Parent.Name or "nil"
+        task.wait()
+        local b = p.Parent and p.Parent.Name or "nil"
+        task.wait(0.1)
+        print(a, b, p.Parent and p.Parent.Name or "nil")
+        "#,
+        1.0,
+    );
+    assert!(out.iter().any(|l| l == "Workspace Workspace nil"), "{out:?}");
+}

@@ -82,7 +82,9 @@ function DEBRIS.AddItem(_, item, lifetime)
 		fail("Argument 1 missing or nil")
 	end
 	lifetime = tonumber(lifetime) or 10
-	task.delay(math.max(lifetime, 0), function()
+	-- Debris sweeps on its own clock: an item given 0 is still there after
+	-- one task.wait() and gone within a tenth of a second, as in Roblox.
+	task.delay(math.max(lifetime, 1 / 30), function()
 		pcall(item.Destroy, item)
 	end)
 end

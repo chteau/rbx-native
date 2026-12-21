@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`Random` swaps reversed bounds, and `Debris` waits a frame.** `Random:NextInteger(5, 1)` errored with "interval is empty" and `NextNumber(5, 1)` counted down; Roblox swaps them (seed 1 gives 5 and 4.79374, same here now). `Debris:AddItem(x, 0)` destroyed the item before the next `task.wait()` returned; in Roblox it's still there after one and gone within a tenth of a second, same here now (@chteau)
+
 ## v0.4.3
 
 - **Local Run: a heavy place's game steps faster in the editor, and every place holds less memory.** A property name is now kept once for the whole process instead of once per property per instance, so copying an instance no longer copies its names. The editor's view shares instances with the running game, and every part the game moved had its whole property map copied on the next write: on the heaviest test place that copy was 43% of the game thread. A headless run that hands the client's tree off after every step the way the editor does went from 98 s to 80 s for 30 s of play, and in the editor the game went from 4 to 10-17 steps a second. The GUI on the render thread is rebuilt once per drawn frame now instead of once per game step, so that place draws 8 to 16 frames a second in the editor instead of 3 to 6. RAM: 2.99 GB to 2.59 GB headless on that place, 4.0 to 3.6 GB in the editor, and 30-50 MB less on small places. A recording's frame hash also works out each instance path once per frame instead of once per mention. (@chteau)
