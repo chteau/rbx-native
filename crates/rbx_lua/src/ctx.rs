@@ -1,7 +1,7 @@
 //! State shared between every binding.
 
 use std::cell::{RefCell, RefMut};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use rbx_dom::{Ref, WeakDom};
@@ -36,6 +36,9 @@ pub(crate) struct Ctx {
     /// Where `print`/`warn` lines are recorded for `GetLogHistory`, when
     /// the VM keeps a history (see `log_history`).
     log: Rc<RefCell<Option<crate::LogHistory>>>,
+    /// The change numbers of scripts' own property writes; see
+    /// [`Ctx::script_write`].
+    script_writes: Rc<RefCell<BTreeSet<u64>>>,
 }
 
 /// Stands host handles in for instances in `Instance`-typed properties
@@ -125,7 +128,35 @@ impl Ctx {
             remains: Rc::default(),
             handles: Rc::default(),
             log: Rc::default(),
+            script_writes: Rc::default(),
         }
+    }
+
+    /// Runs `write`, a script's own write to `referent`, marking what it
+    /// logs on `referent`: Roblox fires the properties such a write
+    /// derives (`Position` for `CFrame`), and not for a part a model's
+    /// `PivotTo` carried or the engine moved (see `changes::derived`).
+    pub(crate) fn script_write<T>(&self, referent: Ref, write: impl FnOnce() -> T) -> T {
+        let before = self.dom.borrow().mutations();
+        let out = write();
+        let dom = self.dom.borrow();
+        let logged = dom.changes().iter().rev();
+        let mut marks = self.script_writes.borrow_mut();
+        for (number, change) in (before + 1..=dom.mutations()).rev().zip(logged) {
+            if matches!(change, rbx_dom::Change::Property { referent: r, .. } if *r == referent) {
+                marks.insert(number);
+            }
+        }
+        out
+    }
+
+    /// Whether change `number` is a script's own write (see
+    /// [`Ctx::script_write`]); marks before it are dropped, as changes
+    /// fire in order.
+    pub(crate) fn take_script_write(&self, number: u64) -> bool {
+        let mut marks = self.script_writes.borrow_mut();
+        *marks = marks.split_off(&number);
+        marks.remove(&number)
     }
 
     /// Records every printed line in `history` from now on.
