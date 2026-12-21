@@ -916,8 +916,8 @@ pub(super) fn dock_tab(
 /// wear (see `shell::ui_editor`), which switch a view rather than shut one.
 ///
 /// `solo` is the only tab its strip has, Properties and Explorer, almost
-/// always, and reads the way the reference's plain `DockHeader` does: bold
-/// title text on the dock's own ground, no pill fill, nothing to say
+/// always, and reads the way the reference's plain `DockHeader` does: the
+/// same weight as any active tab, on the dock's own ground, no pill fill, nothing to say
 /// "selected" because there is nothing beside it to be selected over. A
 /// real choice (Output/Argon/Wally) keeps the pill so the active one is
 /// still findable at a glance.
@@ -948,7 +948,7 @@ pub(super) fn tab_pill(
         .map(|this| {
             if solo {
                 this.text_color(tokens::text_strong())
-                    .font_weight(tokens::WEIGHT_BOLD)
+                    .font_weight(tokens::WEIGHT_SEMIBOLD)
                     .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
             } else if selected {
                 this.bg(tokens::field_select())
