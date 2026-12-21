@@ -187,7 +187,7 @@ pub(super) fn derive(
                 )),
                 None => image_key.clone(),
             };
-            let cached = Composites::get(&held);
+            let cached = super::Derived::get(&held);
             let covered = match &cached {
                 Some((_, covered)) => covered.clone(),
                 None => Arc::new(coverage(entry, images)),
@@ -204,7 +204,7 @@ pub(super) fn derive(
                 None => {
                     let (image, covered) = composite(entry, images, skin.as_ref());
                     let image = Arc::new(image);
-                    Composites::put(held, image.clone(), Arc::new(covered));
+                    super::Derived::put(held, image.clone(), Arc::new(covered));
                     image
                 }
             };
@@ -218,43 +218,6 @@ pub(super) fn derive(
         }
     }
     dressed
-}
-
-/// The composites made so far on this thread, by what they were made from.
-///
-/// A garment's composite is a full template's worth of blending, and every
-/// resolve used to make each one again: a `ViewportFrame` showing a dressed
-/// avatar resolves on every change to its tree, so a shop spinning a few of
-/// them every frame left the render thread compositing all of them each
-/// step, never drawing, and `screen_capture` waiting behind it.
-struct Composites;
-
-/// Past this many held, the ones no scene draws any more are let go.
-const MOST_COMPOSITES: usize = 64;
-
-type Composite = (Arc<Image>, Arc<Vec<bool>>);
-
-thread_local! {
-    static COMPOSITES: std::cell::RefCell<HashMap<AssetRef, Composite>> =
-        std::cell::RefCell::new(HashMap::new());
-}
-
-impl Composites {
-    fn get(key: &AssetRef) -> Option<Composite> {
-        COMPOSITES.with_borrow(|held| held.get(key).cloned())
-    }
-
-    fn put(key: AssetRef, image: Arc<Image>, covered: Arc<Vec<bool>>) {
-        COMPOSITES.with_borrow_mut(|held| {
-            if held.len() >= MOST_COMPOSITES {
-                held.retain(|_, (image, _)| Arc::strong_count(image) > 1);
-                if held.len() >= MOST_COMPOSITES {
-                    held.clear();
-                }
-            }
-            held.insert(key, (image, covered));
-        });
-    }
 }
 
 /// The box of one limb, in the frame of its sections' own axes.
