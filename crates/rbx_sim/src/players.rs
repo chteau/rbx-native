@@ -1143,21 +1143,37 @@ pub(crate) fn call(
                 .avatars
                 .as_ref()
                 .ok_or("Avatars are not available offline")?;
+            // Alone, with no reference out of it (an AccessoryDescription's
+            // `Instance`, the accessory it was worn as).
             let mut alone = WeakDom::new();
-            graft(&mut alone, dom, *description, None);
-            let key = rbx_binary::serialize(&alone).map_err(|e| e.to_string())?;
-            let at = match players.built.iter().position(|(k, _)| *k == key) {
-                Some(at) => at,
+            graft_with(&mut alone, dom, *description, None, &mut |_| None);
+            // Keyed by the description's bytes; one that won't save is
+            // built every time. Each call gets its own copy of the build,
+            // never the kept one.
+            let key = rbx_binary::serialize(&alone).ok();
+            let kept = key
+                .as_ref()
+                .and_then(|key| players.built.iter().position(|(k, _)| k == key));
+            let fresh;
+            let built = match kept {
+                Some(at) => &players.built[at].1,
                 None => {
                     let built = avatars.character(&alone)?;
-                    if players.built.len() >= BUILT_KEPT {
-                        players.built.remove(0);
+                    match key {
+                        Some(key) => {
+                            if players.built.len() >= BUILT_KEPT {
+                                players.built.remove(0);
+                            }
+                            players.built.push((key, built));
+                            &players.built[players.built.len() - 1].1
+                        }
+                        None => {
+                            fresh = built;
+                            &fresh
+                        }
                     }
-                    players.built.push((key, built));
-                    players.built.len() - 1
                 }
             };
-            let built = &players.built[at].1;
             let root = *built.root_refs().first().ok_or("no character was built")?;
             let model = graft(dom, built, root, None);
             if let Some(humanoid) = child_of_class(dom, model, "Humanoid") {

@@ -249,3 +249,84 @@ print("done")
     assert!(has("two true true"), "{lines:#?}");
     assert_eq!(builds.get(), 1, "{lines:#?}");
 }
+
+/// Dresses as `OneUser` does, the hat's handle carrying a legacy
+/// `BrickColor` as old asset files do and the head none.
+struct LegacyHat;
+
+impl Avatars for LegacyHat {
+    fn description(&self, user_id: i64) -> Result<WeakDom, String> {
+        OneUser.description(user_id)
+    }
+
+    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
+        let mut dom = OneUser.character(description)?;
+        let model = dom.root_refs()[0];
+        let hat = dom.get(model).unwrap().children().to_vec();
+        for at in hat {
+            if dom.get(at).is_some_and(|i| i.class() == "Accessory") {
+                let handle = dom.get(at).unwrap().children()[0];
+                let _ = dom.set_property(handle, "BrickColor", Variant::BrickColor(21));
+            }
+        }
+        Ok(dom)
+    }
+}
+
+/// In a recorded run (every Local Run), a hat whose handle has a legacy
+/// `BrickColor` builds again and again: the recording once kept the failed
+/// save of the first build as every later build's answer. Each model is
+/// its own copy: editing one's hat leaves the next build's alone.
+#[test]
+fn a_recorded_run_builds_the_same_hat_again_after_one_is_edited() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Crowd", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local Players = game:GetService("Players")
+local description = Instance.new("HumanoidDescription")
+description.HatAccessory = "123"
+local first = Players:CreateHumanoidModelFromDescription(description)
+local hat = first.Hat
+hat.Handle.AccessoryWeld:Destroy()
+hat.Parent = nil
+first.Parent = workspace
+print("applied", pcall(first.Humanoid.ApplyDescription, first.Humanoid, description))
+local ok, second = pcall(Players.CreateHumanoidModelFromDescription, Players, description:Clone())
+print("second", ok, ok and second.Hat ~= hat, ok and second.Hat.Handle:FindFirstChild("AccessoryWeld") ~= nil)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = rbx_sim::Session::new(dom).expect("the place runs");
+    session.record(1);
+    session.set_avatars(std::rc::Rc::new(LegacyHat));
+    session.start();
+    let mut lines = Vec::new();
+    for _ in 0..60 {
+        session.step();
+        for (_, output) in session.take_output() {
+            lines.extend(output.lines().iter().cloned());
+        }
+        if lines.iter().any(|l| l == "done") {
+            break;
+        }
+    }
+    let has = |want: &str| lines.iter().any(|l| l == want);
+    assert!(has("applied true"), "{lines:#?}");
+    assert!(has("second true true true"), "{lines:#?}");
+}

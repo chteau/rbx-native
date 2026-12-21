@@ -785,7 +785,13 @@ impl Avatars {
             (Some(inner), None) => {
                 let got = look(inner.as_ref());
                 let value = match &got {
-                    Ok(dom) => rbx_binary::serialize(dom).map_err(|e| e.to_string()),
+                    // One the recording can't keep isn't kept: an error
+                    // kept here would be every later build's answer while
+                    // this one goes on with its model.
+                    Ok(dom) => match rbx_binary::serialize(dom) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(_) => return got,
+                    },
                     Err(e) => Err(e.clone()),
                 };
                 match keep(&self.blobs, key, value) {
