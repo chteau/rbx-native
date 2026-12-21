@@ -7,13 +7,13 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use rbx_assets::AssetRef;
-use wgpu::util::DeviceExt;
 
 use super::super::cull::Extents;
 pub(super) use super::super::cull::Sphere;
 use super::super::rebuild::take_spare;
 use super::super::slots::keyed::Keyed;
 use super::super::slots::Roster;
+use crate::gpu::BufferInit;
 use crate::scene::{of_part, Part, PartId, Resolved, ResolvedInstance, Scene, ShapeKind};
 
 pub(super) const POSITION_ATTRIBUTE: [wgpu::VertexAttribute; 1] =

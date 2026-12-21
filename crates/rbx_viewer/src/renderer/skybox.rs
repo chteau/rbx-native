@@ -2,11 +2,11 @@
 
 use bytemuck::{Pod, Zeroable};
 use rbx_assets::AssetRef;
-use wgpu::util::DeviceExt;
 
 use super::envmap::sky_key;
 use super::pipeline::{Frame, Shared, Target, DEPTH_FORMAT, SKYBOX_SHADER};
 use super::texture;
+use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
 use crate::textures::{Panel, QUAD_INDICES};
 

@@ -115,7 +115,7 @@ impl Blurs {
             })
         };
         let params = std::array::from_fn(|strength| {
-            use wgpu::util::DeviceExt;
+            use crate::gpu::BufferInit;
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("rbxview gui backdrop params"),
                 contents: bytemuck::cast_slice(&[backdrop_factor(strength), 0, 0, 0]),

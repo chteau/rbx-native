@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4};
 use rbx_assets::AssetRef;
-use wgpu::util::DeviceExt;
+
+use crate::gpu::BufferInit;
 
 const WORKGROUP: u32 = 64;
 /// The most workgroups one dispatch dimension takes on every backend.

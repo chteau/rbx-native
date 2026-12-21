@@ -30,6 +30,8 @@ mod gl_tests;
 mod park;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vram_tests;
 
 pub use park::Parked;
 

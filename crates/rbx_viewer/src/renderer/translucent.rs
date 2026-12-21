@@ -10,11 +10,11 @@
 use std::collections::HashMap;
 
 use glam::Vec3;
-use wgpu::util::DeviceExt;
 
 use super::cull::MainCull;
 use super::geometry::Meshes;
 use super::instance::InstanceRaw;
+use crate::gpu::BufferInit;
 use crate::scene::{of_part, Part, PartId, ShapeKind};
 
 /// One translucent instance, kept on the CPU: the sort order depends on the

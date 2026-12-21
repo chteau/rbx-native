@@ -116,6 +116,7 @@ impl Offscreen {
                     break;
                 }
                 if built == gpu::Built::Fits {
+                    gpu::report::log(&device, "the build");
                     // The time is mostly compiling pipelines: what a slow
                     // shader compiler shows up in (see the static-dxc note
                     // in Cargo.toml).
@@ -189,6 +190,7 @@ impl Offscreen {
     /// finished picture of the previous scene, not a stale one.
     pub(crate) fn reload(&mut self, world: World<'_>, view: &View) {
         self.renderer.rebuild(&self.device, &self.queue, world);
+        gpu::report::log(&self.device, "a rebuild");
         self.set_orthographic(view.orthographic);
         self.set_selection(&view.selected, world.scene);
         self.set_selection_occluded(view.selection_occluded, world.scene);
@@ -242,6 +244,7 @@ impl Offscreen {
     /// [`Renderer::set_quality`] for why that costs no upload and no rebatching.
     pub(crate) fn set_quality(&mut self, quality: &QualityProfile) {
         self.renderer.set_quality(&self.device, quality);
+        gpu::report::log(&self.device, "a quality change");
     }
 
     pub(crate) fn set_calibration(&mut self, calibration: crate::lighting::Calibration) {

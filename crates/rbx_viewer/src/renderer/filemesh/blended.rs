@@ -4,9 +4,9 @@
 
 use glam::Vec3;
 use rbx_dom::Ref;
-use wgpu::util::DeviceExt;
 
 use super::{Geometry, GroupKey, InstanceRaw, Sphere};
+use crate::gpu::BufferInit;
 use crate::scene::Resolved;
 
 /// A translucent batch keeps its instances on the CPU as well: blending is
