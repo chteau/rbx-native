@@ -21,7 +21,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::QualityLevel;
+use super::table::LOW_END;
+use super::{QualityLevel, LOW_END_SCALE};
 
 /// Frames measured before the first decision. The level starts at the top and
 /// the warm-up is what estimates the machine from there: 20 frames is a third of
@@ -130,7 +131,7 @@ impl FrameRateManager {
         if average > self.budget.mul_f32(OVER_BUDGET) {
             self.over += frame;
             self.under = Duration::ZERO;
-        } else if average <= self.budget.mul_f32(UNDER_BUDGET) {
+        } else if average <= self.budget.mul_f32(self.under_budget()) {
             self.under += frame;
             self.over = Duration::ZERO;
         } else {
@@ -154,6 +155,18 @@ impl FrameRateManager {
 
     pub fn level(&self) -> u8 {
         self.level
+    }
+
+    /// The share of the budget frames must stay under to climb. The level
+    /// above the low-end one draws every pixel of the view, not one in
+    /// [`LOW_END_SCALE`] squared, so a GPU only just fast enough down there
+    /// would step up, fall straight back, and do it again every few seconds.
+    fn under_budget(&self) -> f32 {
+        if self.level <= LOW_END {
+            UNDER_BUDGET * LOW_END_SCALE * LOW_END_SCALE
+        } else {
+            UNDER_BUDGET
+        }
     }
 
     /// The new level, once, if the last frames moved it. Taken rather than
