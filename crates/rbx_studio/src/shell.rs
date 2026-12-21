@@ -2546,10 +2546,10 @@ impl Shell {
 }
 
 impl Render for Shell {
-    /// The shell, top to bottom: the title bar, the menu strip, document
-    /// tabs (Row A), the
-    /// ribbon's category tabs (Row B), the ribbon itself (Row C), the
-    /// three-column workspace (Row D), and the Command Bar.
+    /// The shell, top to bottom: the title bar, the menu strip, the play
+    /// bar with the ribbon's category tabs (Row B), the ribbon itself
+    /// (Row C), document tabs (Row A), the three-column workspace (Row D),
+    /// and the Command Bar.
     ///
     /// The resize drags are handled here rather than on the handles
     /// themselves: a pointer moving faster than the frame rate leaves the
