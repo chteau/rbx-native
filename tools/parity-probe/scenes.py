@@ -2,7 +2,8 @@
 
 The driver writes one small .rbxlx (`base_place`) that both editors open. A
 Workspace attribute marks it, and every scene checks for that mark first, so
-the probe never builds into anything else. Each scene is a Luau script run
+the probe never builds into anything else. Faces that should show point at the camera, which looks down -Z from +Z:
+that is a part's Back face. Each scene is a Luau script run
 through `execute_luau` in Edit: it resets Lighting, clears the previous
 scene's folder and builds its own, the same text in both editors.
 """
@@ -138,7 +139,7 @@ lamp("PointLight", Vector3.new(-12, 8, 4), Color3.fromRGB(255, 170, 80))
 lamp("SpotLight", Vector3.new(10, 14, 6), Color3.fromRGB(120, 180, 255), {Face = Enum.NormalId.Bottom, Angle = 70})
 local panel = part({Name = "Panel", Size = Vector3.new(8, 4, 0.4), Position = Vector3.new(0, 10, -17), Color = Color3.fromRGB(255, 255, 255)})
 local surface = Instance.new("SurfaceLight")
-surface.Face, surface.Color, surface.Brightness, surface.Range, surface.Angle, surface.Shadows = Enum.NormalId.Front, Color3.fromRGB(160, 255, 160), 4, 24, 90, true
+surface.Face, surface.Color, surface.Brightness, surface.Range, surface.Angle, surface.Shadows = Enum.NormalId.Back, Color3.fromRGB(160, 255, 160), 4, 24, 90, true
 surface.Parent = panel""",
     "materials": """lighting({})
 floor()
@@ -168,18 +169,18 @@ part({Name = "NeonBehind", Size = Vector3.new(4, 6, 1), Position = Vector3.new(1
 floor()
 local board = part({Name = "Board", Size = Vector3.new(20, 12, 1), Position = Vector3.new(-12, 6, 0), Color = Color3.fromRGB(240, 240, 240)})
 local decal = Instance.new("Decal")
-decal.Texture, decal.Face = "rbxasset://textures/face.png", Enum.NormalId.Front
+decal.Texture, decal.Face = "rbxasset://textures/face.png", Enum.NormalId.Back
 decal.Parent = board
 local tiled = part({Name = "Tiled", Size = Vector3.new(20, 12, 1), Position = Vector3.new(12, 6, 0), Color = Color3.fromRGB(200, 200, 255)})
 local texture = Instance.new("Texture")
-texture.Texture, texture.Face, texture.StudsPerTileU, texture.StudsPerTileV = "rbxasset://textures/SpawnLocation.png", Enum.NormalId.Front, 4, 4
+texture.Texture, texture.Face, texture.StudsPerTileU, texture.StudsPerTileV = "rbxasset://textures/SpawnLocation.png", Enum.NormalId.Back, 4, 4
 texture.Transparency, texture.Color3 = 0.2, Color3.fromRGB(255, 200, 200)
 texture.Parent = tiled""",
     "gui_text": """lighting({})
 floor()
 local sign = part({Name = "Sign", Size = Vector3.new(24, 12, 1), Position = Vector3.new(-10, 7, 0), Color = Color3.fromRGB(40, 44, 52)})
 local surface = Instance.new("SurfaceGui")
-surface.Face, surface.PixelsPerStud, surface.SizingMode = Enum.NormalId.Front, 25, Enum.SurfaceGuiSizingMode.PixelsPerStud
+surface.Face, surface.PixelsPerStud, surface.SizingMode = Enum.NormalId.Back, 25, Enum.SurfaceGuiSizingMode.PixelsPerStud
 surface.Parent = sign
 local label = Instance.new("TextLabel")
 label.Size, label.Position = UDim2.fromScale(0.8, 0.5), UDim2.fromScale(0.1, 0.25)
