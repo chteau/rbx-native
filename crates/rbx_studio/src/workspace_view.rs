@@ -443,6 +443,9 @@ pub(crate) struct WorkspaceView {
     pub(crate) play: Option<PlayInput>,
     /// Play (local)'s default core GUI over the view (see `core_gui`).
     pub(crate) core_gui: core_gui::CoreGuiView,
+    /// The loading screen's card the window last drew, whose pictures
+    /// leave the sprite atlas once the screen is gone.
+    loading_drawn: core_gui::loading::Drawn,
     /// What an input method is composing over a running game, committed
     /// before a key that ends the typing (see `game_text`).
     composing: game_text::Composition,
@@ -632,6 +635,7 @@ impl WorkspaceView {
             debug_wheel: scroll::debug_wheel(),
             play: None,
             core_gui: core_gui::CoreGuiView::default(),
+            loading_drawn: Default::default(),
             composing: game_text::Composition::default(),
             keyed: false,
             mcp_pointer: None,
@@ -1813,6 +1817,13 @@ impl Render for WorkspaceView {
         self.painted.set(true);
         self.repaint.track(cx);
         self.apply_play_settings(cx);
+        // Like the viewport's frames (see `show_frame`), the loading
+        // card's pictures stay in the sprite atlas until dropped: each
+        // Play makes a card of its own, about 3 MB of them.
+        let showing = self.core_gui.loading.as_ref().map(|screen| screen.card());
+        for image in self.loading_drawn.retire(showing) {
+            cx.drop_image(image, Some(window));
+        }
         let viewport = self.viewport.clone();
         let panel = self.panel.clone();
         let screen = self.screen;

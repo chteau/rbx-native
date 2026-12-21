@@ -2505,6 +2505,7 @@ impl Simulation {
                 Change::Class(_) => self.dirty = true,
             }
         }
+        self.shared.borrow_mut().placed_alone.clear();
     }
 
     fn property_changed(&mut self, referent: Ref, name: &str) {
@@ -2625,7 +2626,20 @@ impl Simulation {
                     if self.world.is_remote(referent) {
                         self.overruled.push(referent);
                     }
-                    self.world.teleport(referent, &cf);
+                    // The server's frame brings every part it moved: an
+                    // anchored assembly's go where it says one by one.
+                    let alone = if self.shared.borrow().tools.remote {
+                        self.world.is_held(referent)
+                    } else {
+                        self.shared.borrow_mut().placed_alone.remove(&referent)
+                            && self.world.weld_constrained(&self.dom.borrow(), referent)
+                    };
+                    if alone {
+                        self.world.place_alone(referent, &cf);
+                    } else {
+                        let carried = self.world.teleport(referent, &cf);
+                        self.carry(carried);
+                    }
                     self.shared.borrow_mut().humanoids.turned(referent, &cf);
                 }
             }
@@ -2637,6 +2651,37 @@ impl Simulation {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Writes where the parts an anchored assembly carried along stand
+    /// now (see [`World::teleport`]), as logged edits: they replicate and
+    /// redraw like the write that moved them. One already there is left
+    /// alone, so the write this logs settles at once.
+    fn carry(&mut self, carried: Vec<(Ref, rbx_dom::CFrameData)>) {
+        if carried.is_empty() {
+            return;
+        }
+        let mut dom = self.dom.borrow_mut();
+        for (part, cf) in carried {
+            let there = match dom.get(part).map(|i| i.properties().get("CFrame")) {
+                Some(Some(Variant::CFrame(at))) => {
+                    let near = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.abs().max(1.0);
+                    near(at.position.x, cf.position.x)
+                        && near(at.position.y, cf.position.y)
+                        && near(at.position.z, cf.position.z)
+                        && at
+                            .rotation
+                            .iter()
+                            .zip(&cf.rotation)
+                            .all(|(a, b)| near(*a, *b))
+                }
+                Some(_) => false,
+                None => continue,
+            };
+            if !there {
+                let _ = dom.set_property(part, "CFrame", Variant::CFrame(cf));
+            }
         }
     }
 

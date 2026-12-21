@@ -65,7 +65,8 @@ fn read_part(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<Option<Part>> {
 }
 
 /// Every part under `root` passing the filter: `Exclude` drops filtered
-/// subtrees, `Include` keeps only them.
+/// subtrees, `Include` keeps only them. A `WorldModel` or `ViewportFrame`
+/// under `root` is a world of its own: its parts aren't `root`'s.
 fn collect(lua: &Lua, ctx: &Ctx, root: Ref, filter: &[Ref], include: bool) -> Result<Vec<Part>> {
     let mut candidates = Vec::new();
     {
@@ -76,7 +77,8 @@ fn collect(lua: &Lua, ctx: &Ctx, root: Ref, filter: &[Ref], include: bool) -> Re
                 continue;
             };
             let listed = filter.contains(&referent);
-            if listed && !include {
+            let own_world = matches!(instance.class(), "WorldModel" | "ViewportFrame");
+            if listed && !include || own_world && referent != root {
                 continue;
             }
             let inside = inside || listed;

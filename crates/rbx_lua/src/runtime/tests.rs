@@ -68,6 +68,14 @@ fn a_run_yields_and_resumes_on_the_host_clock() {
     assert!(matches!(last.state, RunState::Finished));
 }
 
+/// A test's run isn't cut short by the 10 seconds a real one gets: the
+/// limit is a wall clock, and a busy machine made heavy tests hit it.
+#[test]
+fn a_test_run_gets_a_generous_budget() {
+    let runtime = Runtime::new(WeakDom::new(), ReflectionDatabase::embedded()).unwrap();
+    assert!(runtime.budget >= Duration::from_secs(120));
+}
+
 #[test]
 fn each_resume_gets_a_fresh_budget() {
     let mut runtime = runtime();

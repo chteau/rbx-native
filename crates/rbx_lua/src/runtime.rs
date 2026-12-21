@@ -97,6 +97,12 @@ pub struct Runtime {
     budget: Duration,
 }
 
+/// How long one resume of a run may go on: Studio's 10 seconds. It is a
+/// wall clock, so this crate's own tests get far longer: a heavy one (the
+/// serializer's 4 MB refusals) went past 10 seconds on a loaded machine and
+/// died of "Script timeout". The tests of the limit itself set their own.
+const BUDGET: Duration = Duration::from_secs(if cfg!(test) { 300 } else { 10 });
+
 impl Runtime {
     pub fn new(dom: WeakDom, database: ReflectionDatabase) -> Result<Self, LuaError> {
         Self::build(Rc::new(RefCell::new(dom)), database)
@@ -161,7 +167,7 @@ impl Runtime {
             dom,
             output,
             host,
-            budget: Duration::from_secs(10),
+            budget: BUDGET,
         })
     }
 
