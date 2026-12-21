@@ -232,6 +232,8 @@ pub struct Gui {
     pub(crate) emote_failures: Vec<crate::emotes::EmoteFailure>,
     /// `ReplicatedFirst:RemoveDefaultLoadingScreen()` was called.
     pub(crate) loading_screen_removed: bool,
+    /// The `PlayerGui` [`Gui::add_core_screens`] last filled.
+    core_screens: Option<Ref>,
 }
 
 impl Default for Gui {
@@ -258,6 +260,7 @@ impl Default for Gui {
             emote_loading: None,
             emote_failures: Vec::new(),
             loading_screen_removed: false,
+            core_screens: None,
         }
     }
 }
@@ -376,6 +379,28 @@ impl Gui {
     /// changed (counted from below the top bar inset, as Roblox's are
     /// whether or not a screen ignores it: GuiRuntime `button_pos`), with
     /// what else the layout settles (`TextBounds`, `AbsoluteContentSize`…).
+    /// The ScreenGuis Roblox's own client puts in a `PlayerGui` (Studio's
+    /// playtest: `Freecam`, `Chat`, `BubbleChat`, each enabled and under
+    /// the top bar), once per `PlayerGui`: empty here, what they hold is
+    /// Roblox's. A game that removes one doesn't get it back.
+    pub(crate) fn add_core_screens(&mut self, dom: &mut WeakDom, root: Ref) {
+        if self.core_screens == Some(root) {
+            return;
+        }
+        self.core_screens = Some(root);
+        for name in ["Freecam", "Chat", "BubbleChat"] {
+            let held = dom.get(root).is_some_and(|gui| {
+                gui.children()
+                    .iter()
+                    .any(|c| dom.get(*c).is_some_and(|i| i.name() == name))
+            });
+            if !held {
+                let screen = dom.new_instance("ScreenGui", name, Some(root));
+                let _ = dom.set_property(screen, "ResetOnSpawn", Variant::Bool(false));
+            }
+        }
+    }
+
     pub(crate) fn relayout(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
         let (laid, writes) = layout::layout(
             dom,

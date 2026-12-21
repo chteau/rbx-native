@@ -5,8 +5,9 @@
 -- RequiresLineOfSight) are candidates; OnePerButton keeps the closest per
 -- key, OneGlobally the closest of all, AlwaysShow every one, up to
 -- MaxPromptsVisible. A shown prompt fires PromptShown (and PromptHidden when
--- it goes), and with the Default style gets a BillboardGui in the player's
--- ProximityPrompts ScreenGui. Its key (or InputHoldBegin) holds it:
+-- it goes), and with the Default style gets a BillboardGui in the
+-- ProximityPrompts ScreenGui, kept in CoreGui as Roblox does, out of the
+-- game's PlayerGui. Its key (or InputHoldBegin) holds it:
 -- PromptButtonHoldBegan, Triggered once HoldDuration has passed (at once
 -- when it is 0), TriggerEnded and PromptButtonHoldEnded on release; each
 -- reaches the server, where the prompt's and the service's signals fire
@@ -101,14 +102,10 @@ end
 -- left, the object over the action on the right.
 local function billboard(prompt, adornee)
 	if not screen or not screen.Parent then
-		local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		if not playerGui then
-			return nil
-		end
 		screen = Instance.new("ScreenGui")
 		screen.Name = "ProximityPrompts"
 		screen.ResetOnSpawn = false
-		screen.Parent = playerGui
+		screen.Parent = game:GetService("CoreGui")
 	end
 	local action = prompt.ActionText
 	local object = prompt.ObjectText

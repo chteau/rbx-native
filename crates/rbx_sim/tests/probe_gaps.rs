@@ -21,10 +21,36 @@ fn place(server: &str) -> WeakDom {
     dom
 }
 
+fn place_with(server: &str, client: &str) -> WeakDom {
+    let mut dom = place(server);
+    let starter = service(&dom, "StarterPlayer");
+    let found = dom.get(starter).and_then(|s| {
+        s.children().iter().copied().find(|c| {
+            dom.get(*c)
+                .is_some_and(|i| i.class() == "StarterPlayerScripts")
+        })
+    });
+    let scripts = found.unwrap_or_else(|| {
+        dom.new_instance(
+            "StarterPlayerScripts",
+            "StarterPlayerScripts",
+            Some(starter),
+        )
+    });
+    let local = dom.new_instance("LocalScript", "Client", Some(scripts));
+    let _ = dom.set_property(local, "Source", Variant::String(client.into()));
+    dom.take_changes();
+    dom
+}
+
 fn run(server: &str, seconds: f64) -> Vec<String> {
     let mut session = Session::new(place(server)).expect("the place runs");
     session.start();
     session.run_for(seconds);
+    lines(&mut session)
+}
+
+fn lines(session: &mut Session) -> Vec<String> {
     session
         .take_output()
         .into_iter()
@@ -54,4 +80,49 @@ print("path", path.Status.Name, #path:GetWaypoints())
         1.0,
     );
     assert!(out.iter().any(|l| l == "path Success 24"), "{out:#?}");
+}
+
+/// A client's PlayerGui holds Roblox's own `Freecam`, `Chat` and
+/// `BubbleChat` ScreenGuis, enabled and under the top bar, which the server
+/// doesn't see; a shown prompt's card isn't in it (it's in CoreGui).
+#[test]
+fn a_player_gui_holds_robloxs_screens_and_no_prompt_card() {
+    let dom = place_with(
+        r#"
+local player = game:GetService("Players").PlayerAdded:Wait()
+local character = player.Character or player.CharacterAdded:Wait()
+local part = Instance.new("Part")
+part.Anchored = true
+part.Position = character:WaitForChild("HumanoidRootPart").Position + Vector3.new(0, 0, -3)
+part.Parent = workspace
+Instance.new("ProximityPrompt").Parent = part
+task.wait(2)
+print("server", #player.PlayerGui:GetChildren())
+"#,
+        r#"
+local shown = false
+game:GetService("ProximityPromptService").PromptShown:Connect(function() shown = true end)
+task.wait(2)
+local gui = game:GetService("Players").LocalPlayer.PlayerGui
+local names = {}
+for _, screen in gui:GetChildren() do
+	local inset = game:GetService("GuiService"):GetGuiInset()
+	local full = workspace.CurrentCamera.ViewportSize - Vector2.new(0, inset.Y)
+	table.insert(names, string.format("%s %s %s %s", screen.Name, tostring(screen.Enabled), tostring(screen.IgnoreGuiInset), tostring(screen.AbsoluteSize == full)))
+end
+table.sort(names)
+print("client", shown, table.concat(names, ", "))
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(4.0);
+    let out = lines(&mut session);
+    assert!(out.iter().any(|l| l == "server 0"), "{out:#?}");
+    assert!(
+        out.iter().any(|l| l
+            == "client true BubbleChat true false true, Chat true false true, Freecam true false true"),
+        "{out:#?}"
+    );
 }

@@ -355,7 +355,8 @@ fn a_player_standing_still_stays_running_on_any_floor() {
 
 /// Bug 4: a prompt on an NPC's root, two studs away, held for 1.7 s with a
 /// 1.2 s `HoldDuration`: shown once (the NPC's own torso, around its root,
-/// doesn't hide it), triggered once, and its default card has a size.
+/// doesn't hide it), triggered once, and its default card has a size and
+/// sits in CoreGui, not the game's PlayerGui.
 #[test]
 fn holding_an_npcs_prompt_triggers_it() {
     let mut dom = place_with(
@@ -380,8 +381,7 @@ local pps = game:GetService("ProximityPromptService")
 pps.PromptShown:Connect(function(p)
 	print("shown")
 	task.wait(0.1)
-	local card = game.Players.LocalPlayer.PlayerGui.ProximityPrompts.Prompt
-	print("card", card.AbsoluteSize.X > 0, card.Frame.AbsoluteSize.Y)
+	print("in PlayerGui", game.Players.LocalPlayer.PlayerGui:FindFirstChild("ProximityPrompts") ~= nil)
 end)
 pps.PromptHidden:Connect(function() print("hidden") end)
 pps.PromptButtonHoldEnded:Connect(function() print("hold ended") end)
@@ -406,8 +406,20 @@ pps.PromptButtonHoldEnded:Connect(function() print("hold ended") end)
     let count = |line: &str| out.iter().filter(|l| *l == line).count();
     assert_eq!(count("shown"), 1, "{out:#?}");
     assert_eq!(count("hidden"), 0, "{out:#?}");
-    assert_eq!(count("card true 72"), 1, "{out:#?}");
+    assert_eq!(count("in PlayerGui false"), 1, "{out:#?}");
     assert_eq!(count("triggered Player1"), 1, "{out:#?}");
+    // The card is in CoreGui, as Roblox keeps it: out of the game's reach.
+    let client = session.sim(rbx_sim::Peer::Client(0)).expect("a client");
+    let dom = client.dom();
+    let core = service(&dom, "CoreGui");
+    let card = find(&dom, core, "BillboardGui")
+        .and_then(|r| dom.get(r))
+        .expect("the prompt's card");
+    assert!(
+        matches!(card.properties().get("Size"), Some(Variant::UDim2(s)) if s.x.offset > 0 && s.y.offset == 72),
+        "{:?}",
+        card.properties().get("Size")
+    );
 }
 
 /// A Frame with `AutomaticSize` Y holding a Frame that is also `AutomaticSize`
