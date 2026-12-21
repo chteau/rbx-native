@@ -90,3 +90,5 @@ robloxpublish-tag-latest = NEWEST
 robloxpublish-rename-label = Rechristen label
 robloxpublish-open = Open
 robloxpublish-restore-ellipsis = Restore…
+robloxpublish-new-command = Proclaim as a New Voyage
+robloxpublish-new-signed-out = Sign in with Roblox first, matey (Settings › Account): only a signed-in hand can launch a new voyage.

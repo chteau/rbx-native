@@ -96,3 +96,5 @@ robloxpublish-tag-latest = DIWEZHAÑ
 robloxpublish-rename-label = Adenvel an dikedenn
 robloxpublish-open = Digeriñ
 robloxpublish-restore-ellipsis = Assav…
+robloxpublish-new-command = Embann evel ur c'hoari nevez
+robloxpublish-new-signed-out = Kevreit gant Roblox da gentañ (Arventennoù › Kont): ur gont kevreet hepken a c’hall krouiñ ur c'hoari.

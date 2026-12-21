@@ -61,3 +61,5 @@ launcher2-link-no-access = Ne c'hall ket ho kont digeriñ al lec'h-mañ. N'eo ke
 launcher2-link-unreachable = N’eus ket bet gallet tizhout Roblox. Gwiriit ho kevreadur ha klaskit en-dro.
 launcher2-resolving = O klask…
 launcher2-add = Ouzhpennañ
+launcher2-field-devices = Trobarzhelloù
+launcher2-devices-none = Dibabit un trobarzhell da nebeutañ.

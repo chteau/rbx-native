@@ -254,6 +254,11 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
         }
     });
     on(cx, {
+        move |_: &MenuPublishAsNew, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.publish_as_new_experience(cx));
+        }
+    });
+    on(cx, {
         move |_: &MenuLinkRobloxPlace, cx| {
             let _ = shell.update(cx, |shell, cx| shell.open_roblox_link(None, cx));
         }

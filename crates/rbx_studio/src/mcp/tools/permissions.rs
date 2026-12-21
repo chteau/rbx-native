@@ -38,6 +38,7 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         "import_model" if has("path") => vec![EditPlace, CloudUpload, Files],
         "import_model" => vec![EditPlace, CloudUpload],
         "upload_image" => vec![CloudUpload, Files],
+        "publish_new_experience" => vec![ReadPlace, CloudUpload],
         "store_image" => vec![Files],
         _ => Vec::new(),
     }

@@ -72,3 +72,5 @@ launcher-month-9 = Sep
 launcher-month-10 = Oct
 launcher-month-11 = Nov
 launcher-month-12 = Dec
+launcher-create-forbidden = Roblox wouldn’t let this hand build it: { $reason }. For a crew, yer rank needs leave to make voyages.
+launcher-create-rate-limited = Roblox be slowin’ how fast voyages get made. Wait a minute an’ try again.

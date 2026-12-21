@@ -90,3 +90,5 @@ robloxpublish-tag-latest = NEUESTE
 robloxpublish-rename-label = Label ändern
 robloxpublish-open = Öffnen
 robloxpublish-restore-ellipsis = Wiederherstellen…
+robloxpublish-new-command = Als neues Erlebnis veröffentlichen
+robloxpublish-new-signed-out = Melden Sie sich zuerst mit Roblox an (Einstellungen › Konto): Nur ein angemeldetes Konto kann ein Erlebnis erstellen.

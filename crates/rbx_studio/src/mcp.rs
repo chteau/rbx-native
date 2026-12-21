@@ -174,6 +174,14 @@ pub(crate) enum Job {
     },
     /// `snapshot`, `restore`, `list_snapshots`, `delete_snapshot`, ours.
     Snapshot(SnapshotJob),
+    /// `publish_new_experience`, ours: a new experience made from
+    /// `details`, its group looked up by `group_name` when given, and the
+    /// place uploaded to it in `mode`.
+    PublishNew {
+        details: rbx_cloud::NewExperience,
+        group_name: Option<String>,
+        mode: rbx_cloud::PublishMode,
+    },
     /// `ui_check`, ours: the `ScreenGui` named, or every one under
     /// `StarterGui`; `per_device` answers an image per device, not a sheet.
     UiCheck {

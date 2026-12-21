@@ -4,7 +4,8 @@ use super::menus::{menus_with, Betas};
 use super::{
     menus, MenuAbout, MenuClosePlace, MenuExportFbx, MenuExportGltf, MenuInsertTemplate,
     MenuLinkRobloxPlace, MenuMergePlace, MenuOpenAutoSaves, MenuOpenLogs, MenuPlaceholder,
-    MenuPublishToRoblox, MenuSave, MenuSaveToFile, MenuSaveToRoblox, MenuVersionHistory,
+    MenuPublishAsNew, MenuPublishToRoblox, MenuSave, MenuSaveToFile, MenuSaveToRoblox,
+    MenuVersionHistory,
 };
 use crate::script_templates::Template;
 
@@ -173,6 +174,11 @@ fn file_saves_and_publishes_to_roblox_as_two_live_commands() {
     let file = menu("File");
     assert!(runs(&file, "Save to Roblox", &MenuSaveToRoblox));
     assert!(runs(&file, "Publish", &MenuPublishToRoblox));
+    assert!(runs(
+        &file,
+        "Publish as New Experience\u{2026}",
+        &MenuPublishAsNew
+    ));
     // The cloud-place commands now live under File › Place.
     assert!(runs(
         &file,

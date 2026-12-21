@@ -72,3 +72,5 @@ launcher-month-9 = Sep
 launcher-month-10 = Oct
 launcher-month-11 = Nov
 launcher-month-12 = Dec
+launcher-create-forbidden = Roblox didn’t let this account create it: { $reason }. For a group, your role needs permission to create experiences.
+launcher-create-rate-limited = Roblox is limiting how fast experiences get made. Wait a minute and try again.

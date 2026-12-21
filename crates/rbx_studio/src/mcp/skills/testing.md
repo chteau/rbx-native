@@ -117,6 +117,7 @@ Roblox's docs I could find do not describe a dedicated test-purchase mode. So:
 - Unit-test grant logic and `ProcessReceipt` by calling the handler with a fabricated receipt table (`PurchaseId`, `PlayerId`, `ProductId`, `CurrencySpent`), twice, to prove idempotency, and with failing saves to prove it returns `NotProcessedYet`.
 - Studio provides test subscription ids `EXP-0`, `EXP-1`, `EXP-2` for subscription states (source: https://create.roblox.com/docs/reference/engine/classes/MarketplaceService).
 - Verify real prompts end to end on a published test place with a test account before launch. See the monetization skill.
+- A place that has never been published needs a game first. In rbx-native, `publish_new_experience` makes a private one as the signed-in user (or one of their groups), uploads the place and links the file to it. It creates something on the user's account: only call it when the user asked for a new experience, once per place, and publish a linked place the normal way after that.
 
 ## 7. CI and headless runs
 

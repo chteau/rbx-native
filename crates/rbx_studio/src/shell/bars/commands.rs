@@ -54,6 +54,7 @@ fn action_icon(action: &dyn Action) -> Option<IconName> {
         (any.is::<MenuSaveToFile>(), IconName::Download),
         (any.is::<MenuSaveToRoblox>(), IconName::CloudUpload),
         (any.is::<MenuPublishToRoblox>(), IconName::CloudUpload),
+        (any.is::<MenuPublishAsNew>(), IconName::CloudUpload),
         (any.is::<MenuUndo>(), IconName::Undo2),
         (any.is::<MenuRedo>(), IconName::Redo2),
         (any.is::<MenuCutInstance>(), IconName::Scissors),

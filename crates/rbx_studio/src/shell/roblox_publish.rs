@@ -26,6 +26,12 @@
 //! `RBX_STUDIO_ROBLOX=link|save|publish|history` runs that File menu
 //! command at open, for scripted captures.
 //!
+//! File › Publish as New Experience… opens the same picker on its New
+//! experience form: Roblox makes a private experience (see
+//! `rbx_cloud::create_experience`), the file is linked to its start place
+//! like any pick, and the publish is confirmed as usual. Cancelling the
+//! form leaves the picker, so an existing game can be picked instead.
+//!
 //! File › Version History… lists the linked place's versions and restores
 //! one through this same upload; see `history`.
 
@@ -40,6 +46,7 @@ use super::Shell;
 
 mod dialog;
 mod history;
+mod new_experience;
 mod place;
 mod upload;
 mod view;
@@ -68,6 +75,13 @@ impl Target {
         Target {
             universe_id: experience.universe_id,
             place_id: experience.root_place_id,
+        }
+    }
+
+    fn of_created(created: rbx_cloud::CreatedExperience) -> Self {
+        Target {
+            universe_id: created.universe_id,
+            place_id: created.root_place_id,
         }
     }
 }
@@ -159,15 +173,48 @@ impl Shell {
     /// and a failed upload's "Change place…": brings the game picker
     /// forward, opening it if it isn't.
     pub(crate) fn open_roblox_link(&mut self, then: Option<PublishMode>, cx: &mut Context<Self>) {
-        if self.offline_refuses(t!("robloxpublish-link-command"), cx) {
+        self.open_picker(then, false, cx);
+    }
+
+    /// File › Publish as New Experience…: the picker on its New experience
+    /// form, then the publish confirmation for the new place. Signed out,
+    /// says so instead: only the web sign-in can create an experience.
+    pub(crate) fn publish_as_new_experience(&mut self, cx: &mut Context<Self>) {
+        if self.roblox_session().is_none() {
+            if self.offline_refuses(t!("robloxpublish-new-command"), cx) {
+                return;
+            }
+            let feedback = Feedback::Error(t!("robloxpublish-new-signed-out").into());
+            self.output.push(SOURCE, feedback.clone());
+            self.command_bar.set_feedback(feedback);
+            cx.notify();
+            return;
+        }
+        self.open_picker(Some(PublishMode::Published), true, cx);
+    }
+
+    fn open_picker(&mut self, then: Option<PublishMode>, start_new: bool, cx: &mut Context<Self>) {
+        let command = if start_new {
+            t!("robloxpublish-new-command")
+        } else {
+            t!("robloxpublish-link-command")
+        };
+        if self.offline_refuses(command, cx) {
             return;
         }
         self.roblox.dialog = None;
         if let (Some(picking), Some(window)) = (&mut self.roblox.picking, self.roblox.picker) {
-            if window
-                .update(cx, |_, window, _| window.activate_window())
-                .is_ok()
-            {
+            // A picker already open on My Games can't be switched to its
+            // form from here; a fresh one replaces it.
+            let reused = if start_new {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+                false
+            } else {
+                window
+                    .update(cx, |_, window, _| window.activate_window())
+                    .is_ok()
+            };
+            if reused {
                 picking.then = then;
                 return;
             }
@@ -185,7 +232,8 @@ impl Shell {
                     let _ = shell.update(cx, |shell, cx| shell.picked(token, experience, note, cx));
                 }
             };
-            let opened = crate::launcher::open_game_picker(on_pick, Some(shell.clone()), cx);
+            let opened =
+                crate::launcher::open_game_picker(on_pick, Some(shell.clone()), start_new, cx);
             let _ = shell.update(cx, |shell, _| shell.roblox.picker = opened);
         });
     }
@@ -196,6 +244,7 @@ impl Shell {
             Ok("link") => self.open_roblox_link(None, cx),
             Ok("save") => self.upload_to_roblox(PublishMode::Saved, cx),
             Ok("publish") => self.upload_to_roblox(PublishMode::Published, cx),
+            Ok("publish-new") => self.publish_as_new_experience(cx),
             Ok("history") => self.open_version_history(cx),
             Ok("game-settings") => self.open_game_settings(cx),
             Ok("datastores") => self.open_data_stores(cx),
@@ -229,10 +278,27 @@ impl Shell {
         let Some(then) = pick_landed(&mut self.roblox.picking, token) else {
             return;
         };
+        if let Some((target, name)) = self.link_picked(experience, note, cx) {
+            if let Some(dialog) = after_pick(then, target, name) {
+                self.ask_to_upload(dialog, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Links the file to `experience`'s place, retitles the window and says
+    /// so in Output, with `note` as a warning; the place linked and the
+    /// name it was linked under, or `None` when the link couldn't be stored
+    /// (also said in Output).
+    fn link_picked(
+        &mut self,
+        mut experience: Experience,
+        note: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<(Target, String)> {
         let target = Target::of(&experience);
         // Linking to the Play sandbox reads back the name Play gave it while
         // testing; the place keeps its own name, not "x (Play)".
-        let mut experience = experience;
         if self
             .play
             .sandbox
@@ -250,7 +316,7 @@ impl Shell {
             self.output.push(SOURCE, feedback.clone());
             self.command_bar.set_feedback(feedback);
             cx.notify();
-            return;
+            return None;
         }
         self.title = experience.name.clone().into();
         self.retitle = true;
@@ -266,10 +332,7 @@ impl Shell {
         if let Some(note) = note {
             self.output.push_warning(&note);
         }
-        if let Some(dialog) = after_pick(then, target, experience.name) {
-            self.ask_to_upload(dialog, cx);
-        }
-        cx.notify();
+        Some((target, experience.name))
     }
 
     /// Opens `dialog`, or first the pre-publish check before a
@@ -374,24 +437,13 @@ impl Shell {
             return;
         }
         self.roblox.dialog = None;
-        // What is on screen, not what the DOM held when typing last paused.
-        self.flush_script_edits(cx);
-        self.share_on_publish(cx);
-        let encoded = if self.strip_on_publish {
-            self.format.encode(&crate::strip::stripped(&self.dom))
-        } else {
-            self.format.encode(&self.dom)
-        };
-        let bytes = match encoded {
-            Ok(bytes) => bytes,
+        let (bytes, warning) = match self.encode_upload(cx) {
+            Ok(encoded) => encoded,
             Err(message) => {
                 let failed = Err(Failure::before_sending(message));
                 return self.finish_upload(target, mode, failed, None, cx);
             }
         };
-        // Checked on the tree that was encoded: edits made while a slow
-        // upload runs aren't in it.
-        let warning = not_updated(&self.dom);
         self.roblox.busy = true;
         let progress = match mode {
             PublishMode::Saved => t!("robloxpublish-saving", place = target.place_id),
@@ -410,6 +462,25 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// The place as an upload sends it, and the warning about classes the
+    /// upload leaves alone.
+    fn encode_upload(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Result<(Vec<u8>, Option<String>), String> {
+        // What is on screen, not what the DOM held when typing last paused.
+        self.flush_script_edits(cx);
+        self.share_on_publish(cx);
+        let bytes = if self.strip_on_publish {
+            self.format.encode(&crate::strip::stripped(&self.dom))
+        } else {
+            self.format.encode(&self.dom)
+        }?;
+        // Checked on the tree that was encoded: edits made while a slow
+        // upload runs aren't in it.
+        Ok((bytes, not_updated(&self.dom)))
     }
 
     fn finish_upload(

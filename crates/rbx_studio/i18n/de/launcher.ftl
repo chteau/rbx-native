@@ -72,3 +72,5 @@ launcher-month-9 = Sept.
 launcher-month-10 = Okt.
 launcher-month-11 = Nov.
 launcher-month-12 = Dez.
+launcher-create-forbidden = Roblox hat diesem Konto das Erstellen verweigert: { $reason }. Bei einer Gruppe braucht Ihre Rolle das Recht, Erlebnisse zu erstellen.
+launcher-create-rate-limited = Roblox begrenzt, wie schnell Erlebnisse erstellt werden. Warten Sie eine Minute und versuchen Sie es erneut.
