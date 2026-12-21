@@ -27,3 +27,14 @@ assetmanager-instances-other = { $n } instancias
 assetmanager-instances-many = { $n } de instancias
 assetmanager-insert = Insertar
 assetmanager-select-users = Seleccionar lo que lo usa
+# Places
+assetmanager-source-places = Lugares
+assetmanager-places-unlinked = Este archivo aún no está vinculado a un lugar publicado. Publícalo en Roblox, o ábrelo desde Inicio, para ver los lugares de su experiencia.
+assetmanager-places-loading = Cargando los lugares de la experiencia
+assetmanager-places-no-match = Ningún lugar coincide con “{ $query }”.
+assetmanager-places-signed-out = No has iniciado sesión en Roblox: inicia sesión en Configuración › Cuenta para ver los lugares de esta experiencia.
+assetmanager-places-start = Lugar de inicio
+assetmanager-places-here = este archivo
+assetmanager-places-open = Abrir
+assetmanager-places-opening = Abriendo…
+assetmanager-places-open-tip = Doble clic para abrir

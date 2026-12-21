@@ -29,3 +29,14 @@ assetmanager-instances-few = { $n } elfenn
 assetmanager-instances-many = { $n } a elfennoù
 assetmanager-insert = Enlakaat
 assetmanager-select-users = Diuzañ ar pezh a implij anezhañ
+# Places
+assetmanager-source-places = Lec’hioù
+assetmanager-places-unlinked = N’eo ket liammet ar restr-mañ ouzh ul lec’h embannet c’hoazh. Embannit anezhañ war Roblox, pe digorit anezhañ eus an Degemer, evit gwelout lec’hioù e skiant-prenañ.
+assetmanager-places-loading = O kargañ lec’hioù ar skiant-prenañ
+assetmanager-places-no-match = Lec’h ebet a glot gant “{ $query }”.
+assetmanager-places-signed-out = N’oc’h ket kevreet ouzh Roblox: kevreit eus Arventennoù › Kont evit rollañ lec’hioù ar skiant-prenañ-mañ.
+assetmanager-places-start = Lec’h loc’hañ
+assetmanager-places-here = ar restr-mañ
+assetmanager-places-open = Digeriñ
+assetmanager-places-opening = O tigeriñ…
+assetmanager-places-open-tip = Daouglikit evit digeriñ
