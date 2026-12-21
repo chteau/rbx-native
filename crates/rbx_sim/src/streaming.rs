@@ -174,6 +174,7 @@ pub(crate) fn units(
     player: Ref,
     characters: &HashSet<Ref>,
     persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
+    kept: &mut FxHashMap<Ref, Vec<([f32; 3], [f32; 3])>>,
 ) -> Vec<Unit> {
     let mut out = Vec::new();
     let Some(ws) = workspace(dom) else {
@@ -196,7 +197,9 @@ pub(crate) fn units(
                 out.push(Unit {
                     root: r,
                     kind: Kind::Spatial,
-                    boxes: bounds(dom, r).into_iter().collect(),
+                    boxes: kept
+                        .remove(&r)
+                        .unwrap_or_else(|| bounds(dom, r).into_iter().collect()),
                 });
             }
             stack.extend(instance.children().iter().copied());
@@ -244,6 +247,29 @@ fn model_boxes<'d>(
     boxes
 }
 
+/// Every part of the whole models among `units`, with its model.
+fn members(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    units: &[Unit],
+    characters: &HashSet<Ref>,
+) -> FxHashMap<Ref, Ref> {
+    let mut out = FxHashMap::default();
+    for unit in units.iter().filter(|u| whole(dom, u.root, characters)) {
+        let mut inner = vec![unit.root];
+        while let Some(at) = inner.pop() {
+            let Some(i) = dom.get(at) else {
+                continue;
+            };
+            if at != unit.root && is_part(db, i.class()) {
+                out.insert(at, unit.root);
+            }
+            inner.extend(i.children().iter().copied());
+        }
+    }
+    out
+}
+
 /// [`units`] kept from one look to the next. Walking all of Workspace
 /// every look cost a big map's frame a few milliseconds; now the walk is
 /// redone only when the tree changed shape, and between walks only the
@@ -258,6 +284,8 @@ pub(crate) struct Units {
     walked: bool,
     moved: FxHashSet<Ref>,
     grid: Grid,
+    /// The parts of each whole model, by part: the model they measure in.
+    members: FxHashMap<Ref, Ref>,
 }
 
 /// The units bucketed by where their cubes are, coarser than the cubes:
@@ -399,8 +427,10 @@ impl Units {
             dom.get(at).is_some_and(|i| i.class() == "Workspace")
         };
         for (_, change) in changes {
-            if !self.walked {
-                break;
+            // Moves are kept even once a walk is due: the walk takes the
+            // boxes of the parts that stayed put from the last one.
+            if !self.walked && !matches!(change, Change::Property { .. }) {
+                continue;
             }
             match change {
                 Change::Property { referent, name } => match name.as_str() {
@@ -411,24 +441,70 @@ impl Units {
                     _ => {}
                 },
                 Change::Parent { referent, old, .. } => {
-                    if placed(*referent)
+                    if (placed(*referent)
                         || old.is_some_and(placed)
-                        || self.index.contains_key(referent)
+                        || self.index.contains_key(referent))
+                        && self.reshapes(dom, *referent)
                     {
                         self.walked = false;
                     }
                 }
-                Change::Added(r) | Change::Class(r) => {
+                Change::Added(r) => {
+                    if (placed(*r) || self.index.contains_key(r)) && self.reshapes(dom, *r) {
+                        self.walked = false;
+                    }
+                }
+                Change::Class(r) => {
                     if placed(*r) || self.index.contains_key(r) {
                         self.walked = false;
                     }
                 }
-                // Gone, there's no telling where it was.
-                Change::Removed(_) => self.walked = false,
+                Change::Removed(r) => {
+                    if self.reshapes(dom, *r) {
+                        self.walked = false;
+                    }
+                }
             }
         }
-        if self.walked {
-            self.moved.extend(moved);
+        self.moved.extend(moved);
+    }
+
+    /// Whether `r` coming, going or moving changes the list of units, so
+    /// Workspace must be walked again. A unit's root or anything holding
+    /// others does; a childless attachment, sound, joint or value doesn't
+    /// (a game making effects every frame walked a city's 100k units per
+    /// look). A part joining or leaving a whole model only has the model
+    /// measured again.
+    fn reshapes(&mut self, dom: &WeakDom, r: Ref) -> bool {
+        if self.index.contains_key(&r) {
+            return true;
+        }
+        let Some(instance) = dom.get(r) else {
+            if let Some(model) = self.members.remove(&r) {
+                self.moved.insert(model);
+            }
+            return false;
+        };
+        if instance.class() == "Model" || !instance.children().is_empty() {
+            return true;
+        }
+        let db = ReflectionDatabase::shared();
+        if !is_part(db, instance.class()) {
+            return false;
+        }
+        let was = self.members.remove(&r);
+        if let Some(model) = was {
+            self.moved.insert(model);
+        }
+        match unit_of(dom, db, r, &self.characters) {
+            Some(model) if model != r && self.index.contains_key(&model) => {
+                self.members.insert(r, model);
+                self.moved.insert(model);
+                false
+            }
+            // Out of Workspace: it was a model's part or nothing.
+            None => false,
+            Some(_) => true,
         }
     }
 
@@ -443,7 +519,17 @@ impl Units {
         persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
     ) -> (&[Unit], &FxHashMap<Ref, usize>, &Grid) {
         if !self.walked || self.characters != *characters {
-            self.units = units(dom, db, player, characters, persistent_for);
+            // A lone part's box is its own CFrame and Size: one that didn't
+            // move keeps the box the last walk measured.
+            let mut kept: FxHashMap<Ref, Vec<([f32; 3], [f32; 3])>> = FxHashMap::default();
+            for unit in std::mem::take(&mut self.units) {
+                if !self.moved.contains(&unit.root)
+                    && dom.get(unit.root).is_some_and(|i| is_part(db, i.class()))
+                {
+                    kept.insert(unit.root, unit.boxes);
+                }
+            }
+            self.units = units(dom, db, player, characters, persistent_for, &mut kept);
             self.index = self
                 .units
                 .iter()
@@ -457,6 +543,7 @@ impl Units {
             self.walked = true;
             self.moved.clear();
             self.grid = Grid::build(&self.units);
+            self.members = members(dom, db, &self.units, characters);
         } else {
             let mut is_part = |class: &str| is_part(db, class);
             // Each unit once, however many of its parts moved: a car's or
@@ -605,13 +692,27 @@ mod tests {
             },
         )];
         kept.note(&dom, &logged, std::iter::once(a));
-        let fresh = units(&dom, db, player, &characters, none);
+        let fresh = units(
+            &dom,
+            db,
+            player,
+            &characters,
+            none,
+            &mut FxHashMap::default(),
+        );
         assert_eq!(kept.get(&dom, db, player, &characters, none).0, fresh);
 
         // A new part changes the tree's shape: walked again.
         let b = part(&mut dom, ws, -300.0);
         kept.note(&dom, &[(1, Change::Added(b))], std::iter::empty());
-        let fresh = units(&dom, db, player, &characters, none);
+        let fresh = units(
+            &dom,
+            db,
+            player,
+            &characters,
+            none,
+            &mut FxHashMap::default(),
+        );
         let (got, index, _) = kept.get(&dom, db, player, &characters, none);
         assert_eq!(got, fresh);
         assert!(index.contains_key(&b));
