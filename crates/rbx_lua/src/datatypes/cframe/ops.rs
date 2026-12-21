@@ -77,7 +77,7 @@ fn look_at(at: Vector3Data, look: Vector3Data, up: Vector3Data, legacy: bool) ->
 pub(crate) fn quat_to_matrix(q: [f32; 4], position: Vector3Data) -> LuaCFrame {
     let n = q.iter().map(|c| c * c).sum::<f32>().sqrt();
     // A NaN quaternion (`fromAxisAngle` of a zero axis) stays NaN.
-    let [x, y, z, w] = if !(n <= 1e-12) {
+    let [x, y, z, w] = if n > 1e-12 || n.is_nan() {
         q.map(|c| c / n)
     } else {
         [0.0, 0.0, 0.0, 1.0]

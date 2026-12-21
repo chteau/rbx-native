@@ -116,13 +116,15 @@ fn orientation_setter_matches_rotating_the_look_vector() {
 
     // Derived the same way the existing `cframe_composition_and_inverse` test
     // checks CFrame.Angles: rotating (0, 0, -1) 90 degrees around Y points -X.
-    // Negated zero components keep their sign, same as that test's -0 quirk.
+    // Negated zero components keep their sign in the look vector, same as
+    // that test's -0 quirk; `Orientation`/`Rotation` read a plain 0, as an
+    // upright part's `Rotation` does in Studio (`0, 0, 0`, not `-0, 0, 0`).
     assert_eq!(
         output.lines(),
         [
             "-1.000 -0.000 0.000",
-            "-0.000 90.000 0.000",
-            "-0.000 90.000 0.000",
+            "0.000 90.000 0.000",
+            "0.000 90.000 0.000",
         ]
     );
 }
