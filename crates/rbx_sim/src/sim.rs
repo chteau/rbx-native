@@ -117,8 +117,18 @@ pub struct Simulation {
     costs: crate::profile::Costs,
     /// See [`Simulation::set_pacing`].
     pacing: Pacing,
-    /// How long the last step took, when it overran its frame.
+    /// How long the last frame lasted, when it overran.
     overran: Option<f64>,
+    /// What the session's other peers took between this one's last step
+    /// and this one, under wall clock pacing: a frame lasts the whole
+    /// session's step, not this peer's share of it (see
+    /// [`crate::Session::step`]).
+    pub(crate) others: std::time::Duration,
+    /// How long this peer's own last step took.
+    pub(crate) last_wall: std::time::Duration,
+    /// The fraction of a frame an overrun left over, so frames of 25 ms
+    /// move the world 25 ms each on average, not 1/60 s or 2/60 s.
+    owed: f64,
     /// `leaderstats` values renamed after they arrived (a server script's
     /// `Instance.new(class, folder)` then `.Name =`): the player list sorts
     /// those by name (live probe: Delta, Bravo, Charlie, Alpha made that
@@ -201,6 +211,9 @@ impl Simulation {
             costs: Default::default(),
             pacing: Pacing::Fixed,
             overran: None,
+            others: std::time::Duration::ZERO,
+            last_wall: std::time::Duration::ZERO,
+            owed: 0.0,
             renamed_stats: HashSet::new(),
             locales: (None, Vec::new()),
             facing: Vec::new(),
@@ -1351,7 +1364,17 @@ impl Simulation {
         // FrameOverrun golden: a 2 s stall reports dt 2.0, time() and
         // physics move 0.05 s).
         let (dt, frames) = match self.overran.take() {
-            Some(wall) => (wall, ((wall * FRAME_HZ).round() as u64).clamp(1, CATCH_UP)),
+            Some(wall) => {
+                let owed = wall * FRAME_HZ + self.owed;
+                let frames = (owed as u64).clamp(1, CATCH_UP);
+                // Past the catch-up cap the rest is skipped, not owed.
+                self.owed = if owed < (CATCH_UP + 1) as f64 {
+                    owed - frames as f64
+                } else {
+                    0.0
+                };
+                (wall, frames)
+            }
             None => (1.0 / FRAME_HZ, 1),
         };
         let world_dt = frames as f64 / FRAME_HZ;
@@ -1407,9 +1430,10 @@ impl Simulation {
         self.vm.leak_tick();
         let wall = step_started.elapsed();
         self.costs.total += wall;
+        self.last_wall = wall;
         let length = match self.pacing {
             Pacing::Fixed => None,
-            Pacing::Wall => Some(wall),
+            Pacing::Wall => Some(wall + std::mem::take(&mut self.others)),
             Pacing::Scripts => Some(
                 self.vm
                     .profiler()
@@ -1438,6 +1462,8 @@ impl Simulation {
         self.pacing = pacing;
         let _ = self.vm.set_cpu_clock(pacing == Pacing::Scripts);
         self.overran = None;
+        self.others = std::time::Duration::ZERO;
+        self.owed = 0.0;
     }
 
     /// `game:IsLoaded()`; turning it on fires `game.Loaded`.

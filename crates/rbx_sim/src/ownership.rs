@@ -189,6 +189,42 @@ impl Ownership {
     }
 }
 
+thread_local! {
+    /// Every joint in a tree, by its shape's version: a game setting the
+    /// owner of each of its NPCs' parts walked a whole city per call.
+    static JOINTS: std::cell::RefCell<(Option<u64>, std::rc::Rc<Vec<Ref>>)> = Default::default();
+}
+
+/// Every instance of a joint class in `dom`'s Workspace, enabled or not
+/// (one anywhere else joins nothing, as on Roblox).
+fn joints_in(dom: &WeakDom, db: &ReflectionDatabase) -> std::rc::Rc<Vec<Ref>> {
+    let version = dom.tree_version();
+    JOINTS.with_borrow_mut(|(at, joints)| {
+        if *at != Some(version) {
+            let mut found = Vec::new();
+            let mut stack: Vec<Ref> = (dom.root_refs().iter().copied())
+                .filter(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+                .collect();
+            while let Some(r) = stack.pop() {
+                let Some(instance) = dom.get(r) else {
+                    continue;
+                };
+                stack.extend(instance.children().iter().copied());
+                let class = instance.class();
+                if class == "RigidConstraint"
+                    || class == "WeldConstraint"
+                    || db.is_subclass_of(class, "JointInstance")
+                {
+                    found.push(r);
+                }
+            }
+            *at = Some(version);
+            *joints = std::rc::Rc::new(found);
+        }
+        joints.clone()
+    })
+}
+
 /// The assembly `part` is in as the DOM stands now (parts joined by rigid
 /// joints, as the world builds them), and whether any of it is anchored:
 /// what the ownership API works on before the world is next rebuilt.
@@ -198,12 +234,7 @@ pub(crate) fn assembly_in_dom(
     part: Ref,
 ) -> (Vec<Ref>, bool) {
     let mut links: HashMap<Ref, Vec<Ref>> = HashMap::new();
-    let mut stack: Vec<Ref> = dom.root_refs().to_vec();
-    while let Some(at) = stack.pop() {
-        let Some(instance) = dom.get(at) else {
-            continue;
-        };
-        stack.extend(instance.children().iter().copied());
+    for instance in joints_in(dom, db).iter().filter_map(|r| dom.get(*r)) {
         if let Some(joint) = crate::physics::joint_parts(dom, db, instance) {
             links.entry(joint.0).or_default().push(joint.1);
             links.entry(joint.1).or_default().push(joint.0);

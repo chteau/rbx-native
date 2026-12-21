@@ -300,6 +300,9 @@ pub struct Session {
     remote_args: Option<HashMap<Ref, Vec<Vec<Wire>>>>,
     /// The last frame's time: the server's part and the clients'.
     step_times: StepTimes,
+    /// How long the last [`Session::step`] took, every peer's step and
+    /// what goes between them.
+    last_step: std::time::Duration,
 }
 
 /// Remote packets (events, invocations and their replies) through the
@@ -458,6 +461,7 @@ impl Session {
             traffic: Traffic::default(),
             remote_args: None,
             step_times: StepTimes::default(),
+            last_step: std::time::Duration::ZERO,
         })
     }
 
@@ -834,6 +838,18 @@ impl Session {
             trace.set_frame(self.server.frame());
         }
         let before = self.server.frame();
+        let started = std::time::Instant::now();
+        // Under wall clock pacing a frame lasts the whole last step, not a
+        // peer's own share of it: each peer is told what the others took,
+        // so a busy client slows the frame rate, not the game's clock.
+        if self.pacing == crate::Pacing::Wall {
+            let last = self.last_step;
+            for sim in
+                std::iter::once(&mut self.server).chain(self.clients.iter_mut().map(|c| &mut c.sim))
+            {
+                sim.others = last.saturating_sub(sim.last_wall);
+            }
+        }
         self.step_peers();
         if let Some(trace) = &mut self.trace {
             let (hash, last) = replay::hash_frame(&mut self.server, &mut self.clients);
@@ -846,6 +862,7 @@ impl Session {
             }
             trace.last = last;
         }
+        self.last_step = started.elapsed();
     }
 
     fn step_peers(&mut self) {
