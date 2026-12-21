@@ -1506,6 +1506,10 @@ impl Client {
         if face_channel(source.class(), name) {
             return None;
         }
+        // Each peer reads a humanoid's floor off its own world.
+        if source.class() == "Humanoid" && name == "FloorMaterial" {
+            return None;
+        }
         let value = if name == "Name" {
             Some(Variant::String(source.name().to_owned()))
         } else {
@@ -2654,8 +2658,9 @@ fn replicates_not(dom: &WeakDom, r: Ref) -> bool {
 }
 
 /// What a client has before the place arrives: the services with their
-/// properties, `ReplicatedFirst`'s contents, and its own `Player` (bare):
-/// a ReplicatedFirst script finds `LocalPlayer` there.
+/// properties, `ReplicatedFirst`'s contents, and its own `Player` (bare
+/// but for its `PlayerGui`): a ReplicatedFirst script finds `LocalPlayer`
+/// there.
 fn first_view(server: &WeakDom, player: Ref) -> WeakDom {
     let mut dom = server.clone();
     let unparented: Vec<Ref> = dom.unparented_refs().collect();
@@ -2679,12 +2684,21 @@ fn first_view(server: &WeakDom, player: Ref) -> WeakDom {
             }
         }
     }
+    // Its `PlayerGui` is there too, empty (Studio 0.751: a ReplicatedFirst
+    // script's first line finds it, for its loading screen).
     for child in dom
         .get(player)
         .map(|i| i.children().to_vec())
         .unwrap_or_default()
     {
-        dom.remove(child);
+        let gui = dom.get(child).is_some_and(|i| i.class() == "PlayerGui");
+        let under = match gui {
+            true => dom.get(child).map(|i| i.children().to_vec()),
+            false => Some(vec![child]),
+        };
+        for r in under.unwrap_or_default() {
+            dom.remove(r);
+        }
     }
     dom.take_changes();
     dom

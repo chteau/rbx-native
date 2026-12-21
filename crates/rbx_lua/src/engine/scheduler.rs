@@ -276,6 +276,17 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
 
 /// `task.cancel`: `thread` leaves every queue and never resumes.
 fn cancel(lua: &Lua, thread: &Thread) -> Result<()> {
+    // A thread can't cancel itself (Studio 0.751).
+    if *thread == lua.current_thread() {
+        let at = lua
+            .inspect_stack(1, |debug| {
+                let line = debug.current_line()?;
+                Some(format!("{}:{line}: ", debug.source().short_src?))
+            })
+            .flatten()
+            .unwrap_or_default();
+        return Err(mlua::Error::runtime(format!("{at}cannot cancel thread")));
+    }
     let engine = engine(lua);
     let mut scheduler = engine.scheduler.borrow_mut();
     scheduler.waiting.retain(|_, t| t != thread);
@@ -444,6 +455,9 @@ pub(crate) fn internal_chunk(chunk: &str) -> bool {
     INTERNAL_CHUNKS.contains(&chunk) || chunk.starts_with("__mlua")
 }
 
+/// What Roblox reports for an uncaught error that isn't a string.
+const NO_OUTPUT: &str = "Error occurred, no output from Luau.";
+
 fn report(lua: &Lua, text: String) {
     let text = text
         .lines()
@@ -458,8 +472,9 @@ fn report(lua: &Lua, text: String) {
     script_error(lua, &text);
 }
 
-/// `ScriptContext.Error` for an error a thread died of: the message, then
-/// the traceback, and the script (which we don't track per thread: nil).
+/// `ScriptContext.Error` for an error a thread died of: the message, the
+/// traceback as Roblox hands it over (`<script's full name>, line N` per
+/// frame, each ending its line) and the script the error was raised in.
 fn script_error(lua: &Lua, text: &str) {
     thread_local! {
         /// An `Error` handler's own error isn't fired again.
@@ -479,11 +494,26 @@ fn script_error(lua: &Lua, text: &str) {
     let Some(context) = context else {
         return;
     };
-    let (message, trace) = text.split_once('\n').unwrap_or((text, ""));
+    let (message, frames) = super::thread_error::split(text);
+    let trace: String = frames
+        .iter()
+        .map(|(script, line, name)| match name {
+            Some(name) => format!("{script}, line {line} - function {name}\n"),
+            None => format!("{script}, line {line}\n"),
+        })
+        .collect();
+    let script = frames.first().and_then(|(script, ..)| {
+        let ctx = engine(lua).ctx.clone();
+        let dom = ctx.dom();
+        crate::instance::tree::by_full_name(&dom, script)
+    });
     let args = [
         crate::plugin::api::Arg::String(message.to_owned()),
-        crate::plugin::api::Arg::String(trace.to_owned()),
-        crate::plugin::api::Arg::Nil,
+        crate::plugin::api::Arg::String(trace),
+        script.map_or(
+            crate::plugin::api::Arg::Nil,
+            crate::plugin::api::Arg::Instance,
+        ),
     ];
     let key = super::events::instance_key(context, "Error");
     FIRING.with(|f| f.set(true));
@@ -544,6 +574,21 @@ pub(crate) fn resume(lua: &Lua, thread: Thread, args: MultiValue) -> Result<()> 
                         Value::String(s) => s.to_string_lossy().to_string(),
                         Value::Nil => "error".to_string(),
                         other => format!("{other:?}"),
+                    };
+                    // `error()` and `error({})` leave nothing to print.
+                    let (first, stack) = match text.split_once('\n') {
+                        Some((first, stack)) => (first, format!("\n{stack}")),
+                        None => (text.as_str(), String::new()),
+                    };
+                    let silent = match values.get(2) {
+                        None | Some(Value::Nil) => first == "nil",
+                        Some(Value::Table(_)) => true,
+                        _ => false,
+                    };
+                    let text = if silent {
+                        format!("{NO_OUTPUT}{stack}")
+                    } else {
+                        text
                     };
                     report(lua, text);
                     End::Failed(raised)

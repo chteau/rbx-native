@@ -384,7 +384,20 @@ fn destroy_tree(lua: &Lua, ctx: &Ctx, root: Ref, gone: &mut Vec<Ref>) -> Result<
         .map(|e| e.clone());
     if let Some(engine) = engine {
         engine.destroyed.borrow_mut().insert(root);
-        signal::fire(lua, &instance_key(root, "Destroying"), &[])?;
+        if signal::deferred_signals(lua) {
+            // Under `Deferred` the handlers run at the next resumption
+            // point, when the instance is gone and its Parent locked, and
+            // its connections are cut at once: its own `Changed` and
+            // `AncestryChanged` never hear the unparenting (Studio 0.751).
+            signal::fire_deferred(lua, &instance_key(root, "Destroying"), &[])?;
+            engine
+                .signals
+                .borrow_mut()
+                .connections
+                .retain(|key, _| key.owner != signal::Owner::Instance(root));
+        } else {
+            signal::fire(lua, &instance_key(root, "Destroying"), &[])?;
+        }
         if ctx.dom().get(root).is_none() {
             return Ok(());
         }

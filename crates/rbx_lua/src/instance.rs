@@ -125,12 +125,31 @@ impl LuaInstance {
 
     fn model_bounds(&self, member: &str) -> Result<(rbx_dom::CFrameData, rbx_dom::Vector3Data)> {
         let class = self.class()?;
-        let found = if self.ctx.database().is_subclass_of(&class, "Model") {
-            bounds::bounding_box(&self.ctx.dom(), self.ctx.database(), self.referent)
-        } else {
-            None
-        };
-        found.ok_or_else(|| self.not_a_member(member))
+        if !self.ctx.database().is_subclass_of(&class, "Model") {
+            return Err(self.not_a_member(member));
+        }
+        // A model with no parts (empty, or destroyed) has an identity
+        // CFrame and no size.
+        Ok(
+            bounds::bounding_box(&self.ctx.dom(), self.ctx.database(), self.referent).unwrap_or((
+                crate::pivot::IDENTITY,
+                rbx_dom::Vector3Data {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            )),
+        )
+    }
+
+    /// Whether this is one of the DataModel's services, whose Parent is
+    /// locked: a script can neither destroy nor move one.
+    fn is_service(&self) -> bool {
+        let dom = self.ctx.dom();
+        dom.root_refs().contains(&self.referent)
+            && dom
+                .get(self.referent)
+                .is_some_and(|i| self.ctx.database().is_service(i.class()))
     }
 
     fn require_class(&self, class: &str, member: &str) -> Result<()> {
@@ -476,6 +495,12 @@ impl UserData for LuaInstance {
         methods.add_method("Destroy", |lua, this, ()| {
             crate::engine::parallel::check_method(lua, "Destroy")?;
             this.ctx.check_write(this.referent)?;
+            if this.is_service() {
+                return Err(mlua::Error::runtime(format!(
+                    "The Parent property of {} is locked",
+                    this.instance_name()?
+                )));
+            }
             crate::engine::changes::destroy(lua, &this.ctx, this.referent)
         });
         methods.add_method("AddTag", |lua, this, args: MultiValue| {
@@ -566,6 +591,11 @@ impl UserData for LuaInstance {
             Ok(None)
         });
         methods.add_method("Clone", |lua, this, ()| {
+            // nil for an instance whose `Archivable` is off (a player's
+            // character, until a script turns it on).
+            if !tree::archivable(&this.ctx.dom(), this.referent) {
+                return Ok(None);
+            }
             let (copy, copies) = tree::deep_clone(&mut this.ctx.dom_mut(), this.referent, None)
                 .ok_or_else(property::missing_instance)?;
             this.ctx.dom_mut().unparent(copy);
@@ -584,7 +614,7 @@ impl UserData for LuaInstance {
                     crate::engine::simulation::made(lua, copy, id);
                 }
             }
-            Ok(LuaInstance::new(copy, this.ctx.clone()))
+            Ok(Some(LuaInstance::new(copy, this.ctx.clone())))
         });
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             crate::engine::parallel::check_method(lua, &key)?;
@@ -695,6 +725,16 @@ impl UserData for LuaInstance {
                     "Parent" => {
                         let target = parent_target(&value)?;
                         this.ctx.check_write(this.referent)?;
+                        if this.is_service() && (target.is_some() || value.is_nil()) {
+                            let dom = this.ctx.dom();
+                            let new = target
+                                .and_then(|p| dom.get(p))
+                                .map_or("NULL", |p| p.name());
+                            return Err(mlua::Error::runtime(format!(
+                                "The Parent property of {} is locked, current parent: game, new parent {new}",
+                                this.instance_name()?
+                            )));
+                        }
                         if this.ctx.dom().get(this.referent).is_none() {
                             // Roblox locks a destroyed instance's Parent;
                             // setting it to nil again is no change.
@@ -716,10 +756,18 @@ impl UserData for LuaInstance {
                             if dom.get(parent).is_none() {
                                 return Err(property::missing_instance());
                             }
+                            if parent == this.referent {
+                                return Err(mlua::Error::runtime(format!(
+                                    "Attempt to set {} as its own parent",
+                                    this.instance_name()?
+                                )));
+                            }
                             if tree::is_ancestor_of(&dom, this.referent, parent) {
-                                return Err(mlua::Error::runtime(
-                                    "Attempt to set parent would result in circular reference",
-                                ));
+                                return Err(mlua::Error::runtime(format!(
+                                    "Attempt to set parent of {} to {} would result in circular reference",
+                                    this.instance_name()?,
+                                    tree::full_name(&dom, parent).unwrap_or_default()
+                                )));
                             }
                         }
                         {
@@ -766,7 +814,7 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
             move |lua, (class, parent): (String, Option<Value>)| -> Result<InstanceRef> {
                 if ctx.database().class(&class).is_none() {
                     return Err(mlua::Error::runtime(format!(
-                        "Unable to create an Instance of type {class}"
+                        "Unable to create an Instance of type \"{class}\""
                     )));
                 }
                 if let Some(message) = crate::unreleased::creation(&class) {

@@ -101,6 +101,13 @@ pub(super) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
                 .or_else(|| stored(ctx, referent, "WorldPivotData"))
             {
                 Some(Variant::OptionalCFrame(Some(frame))) => Some(Variant::CFrame(frame)),
+                // One a script built and never pivoted reads its parts'
+                // bounding-box centre, as `GetPivot` does.
+                None | Some(Variant::OptionalCFrame(None))
+                    if stored(ctx, referent, "PrimaryPart").is_none() =>
+                {
+                    crate::pivot::pivot(&ctx.dom(), ctx.database(), referent).map(Variant::CFrame)
+                }
                 other => other,
             }
         }

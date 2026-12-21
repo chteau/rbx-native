@@ -266,7 +266,7 @@ pub(crate) fn property(
 }
 
 /// `Health` above `MaxHealth` is stored as `MaxHealth` (HumanoidHealth
-/// `over_max`); lowering `MaxHealth` leaves `Health` alone (`max_lowered`).
+/// `over_max`) and below zero as 0; lowering `MaxHealth` leaves `Health` alone (`max_lowered`).
 /// Either write queues its `HealthChanged`.
 pub(crate) fn write(
     shared: &Rc<RefCell<Shared>>,
@@ -293,12 +293,20 @@ pub(crate) fn write(
         shared.borrow_mut().audio.write(&dom, db, referent, value);
         return None;
     }
-    if class != "Humanoid" || !matches!(key, "Health" | "MaxHealth") {
+    if class != "Humanoid" {
         return None;
     }
     let Arg::Number(written) = value else {
         return None;
     };
+    // A negative speed or jump reads back 0 (Studio 0.751); `HipHeight`
+    // keeps its sign.
+    if matches!(key, "WalkSpeed" | "JumpPower" | "JumpHeight") {
+        return (*written < 0.0).then_some(Arg::Number(0.0));
+    }
+    if !matches!(key, "Health" | "MaxHealth") {
+        return None;
+    }
     let (dom, db) = shared.borrow().dom_and_db()?;
     let dom = dom.borrow();
     let mut shared = shared.borrow_mut();
@@ -308,7 +316,8 @@ pub(crate) fn write(
         return None;
     }
     let max = crate::humanoid::number(&dom, db, referent, "MaxHealth");
-    let health = written.min(max);
+    // Below zero is stored as 0, as Studio reads it back.
+    let health = written.min(max).max(0.0);
     shared.humanoids.health_changed(referent, key, health);
-    (*written > max).then_some(Arg::Number(max))
+    (health != *written).then_some(Arg::Number(health))
 }

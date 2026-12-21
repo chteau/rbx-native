@@ -32,7 +32,7 @@ end
 
 local function send(options)
 	if not host.http_enabled() then
-		fail("Http requests are not enabled. Enable via game settings")
+		fail("HTTP requests are not enabled. Enable via Experience Settings")
 	end
 	local now = host.clock()
 	for i = #sent, 1, -1 do
@@ -161,7 +161,7 @@ function SERVICE.CreateWebStreamClient(_, kind, options)
 		fail("Too many web stream clients are open: close one first")
 	end
 	if not host.http_enabled() then
-		fail("Http requests are not enabled. Enable via game settings")
+		fail("HTTP requests are not enabled. Enable via Experience Settings")
 	end
 	local url = urlOf(options.Url)
 	local method = options.Method == nil and "GET" or tostring(options.Method):upper()

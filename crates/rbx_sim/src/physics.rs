@@ -634,11 +634,21 @@ impl Bridge {
     fn assembly(&self, part: Ref) -> Result<(Vec<Ref>, bool), String> {
         let shared = self.0.borrow();
         if shared.ownership.client {
-            return Err("Network Ownership API can only be called from the server".into());
+            return Err("Network Ownership API can only be called from the Server.".into());
         }
         let (dom, db) = shared.dom_and_db().ok_or("not running")?;
         drop(shared);
         let dom = dom.borrow();
+        let mut top = part;
+        while let Some(parent) = dom.parent(top) {
+            top = parent;
+        }
+        if dom.get(top).is_none_or(|i| i.class() != "Workspace") {
+            return Err(
+                "Can only call Network Ownership API on a part that is descendent of Workspace"
+                    .into(),
+            );
+        }
         Ok(crate::ownership::assembly_in_dom(&dom, db, part))
     }
 }
