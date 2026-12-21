@@ -139,3 +139,130 @@ fn an_overrun_frame_stretches_the_next_step_only() {
     assert!(parts[1].parse::<f64>().unwrap() >= 0.2, "{line}");
     assert_eq!(parts[3], "0.117", "{line}");
 }
+
+/// What the server printed once it printed `done`, stepping `session` at
+/// most `steps` times; `pace` sleeps between steps to 60 Hz like the
+/// editor's Local Run thread does.
+fn run_until(session: &mut Session, steps: usize, pace: bool) -> Vec<String> {
+    let span = std::time::Duration::from_secs_f64(1.0 / 60.0);
+    let mut next = std::time::Instant::now();
+    let mut lines = Vec::new();
+    for _ in 0..steps {
+        if pace {
+            let now = std::time::Instant::now();
+            if now < next {
+                std::thread::sleep(next - now);
+            }
+            next = (next + span).max(std::time::Instant::now() - span * 4);
+        }
+        session.step();
+        lines.extend(
+            session
+                .take_output()
+                .into_iter()
+                .flat_map(|(_, output)| output.lines().to_vec()),
+        );
+        if lines.iter().any(|l| l.starts_with("done")) {
+            break;
+        }
+    }
+    lines
+}
+
+/// A client whose frames take 30 ms (a busy LocalScript, as a big game's
+/// client is) slows the session's frames, not the server's clock: a part
+/// dropped on the server falls as far in a wall second as on Roblox.
+#[test]
+fn a_slow_client_frame_keeps_the_fall_on_the_wall_clock() {
+    let mut dom = place(
+        r#"
+        task.wait(0.5)
+        local p = Instance.new("Part")
+        p.Size = Vector3.new(2, 2, 2)
+        p.Position = Vector3.new(0, 5000, 0)
+        p.Parent = workspace
+        p:SetNetworkOwner(nil)
+        local t0, g0 = os.clock(), time()
+        while os.clock() - t0 < 1 do
+            task.wait()
+        end
+        print(string.format("done %.4f %.4f %.3f", os.clock() - t0, time() - g0, p.AssemblyLinearVelocity.Y))
+        "#,
+    );
+    let starter = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == "StarterPlayer"))
+        .expect("StarterPlayer");
+    let scripts = dom
+        .get(starter)
+        .unwrap()
+        .children()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.class() == "StarterPlayerScripts")
+        });
+    let busy = dom.new_instance("LocalScript", "Busy", scripts);
+    let _ = dom.set_property(
+        busy,
+        "Source",
+        Variant::String(
+            r#"game:GetService("RunService").Heartbeat:Connect(function()
+                local t = os.clock()
+                while os.clock() - t < 0.03 do end
+            end)"#
+                .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.set_wall_clock(true);
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    let lines = run_until(&mut session, 600, false);
+    let line = lines
+        .iter()
+        .find(|l| l.starts_with("done"))
+        .expect("printed");
+    let parts: Vec<f64> = line
+        .split(' ')
+        .skip(1)
+        .map(|n| n.parse().unwrap())
+        .collect();
+    let (wall, game, vy) = (parts[0], parts[1], parts[2]);
+    // Free fall in Studio: 196.2 stud/s² over the wall second.
+    assert!((game / wall - 1.0).abs() < 0.1, "{line}");
+    assert!((vy / (-196.2 * wall) - 1.0).abs() < 0.1, "{line}");
+}
+
+/// On a light place paced like the editor's Local Run, one `task.wait()`
+/// is a frame: about 1/60 s, as in Studio.
+#[test]
+fn task_wait_is_one_frame_on_a_light_place() {
+    let mut session = Session::new(place(
+        r#"
+        task.wait(0.5)
+        local waits = {}
+        for i = 1, 31 do
+            local t = os.clock()
+            task.wait()
+            waits[i] = os.clock() - t
+        end
+        table.sort(waits)
+        print(string.format("done %.4f", waits[16]))
+        "#,
+    ))
+    .expect("the place runs");
+    session.set_wall_clock(true);
+    session.start();
+    let lines = run_until(&mut session, 600, true);
+    let line = lines
+        .iter()
+        .find(|l| l.starts_with("done"))
+        .expect("printed");
+    let median: f64 = line[5..].parse().unwrap();
+    assert!((0.010..0.025).contains(&median), "{line}");
+}
