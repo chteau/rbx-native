@@ -97,6 +97,12 @@ pub(crate) struct Engine {
     /// Instances whose `Destroying` already fired from `Destroy` itself
     /// (see `changes::destroying`), so their `Removed` doesn't fire it again.
     pub(crate) destroyed: RefCell<std::collections::HashSet<Ref>>,
+    /// The attributes last heard of on each instance something listens to
+    /// attributes on, so a change fires only for the names it changed (see
+    /// `changes::Firing::attributes`).
+    pub(crate) attributes: RefCell<
+        std::collections::HashMap<Ref, std::collections::BTreeMap<String, rbx_dom::Variant>>,
+    >,
 }
 
 impl Engine {
@@ -108,6 +114,7 @@ impl Engine {
             signals: RefCell::default(),
             modules: RefCell::default(),
             destroyed: RefCell::default(),
+            attributes: RefCell::default(),
         })
     }
 }

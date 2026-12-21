@@ -456,6 +456,15 @@ fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<Listen
 /// Connects `func` to `key`, stamped with the DOM's mutation count.
 pub(crate) fn connect_now(lua: &Lua, key: &SignalKey, func: Function, once: bool) -> u32 {
     let engine = engine(lua);
+    if let Owner::Instance(referent) = key.owner {
+        if key.event.starts_with("AttributeChanged") {
+            engine
+                .attributes
+                .borrow_mut()
+                .entry(referent)
+                .or_insert_with(|| super::events::read_attributes(&engine.ctx, referent));
+        }
+    }
     let since = engine.ctx.dom().mutations();
     let script = scheduler::running_script(lua);
     let mut signals = engine.signals.borrow_mut();

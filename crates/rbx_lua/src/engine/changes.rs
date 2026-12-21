@@ -199,22 +199,81 @@ impl Firing<'_> {
                     self.change,
                 )?;
             }
+            self.emit(referent, &format!("Changed:{name}"), &[])?;
         } else {
-            self.emit(referent, "Changed", &[Arg::String(name.clone())])?;
-        }
-        self.emit(referent, &format!("Changed:{name}"), &[])?;
-        if name == ATTRIBUTES || name == "Attributes" {
-            for attribute in read_attributes(ctx, referent).into_keys() {
-                self.emit(
-                    referent,
-                    "AttributeChanged",
-                    &[Arg::String(attribute.clone())],
-                )?;
-                self.emit(referent, &format!("AttributeChanged:{attribute}"), &[])?;
+            let scripted = self.change.is_some_and(|n| ctx.take_script_write(n));
+            let part = {
+                let dom = ctx.dom();
+                dom.get(referent)
+                    .is_some_and(|i| ctx.database().is_subclass_of(i.class(), "BasePart"))
+            };
+            let names = match derived(&name) {
+                Some(names) if scripted && part => names.to_vec(),
+                _ => vec![name.as_str()],
+            };
+            for name in names {
+                self.emit(referent, "Changed", &[Arg::String(name.into())])?;
+                self.emit(referent, &format!("Changed:{name}"), &[])?;
             }
+        }
+        if name == ATTRIBUTES || name == "Attributes" {
+            self.attributes(ctx, referent)?;
         }
         Ok(())
     }
+
+    /// `AttributeChanged` for each attribute whose value a write changed,
+    /// a removed one included, against what was last heard of; every
+    /// attribute present when nothing listened before.
+    fn attributes(&self, ctx: &Ctx, referent: Ref) -> Result<()> {
+        let now = read_attributes(ctx, referent);
+        let changed: Vec<String> = {
+            let engine = engine(self.lua);
+            let mut seen = engine.attributes.borrow_mut();
+            match seen.get_mut(&referent) {
+                Some(old) => {
+                    let mut changed: Vec<String> = now
+                        .iter()
+                        .filter(|(k, v)| old.get(*k) != Some(*v))
+                        .map(|(k, _)| k.clone())
+                        .chain(old.keys().filter(|k| !now.contains_key(*k)).cloned())
+                        .collect();
+                    changed.sort();
+                    *old = now;
+                    changed
+                }
+                None => now.into_keys().collect(),
+            }
+        };
+        for attribute in changed {
+            self.emit(
+                referent,
+                "AttributeChanged",
+                &[Arg::String(attribute.clone())],
+            )?;
+            self.emit(referent, &format!("AttributeChanged:{attribute}"), &[])?;
+        }
+        Ok(())
+    }
+}
+
+/// What Roblox fires for a script's write to a part's `name`, measured in
+/// Studio (each write's `Changed` names, sorted): a move fires its views
+/// and the assembly's centre of mass, a colour its `BrickColor`, a size
+/// its mass.
+fn derived(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "CFrame" => &[
+            "AssemblyCenterOfMass",
+            "CFrame",
+            "Orientation",
+            "Position",
+            "Rotation",
+        ],
+        "Color" => &["BrickColor", "Color"],
+        "Size" => &["AssemblyMass", "Mass", "Size"],
+        _ => return None,
+    })
 }
 
 /// Fires this VM's instance signals for a change log, reading the DOM as it
@@ -224,9 +283,10 @@ impl Firing<'_> {
 /// connected when it fires; `None` for changes made outside any script,
 /// which every connection hears.
 ///
-/// `Property` → `Changed(name)` and `Changed:<name>` (and
-/// `AttributeChanged`/`AttributeChanged:<n>` for `Attributes`, comparing
-/// nothing, every attribute name present fires); `Parent` → see
+/// `Property` → `Changed(name)` and `Changed:<name>`, with what a
+/// script's write to a part derives (see [`derived`]), and
+/// `AttributeChanged`/`AttributeChanged:<n>` for each attribute the write
+/// changed (see `Firing::attributes`); `Parent` → see
 /// `Firing::parent`;
 /// `Added` with a parent and no later `Parent` change → as a `Parent`
 /// change from nil; `Removed` →
@@ -300,6 +360,10 @@ pub(crate) fn destroy(lua: &Lua, ctx: &Ctx, root: Ref) -> Result<()> {
                     signal::Owner::Instance(owner) => !gone.contains(&owner),
                     _ => true,
                 });
+            engine
+                .attributes
+                .borrow_mut()
+                .retain(|r, _| !gone.contains(r));
         }
     }
     destroyed

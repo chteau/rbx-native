@@ -279,3 +279,147 @@ fn a_memory_fetchers_assets_stay_out_of_the_disk_cache() {
     let cache = rbx_assets::AssetCache::new(None).expect("a cache");
     assert!(cache.get_id(ID).is_none(), "the fake asset was kept");
 }
+
+/// A script's write to a part fires the properties Roblox derives from
+/// it, as Studio measured each write's sorted `Changed` names; ours fired
+/// the stored one only, so `GetPropertyChangedSignal("Position")` never
+/// ran for a move. A part a model's `PivotTo` carries fires `CFrame` only.
+#[test]
+fn a_part_write_fires_the_properties_it_derives() {
+    let (out, _) = play(
+        "",
+        r#"
+local function names(write)
+    local p = Instance.new("Part") p.Anchored = true p.Parent = workspace
+    task.wait()
+    local n = {} p.Changed:Connect(function(k) table.insert(n, k) end)
+    write(p) task.wait()
+    table.sort(n) return table.concat(n, ",")
+end
+local moved = "AssemblyCenterOfMass,CFrame,Orientation,Position,Rotation"
+print("cframe", names(function(p) p.CFrame = CFrame.new(1, 2, 3) * CFrame.Angles(0, 1, 0) end) == moved)
+print("position", names(function(p) p.Position = Vector3.new(4, 5, 6) end) == moved)
+print("orientation", names(function(p) p.Orientation = Vector3.new(0, 45, 0) end) == moved)
+print("pivotto", names(function(p) p:PivotTo(CFrame.new(0, 10, 0)) end) == moved)
+print("color", names(function(p) p.Color = Color3.new(0, 0, 1) end))
+print("brickcolor", names(function(p) p.BrickColor = BrickColor.new("Bright red") end))
+print("size", names(function(p) p.Size = Vector3.new(2, 3, 4) end))
+local m = Instance.new("Model") local a = Instance.new("Part") a.Anchored = true a.Parent = m m.Parent = workspace
+task.wait()
+local n = {} a.Changed:Connect(function(k) table.insert(n, k) end)
+m:PivotTo(CFrame.new(0, 20, 0)) task.wait() table.sort(n)
+print("model child", table.concat(n, ","))
+local p = Instance.new("Part") p.Anchored = true p.Parent = workspace
+local count = 0 p:GetPropertyChangedSignal("Position"):Connect(function() count += 1 end)
+p.CFrame = CFrame.new(1, 2, 3) task.wait()
+print("position signal", count)
+"#,
+        1.0,
+    );
+    for line in [
+        "cframe true",
+        "position true",
+        "orientation true",
+        "pivotto true",
+        "color BrickColor,Color",
+        "brickcolor BrickColor,Color",
+        "size AssemblyMass,Mass,Size",
+        "model child CFrame",
+        "position signal 1",
+    ] {
+        assert!(out.iter().any(|l| l == line), "{line}: {out:?}");
+    }
+}
+
+/// `SetAttribute` fires `AttributeChanged` for the name it changed only,
+/// and removing an attribute fires too, as in Studio; ours fired every
+/// attribute present and nothing for a removal.
+#[test]
+fn an_attribute_write_fires_its_own_name_only() {
+    let (out, _) = play(
+        "",
+        r#"
+local p = Instance.new("Part") local log = {}
+p:SetAttribute("A", 1) p:SetAttribute("B", 1) p:SetAttribute("C", 1)
+task.wait()
+p.AttributeChanged:Connect(function(n) table.insert(log, "AC:" .. n) end)
+p:GetAttributeChangedSignal("B"):Connect(function() table.insert(log, "GB") end)
+p:SetAttribute("A", 2)
+task.wait()
+table.insert(log, "|")
+p:SetAttribute("C", nil)
+task.wait()
+print("fanout", table.concat(log, ","), p:GetAttribute("C"))
+local q = Instance.new("Part") q:SetAttribute("A", 1) q:SetAttribute("B", 1) task.wait()
+local b = 0 q:GetAttributeChangedSignal("B"):Connect(function() b += 1 end)
+local gone = 0 q:GetAttributeChangedSignal("A"):Connect(function() gone += 1 end)
+q:SetAttribute("A", 2) task.wait() q:SetAttribute("A", nil) task.wait()
+print("repro", b, gone)
+"#,
+        1.0,
+    );
+    for line in ["fanout AC:A,|,AC:C nil", "repro 0 2"] {
+        assert!(out.iter().any(|l| l == line), "{line}: {out:?}");
+    }
+}
+
+/// `FireClient` from `PlayerAdded` reaches a handler the client connects
+/// seconds later, in order, as Roblox queues it; ours lost it with the
+/// joining client's first frame.
+#[test]
+fn fire_client_from_player_added_waits_for_the_client() {
+    let (out, _) = play(
+        r#"
+local early = game:GetService("ReplicatedStorage"):WaitForChild("Early")
+task.wait(3)
+local got = {}
+early.OnClientEvent:Connect(function(x) table.insert(got, x) end)
+task.wait(1)
+print("early", table.concat(got, ","))
+"#,
+        r#"
+local early = Instance.new("RemoteEvent") early.Name = "Early"
+early.Parent = game:GetService("ReplicatedStorage")
+game:GetService("Players").PlayerAdded:Connect(function(p)
+    early:FireClient(p, "first")
+    early:FireClient(p, "second")
+end)
+"#,
+        5.0,
+    );
+    assert!(out.iter().any(|l| l == "early first,second"), "{out:?}");
+}
+
+/// On a respawn the client's `CharacterAdded` gets the model parented
+/// but without its Humanoid yet, which `WaitForChild` then finds within a
+/// frame, as Studio measured; ours handed over the whole character.
+#[test]
+fn a_clients_character_added_comes_before_the_humanoid() {
+    let (out, _) = play(
+        r#"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local lp = Players.LocalPlayer
+lp.CharacterAdded:Connect(function(c)
+    local had = c:FindFirstChild("Humanoid") ~= nil
+    local frames = 0
+    local beat = RunService.Heartbeat:Connect(function() frames += 1 end)
+    local humanoid = c:WaitForChild("Humanoid", 5)
+    beat:Disconnect()
+    print("added", tostring(c.Parent), had, humanoid ~= nil, frames <= 1)
+end)
+"#,
+        r#"
+game:GetService("Players").PlayerAdded:Connect(function(p)
+    p.CharacterAdded:Wait()
+    task.wait(1)
+    p:LoadCharacter()
+end)
+"#,
+        4.0,
+    );
+    assert!(
+        out.iter().any(|l| l == "added Workspace false true true"),
+        "{out:?}"
+    );
+}

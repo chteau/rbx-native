@@ -67,7 +67,8 @@ pub(super) fn ui_check(arguments: &Value, session: &mut Session) -> Outcome {
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_owned);
-    leave(session, Job::UiCheck { screen })
+    let per_device = super::flag_argument(arguments, "per_device").unwrap_or(false);
+    leave(session, Job::UiCheck { screen, per_device })
 }
 
 pub(super) fn capture(arguments: &Value, session: &mut Session) -> Outcome {

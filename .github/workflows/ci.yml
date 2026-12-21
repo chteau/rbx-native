@@ -14,6 +14,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Windows and macOS run the test suite on pushes to dev and main, and on
+  # PRs labelled `full-ci`. The label is read when a run starts: add it,
+  # then push (or close and reopen the PR).
+  FULL_CI: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
 
 jobs:
   linux:
@@ -34,14 +38,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - uses: taiki-e/install-action@nextest
+
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: cargo test
-        run: cargo test --workspace
+      # nextest runs every test of every binary side by side; `cargo test`
+      # runs one binary after another, so the long Roblox conformance file
+      # held up everything behind it. It doesn't run doctests.
+      - name: cargo nextest
+        run: cargo nextest run --workspace --no-fail-fast
+
+      - name: doctests
+        run: cargo test --workspace --doc
 
   windows:
     name: Build & test (Windows)
@@ -65,12 +77,15 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       # The other question this job exists to answer: does the workspace
-      # actually build and pass its tests on Windows.
-      - name: cargo build
-        run: cargo build --workspace --all-targets
+      # pass its tests on Windows. It runs on pushes to dev and main, and on
+      # a PR labelled `full-ci`; a PR otherwise gets clippy here, which
+      # catches what a `cfg` changes, and the whole suite on Linux.
+      - uses: taiki-e/install-action@nextest
+        if: env.FULL_CI == 'true'
 
-      - name: cargo test
-        run: cargo test --workspace
+      - name: cargo nextest
+        if: env.FULL_CI == 'true'
+        run: cargo nextest run --workspace --no-fail-fast
 
   macos:
     name: Build & test (macOS)
@@ -85,14 +100,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # Same reasoning as the Windows job: clippy's verdict depends on the
-      # target, and nothing else builds the workspace on macOS. macOS is not
-      # a supported target yet, this keeps it from silently rotting until
-      # it is.
+      # target. macOS is not a supported target yet, this keeps it from
+      # silently rotting until it is.
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: cargo build
-        run: cargo build --workspace --all-targets
+      - uses: taiki-e/install-action@nextest
+        if: env.FULL_CI == 'true'
 
-      - name: cargo test
-        run: cargo test --workspace
+      # Like Windows: the tests on dev and main pushes and `full-ci` PRs.
+      - name: cargo nextest
+        if: env.FULL_CI == 'true'
+        run: cargo nextest run --workspace --no-fail-fast
