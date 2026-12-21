@@ -592,3 +592,58 @@ end)
     let out = lines(&mut session);
     assert!(out.iter().any(|l| l == "escape true"), "{out:#?}");
 }
+
+/// A frame's `CurrentCamera` pose rides on the frame itself, as the hidden
+/// `CameraCFrame`/`CameraFieldOfView`: a preview camera a script never
+/// parents (or keeps in `Workspace`) is still what the frame looks through,
+/// and every later move of it reaches the frame.
+#[test]
+fn a_viewport_frame_carries_its_cameras_pose() {
+    let dom = place_with(
+        "",
+        r#"
+local gui = Instance.new("ScreenGui")
+for _, name in { "Loose", "InWorkspace" } do
+	local vf = Instance.new("ViewportFrame")
+	vf.Name = name
+	vf.Parent = gui
+	local cam = Instance.new("Camera")
+	if name == "InWorkspace" then cam.Parent = workspace end
+	vf.CurrentCamera = cam
+	cam.FieldOfView = 30
+	cam.CFrame = CFrame.new(0, 4, -14)
+end
+gui.Parent = game.Players.LocalPlayer.PlayerGui
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(1.0);
+    let sim = session.sim(rbx_sim::Peer::Client(0)).expect("the client");
+    let dom = sim.dom();
+    for name in ["Loose", "InWorkspace"] {
+        let mut stack = dom.root_refs().to_vec();
+        let frame = std::iter::from_fn(|| {
+            let at = stack.pop()?;
+            let instance = dom.get(at)?;
+            stack.extend(instance.children());
+            Some(instance)
+        })
+        .find(|i| i.class() == "ViewportFrame" && i.name() == name)
+        .unwrap_or_else(|| panic!("{name}"));
+        let properties = frame.properties();
+        match properties.get("CameraCFrame") {
+            Some(Variant::CFrame(cframe)) => assert_eq!(
+                [cframe.position.x, cframe.position.y, cframe.position.z],
+                [0.0, 4.0, -14.0],
+                "{name}"
+            ),
+            other => panic!("{name}: {other:?}"),
+        }
+        match properties.get("CameraFieldOfView") {
+            Some(Variant::Float32(fov)) => assert!((fov - 30f32.to_radians()).abs() < 1e-5),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+}

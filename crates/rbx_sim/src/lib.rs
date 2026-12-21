@@ -59,6 +59,7 @@ mod terrain;
 mod tools;
 mod touch;
 mod video;
+mod viewport_camera;
 
 pub use input::{Input, MouseBehavior, Phase, Sensor};
 pub use players::Avatars;
