@@ -2569,11 +2569,17 @@ mod tests {
         place.take_changes();
         let mut session = rbx_sim::Session::new(place).expect("the place runs");
         super::start_with_avatars(&mut session, Builder);
-        let lines: Vec<String> = session
-            .take_output()
-            .into_iter()
-            .flat_map(|(_, output)| output.lines().to_vec())
-            .collect();
+        // The build yields a frame, as Roblox's does.
+        let mut lines: Vec<String> = Vec::new();
+        for _ in 0..3 {
+            lines.extend(
+                session
+                    .take_output()
+                    .into_iter()
+                    .flat_map(|(_, output)| output.lines().to_vec()),
+            );
+            session.step();
+        }
         assert!(lines.iter().any(|l| l == "built true Built"), "{lines:#?}");
     }
 
