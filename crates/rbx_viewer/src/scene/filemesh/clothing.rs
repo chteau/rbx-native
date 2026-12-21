@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
 use rbx_assets::AssetRef;
-use rbx_dom::{Ref, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
 
 use super::Entry;
 use crate::assets::Image;
@@ -30,6 +30,9 @@ pub(super) struct Dressing {
     /// share a [`Limb`].
     model: Ref,
     wardrobe: Wardrobe,
+    /// Where the section sits in its rig with every joint at rest, `None`
+    /// where no joint holds it (see [`rest_of`]).
+    rest: Option<Mat4>,
 }
 
 /// The dressing of `referent`, when it is an R15 section of a character that
@@ -42,6 +45,55 @@ pub(super) fn dressing(dom: &WeakDom, referent: Ref) -> Option<Dressing> {
         limb,
         model,
         wardrobe,
+        rest: rest_of(dom, referent),
+    })
+}
+
+/// Where `part` sits in its rig with every joint at rest: the `C0 * C1⁻¹` of
+/// each joint from it up to the part nothing holds, the rig's own origin.
+/// A limb's box is measured there, so a pose (an animation only writes the
+/// joints' `Transform` and the parts' `CFrame`s) never moves its clothes
+/// around on it, nor asks for its composite again. `None` where no joint
+/// holds the part.
+fn rest_of(dom: &WeakDom, part: Ref) -> Option<Mat4> {
+    let mut rest = None;
+    let mut at = part;
+    // A rig is a few joints deep; a loop of joints stops somewhere.
+    for _ in 0..32 {
+        let Some((part0, offset)) = holder(dom, at) else {
+            break;
+        };
+        rest = Some(offset * rest.unwrap_or(Mat4::IDENTITY));
+        at = part0;
+    }
+    rest
+}
+
+/// The joint under `part` that holds it to another part, as that part and
+/// `C0 * C1⁻¹`: where an R15 rig keeps a section's `Motor6D`.
+fn holder(dom: &WeakDom, part: Ref) -> Option<(Ref, Mat4)> {
+    dom.get(part)?.children().iter().find_map(|&child| {
+        let properties = dom.get(child)?.properties();
+        let (
+            Some(&Variant::Ref(part0)),
+            Some(&Variant::Ref(part1)),
+            Some(Variant::CFrame(c0)),
+            Some(Variant::CFrame(c1)),
+        ) = (
+            properties.get("Part0"),
+            properties.get("Part1"),
+            properties.get("C0"),
+            properties.get("C1"),
+        )
+        else {
+            return None;
+        };
+        (part1 == part && part0 != part && dom.get(part0).is_some()).then(|| {
+            (
+                part0,
+                scene::cframe_matrix(c0) * scene::cframe_matrix(c1).inverse(),
+            )
+        })
     })
 }
 
@@ -162,9 +214,23 @@ pub(super) fn derive(
     for ((_, limb), sections) in limbs {
         // A limb is only dressed whole: the box its template was cut for is
         // measured over all of its sections.
+        // Measured at rest where every section's joints say where that is,
+        // which no pose changes; where the world has them otherwise.
+        let rest = sections
+            .iter()
+            .map(|entry| entry.dressing.as_ref()?.rest)
+            .collect::<Option<Vec<_>>>();
         let Some(parts) = sections
             .iter()
-            .map(|entry| Some((*entry, meshes.get(&entry.mesh)?)))
+            .enumerate()
+            .map(|(index, entry)| {
+                let mesh = meshes.get(&entry.mesh)?;
+                let model = match &rest {
+                    Some(rest) => rest[index] * entry.fit.local(mesh),
+                    None => entry.fit.transform(mesh),
+                };
+                Some((*entry, mesh, model))
+            })
             .collect::<Option<Vec<_>>>()
         else {
             continue;
@@ -172,11 +238,10 @@ pub(super) fn derive(
         let Some(frame) = Frame::of(limb, &parts) else {
             continue;
         };
-        for (entry, mesh) in parts {
+        for (entry, mesh, model) in parts {
             let Some(image_key) = image_key(entry, images) else {
                 continue;
             };
-            let model = entry.fit.transform(mesh);
             let base = base_of(entry, images);
             // A skin is painted where this section's triangles land in the
             // template, so its composite is this section's at this size.
@@ -230,9 +295,9 @@ struct Frame {
 }
 
 impl Frame {
-    fn of(limb: Limb, parts: &[(&Entry, &Arc<rbx_mesh::SkinnedMesh>)]) -> Option<Frame> {
-        let (first, mesh) = parts.first()?;
-        let rotation = Mat3::from_mat4(first.fit.transform(mesh));
+    fn of(limb: Limb, parts: &[(&Entry, &Arc<rbx_mesh::SkinnedMesh>, Mat4)]) -> Option<Frame> {
+        let (_, _, first) = parts.first()?;
+        let rotation = Mat3::from_mat4(*first);
         let axes = Mat3::from_cols(
             rotation.x_axis.normalize_or_zero(),
             rotation.y_axis.normalize_or_zero(),
@@ -241,8 +306,7 @@ impl Frame {
         .transpose();
 
         let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-        for (entry, mesh) in parts {
-            let model = entry.fit.transform(mesh);
+        for (_, mesh, model) in parts {
             for &index in &mesh.indices {
                 let vertex = mesh.vertices.get(index as usize)?;
                 let at = axes * model.transform_point3(Vec3::from(vertex.position));
@@ -722,6 +786,77 @@ mod tests {
         let (first, _) = dressed("rbxassetid://5").unwrap();
         let (again, _) = dressed("rbxassetid://5").unwrap();
         assert!(Arc::ptr_eq(&image(&first), &image(&again)));
+    }
+
+    /// An animated avatar (one in a `ViewportFrame` resolves on every step)
+    /// moves its sections every step, while its joints' `C0`/`C1` stay put:
+    /// its clothes are cut from where those put it, one composite whatever
+    /// the pose.
+    #[test]
+    fn a_dressed_section_at_two_poses_reuses_one_composite() {
+        let posed = |position: Vector3Data, rotation: [f32; 9]| {
+            let mut dom = character("rbxassetid://5");
+            let model = Ref::new(10);
+            let mut root = Instance::new(Ref::new(13), "Part", "HumanoidRootPart");
+            root.properties_mut().insert(
+                "CFrame".into(),
+                Variant::CFrame(CFrameData { position, rotation }),
+            );
+            dom.insert(root);
+            dom.set_parent(Ref::new(13), Some(model));
+            let mut waist = Instance::new(Ref::new(14), "Motor6D", "Waist");
+            let at = |y| {
+                Variant::CFrame(CFrameData {
+                    position: Vector3Data { x: 0.0, y, z: 0.0 },
+                    rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                })
+            };
+            let properties = waist.properties_mut();
+            properties.insert("Part0".into(), Variant::Ref(Ref::new(13)));
+            properties.insert("Part1".into(), Variant::Ref(Ref::new(12)));
+            properties.insert("C0".into(), at(0.5));
+            properties.insert("C1".into(), at(-0.25));
+            dom.insert(waist);
+            dom.set_parent(Ref::new(14), Some(Ref::new(12)));
+            dom.get_mut(Ref::new(12)).unwrap().properties_mut().insert(
+                "CFrame".into(),
+                Variant::CFrame(CFrameData { position, rotation }),
+            );
+            let database = ReflectionDatabase::embedded();
+            let plan = super::super::plan(&dom, &database, &mut Catalog::new(&dom, &database));
+            let meshes =
+                HashMap::from([(AssetRef::parse("rbxassetid://1").unwrap(), Arc::new(cube()))]);
+            let images = HashMap::from([(AssetRef::parse("rbxassetid://5").unwrap(), red())]);
+            let (resolved, _) = super::super::resolve(&plan, meshes, images);
+            let instance = &resolved.instances[0];
+            let uvs: Vec<[f32; 2]> = resolved.meshes[&instance.mesh]
+                .vertices
+                .iter()
+                .map(|vertex| vertex.uv)
+                .collect();
+            (
+                resolved.images[instance.texture.as_ref().unwrap()].clone(),
+                uvs,
+            )
+        };
+        let (still, still_uvs) = posed(
+            Vector3Data {
+                x: 0.0,
+                y: 3.0,
+                z: 0.0,
+            },
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        );
+        let (turned, turned_uvs) = posed(
+            Vector3Data {
+                x: 7.3,
+                y: 2.1,
+                z: -4.9,
+            },
+            [0.6, 0.0, 0.8, 0.0, 1.0, 0.0, -0.8, 0.0, 0.6],
+        );
+        assert!(Arc::ptr_eq(&still, &turned));
+        assert_eq!(still_uvs, turned_uvs);
     }
 
     #[test]
