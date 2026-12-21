@@ -481,11 +481,18 @@ impl Patcher<'_> {
         // image landing later would re-assemble at the placement this
         // part had when the file was read.
         self.loaded.replan_faces(self.dom, self.database, referent);
-        self.follow(referent, with_children)
+        self.follow(referent, with_children, None)
     }
 
-    /// What follows a part to where it stands now, its own faces aside.
-    fn follow(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
+    /// What follows a part to where it stands now, its own faces' plan
+    /// aside. `faces` are its faces as they now project, where the caller
+    /// already has them.
+    fn follow(
+        &mut self,
+        referent: Ref,
+        with_children: bool,
+        faces: Option<Vec<(AssetRef, textures::FaceInstance)>>,
+    ) -> Result<(), Rebuild> {
         self.pending.parts = true;
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
@@ -503,7 +510,7 @@ impl Patcher<'_> {
             self.pending.effect(crate::scene::EffectKind::Adornments);
         }
         if with_children {
-            self.sync_children(referent)?;
+            self.sync_children(referent, faces)?;
         }
         Ok(())
     }
@@ -588,14 +595,17 @@ impl Patcher<'_> {
         }
     }
 
-    fn sync_children(&mut self, referent: Ref) -> Result<(), Rebuild> {
+    fn sync_children(
+        &mut self,
+        referent: Ref,
+        mut faces: Option<Vec<(AssetRef, textures::FaceInstance)>>,
+    ) -> Result<(), Rebuild> {
         let dom = self.dom;
         let Some(instance) = dom.get(referent) else {
             return Ok(());
         };
         // `sync_part` has just replanned this part's faces, so its decals
         // only need projecting again, from one reading of the lot.
-        let mut faces = None;
         for &child in instance.children() {
             let Some(instance) = dom.get(child) else {
                 continue;

@@ -307,17 +307,14 @@ impl Loaded {
             .collect()
     }
 
-    /// [`Loaded::replan_faces`] for a part only moved: where it held no
-    /// face, moving it made none.
-    pub(crate) fn replan_moved_faces(
+    /// [`Loaded::replan_faces`] for a part only moved, to `model`: its faces
+    /// as they now project, none where it held none.
+    pub(crate) fn move_faces(
         &mut self,
-        dom: &WeakDom,
-        database: &ReflectionDatabase,
         part: Ref,
-    ) {
-        if self.decor_plan.holds(part) {
-            self.replan_faces(dom, database, part);
-        }
+        model: glam::Mat4,
+    ) -> Vec<(AssetRef, textures::FaceInstance)> {
+        self.decor_plan.move_faces(part, model)
     }
 
     /// Re-reads every `Decal`/`Texture` hanging off `part` into the decor

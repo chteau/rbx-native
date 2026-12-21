@@ -7,6 +7,7 @@ use rbx_dom::{CFrameData, Ref, WeakDom};
 
 use super::{Headless, Patcher};
 use crate::changes::{Applied, Rebuild};
+use crate::scene::Drawn;
 
 impl Headless {
     /// Moves each part of `posed` to its `CFrame`, which `dom` already
@@ -53,9 +54,19 @@ impl Patcher<'_> {
         if !self.render_part(referent, &sync) {
             return Err(Rebuild::Asset);
         }
-        self.loaded
-            .replan_moved_faces(self.dom, self.database, referent);
-        self.follow(referent, true)?;
+        let Drawn::Box(part) = sync.drawn else {
+            return Ok(false);
+        };
+        // An isolation hides it: its faces are read where it is drawn,
+        // which only the change log's re-read knows.
+        let faces = match self.loaded.scene().placement_of(referent) {
+            Some(_) => Some(self.loaded.move_faces(referent, part.transform)),
+            None => {
+                self.loaded.replan_faces(self.dom, self.database, referent);
+                None
+            }
+        };
+        self.follow(referent, true, faces)?;
         Ok(true)
     }
 }
