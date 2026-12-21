@@ -159,7 +159,6 @@ pub(super) fn derive(
     }
 
     let mut dressed = HashMap::new();
-    let mut composites: HashMap<AssetRef, (Arc<Image>, Vec<bool>)> = HashMap::new();
     for ((_, limb), sections) in limbs {
         // A limb is only dressed whole: the box its template was cut for is
         // measured over all of its sections.
@@ -179,9 +178,19 @@ pub(super) fn derive(
             };
             let model = entry.fit.transform(mesh);
             let base = base_of(entry, images);
-            let covered = match composites.get(&image_key) {
-                Some((_, covered)) if base.is_none() => covered.clone(),
-                _ => coverage(entry, images),
+            // A skin is painted where this section's triangles land in the
+            // template, so its composite is this section's at this size.
+            let held = match base {
+                Some(_) => AssetRef::Thumb(format!(
+                    "{image_key:?}/{:?}/{model:?}/{:?}/{:?}",
+                    entry.mesh, frame.min, frame.size
+                )),
+                None => image_key.clone(),
+            };
+            let cached = Composites::get(&held);
+            let covered = match &cached {
+                Some((_, covered)) => covered.clone(),
+                None => Arc::new(coverage(entry, images)),
             };
             let (remapped, sources) = frame.remap(&model, mesh, &covered);
             let skin = base.map(|(_, image, tint)| Skin {
@@ -190,20 +199,62 @@ pub(super) fn derive(
                 sources: &sources,
                 targets: &remapped,
             });
-            let (image, _) = composites.entry(image_key.clone()).or_insert_with(|| {
-                let (image, covered) = composite(entry, images, skin.as_ref());
-                (Arc::new(image), covered)
-            });
+            let image = match cached {
+                Some((image, _)) => image,
+                None => {
+                    let (image, covered) = composite(entry, images, skin.as_ref());
+                    let image = Arc::new(image);
+                    Composites::put(held, image.clone(), Arc::new(covered));
+                    image
+                }
+            };
             dressed.insert(
                 entry.referent,
                 Dressed {
                     mesh: (mesh_key(entry.referent), Arc::new(remapped.into())),
-                    image: (image_key, image.clone()),
+                    image: (image_key, image),
                 },
             );
         }
     }
     dressed
+}
+
+/// The composites made so far on this thread, by what they were made from.
+///
+/// A garment's composite is a full template's worth of blending, and every
+/// resolve used to make each one again: a `ViewportFrame` showing a dressed
+/// avatar resolves on every change to its tree, so a shop spinning a few of
+/// them every frame left the render thread compositing all of them each
+/// step, never drawing, and `screen_capture` waiting behind it.
+struct Composites;
+
+/// Past this many held, the ones no scene draws any more are let go.
+const MOST_COMPOSITES: usize = 64;
+
+type Composite = (Arc<Image>, Arc<Vec<bool>>);
+
+thread_local! {
+    static COMPOSITES: std::cell::RefCell<HashMap<AssetRef, Composite>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+impl Composites {
+    fn get(key: &AssetRef) -> Option<Composite> {
+        COMPOSITES.with_borrow(|held| held.get(key).cloned())
+    }
+
+    fn put(key: AssetRef, image: Arc<Image>, covered: Arc<Vec<bool>>) {
+        COMPOSITES.with_borrow_mut(|held| {
+            if held.len() >= MOST_COMPOSITES {
+                held.retain(|_, (image, _)| Arc::strong_count(image) > 1);
+                if held.len() >= MOST_COMPOSITES {
+                    held.clear();
+                }
+            }
+            held.insert(key, (image, covered));
+        });
+    }
 }
 
 /// The box of one limb, in the frame of its sections' own axes.
@@ -695,6 +746,19 @@ mod tests {
         // The shirt covers that cell, the corner of the atlas stays body colour.
         let at = |x: usize, y: usize| &image.pixels[(y * 585 + x) * 4..][..3];
         assert_eq!(at(290, 130), [200, 0, 0]);
+    }
+
+    /// A `ViewportFrame` resolves its avatar on every change to its tree: the
+    /// composite made the first time is handed back, not blended again.
+    #[test]
+    fn resolving_a_dressed_section_again_reuses_its_composite() {
+        let image = |resolved: &super::super::Resolved| {
+            let texture = resolved.instances[0].texture.clone().unwrap();
+            resolved.images[&texture].clone()
+        };
+        let (first, _) = dressed("rbxassetid://5").unwrap();
+        let (again, _) = dressed("rbxassetid://5").unwrap();
+        assert!(Arc::ptr_eq(&image(&first), &image(&again)));
     }
 
     #[test]
