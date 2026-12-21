@@ -159,6 +159,10 @@ pub(crate) fn reset(ctx: &Ctx, referent: Ref, name: &str) -> Result<bool> {
 
 /// Writes a property, returning `Ok(false)` when the class has no such member.
 pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
+    ctx.script_write(referent, || write(ctx, referent, name, value))
+}
+
+fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
     ctx.check_write(referent)?;
     if pseudo::set(ctx, referent, name, value)? {
         return Ok(true);
