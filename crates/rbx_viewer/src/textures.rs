@@ -273,7 +273,7 @@ mod tests {
         let part_ref = Ref::new(1);
         let mut part = Instance::new(part_ref, "Part", "Part");
         part.properties_mut().insert(
-            "size".to_string(),
+            "size".into(),
             Variant::Vector3(Vector3Data {
                 x: size[0],
                 y: size[1],
@@ -281,7 +281,7 @@ mod tests {
             }),
         );
         part.properties_mut().insert(
-            "CFrame".to_string(),
+            "CFrame".into(),
             Variant::CFrame(CFrameData {
                 position: Vector3Data {
                     x: 0.0,
@@ -298,11 +298,11 @@ mod tests {
             let child_ref = Ref::new(u32::try_from(offset).unwrap() + 2);
             let mut child = Instance::new(child_ref, *class, *class);
             let properties = child.properties_mut();
-            properties.insert("Texture".to_string(), Variant::String(uri.to_string()));
-            properties.insert("Face".to_string(), Variant::Enum(*face));
+            properties.insert("Texture".into(), Variant::String(uri.to_string()));
+            properties.insert("Face".into(), Variant::Enum(*face));
             if let Some(studs) = studs {
-                properties.insert("StudsPerTileU".to_string(), Variant::Float32(*studs));
-                properties.insert("StudsPerTileV".to_string(), Variant::Float32(*studs));
+                properties.insert("StudsPerTileU".into(), Variant::Float32(*studs));
+                properties.insert("StudsPerTileV".into(), Variant::Float32(*studs));
             }
             dom.insert(child);
             dom.set_parent(child_ref, Some(part_ref));
@@ -371,7 +371,7 @@ mod tests {
         dom.get_mut(Ref::new(2))
             .unwrap()
             .properties_mut()
-            .insert("Transparency".to_string(), Variant::Float32(1.0));
+            .insert("Transparency".into(), Variant::Float32(1.0));
 
         assert!(planned(&dom).faces.is_empty());
     }
@@ -470,7 +470,7 @@ mod tests {
         let mut instance = Instance::new(sky_ref, "Sky", "Sky");
         for face in SKY_FACES.into_iter().take(5) {
             instance.properties_mut().insert(
-                face.property().to_string(),
+                face.property().into(),
                 Variant::String("rbxassetid://1".to_string()),
             );
         }
@@ -488,7 +488,7 @@ mod tests {
         let mut instance = Instance::new(sky_ref, "Sky", "Sky");
         for (offset, face) in SKY_FACES.into_iter().enumerate() {
             instance.properties_mut().insert(
-                face.property().to_string(),
+                face.property().into(),
                 Variant::String(format!("rbxassetid://{}", offset + 1)),
             );
         }

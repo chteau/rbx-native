@@ -61,8 +61,7 @@ mod tests {
         let referent = Ref::new(1);
         let mut sky = Instance::new(referent, "Sky", "Sky");
         for (name, value) in properties {
-            sky.properties_mut()
-                .insert((*name).to_string(), value.clone());
+            sky.properties_mut().insert((*name).into(), value.clone());
         }
         dom.insert(sky);
         dom.set_parent(referent, None);

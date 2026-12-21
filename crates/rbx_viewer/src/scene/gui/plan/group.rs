@@ -3,10 +3,6 @@
 //! than to each child, a distinction only the renderer can honour, by
 //! flattening the subtree first (see `renderer::gui::group`).
 
-use std::collections::BTreeMap;
-
-use rbx_dom::Variant;
-
 use super::props::{alpha, color};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,7 +20,7 @@ impl GroupTint {
     }
 }
 
-pub(in crate::scene::gui) fn group(properties: &BTreeMap<String, Variant>) -> GroupTint {
+pub(in crate::scene::gui) fn group(properties: &rbx_dom::Properties) -> GroupTint {
     GroupTint {
         color: color(properties, "GroupColor3", [1.0, 1.0, 1.0]),
         alpha: alpha(properties, "GroupTransparency"),

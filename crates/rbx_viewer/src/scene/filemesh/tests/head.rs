@@ -12,23 +12,21 @@ fn wearing(size: [f32; 3], mesh_type: u32, extra: Vec<(&str, Variant)>) -> WeakD
     dom.set_parent(workspace, None);
     let part_ref = Ref::new(1);
     let mut part = Instance::new(part_ref, "Part", "Head");
-    part.properties_mut().insert(
-        "size".to_string(),
-        vector3_variant(size[0], size[1], size[2]),
-    );
     part.properties_mut()
-        .insert("CFrame".to_string(), cframe_at(0.0, 5.0, 0.0));
+        .insert("size".into(), vector3_variant(size[0], size[1], size[2]));
+    part.properties_mut()
+        .insert("CFrame".into(), cframe_at(0.0, 5.0, 0.0));
     part.properties_mut().insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 { r: 255, g: 0, b: 0 },
     );
     dom.insert(part);
     dom.set_parent(part_ref, Some(workspace));
     let mut mesh = Instance::new(Ref::new(2), "SpecialMesh", "Mesh");
     mesh.properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(mesh_type));
+        .insert("MeshType".into(), Variant::Enum(mesh_type));
     for (name, value) in extra {
-        mesh.properties_mut().insert(name.to_string(), value);
+        mesh.properties_mut().insert(name.into(), value);
     }
     dom.insert(mesh);
     dom.set_parent(Ref::new(2), Some(part_ref));

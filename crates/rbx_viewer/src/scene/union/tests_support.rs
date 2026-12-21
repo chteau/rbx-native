@@ -103,7 +103,7 @@ pub(in crate::scene) fn asset_bytes(leaves: &[Leaf]) -> Vec<u8> {
     // `ChildData` is a `BinaryString`, which shares wire type 0x01 (String)
     // with `Variant::String`: see the module doc on `tree::parse`.
     asset.properties_mut().insert(
-        "ChildData".to_string(),
+        "ChildData".into(),
         Variant::Unknown {
             type_id: 0x01,
             raw: inner_bytes,
@@ -120,7 +120,7 @@ fn instance(referent: Ref, leaf: &Leaf) -> Instance {
     let mut instance = Instance::new(referent, leaf.class, "leaf");
     let properties = instance.properties_mut();
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: translation.x,
@@ -142,7 +142,7 @@ fn instance(referent: Ref, leaf: &Leaf) -> Instance {
         }),
     );
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: leaf.size.x,
             y: leaf.size.y,
@@ -150,7 +150,7 @@ fn instance(referent: Ref, leaf: &Leaf) -> Instance {
         }),
     );
     if let Some([r, g, b]) = leaf.color {
-        properties.insert("Color3uint8".to_string(), Variant::Color3uint8 { r, g, b });
+        properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
     }
     instance
 }

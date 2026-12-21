@@ -5,7 +5,7 @@ use super::*;
 fn props(entries: Vec<(&str, Variant)>) -> Properties {
     entries
         .into_iter()
-        .map(|(key, value)| (key.to_string(), value))
+        .map(|(key, value)| (key.into(), value))
         .collect()
 }
 

@@ -220,7 +220,7 @@ mod tests {
         let mut instance = Instance::new(referent, "Part", "MyPart");
         instance
             .properties_mut()
-            .insert("Material".to_string(), Variant::Enum(272));
+            .insert("Material".into(), Variant::Enum(272));
         dom.insert(instance);
 
         let output = render_tree(&dom, &database());
@@ -254,7 +254,7 @@ mod tests {
         let mut instance = Instance::new(referent, "Part", "MyPart");
         instance
             .properties_mut()
-            .insert("TotallyMadeUpProperty".to_string(), Variant::Enum(9999));
+            .insert("TotallyMadeUpProperty".into(), Variant::Enum(9999));
         dom.insert(instance);
 
         let output = render_tree(&dom, &database());

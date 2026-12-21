@@ -11,8 +11,6 @@
 //! image's pixel *size*, are both unknown until the renderer has an
 //! uploaded texture to ask (see `renderer::gui::atlas::Slot`).
 
-use std::collections::BTreeMap;
-
 use rbx_assets::AssetRef;
 use rbx_dom::Variant;
 
@@ -90,7 +88,7 @@ pub(in crate::scene::gui) struct Fill {
     pub(in crate::scene::gui) pixelated: bool,
 }
 
-pub(in crate::scene::gui) fn fill(properties: &BTreeMap<String, Variant>) -> Option<Fill> {
+pub(in crate::scene::gui) fn fill(properties: &rbx_dom::Properties) -> Option<Fill> {
     // `ImageContent` is the `Content`-typed property Studio now saves the
     // picture under; `Image` is the `ContentId` spelling every older place
     // carries, and a file written by a recent Studio holds both with only one
@@ -143,7 +141,7 @@ pub(in crate::scene::gui) fn fill(properties: &BTreeMap<String, Variant>) -> Opt
     })
 }
 
-fn scale_mode(properties: &BTreeMap<String, Variant>) -> ScaleMode {
+fn scale_mode(properties: &rbx_dom::Properties) -> ScaleMode {
     match enum_of(properties, "ScaleType", STRETCH) {
         TILE => ScaleMode::Tile {
             size: super::span(properties, "TileSize"),
@@ -162,7 +160,7 @@ fn scale_mode(properties: &BTreeMap<String, Variant>) -> ScaleMode {
 
 /// `None` for an empty rect as much as for none at all: a Studio-saved
 /// place stores the all-zero class default for a `SliceCenter` never set.
-fn slice_center(properties: &BTreeMap<String, Variant>) -> Option<PixelRect> {
+fn slice_center(properties: &rbx_dom::Properties) -> Option<PixelRect> {
     match properties.get("SliceCenter") {
         Some(Variant::Rect(value)) if value.max != value.min => Some(PixelRect {
             min: [value.min.x, value.min.y],

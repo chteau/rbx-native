@@ -14,7 +14,7 @@ fn insert(
     let referent = Ref::new(id);
     let mut instance = Instance::new(referent, class, class);
     for (name, value) in properties {
-        instance.properties_mut().insert(name.to_owned(), value);
+        instance.properties_mut().insert(name.into(), value);
     }
     dom.insert(instance);
     dom.set_parent(referent, parent);

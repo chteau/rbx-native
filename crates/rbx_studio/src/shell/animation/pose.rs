@@ -146,10 +146,9 @@ pub(super) fn swap_joint_pivots(dom: &mut WeakDom, rig: &Rig) -> Vec<(Ref, Optio
     let mut swapped = Vec::new();
     for joint in &rig.joints {
         if let Some(instance) = dom.get_mut(joint.part1) {
-            let old = instance.properties_mut().insert(
-                "PivotOffset".to_owned(),
-                Variant::CFrame(joint.c1.to_data()),
-            );
+            let old = instance
+                .properties_mut()
+                .insert("PivotOffset".into(), Variant::CFrame(joint.c1.to_data()));
             swapped.push((joint.part1, old));
         }
     }
@@ -163,9 +162,7 @@ pub(super) fn restore_joint_pivots(dom: &mut WeakDom, swapped: Vec<(Ref, Option<
     for (part, old) in swapped.into_iter().rev() {
         if let Some(instance) = dom.get_mut(part) {
             match old {
-                Some(v) => instance
-                    .properties_mut()
-                    .insert("PivotOffset".to_owned(), v),
+                Some(v) => instance.properties_mut().insert("PivotOffset".into(), v),
                 None => instance.properties_mut().remove("PivotOffset"),
             };
         }
@@ -288,7 +285,7 @@ impl Shell {
             if let Some(instance) = self.dom.get_mut(part) {
                 let old = instance
                     .properties_mut()
-                    .insert("CFrame".to_owned(), Variant::CFrame(*posed));
+                    .insert("CFrame".into(), Variant::CFrame(*posed));
                 swapped.push((part, old, *posed));
             }
         }
@@ -312,7 +309,7 @@ impl Shell {
                     continue;
                 }
                 match old {
-                    Some(v) => instance.properties_mut().insert("CFrame".to_owned(), v),
+                    Some(v) => instance.properties_mut().insert("CFrame".into(), v),
                     None => instance.properties_mut().remove("CFrame"),
                 };
             }

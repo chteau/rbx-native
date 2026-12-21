@@ -23,7 +23,7 @@ fn copy_into(
     if let Some(copy) = into.get_mut(referent) {
         *copy.properties_mut() = source.properties().clone();
         copy.properties_mut()
-            .insert("CFrame".to_owned(), Variant::CFrame(cframe));
+            .insert("CFrame".into(), Variant::CFrame(cframe));
     }
     referent
 }
@@ -65,10 +65,10 @@ fn negated_mesh(into: &mut WeakDom, part: &Instance, at: CFrameData) -> Option<R
     let props = into.get_mut(copy)?.properties_mut();
     if !tags.contains(&NEGATED_TAG) {
         tags.push(NEGATED_TAG);
-        props.insert("Transparency".to_owned(), Variant::Float32(0.5));
+        props.insert("Transparency".into(), Variant::Float32(0.5));
     }
     props.insert(
-        "Tags".to_owned(),
+        "Tags".into(),
         Variant::String(rbx_dom::attributes::encode_tags(&tags)),
     );
     Some(copy)
@@ -103,7 +103,7 @@ pub(super) fn negated(
         .filter(|&t| t != NEGATED_TAG)
         .collect();
     inner.get_mut(copy)?.properties_mut().insert(
-        "Tags".to_owned(),
+        "Tags".into(),
         Variant::String(rbx_dom::attributes::encode_tags(&tags)),
     );
     let raw = rbx_binary::serialize(&inner).ok()?;
@@ -117,17 +117,17 @@ pub(super) fn negated(
                 .resolve_property(CLASS, db.canonical_name(CLASS, k))
                 .is_some()
     });
-    props.insert("InitialSize".to_owned(), size);
-    props.insert("ChildData2".to_owned(), shared(raw));
+    props.insert("InitialSize".into(), size);
+    props.insert("ChildData2".into(), shared(raw));
     props.insert(
-        "Color3uint8".to_owned(),
+        "Color3uint8".into(),
         Variant::Color3uint8 {
             r: 255,
             g: 255,
             b: 255,
         },
     );
-    props.insert("Material".to_owned(), Variant::Enum(PLASTIC));
-    props.insert("Transparency".to_owned(), Variant::Float32(0.1));
+    props.insert("Material".into(), Variant::Enum(PLASTIC));
+    props.insert("Transparency".into(), Variant::Float32(0.1));
     Some(negate)
 }

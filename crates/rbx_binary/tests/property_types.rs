@@ -306,7 +306,7 @@ fn only_non_utf8_string_blobs_still_degrade_to_unknown() {
                     if *type_id == 0x1C {
                         continue;
                     }
-                    unknown.push((name.clone(), *type_id));
+                    unknown.push((name.to_string(), *type_id));
                 }
             }
         }

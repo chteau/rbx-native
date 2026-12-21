@@ -25,7 +25,7 @@ fn place(specs: &[Spec]) -> (WeakDom, Vec<Ref>) {
         for (key, value) in values {
             instance
                 .properties_mut()
-                .insert((*key).to_owned(), value.clone());
+                .insert((*key).into(), value.clone());
         }
         dom.insert(instance);
         dom.set_parent(reference, Some(*parent));

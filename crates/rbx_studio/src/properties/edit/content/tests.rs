@@ -63,7 +63,7 @@ fn committing_an_asset_id_to_a_decal_writes_a_uri() {
     let mut instance = Instance::new(decal, "Decal", "Decal");
     instance
         .properties_mut()
-        .insert("Texture".to_owned(), Variant::Content(Content::None));
+        .insert("Texture".into(), Variant::Content(Content::None));
     dom.insert(instance);
 
     let previous = crate::properties::edit::commit(
@@ -90,10 +90,9 @@ fn a_string_stored_texture_reads_an_asset_id_and_stays_a_string() {
     let decal = Ref::new(1);
     let mut dom = WeakDom::new();
     let mut instance = Instance::new(decal, "Decal", "Decal");
-    instance.properties_mut().insert(
-        "Texture".to_owned(),
-        Variant::String("rbxassetid://1".into()),
-    );
+    instance
+        .properties_mut()
+        .insert("Texture".into(), Variant::String("rbxassetid://1".into()));
     dom.insert(instance);
     let db = ReflectionDatabase::embedded();
     let commit = |dom: &mut WeakDom, text: &str| {

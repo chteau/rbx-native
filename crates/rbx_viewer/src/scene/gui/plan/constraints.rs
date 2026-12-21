@@ -6,8 +6,6 @@
 //! present the first in tree order wins, matching how `plan::list_layout`
 //! already picks a `UIListLayout`.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -184,21 +182,21 @@ const DOMINANT_HEIGHT: u32 = 1;
 
 /// `Enum.AutomaticSize`, read as one flag per axis: `X` is 1, `Y` is 2 and
 /// `XY` is 3, so the ordinal is a bit field.
-pub(in crate::scene::gui) fn automatic_size(properties: &BTreeMap<String, Variant>) -> [bool; 2] {
+pub(in crate::scene::gui) fn automatic_size(properties: &rbx_dom::Properties) -> [bool; 2] {
     automatic_axes(properties, "AutomaticSize")
 }
 
 /// An `Enum.AutomaticSize` property as its two axes: `X` is 1, `Y` 2, `XY`
 /// 3, a bit mask, which `ScrollingFrame.AutomaticCanvasSize` shares.
 pub(in crate::scene::gui) fn automatic_axes(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     name: &str,
 ) -> [bool; 2] {
     let value = enum_of(properties, name, 0);
     [value & 1 != 0, value & 2 != 0]
 }
 
-pub(in crate::scene::gui) fn size_axes(properties: &BTreeMap<String, Variant>) -> SizeAxes {
+pub(in crate::scene::gui) fn size_axes(properties: &rbx_dom::Properties) -> SizeAxes {
     match enum_of(properties, "SizeConstraint", 0) {
         1 => SizeAxes::RelativeXX,
         2 => SizeAxes::RelativeYY,
@@ -206,7 +204,7 @@ pub(in crate::scene::gui) fn size_axes(properties: &BTreeMap<String, Variant>) -
     }
 }
 
-pub(in crate::scene::gui) fn border_mode(properties: &BTreeMap<String, Variant>) -> Border {
+pub(in crate::scene::gui) fn border_mode(properties: &rbx_dom::Properties) -> Border {
     match enum_of(properties, "BorderMode", 0) {
         1 => Border::Middle,
         2 => Border::Inset,
@@ -214,7 +212,7 @@ pub(in crate::scene::gui) fn border_mode(properties: &BTreeMap<String, Variant>)
     }
 }
 
-fn padding(properties: &BTreeMap<String, Variant>) -> Padding {
+fn padding(properties: &rbx_dom::Properties) -> Padding {
     Padding {
         left: side(properties, "PaddingLeft"),
         right: side(properties, "PaddingRight"),
@@ -225,12 +223,12 @@ fn padding(properties: &BTreeMap<String, Variant>) -> Padding {
 
 /// One side of a `UIPadding`, no padding at all where the property is
 /// missing.
-fn side(properties: &BTreeMap<String, Variant>, name: &str) -> (f32, f32) {
+fn side(properties: &rbx_dom::Properties, name: &str) -> (f32, f32) {
     udim(properties, name).unwrap_or((0.0, 0.0))
 }
 
 /// A `Vector2` size limit, each axis unbounded where the property is missing.
-fn bound(properties: &BTreeMap<String, Variant>, name: &str) -> [f32; 2] {
+fn bound(properties: &rbx_dom::Properties, name: &str) -> [f32; 2] {
     match properties.get(name) {
         Some(Variant::Vector2(value)) => [value.x, value.y],
         _ => [f32::INFINITY; 2],
@@ -243,7 +241,7 @@ fn bound(properties: &BTreeMap<String, Variant>, name: &str) -> [f32; 2] {
 /// "added to the `DeviceSafeInsets` area" (`Enum.ScreenInsets`); only `None`
 /// draws under the cutouts. `IgnoreGuiInset` moves a screen to
 /// `DeviceSafeInsets`, so it keeps them too.
-pub(in crate::scene::gui) fn device_safe(properties: &BTreeMap<String, Variant>) -> bool {
+pub(in crate::scene::gui) fn device_safe(properties: &rbx_dom::Properties) -> bool {
     super::props::flag(properties, "IgnoreGuiInset", false)
         || enum_of(properties, "ScreenInsets", CORE_UI_SAFE_INSETS) != NO_INSETS
 }
@@ -252,7 +250,7 @@ pub(in crate::scene::gui) fn device_safe(properties: &BTreeMap<String, Variant>)
 /// `IgnoreGuiInset` is on or `ScreenInsets` is `None` or `DeviceSafeInsets`
 /// (`GuiService:GetGuiInset()` and the GuiRuntime golden: a frame at
 /// (0, 0) has `AbsolutePosition` 0 with the inset, the mouse 58 lower).
-pub(in crate::scene::gui) fn under_topbar(properties: &BTreeMap<String, Variant>) -> bool {
+pub(in crate::scene::gui) fn under_topbar(properties: &rbx_dom::Properties) -> bool {
     !super::props::flag(properties, "IgnoreGuiInset", false)
         && !matches!(
             enum_of(properties, "ScreenInsets", CORE_UI_SAFE_INSETS),
@@ -263,7 +261,7 @@ pub(in crate::scene::gui) fn under_topbar(properties: &BTreeMap<String, Variant>
 /// `ScreenInsets.TopbarSafeInsets`: the screen is the top bar's free strip,
 /// `GuiService.TopbarInset`, whatever `IgnoreGuiInset` says (TopbarPlus sets
 /// both and live its icons sit in the top bar, right of the menu buttons).
-pub(in crate::scene::gui) fn in_topbar(properties: &BTreeMap<String, Variant>) -> bool {
+pub(in crate::scene::gui) fn in_topbar(properties: &rbx_dom::Properties) -> bool {
     enum_of(properties, "ScreenInsets", CORE_UI_SAFE_INSETS) == TOPBAR_SAFE_INSETS
 }
 
@@ -287,7 +285,7 @@ const NO_INSETS: u32 = 0;
 /// you intentionally want to disregard the device's safe insets"
 /// (`ScreenGui.ClipToDeviceSafeArea`). `IgnoreGuiInset` is the legacy spelling
 /// of that same opt-out.
-pub(in crate::scene::gui) fn clip_to_safe_area(properties: &BTreeMap<String, Variant>) -> bool {
+pub(in crate::scene::gui) fn clip_to_safe_area(properties: &rbx_dom::Properties) -> bool {
     if super::props::flag(properties, "IgnoreGuiInset", false)
         || enum_of(properties, "ScreenInsets", CORE_UI_SAFE_INSETS) == NO_INSETS
     {
@@ -298,6 +296,6 @@ pub(in crate::scene::gui) fn clip_to_safe_area(properties: &BTreeMap<String, Var
 
 /// `LayerCollector.ZIndexBehavior.Global`, where `ZIndex` is compared across
 /// every descendant rather than among siblings. `Sibling` (1) is the default.
-pub(in crate::scene::gui) fn global_z_index(properties: &BTreeMap<String, Variant>) -> bool {
+pub(in crate::scene::gui) fn global_z_index(properties: &rbx_dom::Properties) -> bool {
     enum_of(properties, "ZIndexBehavior", 1) == 0
 }

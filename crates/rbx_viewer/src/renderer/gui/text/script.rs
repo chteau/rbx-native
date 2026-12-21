@@ -2,10 +2,7 @@
 //! with the faces the screen draws in, so a script sizing a frame by its
 //! label gets the label as drawn.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-use rbx_dom::Variant;
 
 use super::MEASURER;
 use crate::scene::{gui_read_text, gui_script_bounds, GuiText, GuiTextMeasure};
@@ -31,7 +28,7 @@ pub fn text_faces_generation() -> u64 {
 /// renderer up (a headless run) there are no faces at all, and a coarse
 /// per-character estimate stands in rather than loading the system's fonts.
 pub fn text_fit(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     area: [f32; 2],
     scale: f32,
     size_bounds: Option<(f32, f32)>,

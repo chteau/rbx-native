@@ -1,9 +1,7 @@
 //! `UIStroke`: an outline around its parent's (rounded) box, or around its
 //! parent's glyphs where the parent is a text class.
 
-use std::collections::BTreeMap;
-
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::props::{alpha, color, enum_of, flag, float, integer, udim};
@@ -89,7 +87,7 @@ pub(super) fn read(
     strokes.into_iter().map(|(_, stroke)| stroke).collect()
 }
 
-fn stroke(properties: &BTreeMap<String, Variant>, text: bool) -> Stroke {
+fn stroke(properties: &rbx_dom::Properties, text: bool) -> Stroke {
     Stroke {
         color: color(properties, "Color", [0.0, 0.0, 0.0]),
         alpha: alpha(properties, "Transparency"),

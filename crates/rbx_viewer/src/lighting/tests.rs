@@ -17,7 +17,7 @@ fn dom_with(properties: &[(&str, Variant)], atmosphere: &[(&str, Variant)]) -> W
     for (name, value) in properties {
         lighting
             .properties_mut()
-            .insert((*name).to_string(), value.clone());
+            .insert((*name).into(), value.clone());
     }
     dom.insert(lighting);
     dom.set_parent(lighting_ref, None);
@@ -26,9 +26,7 @@ fn dom_with(properties: &[(&str, Variant)], atmosphere: &[(&str, Variant)]) -> W
         let child_ref = Ref::new(2);
         let mut child = Instance::new(child_ref, "Atmosphere", "Atmosphere");
         for (name, value) in atmosphere {
-            child
-                .properties_mut()
-                .insert((*name).to_string(), value.clone());
+            child.properties_mut().insert((*name).into(), value.clone());
         }
         dom.insert(child);
         dom.set_parent(child_ref, Some(lighting_ref));

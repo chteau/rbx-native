@@ -8,8 +8,6 @@
 //! gesture's one undo step (`shell::sun`); the sky model itself, both ways
 //! round, is the renderer's own (`rbx_viewer::sun`).
 
-use std::collections::BTreeMap;
-
 use glam::{Mat4, Quat, Vec3, Vec4};
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_viewer::pick::Ray;
@@ -255,7 +253,7 @@ pub(crate) fn lighting(dom: &WeakDom) -> Option<Ref> {
 /// `TimeOfDay` (`rbx_viewer`'s `lighting::clock_of`), so leaving it stale
 /// would leave the sky where it was.
 pub(crate) fn writes(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     placement: &Placement,
 ) -> Vec<(&'static str, Variant)> {
     let mut writes = vec![

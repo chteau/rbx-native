@@ -26,7 +26,7 @@ fn part(referent: u32, class: &str, x: f32) -> Instance {
     let mut instance = Instance::new(Ref::new(referent), class, class);
     let properties = instance.properties_mut();
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: 2.0,
             y: 2.0,
@@ -34,7 +34,7 @@ fn part(referent: u32, class: &str, x: f32) -> Instance {
         }),
     );
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data { x, y: 0.0, z: 0.0 },
             rotation: IDENTITY_ROTATION,
@@ -46,7 +46,7 @@ fn part(referent: u32, class: &str, x: f32) -> Instance {
 fn mesh_part(referent: u32, x: f32) -> Instance {
     let mut instance = part(referent, "MeshPart", x);
     instance.properties_mut().insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
     instance

@@ -185,11 +185,11 @@ fn native(path: &str) -> Variant {
 fn mesh_part(referent: u32, name: &str, mesh: &str, color: (u8, u8, u8)) -> Instance {
     let mut part = Instance::new(Ref::new(referent), "MeshPart", name);
     let properties = part.properties_mut();
-    properties.insert("MeshId".to_string(), native(mesh));
-    properties.insert("size".to_string(), vector3([1.0, 6.0, 0.2]));
-    properties.insert("InitialSize".to_string(), vector3([1.0, 6.0, 0.2]));
+    properties.insert("MeshId".into(), native(mesh));
+    properties.insert("size".into(), vector3([1.0, 6.0, 0.2]));
+    properties.insert("InitialSize".into(), vector3([1.0, 6.0, 0.2]));
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: 0.0,
@@ -199,9 +199,9 @@ fn mesh_part(referent: u32, name: &str, mesh: &str, color: (u8, u8, u8)) -> Inst
             rotation: IDENTITY,
         }),
     );
-    properties.insert("Material".to_string(), Variant::Enum(SMOOTH_PLASTIC));
+    properties.insert("Material".into(), Variant::Enum(SMOOTH_PLASTIC));
     let (r, g, b) = color;
-    properties.insert("Color3uint8".to_string(), Variant::Color3uint8 { r, g, b });
+    properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
     part
 }
 
@@ -225,12 +225,12 @@ fn place(jaw_drop: f32) -> WeakDom {
     add(mesh_part(HEAD, "Head", HEAD_PATH, (255, 0, 0)), Some(RIG));
     let mut face = Instance::new(Ref::new(FACE_CONTROLS), "FaceControls", "FaceControls");
     face.properties_mut()
-        .insert("JawDrop".to_string(), Variant::Float32(jaw_drop));
+        .insert("JawDrop".into(), Variant::Float32(jaw_drop));
     add(face, Some(HEAD));
     let mut target = Instance::new(Ref::new(WRAP_TARGET), "WrapTarget", "WrapTarget");
     target
         .properties_mut()
-        .insert("CageMeshId".to_string(), native(CAGE_PATH));
+        .insert("CageMeshId".into(), native(CAGE_PATH));
     add(target, Some(HEAD));
     add(
         Instance::new(Ref::new(ACCESSORY), "Accessory", "Beard"),
@@ -243,7 +243,7 @@ fn place(jaw_drop: f32) -> WeakDom {
     let mut layer = Instance::new(Ref::new(WRAP_LAYER), "WrapLayer", "WrapLayer");
     layer
         .properties_mut()
-        .insert("ReferenceMeshId".to_string(), native(CAGE_PATH));
+        .insert("ReferenceMeshId".into(), native(CAGE_PATH));
     add(layer, Some(HANDLE));
     dom.take_changes();
     dom

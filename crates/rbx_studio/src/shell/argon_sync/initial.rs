@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::argon_client::{self, ArgonRef, Changes, Snapshot, UpdatedSnapshot};
@@ -166,7 +166,7 @@ fn diff_node(
     // `Read.luau:249-258`).
     if !client || should_sync_properties(database, instance.class(), rules) {
         let mut updated: Vec<(String, rmpv::Value)> = Vec::new();
-        let mut keys: Vec<&str> = instance.properties().keys().map(String::as_str).collect();
+        let mut keys: Vec<&str> = instance.properties().keys().map(|k| k.as_str()).collect();
         keys.extend(node.properties.iter().map(|(name, _)| name.as_str()));
         keys.sort_unstable();
         keys.dedup();
@@ -349,13 +349,11 @@ fn snapshot_of(
     })
 }
 
-fn encode_properties(
-    properties: &std::collections::BTreeMap<String, Variant>,
-) -> Vec<(String, rmpv::Value)> {
+fn encode_properties(properties: &rbx_dom::Properties) -> Vec<(String, rmpv::Value)> {
     properties
         .iter()
         .filter_map(|(name, variant)| {
-            argon_client::encode_value(variant).map(|v| (name.clone(), v))
+            argon_client::encode_value(variant).map(|v| (name.to_string(), v))
         })
         .collect()
 }

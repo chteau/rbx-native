@@ -59,7 +59,7 @@ impl HeadMesh {
     }
 }
 
-fn float(props: &BTreeMap<String, Variant>, key: &str, default: f32) -> f32 {
+fn float(props: &rbx_dom::Properties, key: &str, default: f32) -> f32 {
     match props.get(key) {
         Some(Variant::Float32(v)) => *v,
         _ => default,

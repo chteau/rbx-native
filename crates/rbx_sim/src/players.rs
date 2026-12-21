@@ -184,13 +184,7 @@ fn graft_with(
 
 /// `root` and everything under it, parents before children: referent,
 /// class, name, properties and parent.
-type Snapshot = Vec<(
-    Ref,
-    String,
-    String,
-    std::collections::BTreeMap<String, Variant>,
-    Option<Ref>,
-)>;
+type Snapshot = Vec<(Ref, String, String, rbx_dom::Properties, Option<Ref>)>;
 
 fn snapshot(from: &WeakDom, root: Ref) -> Snapshot {
     let mut order = Vec::new();

@@ -146,7 +146,7 @@ pub(crate) fn reset(ctx: &Ctx, referent: Ref, name: &str) -> Result<bool> {
             .stored_names(instance.class(), name)
             .into_iter()
             .map(str::to_owned)
-            .filter(|key| instance.properties().contains_key(key))
+            .filter(|key| instance.properties().contains_key(key.as_str()))
             .collect()
     };
     for key in keys {

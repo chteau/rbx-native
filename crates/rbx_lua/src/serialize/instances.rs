@@ -281,10 +281,8 @@ fn copy_trees(
             .properties()
             .iter()
             .filter_map(|(key, value)| match value {
-                Variant::Ref(target) => copies
-                    .get(target)
-                    .map(|&copy| (key.clone(), Variant::Ref(copy))),
-                other => Some((key.clone(), other.clone())),
+                Variant::Ref(target) => copies.get(target).map(|&copy| (*key, Variant::Ref(copy))),
+                other => Some((*key, other.clone())),
             })
             .collect();
         if let Some(copy) = dst.get_mut(new) {

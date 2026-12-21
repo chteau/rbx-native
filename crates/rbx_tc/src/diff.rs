@@ -120,7 +120,7 @@ pub fn local_items(
             }
             match value_of(model, v) {
                 Some(Value::Ref(_)) | None if matches!(v, Variant::Ref(_)) => {
-                    refs.push((k.clone(), v.clone()))
+                    refs.push((*k, v.clone()))
                 }
                 Some(val) => props.push((wire_prop(k).to_string(), val)),
                 None => out

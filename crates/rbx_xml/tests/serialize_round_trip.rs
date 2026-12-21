@@ -80,7 +80,7 @@ fn test_place_round_trips_through_serialize() {
             original.class()
         );
 
-        let expected_properties: HashMap<&String, Variant> = original
+        let expected_properties: HashMap<&rbx_dom::PropName, Variant> = original
             .properties()
             .iter()
             .map(|(name, value)| (name, remap(value, &map)))
@@ -91,7 +91,7 @@ fn test_place_round_trips_through_serialize() {
             .saved_contents(original.class())
             .map(|(name, content)| (name, Variant::Content(content)))
             .collect();
-        let actual_properties: HashMap<&String, &Variant> = round_tripped
+        let actual_properties: HashMap<&rbx_dom::PropName, &Variant> = round_tripped
             .properties()
             .iter()
             .filter(|(name, value)| {

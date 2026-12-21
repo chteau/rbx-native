@@ -56,7 +56,7 @@ pub(crate) fn pose(dom: &mut WeakDom, model: Ref, rig: &Animator, moved: &mut Ve
         if let Some(instance) = dom.get_mut(controls) {
             instance
                 .properties_mut()
-                .insert(channel.clone(), Variant::Float32(value));
+                .insert(channel.as_str().into(), Variant::Float32(value));
             moved.push((controls, channel));
         }
     }

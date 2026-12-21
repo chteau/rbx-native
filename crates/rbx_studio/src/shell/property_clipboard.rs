@@ -71,7 +71,7 @@ pub(super) fn copy_of(dom: &WeakDom, reference: Ref) -> Option<CopiedProperties>
                         | Variant::Unknown { .. }
                 )
         })
-        .map(|(name, value)| (name.clone(), value.clone()))
+        .map(|(name, value)| (name.to_string(), value.clone()))
         .collect();
     Some(CopiedProperties {
         class: instance.class().to_string(),
@@ -95,12 +95,14 @@ pub(super) fn applicable(
     copied
         .values
         .iter()
-        .filter(|(name, value)| match instance.properties().get(name) {
-            Some(held) => {
-                std::mem::discriminant(held) == std::mem::discriminant(value) && held != value
-            }
-            None => db.resolve_property(instance.class(), name).is_some(),
-        })
+        .filter(
+            |(name, value)| match instance.properties().get(name.as_str()) {
+                Some(held) => {
+                    std::mem::discriminant(held) == std::mem::discriminant(value) && held != value
+                }
+                None => db.resolve_property(instance.class(), name).is_some(),
+            },
+        )
         .cloned()
         .collect()
 }

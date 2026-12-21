@@ -1,12 +1,10 @@
 //! Property readers shared by the plans a [`Scene`](super::Scene) is built
-//! from: every one of them reads the same `BTreeMap<String, Variant>` a DOM
+//! from: every one of them reads the same `rbx_dom::Properties` a DOM
 //! instance carries, and a `Fire`, a `SelectionBox` and a `ParticleEmitter`
 //! all read the same kinds of value out of it.
 //!
 //! `pub(super)` here is `pub(in crate::scene)`: every plan module is a
 //! descendant of `scene`, and nothing outside it reads raw properties.
-
-use std::collections::BTreeMap;
 
 use glam::Vec3;
 use rbx_dom::{
@@ -19,7 +17,7 @@ use glam::Mat4;
 use crate::textures::NormalId;
 
 /// One instance's property table, as [`rbx_dom`] stores it.
-pub(super) type Properties = BTreeMap<String, Variant>;
+pub(super) type Properties = rbx_dom::Properties;
 
 pub(super) fn bool_or(properties: &Properties, key: &str, default: bool) -> bool {
     match properties.get(key) {

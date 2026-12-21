@@ -9,8 +9,6 @@
 //! Needs a GPU. Without one the test says so and passes, the same way
 //! `isolation.rs` does.
 
-use std::collections::BTreeMap;
-
 use glam::Vec3;
 use rbx_dom::{CFrameData, Color3Data, Instance, Ref, Variant, Vector3Data, WeakDom};
 use rbx_viewer::{Headless, QualityLevel};
@@ -35,12 +33,7 @@ impl Place {
     }
 
     /// A `class` under `parent` (the DataModel root for `None`).
-    fn add(
-        &mut self,
-        class: &str,
-        parent: Option<u32>,
-        properties: BTreeMap<String, Variant>,
-    ) -> u32 {
+    fn add(&mut self, class: &str, parent: Option<u32>, properties: rbx_dom::Properties) -> u32 {
         let id = self.next;
         self.next += 1;
         let mut instance = Instance::new(Ref::new(id), class, class);
@@ -51,19 +44,19 @@ impl Place {
     }
 
     fn part(&mut self, at: [f32; 3], size: [f32; 3], color: [u8; 3], material: u32) -> u32 {
-        let mut properties = BTreeMap::new();
+        let mut properties = rbx_dom::Properties::new();
         let vector = |[x, y, z]: [f32; 3]| Vector3Data { x, y, z };
-        properties.insert("size".to_string(), Variant::Vector3(vector(size)));
+        properties.insert("size".into(), Variant::Vector3(vector(size)));
         properties.insert(
-            "CFrame".to_string(),
+            "CFrame".into(),
             Variant::CFrame(CFrameData {
                 position: vector([ROOM[0] + at[0], ROOM[1] + at[1], ROOM[2] + at[2]]),
                 rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
             }),
         );
         let [r, g, b] = color;
-        properties.insert("Color3uint8".to_string(), Variant::Color3uint8 { r, g, b });
-        properties.insert("Material".to_string(), Variant::Enum(material));
+        properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
+        properties.insert("Material".into(), Variant::Enum(material));
         self.add("Part", Some(1), properties)
     }
 }
@@ -98,28 +91,22 @@ fn room_with(lamp_on: bool, outdoor: f32, furnish: impl FnOnce(&mut Place)) -> W
     furnish(&mut place);
     let lamp = place.part([0.0, 8.0, 0.0], [1.0, 1.0, 1.0], [255, 0, 0], NEON);
     let color = |r, g, b| Variant::Color3(Color3Data { r, g, b });
-    let light = BTreeMap::from([
-        ("Range".to_string(), Variant::Float32(40.0)),
-        ("Brightness".to_string(), Variant::Float32(10.0)),
-        ("Color".to_string(), color(1.0, 0.0, 0.0)),
-        ("Enabled".to_string(), Variant::Bool(lamp_on)),
+    let light = rbx_dom::Properties::from([
+        ("Range".into(), Variant::Float32(40.0)),
+        ("Brightness".into(), Variant::Float32(10.0)),
+        ("Color".into(), color(1.0, 0.0, 0.0)),
+        ("Enabled".into(), Variant::Bool(lamp_on)),
     ]);
     place.add("PointLight", Some(lamp), light);
 
-    let lighting = BTreeMap::from([
-        ("ClockTime".to_string(), Variant::Float32(14.6)),
-        ("GlobalShadows".to_string(), Variant::Bool(true)),
-        ("Technology".to_string(), Variant::Enum(3)),
-        (
-            "OutdoorAmbient".to_string(),
-            color(outdoor, outdoor, outdoor),
-        ),
-        ("Ambient".to_string(), color(0.0, 0.0, 0.0)),
-        ("EnvironmentDiffuseScale".to_string(), Variant::Float32(1.0)),
-        (
-            "EnvironmentSpecularScale".to_string(),
-            Variant::Float32(1.0),
-        ),
+    let lighting = rbx_dom::Properties::from([
+        ("ClockTime".into(), Variant::Float32(14.6)),
+        ("GlobalShadows".into(), Variant::Bool(true)),
+        ("Technology".into(), Variant::Enum(3)),
+        ("OutdoorAmbient".into(), color(outdoor, outdoor, outdoor)),
+        ("Ambient".into(), color(0.0, 0.0, 0.0)),
+        ("EnvironmentDiffuseScale".into(), Variant::Float32(1.0)),
+        ("EnvironmentSpecularScale".into(), Variant::Float32(1.0)),
     ]);
     place.add("Lighting", None, lighting);
     place.dom.take_changes();

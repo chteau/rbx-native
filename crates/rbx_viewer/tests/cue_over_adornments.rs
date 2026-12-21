@@ -35,18 +35,18 @@ fn at(x: f32, y: f32, z: f32) -> Variant {
 fn bar(referent: u32, y: f32, color: [f32; 3], on_top: bool) -> Instance {
     let mut bar = Instance::new(Ref::new(referent), "BoxHandleAdornment", "Bar");
     let properties = bar.properties_mut();
-    properties.insert("Adornee".to_string(), Variant::Ref(Ref::new(BLOCK)));
-    properties.insert("Size".to_string(), vector(10.0, 1.0, 1.0));
-    properties.insert("CFrame".to_string(), at(0.0, y, -3.0));
+    properties.insert("Adornee".into(), Variant::Ref(Ref::new(BLOCK)));
+    properties.insert("Size".into(), vector(10.0, 1.0, 1.0));
+    properties.insert("CFrame".into(), at(0.0, y, -3.0));
     properties.insert(
-        "Color3".to_string(),
+        "Color3".into(),
         Variant::Color3(Color3Data {
             r: color[0],
             g: color[1],
             b: color[2],
         }),
     );
-    properties.insert("AlwaysOnTop".to_string(), Variant::Bool(on_top));
+    properties.insert("AlwaysOnTop".into(), Variant::Bool(on_top));
     bar
 }
 
@@ -55,10 +55,10 @@ fn place() -> WeakDom {
     dom.insert(Instance::new(Ref::new(WORKSPACE), "Workspace", "Workspace"));
     let mut block = Instance::new(Ref::new(BLOCK), "Part", "Block");
     let properties = block.properties_mut();
-    properties.insert("size".to_string(), vector(4.0, 4.0, 4.0));
-    properties.insert("CFrame".to_string(), at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector(4.0, 4.0, 4.0));
+    properties.insert("CFrame".into(), at(0.0, 0.0, 0.0));
     properties.insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 {
             r: 160,
             g: 160,

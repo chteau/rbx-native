@@ -5,7 +5,7 @@
 //! shaping is the costly part, so each object keeps what it measured until
 //! its text properties, the box it is measured in or the faces change.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use rbx_dom::{Ref, Variant, WeakDom};
@@ -19,7 +19,7 @@ pub trait TextFitter: Send + Sync {
     /// `MinTextSize` and `MaxTextSize`.
     fn fit(
         &self,
-        properties: &BTreeMap<String, Variant>,
+        properties: &rbx_dom::Properties,
         area: [f32; 2],
         scale: f32,
         size_bounds: Option<(f32, f32)>,
@@ -43,11 +43,7 @@ fn fitter() -> Option<Arc<dyn TextFitter>> {
 
 /// No typesetter: `TextService`'s measure (a coarse per-character estimate
 /// unless one was set) at `TextSize`, wrapped where the box wraps it.
-fn estimate(
-    properties: &BTreeMap<String, Variant>,
-    area: [f32; 2],
-    scale: f32,
-) -> ([f32; 2], bool) {
+fn estimate(properties: &rbx_dom::Properties, area: [f32; 2], scale: f32) -> ([f32; 2], bool) {
     let text = match properties.get("Text") {
         Some(Variant::String(text)) => text.as_str(),
         _ => "",

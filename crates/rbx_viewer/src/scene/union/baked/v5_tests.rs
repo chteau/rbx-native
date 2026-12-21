@@ -299,7 +299,7 @@ pub(super) fn volume(mesh: &rbx_mesh::Mesh) -> f32 {
 /// The volume of the boolean this project carves from the union's own tree,
 /// where it carries one inline and the boolean runs.
 fn carved_volume(
-    properties: &std::collections::BTreeMap<String, rbx_dom::Variant>,
+    properties: &rbx_dom::Properties,
     database: &rbx_reflection::ReflectionDatabase,
 ) -> Option<f32> {
     let raw = super::super::tree::child_data(properties)?;

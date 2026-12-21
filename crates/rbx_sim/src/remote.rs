@@ -255,7 +255,7 @@ fn props(instance: &Instance) -> Vec<(String, Variant)> {
         .properties()
         .iter()
         .filter(|(_, v)| sendable(v))
-        .map(|(k, v)| (k.clone(), v.clone()))
+        .map(|(k, v)| (k.to_string(), v.clone()))
         .collect()
 }
 
@@ -486,7 +486,9 @@ impl Viewer {
                         continue;
                     }
                     let mut instance = Instance::new(*at, class.as_str(), name.as_str());
-                    instance.properties_mut().extend(props.iter().cloned());
+                    instance
+                        .properties_mut()
+                        .extend(props.iter().map(|(k, v)| (k.into(), v.clone())));
                     dom.insert(instance);
                     place(&mut dom, *at, *parent);
                     changes.push(Change::Added(*at));

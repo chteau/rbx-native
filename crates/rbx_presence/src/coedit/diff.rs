@@ -144,7 +144,7 @@ pub fn local_ops(
             .properties()
             .iter()
             .filter(|(k, _)| k.as_str() != "UniqueId" && !attrs::is_blob(k))
-            .map(|(k, v)| (k.clone(), v.clone()))
+            .map(|(k, v)| (k.to_string(), v.clone()))
             .collect();
         let blobs_changed = old.is_none_or(|old| {
             [attrs::ATTRIBUTES, attrs::TAGS]
@@ -219,7 +219,7 @@ pub fn local_ops(
         }
         let is_script = SCRIPT_CLASSES.contains(&class.as_str());
         for (k, v) in &props {
-            if old.properties().get(k) == Some(v) {
+            if old.properties().get(k.as_str()) == Some(v) {
                 continue;
             }
             if is_script && k == "Source" {

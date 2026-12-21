@@ -2,7 +2,6 @@
 //! material, and what its colour map's alpha does under Studio's
 //! "MaterialVariant Alpha Mode" beta.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rbx_assets::AssetRef;
@@ -61,7 +60,7 @@ pub(super) fn alpha_modes() -> bool {
 
 /// The `Enum.Material` name a `MaterialVariant` stands in for.
 pub(super) fn base_of<'a>(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     database: &'a ReflectionDatabase,
 ) -> &'a str {
     match properties.get("BaseMaterial") {
@@ -78,7 +77,7 @@ pub(super) fn base_of<'a>(
 /// material's own pack, Studio requires a colour and a normal map to create
 /// one, so a missing map is the author saying "none", not "inherit".
 pub(super) fn variant(
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     database: &ReflectionDatabase,
     alpha_modes: bool,
 ) -> Def {

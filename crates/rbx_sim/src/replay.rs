@@ -20,8 +20,8 @@
 
 pub(crate) mod format;
 
-use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -261,27 +261,47 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
     Fnv::new().bytes(bytes).0
 }
 
-/// `r`'s path from the root (`Workspace.Model.Part`); the same instance
-/// has the same path in a replay whatever its referent.
-fn path(dom: &WeakDom, r: Ref) -> String {
-    let mut names = Vec::new();
-    let mut at = Some(r);
-    while let Some((r, instance)) = at.and_then(|r| Some((r, dom.get(r)?))) {
-        names.push(instance.name().to_owned());
-        at = dom.parent(r);
+/// Instances' paths from the root (`Workspace.Model.Part`); the same
+/// instance has the same path in a replay whatever its referent. Each
+/// path is worked out once per frame hash: a frame names thousands of
+/// parts under the same few models.
+struct Paths<'a> {
+    dom: &'a WeakDom,
+    known: RefCell<HashMap<Ref, Rc<str>>>,
+}
+
+impl<'a> Paths<'a> {
+    fn new(dom: &'a WeakDom) -> Self {
+        Paths {
+            dom,
+            known: RefCell::default(),
+        }
     }
-    names.reverse();
-    names.join(".")
+
+    fn of(&self, r: Ref) -> Rc<str> {
+        if let Some(known) = self.known.borrow().get(&r) {
+            return known.clone();
+        }
+        let Some(instance) = self.dom.get(r) else {
+            return Rc::from("");
+        };
+        let path: Rc<str> = match self.dom.parent(r).filter(|p| self.dom.get(*p).is_some()) {
+            Some(parent) => format!("{}.{}", self.of(parent), instance.name()).into(),
+            None => instance.name().into(),
+        };
+        self.known.borrow_mut().insert(r, path.clone());
+        path
+    }
 }
 
 /// A value's hash; an instance it points at counts by path. The values a
 /// frame writes most (numbers, vectors, CFrames, strings) hash from their
 /// bits, after a tag naming the type; the rest hash from their `Debug` text,
 /// which no hashed bit pattern can equal.
-fn value(dom: &WeakDom, hash: Fnv, v: &Variant) -> Fnv {
+fn value(paths: &Paths, hash: Fnv, v: &Variant) -> Fnv {
     let floats = |tag: u8, fs: &[f32]| f32s(hash.bytes(&[0xFE, tag]), fs);
     match v {
-        Variant::Ref(r) => hash.str(&path(dom, *r)),
+        Variant::Ref(r) => hash.str(&paths.of(*r)),
         Variant::String(s) => hash.bytes(&[0xFE, 0]).str(s),
         Variant::Bool(b) => hash.bytes(&[0xFE, 1, *b as u8]),
         Variant::Int32(i) => hash.bytes(&[0xFE, 2]).bytes(&i.to_le_bytes()),
@@ -317,7 +337,8 @@ fn f32_bits(f: f32) -> [u8; 4] {
 
 /// What each traced change left, keyed by (instance path, what), with the
 /// value's hash: written twice in a frame, it counts once, as it ended.
-fn entries(dom: &WeakDom, changes: &[Change]) -> BTreeMap<(String, String), u64> {
+fn entries(paths: &Paths, changes: &[Change]) -> BTreeMap<(String, String), u64> {
+    let dom = paths.dom;
     let mut out = BTreeMap::new();
     for change in changes {
         let (r, what) = match change {
@@ -332,22 +353,22 @@ fn entries(dom: &WeakDom, changes: &[Change]) -> BTreeMap<(String, String), u64>
             continue;
         };
         let h = match what.as_str() {
-            "^parent" => Fnv::new().str(&dom.parent(r).map_or(String::new(), |p| path(dom, p))),
+            "^parent" => Fnv::new().str(&dom.parent(r).map_or(Rc::from(""), |p| paths.of(p))),
             "^added" | "^class" => {
                 let mut props: Vec<_> = instance.properties().iter().collect();
                 props.sort_by(|a, b| a.0.cmp(b.0));
                 props
                     .into_iter()
                     .fold(Fnv::new().str(instance.class()), |h, (k, v)| {
-                        value(dom, h.str(k), v)
+                        value(paths, h.str(k), v)
                     })
             }
             name => match instance.properties().get(name) {
-                Some(v) => value(dom, Fnv::new(), v),
+                Some(v) => value(paths, Fnv::new(), v),
                 None => Fnv::new().str("nil"),
             },
         };
-        out.insert((path(dom, r), what), h.0);
+        out.insert((paths.of(r).to_string(), what), h.0);
     }
     out
 }
@@ -364,17 +385,18 @@ fn entry_hash(key: &(String, String), value: u64) -> u32 {
 /// `sim`'s state after a frame: its traced `changes` and its moving parts.
 fn peer_hash(sim: &Simulation, changes: &[Change]) -> PeerHash {
     let dom = sim.dom();
-    let entries = entries(&dom, changes);
+    let paths = Paths::new(&dom);
+    let entries = entries(&paths, changes);
     let mut total = Fnv::new();
     for (key, v) in &entries {
         total = total.str(&key.0).str(&key.1).bytes(&v.to_le_bytes());
     }
-    let mut moving: Vec<(String, u64)> = sim
+    let mut moving: Vec<(Rc<str>, u64)> = sim
         .world()
         .moving_parts()
         .filter_map(|p| {
             let cframe = dom.get(p)?.properties().get("CFrame")?;
-            Some((path(&dom, p), value(&dom, Fnv::new(), cframe).0))
+            Some((paths.of(p), value(&paths, Fnv::new(), cframe).0))
         })
         .collect();
     moving.sort();
@@ -1057,14 +1079,14 @@ fn compare(
 /// a few of them as `path.property = value`.
 fn describe(dom: &WeakDom, changes: &[Change], recorded: &[u32]) -> String {
     let mut lines = Vec::new();
-    for (key, h) in entries(dom, changes) {
+    for (key, h) in entries(&Paths::new(dom), changes) {
         if recorded.binary_search(&entry_hash(&key, h)).is_ok() {
             continue;
         }
         let (at, what) = key;
         let shown = find(dom, &at)
             .and_then(|r| dom.get(r))
-            .and_then(|i| i.properties().get(&what))
+            .and_then(|i| i.properties().get(what.as_str()))
             .map(|v| format!(" = {v:?}"))
             .unwrap_or_default();
         lines.push(format!("{at}.{what}{shown}"));
@@ -1131,7 +1153,7 @@ mod tests {
     #[test]
     fn a_value_hashes_from_its_bits_the_same_on_every_run() {
         let dom = WeakDom::new();
-        let h = |v: Variant| value(&dom, Fnv::new(), &v).0;
+        let h = |v: Variant| value(&Paths::new(&dom), Fnv::new(), &v).0;
         let cframe = Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: 1.5,

@@ -12,8 +12,6 @@
 //! the renderer is the same split `renderer::selection` already relies on: the
 //! GPU side only ever sees parts.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -159,21 +157,21 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 /// `assets/API-Dump.json`). Anything else, including a property stored as
 /// something other than an enum, keeps the documented default, which is the
 /// mode every illustration of the effect is drawn in.
-fn depth_mode(properties: &BTreeMap<String, Variant>) -> DepthMode {
+fn depth_mode(properties: &rbx_dom::Properties) -> DepthMode {
     match properties.get("DepthMode") {
         Some(&Variant::Enum(1)) => DepthMode::Occluded,
         _ => DepthMode::AlwaysOnTop,
     }
 }
 
-fn bool_or(properties: &BTreeMap<String, Variant>, key: &str, default: bool) -> bool {
+fn bool_or(properties: &rbx_dom::Properties, key: &str, default: bool) -> bool {
     match properties.get(key) {
         Some(Variant::Bool(value)) => *value,
         _ => default,
     }
 }
 
-fn float_or(properties: &BTreeMap<String, Variant>, key: &str, default: f32) -> f32 {
+fn float_or(properties: &rbx_dom::Properties, key: &str, default: f32) -> f32 {
     match properties.get(key) {
         Some(Variant::Float32(value)) if value.is_finite() => *value,
         Some(Variant::Float64(value)) if value.is_finite() => *value as f32,
@@ -181,7 +179,7 @@ fn float_or(properties: &BTreeMap<String, Variant>, key: &str, default: f32) -> 
     }
 }
 
-fn ref_or(properties: &BTreeMap<String, Variant>, key: &str) -> Option<Ref> {
+fn ref_or(properties: &rbx_dom::Properties, key: &str) -> Option<Ref> {
     match properties.get(key)? {
         Variant::Ref(referent) => Some(*referent),
         _ => None,
@@ -191,7 +189,7 @@ fn ref_or(properties: &BTreeMap<String, Variant>, key: &str) -> Option<Ref> {
 /// A `Color3` property as linear channels. Both spellings are accepted for
 /// the same reason `assemble_part` accepts `Color3uint8`: which one a file
 /// carries depends on the writer, not on the property.
-fn color_or(properties: &BTreeMap<String, Variant>, key: &str, default: [f32; 3]) -> [f32; 3] {
+fn color_or(properties: &rbx_dom::Properties, key: &str, default: [f32; 3]) -> [f32; 3] {
     let srgb = match properties.get(key) {
         Some(Variant::Color3(color)) => [color.r, color.g, color.b],
         Some(&Variant::Color3uint8 { r, g, b }) => {

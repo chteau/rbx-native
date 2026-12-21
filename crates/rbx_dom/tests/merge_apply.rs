@@ -42,7 +42,7 @@ fn add(
     for (key, value) in props {
         instance
             .properties_mut()
-            .insert((*key).to_owned(), value.clone());
+            .insert((*key).into(), value.clone());
     }
     dom.insert(instance);
     if let Some(p) = parent {

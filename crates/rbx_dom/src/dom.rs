@@ -99,7 +99,11 @@ impl WeakDom {
             return Ok(Some(value));
         }
         let (instance, live) = self.writable(referent)?;
-        let old = instance.properties_mut().insert(name.to_string(), value);
+        // In place when it's there: only a new key needs its name looked up.
+        let old = match instance.properties_mut().get_mut(name) {
+            Some(slot) => Some(std::mem::replace(slot, value)),
+            None => instance.properties_mut().insert(name.into(), value),
+        };
         // Writing back what was already there changes nothing, so it must not
         // read as an edit: editors push an undo step (clearing redo) for every
         // logged change.

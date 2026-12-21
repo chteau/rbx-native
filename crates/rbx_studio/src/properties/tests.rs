@@ -50,7 +50,7 @@ fn properties(values: &[(&str, Variant)]) -> Fixture {
     for (name, value) in values {
         instance
             .properties_mut()
-            .insert((*name).to_owned(), value.clone());
+            .insert((*name).into(), value.clone());
     }
     dom.insert(instance);
     dom.set_parent(part(), Some(workspace()));
@@ -1045,7 +1045,7 @@ fn instance_of(class: &str, values: &[(&str, Variant)]) -> Fixture {
     for (name, value) in values {
         instance
             .properties_mut()
-            .insert((*name).to_owned(), value.clone());
+            .insert((*name).into(), value.clone());
     }
     dom.insert(instance);
     dom.set_parent(part(), Some(workspace()));

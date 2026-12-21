@@ -3,10 +3,7 @@
 //! shows. `ElasticBehavior` is read nowhere: the docs describe it purely as
 //! how far a touch drag may overshoot, which a static frame never does.
 
-use std::collections::BTreeMap;
-
 use rbx_assets::AssetRef;
-use rbx_dom::Variant;
 
 use super::props::{alpha, color, enum_of, flag, integer, vector2};
 use super::{span, Span};
@@ -90,7 +87,7 @@ const DEFAULT_BOTTOM: &str = "rbxasset://textures/ui/Scroll/scroll-bottom.png";
 /// serializes it, so this only ever applies to a tree built in code.
 const DEFAULT_THICKNESS: i32 = 12;
 
-pub(in crate::scene::gui) fn scrolling(properties: &BTreeMap<String, Variant>) -> Scrolling {
+pub(in crate::scene::gui) fn scrolling(properties: &rbx_dom::Properties) -> Scrolling {
     let direction = match enum_of(properties, "ScrollingDirection", DIRECTION_XY) {
         DIRECTION_X => [true, false],
         DIRECTION_Y => [false, true],
@@ -126,7 +123,7 @@ pub(in crate::scene::gui) fn scrolling(properties: &BTreeMap<String, Variant>) -
 /// One bar image, the built-in one where the property is missing or does
 /// not parse, an empty string too, since a bar with no image is not a thing
 /// the docs describe.
-fn image(properties: &BTreeMap<String, Variant>, name: &str, default: &str) -> AssetRef {
+fn image(properties: &rbx_dom::Properties, name: &str, default: &str) -> AssetRef {
     let parsed = properties
         .get(name)
         .and_then(asset_uri)
@@ -135,7 +132,7 @@ fn image(properties: &BTreeMap<String, Variant>, name: &str, default: &str) -> A
     parsed.unwrap_or_else(|| AssetRef::parse(default).expect("a literal rbxasset path parses"))
 }
 
-fn inset(properties: &BTreeMap<String, Variant>, name: &str) -> Inset {
+fn inset(properties: &rbx_dom::Properties, name: &str) -> Inset {
     match enum_of(properties, name, 0) {
         1 => Inset::ScrollBar,
         2 => Inset::Always,

@@ -58,10 +58,10 @@ fn fake_mesh() -> rbx_mesh::SkinnedMesh {
 fn sized(referent: u32, class: &str, x: f32) -> Instance {
     let mut instance = Instance::new(Ref::new(referent), class, class);
     let properties = instance.properties_mut();
-    properties.insert("size".to_string(), vector3(2.0, 2.0, 2.0));
-    properties.insert("CFrame".to_string(), cframe_at(x, 0.0, 0.0));
+    properties.insert("size".into(), vector3(2.0, 2.0, 2.0));
+    properties.insert("CFrame".into(), cframe_at(x, 0.0, 0.0));
     properties.insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 { r: 0, g: 0, b: 255 },
     );
     instance
@@ -81,7 +81,7 @@ fn place() -> (WeakDom, Scene) {
     }
     let mut mesh_part = sized(MESH_PART, "MeshPart", 0.0);
     mesh_part.properties_mut().insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
     dom.insert(mesh_part);
@@ -380,7 +380,7 @@ fn a_part_crosses_between_the_box_and_the_mesh_path() {
 
     let mut inserted = sized(60, "MeshPart", 8.0);
     inserted.properties_mut().insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
     dom.insert(inserted);
@@ -427,10 +427,10 @@ fn union_place() -> (WeakDom, Scene, UnionEvaluations) {
     let mut union = sized(UNION, "UnionOperation", 12.0);
     let properties = union.properties_mut();
     properties.insert(
-        "AssetId".to_string(),
+        "AssetId".into(),
         Variant::String(format!("rbxassetid://{UNION_ASSET}")),
     );
-    properties.insert("InitialSize".to_string(), vector3(2.0, 2.0, 2.0));
+    properties.insert("InitialSize".into(), vector3(2.0, 2.0, 2.0));
     dom.insert(union);
     dom.set_parent(Ref::new(UNION), Some(Ref::new(MODEL_B)));
 

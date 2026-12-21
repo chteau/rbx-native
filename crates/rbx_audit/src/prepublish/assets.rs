@@ -47,12 +47,12 @@ fn uses(dom: &WeakDom, db: &ReflectionDatabase) -> (Uses, Vec<(Ref, String, Stri
             };
             match AssetRef::parse(uri) {
                 Ok(AssetRef::Id(0)) | Err(_) => {
-                    malformed.push((instance.referent(), key.clone(), uri.to_string()))
+                    malformed.push((instance.referent(), key.to_string(), uri.to_string()))
                 }
                 Ok(AssetRef::Id(id)) => ids
                     .entry(id)
                     .or_default()
-                    .push((instance.referent(), key.clone())),
+                    .push((instance.referent(), key.to_string())),
                 Ok(_) => {}
             }
         }

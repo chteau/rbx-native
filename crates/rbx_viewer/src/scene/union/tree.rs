@@ -19,7 +19,7 @@
 //! is that composed result, in the union's local space so one tree serves
 //! every instance.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
 use rbx_assets::AssetRef;
@@ -54,7 +54,7 @@ pub(super) struct Leaf {
     pub(super) cframe: Mat4,
     /// The leaf's own properties (colour, material, transparency…), kept so a
     /// fallback box can be built through the normal part pipeline later.
-    pub(super) properties: BTreeMap<String, Variant>,
+    pub(super) properties: rbx_dom::Properties,
 }
 
 impl Leaf {
@@ -311,7 +311,7 @@ impl Context<'_> {
     /// missing or unusable.
     fn referenced(
         &mut self,
-        properties: &BTreeMap<String, Variant>,
+        properties: &rbx_dom::Properties,
         frame: Mat4,
         negate: bool,
     ) -> Option<Vec<Node>> {
@@ -338,7 +338,7 @@ impl Context<'_> {
 /// `size / InitialSize`: how far an operation was resized after its tree was
 /// baked. One where either is missing, as in a file that predates the
 /// property.
-fn resize(properties: &BTreeMap<String, Variant>) -> Vec3 {
+fn resize(properties: &rbx_dom::Properties) -> Vec3 {
     match (properties.get("size"), properties.get("InitialSize")) {
         (Some(&Variant::Vector3(size)), Some(&Variant::Vector3(initial))) => {
             Vec3::new(size.x, size.y, size.z)
@@ -352,7 +352,7 @@ fn resize(properties: &BTreeMap<String, Variant>) -> Vec3 {
 /// or `ChildData2` (the `SharedString` newer files keep it in), whichever is
 /// filled. `None` when neither holds anything, or only valid UTF-8, which
 /// can only mean no nested document at all.
-pub(super) fn child_data(properties: &BTreeMap<String, Variant>) -> Option<&[u8]> {
+pub(super) fn child_data(properties: &rbx_dom::Properties) -> Option<&[u8]> {
     CHILD_DATA_PROPERTIES
         .iter()
         .find_map(|key| match properties.get(*key) {

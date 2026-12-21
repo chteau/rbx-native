@@ -100,22 +100,22 @@ impl ReflectionDatabase {
             // spellings.
             let found: Vec<&Rename> = renames
                 .iter()
-                .filter(|rename| instance.properties().contains_key(&rename.from))
+                .filter(|rename| instance.properties().contains_key(rename.from.as_str()))
                 .collect();
             for rename in found {
                 let default = self
                     .default_value(instance.class(), &rename.canonical)
                     .cloned();
                 let properties = instance.properties_mut();
-                let Some(value) = properties.remove(&rename.from) else {
+                let Some(value) = properties.remove(rename.from.as_str()) else {
                     continue;
                 };
-                if properties.contains_key(&rename.to) {
+                if properties.contains_key(rename.to.as_str()) {
                     continue;
                 }
                 match conform(value, default.as_ref()) {
-                    Ok(value) => properties.insert(rename.to.clone(), value),
-                    Err(value) => properties.insert(rename.from.clone(), value),
+                    Ok(value) => properties.insert(rename.to.as_str().into(), value),
+                    Err(value) => properties.insert(rename.from.as_str().into(), value),
                 };
             }
         }
@@ -173,7 +173,7 @@ mod tests {
         for (key, value) in values {
             instance
                 .properties_mut()
-                .insert((*key).to_owned(), value.clone());
+                .insert((*key).into(), value.clone());
         }
         dom.insert(instance);
         dom
@@ -181,7 +181,7 @@ mod tests {
 
     fn keys(dom: &WeakDom) -> Vec<&str> {
         let instance = dom.get(Ref::new(1)).unwrap();
-        instance.properties().keys().map(String::as_str).collect()
+        instance.properties().keys().map(|k| k.as_str()).collect()
     }
 
     #[test]

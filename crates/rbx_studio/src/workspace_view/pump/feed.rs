@@ -214,7 +214,7 @@ fn write(mirror: &mut WeakDom, part: Ref, cframe: CFrameData, changes: &mut Vec<
     };
     instance
         .properties_mut()
-        .insert("CFrame".to_owned(), Variant::CFrame(cframe));
+        .insert("CFrame".into(), Variant::CFrame(cframe));
     changes.push(Change::Property {
         referent: part,
         name: "CFrame".to_owned(),
@@ -387,7 +387,7 @@ impl Motion {
             if let Some(instance) = mirror.get_mut(*part) {
                 instance
                     .properties_mut()
-                    .insert("CFrame".to_owned(), Variant::CFrame(track.shown));
+                    .insert("CFrame".into(), Variant::CFrame(track.shown));
             }
             if std::mem::replace(&mut track.written, true) {
                 held.insert(*part);

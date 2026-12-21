@@ -14,8 +14,6 @@
 
 mod meshes;
 
-use std::collections::BTreeMap;
-
 use glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use glam::{Mat4, Vec3};
 use rbx_dom::{Instance, Variant, WeakDom};
@@ -104,7 +102,7 @@ pub(in crate::scene::gui) fn read(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     instance: &Instance,
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     materials: &mut Catalog,
 ) -> Option<Viewport> {
     if !database.is_subclass_of(instance.class(), FRAME_CLASS) {
@@ -159,7 +157,7 @@ pub(in crate::scene::gui) fn read(
 fn camera(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    properties: &BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
 ) -> Option<ViewCamera> {
     if let Some(&Variant::Ref(referent)) = properties.get("CurrentCamera") {
         let live = dom
@@ -191,7 +189,7 @@ fn camera(
     })
 }
 
-fn vector3(properties: &BTreeMap<String, Variant>, name: &str) -> Option<Vec3> {
+fn vector3(properties: &rbx_dom::Properties, name: &str) -> Option<Vec3> {
     match properties.get(name) {
         Some(Variant::Vector3(value)) => Some(Vec3::new(value.x, value.y, value.z)),
         _ => None,

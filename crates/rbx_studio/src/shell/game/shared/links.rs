@@ -106,7 +106,7 @@ fn references(dom: &WeakDom, holder: Ref) -> impl Iterator<Item = (String, Ref)>
         .into_iter()
         .flat_map(|i| i.properties())
         .filter_map(|(name, value)| match value {
-            Variant::Ref(r) | Variant::Content(Content::Object(r)) => Some((name.clone(), *r)),
+            Variant::Ref(r) | Variant::Content(Content::Object(r)) => Some((name.to_string(), *r)),
             _ => None,
         })
 }

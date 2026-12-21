@@ -299,7 +299,7 @@ impl Properties {
         // still shows, under its canonical name, so an edit can reach it.
         let mut unreflected = HashSet::new();
         for key in instance.properties().keys() {
-            if sheet.claimed.contains(key)
+            if sheet.claimed.contains(key.as_str())
                 || attributes::is_backing_store(key)
                 || material_colors::is_voxel_store(key)
             {
@@ -418,7 +418,7 @@ fn stored<'a>(entry: &'a Entry, instance: &'a Instance) -> Option<&'a Variant> {
     entry
         .keys
         .iter()
-        .find_map(|key| instance.properties().get(key))
+        .find_map(|key| instance.properties().get(key.as_str()))
         .or(entry.default.as_ref())
 }
 

@@ -162,13 +162,13 @@ fn place(jaw_drop: f32) -> WeakDom {
     let mut head = Instance::new(Ref::new(HEAD), "MeshPart", "Head");
     let properties = head.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String(format!("rbxasset://{NATIVE_PATH}")),
     );
-    properties.insert("size".to_string(), vector3([1.0, 6.0, 0.2]));
-    properties.insert("InitialSize".to_string(), vector3([1.0, 6.0, 0.2]));
+    properties.insert("size".into(), vector3([1.0, 6.0, 0.2]));
+    properties.insert("InitialSize".into(), vector3([1.0, 6.0, 0.2]));
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: 0.0,
@@ -178,16 +178,16 @@ fn place(jaw_drop: f32) -> WeakDom {
             rotation: IDENTITY,
         }),
     );
-    properties.insert("Material".to_string(), Variant::Enum(SMOOTH_PLASTIC));
+    properties.insert("Material".into(), Variant::Enum(SMOOTH_PLASTIC));
     properties.insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 { r: 0, g: 255, b: 0 },
     );
     dom.insert(head);
 
     let mut face = Instance::new(Ref::new(FACE_CONTROLS), "FaceControls", "FaceControls");
     face.properties_mut()
-        .insert("JawDrop".to_string(), Variant::Float32(jaw_drop));
+        .insert("JawDrop".into(), Variant::Float32(jaw_drop));
     dom.insert(face);
 
     dom.set_parent(Ref::new(HEAD), Some(Ref::new(WORKSPACE)));

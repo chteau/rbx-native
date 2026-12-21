@@ -244,11 +244,11 @@ pub(super) fn add_part(
     let mut instance = Instance::new(referent, class, name);
     let properties = instance.properties_mut();
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(identity_cframe(position.x, position.y, position.z)),
     );
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: size.x,
             y: size.y,
@@ -502,13 +502,13 @@ fn a_special_mesh_file_mesh_is_picked_at_its_own_scale_not_the_parts_size() {
         let mesh = Ref::new(2);
         let mut child = Instance::new(mesh, "SpecialMesh", "Mesh");
         let properties = child.properties_mut();
-        properties.insert("MeshType".to_string(), Variant::Enum(5));
+        properties.insert("MeshType".into(), Variant::Enum(5));
         properties.insert(
-            "MeshId".to_string(),
+            "MeshId".into(),
             Variant::String("rbxassetid://7".to_string()),
         );
         properties.insert(
-            "Scale".to_string(),
+            "Scale".into(),
             Variant::Vector3(Vector3Data {
                 x: 2.0,
                 y: 2.0,

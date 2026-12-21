@@ -2,8 +2,6 @@
 //! its parent paints, its geometry kept in the parent's own units until the
 //! pixel box is known.
 
-use std::collections::BTreeMap;
-
 use rbx_dom::{
     Color3Data, ColorSequence, ColorSequenceKeypoint, NumberSequence, NumberSequenceKeypoint, Ref,
     Variant, WeakDom,
@@ -58,7 +56,7 @@ const MIN_SCALE: f32 = 0.001;
 /// write, so a zero can only be a class default filled in by a serializer
 /// that does not know the property, read as unset rather than as the
 /// thousandfold ramp the clamp would make of it.
-fn scale(properties: &BTreeMap<String, Variant>) -> f32 {
+fn scale(properties: &rbx_dom::Properties) -> f32 {
     match float(properties, "Scale", 1.0) {
         value if value > 0.0 => value.max(MIN_SCALE),
         _ => 1.0,

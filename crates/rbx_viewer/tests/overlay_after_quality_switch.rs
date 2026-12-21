@@ -26,7 +26,7 @@ fn place() -> WeakDom {
     let mut block = Instance::new(Ref::new(BLOCK), "Part", "Block");
     let properties = block.properties_mut();
     properties.insert(
-        "size".to_string(),
+        "size".into(),
         Variant::Vector3(Vector3Data {
             x: 4.0,
             y: 4.0,
@@ -34,7 +34,7 @@ fn place() -> WeakDom {
         }),
     );
     properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         Variant::CFrame(CFrameData {
             position: Vector3Data {
                 x: 0.0,
@@ -45,7 +45,7 @@ fn place() -> WeakDom {
         }),
     );
     properties.insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 {
             r: 20,
             g: 20,

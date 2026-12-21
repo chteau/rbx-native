@@ -3,7 +3,6 @@
 //! install's `content/fonts` that `RBX_STUDIO_FONTS` names. Roblox content,
 //! so it never lives in the repository and the test is ignored.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use rbx_dom::Variant;
@@ -46,14 +45,14 @@ fn label(
     automatic: u32,
     wrapped: bool,
     scaled: bool,
-) -> BTreeMap<String, Variant> {
-    BTreeMap::from([
-        ("Text".to_string(), Variant::String(text.to_string())),
-        ("Font".to_string(), Variant::Enum(font)),
-        ("TextSize".to_string(), Variant::Float32(size)),
-        ("AutomaticSize".to_string(), Variant::Enum(automatic)),
-        ("TextWrapped".to_string(), Variant::Bool(wrapped || scaled)),
-        ("TextScaled".to_string(), Variant::Bool(scaled)),
+) -> rbx_dom::Properties {
+    rbx_dom::Properties::from([
+        ("Text".into(), Variant::String(text.to_string())),
+        ("Font".into(), Variant::Enum(font)),
+        ("TextSize".into(), Variant::Float32(size)),
+        ("AutomaticSize".into(), Variant::Enum(automatic)),
+        ("TextWrapped".into(), Variant::Bool(wrapped || scaled)),
+        ("TextScaled".into(), Variant::Bool(scaled)),
     ])
 }
 

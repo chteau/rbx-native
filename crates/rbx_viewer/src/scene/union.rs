@@ -205,10 +205,7 @@ fn inline_key(raw: &[u8]) -> AssetRef {
 /// when it has neither a tree nor an `AssetId` to find one behind, the
 /// mesh Studio baked for it. An `IntersectOperation` draws its bake first:
 /// its tree holds the operands, which `csg::evaluate` would union.
-fn inline_document<'a>(
-    class: &str,
-    properties: &'a std::collections::BTreeMap<String, Variant>,
-) -> Option<&'a [u8]> {
+fn inline_document<'a>(class: &str, properties: &'a rbx_dom::Properties) -> Option<&'a [u8]> {
     if class == "IntersectOperation" {
         if let Some(bake) = baked::mesh_data(properties) {
             return Some(bake);
@@ -261,7 +258,7 @@ pub(crate) fn is_empty(dom: &WeakDom, database: &ReflectionDatabase, referent: R
 /// carved anywhere this can read. `known` keeps each bake's count by its
 /// bytes or asset, so the copies of one union decode it once.
 pub(crate) fn triangles(
-    properties: &std::collections::BTreeMap<String, Variant>,
+    properties: &rbx_dom::Properties,
     fetch: &mut dyn FnMut(&AssetRef) -> Option<Vec<u8>>,
     known: &mut HashMap<AssetRef, Option<u32>>,
 ) -> Option<u32> {

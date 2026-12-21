@@ -19,7 +19,7 @@ fn terrain_with(children: &[(&str, &[(&str, Variant)])]) -> WeakDom {
         for (name, value) in *properties {
             instance
                 .properties_mut()
-                .insert((*name).to_string(), value.clone());
+                .insert((*name).into(), value.clone());
         }
         dom.insert(instance);
         dom.set_parent(child, Some(terrain_ref));

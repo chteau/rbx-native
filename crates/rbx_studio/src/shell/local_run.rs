@@ -576,7 +576,7 @@ struct DrawnText;
 impl rbx_sim::gui::TextFitter for DrawnText {
     fn fit(
         &self,
-        properties: &std::collections::BTreeMap<String, Variant>,
+        properties: &rbx_dom::Properties,
         area: [f32; 2],
         scale: f32,
         size_bounds: Option<(f32, f32)>,
@@ -759,7 +759,7 @@ pub(in crate::shell) fn editable_bindings(dom: &WeakDom) -> Vec<Change> {
                 if shown.get(object) != Some(&version) {
                     out.push(Change::Property {
                         referent,
-                        name: name.clone(),
+                        name: name.to_string(),
                     });
                 }
             }

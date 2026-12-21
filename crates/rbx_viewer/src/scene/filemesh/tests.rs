@@ -51,11 +51,11 @@ fn a_mesh_part_reads_mesh_id_as_a_plain_string() {
     let mut instance = Instance::new(referent, "MeshPart", "Rock");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://42".to_string()),
     );
-    properties.insert("size".to_string(), vector3_variant(10.0, 10.0, 10.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(10.0, 10.0, 10.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -76,11 +76,11 @@ fn a_mesh_part_reads_mesh_id_wrapped_in_content() {
     let mut instance = Instance::new(referent, "MeshPart", "Rock");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::Content(rbx_dom::Content::Uri("rbxassetid://99".to_string())),
     );
-    properties.insert("size".to_string(), vector3_variant(10.0, 10.0, 10.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(10.0, 10.0, 10.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -98,13 +98,13 @@ fn a_mesh_part_with_an_empty_mesh_id_reads_mesh_content() {
     let referent = Ref::new(1);
     let mut instance = Instance::new(referent, "MeshPart", "Barrel");
     let properties = instance.properties_mut();
-    properties.insert("MeshId".to_string(), Variant::String(String::new()));
+    properties.insert("MeshId".into(), Variant::String(String::new()));
     properties.insert(
-        "MeshContent".to_string(),
+        "MeshContent".into(),
         Variant::Content(rbx_dom::Content::Uri("rbxassetid://77".to_string())),
     );
-    properties.insert("size".to_string(), vector3_variant(2.0, 3.0, 2.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(2.0, 3.0, 2.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -123,12 +123,12 @@ fn mesh_part_scale_fits_size_over_initial_size() {
     let mut instance = Instance::new(referent, "MeshPart", "Rock");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
-    properties.insert("size".to_string(), vector3_variant(20.0, 40.0, 60.0));
-    properties.insert("InitialSize".to_string(), vector3_variant(10.0, 10.0, 10.0));
-    properties.insert("CFrame".to_string(), cframe_at(5.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(20.0, 40.0, 60.0));
+    properties.insert("InitialSize".into(), vector3_variant(10.0, 10.0, 10.0));
+    properties.insert("CFrame".into(), cframe_at(5.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -158,11 +158,11 @@ fn mesh_part_without_initial_size_fits_the_meshs_own_bounds() {
     let mut instance = Instance::new(referent, "MeshPart", "Rock");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
-    properties.insert("size".to_string(), vector3_variant(4.0, 4.0, 4.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(4.0, 4.0, 4.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -185,22 +185,22 @@ fn a_special_mesh_child_reads_scale_and_offset_ignoring_the_parts_size() {
     let part_ref = Ref::new(1);
     let mut part = Instance::new(part_ref, "Part", "Part");
     part.properties_mut()
-        .insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
+        .insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
     part.properties_mut()
-        .insert("CFrame".to_string(), cframe_at(10.0, 0.0, 0.0));
+        .insert("CFrame".into(), cframe_at(10.0, 0.0, 0.0));
     dom.insert(part);
     dom.set_parent(part_ref, Some(workspace));
 
     let mesh_ref = Ref::new(2);
     let mut mesh_instance = Instance::new(mesh_ref, "SpecialMesh", "Mesh");
     let properties = mesh_instance.properties_mut();
-    properties.insert("MeshType".to_string(), Variant::Enum(FILE_MESH));
+    properties.insert("MeshType".into(), Variant::Enum(FILE_MESH));
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://7".to_string()),
     );
-    properties.insert("Scale".to_string(), vector3_variant(2.0, 2.0, 2.0));
-    properties.insert("Offset".to_string(), vector3_variant(0.0, 1.0, 0.0));
+    properties.insert("Scale".into(), vector3_variant(2.0, 2.0, 2.0));
+    properties.insert("Offset".into(), vector3_variant(0.0, 1.0, 0.0));
     dom.insert(mesh_instance);
     dom.set_parent(mesh_ref, Some(part_ref));
 
@@ -227,23 +227,23 @@ fn a_special_mesh_head_wears_its_makeup() {
     let part_ref = Ref::new(1);
     let mut head = Instance::new(part_ref, "Part", "Head");
     head.properties_mut()
-        .insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
+        .insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
     head.properties_mut()
-        .insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+        .insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(head);
     dom.set_parent(part_ref, Some(workspace));
     let mut mesh = Instance::new(Ref::new(2), "SpecialMesh", "Mesh");
     mesh.properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(FILE_MESH));
+        .insert("MeshType".into(), Variant::Enum(FILE_MESH));
     mesh.properties_mut().insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://7".to_string()),
     );
     dom.insert(mesh);
     dom.set_parent(Ref::new(2), Some(part_ref));
     let mut decal = Instance::new(Ref::new(3), "Decal", "Smile");
     decal.properties_mut().insert(
-        "Texture".to_string(),
+        "Texture".into(),
         Variant::String("rbxassetid://8".to_string()),
     );
     dom.insert(decal);
@@ -269,9 +269,9 @@ fn a_special_mesh_with_another_mesh_type_is_left_to_shape_resolve() {
     let part_ref = Ref::new(1);
     let mut part = Instance::new(part_ref, "Part", "Part");
     part.properties_mut()
-        .insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
+        .insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
     part.properties_mut()
-        .insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+        .insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(part);
     dom.set_parent(part_ref, Some(workspace));
 
@@ -280,7 +280,7 @@ fn a_special_mesh_with_another_mesh_type_is_left_to_shape_resolve() {
     // MeshType::Sphere, not FileMesh.
     mesh_instance
         .properties_mut()
-        .insert("MeshType".to_string(), Variant::Enum(3));
+        .insert("MeshType".into(), Variant::Enum(3));
     dom.insert(mesh_instance);
     dom.set_parent(mesh_ref, Some(part_ref));
 
@@ -296,9 +296,9 @@ fn an_empty_mesh_id_is_skipped_rather_than_producing_a_dangling_download() {
     let referent = Ref::new(1);
     let mut instance = Instance::new(referent, "MeshPart", "Rock");
     let properties = instance.properties_mut();
-    properties.insert("MeshId".to_string(), Variant::String(String::new()));
-    properties.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("MeshId".into(), Variant::String(String::new()));
+    properties.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -316,11 +316,11 @@ fn resolve_hides_only_referents_whose_mesh_actually_downloaded() {
         let mut instance = Instance::new(referent, "MeshPart", "Rock");
         let properties = instance.properties_mut();
         properties.insert(
-            "MeshId".to_string(),
+            "MeshId".into(),
             Variant::String(format!("rbxassetid://{mesh_id}")),
         );
-        properties.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-        properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+        properties.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+        properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
         dom.insert(instance);
         dom.set_parent(referent, Some(workspace));
     }
@@ -347,15 +347,15 @@ fn a_texture_that_failed_to_download_still_resolves_the_mesh_untextured() {
     let mut instance = Instance::new(referent, "MeshPart", "Rock");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://1".to_string()),
     );
     properties.insert(
-        "TextureID".to_string(),
+        "TextureID".into(),
         Variant::String("rbxassetid://2".to_string()),
     );
-    properties.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -384,13 +384,13 @@ fn a_force_field_mesh_part_is_capped_at_half_opaque_like_a_part() {
     let mut instance = Instance::new(referent, "MeshPart", "Shell");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://42".to_string()),
     );
     // 1584 is `Enum.Material.ForceField` (creator-docs' Material.yaml).
-    properties.insert("Material".to_string(), Variant::Enum(1584));
-    properties.insert("size".to_string(), vector3_variant(4.0, 4.0, 4.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("Material".into(), Variant::Enum(1584));
+    properties.insert("size".into(), vector3_variant(4.0, 4.0, 4.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 
@@ -418,19 +418,19 @@ fn a_textured_neon_mesh_part_is_plain_and_a_see_through_one_keeps_its_alpha() {
         let mut instance = Instance::new(referent, "MeshPart", "Flash");
         let properties = instance.properties_mut();
         properties.insert(
-            "MeshId".to_string(),
+            "MeshId".into(),
             Variant::String("rbxassetid://1".to_string()),
         );
         if texture {
             properties.insert(
-                "TextureID".to_string(),
+                "TextureID".into(),
                 Variant::String("rbxassetid://2".to_string()),
             );
         }
-        properties.insert("Material".to_string(), Variant::Enum(288));
-        properties.insert("Transparency".to_string(), Variant::Float32(transparency));
-        properties.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-        properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+        properties.insert("Material".into(), Variant::Enum(288));
+        properties.insert("Transparency".into(), Variant::Float32(transparency));
+        properties.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+        properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
         dom.insert(instance);
         dom.set_parent(referent, Some(workspace));
     }
@@ -466,7 +466,7 @@ fn only_an_r15_body_part_shows_its_colour_through_its_image() {
         if let Some(value) = rig_type {
             instance
                 .properties_mut()
-                .insert("RigType".to_string(), Variant::Enum(value));
+                .insert("RigType".into(), Variant::Enum(value));
         }
         dom.insert(instance);
         dom.set_parent(humanoid, Some(model));
@@ -488,15 +488,15 @@ fn only_an_r15_body_part_shows_its_colour_through_its_image() {
         let mut instance = Instance::new(referent, "MeshPart", name);
         let properties = instance.properties_mut();
         properties.insert(
-            "MeshId".to_string(),
+            "MeshId".into(),
             Variant::String("rbxassetid://1".to_string()),
         );
         properties.insert(
-            "TextureID".to_string(),
+            "TextureID".into(),
             Variant::String("rbxassetid://2".to_string()),
         );
-        properties.insert("size".to_string(), vector3_variant(1.0, 1.0, 1.0));
-        properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+        properties.insert("size".into(), vector3_variant(1.0, 1.0, 1.0));
+        properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
         dom.insert(instance);
         dom.set_parent(referent, Some(parent));
     }
@@ -631,15 +631,15 @@ fn a_mesh_part_draws_a_scripts_editable_mesh_and_image() {
     let mut instance = Instance::new(referent, "MeshPart", "Made");
     let properties = instance.properties_mut();
     properties.insert(
-        "MeshContent".to_string(),
+        "MeshContent".into(),
         Variant::Content(rbx_dom::Content::Object(mesh)),
     );
     properties.insert(
-        "TextureContent".to_string(),
+        "TextureContent".into(),
         Variant::Content(rbx_dom::Content::Object(image)),
     );
-    properties.insert("size".to_string(), vector3_variant(2.0, 3.0, 1.0));
-    properties.insert("CFrame".to_string(), cframe_at(0.0, 0.0, 0.0));
+    properties.insert("size".into(), vector3_variant(2.0, 3.0, 1.0));
+    properties.insert("CFrame".into(), cframe_at(0.0, 0.0, 0.0));
     dom.insert(instance);
     dom.set_parent(referent, Some(workspace));
 

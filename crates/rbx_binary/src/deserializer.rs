@@ -119,6 +119,7 @@ fn apply_properties(
         }
 
         let values = prop::decode(&header, referents.len(), shared);
+        let key = rbx_dom::PropName::from(header.name.as_str());
 
         for (referent, value) in referents.iter().zip(values) {
             let (Some(referent), Some(value)) = (referent, value) else {
@@ -131,7 +132,7 @@ fn apply_properties(
             match (header.name.as_str(), &value) {
                 (NAME_PROPERTY, Variant::String(name)) => instance.set_name(name.clone()),
                 _ => {
-                    instance.properties_mut().insert(header.name.clone(), value);
+                    instance.properties_mut().insert(key, value);
                 }
             }
         }

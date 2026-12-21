@@ -177,7 +177,7 @@ fn densified(dom: &WeakDom) -> Option<WeakDom> {
                     None => continue,
                 }
             };
-            copy.properties_mut().insert(key.clone(), value);
+            copy.properties_mut().insert(*key, value);
         }
         out.insert(copy);
     }
@@ -233,7 +233,7 @@ fn property_names(dom: &WeakDom, class: &plan::ClassPlan) -> BTreeSet<String> {
         .iter()
         .filter_map(|&referent| dom.get(referent))
         .flat_map(|instance| instance.properties().keys())
-        .cloned()
+        .map(|name| name.to_string())
         .collect();
     names.retain(|name| {
         !is_legacy_brick_color(dom, class, name)

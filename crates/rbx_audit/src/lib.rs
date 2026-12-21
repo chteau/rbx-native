@@ -382,7 +382,7 @@ pub fn slim_copy(dom: &WeakDom) -> WeakDom {
         let mut slim = Instance::new(r, instance.class(), instance.name());
         for key in ["Source", "RunContext"] {
             if let Some(value) = instance.properties().get(key) {
-                slim.properties_mut().insert(key.to_string(), value.clone());
+                slim.properties_mut().insert(key.into(), value.clone());
             }
         }
         copy.insert(slim);

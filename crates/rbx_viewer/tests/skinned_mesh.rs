@@ -175,25 +175,25 @@ fn insert_arm(dom: &mut WeakDom, base: u32) -> (Ref, Ref) {
     let mut upper = Instance::new(upper_ref, "MeshPart", "UpperArm");
     let properties = upper.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String(format!("rbxasset://{NATIVE_PATH}")),
     );
-    properties.insert("size".to_string(), vector3([1.0, 6.0, 0.2]));
-    properties.insert("InitialSize".to_string(), vector3([1.0, 6.0, 0.2]));
-    properties.insert("CFrame".to_string(), cframe([0.0; 3], IDENTITY));
-    properties.insert("Material".to_string(), Variant::Enum(SMOOTH_PLASTIC));
+    properties.insert("size".into(), vector3([1.0, 6.0, 0.2]));
+    properties.insert("InitialSize".into(), vector3([1.0, 6.0, 0.2]));
+    properties.insert("CFrame".into(), cframe([0.0; 3], IDENTITY));
+    properties.insert("Material".into(), Variant::Enum(SMOOTH_PLASTIC));
     properties.insert(
-        "Color3uint8".to_string(),
+        "Color3uint8".into(),
         Variant::Color3uint8 { r: 0, g: 255, b: 0 },
     );
     dom.insert(upper);
 
     let mut lower = Instance::new(lower_ref, "Part", "LowerArm");
     let properties = lower.properties_mut();
-    properties.insert("size".to_string(), vector3([1.0, 3.0, 0.2]));
-    properties.insert("CFrame".to_string(), cframe([0.0, -1.5, 0.0], IDENTITY));
-    properties.insert("Transparency".to_string(), Variant::Float32(1.0));
-    properties.insert("Material".to_string(), Variant::Enum(SMOOTH_PLASTIC));
+    properties.insert("size".into(), vector3([1.0, 3.0, 0.2]));
+    properties.insert("CFrame".into(), cframe([0.0, -1.5, 0.0], IDENTITY));
+    properties.insert("Transparency".into(), Variant::Float32(1.0));
+    properties.insert("Material".into(), Variant::Enum(SMOOTH_PLASTIC));
     dom.insert(lower);
 
     dom.set_parent(model, Some(Ref::new(WORKSPACE)));
@@ -371,9 +371,9 @@ fn a_rig_inserted_after_load_and_then_replaced_bends_each_time() {
     // the camera, out of every frame compared.
     let mut anchor = Instance::new(Ref::new(5), "Part", "Anchor");
     let properties = anchor.properties_mut();
-    properties.insert("size".to_string(), vector3([1.0; 3]));
-    properties.insert("CFrame".to_string(), cframe([0.0, 0.0, -100.0], IDENTITY));
-    properties.insert("Material".to_string(), Variant::Enum(SMOOTH_PLASTIC));
+    properties.insert("size".into(), vector3([1.0; 3]));
+    properties.insert("CFrame".into(), cframe([0.0, 0.0, -100.0], IDENTITY));
+    properties.insert("Material".into(), Variant::Enum(SMOOTH_PLASTIC));
     dom.insert(anchor);
     dom.set_parent(Ref::new(5), Some(Ref::new(WORKSPACE)));
     dom.take_changes();

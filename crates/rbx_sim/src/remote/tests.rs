@@ -624,7 +624,7 @@ fn hatted() -> WeakDom {
         .unwrap()
         .properties()
         .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
+        .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();
     for (key, value) in like_head {
         let _ = dom.set_property(handle, &key, value);

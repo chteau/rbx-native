@@ -118,7 +118,7 @@ pub fn slim_copy(dom: &WeakDom) -> WeakDom {
                     | Variant::Ref(_)
                     | Variant::Content(_)
             ) {
-                slim.properties_mut().insert(key.clone(), value.clone());
+                slim.properties_mut().insert(*key, value.clone());
             }
         }
         copy.insert(slim);

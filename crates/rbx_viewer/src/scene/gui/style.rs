@@ -14,9 +14,9 @@
 //! would reveal it survive into a place file, so here a matching rule always
 //! wins over the instance's stored value.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use rbx_dom::{Instance, Ref, Variant, WeakDom};
+use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use rbx_dom::style::{cascade, matcher};
@@ -38,7 +38,7 @@ const GUI_ROOT: &str = "GuiBase";
 /// `StyleLink` in it costs one walk of the tree and nothing more.
 pub(super) struct Styled<'db> {
     database: &'db ReflectionDatabase,
-    styled: HashMap<Ref, BTreeMap<String, Variant>>,
+    styled: HashMap<Ref, rbx_dom::Properties>,
 }
 
 impl<'db> Styled<'db> {
@@ -122,7 +122,7 @@ impl<'db> Styled<'db> {
     pub(super) fn properties_of<'a>(
         &'a self,
         instance: &'a rbx_dom::Instance,
-    ) -> &'a BTreeMap<String, Variant> {
+    ) -> &'a rbx_dom::Properties {
         self.styled
             .get(&instance.referent())
             .unwrap_or_else(|| instance.properties())
@@ -159,9 +159,7 @@ impl<'db> Styled<'db> {
             .entry(instance.referent())
             .or_insert_with(|| properties.clone());
         for (name, value) in missing {
-            filled
-                .entry(name.to_owned())
-                .or_insert_with(|| value.clone());
+            filled.entry(name.into()).or_insert_with(|| value.clone());
         }
     }
 
@@ -215,7 +213,7 @@ impl<'db> Styled<'db> {
                 self.styled
                     .entry(referent)
                     .or_insert_with(|| instance.properties().clone())
-                    .extend(rule.properties.iter().map(|(n, v)| (n.clone(), v.clone())));
+                    .extend(rule.properties.iter().map(|(n, v)| (n.into(), v.clone())));
             }
         }
     }

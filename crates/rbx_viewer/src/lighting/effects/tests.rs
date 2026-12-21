@@ -14,7 +14,7 @@ fn lighting_with(effects: &[(&str, &[(&str, Variant)])]) -> (WeakDom, Ref) {
         for (name, value) in *properties {
             instance
                 .properties_mut()
-                .insert((*name).to_string(), value.clone());
+                .insert((*name).into(), value.clone());
         }
         dom.insert(instance);
         dom.set_parent(child, Some(lighting_ref));

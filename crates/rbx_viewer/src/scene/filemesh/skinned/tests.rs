@@ -127,32 +127,20 @@ fn arm(scale: f32) -> WeakDom {
     let mut upper = Instance::new(UPPER, "MeshPart", "UpperArm");
     let properties = upper.properties_mut();
     properties.insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://7".to_string()),
     );
-    properties.insert(
-        "size".to_string(),
-        vector3(Vec3::new(0.5, 2.0, 0.25) * scale),
-    );
-    properties.insert(
-        "InitialSize".to_string(),
-        vector3(Vec3::new(0.5, 2.0, 0.25)),
-    );
-    properties.insert(
-        "CFrame".to_string(),
-        cframe(Vec3::new(0.0, 5.0, 0.0), IDENTITY),
-    );
+    properties.insert("size".into(), vector3(Vec3::new(0.5, 2.0, 0.25) * scale));
+    properties.insert("InitialSize".into(), vector3(Vec3::new(0.5, 2.0, 0.25)));
+    properties.insert("CFrame".into(), cframe(Vec3::new(0.0, 5.0, 0.0), IDENTITY));
     dom.insert(upper);
     dom.set_parent(UPPER, Some(MODEL));
 
     let mut lower = Instance::new(LOWER, "Part", "LowerArm");
     let properties = lower.properties_mut();
+    properties.insert("size".into(), vector3(Vec3::new(0.5, 1.0, 0.5) * scale));
     properties.insert(
-        "size".to_string(),
-        vector3(Vec3::new(0.5, 1.0, 0.5) * scale),
-    );
-    properties.insert(
-        "CFrame".to_string(),
+        "CFrame".into(),
         cframe(Vec3::new(0.0, 5.0 - 0.5 * scale, 0.0), IDENTITY),
     );
     dom.insert(lower);
@@ -179,7 +167,7 @@ fn bend(dom: &mut WeakDom, scale: f32) {
     dom.get_mut(LOWER)
         .unwrap()
         .properties_mut()
-        .insert("CFrame".to_string(), cframe(centre, QUARTER_Z));
+        .insert("CFrame".into(), cframe(centre, QUARTER_Z));
 }
 
 fn positions(mesh: &rbx_mesh::Mesh) -> Vec<Vec3> {
@@ -269,7 +257,7 @@ fn moving_the_whole_model_rigidly_leaves_the_skin_alone() {
     let mut resolved = resolved(&plan);
     for (referent, y) in [(UPPER, 5.0), (LOWER, 4.5)] {
         dom.get_mut(referent).unwrap().properties_mut().insert(
-            "CFrame".to_string(),
+            "CFrame".into(),
             cframe(Vec3::new(10.0, y + 3.0, -2.0), IDENTITY),
         );
         plan.poses.track(&dom, referent);
@@ -409,7 +397,7 @@ fn a_new_mesh_id_rebinds_under_a_key_of_its_own() {
     assert!(resolved.meshes.contains_key(&old));
 
     dom.get_mut(UPPER).unwrap().properties_mut().insert(
-        "MeshId".to_string(),
+        "MeshId".into(),
         Variant::String("rbxassetid://8".to_string()),
     );
     let bound = patch_in(&dom, &mut plan, &mut resolved, UPPER);
@@ -459,10 +447,8 @@ fn a_sibling_renamed_added_or_removed_rebinds_the_model() {
     // A part named for it added: bound again, and bent at once.
     let added = Ref::new(9);
     let mut part = Instance::new(added, "Part", "LowerArm");
-    part.properties_mut().insert(
-        "CFrame".to_string(),
-        cframe(Vec3::new(0.0, 4.5, 0.0), IDENTITY),
-    );
+    part.properties_mut()
+        .insert("CFrame".into(), cframe(Vec3::new(0.0, 4.5, 0.0), IDENTITY));
     dom.insert(part);
     dom.set_parent(added, Some(MODEL));
     assert_eq!(plan.poses.note(&dom, &database, added), vec![MODEL]);
@@ -530,10 +516,10 @@ fn a_place_saved_mid_pose_rests_where_its_joints_say() {
     let motor = Ref::new(10);
     let mut joint = Instance::new(motor, "Motor6D", "Elbow");
     let properties = joint.properties_mut();
-    properties.insert("Part0".to_string(), Variant::Ref(UPPER));
-    properties.insert("Part1".to_string(), Variant::Ref(LOWER));
-    properties.insert("C0".to_string(), cframe(Vec3::ZERO, IDENTITY));
-    properties.insert("C1".to_string(), cframe(Vec3::new(0.0, 0.5, 0.0), IDENTITY));
+    properties.insert("Part0".into(), Variant::Ref(UPPER));
+    properties.insert("Part1".into(), Variant::Ref(LOWER));
+    properties.insert("C0".into(), cframe(Vec3::ZERO, IDENTITY));
+    properties.insert("C1".into(), cframe(Vec3::new(0.0, 0.5, 0.0), IDENTITY));
     dom.insert(joint);
     dom.set_parent(motor, Some(UPPER));
 
@@ -591,7 +577,7 @@ fn dressed_arm() -> WeakDom {
         |referent: Ref, class: &str, name: &str, parent: Ref, props: Vec<(&str, Variant)>| {
             let mut instance = Instance::new(referent, class, name);
             for (key, value) in props {
-                instance.properties_mut().insert(key.to_string(), value);
+                instance.properties_mut().insert(key.into(), value);
             }
             dom.insert(instance);
             dom.set_parent(referent, Some(parent));
@@ -678,10 +664,10 @@ fn a_layered_garment_follows_the_part_it_wraps() {
     let rest = positions(rig.source());
 
     // Turn the lower arm a quarter about +Z around the elbow at (0, 5, 0).
-    dom.get_mut(LOWER).unwrap().properties_mut().insert(
-        "CFrame".to_string(),
-        cframe(Vec3::new(1.0, 5.0, 0.0), QUARTER_Z),
-    );
+    dom.get_mut(LOWER)
+        .unwrap()
+        .properties_mut()
+        .insert("CFrame".into(), cframe(Vec3::new(1.0, 5.0, 0.0), QUARTER_Z));
     plan.poses.track(&dom, LOWER);
     let posed = positions(&rig.pose(&plan.poses).expect("the lower arm moved"));
     // Handle-local (0.5, -2) hangs at the wrist: (x, y) → (−y, x) about the
@@ -719,13 +705,10 @@ fn a_part_turned_with_its_joint_rests_where_it_now_stands() {
     let elbow = Ref::new(5);
     let mut motor = Instance::new(elbow, "Motor6D", "Elbow");
     let properties = motor.properties_mut();
-    properties.insert("Part0".to_string(), Variant::Ref(UPPER));
-    properties.insert("Part1".to_string(), Variant::Ref(LOWER));
-    properties.insert(
-        "C0".to_string(),
-        cframe(Vec3::new(0.0, -0.5, 0.0), IDENTITY),
-    );
-    properties.insert("C1".to_string(), cframe(Vec3::ZERO, IDENTITY));
+    properties.insert("Part0".into(), Variant::Ref(UPPER));
+    properties.insert("Part1".into(), Variant::Ref(LOWER));
+    properties.insert("C0".into(), cframe(Vec3::new(0.0, -0.5, 0.0), IDENTITY));
+    properties.insert("C1".into(), cframe(Vec3::ZERO, IDENTITY));
     dom.insert(motor);
     dom.set_parent(elbow, Some(LOWER));
     let mut plan = planned(&dom);
@@ -740,9 +723,9 @@ fn a_part_turned_with_its_joint_rests_where_it_now_stands() {
     // joint's C1 with it, so the elbow stays put.
     let centre = Vec3::new(0.0, 4.5, 0.0);
     let lower = dom.get_mut(LOWER).unwrap().properties_mut();
-    lower.insert("CFrame".to_string(), cframe(centre, HALF_Y));
+    lower.insert("CFrame".into(), cframe(centre, HALF_Y));
     let motor = dom.get_mut(elbow).unwrap().properties_mut();
-    motor.insert("C1".to_string(), cframe(Vec3::ZERO, HALF_Y));
+    motor.insert("C1".into(), cframe(Vec3::ZERO, HALF_Y));
     poses.track(&dom, LOWER);
 
     assert_eq!(poses.rejoint(&dom, &database, elbow), Some(MODEL));

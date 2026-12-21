@@ -12,14 +12,14 @@ fn value(name: &str) -> u32 {
         .expect("the test names a real material")
 }
 
-fn part_with(properties: &[(&str, Variant)]) -> BTreeMap<String, Variant> {
+fn part_with(properties: &[(&str, Variant)]) -> rbx_dom::Properties {
     properties
         .iter()
-        .map(|(name, value)| (name.to_string(), value.clone()))
+        .map(|(name, value)| ((*name).into(), value.clone()))
         .collect()
 }
 
-fn material_of(name: &str) -> BTreeMap<String, Variant> {
+fn material_of(name: &str) -> rbx_dom::Properties {
     part_with(&[(MATERIAL_ENUM, Variant::Enum(value(name)))])
 }
 
@@ -34,7 +34,7 @@ fn service_dom(
     for (name, value) in properties {
         instance
             .properties_mut()
-            .insert(name.to_string(), value.clone());
+            .insert((*name).into(), value.clone());
     }
     dom.insert(instance);
     dom.set_parent(service, None);
@@ -45,7 +45,7 @@ fn service_dom(
         for (property, value) in properties {
             instance
                 .properties_mut()
-                .insert(property.to_string(), value.clone());
+                .insert((*property).into(), value.clone());
         }
         dom.insert(instance);
         dom.set_parent(child, Some(service));
@@ -58,7 +58,7 @@ fn built(dom: &WeakDom) -> Catalog {
     Catalog::new(dom, &ReflectionDatabase::embedded())
 }
 
-fn slot(catalog: &mut Catalog, properties: &BTreeMap<String, Variant>) -> Slot {
+fn slot(catalog: &mut Catalog, properties: &rbx_dom::Properties) -> Slot {
     catalog.slot_for(properties, &ReflectionDatabase::embedded())
 }
 
@@ -194,7 +194,7 @@ fn a_part_naming_a_variant_is_drawn_with_it() {
 
     let mut properties = material_of("Rock");
     properties.insert(
-        "MaterialVariantSerialized".to_string(),
+        "MaterialVariantSerialized".into(),
         Variant::String("HyperRealisticGrayRock 1".to_string()),
     );
     let slot = slot(&mut catalog, &properties);
@@ -390,7 +390,7 @@ fn a_part_naming_a_missing_variant_falls_back_to_the_substitution() {
     let mut catalog = built(&dom);
     let mut properties = material_of("Rock");
     properties.insert(
-        "MaterialVariantSerialized".to_string(),
+        "MaterialVariantSerialized".into(),
         Variant::String("Missing".to_string()),
     );
 
