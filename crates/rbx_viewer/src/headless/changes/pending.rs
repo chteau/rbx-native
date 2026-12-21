@@ -354,10 +354,7 @@ impl Patcher<'_> {
             // asking now is what makes it land.
             self.loaded.resolve_gui_images(self.resident);
             self.loaded.resolve_fonts(self.resident);
-            let world = self.loaded.world();
-            self.offscreen.with_renderer(|renderer, device, queue| {
-                renderer.refresh_gui(device, queue, world)
-            });
+            *self.gui_owed = true;
         }
         if self.pending.clothing {
             // The decals and the composites are joined from the plan and the
