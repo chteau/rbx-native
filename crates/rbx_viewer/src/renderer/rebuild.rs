@@ -31,6 +31,33 @@ use super::translucent::Translucent;
 use super::{highlight, lighting, shadow, Renderer, World};
 
 impl Renderer {
+    /// How many material layers the texture arrays hold: an instance on a
+    /// layer past this samples nothing.
+    pub(crate) fn material_layers(&self) -> usize {
+        self.materials.layers()
+    }
+
+    /// Brings the material arrays in line with `catalog` alone, for an edit
+    /// that named a material the place had not used: every layer already
+    /// held is copied across on the GPU, so this costs one layer's upload,
+    /// not the rebuild of the whole scene.
+    pub(crate) fn hold_materials(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        catalog: &crate::scene::Catalog,
+    ) {
+        if !self.materials.holds(catalog) {
+            self.materials = self.materials.rebuilt(
+                device,
+                queue,
+                &self.material_layout,
+                catalog,
+                &self.quality,
+            );
+        }
+    }
+
     /// Rebuilds every scene-derived piece of GPU state from `world`, at the
     /// quality level already set, keeping everything [`Renderer::new`] would
     /// have built identically, see the module doc for which is which. Mirrors

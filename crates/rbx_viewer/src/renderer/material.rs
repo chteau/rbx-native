@@ -173,6 +173,10 @@ impl Materials {
                 == Some(crate::gpu::material_resolution())
     }
 
+    pub(super) fn layers(&self) -> usize {
+        self.maps.len()
+    }
+
     /// Re-views the packs at the new texture cap and rebuilds the sampler at the
     /// new anisotropy. No layer is resampled and nothing is uploaded: the cap is
     /// the mip level the array is read from.

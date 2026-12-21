@@ -607,6 +607,8 @@ impl Gui {
                     _ => {}
                 }
                 let Some(box_) = self.focus else {
+                    // Roblox's menu takes Escape: the game sees it processed.
+                    out.processed |= code == "Escape";
                     // Enter clicks what UI navigation selected (see
                     // `input.luau`'s `navigate`).
                     if *down && matches!(code.as_str(), "Return" | "KeypadEnter") {

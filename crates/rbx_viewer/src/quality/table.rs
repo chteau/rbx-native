@@ -364,6 +364,17 @@ pub(super) fn profile(level: u8, ends: &[u8; 7]) -> QualityProfile {
     }
 }
 
+/// Whether two levels cost the GPU the same, as far as the frame rate can
+/// tell: the same profile once the environment's specular share, a uniform
+/// that ramps level by level inside a band for free, is set aside.
+pub(super) fn same_cost(a: u8, b: u8) -> bool {
+    let costed = |level| QualityProfile {
+        env_specular: 0.0,
+        ..profile(level, &TUNED_BAND_ENDS)
+    };
+    costed(a) == costed(b)
+}
+
 /// The level that is `QualityProfile::low_end`. Roblox documents nothing of
 /// what its level 1 drops; these cuts are this renderer's own, for a GPU
 /// that misses the frame rate even at level 2.

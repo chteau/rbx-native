@@ -321,3 +321,54 @@ fn a_limb_arriving_after_its_shirt_landed_wears_the_shirt() {
     settle(&mut headless);
     assert!(wears_shirt(&headless), "the torso came in bare");
 }
+
+/// A crowd of dressed characters spawning owes a clothing join on nearly
+/// every batch, and each join is the whole place's resolve and upload: run
+/// back to back they held the render thread for seconds. Right after a
+/// heavy one the next waits its rest out, then the next tick does it.
+#[test]
+fn a_clothing_join_right_after_a_heavy_one_waits_its_turn() {
+    let mut dom = WeakDom::new();
+    dom.insert(Instance::new(Ref::new(1), "Workspace", "Workspace"));
+    dom.set_parent(Ref::new(1), None);
+    dom.insert(part(9, "Floor"));
+    dom.set_parent(Ref::new(9), Some(Ref::new(1)));
+    let mut headless = noop_headless();
+    headless.toggles.textures = true;
+    headless.resident = Resident::fed_by(std::sync::Arc::new(Templates));
+    headless.reload(&dom).expect("reloads");
+    settle(&mut headless);
+    dom.insert(Instance::new(Ref::new(2), "Model", "Npc"));
+    dom.set_parent(Ref::new(2), Some(Ref::new(1)));
+    let mut shirt = Instance::new(Ref::new(3), "Shirt", "Shirt");
+    shirt.properties_mut().insert(
+        "ShirtTemplate".into(),
+        rbx_dom::Variant::String("rbxassetid://500".into()),
+    );
+    dom.insert(shirt);
+    dom.set_parent(Ref::new(3), Some(Ref::new(2)));
+    headless
+        .apply_changes(&dom, &[rbx_dom::Change::Added(Ref::new(2))])
+        .expect("patches");
+    settle(&mut headless);
+
+    // The last swap-in just took a second.
+    headless.swap_cost = std::time::Duration::from_secs(1);
+    headless.swapped = std::time::Instant::now();
+    dom.insert(part(4, "Torso"));
+    dom.set_parent(Ref::new(4), Some(Ref::new(2)));
+    headless
+        .apply_changes(&dom, &[rbx_dom::Change::Added(Ref::new(4))])
+        .expect("patches");
+    assert!(!wears_shirt(&headless), "joined during the rest");
+    assert!(
+        headless.assets_in_flight() > 0,
+        "the owed join is forgotten"
+    );
+
+    headless.swapped = std::time::Instant::now() - std::time::Duration::from_secs(9);
+    assert!(headless.swap_assets(), "the rested join did not run");
+    assert!(wears_shirt(&headless), "the torso came in bare");
+    settle(&mut headless);
+    assert!(!headless.clothing_owed);
+}

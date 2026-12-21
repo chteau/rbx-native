@@ -21,7 +21,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::table::LOW_END;
+use super::table::{same_cost, LOW_END};
 use super::{QualityLevel, LOW_END_SCALE};
 
 /// Frames measured before the first decision. The level starts at the top and
@@ -63,6 +63,19 @@ const UP_AFTER: Duration = Duration::from_secs(3);
 /// back and forth every few seconds, and a quality level that flickers reads as
 /// a bug rather than as a compromise.
 const HOLD_AFTER_DOWN: Duration = Duration::from_secs(5);
+/// What every change of profile a descent crosses has to buy, as a share of
+/// what frames cost where it began. A frame slow for a reason the level does
+/// not touch (the game's own scripts, a burst of asset landings, the
+/// renderer's CPU side) costs the same at every level, and lowering the
+/// picture for it is detail lost for nothing.
+const MIN_GAIN: f32 = 0.04;
+/// Never asked for more than this, however many profiles a descent crosses.
+const MOST_GAIN: f32 = 0.5;
+/// How long a level a descent proved useless below stays the floor, doubled
+/// every time the next try proves the same, up to `LONGEST_FLOOR`: a scene
+/// can turn GPU-bound later, but probing every few seconds would flicker.
+const FLOOR_HOLD: Duration = Duration::from_secs(30);
+const LONGEST_FLOOR: Duration = Duration::from_secs(300);
 /// Same clamps as the frame budget elsewhere: keeps the arithmetic clear of zero
 /// and of infinity when a caller passes a rate a display never had.
 const TARGET_HZ: (f32, f32) = (1.0, 1000.0);
@@ -90,6 +103,14 @@ pub struct FrameRateManager {
     hold: Duration,
     /// A level not yet handed to [`FrameRateManager::changed`].
     pending: Option<u8>,
+    /// Where the current run of steps down began, and what frames cost
+    /// there: what every profile it crosses is judged against.
+    descent: Option<(u8, Duration)>,
+    /// The lowest level allowed while `floor_left` lasts, and how long the
+    /// next floor will last.
+    floor: u8,
+    floor_left: Duration,
+    floor_for: Duration,
 }
 
 impl FrameRateManager {
@@ -114,6 +135,10 @@ impl FrameRateManager {
             under: Duration::ZERO,
             hold: Duration::ZERO,
             pending: None,
+            descent: None,
+            floor: QualityLevel::MIN,
+            floor_left: Duration::ZERO,
+            floor_for: FLOOR_HOLD,
         }
     }
 
@@ -122,6 +147,10 @@ impl FrameRateManager {
     pub fn record(&mut self, frame: Duration) {
         self.push(frame);
         self.hold = self.hold.saturating_sub(frame);
+        self.floor_left = self.floor_left.saturating_sub(frame);
+        if self.floor_left.is_zero() {
+            self.floor = QualityLevel::MIN;
+        }
         if self.skip > 0 {
             self.skip -= 1;
             return;
@@ -134,12 +163,22 @@ impl FrameRateManager {
         } else if average <= self.budget.mul_f32(self.under_budget()) {
             self.under += frame;
             self.over = Duration::ZERO;
+            self.descent = None;
         } else {
             self.over = Duration::ZERO;
             self.under = Duration::ZERO;
+            self.descent = None;
         }
 
         if self.over >= DOWN_AFTER {
+            if !self.paid_off(average) {
+                return;
+            }
+            if self.level <= self.floor {
+                self.over = Duration::ZERO;
+                return;
+            }
+            self.descent.get_or_insert((self.level, average));
             let leap = average > self.budget.mul_f32(LEAP_DOWN_BUDGET)
                 && self.window.len() >= LEAP_DOWN_FRAMES;
             self.step(if leap { -LEAP_LEVELS } else { -1 });
@@ -169,6 +208,32 @@ impl FrameRateManager {
         }
     }
 
+    /// Whether the descent under way has bought what the profiles it crossed
+    /// should have. When it has not, the level goes back to where it began,
+    /// which becomes the floor for a while: answers `false` then.
+    fn paid_off(&mut self, average: Duration) -> bool {
+        let Some((from, cost)) = self.descent else {
+            return true;
+        };
+        let crossed = (self.level..from)
+            .filter(|level| !same_cost(*level, level + 1))
+            .count();
+        if crossed == 0 {
+            return true;
+        }
+        let wanted = (MIN_GAIN * crossed as f32).min(MOST_GAIN);
+        if average <= cost.mul_f32(1.0 - wanted) {
+            return true;
+        }
+
+        self.descent = None;
+        self.floor = from;
+        self.floor_left = self.floor_for;
+        self.floor_for = (self.floor_for * 2).min(LONGEST_FLOOR);
+        self.step(i16::from(from) - i16::from(self.level));
+        false
+    }
+
     /// The new level, once, if the last frames moved it. Taken rather than
     /// peeked: the host switches its renderer on the answer, and doing that twice
     /// for one decision pays the switch twice over.
@@ -195,8 +260,13 @@ impl FrameRateManager {
     /// Moves the level by `by`, clamped, and forgets the history: frames drawn
     /// at the level just left describe a renderer that no longer exists.
     fn step(&mut self, by: i16) {
-        let next = (i16::from(self.level) + by)
-            .clamp(i16::from(QualityLevel::MIN), i16::from(QualityLevel::MAX));
+        let lowest = if by < 0 {
+            self.floor
+        } else {
+            QualityLevel::MIN
+        };
+        let next =
+            (i16::from(self.level) + by).clamp(i16::from(lowest), i16::from(QualityLevel::MAX));
         let next = u8::try_from(next).unwrap_or(QualityLevel::MIN);
 
         self.window.clear();

@@ -51,6 +51,12 @@ impl Shell {
         })
     }
 
+    /// The last run is still shutting down: a start asked for now would be
+    /// refused.
+    pub(in crate::shell) fn local_run_stopping(&self) -> bool {
+        self.play.live.local.stopping
+    }
+
     /// Play's players are still on their way in.
     pub(in crate::shell) fn local_run_joining(&self) -> bool {
         self.play

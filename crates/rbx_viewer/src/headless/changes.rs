@@ -23,7 +23,6 @@ use crate::changes::{fold, holds_gui, Applied, Known, Rebuild, Role, Roles, Touc
 use crate::load::{Loaded, Resident, Toggles};
 use crate::scene::{descendants_of, Bounds, PartSync};
 use crate::textures;
-use crate::view::View;
 use pending::Pending;
 
 impl Headless {
@@ -45,7 +44,9 @@ impl Headless {
     /// before hitting such a change is simply overtaken by the rebuild.
     pub fn apply_changes(&mut self, dom: &WeakDom, changes: &[Change]) -> Result<Applied, String> {
         let touched = fold(changes);
-        let known_layers = self.loaded.scene().materials().layers();
+        let known_layers = self
+            .offscreen
+            .with_renderer(|renderer, _, _| renderer.material_layers());
         let mut patcher = Patcher {
             dom,
             database: &self.database,
@@ -55,13 +56,14 @@ impl Headless {
             landed: &mut self.landed,
             offscreen: &mut self.offscreen,
             toggles: self.toggles,
-            view: &self.view,
             known_layers,
             gui_owed: &mut self.gui_owed,
+            clothing_owed: &mut self.clothing_owed,
             pending: Pending::default(),
         };
         match patcher.run(&touched) {
             Ok(bounds) => {
+                self.redress();
                 if let Some(bounds) = bounds {
                     // The controller reads these every tick; unlike a reload,
                     // nothing about the camera is started over for them.
@@ -91,7 +93,6 @@ struct Patcher<'a> {
     resident: &'a mut Resident,
     offscreen: &'a mut Offscreen,
     toggles: Toggles,
-    view: &'a View,
     /// Assets the next swap-in folds into the picture: where an edit names
     /// one the session already holds, it is filed here as if it had just
     /// landed, since no fetch will ever land it.
@@ -103,6 +104,8 @@ struct Patcher<'a> {
     known_layers: usize,
     /// Set where the GUI passes are owed a rebuild, see `Headless::gui_owed`.
     gui_owed: &'a mut bool,
+    /// Set where clothing is owed a join, see `Headless::clothing_owed`.
+    clothing_owed: &'a mut bool,
     pending: Pending,
 }
 
@@ -414,13 +417,19 @@ impl Patcher<'_> {
     /// Re-derives one part and rewrites its records; with `with_children`,
     /// re-reads everything drawn on, at or from it as well.
     fn sync_part(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
-        let sync = self.loaded.scene_mut().resync_part(
-            self.dom,
-            self.database,
-            referent,
-            self.known_layers,
-            &self.resident.unions,
-        )?;
+        let sync = match self.resync_part(referent) {
+            // A material the place had not used yet: the arrays take one
+            // more layer, rather than the whole scene being rebuilt for it.
+            Err(Rebuild::Asset) if self.loaded.scene().materials().layers() > self.known_layers => {
+                let catalog = self.loaded.scene().materials();
+                self.known_layers = self.offscreen.with_renderer(|renderer, device, queue| {
+                    renderer.hold_materials(device, queue, catalog);
+                    renderer.material_layers()
+                });
+                self.resync_part(referent)?
+            }
+            sync => sync?,
+        };
         if !self.render_part(referent, &sync) {
             return Err(Rebuild::Asset);
         }
@@ -647,6 +656,16 @@ impl Patcher<'_> {
         self.offscreen.with_renderer(|renderer, device, queue| {
             renderer.sync_part(device, queue, resolved, referent, sync)
         })
+    }
+
+    fn resync_part(&mut self, referent: Ref) -> Result<PartSync, Rebuild> {
+        self.loaded.scene_mut().resync_part(
+            self.dom,
+            self.database,
+            referent,
+            self.known_layers,
+            &self.resident.unions,
+        )
     }
 
     /// Re-projects one `Decal`/`Texture` onto its part as the scene now
