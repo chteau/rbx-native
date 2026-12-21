@@ -1002,6 +1002,9 @@ struct Place {
     /// lazily on first use, since the Explorer's own tints are baked in by
     /// `Explorer::from_dom` from the moment the window opens.
     folder_colors: FolderColors,
+    /// The Output warning for the asset ids [`load_viewed`] brought into
+    /// line with their `Content` twins, when it had to.
+    repaired: Option<String>,
 }
 
 /// The design system's own fonts, shipped with the editor (OFL, see the
@@ -1061,8 +1064,9 @@ fn load_viewed(
             Format::Xml => "XML",
         }
     ));
-    let mut dom = rbx_viewer::read_place(path)?;
+    let (mut dom, repaired) = rbx_viewer::read_place_repairing(path)?;
     camera::ensure(&mut dom);
+    let repaired = twins_repaired(&dom, &repaired);
     let database = ReflectionDatabase::embedded();
 
     let mut folder_colors = FolderColors::load();
@@ -1084,7 +1088,22 @@ fn load_viewed(
         path: path.to_path_buf(),
         format,
         folder_colors,
+        repaired,
     })
+}
+
+/// Studio refuses a place whose ContentId and `Content` twin hold different
+/// values ("Content property conflict"), one an older build of ours could
+/// save. `rbx_viewer` brings them into line on open, so saving or publishing
+/// fixes the place; this is the one Output warning saying so, naming the
+/// first instance.
+fn twins_repaired(dom: &WeakDom, fixed: &[(Ref, String)]) -> Option<String> {
+    let (first, property) = fixed.first()?;
+    Some(t!(
+        "misc6-twins-repaired",
+        count = fixed.len(),
+        first = format!("{}.{property}", rbx_audit::full_name(dom, *first))
+    ))
 }
 
 /// `wanted` centred on the primary screen's work area and no bigger than

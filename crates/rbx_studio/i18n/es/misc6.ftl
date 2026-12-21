@@ -79,3 +79,4 @@ misc6-pivot-snap-off-tooltip = Ajuste (desactivado) — el pivote salta a esquin
 misc6-pivot-reset = Restablecer
 misc6-pivot-nothing = selecciona una pieza o un modelo
 misc6-pivot-reset-tooltip = Restablecer — el pivote vuelve al centro del cuadro delimitador
+misc6-twins-repaired = Se corrigieron { $count } ids de asset que no coincidían con su gemelo Content (Studio no abre un lugar así), el primero { $first }. Guarda o publica para conservar la corrección.

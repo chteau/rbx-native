@@ -25,6 +25,7 @@ instance it's about.
 | | An id the asset service refuses (moderated, or not shared with anyone). | warning |
 | | An empty id where the class needs one: a `MeshPart`'s mesh, a `SpecialMesh` of type `FileMesh`, an `Animation`. | warning |
 | | An empty `Sound.SoundId`, `Decal.Texture` or `Texture.Texture` (often filled in by a script, so only a note). | info |
+| | A legacy id and its `Content` twin naming different assets (`TextureID` and `TextureContent`), which Studio refuses to open. Shown once with the count; saving and publishing already write the `Content` one to both. | warning |
 | `assets-not-checked` | Asset ids the asset service couldn't be asked about, because you're offline. Shown once with the count; run the check again online. | info |
 | `deprecated-api` | `wait`, `spawn`, `delay` (use the `task` library), `Instance.new(class, parent)` (set `Parent` last), `:connect` / `:disconnect`, `game.Workspace` (use `workspace`), and methods the API dump tags `Deprecated`, like `FindPartOnRay` or `SetPrimaryPartCFrame`. | info |
 | `unanchored-parts` | Unanchored parts in the Workspace that aren't welded or constrained to an anchored part and aren't held by a mover, so they fall when the game starts. One finding per top-level model with the count. | warning |

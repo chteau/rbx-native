@@ -602,6 +602,7 @@ impl Shell {
             path,
             format: self.format,
             folder_colors: self.folder_colors.clone(),
+            repaired: None,
         };
         let boot = crate::fresh_boot();
         let settings = crate::settings::Settings {

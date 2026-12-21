@@ -61,6 +61,7 @@ impl ReflectionDatabase {
                 },
             };
             let _ = ACTIVE.set(active);
+            rbx_dom::twin::set_twin_rule(|class, name| Self::shared().twin_of(class, name));
             database
         })
     }

@@ -64,6 +64,11 @@ pub(super) fn write_item<'a>(
         }
         let name = name.as_str();
         let saved = db.saved_type(instance.class(), name);
+        // Studio refuses a file whose ContentId and `Content` twin disagree.
+        if let Some(agreed) = db.agreed_twin_value(instance, name, prop_value) {
+            value::encode(writer, name, &agreed, saved)?;
+            continue;
+        }
         if let Some((blob, refs)) = attr_refs::split(name, prop_value) {
             value::encode(writer, name, &blob, saved)?;
             for (name, target) in refs {

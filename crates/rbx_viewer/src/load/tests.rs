@@ -610,3 +610,22 @@ fn a_family_nobody_has_is_a_missing_font() {
         vec![crate::fonts::Face::named("Gone", 400, false)]
     );
 }
+
+/// A place an older build saved with `TextureID` and `TextureContent`
+/// naming different assets, which Studio refuses: it opens with the two in
+/// line (the `Content` half winning) and says which instance it fixed.
+#[test]
+fn disagreeing_content_twins_are_brought_into_line_on_open() {
+    let xml = r#"<roblox version="4"><Item class="Workspace" referent="RBX0"><Properties><string name="Name">Workspace</string></Properties><Item class="MeshPart" referent="RBX1"><Properties><string name="Name">Trunk</string><Content name="TextureID"><url>rbxassetid://1</url></Content><Content name="TextureContent"><uri>rbxassetid://2</uri></Content></Properties></Item></Item></roblox>"#;
+    let (dom, repaired) = super::parse(xml.as_bytes(), std::path::Path::new("t.rbxlx")).unwrap();
+    assert_eq!(repaired.len(), 1);
+    assert_eq!(repaired[0].1, "TextureID");
+    let props = dom.get(repaired[0].0).unwrap().properties();
+    let uri = |name: &str| match props.get(name) {
+        Some(rbx_dom::Variant::String(s)) => s.clone(),
+        Some(rbx_dom::Variant::Content(rbx_dom::Content::Uri(s))) => s.clone(),
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(uri("TextureID"), "rbxassetid://2");
+    assert_eq!(uri("TextureContent"), "rbxassetid://2");
+}

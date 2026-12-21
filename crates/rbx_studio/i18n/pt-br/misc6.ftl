@@ -79,3 +79,4 @@ misc6-pivot-snap-off-tooltip = Ajuste (desligado) — o pivô salta para cantos,
 misc6-pivot-reset = Redefinir
 misc6-pivot-nothing = selecione uma parte ou um modelo
 misc6-pivot-reset-tooltip = Redefinir — o pivô volta ao centro da caixa delimitadora
+misc6-twins-repaired = { $count } ids de asset não batiam com o gêmeo Content (o Studio não abre um lugar assim) e foram corrigidos, o primeiro { $first }. Salve ou publique para manter a correção.

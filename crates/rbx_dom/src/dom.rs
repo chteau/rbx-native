@@ -113,7 +113,33 @@ impl WeakDom {
                 name: name.to_string(),
             });
         }
+        self.sync_twin(referent, name);
         Ok(old)
+    }
+
+    /// Carries a write to one half of a ContentId twin pair over to the
+    /// other half `referent` holds (see [`crate::twin`]), so no edit path
+    /// can leave the two disagreeing. A half it doesn't hold stays out.
+    fn sync_twin(&mut self, referent: Ref, name: &str) {
+        let Some(instance) =
+            (self.instances.get(&referent)).or_else(|| self.destroyed.get(&referent))
+        else {
+            return;
+        };
+        let properties = instance.properties();
+        let Some(uri) = properties.get(name).and_then(crate::twin::twin_uri) else {
+            return;
+        };
+        let Some(twin) = crate::twin::twin_of(instance.class(), name) else {
+            return;
+        };
+        let Some(held) = properties.get(twin.as_str()) else {
+            return;
+        };
+        if crate::twin::twin_uri(held).is_some_and(|other| other != uri) {
+            let value = crate::twin::twin_shaped(held, uri);
+            let _ = self.set_property(referent, &twin, value);
+        }
     }
 
     /// Deletes a single property, returning the value it held (if any). An absent

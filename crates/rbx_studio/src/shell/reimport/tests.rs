@@ -225,3 +225,43 @@ fn the_device_map_round_trips_and_guards_the_rows() {
     assert!(!part.model && !part.configured, "Reimport is a Model's");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Roblox's model of a file now holds only the `Content` halves
+/// (`MeshContent`, `TextureContent`). Merged onto a part that also holds the
+/// legacy ids, those used to keep the old values, and Studio refused the
+/// published place ("Content property conflict"). Both halves now follow.
+#[test]
+fn a_reimport_moves_both_halves_of_each_asset() {
+    let database = &rbx_reflection::ReflectionDatabase::embedded();
+    let uri = |s: &str| Variant::Content(Content::Uri(s.into()));
+    let string = |s: &str| Variant::String(s.into());
+    let (mut dom, model) = placed();
+    let body = child(&dom, model, "Body");
+    let _ = dom.set_property(body, "MeshId", string("rbxassetid://1"));
+    let _ = dom.set_property(body, "MeshContent", uri("rbxassetid://1"));
+    let _ = dom.set_property(body, "TextureID", string("rbxassetid://7"));
+    let _ = dom.set_property(body, "TextureContent", uri("rbxassetid://7"));
+
+    let mut fresh = WeakDom::new();
+    let incoming = fresh.new_instance("Model", "Model", None);
+    let part = fresh.new_instance("MeshPart", "Body", Some(incoming));
+    let _ = fresh.set_property(part, "MeshContent", uri("rbxassetid://11"));
+    let _ = fresh.set_property(part, "TextureContent", uri("rbxassetid://12"));
+    let _ = fresh.set_property(part, "CFrame", at(0.0));
+    let _ = fresh.set_property(incoming, "WorldPivot", at(0.0));
+
+    reimport(&mut dom, database, model, &fresh).unwrap();
+    assert_eq!(prop(&dom, body, "MeshId"), Some(&string("rbxassetid://11")));
+    assert_eq!(
+        prop(&dom, body, "MeshContent"),
+        Some(&uri("rbxassetid://11"))
+    );
+    assert_eq!(
+        prop(&dom, body, "TextureID"),
+        Some(&string("rbxassetid://12"))
+    );
+    assert_eq!(
+        prop(&dom, body, "TextureContent"),
+        Some(&uri("rbxassetid://12"))
+    );
+}
