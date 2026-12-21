@@ -163,12 +163,12 @@ PLAY_SERVER = {
 local part = Instance.new("Part")
 part.Size, part.Position, part.Anchored = Vector3.new(2, 2, 2), Vector3.new(500, 100, 500), false
 part.Parent = workspace
-local started = os.clock()
 task.wait(1)
-local elapsed = os.clock() - started
--- Gravity as each engine applied it, rounded so frame timing doesn't count.
-p("fall_g", math.floor(2 * (100 - part.Position.Y) / elapsed ^ 2 / 10 + 0.5) * 10)
-p("velocity_g", math.floor(-part.AssemblyLinearVelocity.Y / elapsed / 10 + 0.5) * 10)
+-- Gravity from the motion itself (v^2 = 2 g h), so how far the simulation
+-- got in that second doesn't count, only how it moves.
+local fall, speed = 100 - part.Position.Y, -part.AssemblyLinearVelocity.Y
+p("falling", fall > 1, speed > 1)
+p("g_from_motion", fall > 1 and math.floor(speed ^ 2 / (2 * fall) / 10 + 0.5) * 10)
 p("gravity", workspace.Gravity)
 part:Destroy()
 """,

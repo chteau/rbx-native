@@ -547,6 +547,7 @@ def write_scripts(run_dir):
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", choices=("lighting", "perf", "behaviour"), action="append", help="run only this probe (repeatable)")
     parser.add_argument("--scenes", nargs="+", help="only these scene or probe names")
