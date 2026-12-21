@@ -592,6 +592,9 @@ fn from_special_mesh_child(
 
     // The part's material, not the mesh's: a SpecialMesh has none.
     let material = materials.slot_for(part.properties(), database);
+    // A SpecialMesh has no Transparency of its own: the part it hangs under
+    // owns both properties.
+    let alpha = super::alpha(part.properties(), material.kind);
 
     Some(Entry {
         referent,
@@ -603,10 +606,8 @@ fn from_special_mesh_child(
         fit,
         color,
         tint,
-        backing: Backing::Image,
-        // A SpecialMesh has no Transparency of its own: the part it hangs under
-        // owns both properties.
-        alpha: super::alpha(part.properties(), material.kind),
+        backing: Backing::of_special_mesh(dom, database, referent, alpha),
+        alpha,
         reflectance: super::number(part.properties().get("Reflectance")).clamp(0.0, 1.0),
         casts_shadow: super::casts_shadow(part.properties()),
         dressing: None,
@@ -626,17 +627,19 @@ fn vector3(value: Option<&Variant>, default: Vec3) -> Vec3 {
 /// Reads a `MeshId`/`TextureID`/`TextureId` property, empty references included
 /// as `None` since Roblox uses the empty string for "no asset".
 /// What a textured mesh shows where its image is see-through, measured in
-/// Studio 0.748 with the same images on MeshParts in and out of rigs.
+/// Studio 0.748 with the same images on MeshParts in and out of rigs, and in
+/// Studio 0.751 with a dynamic head's `SpecialMesh` form in and out of an R6
+/// rig.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backing {
-    /// The image's own alpha is kept: a SpecialMesh, and a see-through
-    /// MeshPart, whose texels with no alpha vanish once Transparency is
-    /// above 0.
+    /// The image's own alpha is kept: a see-through part, whose texels with
+    /// no alpha vanish once Transparency is above 0.
     Image,
     /// The part's colour: an opaque R15 body part, the way a Rig Builder
-    /// rig's head draws its face over the grey skin.
+    /// rig's head draws its face over the grey skin, and an R6 character's
+    /// `SpecialMesh` head.
     Color,
-    /// Nothing: any other opaque MeshPart draws its image's colour and drops
+    /// Nothing: any other opaque mesh draws its image's colour and drops
     /// its alpha, so where the image is empty (black, as Roblox serves it)
     /// it shows black, whatever the part's colour.
     Solid,
@@ -657,6 +660,21 @@ impl Backing {
             Backing::Solid
         }
     }
+
+    fn of_special_mesh(
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        part: Ref,
+        alpha: f32,
+    ) -> Backing {
+        if alpha < 1.0 {
+            Backing::Image
+        } else if is_r6_head(dom, database, part) {
+            Backing::Color
+        } else {
+            Backing::Solid
+        }
+    }
 }
 
 /// Whether `part` is a section of an R15 character: named after one, in a
@@ -665,26 +683,45 @@ impl Backing {
 /// its image's own colour.
 fn is_r15_body_part(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> bool {
     const R15: u32 = 1;
-    let Some(name) = dom.get(part).map(|p| p.name()) else {
-        return false;
-    };
-    (name == "Head" || Limb::r15(name).is_some())
-        && dom
-            .parent(part)
-            .and_then(|model| dom.get(model))
-            .is_some_and(|model| {
-                model
-                    .children()
-                    .iter()
-                    .filter_map(|c| dom.get(*c))
-                    .any(|child| {
-                        child.class() == "Humanoid"
-                            && matches!(
-                                database.stored_or_default(child, "RigType"),
-                                Some((_, Variant::Enum(R15)))
-                            )
-                    })
-            })
+    let named = dom
+        .get(part)
+        .is_some_and(|p| p.name() == "Head" || Limb::r15(p.name()).is_some());
+    named && rig_type(dom, database, part) == Some(R15)
+}
+
+/// Whether `part` is the `Head` of an R6 character. Studio lays the image of
+/// its `SpecialMesh` over the head's colour there and nowhere else: the
+/// same head renamed, or outside the model, shows the image's own colour.
+fn is_r6_head(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> bool {
+    const R6: u32 = 0;
+    dom.get(part).is_some_and(|p| p.name() == "Head") && rig_type(dom, database, part) == Some(R6)
+}
+
+/// Whether `part` is an R6 character's `Head` whose `SpecialMesh` is tagged
+/// `NoFace`, as a dynamic head's is: Studio leaves the classic `face` decal
+/// off it.
+pub(crate) fn hides_face(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> bool {
+    is_r6_head(dom, database, part)
+        && dom.get(part).is_some_and(|p| {
+            p.children()
+                .iter()
+                .filter_map(|c| dom.get(*c))
+                .any(|child| child.class() == "SpecialMesh" && child.tags().contains(&"NoFace"))
+        })
+}
+
+/// The `RigType` of the Humanoid in `part`'s model, `None` when it has none.
+fn rig_type(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> Option<u32> {
+    let model = dom.get(dom.parent(part)?)?;
+    model
+        .children()
+        .iter()
+        .filter_map(|c| dom.get(*c))
+        .filter(|child| child.class() == "Humanoid")
+        .find_map(|child| match database.stored_or_default(child, "RigType") {
+            Some((_, Variant::Enum(rig))) => Some(*rig),
+            _ => None,
+        })
 }
 
 /// What [`backed`] keeps `texture` under for `backing`.

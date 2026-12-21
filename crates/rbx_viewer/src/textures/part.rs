@@ -39,9 +39,11 @@ pub(super) fn faces(
         return Vec::new();
     };
 
+    let no_face = scene::hides_face(dom, database, referent);
     let mut found: Vec<(AssetRef, FaceInstance)> = part
         .children()
         .iter()
+        .filter(|&&child| !(no_face && dom.get(child).is_some_and(|c| c.name() == "face")))
         .filter_map(|&child| {
             if is_face_instance(dom, database, child) {
                 painted(dom, child, placement)
@@ -509,6 +511,37 @@ mod tests {
         // 8-stud face for the texture.
         assert_eq!(drawn[0].1.projection.uv_scale[0], 1.0);
         assert!((drawn[1].1.projection.uv_scale[0] - 4.0).abs() < 1e-5);
+    }
+
+    /// Studio 0.751 (issue #631): an R6 rig wearing a dynamic head keeps the
+    /// classic `face` decal on its `Head`, and draws it nowhere, because the
+    /// head's `SpecialMesh` is tagged `NoFace`. Without the tag, or out of
+    /// the rig, the decal draws.
+    #[test]
+    fn a_no_face_head_of_an_r6_rig_hides_its_face_decal() {
+        let mut dom = WeakDom::new();
+        let workspace = dom.new_instance("Workspace", "Workspace", None);
+        let rig = dom.new_instance("Model", "Rig", Some(workspace));
+        dom.new_instance("Humanoid", "Humanoid", Some(rig));
+        let mut head = |parent, tags: &str| {
+            let head = dom.new_instance("Part", "Head", Some(parent));
+            let face = dom.new_instance("Decal", "face", Some(head));
+            dom.set_property(face, "Texture", Variant::String("rbxassetid://9".into()))
+                .unwrap();
+            let mesh = dom.new_instance("SpecialMesh", "Mesh", Some(head));
+            dom.set_property(mesh, "Tags", Variant::String(tags.into()))
+                .unwrap();
+            head
+        };
+        let heads = [
+            (head(rig, "NoFace"), 0),
+            (head(rig, ""), 1),
+            (head(workspace, "NoFace"), 1),
+        ];
+        let database = ReflectionDatabase::embedded();
+        for (head, drawn) in heads {
+            assert_eq!(faces(&dom, &database, head, &unit_placement()).len(), drawn);
+        }
     }
 
     /// `ResampleMode.Pixelated` on a Decal or Texture marks its face; the
