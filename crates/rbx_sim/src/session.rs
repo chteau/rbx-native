@@ -28,6 +28,9 @@ pub mod snapshot;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// Where an instance keeps its attributes.
+const ATTRIBUTES_SERIALIZE: &str = "AttributesSerialize";
+
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, Outgoing, Packet, To, Wire};
 
@@ -112,6 +115,10 @@ pub struct Client {
     inputs: crate::authority::InputBuffer,
     /// The instances it said it predicts, at the server.
     predicts: Vec<Ref>,
+    /// The `AttributesSerialize` the server last sent per instance: what a
+    /// newer one changed is all that reaches the client's own (see
+    /// [`rbx_dom::attributes::merge_replicated`]).
+    server_attributes: HashMap<Ref, Variant>,
 }
 
 /// A client's side of instance streaming. The server decides (`have` is
@@ -779,6 +786,7 @@ impl Session {
             stream,
             inputs: Default::default(),
             predicts: Vec::new(),
+            server_attributes: HashMap::new(),
         });
         Ok(index)
     }
@@ -961,46 +969,56 @@ impl Session {
             client.sim.sync_collision_groups(server);
             let mut unreliable = Vec::new();
             let mut calls = Vec::new();
-            let frame = if client.sent_place {
-                let mut snaps = Vec::new();
-                if let Some(character) = client.deferred.take() {
-                    let parent = server.dom().parent(character);
-                    if parent.is_some() {
-                        snaps.extend(client.snap(server, &Op::Tree(character, parent)));
+            // A client's first frame is the place, which already holds
+            // this frame's tree changes; the packets sent to it (a
+            // `FireClient` from `PlayerAdded`) follow it, so its remotes
+            // queue them until a script connects, as Roblox's do.
+            let joined = !client.sent_place;
+            client.sent_place = true;
+            let mut snaps = Vec::new();
+            if joined {
+                snaps = client.snap_place(server);
+            } else if let Some(character) = client.deferred.take() {
+                let parent = server.dom().parent(character);
+                if parent.is_some() {
+                    snaps.extend(client.snap(server, &Op::Tree(character, parent)));
+                }
+            }
+            for op in ops
+                .iter()
+                .filter(|op| !joined || matches!(op, Op::Packet(_)))
+            {
+                let snap = client.snap(server, op);
+                let call = match (log.as_mut(), op, &snap) {
+                    (Some(log), Op::Packet(out), Some(Snap::Packet(_))) => {
+                        let (sdom, cdom) = (server.dom(), client.sim.dom());
+                        let ends = Ends {
+                            sender: &sdom,
+                            receiver: &cdom,
+                            player: Some(client.player),
+                            name: &client.name,
+                            time,
+                        };
+                        let latency = network.down.latency;
+                        let caller = out.caller.clone();
+                        log.sent(&ends, out.to, caller, &out.packet, Fate::Delivered, latency)
+                    }
+                    _ => None,
+                };
+                match snap {
+                    Some(Snap::Packet(packet)) if unreliable_event(&packet) => {
+                        unreliable.push((packet, call));
+                    }
+                    snap => {
+                        calls.extend(call);
+                        snaps.extend(snap);
                     }
                 }
-                for op in &ops {
-                    let snap = client.snap(server, op);
-                    let call = match (log.as_mut(), op, &snap) {
-                        (Some(log), Op::Packet(out), Some(Snap::Packet(_))) => {
-                            let (sdom, cdom) = (server.dom(), client.sim.dom());
-                            let ends = Ends {
-                                sender: &sdom,
-                                receiver: &cdom,
-                                player: Some(client.player),
-                                name: &client.name,
-                                time,
-                            };
-                            let latency = network.down.latency;
-                            let caller = out.caller.clone();
-                            log.sent(&ends, out.to, caller, &out.packet, Fate::Delivered, latency)
-                        }
-                        _ => None,
-                    };
-                    match snap {
-                        Some(Snap::Packet(packet)) if unreliable_event(&packet) => {
-                            unreliable.push((packet, call));
-                        }
-                        snap => {
-                            calls.extend(call);
-                            snaps.extend(snap);
-                        }
-                    }
-                }
-                Down::Ops(snaps)
+            }
+            let frame = if joined {
+                Down::Place(snaps)
             } else {
-                client.sent_place = true;
-                Down::Place(client.snap_place(server))
+                Down::Ops(snaps)
             };
             if let Down::Place(snaps) | Down::Ops(snaps) = &frame {
                 client.meters[DOWN_DATA].add(sent, snaps.iter().map(snap_size).sum());
@@ -1913,6 +1931,9 @@ impl Client {
     /// values again: what this client changed on it is lost.
     fn stream_in(&mut self, r: Ref, parent: Option<Ref>, nodes: Vec<Node>) {
         let back = self.sim.dom().get(r).is_some() && !self.sim.dom().in_tree(r);
+        if back {
+            self.note_attributes(&nodes);
+        }
         if !back {
             self.place(r, parent, Some(nodes));
             return;
@@ -2061,6 +2082,22 @@ impl Client {
                     }
                 }
             } else {
+                // Attributes replicate one at a time: a client script's own
+                // stay when the server changes another one.
+                let value = if name == ATTRIBUTES_SERIALIZE {
+                    let old = match &value {
+                        Some(v) => self.server_attributes.insert(r, v.clone()),
+                        None => self.server_attributes.remove(&r),
+                    };
+                    rbx_dom::attributes::merge_replicated(
+                        target.properties().get(name),
+                        old.as_ref(),
+                        value.as_ref(),
+                    )
+                    .or(value)
+                } else {
+                    value
+                };
                 match value {
                     Some(value) if target.properties().get(name) != Some(&value) => {
                         let _ = dom.set_property(r, name, value);
@@ -2088,7 +2125,26 @@ impl Client {
 
     /// An instance added or moved on the server: moved if the client has
     /// it, else copied in.
+    /// The attributes the server sent `nodes` with, so a later change can
+    /// tell which the server removed (see `property`) from the ones this
+    /// client set itself.
+    fn note_attributes(&mut self, nodes: &[Node]) {
+        for (at, _, _, _, properties) in nodes {
+            match properties.get(ATTRIBUTES_SERIALIZE) {
+                Some(value) => {
+                    self.server_attributes.insert(*at, value.clone());
+                }
+                None => {
+                    self.server_attributes.remove(at);
+                }
+            }
+        }
+    }
+
     fn place(&mut self, r: Ref, parent: Option<Ref>, nodes: Option<Vec<Node>>) {
+        if let Some(nodes) = &nodes {
+            self.note_attributes(nodes);
+        }
         let present = self.sim.dom().get(r).is_some();
         let own_player = r == self.player && !self.loaded;
         if present && !own_player {
@@ -2111,6 +2167,12 @@ impl Client {
         // time (the ReplicationOrder golden), each firing its events
         // before the next arrives.
         let whole = !self.loaded;
+        // A character the client waits for lands as its model first, so
+        // its `CharacterAdded` runs before its Humanoid and parts are
+        // there, as in Roblox, where a client handler must `WaitForChild`
+        // them; they then land together, so a `WaitForChild` one of them
+        // wakes finds the rest.
+        let character = !whole && self.characters.iter().any(|(_, c)| *c == r);
         let mut players = Vec::new();
         let outer = self.sim.holding_scripts();
         self.sim.hold_scripts();
@@ -2140,14 +2202,17 @@ impl Client {
             if class == "Player" {
                 players.push(at);
             }
-            if !whole {
+            if !whole && (!character || at == r) {
                 self.sim.flush();
                 for player in players.drain(..) {
                     self.player_arrived(player);
                 }
+                if character {
+                    self.characters_arrived();
+                }
             }
         }
-        if whole {
+        if whole || character {
             self.sim.flush();
             for player in players {
                 self.player_arrived(player);

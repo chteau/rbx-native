@@ -225,11 +225,16 @@ impl Source for Unavailable {
     }
 }
 
+/// [`source`] through `resolver`, its cache first and then its fetcher.
+pub(crate) fn resolved(resolver: AssetResolver) -> Arc<dyn Source> {
+    Arc::new(Resolved(resolver))
+}
+
 /// What the background workers resolve through. Built once per streaming
 /// loader, not once per batch the way [`load_with`] builds one.
 pub(crate) fn source() -> Arc<dyn Source> {
     match resolver() {
-        Ok(resolver) => Arc::new(Resolved(resolver)),
+        Ok(resolver) => resolved(resolver),
         Err(err) => {
             let message = format!("rbxview: no assets ({err})");
             eprintln!("{message}");

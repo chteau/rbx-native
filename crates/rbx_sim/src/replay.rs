@@ -663,10 +663,21 @@ pub(crate) fn cached(
     fetcher: Option<&Arc<dyn rbx_assets::AssetFetcher>>,
     id: u64,
 ) -> Option<Vec<u8>> {
-    if fetcher.is_some_and(|f| f.caches()) {
+    if fetcher.is_some_and(|f| f.caches() || !f.keeps()) {
         return None;
     }
     rbx_assets::AssetCache::new(None).ok()?.get_id(id)
+}
+
+/// Keeps `bytes`, fetched by `fetcher`, as asset `id` in the disk asset
+/// cache, unless they aren't Roblox's (see `AssetFetcher::keeps`).
+pub(crate) fn keep_asset(fetcher: &dyn rbx_assets::AssetFetcher, id: u64, bytes: &[u8]) {
+    if !fetcher.keeps() {
+        return;
+    }
+    if let Ok(cache) = rbx_assets::AssetCache::new(None) {
+        let _ = cache.put_id(id, bytes);
+    }
 }
 
 /// Assets by id: from the asset cache or fetched, and kept; or the kept

@@ -222,14 +222,16 @@ impl Shell {
                     "the Local Run didn't answer within 100 s",
                 ),
             },
-            Job::UiCheck { screen } => match ui_check::begin(self.edit_dom(), screen) {
-                Ok(step) => (
-                    Wait::UiCheck(step),
-                    UI_CHECK_DEADLINE,
-                    "ui_check did not finish within 90 s",
-                ),
-                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
-            },
+            Job::UiCheck { screen, per_device } => {
+                match ui_check::begin(self.edit_dom(), screen, per_device) {
+                    Ok(step) => (
+                        Wait::UiCheck(step),
+                        UI_CHECK_DEADLINE,
+                        "ui_check did not finish within 90 s",
+                    ),
+                    Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+                }
+            }
             Job::Capture { camera } => match self.capture_begin(camera, cx) {
                 Ok(step) => (
                     Wait::Capture(step),

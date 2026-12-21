@@ -76,6 +76,19 @@ pub(super) fn download(env: &Env, uri: &str, check: bool) -> std::result::Result
     }
 }
 
+/// An id that names a model (a Model, a Decal) rather than an image or a
+/// mesh: Roblox looks the asset up by the type it wants, so it says
+/// `AssetNotFound` (recorded: `CreateEditableImageAsync` and
+/// `CreateEditableMeshAsync` on id 1, a Model, both answer that).
+fn not_a_model(bytes: Vec<u8>) -> std::result::Result<Vec<u8>, Failure> {
+    match rbx_assets::sniff(&bytes) {
+        rbx_assets::AssetKind::RobloxBinaryModel | rbx_assets::AssetKind::RobloxXmlModel => {
+            Err(Failure::Missing)
+        }
+        _ => Ok(bytes),
+    }
+}
+
 fn failure(method: &str, what: &str, uri: &str, failure: Failure) -> mlua::Error {
     match failure {
         Failure::Missing => error("AssetNotFound"),
@@ -101,6 +114,7 @@ pub(super) fn mesh_data(env: &Env, content: &Value) -> Result<MeshData> {
         Target::None => Err(error("Failed to load mesh ")),
         Target::Uri(uri) => {
             let bytes = download(env, &uri, true)
+                .and_then(not_a_model)
                 .map_err(|f| failure("CreateEditableMeshAsync", "mesh", &uri, f))?;
             mesh::load::from_file(&bytes).ok_or_else(|| error(format!("Failed to load mesh {uri}")))
         }
@@ -150,6 +164,7 @@ pub(super) fn image_async(
         Target::None => return Err(error("Failed to load texture ")),
         Target::Uri(uri) => {
             let bytes = download(env, &uri, true)
+                .and_then(not_a_model)
                 .map_err(|f| failure("CreateEditableImageAsync", "texture", &uri, f))?;
             decode(bytes).ok_or_else(|| error(format!("Failed to load texture {uri}")))?
         }

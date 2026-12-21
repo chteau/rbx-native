@@ -33,9 +33,13 @@ mod scale;
 pub use edit::{clear_primary_part, follow, followers, keep_pivots, reset, set_pivot, Follower};
 pub use scale::{scale, scale_by, scale_to};
 
-/// `reference`'s pivot in world space, if it is a part or a model.
+/// `reference`'s pivot in world space, if it is a part or a model. A
+/// destroyed one still has the pivot it had, and a model with nothing to
+/// take one from (made by a script, its parts gone) stands at the origin,
+/// as `Instance.new("Model")`'s `WorldPivot` does in Roblox: `GetPivot` and
+/// `PivotTo` work on it there, where ours said they weren't members.
 pub fn pivot(dom: &WeakDom, db: &ReflectionDatabase, reference: Ref) -> Option<CFrameData> {
-    let instance = dom.get(reference)?;
+    let instance = dom.get_or_destroyed(reference)?;
     let class = instance.class();
     if db.is_subclass_of(class, BASE_PART) {
         let frame = cframe(dom, db, reference, CFRAME)?;
@@ -58,12 +62,12 @@ pub fn pivot(dom: &WeakDom, db: &ReflectionDatabase, reference: Ref) -> Option<C
     {
         return Some(*world);
     }
-    bounds_centre(dom, db, reference, &IDENTITY.rotation)
+    bounds_centre(dom, db, reference, &IDENTITY.rotation).or(Some(IDENTITY))
 }
 
 /// `model`'s `PrimaryPart`, while it names a part that still exists.
 fn primary_part(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> Option<Ref> {
-    match dom.get(model)?.properties().get(PRIMARY_PART) {
+    match dom.get_or_destroyed(model)?.properties().get(PRIMARY_PART) {
         Some(Variant::Ref(primary))
             if dom
                 .get(*primary)
@@ -230,7 +234,7 @@ fn cframe(
     reference: Ref,
     name: &str,
 ) -> Option<CFrameData> {
-    match db.stored_or_default(dom.get(reference)?, name)? {
+    match db.stored_or_default(dom.get_or_destroyed(reference)?, name)? {
         (_, Variant::CFrame(frame)) => Some(*frame),
         _ => None,
     }

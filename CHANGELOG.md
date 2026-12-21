@@ -6,296 +6,306 @@
 - **Local Run: a replay frame hashes its values from their bits.** Every value of every changed property was formatted as debug text to hash a frame. Numbers, vectors, colours and CFrames now hash from their raw bits, with the same rules as before (every NaN alike, 0 and -0 apart). Recordings made by older builds are refused, because their hashes no longer match (@chteau)
 - **Local Run: assets landing in a large game cost less.** Each batch of arriving assets planned every screen and in-world GUI again, re-joined every mesh, and looked up each wanted asset in a list. Only the BillboardGuis and SurfaceGuis that changed are planned again, the mesh join runs only when a mesh or texture actually landed, and wanted assets live in a set. With the sky lighting fix above, the heaviest game tried plays at 53 fps instead of 38, its frame drawn in 1.6 ms instead of 5.2 (@chteau)
 - **Rendering: the lowest quality level is a real low-end mode.** Quality 1 now draws the 3D view at half resolution and scales it up (the screen GUI stays sharp at full size), with sky lighting that edits no longer refill, no glass refraction, flat materials (no normal maps, one texture lookup), and at most 8 local lights, and the automatic quality drops four levels at a time while frames take over twice their budget, and only climbs out of quality 1 with room for four times the pixels. On a slow software GPU a large game went from 8 fps at quality 1 to 30 fps, reached in 14 steps instead of 20 (@chteau)
+- **Moving, recolouring or resizing a part fires the properties that follow from it.** A script's `CFrame`, `Position` or `Orientation` write (or a part's `PivotTo`) fired `Changed` for `CFrame` only, so `GetPropertyChangedSignal("Position")` never ran for a move; a `Color` write didn't fire `BrickColor`, nor a `Size` write `Mass`. They fire the same names as in Studio now: a move `AssemblyCenterOfMass`, `CFrame`, `Orientation`, `Position` and `Rotation`, a colour `BrickColor` and `Color`, a size `AssemblyMass`, `Mass` and `Size`. A part moved by its model's `PivotTo` still fires `CFrame` only, like Roblox (@chteau)
+- **`SetAttribute` fires `AttributeChanged` for the attribute it changed only.** Setting one attribute fired `AttributeChanged` (and `GetAttributeChangedSignal`) for every attribute on the instance, and removing one fired nothing. Only the changed name fires now, a removal included, like Roblox (@chteau)
+- **Local Run: `FireClient` from `PlayerAdded` reaches the client.** A remote fired to a player in `PlayerAdded` went out with the client's first frame, which only carried the place, so it was lost. It arrives after the place now and waits in the remote's queue until a client script connects, in order, like Roblox (@chteau)
+- **Local Run: the client's `CharacterAdded` comes before the character's insides.** On the client, `CharacterAdded` ran once the whole character had arrived, so `character.Humanoid` without `WaitForChild` worked in Local Run and errored in Roblox. The handler now gets the model parented to Workspace with its Humanoid and parts still on the way, as Studio shows (@chteau)
+- **Local Run: `AbsoluteSize` and `AbsolutePosition` follow `UIScale`.** The GUI drew a `UIScale`d frame at its scaled size, but scripts read it unscaled: a frame sized 1/0.6 of its screen under a 0.6 scale read 1763x708 instead of 1058x425, and a 236x64 child 236x64 instead of 141.6x38.4, so clicks aimed by those numbers (MCP `user_mouse_input` on an instance) landed off target. The engine lays a scaled subtree out the way the renderer does now (@chteau)
+- **Local Run: attributes a LocalScript sets stay.** A server changing any attribute on an instance replaced the client's whole set with its own, so an attribute a client script set on its character or player read back nil a moment later. Attributes reach the client one at a time now, like Roblox: only what the server changed (@chteau)
+- **Local Run: a character that lost its parts keeps its Humanoid state.** With `RequiresNeck` off, Roblox lets a character live on with no parts left (it doesn't die and doesn't respawn until `LoadCharacter`), and `GetState()` keeps reading what it was doing, Running or Physics. Ours read None. Measured in Studio 0.751 (@chteau)
+- **`CreateEditableImageAsync` and `CreateEditableMeshAsync` say `AssetNotFound` for a model id.** Given the id of a Model or a Decal instead of an image or a mesh, Roblox answers `AssetNotFound`, as it looks the asset up by the type it wants. Ours said `Failed to load texture` or `Failed to load mesh` (@chteau)
+- **`GetPivot` and `PivotTo` work on every Model.** A model a script made with nothing in it, one whose parts were all destroyed, and a destroyed one said `GetPivot is not a valid member of Model`. They read and move their pivot now, at the origin when there's nothing to take it from, like Roblox (@chteau)
 - **Local Run: NPCs in a group that doesn't collide with itself walk through each other.** A Humanoid's floor sensor stood it on any part under its root, even one its root can't collide with, so two NPCs in a non-colliding collision group stood on each other's heads, and a pair walking through each other launched (one up to y 360, the other through the floor). Its floor and step sensors now only see what its root can collide with, like Roblox (@chteau)
 - **Local Run: with deferred signals, `CharacterAdded` sees the character on its spawn.** Under `Workspace.SignalBehavior` Deferred, Roblox runs `CharacterAdded` once the character is in Workspace on its SpawnLocation, so a `PivotTo` there sticks; ours ran it before the spawn moved the character, which then undid the pivot. Measured in Studio 0.751 on the first spawn and on `LoadCharacter`; Immediate still runs it first, like Roblox (@chteau)
+- **`ui_check` draws your images and `ViewportFrame`s, at a size you can read.** It drew a screen right after building its viewer, before any asset had landed, so uploaded `rbxassetid://` icons on `ImageLabel`s and `ImageButton`s came out blank and a `ViewportFrame`'s parts lost their materials and textures. Then it squeezed every device into a 300 px tall cell and shrank the whole sheet to 1280 wide, so four devices came back as a 1280x187 strip you couldn't read text on. Now it waits for the screen's assets (the same cache-then-download path the editor's GUI uses, up to 30 s, and it says which ones didn't load), lays the sheet out two devices a row, each at its own resolution (desktop and TV at 1568x882, the most an assistant reads unscaled), and `per_device=true` answers one image per device instead. A sheet past 8000 px a side or 5 MB goes out a device at a time on its own. (@chteau)
 - **`TextureID` and `TextureContent` are one property.** A script writing `MeshPart.TextureID` left `TextureContent` on the old id, and the same for every asset id with a `Content` twin (`Decal.Texture`, `Sound.SoundId` and `AudioContent`, …). A write to either now reads back through the other, like Roblox (@chteau)
 
 ## v0.4.2
 
-- **Big places with cars and lights keep up in Local Run.** A city of 100k parts with a car spawner ran its server at 0.2 to 7 Heartbeats a second in the editor. Every weld, constraint or attachment a script touched rebuilt the whole physics world, `CollectionService:GetTagged` walked every instance in the place each call, the raycast index re-indexed every part whenever one came or went, streaming re-measured every part the client already had each frame, and the viewport re-read every light in the place whenever a car's headlights moved. Each now redoes only what changed: welds and constraints rebuild just the assemblies they touch, tags are indexed, the raycast tree updates leaf by leaf, and moved lights are read off the parts that hold them. (@chteau)
-- **Local Run: characters with limbs on their own joints stay on the floor.** Turn an R15's waist into an AnimationConstraint (an active ragdoll does) and the UpperTorso becomes its own assembly sitting around the HumanoidRootPart. Our floor sensor started inside it, took it for the floor and pushed the root up, so the character shot into the sky at about 93 studs/s while Running. Roblox's floor rays go through a part they start inside, so now ours do too for the character's own parts, and it stands still at the same height as in Roblox. Same for a head on its own joint. Legs on AnimationConstraints that you make collide again still climb, but that's what Roblox does too (it climbs at 43 studs/s), I checked on a real server. (@chteau)
-- **Local Run: AlignOrientation and impulses turn a character.** The Humanoid held its root's facing itself every substep, so an AlignOrientation on a HumanoidRootPart got it to half a degree of a 60 degree target and `ApplyAngularImpulse` on it did nothing. Now a character that isn't turning itself faces wherever it was turned: the AlignOrientation reaches 60 degrees on the same curve as Roblox (43, 57.5, 60 after 0.5, 1, 2 s) and an impulse spins it a bit before the Humanoid stops it, like in Roblox. (@chteau)
-- **Local Run: `ApplyImpulse` and `ApplyAngularImpulse` from the server work on parts a player owns automatically.** A loose part next to your character belongs to your client, and the server's impulses on it got dropped, so a server script spinning or launching it did nothing. Roblox hands those to the owning client, so we do now too (same spin as Roblox, 5 rad/s for 20 on a 2x2x2 block). A part you gave a player with `SetNetworkOwner` still ignores the server's impulses, which is also what Roblox does. (@chteau)
-- **Local Run: vehicles with seated characters drive like Roblox.** A Humanoid welded into a vehicle still tried to stand and walk, so it dragged on the whole car: a character on a seat a script welded it to only got carried half as far sideways as the seat went. A Humanoid whose root is welded into an assembly with a Seat or VehicleSeat in it is just mass in the car now, no standing, walking or turning, whatever made the weld. Network ownership is per assembly now too, like Roblox: an assembly goes to its root part's owner, so an NPC the server owns that gets welded into a car a player owns joins the car and the player. Before, the NPC kept the server as its owner, the server threw away the client's updates for it and it stayed behind while the car drove off. And jumping out of a seat on your own client frees the seat on the server, `SeatWeld`, `Occupant` and `Sit`, so a server script waiting on `Occupant` hears you leave. (@chteau)
-- **`ui_check` works on places with lots of `SurfaceGui`s.** It failed every time with "the GPU never finished the frame: Tried to wait using a submission index..." on a tester's place. The real problem was memory: to draw one `ScreenGui` it built a whole viewer of the place, and that baked every `SurfaceGui` in the world into its own texture, on top of the ones the viewport already holds. 765 signs at 800x600 is about 1.4 GB more, the GPU ran out, the canvas it draws into never got made and every readback after that was invalid. Now it checks your screens against a copy of the place with nothing in `Workspace` but cameras, so the signs cost nothing and both runs in a row give you the contact sheet. (@chteau)
-- **`LinearVelocity` holds a line or a plane, with per-axis force limits.** Local Run only ever read `VectorVelocity` and `MaxForce`, so a `LinearVelocity` set to `Line` or `Plane` mode held the part still on every axis instead of pushing it, and `PerAxis` limits were ignored. Now `VelocityConstraintMode` Line, Plane and Vector all work, along with `LineDirection`, `LineVelocity`, `PlaneVelocity`, the tangent axes (or the attachment's `Axis` and `SecondaryAxis` when it's relative to one), `ForceLimitsEnabled`, `ForceLimitMode` with `MaxAxesForce` and `MaxPlanarAxesForce`, and `RelativeTo` `Attachment1` with its reaction force. Directions the mode leaves out stay free, so a part held on a line still falls. I checked the numbers against real Studio: same speeds, same ramp under each cap, a line along `MaxForce` even in `PerAxis` mode, and a slanted secondary tangent taken square to the primary one. (@chteau)
-- **A velocity a script gives a part survives the part changing hands.** When a server script made a part and set its `AssemblyLinearVelocity` or `AssemblyAngularVelocity` near a player, the part went to that player's client a couple of frames later, and the server sent it "at rest" on the way out, so the client started it from zero: the spin and the push were just gone, and the server then read back whatever the client did with it. Now the part carries on at the velocity it had, and a part a client takes over keeps Roblox's spin damping too. (@chteau)
-- **Local Run keeps up in big places with lots of ProximityPrompts.** A city of about 100k anchored parts with a few thousand prompts in it ran the server at 4 to 10 Heartbeats a second, so game time crawled 6 to 14 times slower than real time (`task.wait(0.5)` took 3 seconds), even with every game script off. It wasn't the anchored parts: each client frame, our ProximityPrompt code checked every prompt in the workspace from Luau, a handful of engine calls each, and the server steps on the same thread. Now the engine cuts the list down to the prompts that could be in reach before the Luau looks, and that place runs at 60 Hz in real time again. Same fix for AI assistants on MCP: the server's whole tree was copied for them every frame, now it's copied once and then kept up to date with what changed. (@chteau)
-- **Local Run keeps up on huge maps.** A place with a 107k-part city ran at about 20 fps in Local Run, and taking the city out brought it back to 58. I rebuilt that case (a generated 107k-part city, `examples/city_place.rs`) and profiled it: the GPU side was fine, parts were already instanced by shape, so it was never one draw per part. Three things on the CPU were. Physics walked every assembly in the place several times a step, all 107k anchored ones included, on the server and the client both, which was most of the run's thread (22 ms a frame). Now it only walks the ones that can move, so anchored parts cost a step nothing. The sky light grid (what keeps rooms dark) was refilled on the frame's own thread every time something moved near the camera, and in a playtest your own character always does, so every eighth frame took 40 to 80 ms. Refills run on their own thread now, the walk is about twice as fast, and a part moving outside the grid doesn't refill it at all. And with the MCP server on, the editor copied both whole DataModels every frame for the assistant tools even with no assistant connected; now only while one is. On this RTX 4070 the headless Local Run frame went from 14 to 19 ms average (60 to 83 ms worst) down to 8 to 10 ms (12 to 20 ms worst), and the run's thread from 22 ms a frame to about 2.5. Edits in the viewport stopped hitching too: the slowest of an edit's frames went from about 50 ms to 15. Nothing looks different, the grid's output is pinned byte for byte by a test. (@chteau)
-- **Building avatars works from a server Script's first line.** `Players:CreateHumanoidModelFromDescription` (and `GetHumanoidDescriptionFromUserId`, `ApplyDescription` and the rest) threw "Avatars are not available offline" if a server Script called it right as Local Run started, then worked a moment later, so you needed a retry loop. The run handed its avatars over only after the server's scripts had already started. Now they're in before any script runs. Run (no player) gets them too, before it had none at all, so those calls always failed there. (@chteau)
-- **Your dynamic head's face moves in Local Run.** An avatar with a dynamic head kept a frozen face: `FaceControls` changed (blinks, looks, the mood) but the head never moved, you only saw the mouth painted on it. We downloaded the head the plain way, and Roblox hands that out as a `SpecialMesh` on a static mesh with no face rig. Studio asks for the `MeshPart` version instead, the one with the FACS mesh, and so do we now (cached on its own, and offline packs keep its meshes). I checked in Studio 0.751: with `JawDrop` at 1 the `SpecialMesh` mesh doesn't move, the `MeshPart` one opens its mouth. Also like Studio, a classic face isn't put on a dynamic head anymore (an R15 character with the Smile face has no `Decal`, R6 still wears it), and the signed-out noob doesn't get a face decal on top of its dynamic head. Server writes to `FaceControls` still don't reach clients: the API dump tags every channel `NotReplicated`, and Studio does the same. (@chteau)
-- **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams. (@chteau)
-- **A place with hundreds of signs draws again, and takes a lot less VRAM.** Every `SurfaceGui` got baked into its own texture at its full `CanvasSize`, so a tester's place with 765 street signs (800x600 canvases each) asked for 1.4 GB of video memory just for signs. On a GPU that was already busy that ran out, and then it got worse: the out-of-memory left a pile of follow-up errors behind, we read those as "the shaders don't build on this GPU", and the viewport drew nothing at all. Now a canvas is baked no denser than 100 texels per stud of the face it sits on (never above its own size, the tree still lays out at full size), copies of the same sign share one texture, and all of them together stay under 256 MB, biggest cut first (less when the GPU had to step down). That place went from 2121 MB to 659 MB on the GPU, signs at 1400 MB down to 73 MB in 87 textures, and a sign up close looks the same. And running out of memory is read as running out of memory again: it steps quality down instead of giving up. (@chteau)
-- **`ImageLabel.IsLoaded` works, and decal ids act like they do in Roblox.** `IsLoaded` on an `ImageLabel` or `ImageButton` was never written, so it stayed false forever, even for images that showed up fine. Now it turns true once the image is downloaded and decodes, and right away after a `ContentProvider:PreloadAsync`. I also checked decal ids in a real client: an `ImageLabel` given a decal id (what you get uploading a decal, not the image inside it) draws nothing, `IsLoaded` stays false and `PreloadAsync` fails with "Asset type does not match requested type". Studio only swaps a decal id for its image when you type it in the Properties panel, a script setting `Image` gets no such help. We used to follow the decal to its image anyway, so those icons showed here and stayed blank on Roblox. Now they're blank here too, so what you see is what players get: use the image id (the asset inside the decal) instead. A download that isn't an image no longer lands in the asset cache either. (@chteau)
+- **Big places with cars and lights keep up in Local Run.** A city of 100k parts with a car spawner ran its server at 0.2 to 7 Heartbeats a second in the editor. Every weld, constraint or attachment a script touched rebuilt the whole physics world, `CollectionService:GetTagged` walked every instance in the place each call, the raycast index re-indexed every part whenever one came or went, streaming re-measured every part the client already had each frame, and the viewport re-read every light in the place whenever a car's headlights moved. Each now redoes only what changed: welds and constraints rebuild just the assemblies they touch, tags are indexed, the raycast tree updates leaf by leaf, and moved lights are read off the parts that hold them.
+- **Local Run: characters with limbs on their own joints stay on the floor.** Turn an R15's waist into an AnimationConstraint (an active ragdoll does) and the UpperTorso becomes its own assembly sitting around the HumanoidRootPart. Our floor sensor started inside it, took it for the floor and pushed the root up, so the character shot into the sky at about 93 studs/s while Running. Roblox's floor rays go through a part they start inside, so now ours do too for the character's own parts, and it stands still at the same height as in Roblox. Same for a head on its own joint. Legs on AnimationConstraints that you make collide again still climb, but that's what Roblox does too (it climbs at 43 studs/s), I checked on a real server.
+- **Local Run: AlignOrientation and impulses turn a character.** The Humanoid held its root's facing itself every substep, so an AlignOrientation on a HumanoidRootPart got it to half a degree of a 60 degree target and `ApplyAngularImpulse` on it did nothing. Now a character that isn't turning itself faces wherever it was turned: the AlignOrientation reaches 60 degrees on the same curve as Roblox (43, 57.5, 60 after 0.5, 1, 2 s) and an impulse spins it a bit before the Humanoid stops it, like in Roblox.
+- **Local Run: `ApplyImpulse` and `ApplyAngularImpulse` from the server work on parts a player owns automatically.** A loose part next to your character belongs to your client, and the server's impulses on it got dropped, so a server script spinning or launching it did nothing. Roblox hands those to the owning client, so we do now too (same spin as Roblox, 5 rad/s for 20 on a 2x2x2 block). A part you gave a player with `SetNetworkOwner` still ignores the server's impulses, which is also what Roblox does.
+- **Local Run: vehicles with seated characters drive like Roblox.** A Humanoid welded into a vehicle still tried to stand and walk, so it dragged on the whole car: a character on a seat a script welded it to only got carried half as far sideways as the seat went. A Humanoid whose root is welded into an assembly with a Seat or VehicleSeat in it is just mass in the car now, no standing, walking or turning, whatever made the weld. Network ownership is per assembly now too, like Roblox: an assembly goes to its root part's owner, so an NPC the server owns that gets welded into a car a player owns joins the car and the player. Before, the NPC kept the server as its owner, the server threw away the client's updates for it and it stayed behind while the car drove off. And jumping out of a seat on your own client frees the seat on the server, `SeatWeld`, `Occupant` and `Sit`, so a server script waiting on `Occupant` hears you leave.
+- **`ui_check` works on places with lots of `SurfaceGui`s.** It failed every time with "the GPU never finished the frame: Tried to wait using a submission index..." on a tester's place. The real problem was memory: to draw one `ScreenGui` it built a whole viewer of the place, and that baked every `SurfaceGui` in the world into its own texture, on top of the ones the viewport already holds. 765 signs at 800x600 is about 1.4 GB more, the GPU ran out, the canvas it draws into never got made and every readback after that was invalid. Now it checks your screens against a copy of the place with nothing in `Workspace` but cameras, so the signs cost nothing and both runs in a row give you the contact sheet.
+- **`LinearVelocity` holds a line or a plane, with per-axis force limits.** Local Run only ever read `VectorVelocity` and `MaxForce`, so a `LinearVelocity` set to `Line` or `Plane` mode held the part still on every axis instead of pushing it, and `PerAxis` limits were ignored. Now `VelocityConstraintMode` Line, Plane and Vector all work, along with `LineDirection`, `LineVelocity`, `PlaneVelocity`, the tangent axes (or the attachment's `Axis` and `SecondaryAxis` when it's relative to one), `ForceLimitsEnabled`, `ForceLimitMode` with `MaxAxesForce` and `MaxPlanarAxesForce`, and `RelativeTo` `Attachment1` with its reaction force. Directions the mode leaves out stay free, so a part held on a line still falls. I checked the numbers against real Studio: same speeds, same ramp under each cap, a line along `MaxForce` even in `PerAxis` mode, and a slanted secondary tangent taken square to the primary one.
+- **A velocity a script gives a part survives the part changing hands.** When a server script made a part and set its `AssemblyLinearVelocity` or `AssemblyAngularVelocity` near a player, the part went to that player's client a couple of frames later, and the server sent it "at rest" on the way out, so the client started it from zero: the spin and the push were just gone, and the server then read back whatever the client did with it. Now the part carries on at the velocity it had, and a part a client takes over keeps Roblox's spin damping too.
+- **Local Run keeps up in big places with lots of ProximityPrompts.** A city of about 100k anchored parts with a few thousand prompts in it ran the server at 4 to 10 Heartbeats a second, so game time crawled 6 to 14 times slower than real time (`task.wait(0.5)` took 3 seconds), even with every game script off. It wasn't the anchored parts: each client frame, our ProximityPrompt code checked every prompt in the workspace from Luau, a handful of engine calls each, and the server steps on the same thread. Now the engine cuts the list down to the prompts that could be in reach before the Luau looks, and that place runs at 60 Hz in real time again. Same fix for AI assistants on MCP: the server's whole tree was copied for them every frame, now it's copied once and then kept up to date with what changed.
+- **Local Run keeps up on huge maps.** A place with a 107k-part city ran at about 20 fps in Local Run, and taking the city out brought it back to 58. I rebuilt that case (a generated 107k-part city, `examples/city_place.rs`) and profiled it: the GPU side was fine, parts were already instanced by shape, so it was never one draw per part. Three things on the CPU were. Physics walked every assembly in the place several times a step, all 107k anchored ones included, on the server and the client both, which was most of the run's thread (22 ms a frame). Now it only walks the ones that can move, so anchored parts cost a step nothing. The sky light grid (what keeps rooms dark) was refilled on the frame's own thread every time something moved near the camera, and in a playtest your own character always does, so every eighth frame took 40 to 80 ms. Refills run on their own thread now, the walk is about twice as fast, and a part moving outside the grid doesn't refill it at all. And with the MCP server on, the editor copied both whole DataModels every frame for the assistant tools even with no assistant connected; now only while one is. On this RTX 4070 the headless Local Run frame went from 14 to 19 ms average (60 to 83 ms worst) down to 8 to 10 ms (12 to 20 ms worst), and the run's thread from 22 ms a frame to about 2.5. Edits in the viewport stopped hitching too: the slowest of an edit's frames went from about 50 ms to 15. Nothing looks different, the grid's output is pinned byte for byte by a test.
+- **Building avatars works from a server Script's first line.** `Players:CreateHumanoidModelFromDescription` (and `GetHumanoidDescriptionFromUserId`, `ApplyDescription` and the rest) threw "Avatars are not available offline" if a server Script called it right as Local Run started, then worked a moment later, so you needed a retry loop. The run handed its avatars over only after the server's scripts had already started. Now they're in before any script runs. Run (no player) gets them too, before it had none at all, so those calls always failed there.
+- **Your dynamic head's face moves in Local Run.** An avatar with a dynamic head kept a frozen face: `FaceControls` changed (blinks, looks, the mood) but the head never moved, you only saw the mouth painted on it. We downloaded the head the plain way, and Roblox hands that out as a `SpecialMesh` on a static mesh with no face rig. Studio asks for the `MeshPart` version instead, the one with the FACS mesh, and so do we now (cached on its own, and offline packs keep its meshes). I checked in Studio 0.751: with `JawDrop` at 1 the `SpecialMesh` mesh doesn't move, the `MeshPart` one opens its mouth. Also like Studio, a classic face isn't put on a dynamic head anymore (an R15 character with the Smile face has no `Decal`, R6 still wears it), and the signed-out noob doesn't get a face decal on top of its dynamic head. Server writes to `FaceControls` still don't reach clients: the API dump tags every channel `NotReplicated`, and Studio does the same.
+- **Screenshots from `screen_capture` have their colours back.** 0.4.1 started reading the viewport's frames in the channel order the window wants, and captures came off that same stream, so every `screen_capture` (and every template thumbnail you saved) had red and blue swapped: a yellow sky, a brown road, blue skin. The window itself was fine. Captures are read in their own order again, and a test holds a red part red while the viewport streams.
+- **A place with hundreds of signs draws again, and takes a lot less VRAM.** Every `SurfaceGui` got baked into its own texture at its full `CanvasSize`, so a tester's place with 765 street signs (800x600 canvases each) asked for 1.4 GB of video memory just for signs. On a GPU that was already busy that ran out, and then it got worse: the out-of-memory left a pile of follow-up errors behind, we read those as "the shaders don't build on this GPU", and the viewport drew nothing at all. Now a canvas is baked no denser than 100 texels per stud of the face it sits on (never above its own size, the tree still lays out at full size), copies of the same sign share one texture, and all of them together stay under 256 MB, biggest cut first (less when the GPU had to step down). That place went from 2121 MB to 659 MB on the GPU, signs at 1400 MB down to 73 MB in 87 textures, and a sign up close looks the same. And running out of memory is read as running out of memory again: it steps quality down instead of giving up.
+- **`ImageLabel.IsLoaded` works, and decal ids act like they do in Roblox.** `IsLoaded` on an `ImageLabel` or `ImageButton` was never written, so it stayed false forever, even for images that showed up fine. Now it turns true once the image is downloaded and decodes, and right away after a `ContentProvider:PreloadAsync`. I also checked decal ids in a real client: an `ImageLabel` given a decal id (what you get uploading a decal, not the image inside it) draws nothing, `IsLoaded` stays false and `PreloadAsync` fails with "Asset type does not match requested type". Studio only swaps a decal id for its image when you type it in the Properties panel, a script setting `Image` gets no such help. We used to follow the decal to its image anyway, so those icons showed here and stayed blank on Roblox. Now they're blank here too, so what you see is what players get: use the image id (the asset inside the decal) instead. A download that isn't an image no longer lands in the asset cache either.
 
 ## v0.4.1
 
-- **Assistants build better: helpers, a build checker and `ui_check`.** Builds an assistant made over MCP kept coming out with floating bits, gaps, z-fighting faces, doors you can't walk through and tables on two legs, because it placed every part by hand and only looked at one screenshot. The Command Bar (and so `execute_luau`) now has `rbxnative.build`: parts snapped to a grid, `placeOn` to sit things on a face, walls with doors and windows cut in, stairs, roofs with a ridge cap, `room` for a whole closed room in one call, `legs` for a leg under every corner, `trim` around openings, `fence`, and `views` for five camera angles to look from. `rbxnative.check.build` then goes over what was made and names each problem with the part's path: floating, unbalanced, z-fighting, hairline gaps, buried duplicates, parts too thin to see from afar, off-grid sizes, unanchored parts, invisible colliders, doors too low for a character, part budgets. For UI there's a new `ui_check` tool that draws every ScreenGui on a phone (with its notch), a tablet, a desktop and a TV, sends back the contact sheet, and lists buttons too small to tap, anything off screen or under the notch, text too small to read on that device, overlapping buttons, and text that won't fit once it's translated. The building, UI and icon skills now use all of this: a build isn't done until the checker's clean, UI starts as an HTML mock you approve first, and interface icons come from one open icon set instead of being drawn from scratch. There's also a new `ui-art-direction` skill that comes before any screen: look at real game UI first, write the game's identity down (who plays, its personality, what each colour is for, how things move), find the one shape or material from the game's own world that the whole UI repeats, mock it, measure it against numbers taken from professional Roblox UIs, and show an identity board before building. It carries three worked examples, a loud pet shop, an industrial arena store and a quiet village menu. The icon skill got the same treatment: icons and UI illustrations (pets, banners, clouds) are now painted in layers inside one silhouette with proper tone ramps, depth and material highlights instead of being assembled from circles, each family follows one written spec, every icon is fitted to the same size with a clear margin, outline weight is set from the size it's shown at, and a set gets a review sheet at 32, 48 and 64 px before it goes in. On top of the helpers there's a detail kit for things that make a build read like an experienced builder made it (masonry, timber framing, dressed windows and doors, shingles, lanterns, railings, faceted trees, bushes and rocks, props, sci-fi greebles), all varied a little from a seed so the same script builds the same scene, and the checker flags big plain faces and ball-shaped placeholders too. A new `insert_rig` tool drops in the Rig Builder's dummy as a real character (Humanoid, joints, `Animate`, a face) so NPCs aren't built out of parts anymore, and a new `build-world-feel` skill covers making a place feel lived in: the story first, wear and marks people leave, warm light, ambient life, and walking it at eye level. (@chteau)
-- **`UIScale` scales everything under it, like Studio.** We only multiplied the scaled frame's own size, so whatever was inside kept its full size: an Offset-sized button in a frame with a `UIScale` of 0.5 stuck out of it at full size, with full-size text. That breaks the usual responsive setup, one root frame authored at 1280x720 with a `UIScale` fitting it to the screen. Now the whole subtree is laid out at the unscaled size and then scaled from the frame's corner, so positions, sizes, `UIPadding`, `TextSize`, `UIStroke`, `UICorner`, shadows and gradients all scale with it, and nested `UIScale`s multiply. I built the same three panels (scales 1, 0.5 and 1.25) in Studio 0.751 and printed every `AbsolutePosition` and `AbsoluteSize` from its Command Bar: ours come out the same, to the half pixel. The UI editor also writes the right offsets now when you move, resize, draw or group things inside a scaled frame, it used to write screen pixels as offsets. (@chteau)
-- **MCP: a 3D modeling skill.** Assistants making a mesh in Blender for Roblox can pull `build-3d-modeling` now. It's what I learned rebuilding a low-poly dragon, a griffin and a marble bust from AI art sheets until they matched, then rigging, animating and exporting them: check the sheet's views agree before modeling (AI sheets often don't, and no model can match them all, so ask which view wins), measure against the sheet in flat colour classes instead of eyeballing, fit a parametric template with a solver instead of by hand, keep a view the fit never saw, read the sheet and the model side by side on a grid, use parts that are edge-on in one view when two views disagree, keep low-poly facets big and clean, walk legs on IK, and Roblox's export limits and checks. It also says to ask before installing anything and to stay light on low-end machines. (@chteau)
-- **Brows, beards and hair follow a dynamic head's face.** Layered clothing on a head was fitted once to the head at rest and then moved with the head as one block, so a talking avatar's eyebrows stayed flat and a beard went through an open jaw. Now what a garment gives the head follows the head's own face bones: each vertex takes the bones of the head vertices nearest it, once at load, and after that the GPU poses the garment with the same matrices as the face. Roblox does it with skinning too (its automatic skinning transfer), and Studio 0.751 moves catalog brows with the face whatever their `AutoSkin` says, even when their own skin names another head's bones, so ours does the same. A garment skinned to this head's face bones follows them as authored, and `AutoSkin` on `EnabledOverride` swaps its skin for the body's. The other way to do it, bending the head's cage every frame and fitting the garment again, costs about 11 ms per garment per frame here, so that was out. Measured on 12 dressed dynamic heads all talking in Local Run: same memory (707 MB before, 706 after), same frame rate, about 1 ms more per garment at load. The shapes aren't pixel-equal to Studio's, Roblox doesn't publish its weights. While checking the face rules on clients against Studio I found three we had wrong: `FaceControls` channels never replicate (a server script's write isn't seen by clients), a track only owns the channels it keys while it plays (the rest hold what a script or the last track left, also after everything stopped), and a `Priority` set right after `LoadAnimation` was lost once the clip arrived, so face tracks at different priorities blended like equals. All three match Studio now, with the layering cases (two priorities, equal priority with different weights, a higher track keying only some channels) in the `DynamicHeads` conformance test. (@chteau)
-- **Dynamic heads come alive.** Faces were frozen: an avatar with a dynamic head never blinked or smiled in Local Run, because nothing ever wrote the Animator's face channels into the head's `FaceControls`, and the avatar import threw the mood away. Now the mood goes into the `Animate` script like Roblox does it (the stock smile when the avatar has none), `Animate` plays it, and every face curve or `NumberPose` a track keys (moods, emotes with faces, your own face animations, `KeyframeSequence` or `CurveAnimation`) blends into `FaceControls` with the same priority and weight rules as the joints, so the head blinks, looks around and smiles. I checked the rules against Studio 0.751 with a new conformance test, and a few are surprising: only clients pose the face (the server's Animator never touches `FaceControls`, server scripts only read what scripts wrote), a smile at half weight reads 0.5 whatever the channel held before, and a playing track owns the channels it keys, so a script's write there is gone the next frame. The channels no track keys are still yours to script, and those writes show live. `Changed` doesn't fire for the Animator's writes, same as Roblox. The Animation Editor also shows the clip's face on the rig while you play or scrub now, and puts it back when you leave. (@chteau)
-- **`ChangeHistoryService` works from the Command Bar and MCP, and numbers print like Studio.** `GetCanUndo`, `GetCanRedo` and `IsRecordingInProgress` gave nil and warned "isn't simulated by Local Run yet" there, even while editing. Now they answer like Studio 0.751: the undo and redo steps' names (`true, "Command Bar Run"`) or `false`, and `IsRecordingInProgress()` is true while the run hasn't yielded yet, since every run is a recording (a nested `TryBeginRecording` gives nil). `tostring` printed float32s short, `UDim2.new(0.1, 0, 0, 0)` read `{0.1, 0}, {0, 0}` where Studio says `{0.100000001, 0}, {0, 0}`. UDim, UDim2, Vector2, CFrame, Rect, Ray, PathWaypoint and curve keys print 9 digits now (and `INF`/`NAN`), Vector3 prints each part like a Luau number (`0.10000000149011612`), Color3 and TweenInfo keep 6 digits like the sequences, and Region3 prints its CFrame and size instead of just "Region3". `PathWaypoint` also reads `{x, y, z}, Walk, label` like Studio, and `Rect.new` puts the smaller corner first. (@chteau)
-- **Terrain's script methods work in Edit: Command Bar, plugins and MCP.** `workspace.Terrain:FillBlock`, `FillBall`, `FillRegion`, `WriteVoxels`, `ReadVoxels`, `ReplaceMaterial`, `CountCells`, `Clear` and the rest just gave nil outside Local Run, so terrain generator plugins and scripts did nothing at all. Now Edit runs the same voxel code as Local Run, right on the place's terrain: the viewport updates, one Command Bar run (or plugin recording) is one undo step like in Studio, it saves in both `.rbxl` and `.rbxlx`, and the Terrain Editor brushes keep working on top of it. I checked every method against Studio 0.751's Command Bar and matched what it does: off-grid regions round toward zero instead of erroring, the 4194304-voxel limit on the voxel-array methods, materials terrain doesn't have land as Grass, water in `WriteVoxels` goes into the cell's liquid instead of wiping the solid, the `SolidMaterialIndex` channel, `CopyRegion`/`PasteRegion` keep water, and the errors are worded like Studio's. `CountCells` stays an exact count (Studio's is a rough one), and material slots plus the old `GetCell`/`SetCells` aren't in yet. (@chteau)
-- **Luau 0.751.** Scripts in Play, plugins and the Command Bar run on the same Luau as live Roblox again (Studio 0.751). The part you'll notice: `buffer.readvectorf32x2`, `readvectorf32x3`, `writevectorf32x2` and `writevectorf32x3` work, since live Roblox turned that library on, and like in Roblox they read back a `Vector3` (z is 0 for the x2 ones) and write one, a `vector` works too. The rest is under the hood: `coroutine.resume` copes better with a thread left in a bad state, and a pile of compiler and native code fixes. I also refreshed the Luau flags we turn on from Studio's live settings, so they match what Roblox has on today. (@chteau)
-- **Places Studio 0.751 saved read right in scripts, and our saves keep what you changed.** I opened the same place side by side in Studio and here and dumped every property from both Command Bars. A few things came out different. Attributes holding a `CFrame`, `UDim`, `UDim2`, `NumberRange`, `NumberSequence`, `ColorSequence`, `Rect` or `Font` read as nil and `GetAttributes` skipped them, and setting one quietly did nothing, in the Command Bar, plugins and Local Run. They all work now. Studio 0.751 saves a `UICorner` as its four corners, so `CornerRadius` read 8 on every file it saved, it reads the top-left one now and a write sets all four. `ScreenGui.IgnoreGuiInset` is saved as `ScreenInsets` and `WeldConstraint.Enabled` as `State`, both read wrong and a write from a script didn't stick once saved. Same for `Model.WorldPivot`: it read the origin on a saved place, and a pivot moved here (by a script, the move tool or Scale) was written under a name Studio never loads, so the place opened in Studio with the old pivot. It's saved as `WorldPivotData` now, like Studio does. A `WeldConstraint` turned off in Studio also welded anyway in Local Run. And `GuiObject.Transparency` reads and writes `BackgroundTransparency`, and a `Font` prints like Studio (`Font { Family = ..., Weight = Bold, Style = Normal }`). `MaterialService:GetMaterialVariant` also always gave nil, it finds the variant under the service now. (@chteau)
-- **Team Create joins with Studio 0.751's handshake.** I recorded a real Studio 0.751 join and added its values to `builds.json`. Two new synced flags, the rest is the same shape as 0.750. Editors pick it up from `dev` next time they join, no update needed. (@chteau)
-- **The editor holds a lot less memory on Linux, and gives it back when you close a place.** Most of what the editor kept wasn't in use: glibc's allocator gives every busy thread its own pool, up to eight per core, and only hands memory back from the top of each one. Playing a big map held about 860 MB with 360 MB of it actually live, and closing the place only gave back 7 MB. Now the threads share two pools, and the freed memory goes back to the system once a place has opened, after a run stops and after a place closes. A Play on that big map sits at 700 MB instead of 860 and stops creeping up over the run, a Baseplate Play at 545 MB instead of 640, and closing a place drops it to 350 MB instead of 460. Frame times didn't move. Two smaller ones: every rig playing the same animation now shares one copy of it instead of each holding its own twice over, and the copy of the place a run keeps for its recording stays compressed until you save it (that was 32 MB on a big map). (@chteau)
-- **The 3D view and Local Run cost your machine less, most of all at 1440p and up.** Every frame the view draws on the GPU is read back and handed to the editor's window as an image, 14 MB a frame at 1440p, and the editor's own thread went over all of it three times: swapping red and blue, copying it into a buffer of its own, then into the GPU's upload memory. On Linux it also made and threw away a whole-frame texture every time. Now the render thread reads frames back already in the window's colour order, into the buffer of a frame the window is done with, and a frame that came out the same as the last one isn't sent at all. On Linux the window keeps the texture and uploads straight from the image. That's the editor thread's share of each frame down from 4.4 to 1.7 ms at 1080p and from 7.5 to 3.6 ms at 1440p on a small place. Physics also ran its parallel parts on one thread per core, and those threads spun between every small piece of work: on a 16-thread CPU they burned more CPU than the game itself and made a step slower, not faster. They get half your cores now, four at most: a place full of loose props steps as fast as before on a third of the CPU, and a big map's step went from 1.0 to 0.6 ms. And a run that adds or removes instances rebuilds the Explorer about a fifth faster on a big place. (@chteau)
-- **Lights show at every quality level, and rooms are dark inside.** On a big place the Automatic quality drops low, and down there we drew no PointLight, SpotLight or SurfaceLight at all (levels 1-2) or only the first 8 in the file (3-4), not the ones near you. That's why a lamp in a 74k-part city did nothing. Studio shows every light at level 1 too, so every level keeps at least 32 now, picked nearest the camera as it moves. Indoors we lit everything like it was outside: full `OutdoorAmbient`, the sky's blue light and sky reflections on every wall, and the sun on the floor whenever the level had no shadow map. We have a sky grid now like Roblox's: 4-stud voxels around the camera saying how much sky and sun each spot sees, built from the parts. A closed room gets `Ambient` and its own lights, `OutdoorAmbient` and the sky fade out past the walls and the sun stays out even with no shadow map. I checked it against Studio 0.751 with a 40x40x15 room of 1-stud walls: middle of the floor and the ceiling go dark, a band along the walls still gets some light through them, like in Studio. (@chteau)
-- **`SerializationService:SerializeInstancesAsync` and `DeserializeInstancesAsync` work in plugins and the Command Bar.** They said "is not a valid member", so exporters and backup plugins that save instances to a buffer just broke. Now they work like Studio 0.751: you get a binary `.rbxm` buffer, Studio's buffers load here and ours load in Studio, with attributes, tags, script source and references between the saved instances kept (a reference to anything left out comes back nil). Same rules too: a listed instance is saved once, never again under a listed parent, non-`Archivable` ones are left out, a list of only services is refused, and reading gives back parentless copies, skipping services and classes it doesn't know. Every error message is Studio's. Game scripts can't call them, same as Studio. Small fix on the way: `.rbxmx` items with no `referent` load now, Studio loads those. (@chteau)
-- **MCP: uploads stop failing on a stale token, `script_read` ranges work, `import_model` waits for the real result.** After the editor sat for a while, the first `upload_image` or `import_model` failed every file with "Roblox refused it (403): XSRF token invalid" and the same call right after worked. Roblox hands a new token with that 403, but our streamed uploads couldn't send their body twice, and uploads running side by side didn't retry once the first one stored the token. Every signed call now retries once with the new one, uploads included. `script_read` with `should_read_entire_file=false` said it needed both line numbers when you gave them, because some clients send them as `2.0` or `"2"`, both work now (and `"false"` too). And `import_model` (plus `upload_image`) gave up at 30 s while the import kept going and landed anyway. The editor now tells the MCP bridge it's still working, so the call waits for what actually happened. (@chteau)
-- **Local Run: ball sockets, hinges and AnimationConstraints move like Roblox, so active ragdolls work.** A bar on a BallSocketConstraint flush against a block barely moved (it dropped 0.07 stud where Roblox's swings down 1.3), a free hinge did the same, and anything turning a ball-socketed part (AlignOrientation, AngularVelocity) only got it 3 degrees. The two parts of a socket or a hinge were colliding with each other right at the joint, so the joint was stuck like a weld. They don't collide with each other anymore, so the joint turns freely like Roblox's. That's what Roblox does too, and not just at the joint: a door goes through the part it's hinged to there, an arm swings into its torso, and a NoCollisionConstraint changes nothing. A door still stops against any other part, like its frame. AlignOrientation and AngularVelocity now go through the solver too, so they turn a part around its socket instead of fighting it (60 degrees in 15 frames, like Roblox). AnimationConstraint wasn't simulated at all, the part just fell: it now holds its part at `Attachment0 * Transform` (stiff within MaxForce/MaxTorque, rigid when `IsKinematic`), and the parts don't collide, so an R15 rig with AnimationConstraints and BallSocket limits stands instead of launching 190 studs up. BallSocket `UpperAngle` and twist limits work, a script writing a Motor6D's `Transform` poses the part, and a disabled Motor6D no longer follows the Animator. All checked against a real Roblox server with new conformance tests. Also, `CreateHumanoidModelFromDescription` dresses layered clothing set with `SetAccessories`. (@chteau)
-- **`MaterialService` base material overrides work.** `SetBaseMaterialOverride` and `GetBaseMaterialOverride` said "isn't simulated by Local Run yet", even in the Command Bar. They work everywhere now, in the Command Bar, MCP's `execute_luau`, plugins and game scripts, the way Studio 0.751 does them: they read and write the service's `BrickName`, `WoodName` and friends, which is what the place saves, so a save and reopen keeps them. Any name goes in, even one no variant has or `""`, and a material without a `<Material>Name` (Air, Water, Neon, Glass) gives Studio's "is not supported" error. Scripts still can't touch `BrickName` itself, Studio says it's not a valid member too, and writing it from a script used to go through here. The 3D view only swaps in a variant whose `BaseMaterial` is the overridden material now (Studio ignores a Brick variant set on Wood), finds it in a folder under the service too, and a part naming a variant that isn't there falls back to the override. `Lighting.Technology` stays off limits on purpose: I checked real Studio 0.751 and the Command Bar, plugins, Scripts and LocalScripts all get the same `lacking capability RobloxScript`, it's only set from the Properties panel now. What did differ: a game script setting `LightingStyle` or `PrioritizeLightingQuality` gets refused in Studio (plugins only), and ours let it through. (@chteau)
-- **Local Run is a lot smoother, small places included.** Three things held it back, none of them about the map's size. Every character's animations were re-sorted and re-searched from scratch every frame, which was most of a small place's frame: a game with one player couldn't even keep the clock at 60 steps a second. Each track now keeps its keys per joint, so that's 6.6 ms down to under 1 ms a frame. The frame loop slept a fixed 8 ms on top of the step and the editor's draw, so frames came out at whatever was left, often 10 to 20 a second. It now asks for the next step while the editor draws and sleeps only until the next frame is due. And every frame laid out every dock again: any text field (the Explorer's search, the Command Bar) quietly told the window "I changed" while drawing, so no dock was ever reused, while editing too. Those don't count anymore, and during a run the docks catch up 10 times a second unless something printed, the tree changed or the selection changed, which still shows right away. (@chteau)
-- **Lamps light the whole room again, back faces included.** A white box next to a PointLight had its faces turned away from the lamp come out black here (one went green from a SurfaceLight), and in Studio they're lit, just dimmer. Roblox keeps lights in its voxel grid under every Technology but Future, and that grid doesn't care which way a face points. So voxel-lit lights reach every face now, a face turned away from the lamp gets about half, and walls still hold the light back (each light's share is spread through the same 4-stud grid the sky uses, only redone when a light or a part changes). A SurfaceLight lights the wall it's on too. Future only lights per pixel from quality 13 up, like Studio: below that it's the voxel grid as well, where we used to draw it per pixel at every level. And under Future a lamp's own part doesn't shadow its light anymore, so the ceiling and the top of the box aren't black. Neon itself was fine, it was the dark room around it. I measured it all against Studio 0.751 at levels 1, 4, 10 and 21, ShadowMap and Future. (@chteau)
+- **Assistants build better: helpers, a build checker and `ui_check`.** Builds an assistant made over MCP kept coming out with floating bits, gaps, z-fighting faces, doors you can't walk through and tables on two legs, because it placed every part by hand and only looked at one screenshot. The Command Bar (and so `execute_luau`) now has `rbxnative.build`: parts snapped to a grid, `placeOn` to sit things on a face, walls with doors and windows cut in, stairs, roofs with a ridge cap, `room` for a whole closed room in one call, `legs` for a leg under every corner, `trim` around openings, `fence`, and `views` for five camera angles to look from. `rbxnative.check.build` then goes over what was made and names each problem with the part's path: floating, unbalanced, z-fighting, hairline gaps, buried duplicates, parts too thin to see from afar, off-grid sizes, unanchored parts, invisible colliders, doors too low for a character, part budgets. For UI there's a new `ui_check` tool that draws every ScreenGui on a phone (with its notch), a tablet, a desktop and a TV, sends back the contact sheet, and lists buttons too small to tap, anything off screen or under the notch, text too small to read on that device, overlapping buttons, and text that won't fit once it's translated. The building, UI and icon skills now use all of this: a build isn't done until the checker's clean, UI starts as an HTML mock you approve first, and interface icons come from one open icon set instead of being drawn from scratch. There's also a new `ui-art-direction` skill that comes before any screen: look at real game UI first, write the game's identity down (who plays, its personality, what each colour is for, how things move), find the one shape or material from the game's own world that the whole UI repeats, mock it, measure it against numbers taken from professional Roblox UIs, and show an identity board before building. It carries three worked examples, a loud pet shop, an industrial arena store and a quiet village menu. The icon skill got the same treatment: icons and UI illustrations (pets, banners, clouds) are now painted in layers inside one silhouette with proper tone ramps, depth and material highlights instead of being assembled from circles, each family follows one written spec, every icon is fitted to the same size with a clear margin, outline weight is set from the size it's shown at, and a set gets a review sheet at 32, 48 and 64 px before it goes in. On top of the helpers there's a detail kit for things that make a build read like an experienced builder made it (masonry, timber framing, dressed windows and doors, shingles, lanterns, railings, faceted trees, bushes and rocks, props, sci-fi greebles), all varied a little from a seed so the same script builds the same scene, and the checker flags big plain faces and ball-shaped placeholders too. A new `insert_rig` tool drops in the Rig Builder's dummy as a real character (Humanoid, joints, `Animate`, a face) so NPCs aren't built out of parts anymore, and a new `build-world-feel` skill covers making a place feel lived in: the story first, wear and marks people leave, warm light, ambient life, and walking it at eye level.
+- **`UIScale` scales everything under it, like Studio.** We only multiplied the scaled frame's own size, so whatever was inside kept its full size: an Offset-sized button in a frame with a `UIScale` of 0.5 stuck out of it at full size, with full-size text. That breaks the usual responsive setup, one root frame authored at 1280x720 with a `UIScale` fitting it to the screen. Now the whole subtree is laid out at the unscaled size and then scaled from the frame's corner, so positions, sizes, `UIPadding`, `TextSize`, `UIStroke`, `UICorner`, shadows and gradients all scale with it, and nested `UIScale`s multiply. I built the same three panels (scales 1, 0.5 and 1.25) in Studio 0.751 and printed every `AbsolutePosition` and `AbsoluteSize` from its Command Bar: ours come out the same, to the half pixel. The UI editor also writes the right offsets now when you move, resize, draw or group things inside a scaled frame, it used to write screen pixels as offsets.
+- **MCP: a 3D modeling skill.** Assistants making a mesh in Blender for Roblox can pull `build-3d-modeling` now. It's what I learned rebuilding a low-poly dragon, a griffin and a marble bust from AI art sheets until they matched, then rigging, animating and exporting them: check the sheet's views agree before modeling (AI sheets often don't, and no model can match them all, so ask which view wins), measure against the sheet in flat colour classes instead of eyeballing, fit a parametric template with a solver instead of by hand, keep a view the fit never saw, read the sheet and the model side by side on a grid, use parts that are edge-on in one view when two views disagree, keep low-poly facets big and clean, walk legs on IK, and Roblox's export limits and checks. It also says to ask before installing anything and to stay light on low-end machines.
+- **Brows, beards and hair follow a dynamic head's face.** Layered clothing on a head was fitted once to the head at rest and then moved with the head as one block, so a talking avatar's eyebrows stayed flat and a beard went through an open jaw. Now what a garment gives the head follows the head's own face bones: each vertex takes the bones of the head vertices nearest it, once at load, and after that the GPU poses the garment with the same matrices as the face. Roblox does it with skinning too (its automatic skinning transfer), and Studio 0.751 moves catalog brows with the face whatever their `AutoSkin` says, even when their own skin names another head's bones, so ours does the same. A garment skinned to this head's face bones follows them as authored, and `AutoSkin` on `EnabledOverride` swaps its skin for the body's. The other way to do it, bending the head's cage every frame and fitting the garment again, costs about 11 ms per garment per frame here, so that was out. Measured on 12 dressed dynamic heads all talking in Local Run: same memory (707 MB before, 706 after), same frame rate, about 1 ms more per garment at load. The shapes aren't pixel-equal to Studio's, Roblox doesn't publish its weights. While checking the face rules on clients against Studio I found three we had wrong: `FaceControls` channels never replicate (a server script's write isn't seen by clients), a track only owns the channels it keys while it plays (the rest hold what a script or the last track left, also after everything stopped), and a `Priority` set right after `LoadAnimation` was lost once the clip arrived, so face tracks at different priorities blended like equals. All three match Studio now, with the layering cases (two priorities, equal priority with different weights, a higher track keying only some channels) in the `DynamicHeads` conformance test.
+- **Dynamic heads come alive.** Faces were frozen: an avatar with a dynamic head never blinked or smiled in Local Run, because nothing ever wrote the Animator's face channels into the head's `FaceControls`, and the avatar import threw the mood away. Now the mood goes into the `Animate` script like Roblox does it (the stock smile when the avatar has none), `Animate` plays it, and every face curve or `NumberPose` a track keys (moods, emotes with faces, your own face animations, `KeyframeSequence` or `CurveAnimation`) blends into `FaceControls` with the same priority and weight rules as the joints, so the head blinks, looks around and smiles. I checked the rules against Studio 0.751 with a new conformance test, and a few are surprising: only clients pose the face (the server's Animator never touches `FaceControls`, server scripts only read what scripts wrote), a smile at half weight reads 0.5 whatever the channel held before, and a playing track owns the channels it keys, so a script's write there is gone the next frame. The channels no track keys are still yours to script, and those writes show live. `Changed` doesn't fire for the Animator's writes, same as Roblox. The Animation Editor also shows the clip's face on the rig while you play or scrub now, and puts it back when you leave.
+- **`ChangeHistoryService` works from the Command Bar and MCP, and numbers print like Studio.** `GetCanUndo`, `GetCanRedo` and `IsRecordingInProgress` gave nil and warned "isn't simulated by Local Run yet" there, even while editing. Now they answer like Studio 0.751: the undo and redo steps' names (`true, "Command Bar Run"`) or `false`, and `IsRecordingInProgress()` is true while the run hasn't yielded yet, since every run is a recording (a nested `TryBeginRecording` gives nil). `tostring` printed float32s short, `UDim2.new(0.1, 0, 0, 0)` read `{0.1, 0}, {0, 0}` where Studio says `{0.100000001, 0}, {0, 0}`. UDim, UDim2, Vector2, CFrame, Rect, Ray, PathWaypoint and curve keys print 9 digits now (and `INF`/`NAN`), Vector3 prints each part like a Luau number (`0.10000000149011612`), Color3 and TweenInfo keep 6 digits like the sequences, and Region3 prints its CFrame and size instead of just "Region3". `PathWaypoint` also reads `{x, y, z}, Walk, label` like Studio, and `Rect.new` puts the smaller corner first.
+- **Terrain's script methods work in Edit: Command Bar, plugins and MCP.** `workspace.Terrain:FillBlock`, `FillBall`, `FillRegion`, `WriteVoxels`, `ReadVoxels`, `ReplaceMaterial`, `CountCells`, `Clear` and the rest just gave nil outside Local Run, so terrain generator plugins and scripts did nothing at all. Now Edit runs the same voxel code as Local Run, right on the place's terrain: the viewport updates, one Command Bar run (or plugin recording) is one undo step like in Studio, it saves in both `.rbxl` and `.rbxlx`, and the Terrain Editor brushes keep working on top of it. I checked every method against Studio 0.751's Command Bar and matched what it does: off-grid regions round toward zero instead of erroring, the 4194304-voxel limit on the voxel-array methods, materials terrain doesn't have land as Grass, water in `WriteVoxels` goes into the cell's liquid instead of wiping the solid, the `SolidMaterialIndex` channel, `CopyRegion`/`PasteRegion` keep water, and the errors are worded like Studio's. `CountCells` stays an exact count (Studio's is a rough one), and material slots plus the old `GetCell`/`SetCells` aren't in yet.
+- **Luau 0.751.** Scripts in Play, plugins and the Command Bar run on the same Luau as live Roblox again (Studio 0.751). The part you'll notice: `buffer.readvectorf32x2`, `readvectorf32x3`, `writevectorf32x2` and `writevectorf32x3` work, since live Roblox turned that library on, and like in Roblox they read back a `Vector3` (z is 0 for the x2 ones) and write one, a `vector` works too. The rest is under the hood: `coroutine.resume` copes better with a thread left in a bad state, and a pile of compiler and native code fixes. I also refreshed the Luau flags we turn on from Studio's live settings, so they match what Roblox has on today.
+- **Places Studio 0.751 saved read right in scripts, and our saves keep what you changed.** I opened the same place side by side in Studio and here and dumped every property from both Command Bars. A few things came out different. Attributes holding a `CFrame`, `UDim`, `UDim2`, `NumberRange`, `NumberSequence`, `ColorSequence`, `Rect` or `Font` read as nil and `GetAttributes` skipped them, and setting one quietly did nothing, in the Command Bar, plugins and Local Run. They all work now. Studio 0.751 saves a `UICorner` as its four corners, so `CornerRadius` read 8 on every file it saved, it reads the top-left one now and a write sets all four. `ScreenGui.IgnoreGuiInset` is saved as `ScreenInsets` and `WeldConstraint.Enabled` as `State`, both read wrong and a write from a script didn't stick once saved. Same for `Model.WorldPivot`: it read the origin on a saved place, and a pivot moved here (by a script, the move tool or Scale) was written under a name Studio never loads, so the place opened in Studio with the old pivot. It's saved as `WorldPivotData` now, like Studio does. A `WeldConstraint` turned off in Studio also welded anyway in Local Run. And `GuiObject.Transparency` reads and writes `BackgroundTransparency`, and a `Font` prints like Studio (`Font { Family = ..., Weight = Bold, Style = Normal }`). `MaterialService:GetMaterialVariant` also always gave nil, it finds the variant under the service now.
+- **Team Create joins with Studio 0.751's handshake.** I recorded a real Studio 0.751 join and added its values to `builds.json`. Two new synced flags, the rest is the same shape as 0.750. Editors pick it up from `dev` next time they join, no update needed.
+- **The editor holds a lot less memory on Linux, and gives it back when you close a place.** Most of what the editor kept wasn't in use: glibc's allocator gives every busy thread its own pool, up to eight per core, and only hands memory back from the top of each one. Playing a big map held about 860 MB with 360 MB of it actually live, and closing the place only gave back 7 MB. Now the threads share two pools, and the freed memory goes back to the system once a place has opened, after a run stops and after a place closes. A Play on that big map sits at 700 MB instead of 860 and stops creeping up over the run, a Baseplate Play at 545 MB instead of 640, and closing a place drops it to 350 MB instead of 460. Frame times didn't move. Two smaller ones: every rig playing the same animation now shares one copy of it instead of each holding its own twice over, and the copy of the place a run keeps for its recording stays compressed until you save it (that was 32 MB on a big map).
+- **The 3D view and Local Run cost your machine less, most of all at 1440p and up.** Every frame the view draws on the GPU is read back and handed to the editor's window as an image, 14 MB a frame at 1440p, and the editor's own thread went over all of it three times: swapping red and blue, copying it into a buffer of its own, then into the GPU's upload memory. On Linux it also made and threw away a whole-frame texture every time. Now the render thread reads frames back already in the window's colour order, into the buffer of a frame the window is done with, and a frame that came out the same as the last one isn't sent at all. On Linux the window keeps the texture and uploads straight from the image. That's the editor thread's share of each frame down from 4.4 to 1.7 ms at 1080p and from 7.5 to 3.6 ms at 1440p on a small place. Physics also ran its parallel parts on one thread per core, and those threads spun between every small piece of work: on a 16-thread CPU they burned more CPU than the game itself and made a step slower, not faster. They get half your cores now, four at most: a place full of loose props steps as fast as before on a third of the CPU, and a big map's step went from 1.0 to 0.6 ms. And a run that adds or removes instances rebuilds the Explorer about a fifth faster on a big place.
+- **Lights show at every quality level, and rooms are dark inside.** On a big place the Automatic quality drops low, and down there we drew no PointLight, SpotLight or SurfaceLight at all (levels 1-2) or only the first 8 in the file (3-4), not the ones near you. That's why a lamp in a 74k-part city did nothing. Studio shows every light at level 1 too, so every level keeps at least 32 now, picked nearest the camera as it moves. Indoors we lit everything like it was outside: full `OutdoorAmbient`, the sky's blue light and sky reflections on every wall, and the sun on the floor whenever the level had no shadow map. We have a sky grid now like Roblox's: 4-stud voxels around the camera saying how much sky and sun each spot sees, built from the parts. A closed room gets `Ambient` and its own lights, `OutdoorAmbient` and the sky fade out past the walls and the sun stays out even with no shadow map. I checked it against Studio 0.751 with a 40x40x15 room of 1-stud walls: middle of the floor and the ceiling go dark, a band along the walls still gets some light through them, like in Studio.
+- **`SerializationService:SerializeInstancesAsync` and `DeserializeInstancesAsync` work in plugins and the Command Bar.** They said "is not a valid member", so exporters and backup plugins that save instances to a buffer just broke. Now they work like Studio 0.751: you get a binary `.rbxm` buffer, Studio's buffers load here and ours load in Studio, with attributes, tags, script source and references between the saved instances kept (a reference to anything left out comes back nil). Same rules too: a listed instance is saved once, never again under a listed parent, non-`Archivable` ones are left out, a list of only services is refused, and reading gives back parentless copies, skipping services and classes it doesn't know. Every error message is Studio's. Game scripts can't call them, same as Studio. Small fix on the way: `.rbxmx` items with no `referent` load now, Studio loads those.
+- **MCP: uploads stop failing on a stale token, `script_read` ranges work, `import_model` waits for the real result.** After the editor sat for a while, the first `upload_image` or `import_model` failed every file with "Roblox refused it (403): XSRF token invalid" and the same call right after worked. Roblox hands a new token with that 403, but our streamed uploads couldn't send their body twice, and uploads running side by side didn't retry once the first one stored the token. Every signed call now retries once with the new one, uploads included. `script_read` with `should_read_entire_file=false` said it needed both line numbers when you gave them, because some clients send them as `2.0` or `"2"`, both work now (and `"false"` too). And `import_model` (plus `upload_image`) gave up at 30 s while the import kept going and landed anyway. The editor now tells the MCP bridge it's still working, so the call waits for what actually happened.
+- **Local Run: ball sockets, hinges and AnimationConstraints move like Roblox, so active ragdolls work.** A bar on a BallSocketConstraint flush against a block barely moved (it dropped 0.07 stud where Roblox's swings down 1.3), a free hinge did the same, and anything turning a ball-socketed part (AlignOrientation, AngularVelocity) only got it 3 degrees. The two parts of a socket or a hinge were colliding with each other right at the joint, so the joint was stuck like a weld. They don't collide with each other anymore, so the joint turns freely like Roblox's. That's what Roblox does too, and not just at the joint: a door goes through the part it's hinged to there, an arm swings into its torso, and a NoCollisionConstraint changes nothing. A door still stops against any other part, like its frame. AlignOrientation and AngularVelocity now go through the solver too, so they turn a part around its socket instead of fighting it (60 degrees in 15 frames, like Roblox). AnimationConstraint wasn't simulated at all, the part just fell: it now holds its part at `Attachment0 * Transform` (stiff within MaxForce/MaxTorque, rigid when `IsKinematic`), and the parts don't collide, so an R15 rig with AnimationConstraints and BallSocket limits stands instead of launching 190 studs up. BallSocket `UpperAngle` and twist limits work, a script writing a Motor6D's `Transform` poses the part, and a disabled Motor6D no longer follows the Animator. All checked against a real Roblox server with new conformance tests. Also, `CreateHumanoidModelFromDescription` dresses layered clothing set with `SetAccessories`.
+- **`MaterialService` base material overrides work.** `SetBaseMaterialOverride` and `GetBaseMaterialOverride` said "isn't simulated by Local Run yet", even in the Command Bar. They work everywhere now, in the Command Bar, MCP's `execute_luau`, plugins and game scripts, the way Studio 0.751 does them: they read and write the service's `BrickName`, `WoodName` and friends, which is what the place saves, so a save and reopen keeps them. Any name goes in, even one no variant has or `""`, and a material without a `<Material>Name` (Air, Water, Neon, Glass) gives Studio's "is not supported" error. Scripts still can't touch `BrickName` itself, Studio says it's not a valid member too, and writing it from a script used to go through here. The 3D view only swaps in a variant whose `BaseMaterial` is the overridden material now (Studio ignores a Brick variant set on Wood), finds it in a folder under the service too, and a part naming a variant that isn't there falls back to the override. `Lighting.Technology` stays off limits on purpose: I checked real Studio 0.751 and the Command Bar, plugins, Scripts and LocalScripts all get the same `lacking capability RobloxScript`, it's only set from the Properties panel now. What did differ: a game script setting `LightingStyle` or `PrioritizeLightingQuality` gets refused in Studio (plugins only), and ours let it through.
+- **Local Run is a lot smoother, small places included.** Three things held it back, none of them about the map's size. Every character's animations were re-sorted and re-searched from scratch every frame, which was most of a small place's frame: a game with one player couldn't even keep the clock at 60 steps a second. Each track now keeps its keys per joint, so that's 6.6 ms down to under 1 ms a frame. The frame loop slept a fixed 8 ms on top of the step and the editor's draw, so frames came out at whatever was left, often 10 to 20 a second. It now asks for the next step while the editor draws and sleeps only until the next frame is due. And every frame laid out every dock again: any text field (the Explorer's search, the Command Bar) quietly told the window "I changed" while drawing, so no dock was ever reused, while editing too. Those don't count anymore, and during a run the docks catch up 10 times a second unless something printed, the tree changed or the selection changed, which still shows right away.
+- **Lamps light the whole room again, back faces included.** A white box next to a PointLight had its faces turned away from the lamp come out black here (one went green from a SurfaceLight), and in Studio they're lit, just dimmer. Roblox keeps lights in its voxel grid under every Technology but Future, and that grid doesn't care which way a face points. So voxel-lit lights reach every face now, a face turned away from the lamp gets about half, and walls still hold the light back (each light's share is spread through the same 4-stud grid the sky uses, only redone when a light or a part changes). A SurfaceLight lights the wall it's on too. Future only lights per pixel from quality 13 up, like Studio: below that it's the voxel grid as well, where we used to draw it per pixel at every level. And under Future a lamp's own part doesn't shadow its light anymore, so the ceiling and the top of the box aren't black. Neon itself was fine, it was the dark room around it. I measured it all against Studio 0.751 at levels 1, 4, 10 and 21, ShadowMap and Future.
 
 ## v0.4.0
 
-- **`LogService:GetLogHistory()` and the undo history work for plugins.** `GetLogHistory` always gave an empty table, in plugins, the Command Bar and Local Run. Now it's the real Output, like Studio 0.751: each line has `message`, `messageType` and a Unix `timestamp`, the newest 512 are kept, `ClearOutput` empties it, and a Play server or client has its own. `MessageOut` never fired in plugins and never fired for `print` in Local Run, it does for every line now, with the empty context table Studio passes third. `ChangeHistoryService:GetCanUndo()` and `GetCanRedo()` always said true, they follow the editor's undo stack now and give the step's name too (`true, "Move"` or just `false`). `OnUndo` and `OnRedo` fire with the step's name for Ctrl+Z, the menu and a plugin's `:Undo()`, and `OnRecordingStarted`/`OnRecordingFinished` fire for recordings and Command Bar runs with Studio's arguments. Cancelling a recording puts its edits back instead of keeping them. (@chteau)
-- **MCP snapshots: try something, go back, try again.** Four new tools, `snapshot`, `restore`, `list_snapshots` and `delete_snapshot`, so an assistant can branch a session. While editing, a snapshot is the place and restoring it is one undo step. During a Local Run it's the running game: the server's and every client's DataModel, the local DataStores and test purchases, and the MemoryStores. So an assistant can snapshot, fire a remote or run Luau as the client, look at what happened, restore and try the next thing. Running Luau threads can't be saved, so a restore lays the trees and the stores back over the live game and re-runs nothing: instances keep their ids (one destroyed since comes back as the same object), scripts keep going and see it as normal changes, the clock keeps counting (MemoryStore items get back the time to live they had), and state a script only keeps in Luau stays like it is. The answer lists what went back and what didn't. It needs the same players in the game, and a run's snapshots go away when it stops. (@chteau)
-- **Run your game's tests from a terminal or CI, on Local Run.** `rbxlua test place.rbxl tests/` finds every `*.test.luau` file in that folder (or takes the files you list), drops each one into a fresh Local Run session and runs it there: the server, its scripts, and with `--players 2` two players with their own clients. Time is simulated, so `task.wait`, `wait`, `task.delay` and Heartbeat skip ahead and a minute of retry backoff takes about 45 ms with no players (players cost more, their characters step every frame). `--seed` makes `math.random` and `Random.new()` repeat, `--repeat 20` runs everything on 20 seeds in a row and says which seeds a test failed on, `--jobs` runs sessions on several threads, `--timeout` caps each test in simulated seconds and `--json` gives a report for scripts. Tests also get `rbxnative.datastore` to break DataStores on purpose: `failNext("SetAsync", 2)` fails the next two calls with Roblox's own 502 message, `"throttle"` drops one with the 30x queue full error, and `throttleNext` makes one wait in the queue first. Local Run itself never gets it. (@chteau)
-- **Plugins stop flooding the Output with "instance has been destroyed".** With UI Labs open, pressing Play filled the Output with `instance has been destroyed` from its Tween hook, and Tag Editor did the same from its TooltipView. Two things went wrong. Plugins kept running during Local Run against the game's copy of the place, where nothing they made exists. And anything a plugin held that left the place some other way than its own `Destroy` (an Explorer delete, an undo, Stop putting the place back) errored on every touch. I checked real Studio's Command Bar first: an instance you deleted in the Explorer or undid just has a nil Parent and works fine, and a destroyed one still reads and writes, only setting its Parent to something errors with `The Parent property of x is locked, current parent: NULL, new parent Workspace` (setting it to nil is fine, and `Clone` still works). Ours does all that now, in plugins, the Command Bar and Local Run scripts, and a destroyed instance is let go once no script holds it. (@chteau)
-- **The 3D view works on OpenGL.** Old cards with no Vulkan, like the GeForce GT 630 in #575, only have OpenGL, and our renderer never ran there. On NVIDIA's driver the device didn't even open ("Parent device is lost"): wgpu asks for an OpenGL 3.3 context, NVIDIA hands back exactly 3.3, and that can't build the compute shaders wgpu checks indirect draws with. So our copy of wgpu-hal asks for 4.5 first now. After that every pipeline that reads the depth buffer failed, GLSL has no `textureLoad` for a depth texture, so on OpenGL those read it as a plain float texture, glass and force fields read a copy of it, the frame gets its sRGB encode from the last shader and SurfaceGui and CanvasGroup canvases go through a small convert pass, since GL can't view a texture as its non-sRGB twin. It also picks the NVIDIA card over llvmpipe now. Multisampling stays off on OpenGL (four samples gave a black frame), so edges are a bit rougher, but apart from those edges it matches Vulkan: on TestPlace and the lighting demo under 0.2% of pixels move by more than 8 out of 255, on NVIDIA's GL and on Mesa. It needs OpenGL 4.3. (@chteau)
-- **Signing out brings the sign-in window back.** Settings › Account › Sign out only flipped the card to "Not signed in", and you had to find the Sign in button to get the code again. Now the sign-in window with the code and QR opens right away. Close it and you stay signed out. (@chteau)
-- **Your Roblox headshot in Settings › Account and on Home.** Since the sign-in switch both cards said who you are but drew only the first letter of your name, nothing ever fetched the picture. They now ask Roblox for your round headshot once per run, the same one Team Create's collaborator list already shows, and keep the letter until it arrives or if it can't load. (@chteau)
-- **Windows: the first click back on the editor after using a floating dock works.** Clicking into a torn-out dock (a plugin widget like VFX Editor) and then on the editor's File menu did nothing, you had to click twice. Coming back to the editor raised every floating dock and then the editor again, and on Windows that shuffle lands between the press and the release, so the click was lost. Windows and macOS already keep those docks above the editor on their own, so the raise only runs where a window manager might not. (@chteau)
-- **A place keeps its camera, here and in Studio.** A file saved without a `Camera` opened on a view that circled the map and never stopped, `workspace.CurrentCamera` was nil, and saving it left it without one again. It opens now where Studio opens it, at a new camera's spot (0, 20, 20) looking down, standing still. And the camera we saved only had its `CFrame` right: Studio looks from the camera at its `Focus`, and ours stayed wherever it was before, so our saves opened in Studio facing another way. The `Focus` follows the view now. (@chteau)
-- **Plugins keep working on your place during a Local Run.** While a run was showing, plugins were handed the running copy instead of the place you're editing. The two number their instances on their own, so what a plugin had made for itself was lost: UI Labs filled the Output with "instance has been destroyed", one line per frame, and an edit could land on the wrong instance. Plugins see the edited place the whole time now, with its own selection and undo, and what they change is there when the run stops. (@chteau)
-- **`game:FindFirstChildOfClass` and `game:FindFirstChildWhichIsA` work.** They said "is not a valid member of game" in the Command Bar and in plugins, while every other instance had them. `game:FindFirstChildOfClass("VoiceChatService")` finds the service or gives nil now, like in Studio. (@chteau)
-- **Plugin windows draw in the order the plugin asked for.** A plugin that sets `ZIndexBehavior` to `Sibling` on its widget, like most do, was drawn as `Global` anyway, so things meant to sit behind came out on top: VFX Editor's search box and buttons were filled with their own shadow, and UI Labs' dropdown was a black block. The widget keeps its setting now. (@chteau)
-- **A new UIBlur has all its properties.** Inserting one only showed the rows you'd already changed, so there was no `Strength`, `Color`, `Transparency` or `Enabled` to set, and a script read `Enabled` as false while the blur was drawing. They're there now with Studio's defaults: on, Heavy, white, 0. (@chteau)
-- **A recorded Local Run with your own avatar replays.** Replaying one stopped a second or two in with "diverged", every time the player wore a real avatar. The recording keeps the character as a binary model, and that format writes out a property at its default on every instance of a class as soon as one of them stores it, so the replayed character had a few more properties set than the one you played. A recorded run wears the character it saved now, so both start the same. The same happened with the Terrain of any place Studio saved lately, avatar or not: it carries a content map the recording can't keep, so the run starts without it too. And a slow frame, which makes the next step longer, wasn't in the recording at all; now it is. Recordings made before this still stop. (@chteau)
-- **The DataStores window's toolbars wrap when it's narrow.** At the window's usual size the ordered store's Apply and New entry buttons slid under the side panel, and the "All scopes" switch stuck out of its column onto the next one (worse in French, the words are longer). They go to a second line now, same for the memory store toolbars. (@chteau)
-- **A sign-in that comes late reaches the editor already open.** If you answered the Keychain prompt after the 5 seconds the launch waits, with a place open, you were signed in but the editor never heard: Settings › Account said Not signed in, with no way to sign out, until you restarted. Same when you signed in from Home with an editor already open. It follows the sign-in now. (@chteau)
-- **The Server Authority visualizer fits its text.** In French the left numbers ran under the right ones and the longer lines stuck out of the panel, which had a fixed width. The panels grow with their text now. And on a Mac its shortcuts take Cmd as well as Ctrl, pausing the timeline was already Cmd+P while the rest only listened to Ctrl. (@chteau)
-- **Game Settings' voice and third-party asset rows work in any place.** A place that never touched voice chat has no `VoiceChatService` in its file, and the rows under it said "No VoiceChatService in this place" with nothing to click, same for `AssetService`. Studio always has every service, so ours show the default now and saving a change adds the service. (@chteau)
-- **`print("")` prints an empty line.** The Output panel showed "(no output)" for it, like for a command that printed nothing at all. Same for `print(game.ServerRegion)`, which is an empty string in the editor. Studio shows an empty line, so ours does too now. (@chteau)
-- **Game Settings: everything Studio still has is live again.** After the sign-in switch the dialog still had a pile of rows marked out of reach with API key reasons. I watched real Studio 0.750 save each setting on my sandbox and moved ours onto the same calls: Enable Camera and the chat group APIs (Communication), Allow Third Party Sales and Teleports (Security, in one section with the other Roblox switches now), and the experience's own Avatar Settings, which you can fill from this place's or copy into the place as one undo step. The rest Studio dropped from its dialog but Roblox still takes signed in, so they're here too: paid access (25 to 1000 Robux), server fill with reserved slots (Roblox keeps at most 20, and one less than the server size), Allow Copying, the source language, supported languages with automatic translation each, and your passes and developer products, where you can rename them, change the description and price and put them on or off sale. Making new ones stays on the Creator Hub. Only friends only (Roblox ignores it now, a save comes back off) and group role permissions (Studio doesn't do those either) stay read-only, with that as the reason. Paid access changes get rate limited hard by Roblox, so the dialog says to wait a minute instead of dumping the raw error. The old key wording is gone in every language, the leftover key is only for MessagingService publishing from Local Run and cloud Luau now. (@chteau)
-- **Plugin toolbars in the Plugins menu, and more plugins run.** Every plugin widget was already its own dock, so I took it the rest of the way and checked it against Studio 0.750. Studio's Plugins menu lists each plugin toolbar as a submenu with its buttons inside, and View and Window list no plugin widgets at all, so ours does exactly that now: Plugins › Tag Editor › Tag Window opens the widget the same as the ribbon tile. A button the plugin disabled is greyed out, and the palette finds them too. Trying real plugins off GitHub (Tag Editor, VFX Editor, UI Labs) turned up three gaps that kept them from opening or clicking: `game:IsAncestorOf`, `UserInputService:IsModifierKeyDown` and RunService's `PreRender`, `PreAnimation`, `PreSimulation` and `PostSimulation` events. All there now, and each one docks, tabs with Explorer, floats in its own window and comes back where you left it after a restart. (@chteau)
-- **A `Capsule` part collides as its block in Local Run, like Studio.** `PartType.Capsule` is in the API, but Studio 0.750 still says it isn't available yet and treats it as a Block: same mass, raycasts hit the box. Local Run made it a real capsule along X, a guess, so things rolled off it that sit still in Studio. Cone, Disc and rounded parts aren't in Studio at all yet, so there's nothing to build for those. (@chteau)
-- **Sign in with Roblox, no more API key.** The key was a pain to set up and to keep working, so first run is now one step: RbxNative shows a code and a QR, you approve it on roblox.com, done. No cookie to paste, no key to make. Everything that used the key goes through that sign-in now: My Games and group games, opening, saving, version history, game and place settings, server restarts, inventory, Toolbox search and insert, uploads, avatars, Team Create. Settings › Account shows who you are, lets you switch accounts and sign out. The sign-in stays in your OS keyring and nowhere else, it only ever goes to roblox.com over https, and signing out wipes it. When Roblox stops taking it, the sign-in window comes back by itself. Messaging and Luau execution still have no signed-in route on Roblox's side and read `RBX_API_KEY` or a key an older version stored, so I don't delete that key for you, Settings offers to remove it. (@chteau)
-- **Publishing live, data stores and memory stores work signed in too.** I watched what real Studio sends for Publish to Roblox, the data store and memory store calls, and moved ours onto the same routes, so none of them need a key anymore. Play's publish, Publish to Roblox and version restore all go through your sign-in. The DataStores window and Local Run's live DataStores read and write standard and ordered stores through it too. Roblox only opens them when Studio access to API services is on for the game, same as Studio, so the window says that and has a button that turns it on. Memory stores (sorted maps, queues) are Studio's test ones, the same your Studio playtests get, kept apart from live servers, and the window says that too since nothing signed in reaches the live ones. Show deleted stores and the expiry columns are gone, Studio's routes don't give them. MessagingService's publish still needs a key, Studio only sends it from a game server. (@chteau)
-- **`VirtualFileSystem` refuses like Studio does.** It's in the API dump, and ours quietly pretended to work: writes went nowhere, reads came back nil. Studio 0.750's Command Bar says `VirtualFileSystem:ExistsAsync is not yet enabled` for every one of its plugin methods, and `MountAsync` and `GetRealPathAsync` are Roblox-only. Ours says the same now, in the Command Bar and in plugins. (@chteau)
-- **Pixelated `ResampleMode` on decals, textures and SurfaceAppearance.** It's been live since November 24 and we drew every image smooth. Now a `Decal`, `Texture` or `SurfaceAppearance` set to Pixelated samples the nearest texel, so a small pixel-art image keeps its hard edges up close, and Default stays filtered. It's per instance: the same image used both ways gets its own copy for each. I put a 32 px image on a Decal and a Texture each way side by side in Studio 0.750 and here, same camera, and the pixel edges land the same. SurfaceAppearance goes through the same switch, Studio here just won't load a local image on one to compare. (@chteau)
-- **ParticleEmitter Detail & Warp Effects, behind its beta.** Studio 0.750 has it as a beta, so ours is too, off by default under the same name. With it on, the emitter gets its Detail, Warp and AlphaErosion rows and draws them: the detail image stands in for the particle's colour where it's opaque, the warp image bends the base and the detail, both turn, squash, zoom and scroll over a particle's life, and erosion eats the faint edges first. Works on 3D and UI particles. I checked it side by side with Studio on a grid image, case by case. Two old bugs came out of that: our 3D particles were drawn upside down and at half their size (`Size` is half the side in Studio, a Size 2 particle is 4 studs across), both fixed for every emitter. (@chteau)
-- **`SerializationService:SerializeValue` and `DeserializeValue` work.** In the Command Bar, plugins and Local Run. Roblox doesn't document the format, so I fed Studio 0.750 every value type and a pile of broken buffers and wrote down what came out. Ours gives the same bytes for all of them, plus the same limits and the same error messages, in the same order. Along the way `Font.fromEnum` got Studio's real families (Arial was coming out as Arimo), `PhysicalProperties.new` clamps like Studio does, a huge `UDim` offset wraps the way Studio's does, and `tostring` on a TweenInfo reads like Studio's. The format is written up in `docs/research/serialization-service.md`. Two gaps: we have no `AcousticAbsorption` or `SecurityCapabilities` yet, so those don't round-trip. (@chteau)
-- **Instances copy and paste as JSON, both ways with Studio.** Studio 0.750 puts the selection on the system clipboard as JSON when you copy, and pastes JSON text back as instances. I measured both in Studio and ours does the same now: Copy (and Explorer › Copy as JSON) writes Studio's layout, with its number spellings, attributes as `$Name` and tags as `.Tag`, and Paste reads JSON from anywhere. One object with no `ClassName`, or with the class of everything selected, gets written over the selection. Anything else makes new instances. A bad paste fails whole, with Studio's own Output line. So a part copied in Studio pastes here and ours pastes in Studio. (@chteau)
-- **Pressing Play doesn't freeze the editor anymore.** Everything between Play and the first frame ran on the editor's own thread, so the new loading screen stuck for half a second on a small place, and on a big map like Gluttany the whole window hung for 14 seconds before the screen even showed up. I timed every step: nearly all of it was working out the collision shapes of the mesh parts (the map's and your avatar's), which you only need once per mesh. That now happens on a few threads of its own while the loading screen plays, and so does writing the place for the run's recording. On Gluttany that's about 4 to 5 seconds now with the screen moving the whole time instead of a 14 second hang, and the half second at join on a small place is gone (worst editor frame 453 ms before, 35 ms now). A big map still hitches a bit when its server starts and when the map reaches your client, that part is the run itself and it still lives on the editor's thread. Stop and the loading screen's close button call it off cleanly while it works. (@chteau)
-- **Local Run runs on its own thread now.** The server, the clients and their scripts all stepped on the editor's thread, so a big map hitched the window: on Gluttany, Play held it for 214 ms, the join 182 and the map reaching the client 494. Now the whole session lives on a thread of its own and the editor just shows the frames it sends back, so the worst hitch there is 40 ms. Server & Clients, teleports, replays, the Command Bar, MCP and the docks all work like before. (@chteau)
-- **Local Run's loading screen follows Roblox's new one.** Roblox swapped the desktop client's loading screen, and ours was still the old one. The new one is plain black: the experience's icon tilted a bit with a thin frame turned the other way swinging slowly behind it, the name big and bold under it with the creator (and badge) in grey, the status at the bottom over a thin strip with a glint running along it, and a round close button after 5 seconds. Each part eases in on its own (the icon grows in from half size first, the frame 0.3 s later, the name at 0.6 s), and once you're in it all eases back out and the black lifts off the game. I recorded the real client joining my Play sandbox at 1000 x 665, 1280 x 720 and 1600 x 900 (Roséline, since Sober still has the old screen) and took the sizes, colours and timings off the frames: the icon is 156 px and sits 58 px over the middle at every size, the frame swings 3.5 degrees either side of 15 every 3.6 s, the glint crosses in 1.13 s every 1.43 s. To see the close button and the long states I slowed the client's game traffic down by 1.5 s. The RbxNative logo still stands in for Roblox's placeholder icon, and the rest (unpublished places, offline, `RemoveDefaultLoadingScreen`) works like before. (@chteau)
-- **Home has Shared with me, and a list layout.** Experiences other people invite you to never showed up anywhere, you had to add them by link. Now there's a Shared with me page (and a row on Home) with everything shared with your Roblox account, like Studio's Experiences › Shared with me. Studio's log shows its start page lists your own games with the universes search, and the Creator Hub's Shared experiences filter sends that same search for `Team` instead of `User`. That gives exactly what real Studio shows under Shared with me on my account, I checked side by side. It needs your Roblox sign-in, so signed out it tells you to sign in under Settings › Account. Opening one downloads it through your sign-in and offers Team Create when it's on, and an experience you can only play is marked Play only and doesn't open. It's cached like My Games, so offline you still see the last list. Every Home list also has a grid/list switch now, next to search, with rows for the owner, visibility and when it was last edited. It's one setting for all of Home and it sticks across launches. (@chteau)
-- **UIBlur draws, behind a beta of the same name.** Roblox put UIBlur out as a Studio beta, so I switched it on in Studio 0.750 and measured it first: Light, Medium and Heavy are Gaussian blurs of 5, 10 and 20 pixels, worked out on the screen's own values (a black and white edge blurs through 128), tinted by Color and faded by Transparency, cut to the frame and its UICorner, turned with it, and faded by a UIGradient under it. The frame's own background, shadows and children draw on top, only the first UIBlur counts, and like Studio at most 10 blurs covering 1.5 screens draw, the bottom ones go first. It works on screen, on the UI Editor canvas and in Local Run, and does nothing on SurfaceGuis and BillboardGuis like there. Turn on UIBlur in Settings › Beta features and it's in Insert Object and the UI Editor's + too. Every strength's edge matches Studio's within 3 levels. (@chteau)
-- **UI Particles is out of beta.** Roblox fully released it on December 9 and Studio 0.750 dropped it from Beta Features, so I did the same: `ParticleEmitter2D` is always in Insert Object and the UI Editor's + now, no toggle needed. (@chteau)
-- **`Atmosphere.StartDistance` has its row and pushes the haze back.** Studio 0.750 lists it in Properties now. The haze starts building that many studs further out, on top of what Offset clears. I couldn't compare pixels: Studio under Vinegar draws no Atmosphere haze on parts at all, Density 0 or 1 gives the same frame, so this one follows the docs. (@chteau)
-- **Chat commands know `MatchMode` and `DeliverMessage`.** Both are live in Studio 0.750, so they have rows now, and Local Run follows them: StartsWith (the alias, then a space or the end), Exact (the whole message) and WholeWord (anywhere, as its own word), primary alias first. With `DeliverMessage` on the command fires with its alias and the message still goes out, off it fires with the whole text and the message stops there, and if any matching command has it off only those fire. A command inside a TextChannel only hears that channel now, like release 748 says. (@chteau)
-- **A ProximityPrompt's sight line uses its `CollisionGroup`.** New in the API and live in Studio, default `Default`. In Local Run the line of sight check collides like that group, so a wall in a group it doesn't collide with stops hiding the prompt. (@chteau)
-- **`game.ServerRegion` reads empty in the Command Bar.** It said `Local` everywhere. Studio 0.750's Command Bar says `""`, since an edit place runs on no server, so ours does too. Local Run still gives a region, a live server always has one. (@chteau)
-- **Windows CI is green again, and script timing on Windows reads CPU time.** dev and #553 kept failing the conformance test on Windows only: FrameOverrun's busy waits read 0.29 for 0.25 and the stall 2.1 for 2.0, and the loose part in PredictedAttributes wasn't Predicted. Our thread CPU clock was the wall clock off Unix, so a busy 2 core runner counted every moment it kept the thread waiting, and the prediction radius shrank as if the game was slow. Windows now reads the thread's real CPU time (`QueryThreadCycleTime`, `GetThreadTimes` only moves in 15.6 ms steps), so `os.clock` in a script-paced run, the profiler's script time and the radius behave like on Linux. (@chteau)
-- **`CollectionService:CreateCollection` works in Local Run.** I measured it on a live server first, since the docs only give the signature: a query like `Part.Probe`, `#Door`, `Model > Part`, `[$Level = 3]` or `BasePart, Model` gives back a `CollectionHandle` with `Query`, `Root` (Workspace if you leave it out), `Enabled`, `ForEach` and `Destroy`, and `GetCollections(instance)` lists the collections a part is in. Class names take subclasses, filters written next to each other all have to hold, `>` and `>>` stop before the root, `ForEach` calls you once per member right away and never again, and a disabled collection drops out of `GetCollections`. A bad query errors with the same message the server gives. One thing I can't explain yet: live, a part that moves into a folder stays in its `> Part` collection, here it leaves it. That row says so in CONFORMANCE.md. (@chteau)
-- **A Local Run camera in `Diagonal` or `MaxAxis` field of view mode keeps its angle when the window resizes.** It kept the vertical angle instead, so a diagonal 90 turned into something else as soon as the window changed shape. I recorded the real client going 1200 x 800, then square, then back in each mode (new test, FieldOfViewMode): Vertical keeps its 70, Diagonal keeps its 90 (vertical 58.03 wide, 70.53 square) and MaxAxis keeps its 90 (67.38 wide, 90 square). Ours gives the same numbers now, all 45 rows. (@chteau)
-- **Local Run pathfinding handles PassThrough and costs the way a live server does.** A `PathfindingModifier` with `PassThrough` on it only works on a non-colliding part you wrap around the obstacle, so I made a new test, PathfindingCosts, and measured it on my sandbox place: a PassThrough block around a wall lets the path through with the block's label, the same modifier on the wall itself gives `NoPath`, and a label-only block still blocks. A material cost is per stud: a 6 stud Neon strip is crossed up to cost 5 and walked around from 10, a 12 stud one up to 3. Ours did it the other way round, so all 13 pass-through rows were off. Now every PathfindingCosts row matches and so do Pathfinding's. The one left is Pathfinding's Neon strip at cost 10: live crosses it there but walks around the same strip somewhere else, because Roblox builds its navmesh in world tiles and ours has none. That one's written down as a known gap. (@chteau)
-- **A saved Local Run recording opens like a repro.** Save recording wrote a `.rbxnrec` you could only replay with an environment variable or the headless example. Now File › Open, dropping it on a window or passing it on the command line opens it in a window of its own, read-only, over a copy of the place the run started from, and it starts replaying right away with the usual transport. Save refuses with a line saying why (Save to File As… keeps a copy), it doesn't land in Recent, and Replay and Save recording still work on it after Stop. (@chteau)
-- **See-through parts blend like the real client.** A part with some Transparency came out too bright over dark things and too washed out over light ones. We mixed it with what's behind in plain light values, and the real client mixes in something close to the screen's own values. I captured a ramp of orange and blue parts at Transparency 0 to 0.8 over a black and a grey wall in Sober and matched it: orange at 0.4 over black was (122, 111, 25) here against (91, 92, 25) there, it's (101, 96, 25) now, and the blue ramp sits within 2 levels everywhere. Parts behind other see-through parts still show through. (@chteau)
-- **Re-recorded the Local Run conformance goldens and caught up with what Roblox changed.** The weekly re-recording (#540) didn't even get Sober started: `cargo run` sets the host's certificate paths, they leaked into the flatpak and every TLS check in Sober failed. The launcher drops them now. The recorder also gave up after 30 minutes while five passes take about 40, so its deadline grows with the passes. Then what moved on Roblox's side: `SignalBehavior` `Default` is immediate again on live servers (it went deferred in November), `Humanoid:GetCanCollideOnDeath` is switched on, the seven newer `ImageCombineType` modes (Darken to Difference) draw now, `CreateTextureAsync` works, `OpenShop` and `PromptVIPServerPurchase` are out, emotes refuse an R6 character, and the editable mesh budget holds about twice as many fixed meshes. For the combine modes I recorded a new test, EditableCombine, 196 samples, and every byte matches. With signals immediate again, a `Changed` handler that sets its own value still stops at Roblox's re-entrancy depth of 6. GuiRuntime's button moved out from under the real client's chat window, which was eating the click. What's still off has its reason next to it in CONFORMANCE.md. (@chteau)
-- **Server Authority runs in Local Run.** The roadmap said it was impossible, it isn't. On a place with `Workspace.AuthorityMode` set to Server, the server now runs every player's character from the inputs their client sends for each frame, and the client runs a few frames ahead, predicts its character and the loose stuff near it, and when the server disagrees it goes back to the server's frame and replays the frames since. I measured it on the real client first with a new conformance test, ServerAuthority, recorded four times on my Play sandbox, once behind 50 ms each way: how far ahead the client runs (4 to 10 frames on a 1 to 2 frame round trip, 11 behind the 50 ms, so I lead by the uplink plus 3), which instances say Predicted or None, when bound functions run and what time they read, what they're allowed to touch and the exact errors, and that a `Humanoid:Move` from a render step does nothing because the controls steer inside the simulation. One surprise: the real client fixes its mistakes without telling scripts. A client-only push shows at once and gets put back, but Rollback and Misprediction never fired and no bound function ran again, so ours does the same. `BindToSimulation`, `GetPredictionStatus` and `SetPredictionMode` work, and the Network Simulator's latency sets the lead, so you can feel it in Play. (@chteau)
-- **Server Authority's radius, attribute limits, stitching and visualizer.** Three more goldens on my sandbox. The prediction radius starts at nothing, grows 4 studs a second up to 32, then 5% a second up to about 988, and shrinks 30% a second when the simulation gets slow, so ours does that now instead of a fixed 64. SetAttribute errors past 64 attributes, 1024 bytes or 50 characters like the real one, and a place's own attributes past the limits get dropped as the game starts, the Attributes section tells you which. Stuff a bound function makes on the client now gets swapped for the server's copy, or goes away if the server made none, and `Instance.fromExisting` works. Ctrl+Shift+F6 in Local Run opens our take on Studio's Server Authority visualizer, with the timeline and stitching panels too. (@chteau)
-- **Fewer nils in game scripts.** A lot of properties the engine fills in used to read nil in Local Run: `Player.CameraMode`, `Humanoid.FloorMaterial`, `UICorner.CornerRadius`, `BodyColors.HeadColor`, `Decal.ColorMapContent` and friends. I checked them one by one in Studio's Command Bar and now they read what Studio reads (enums start on their first item, the odd ones like `UIBlur.Strength` being Heavy are copied over, empty assets are `Content.none`). `tostring` on a `Content` prints `Content{SourceType=None}` like Studio too. The coverage probe now also asks things only a joined player has (`Mouse`, `PlayerGui`, `PlayerScripts`, `TextSource`), animation tracks, tweens, editables and the chat configs, so game-script coverage went from 3529 to 3979 of 4319 members. (@chteau)
-- **The Command Bar has Studio's LocalUser API.** Of the 71 members only the Command Bar may call, we had 1. Now it's 47, exactly the ones real Studio's Command Bar reaches. I ran every one of them in Studio 0.749's Command Bar and copied what it does: `Players:CreateLocalPlayer()` gives you a local player (and `ResetLocalPlayer` takes it away again), `Script:GetHash()` is the MD5 of the source, `game:GetFastFlag` and `GetFastInt` read the Luau flags we really run with, `VirtualUser` moves the camera and records a script the same quirky way Studio does (yes, `SetKeUp` is Roblox's typo), `PhysicsService:LocalIkSolve` moves the part in 16 steps like Studio's solver, and the argument errors name the same argument Studio names. The ones that need Roblox's servers fail with Studio's own message: notifications say "Notification Service Not Available", `ReportAbuse` says you can only report from a client, access tokens say the scope wasn't granted. The other 24 are `IXPService`, which Studio doesn't give the Command Bar either, so `GetService` gives nil like there. (@chteau)
-- **Luau 0.749, same as live Roblox.** Studio moved to 0.749, so the scripts in Play, plugins and the Command Bar run on it too now. That brings the `@noinline` attribute Roblox already has on, and I refreshed the list of Luau flags we turn on from Studio's live settings (six new ones, two that 0.749 retired are gone). Checked in real Studio's Command Bar that `@noinline` runs there the same. (@chteau)
-- **Local Run has the real client's loading screen.** Starting Play showed a dark view with a lone "Joining…" in the middle. Now it's the default loading screen the Roblox client shows: the experience's icon on a frosted card with its name and creator (verified badge included), the icon blurred and drifting slowly behind, the shine sweeping over the icon, "Joining server" at the bottom, and the close button if joining drags on. I recorded Sober joining my sandbox place and took the layout, colours, text sizes and timings off the frames: the card fades in over half a second and fades out the same once you're in. The name, creator and icon come from Roblox and get cached, so an offline run still shows them. A place that isn't published shows its file name and you as the creator. A game without its own icon gets the RbxNative logo instead of Roblox's placeholder, and so does a place that isn't published or an offline run with nothing cached. I tell the placeholder apart by asking the thumbnails API which placeholder that game would get and comparing. A game with its own icon still shows it. A game calling `ReplicatedFirst:RemoveDefaultLoadingScreen()` takes it down at once, like on the client. `SetDefaultLoadingScreen` and `IsDefaultLoadingScreen` are gone: the client has neither, so calling them errors there too. (@chteau)
-- **Team Create knows Studio 0.750's handshake.** Roblox shipped Studio 0.750 and we only had 0.749's handshake values, so joining leaned on the server still taking the old ones. I captured two real Studio 0.750 joins of my test place and added their values (the `90` message got two new flags, lost one, and its tail grew from 20 to 24 bytes). Those joins also showed the server sending Studio a newer stats message our decoder choked on, that's fixed too. Joined natively with the new values, made a part from the Command Bar and it was still there after a fresh restart and rejoin. 0.749 still joins too. (@chteau)
-- **A new Studio release doesn't need a new RbxNative for Team Create anymore.** Every Roblox release changed the handshake values and that meant a commit plus an app release, every week. I tried to work them out from public stuff first (the flags clientsettings publishes, the release's version GUID, hashes of the exe and its manifests, a pile of hash functions over all of it) and none of it comes out, I wrote down what I ruled out in the Team Create research notes. So they live in `crates/rbx_tc/builds.json` now, and the editor grabs that file from GitHub every time it joins (cached for offline, falls back to the copy it was built with). New release = one JSON entry, which `build_entry` prints straight from a capture. If the server turns the values down it also retries once with the newest ones before telling you Roblox changed something. Joined natively with the built-in values and with a manifest from a local file, both went through and a Command Bar part reached the server. Also fed it a manifest with broken caps for 0.750: the server refused them, it retried with the next entry and got in. (@chteau)
+- **`LogService:GetLogHistory()` and the undo history work for plugins.** `GetLogHistory` always gave an empty table, in plugins, the Command Bar and Local Run. Now it's the real Output, like Studio 0.751: each line has `message`, `messageType` and a Unix `timestamp`, the newest 512 are kept, `ClearOutput` empties it, and a Play server or client has its own. `MessageOut` never fired in plugins and never fired for `print` in Local Run, it does for every line now, with the empty context table Studio passes third. `ChangeHistoryService:GetCanUndo()` and `GetCanRedo()` always said true, they follow the editor's undo stack now and give the step's name too (`true, "Move"` or just `false`). `OnUndo` and `OnRedo` fire with the step's name for Ctrl+Z, the menu and a plugin's `:Undo()`, and `OnRecordingStarted`/`OnRecordingFinished` fire for recordings and Command Bar runs with Studio's arguments. Cancelling a recording puts its edits back instead of keeping them.
+- **MCP snapshots: try something, go back, try again.** Four new tools, `snapshot`, `restore`, `list_snapshots` and `delete_snapshot`, so an assistant can branch a session. While editing, a snapshot is the place and restoring it is one undo step. During a Local Run it's the running game: the server's and every client's DataModel, the local DataStores and test purchases, and the MemoryStores. So an assistant can snapshot, fire a remote or run Luau as the client, look at what happened, restore and try the next thing. Running Luau threads can't be saved, so a restore lays the trees and the stores back over the live game and re-runs nothing: instances keep their ids (one destroyed since comes back as the same object), scripts keep going and see it as normal changes, the clock keeps counting (MemoryStore items get back the time to live they had), and state a script only keeps in Luau stays like it is. The answer lists what went back and what didn't. It needs the same players in the game, and a run's snapshots go away when it stops.
+- **Run your game's tests from a terminal or CI, on Local Run.** `rbxlua test place.rbxl tests/` finds every `*.test.luau` file in that folder (or takes the files you list), drops each one into a fresh Local Run session and runs it there: the server, its scripts, and with `--players 2` two players with their own clients. Time is simulated, so `task.wait`, `wait`, `task.delay` and Heartbeat skip ahead and a minute of retry backoff takes about 45 ms with no players (players cost more, their characters step every frame). `--seed` makes `math.random` and `Random.new()` repeat, `--repeat 20` runs everything on 20 seeds in a row and says which seeds a test failed on, `--jobs` runs sessions on several threads, `--timeout` caps each test in simulated seconds and `--json` gives a report for scripts. Tests also get `rbxnative.datastore` to break DataStores on purpose: `failNext("SetAsync", 2)` fails the next two calls with Roblox's own 502 message, `"throttle"` drops one with the 30x queue full error, and `throttleNext` makes one wait in the queue first. Local Run itself never gets it.
+- **Plugins stop flooding the Output with "instance has been destroyed".** With UI Labs open, pressing Play filled the Output with `instance has been destroyed` from its Tween hook, and Tag Editor did the same from its TooltipView. Two things went wrong. Plugins kept running during Local Run against the game's copy of the place, where nothing they made exists. And anything a plugin held that left the place some other way than its own `Destroy` (an Explorer delete, an undo, Stop putting the place back) errored on every touch. I checked real Studio's Command Bar first: an instance you deleted in the Explorer or undid just has a nil Parent and works fine, and a destroyed one still reads and writes, only setting its Parent to something errors with `The Parent property of x is locked, current parent: NULL, new parent Workspace` (setting it to nil is fine, and `Clone` still works). Ours does all that now, in plugins, the Command Bar and Local Run scripts, and a destroyed instance is let go once no script holds it.
+- **The 3D view works on OpenGL.** Old cards with no Vulkan, like the GeForce GT 630 in #575, only have OpenGL, and our renderer never ran there. On NVIDIA's driver the device didn't even open ("Parent device is lost"): wgpu asks for an OpenGL 3.3 context, NVIDIA hands back exactly 3.3, and that can't build the compute shaders wgpu checks indirect draws with. So our copy of wgpu-hal asks for 4.5 first now. After that every pipeline that reads the depth buffer failed, GLSL has no `textureLoad` for a depth texture, so on OpenGL those read it as a plain float texture, glass and force fields read a copy of it, the frame gets its sRGB encode from the last shader and SurfaceGui and CanvasGroup canvases go through a small convert pass, since GL can't view a texture as its non-sRGB twin. It also picks the NVIDIA card over llvmpipe now. Multisampling stays off on OpenGL (four samples gave a black frame), so edges are a bit rougher, but apart from those edges it matches Vulkan: on TestPlace and the lighting demo under 0.2% of pixels move by more than 8 out of 255, on NVIDIA's GL and on Mesa. It needs OpenGL 4.3.
+- **Signing out brings the sign-in window back.** Settings › Account › Sign out only flipped the card to "Not signed in", and you had to find the Sign in button to get the code again. Now the sign-in window with the code and QR opens right away. Close it and you stay signed out.
+- **Your Roblox headshot in Settings › Account and on Home.** Since the sign-in switch both cards said who you are but drew only the first letter of your name, nothing ever fetched the picture. They now ask Roblox for your round headshot once per run, the same one Team Create's collaborator list already shows, and keep the letter until it arrives or if it can't load.
+- **Windows: the first click back on the editor after using a floating dock works.** Clicking into a torn-out dock (a plugin widget like VFX Editor) and then on the editor's File menu did nothing, you had to click twice. Coming back to the editor raised every floating dock and then the editor again, and on Windows that shuffle lands between the press and the release, so the click was lost. Windows and macOS already keep those docks above the editor on their own, so the raise only runs where a window manager might not.
+- **A place keeps its camera, here and in Studio.** A file saved without a `Camera` opened on a view that circled the map and never stopped, `workspace.CurrentCamera` was nil, and saving it left it without one again. It opens now where Studio opens it, at a new camera's spot (0, 20, 20) looking down, standing still. And the camera we saved only had its `CFrame` right: Studio looks from the camera at its `Focus`, and ours stayed wherever it was before, so our saves opened in Studio facing another way. The `Focus` follows the view now.
+- **Plugins keep working on your place during a Local Run.** While a run was showing, plugins were handed the running copy instead of the place you're editing. The two number their instances on their own, so what a plugin had made for itself was lost: UI Labs filled the Output with "instance has been destroyed", one line per frame, and an edit could land on the wrong instance. Plugins see the edited place the whole time now, with its own selection and undo, and what they change is there when the run stops.
+- **`game:FindFirstChildOfClass` and `game:FindFirstChildWhichIsA` work.** They said "is not a valid member of game" in the Command Bar and in plugins, while every other instance had them. `game:FindFirstChildOfClass("VoiceChatService")` finds the service or gives nil now, like in Studio.
+- **Plugin windows draw in the order the plugin asked for.** A plugin that sets `ZIndexBehavior` to `Sibling` on its widget, like most do, was drawn as `Global` anyway, so things meant to sit behind came out on top: VFX Editor's search box and buttons were filled with their own shadow, and UI Labs' dropdown was a black block. The widget keeps its setting now.
+- **A new UIBlur has all its properties.** Inserting one only showed the rows you'd already changed, so there was no `Strength`, `Color`, `Transparency` or `Enabled` to set, and a script read `Enabled` as false while the blur was drawing. They're there now with Studio's defaults: on, Heavy, white, 0.
+- **A recorded Local Run with your own avatar replays.** Replaying one stopped a second or two in with "diverged", every time the player wore a real avatar. The recording keeps the character as a binary model, and that format writes out a property at its default on every instance of a class as soon as one of them stores it, so the replayed character had a few more properties set than the one you played. A recorded run wears the character it saved now, so both start the same. The same happened with the Terrain of any place Studio saved lately, avatar or not: it carries a content map the recording can't keep, so the run starts without it too. And a slow frame, which makes the next step longer, wasn't in the recording at all; now it is. Recordings made before this still stop.
+- **The DataStores window's toolbars wrap when it's narrow.** At the window's usual size the ordered store's Apply and New entry buttons slid under the side panel, and the "All scopes" switch stuck out of its column onto the next one (worse in French, the words are longer). They go to a second line now, same for the memory store toolbars.
+- **A sign-in that comes late reaches the editor already open.** If you answered the Keychain prompt after the 5 seconds the launch waits, with a place open, you were signed in but the editor never heard: Settings › Account said Not signed in, with no way to sign out, until you restarted. Same when you signed in from Home with an editor already open. It follows the sign-in now.
+- **The Server Authority visualizer fits its text.** In French the left numbers ran under the right ones and the longer lines stuck out of the panel, which had a fixed width. The panels grow with their text now. And on a Mac its shortcuts take Cmd as well as Ctrl, pausing the timeline was already Cmd+P while the rest only listened to Ctrl.
+- **Game Settings' voice and third-party asset rows work in any place.** A place that never touched voice chat has no `VoiceChatService` in its file, and the rows under it said "No VoiceChatService in this place" with nothing to click, same for `AssetService`. Studio always has every service, so ours show the default now and saving a change adds the service.
+- **`print("")` prints an empty line.** The Output panel showed "(no output)" for it, like for a command that printed nothing at all. Same for `print(game.ServerRegion)`, which is an empty string in the editor. Studio shows an empty line, so ours does too now.
+- **Game Settings: everything Studio still has is live again.** After the sign-in switch the dialog still had a pile of rows marked out of reach with API key reasons. I watched real Studio 0.750 save each setting on my sandbox and moved ours onto the same calls: Enable Camera and the chat group APIs (Communication), Allow Third Party Sales and Teleports (Security, in one section with the other Roblox switches now), and the experience's own Avatar Settings, which you can fill from this place's or copy into the place as one undo step. The rest Studio dropped from its dialog but Roblox still takes signed in, so they're here too: paid access (25 to 1000 Robux), server fill with reserved slots (Roblox keeps at most 20, and one less than the server size), Allow Copying, the source language, supported languages with automatic translation each, and your passes and developer products, where you can rename them, change the description and price and put them on or off sale. Making new ones stays on the Creator Hub. Only friends only (Roblox ignores it now, a save comes back off) and group role permissions (Studio doesn't do those either) stay read-only, with that as the reason. Paid access changes get rate limited hard by Roblox, so the dialog says to wait a minute instead of dumping the raw error. The old key wording is gone in every language, the leftover key is only for MessagingService publishing from Local Run and cloud Luau now.
+- **Plugin toolbars in the Plugins menu, and more plugins run.** Every plugin widget was already its own dock, so I took it the rest of the way and checked it against Studio 0.750. Studio's Plugins menu lists each plugin toolbar as a submenu with its buttons inside, and View and Window list no plugin widgets at all, so ours does exactly that now: Plugins › Tag Editor › Tag Window opens the widget the same as the ribbon tile. A button the plugin disabled is greyed out, and the palette finds them too. Trying real plugins off GitHub (Tag Editor, VFX Editor, UI Labs) turned up three gaps that kept them from opening or clicking: `game:IsAncestorOf`, `UserInputService:IsModifierKeyDown` and RunService's `PreRender`, `PreAnimation`, `PreSimulation` and `PostSimulation` events. All there now, and each one docks, tabs with Explorer, floats in its own window and comes back where you left it after a restart.
+- **A `Capsule` part collides as its block in Local Run, like Studio.** `PartType.Capsule` is in the API, but Studio 0.750 still says it isn't available yet and treats it as a Block: same mass, raycasts hit the box. Local Run made it a real capsule along X, a guess, so things rolled off it that sit still in Studio. Cone, Disc and rounded parts aren't in Studio at all yet, so there's nothing to build for those.
+- **Sign in with Roblox, no more API key.** The key was a pain to set up and to keep working, so first run is now one step: RbxNative shows a code and a QR, you approve it on roblox.com, done. No cookie to paste, no key to make. Everything that used the key goes through that sign-in now: My Games and group games, opening, saving, version history, game and place settings, server restarts, inventory, Toolbox search and insert, uploads, avatars, Team Create. Settings › Account shows who you are, lets you switch accounts and sign out. The sign-in stays in your OS keyring and nowhere else, it only ever goes to roblox.com over https, and signing out wipes it. When Roblox stops taking it, the sign-in window comes back by itself. Messaging and Luau execution still have no signed-in route on Roblox's side and read `RBX_API_KEY` or a key an older version stored, so I don't delete that key for you, Settings offers to remove it.
+- **Publishing live, data stores and memory stores work signed in too.** I watched what real Studio sends for Publish to Roblox, the data store and memory store calls, and moved ours onto the same routes, so none of them need a key anymore. Play's publish, Publish to Roblox and version restore all go through your sign-in. The DataStores window and Local Run's live DataStores read and write standard and ordered stores through it too. Roblox only opens them when Studio access to API services is on for the game, same as Studio, so the window says that and has a button that turns it on. Memory stores (sorted maps, queues) are Studio's test ones, the same your Studio playtests get, kept apart from live servers, and the window says that too since nothing signed in reaches the live ones. Show deleted stores and the expiry columns are gone, Studio's routes don't give them. MessagingService's publish still needs a key, Studio only sends it from a game server.
+- **`VirtualFileSystem` refuses like Studio does.** It's in the API dump, and ours quietly pretended to work: writes went nowhere, reads came back nil. Studio 0.750's Command Bar says `VirtualFileSystem:ExistsAsync is not yet enabled` for every one of its plugin methods, and `MountAsync` and `GetRealPathAsync` are Roblox-only. Ours says the same now, in the Command Bar and in plugins.
+- **Pixelated `ResampleMode` on decals, textures and SurfaceAppearance.** It's been live since November 24 and we drew every image smooth. Now a `Decal`, `Texture` or `SurfaceAppearance` set to Pixelated samples the nearest texel, so a small pixel-art image keeps its hard edges up close, and Default stays filtered. It's per instance: the same image used both ways gets its own copy for each. I put a 32 px image on a Decal and a Texture each way side by side in Studio 0.750 and here, same camera, and the pixel edges land the same. SurfaceAppearance goes through the same switch, Studio here just won't load a local image on one to compare.
+- **ParticleEmitter Detail & Warp Effects, behind its beta.** Studio 0.750 has it as a beta, so ours is too, off by default under the same name. With it on, the emitter gets its Detail, Warp and AlphaErosion rows and draws them: the detail image stands in for the particle's colour where it's opaque, the warp image bends the base and the detail, both turn, squash, zoom and scroll over a particle's life, and erosion eats the faint edges first. Works on 3D and UI particles. I checked it side by side with Studio on a grid image, case by case. Two old bugs came out of that: our 3D particles were drawn upside down and at half their size (`Size` is half the side in Studio, a Size 2 particle is 4 studs across), both fixed for every emitter.
+- **`SerializationService:SerializeValue` and `DeserializeValue` work.** In the Command Bar, plugins and Local Run. Roblox doesn't document the format, so I fed Studio 0.750 every value type and a pile of broken buffers and wrote down what came out. Ours gives the same bytes for all of them, plus the same limits and the same error messages, in the same order. Along the way `Font.fromEnum` got Studio's real families (Arial was coming out as Arimo), `PhysicalProperties.new` clamps like Studio does, a huge `UDim` offset wraps the way Studio's does, and `tostring` on a TweenInfo reads like Studio's. The format is written up in `docs/research/serialization-service.md`. Two gaps: we have no `AcousticAbsorption` or `SecurityCapabilities` yet, so those don't round-trip.
+- **Instances copy and paste as JSON, both ways with Studio.** Studio 0.750 puts the selection on the system clipboard as JSON when you copy, and pastes JSON text back as instances. I measured both in Studio and ours does the same now: Copy (and Explorer › Copy as JSON) writes Studio's layout, with its number spellings, attributes as `$Name` and tags as `.Tag`, and Paste reads JSON from anywhere. One object with no `ClassName`, or with the class of everything selected, gets written over the selection. Anything else makes new instances. A bad paste fails whole, with Studio's own Output line. So a part copied in Studio pastes here and ours pastes in Studio.
+- **Pressing Play doesn't freeze the editor anymore.** Everything between Play and the first frame ran on the editor's own thread, so the new loading screen stuck for half a second on a small place, and on a big map like Gluttany the whole window hung for 14 seconds before the screen even showed up. I timed every step: nearly all of it was working out the collision shapes of the mesh parts (the map's and your avatar's), which you only need once per mesh. That now happens on a few threads of its own while the loading screen plays, and so does writing the place for the run's recording. On Gluttany that's about 4 to 5 seconds now with the screen moving the whole time instead of a 14 second hang, and the half second at join on a small place is gone (worst editor frame 453 ms before, 35 ms now). A big map still hitches a bit when its server starts and when the map reaches your client, that part is the run itself and it still lives on the editor's thread. Stop and the loading screen's close button call it off cleanly while it works.
+- **Local Run runs on its own thread now.** The server, the clients and their scripts all stepped on the editor's thread, so a big map hitched the window: on Gluttany, Play held it for 214 ms, the join 182 and the map reaching the client 494. Now the whole session lives on a thread of its own and the editor just shows the frames it sends back, so the worst hitch there is 40 ms. Server & Clients, teleports, replays, the Command Bar, MCP and the docks all work like before.
+- **Local Run's loading screen follows Roblox's new one.** Roblox swapped the desktop client's loading screen, and ours was still the old one. The new one is plain black: the experience's icon tilted a bit with a thin frame turned the other way swinging slowly behind it, the name big and bold under it with the creator (and badge) in grey, the status at the bottom over a thin strip with a glint running along it, and a round close button after 5 seconds. Each part eases in on its own (the icon grows in from half size first, the frame 0.3 s later, the name at 0.6 s), and once you're in it all eases back out and the black lifts off the game. I recorded the real client joining my Play sandbox at 1000 x 665, 1280 x 720 and 1600 x 900 (Roséline, since Sober still has the old screen) and took the sizes, colours and timings off the frames: the icon is 156 px and sits 58 px over the middle at every size, the frame swings 3.5 degrees either side of 15 every 3.6 s, the glint crosses in 1.13 s every 1.43 s. To see the close button and the long states I slowed the client's game traffic down by 1.5 s. The RbxNative logo still stands in for Roblox's placeholder icon, and the rest (unpublished places, offline, `RemoveDefaultLoadingScreen`) works like before.
+- **Home has Shared with me, and a list layout.** Experiences other people invite you to never showed up anywhere, you had to add them by link. Now there's a Shared with me page (and a row on Home) with everything shared with your Roblox account, like Studio's Experiences › Shared with me. Studio's log shows its start page lists your own games with the universes search, and the Creator Hub's Shared experiences filter sends that same search for `Team` instead of `User`. That gives exactly what real Studio shows under Shared with me on my account, I checked side by side. It needs your Roblox sign-in, so signed out it tells you to sign in under Settings › Account. Opening one downloads it through your sign-in and offers Team Create when it's on, and an experience you can only play is marked Play only and doesn't open. It's cached like My Games, so offline you still see the last list. Every Home list also has a grid/list switch now, next to search, with rows for the owner, visibility and when it was last edited. It's one setting for all of Home and it sticks across launches.
+- **UIBlur draws, behind a beta of the same name.** Roblox put UIBlur out as a Studio beta, so I switched it on in Studio 0.750 and measured it first: Light, Medium and Heavy are Gaussian blurs of 5, 10 and 20 pixels, worked out on the screen's own values (a black and white edge blurs through 128), tinted by Color and faded by Transparency, cut to the frame and its UICorner, turned with it, and faded by a UIGradient under it. The frame's own background, shadows and children draw on top, only the first UIBlur counts, and like Studio at most 10 blurs covering 1.5 screens draw, the bottom ones go first. It works on screen, on the UI Editor canvas and in Local Run, and does nothing on SurfaceGuis and BillboardGuis like there. Turn on UIBlur in Settings › Beta features and it's in Insert Object and the UI Editor's + too. Every strength's edge matches Studio's within 3 levels.
+- **UI Particles is out of beta.** Roblox fully released it on December 9 and Studio 0.750 dropped it from Beta Features, so I did the same: `ParticleEmitter2D` is always in Insert Object and the UI Editor's + now, no toggle needed.
+- **`Atmosphere.StartDistance` has its row and pushes the haze back.** Studio 0.750 lists it in Properties now. The haze starts building that many studs further out, on top of what Offset clears. I couldn't compare pixels: Studio under Vinegar draws no Atmosphere haze on parts at all, Density 0 or 1 gives the same frame, so this one follows the docs.
+- **Chat commands know `MatchMode` and `DeliverMessage`.** Both are live in Studio 0.750, so they have rows now, and Local Run follows them: StartsWith (the alias, then a space or the end), Exact (the whole message) and WholeWord (anywhere, as its own word), primary alias first. With `DeliverMessage` on the command fires with its alias and the message still goes out, off it fires with the whole text and the message stops there, and if any matching command has it off only those fire. A command inside a TextChannel only hears that channel now, like release 748 says.
+- **A ProximityPrompt's sight line uses its `CollisionGroup`.** New in the API and live in Studio, default `Default`. In Local Run the line of sight check collides like that group, so a wall in a group it doesn't collide with stops hiding the prompt.
+- **`game.ServerRegion` reads empty in the Command Bar.** It said `Local` everywhere. Studio 0.750's Command Bar says `""`, since an edit place runs on no server, so ours does too. Local Run still gives a region, a live server always has one.
+- **Windows CI is green again, and script timing on Windows reads CPU time.** dev and #553 kept failing the conformance test on Windows only: FrameOverrun's busy waits read 0.29 for 0.25 and the stall 2.1 for 2.0, and the loose part in PredictedAttributes wasn't Predicted. Our thread CPU clock was the wall clock off Unix, so a busy 2 core runner counted every moment it kept the thread waiting, and the prediction radius shrank as if the game was slow. Windows now reads the thread's real CPU time (`QueryThreadCycleTime`, `GetThreadTimes` only moves in 15.6 ms steps), so `os.clock` in a script-paced run, the profiler's script time and the radius behave like on Linux.
+- **`CollectionService:CreateCollection` works in Local Run.** I measured it on a live server first, since the docs only give the signature: a query like `Part.Probe`, `#Door`, `Model > Part`, `[$Level = 3]` or `BasePart, Model` gives back a `CollectionHandle` with `Query`, `Root` (Workspace if you leave it out), `Enabled`, `ForEach` and `Destroy`, and `GetCollections(instance)` lists the collections a part is in. Class names take subclasses, filters written next to each other all have to hold, `>` and `>>` stop before the root, `ForEach` calls you once per member right away and never again, and a disabled collection drops out of `GetCollections`. A bad query errors with the same message the server gives. One thing I can't explain yet: live, a part that moves into a folder stays in its `> Part` collection, here it leaves it. That row says so in CONFORMANCE.md.
+- **A Local Run camera in `Diagonal` or `MaxAxis` field of view mode keeps its angle when the window resizes.** It kept the vertical angle instead, so a diagonal 90 turned into something else as soon as the window changed shape. I recorded the real client going 1200 x 800, then square, then back in each mode (new test, FieldOfViewMode): Vertical keeps its 70, Diagonal keeps its 90 (vertical 58.03 wide, 70.53 square) and MaxAxis keeps its 90 (67.38 wide, 90 square). Ours gives the same numbers now, all 45 rows.
+- **Local Run pathfinding handles PassThrough and costs the way a live server does.** A `PathfindingModifier` with `PassThrough` on it only works on a non-colliding part you wrap around the obstacle, so I made a new test, PathfindingCosts, and measured it on my sandbox place: a PassThrough block around a wall lets the path through with the block's label, the same modifier on the wall itself gives `NoPath`, and a label-only block still blocks. A material cost is per stud: a 6 stud Neon strip is crossed up to cost 5 and walked around from 10, a 12 stud one up to 3. Ours did it the other way round, so all 13 pass-through rows were off. Now every PathfindingCosts row matches and so do Pathfinding's. The one left is Pathfinding's Neon strip at cost 10: live crosses it there but walks around the same strip somewhere else, because Roblox builds its navmesh in world tiles and ours has none. That one's written down as a known gap.
+- **A saved Local Run recording opens like a repro.** Save recording wrote a `.rbxnrec` you could only replay with an environment variable or the headless example. Now File › Open, dropping it on a window or passing it on the command line opens it in a window of its own, read-only, over a copy of the place the run started from, and it starts replaying right away with the usual transport. Save refuses with a line saying why (Save to File As… keeps a copy), it doesn't land in Recent, and Replay and Save recording still work on it after Stop.
+- **See-through parts blend like the real client.** A part with some Transparency came out too bright over dark things and too washed out over light ones. We mixed it with what's behind in plain light values, and the real client mixes in something close to the screen's own values. I captured a ramp of orange and blue parts at Transparency 0 to 0.8 over a black and a grey wall in Sober and matched it: orange at 0.4 over black was (122, 111, 25) here against (91, 92, 25) there, it's (101, 96, 25) now, and the blue ramp sits within 2 levels everywhere. Parts behind other see-through parts still show through.
+- **Re-recorded the Local Run conformance goldens and caught up with what Roblox changed.** The weekly re-recording (#540) didn't even get Sober started: `cargo run` sets the host's certificate paths, they leaked into the flatpak and every TLS check in Sober failed. The launcher drops them now. The recorder also gave up after 30 minutes while five passes take about 40, so its deadline grows with the passes. Then what moved on Roblox's side: `SignalBehavior` `Default` is immediate again on live servers (it went deferred in November), `Humanoid:GetCanCollideOnDeath` is switched on, the seven newer `ImageCombineType` modes (Darken to Difference) draw now, `CreateTextureAsync` works, `OpenShop` and `PromptVIPServerPurchase` are out, emotes refuse an R6 character, and the editable mesh budget holds about twice as many fixed meshes. For the combine modes I recorded a new test, EditableCombine, 196 samples, and every byte matches. With signals immediate again, a `Changed` handler that sets its own value still stops at Roblox's re-entrancy depth of 6. GuiRuntime's button moved out from under the real client's chat window, which was eating the click. What's still off has its reason next to it in CONFORMANCE.md.
+- **Server Authority runs in Local Run.** The roadmap said it was impossible, it isn't. On a place with `Workspace.AuthorityMode` set to Server, the server now runs every player's character from the inputs their client sends for each frame, and the client runs a few frames ahead, predicts its character and the loose stuff near it, and when the server disagrees it goes back to the server's frame and replays the frames since. I measured it on the real client first with a new conformance test, ServerAuthority, recorded four times on my Play sandbox, once behind 50 ms each way: how far ahead the client runs (4 to 10 frames on a 1 to 2 frame round trip, 11 behind the 50 ms, so I lead by the uplink plus 3), which instances say Predicted or None, when bound functions run and what time they read, what they're allowed to touch and the exact errors, and that a `Humanoid:Move` from a render step does nothing because the controls steer inside the simulation. One surprise: the real client fixes its mistakes without telling scripts. A client-only push shows at once and gets put back, but Rollback and Misprediction never fired and no bound function ran again, so ours does the same. `BindToSimulation`, `GetPredictionStatus` and `SetPredictionMode` work, and the Network Simulator's latency sets the lead, so you can feel it in Play.
+- **Server Authority's radius, attribute limits, stitching and visualizer.** Three more goldens on my sandbox. The prediction radius starts at nothing, grows 4 studs a second up to 32, then 5% a second up to about 988, and shrinks 30% a second when the simulation gets slow, so ours does that now instead of a fixed 64. SetAttribute errors past 64 attributes, 1024 bytes or 50 characters like the real one, and a place's own attributes past the limits get dropped as the game starts, the Attributes section tells you which. Stuff a bound function makes on the client now gets swapped for the server's copy, or goes away if the server made none, and `Instance.fromExisting` works. Ctrl+Shift+F6 in Local Run opens our take on Studio's Server Authority visualizer, with the timeline and stitching panels too.
+- **Fewer nils in game scripts.** A lot of properties the engine fills in used to read nil in Local Run: `Player.CameraMode`, `Humanoid.FloorMaterial`, `UICorner.CornerRadius`, `BodyColors.HeadColor`, `Decal.ColorMapContent` and friends. I checked them one by one in Studio's Command Bar and now they read what Studio reads (enums start on their first item, the odd ones like `UIBlur.Strength` being Heavy are copied over, empty assets are `Content.none`). `tostring` on a `Content` prints `Content{SourceType=None}` like Studio too. The coverage probe now also asks things only a joined player has (`Mouse`, `PlayerGui`, `PlayerScripts`, `TextSource`), animation tracks, tweens, editables and the chat configs, so game-script coverage went from 3529 to 3979 of 4319 members.
+- **The Command Bar has Studio's LocalUser API.** Of the 71 members only the Command Bar may call, we had 1. Now it's 47, exactly the ones real Studio's Command Bar reaches. I ran every one of them in Studio 0.749's Command Bar and copied what it does: `Players:CreateLocalPlayer()` gives you a local player (and `ResetLocalPlayer` takes it away again), `Script:GetHash()` is the MD5 of the source, `game:GetFastFlag` and `GetFastInt` read the Luau flags we really run with, `VirtualUser` moves the camera and records a script the same quirky way Studio does (yes, `SetKeUp` is Roblox's typo), `PhysicsService:LocalIkSolve` moves the part in 16 steps like Studio's solver, and the argument errors name the same argument Studio names. The ones that need Roblox's servers fail with Studio's own message: notifications say "Notification Service Not Available", `ReportAbuse` says you can only report from a client, access tokens say the scope wasn't granted. The other 24 are `IXPService`, which Studio doesn't give the Command Bar either, so `GetService` gives nil like there.
+- **Luau 0.749, same as live Roblox.** Studio moved to 0.749, so the scripts in Play, plugins and the Command Bar run on it too now. That brings the `@noinline` attribute Roblox already has on, and I refreshed the list of Luau flags we turn on from Studio's live settings (six new ones, two that 0.749 retired are gone). Checked in real Studio's Command Bar that `@noinline` runs there the same.
+- **Local Run has the real client's loading screen.** Starting Play showed a dark view with a lone "Joining…" in the middle. Now it's the default loading screen the Roblox client shows: the experience's icon on a frosted card with its name and creator (verified badge included), the icon blurred and drifting slowly behind, the shine sweeping over the icon, "Joining server" at the bottom, and the close button if joining drags on. I recorded Sober joining my sandbox place and took the layout, colours, text sizes and timings off the frames: the card fades in over half a second and fades out the same once you're in. The name, creator and icon come from Roblox and get cached, so an offline run still shows them. A place that isn't published shows its file name and you as the creator. A game without its own icon gets the RbxNative logo instead of Roblox's placeholder, and so does a place that isn't published or an offline run with nothing cached. I tell the placeholder apart by asking the thumbnails API which placeholder that game would get and comparing. A game with its own icon still shows it. A game calling `ReplicatedFirst:RemoveDefaultLoadingScreen()` takes it down at once, like on the client. `SetDefaultLoadingScreen` and `IsDefaultLoadingScreen` are gone: the client has neither, so calling them errors there too.
+- **Team Create knows Studio 0.750's handshake.** Roblox shipped Studio 0.750 and we only had 0.749's handshake values, so joining leaned on the server still taking the old ones. I captured two real Studio 0.750 joins of my test place and added their values (the `90` message got two new flags, lost one, and its tail grew from 20 to 24 bytes). Those joins also showed the server sending Studio a newer stats message our decoder choked on, that's fixed too. Joined natively with the new values, made a part from the Command Bar and it was still there after a fresh restart and rejoin. 0.749 still joins too.
+- **A new Studio release doesn't need a new RbxNative for Team Create anymore.** Every Roblox release changed the handshake values and that meant a commit plus an app release, every week. I tried to work them out from public stuff first (the flags clientsettings publishes, the release's version GUID, hashes of the exe and its manifests, a pile of hash functions over all of it) and none of it comes out, I wrote down what I ruled out in the Team Create research notes. So they live in `crates/rbx_tc/builds.json` now, and the editor grabs that file from GitHub every time it joins (cached for offline, falls back to the copy it was built with). New release = one JSON entry, which `build_entry` prints straight from a capture. If the server turns the values down it also retries once with the newest ones before telling you Roblox changed something. Joined natively with the built-in values and with a manifest from a local file, both went through and a Command Bar part reached the server. Also fed it a manifest with broken caps for 0.750: the server refused them, it retried with the next entry and got in.
 
 ## 2026-12-06
 
-- **Jumping in Local Run plays the jump and fall animations.** You'd jump and the character just kept its run or idle pose in the air. Our Humanoid fired `Running` every frame while airborne (the default controls call `Move` every frame, and every `Move` fired it), so the Animate script went straight back to running. I recorded a new conformance test, HumanoidRunning, on the real client (Sober, R6 and R15, from standing and while walking) to see what Roblox really fires: the speed once on take off, nothing in the air, once on touching down if you're moving, then once or twice going back to Running, and never for the same `Move` again. Ours does exactly that now. The jump pose also holds for 0.31 s before the fall takes over instead of the whole jump animation's length, so a normal jump shows the fall before landing, and a quick tap on Space doesn't jump twice anymore. (@chteau)
+- **Jumping in Local Run plays the jump and fall animations.** You'd jump and the character just kept its run or idle pose in the air. Our Humanoid fired `Running` every frame while airborne (the default controls call `Move` every frame, and every `Move` fired it), so the Animate script went straight back to running. I recorded a new conformance test, HumanoidRunning, on the real client (Sober, R6 and R15, from standing and while walking) to see what Roblox really fires: the speed once on take off, nothing in the air, once on touching down if you're moving, then once or twice going back to Running, and never for the same `Move` again. Ours does exactly that now. The jump pose also holds for 0.31 s before the fall takes over instead of the whole jump animation's length, so a normal jump shows the fall before landing, and a quick tap on Space doesn't jump twice anymore.
 
 ## 2026-12-05
 
-- **Playtests records Local Run, and three Settings bugs are gone.** Since Play became Local Run, the Playtests dock said "Nothing recorded for this place yet" after every session, because only the legacy client's probe fed it. Local Run now records the same thing straight off the session: every player's character and camera at the recording rate, joins, leaves, chat, damage, deaths, respawns and script warnings and errors, Server & Clients included, and it plays back in the dock like before. The legacy Sober/Roséline recording didn't change. In Settings, a reset arrow next to a dropdown (Language, say) put the setting back but the dropdown kept showing the old pick; every dropdown on the page follows its setting now. Rows whose control is wide, like Installed themes, squeezed their label down to a word per line in a narrow window; the control moves under the label instead. And a theme folder with no preview image used to just not show up. The preview is optional now: without one the card is drawn from the theme's own colours, a preview that's missing or broken says so under the cards, and so does a folder whose manifest is broken. THEMES.md says the same. (@chteau)
-- **Water looks right from below, terrain filled at run time shows up, and swimming got closer to the real client.** Terrain a script filled on the server's first frame wasn't drawn in Play at all, even though you could swim in it, because it landed before the view started listening. It shows now, in Play and in every Server & Clients tab, and so do later fills, clears and material swaps. A client's own water also survives the server editing terrain. Under water you get fog in the `WaterColor` that closes in with `WaterTransparency`, and the surface seen from below, which I fitted to shots I took in Roséline on my Play sandbox (ΔE 0.7 to 8.6 across nine scenes). There's no underwater muffle because Roblox doesn't have one either, games add an equalizer themselves. On the swimming side, holding Jump from deep down hops out like Roblox, an R6 stands on a shelf it stops over, the R6 jump out goes through the same states, the 3 stud ledge matches for R6 and the Swim test passes completely now. 8 swim gaps left instead of 12 plus the whole Swim test. (@chteau)
-- **Local Run has the real client's emotes menu.** Press `.` and the wheel opens, with your own equipped emotes when you're signed in (they come with your avatar and are cached with it), or whatever the game gives you through `HumanoidDescription:SetEmotes` and `SetEquippedEmotes`. I measured it on Sober and the macOS client: same size, centred on the game view, eight slots clockwise from the top, the numbers, the grey pictures, the hover glow and the white arc, the name in the middle and "No Emotes equipped" when there's nothing. It opens and closes at once like theirs, no animation. The top bar's menu button now opens the client's dropdown too, with Captures, Report, Leaderboard, Emotes and Respawn (Shop, Self View, Switch avatar, Music and Inventory are Roblox services we don't have), and on a gamepad Select lights that button, A opens it and the D-pad walks it. On a pad it works like the client too: the left stick points at a slot once it's past 80% of the way (and keeps it when you let go), A plays it, B closes the wheel, and the right stick still turns the camera. Click a slot or press 1 to 8 to play it, click anywhere else to close it, Escape swaps it for the menu, and walking or jumping closes it and goes through to the character. Walking off ends the emote, a jump doesn't (the client keeps it going too). An R6 character gets the "Switch to your R15 avatar" notice and an emote that won't load gets "You can't use Emotes right now.", both drawn like the client's. `GuiService:GetEmotesMenuOpen` and `SetEmotesMenuOpen`, `SetCoreGuiEnabled(EmotesMenu, false)`, `StarterPlayer.UserEmotesEnabled`, `Humanoid:PlayEmote` and the RobloxScript error of `PlayEmoteAndGetAnimTrackById` all act like the real thing, and catalog emotes actually animate now. New conformance test `Emotes`, recorded on Sober. (@chteau)
-- **A gamepad actually plays Local Run now, and the Controller Emulator has Studio's keys.** Our default controls only knew the keyboard and mouse, so the Controller Emulator's pad reached the game but the character never moved. The left stick walks, A jumps and the right stick turns the camera, measured on the real client with a virtual Xbox pad: nothing happens below 0.2 of full tilt on either stick, a full right stick goes round in 7.49 s (48.1 degrees a second) and up or down at 34.9, slower when it's only partly tilted. Keys held in the emulator are let go when its window loses focus, so a stick can't stay stuck pushed anymore, and it says Connected during a Local Run. Its default keys are Studio's now (checked in Studio's own emulator): WASD and IJKL for the sticks, 1 to 4 for the D-pad, 9, 0, 8 and 7 for A, B, X and Y, R and O for the bumpers, E and P for the triggers, F and H for the stick clicks, Q and U for Select and Start. A map you saved yourself stays as it is. The top bar's logo and pill are 8 px apart now, like in Studio's Play and the client, not 12. (@chteau)
-- **Swimming in terrain water feels like the real client.** I recorded a new conformance test, SwimMove, on the real client (Roséline, since Sober's version check was down): R6 and R15 floating up from 15 deep, diving with Move, Jump held under water, a WalkSpeed 32 swim, stopping, turning, swimming into a low and a high ledge, and the player steered by its camera looking down, up and level. A lot was off. Move's up and down part was thrown away, so you couldn't dive or swim up at all, and the camera only steered flat. Now looking down and pressing W swims down like Roblox's (MoveDirection 0, -0.71, -0.71). The character leans into its stroke and stands back up when you let go, it turns faster in the water, an R6 glides to a stop, holding Jump under water rises faster, and you can only jump out once you're near the surface. Born under water it swims straight away without saying it was Running first. 95 of SwimMove's 105 rows match. What's left is in its known gaps: ledges stop us 0.7 stud closer, an R15 holding Jump from deep down leaves the water lower, and steering up covers a stud less. Also found on the way: terrain past 32,000 studs never reached the client, because the decoder counted the limit in studs instead of voxels. (@chteau)
-- **Local Run sounds are exactly as loud as the real client now.** The character sounds came out about 2.9 dB louder than in Sober. I recorded Sober at Volume 1, 2, 3, 5, 7 and 10 (and put its settings file back byte for byte after) and the volume slider turned out to be a plain straight line, so that wasn't it. The real culprit was our mixer giving every sound an extra 3 dB on top. The real client pans at equal power: a mono sound in the middle plays at 0.71 on each side, a 2D stereo file plays as it is, and a 3D stereo file is folded to one channel before it's panned. I measured the pan curve too, from straight ahead to hard right, for Sound and for AudioEmitter. That's also why the death sound matched before: its file is stereo, and the real client plays a stereo file 3 dB louder than a mono one in the middle, which is exactly what our extra 3 dB faked. All of it applies to Sound, the Audio API graph, replays and remote players. Checked by recording both: the jump comes out at 0.459 against Sober's 0.456 at Volume 10 and 0.229 against 0.228 at Volume 5, the getting up and the death sounds the same, and a stereo file through an AudioDeviceOutput at the same level as Sober's. (@chteau)
-- **Falling into water acts like the real client.** I recorded a new conformance test, WaterEntry, on Sober: R6 and R15 dropped from 4, 12, 24 and 48 studs into a 12 deep pool and a 40 deep lake, frame by frame. Three things were off. The legs going in first slowed our character down before its middle was even in, so ours went in up to 7 stud/s slower than Roblox's (42 against 49 from 4 studs up). Now the water only takes it once it's a stud from the surface. An R15 swimmer stops a lot harder than an R6 one (from 96 to 11 stud/s in 6 frames), ours didn't. And from 24 studs up ours sank to the bottom and got up under water, where Roblox's either stops before the bottom or bounces off it and keeps swimming. Swimming out through the water's side now gets up and falls like the real one too. The character sounds' known gaps went away with it, except one landing frame after swimming out the side. (@chteau)
-- **No more 2px black strip on the left in Fullscreen.** GPUI's X11 side opens every window 2px to the right of where it's asked, a fix for something on GNOME. When nothing moves the window afterwards, a window as wide as the screen (and so Play's Fullscreen from the Escape menu) had a black strip down the left and lost 2px on the right. The editor asks 2px further left now, so it lands where it should. (@chteau)
-- **The MCP playtest tools talk about Local Run first.** `execute_luau`, `user_mouse_input` and `user_keyboard_input` still described the legacy Roblox client as the way in. They say how it works in a Local Run first now, and the legacy client second, since that one is opt-in. (@chteau)
-- **Far meshes in Play (local) don't turn into grey boxes anymore, and big maps hitch less.** On a big map of mine, meshes far away showed up as plain rectangles. It wasn't a level of detail thing. With streaming on, a part that streamed out and came back in kept its box, because its mesh was already loaded and nothing told the scene to put it back. Now it gets its mesh again, and I checked it against the real client on a test place. I also tried drawing far meshes through their coarser LODs at 250 and 500 studs like the RenderFidelity docs say, but the real client still drew them at full detail 670 studs away, so I left that out. Then the hitches. Every streaming look walked the whole Workspace, a few ms on one frame out of six, and the name labels walked it every frame looking for Humanoids. Both reuse what they already know now. On that map the worst sim step went from 5 to 9 ms down to 1.4 to 3.8 ms, with the same pixels as before. Culling was already the editor's one, so nothing to share there. And the 59 fps / 17 ms readout is just the 60 Hz cap, the view itself draws in 2 to 3 ms. `cargo run --release -p rbx_sim --example bench_view -- place.rbxl` measures the Local Run view now. (@chteau)
-- **The Escape menu's Settings tab is the real client's now.** I went row by row against the real Roblox client and rebuilt it: Audio, Chat & Language, Display & Graphics and View & Controls, same wording, same sizes and colours, the stepper and slider controls, the device and language lists, scrolling, and it works with the keyboard and a gamepad too. And every row actually does something in Local Run. Volume and Output Device drive the run's sound, Fullscreen fills the screen with the game, Performance Stats shows the strip with real numbers, MicroProfiler opens ours, Graphics Quality picks our quality level and Maximum Frame Rate caps the view. Camera Mode, Movement Mode (Click to Move too), sensitivity, inverted camera, Shift Lock, People's Names, text size, background transparency, reduced motion, UI navigation with `\` and Game Language all go through `UserGameSettings` and `GuiService` like the real thing, so games see them. Settings stick between runs. Voice chat, translations and badge visibility need Roblox's servers, so those rows say that instead of pretending. (@chteau)
-- **Characters make their sounds in Local Run.** Footsteps, jump, landing, falling, climbing, swimming, the splash, getting up and the oof all play now, like in the real client. I measured them on Sober first: which sound plays when, how loud, and how the falling, landing and splash volumes follow your speed. Then I wrote our own script from those numbers, nothing taken from Roblox's. The files come from Roblox's content packages like the textures do, and the oof is Roblox's own "Official OOF Sound Effect", the same one the client plays. The in-game Volume turns them down with everything else. If a game ships its own RbxCharacterSounds, theirs runs instead. Offline packs keep the files too. (@chteau)
-- **Play is Local Run now.** Play, Play Here, Run and Server & Clients all start our own runtime, from the ribbon, the Test menu, the command palette and Studio's keys (F5, F8, F7, Shift+F5 to stop). Play Here is new, it drops your character where the camera is, like Studio's Test Here, I measured where Studio puts it. The MCP tools work on it too, so an agent can start a game, run Luau on the client or the server, walk the character and press keys without any Roblox client installed. The old Sober / Roséline Play is still there as "Legacy" in Settings › Files & recovery › Play client and stays until 1.0.0, outage fallbacks included. An old beta.json with local-run in it still loads fine. (@chteau)
+- **Playtests records Local Run, and three Settings bugs are gone.** Since Play became Local Run, the Playtests dock said "Nothing recorded for this place yet" after every session, because only the legacy client's probe fed it. Local Run now records the same thing straight off the session: every player's character and camera at the recording rate, joins, leaves, chat, damage, deaths, respawns and script warnings and errors, Server & Clients included, and it plays back in the dock like before. The legacy Sober/Roséline recording didn't change. In Settings, a reset arrow next to a dropdown (Language, say) put the setting back but the dropdown kept showing the old pick; every dropdown on the page follows its setting now. Rows whose control is wide, like Installed themes, squeezed their label down to a word per line in a narrow window; the control moves under the label instead. And a theme folder with no preview image used to just not show up. The preview is optional now: without one the card is drawn from the theme's own colours, a preview that's missing or broken says so under the cards, and so does a folder whose manifest is broken. THEMES.md says the same.
+- **Water looks right from below, terrain filled at run time shows up, and swimming got closer to the real client.** Terrain a script filled on the server's first frame wasn't drawn in Play at all, even though you could swim in it, because it landed before the view started listening. It shows now, in Play and in every Server & Clients tab, and so do later fills, clears and material swaps. A client's own water also survives the server editing terrain. Under water you get fog in the `WaterColor` that closes in with `WaterTransparency`, and the surface seen from below, which I fitted to shots I took in Roséline on my Play sandbox (ΔE 0.7 to 8.6 across nine scenes). There's no underwater muffle because Roblox doesn't have one either, games add an equalizer themselves. On the swimming side, holding Jump from deep down hops out like Roblox, an R6 stands on a shelf it stops over, the R6 jump out goes through the same states, the 3 stud ledge matches for R6 and the Swim test passes completely now. 8 swim gaps left instead of 12 plus the whole Swim test.
+- **Local Run has the real client's emotes menu.** Press `.` and the wheel opens, with your own equipped emotes when you're signed in (they come with your avatar and are cached with it), or whatever the game gives you through `HumanoidDescription:SetEmotes` and `SetEquippedEmotes`. I measured it on Sober and the macOS client: same size, centred on the game view, eight slots clockwise from the top, the numbers, the grey pictures, the hover glow and the white arc, the name in the middle and "No Emotes equipped" when there's nothing. It opens and closes at once like theirs, no animation. The top bar's menu button now opens the client's dropdown too, with Captures, Report, Leaderboard, Emotes and Respawn (Shop, Self View, Switch avatar, Music and Inventory are Roblox services we don't have), and on a gamepad Select lights that button, A opens it and the D-pad walks it. On a pad it works like the client too: the left stick points at a slot once it's past 80% of the way (and keeps it when you let go), A plays it, B closes the wheel, and the right stick still turns the camera. Click a slot or press 1 to 8 to play it, click anywhere else to close it, Escape swaps it for the menu, and walking or jumping closes it and goes through to the character. Walking off ends the emote, a jump doesn't (the client keeps it going too). An R6 character gets the "Switch to your R15 avatar" notice and an emote that won't load gets "You can't use Emotes right now.", both drawn like the client's. `GuiService:GetEmotesMenuOpen` and `SetEmotesMenuOpen`, `SetCoreGuiEnabled(EmotesMenu, false)`, `StarterPlayer.UserEmotesEnabled`, `Humanoid:PlayEmote` and the RobloxScript error of `PlayEmoteAndGetAnimTrackById` all act like the real thing, and catalog emotes actually animate now. New conformance test `Emotes`, recorded on Sober.
+- **A gamepad actually plays Local Run now, and the Controller Emulator has Studio's keys.** Our default controls only knew the keyboard and mouse, so the Controller Emulator's pad reached the game but the character never moved. The left stick walks, A jumps and the right stick turns the camera, measured on the real client with a virtual Xbox pad: nothing happens below 0.2 of full tilt on either stick, a full right stick goes round in 7.49 s (48.1 degrees a second) and up or down at 34.9, slower when it's only partly tilted. Keys held in the emulator are let go when its window loses focus, so a stick can't stay stuck pushed anymore, and it says Connected during a Local Run. Its default keys are Studio's now (checked in Studio's own emulator): WASD and IJKL for the sticks, 1 to 4 for the D-pad, 9, 0, 8 and 7 for A, B, X and Y, R and O for the bumpers, E and P for the triggers, F and H for the stick clicks, Q and U for Select and Start. A map you saved yourself stays as it is. The top bar's logo and pill are 8 px apart now, like in Studio's Play and the client, not 12.
+- **Swimming in terrain water feels like the real client.** I recorded a new conformance test, SwimMove, on the real client (Roséline, since Sober's version check was down): R6 and R15 floating up from 15 deep, diving with Move, Jump held under water, a WalkSpeed 32 swim, stopping, turning, swimming into a low and a high ledge, and the player steered by its camera looking down, up and level. A lot was off. Move's up and down part was thrown away, so you couldn't dive or swim up at all, and the camera only steered flat. Now looking down and pressing W swims down like Roblox's (MoveDirection 0, -0.71, -0.71). The character leans into its stroke and stands back up when you let go, it turns faster in the water, an R6 glides to a stop, holding Jump under water rises faster, and you can only jump out once you're near the surface. Born under water it swims straight away without saying it was Running first. 95 of SwimMove's 105 rows match. What's left is in its known gaps: ledges stop us 0.7 stud closer, an R15 holding Jump from deep down leaves the water lower, and steering up covers a stud less. Also found on the way: terrain past 32,000 studs never reached the client, because the decoder counted the limit in studs instead of voxels.
+- **Local Run sounds are exactly as loud as the real client now.** The character sounds came out about 2.9 dB louder than in Sober. I recorded Sober at Volume 1, 2, 3, 5, 7 and 10 (and put its settings file back byte for byte after) and the volume slider turned out to be a plain straight line, so that wasn't it. The real culprit was our mixer giving every sound an extra 3 dB on top. The real client pans at equal power: a mono sound in the middle plays at 0.71 on each side, a 2D stereo file plays as it is, and a 3D stereo file is folded to one channel before it's panned. I measured the pan curve too, from straight ahead to hard right, for Sound and for AudioEmitter. That's also why the death sound matched before: its file is stereo, and the real client plays a stereo file 3 dB louder than a mono one in the middle, which is exactly what our extra 3 dB faked. All of it applies to Sound, the Audio API graph, replays and remote players. Checked by recording both: the jump comes out at 0.459 against Sober's 0.456 at Volume 10 and 0.229 against 0.228 at Volume 5, the getting up and the death sounds the same, and a stereo file through an AudioDeviceOutput at the same level as Sober's.
+- **Falling into water acts like the real client.** I recorded a new conformance test, WaterEntry, on Sober: R6 and R15 dropped from 4, 12, 24 and 48 studs into a 12 deep pool and a 40 deep lake, frame by frame. Three things were off. The legs going in first slowed our character down before its middle was even in, so ours went in up to 7 stud/s slower than Roblox's (42 against 49 from 4 studs up). Now the water only takes it once it's a stud from the surface. An R15 swimmer stops a lot harder than an R6 one (from 96 to 11 stud/s in 6 frames), ours didn't. And from 24 studs up ours sank to the bottom and got up under water, where Roblox's either stops before the bottom or bounces off it and keeps swimming. Swimming out through the water's side now gets up and falls like the real one too. The character sounds' known gaps went away with it, except one landing frame after swimming out the side.
+- **No more 2px black strip on the left in Fullscreen.** GPUI's X11 side opens every window 2px to the right of where it's asked, a fix for something on GNOME. When nothing moves the window afterwards, a window as wide as the screen (and so Play's Fullscreen from the Escape menu) had a black strip down the left and lost 2px on the right. The editor asks 2px further left now, so it lands where it should.
+- **The MCP playtest tools talk about Local Run first.** `execute_luau`, `user_mouse_input` and `user_keyboard_input` still described the legacy Roblox client as the way in. They say how it works in a Local Run first now, and the legacy client second, since that one is opt-in.
+- **Far meshes in Play (local) don't turn into grey boxes anymore, and big maps hitch less.** On a big map of mine, meshes far away showed up as plain rectangles. It wasn't a level of detail thing. With streaming on, a part that streamed out and came back in kept its box, because its mesh was already loaded and nothing told the scene to put it back. Now it gets its mesh again, and I checked it against the real client on a test place. I also tried drawing far meshes through their coarser LODs at 250 and 500 studs like the RenderFidelity docs say, but the real client still drew them at full detail 670 studs away, so I left that out. Then the hitches. Every streaming look walked the whole Workspace, a few ms on one frame out of six, and the name labels walked it every frame looking for Humanoids. Both reuse what they already know now. On that map the worst sim step went from 5 to 9 ms down to 1.4 to 3.8 ms, with the same pixels as before. Culling was already the editor's one, so nothing to share there. And the 59 fps / 17 ms readout is just the 60 Hz cap, the view itself draws in 2 to 3 ms. `cargo run --release -p rbx_sim --example bench_view -- place.rbxl` measures the Local Run view now.
+- **The Escape menu's Settings tab is the real client's now.** I went row by row against the real Roblox client and rebuilt it: Audio, Chat & Language, Display & Graphics and View & Controls, same wording, same sizes and colours, the stepper and slider controls, the device and language lists, scrolling, and it works with the keyboard and a gamepad too. And every row actually does something in Local Run. Volume and Output Device drive the run's sound, Fullscreen fills the screen with the game, Performance Stats shows the strip with real numbers, MicroProfiler opens ours, Graphics Quality picks our quality level and Maximum Frame Rate caps the view. Camera Mode, Movement Mode (Click to Move too), sensitivity, inverted camera, Shift Lock, People's Names, text size, background transparency, reduced motion, UI navigation with `\` and Game Language all go through `UserGameSettings` and `GuiService` like the real thing, so games see them. Settings stick between runs. Voice chat, translations and badge visibility need Roblox's servers, so those rows say that instead of pretending.
+- **Characters make their sounds in Local Run.** Footsteps, jump, landing, falling, climbing, swimming, the splash, getting up and the oof all play now, like in the real client. I measured them on Sober first: which sound plays when, how loud, and how the falling, landing and splash volumes follow your speed. Then I wrote our own script from those numbers, nothing taken from Roblox's. The files come from Roblox's content packages like the textures do, and the oof is Roblox's own "Official OOF Sound Effect", the same one the client plays. The in-game Volume turns them down with everything else. If a game ships its own RbxCharacterSounds, theirs runs instead. Offline packs keep the files too.
+- **Play is Local Run now.** Play, Play Here, Run and Server & Clients all start our own runtime, from the ribbon, the Test menu, the command palette and Studio's keys (F5, F8, F7, Shift+F5 to stop). Play Here is new, it drops your character where the camera is, like Studio's Test Here, I measured where Studio puts it. The MCP tools work on it too, so an agent can start a game, run Luau on the client or the server, walk the character and press keys without any Roblox client installed. The old Sober / Roséline Play is still there as "Legacy" in Settings › Files & recovery › Play client and stays until 1.0.0, outage fallbacks included. An old beta.json with local-run in it still loads fine.
 
 ## v0.3.3
 
-- **Big maps got lighter, round two.** The hit-test fix left a few things on the table and I went through all of them. Meshes are frustum culled now, see-through ones and water too, and every shadow map culls what it draws against its own light instead of the camera, so turning away from a big detailed map of mine drops it from a million triangles a frame to nothing, and standing in the middle of it draws a half to a tenth of what it did. Same pixels as before, I diffed every view. Orbiting the camera doesn't rebuild the docks and bars around the viewport every frame anymore either, only the viewport redraws, so a UI frame went from 2.9 to 2 ms on my test display. Hovering doesn't read every part from the place on each mouse move anymore (1.3 ms to 0.01 ms on that map), and the first hover after a mesh loads doesn't build hit-test trees on the spot, they grow on a background thread (7.5 ms to 4.8 ms). `cargo run --example views` counts what a frame draws from five views, and `scripts/bench.sh` reports `first hover`. (@chteau)
-- **Hovering and dragging over a big detailed map doesn't choke the editor anymore.** I profiled it on a big detailed map of mine and the renderer wasn't the problem at all, it draws that map at 200 to 350 fps headless on my 4070. The UI thread was. Every cursor move over the viewport runs a hit test for the hover outline, and that tested the ray against every single triangle of every MeshPart in the place, then ran up to 100 more raycasts over the hovered mesh to find its nearest edge. On that map it was 15 ms per mouse move, plus 4 ms or more for the edge, and drags paid it on every step too. Now a ray first checks each mesh's box, and a big mesh gets a bounding volume hierarchy the first time a ray reaches it, so only the triangles near the ray get tested. Same hits as before, the tests check it triangle for triangle. On that map the hover hit test went from 15 ms to 1.3 ms and the edge probes from up to 17 ms to under 0.1 ms. On a synthetic stress place (2,000 dense rocks on a dense ground, `cargo run --example stress_place`) the hit test went from 69 ms to 0.7 ms and hovering went from 9 fps to 20 to 35 fps, which is as fast as my test display goes. `scripts/bench.sh` reports it as `hover pick` now. (@chteau)
-- **Local has a label, and the Description box lost its gap.** The Local orientation toggle was the only icon in the tools row with no name under it, so it's a normal tile now, labelled Local. In the New experience form the Description box left room for an icon it didn't have, which looked like a big empty gap before "Optional". It has its icon now, like Name and Creator, so the three fields line up. (@chteau)
-- **RbxNative also speaks German, Spanish, Brazilian Portuguese, Breton and Pirate.** Every string got translated into Deutsch, Español, Português (Brasil) and Brezhoneg, using the words Roblox's own localized Creator Hub uses (Ort, lugar, Caixa de Ferramentas...), and there's a glossary in `i18n/README.md` so it stays consistent. Breton has no Roblox localization and nobody on our side speaks it natively, so it shows as "Brezhoneg (beta)" until a Breton speaker reads it. Pirate English is just for fun ("Stow yer booty"), you only get it by picking it, never from your OS. Plurals follow each language's real rules now, Breton's one/two/few/many too. I ran the editor in every language and shortened what clipped. For anyone who wants to start a new language, `scripts/i18n-draft.py` drafts one through a LibreTranslate server you run yourself and marks it "(machine translated)" in the picker. (@chteau)
-- **Getting kicked out of Team Create by your own account gets a real box, like Studio.** When you open the place in Studio (or another RbxNative) on the same account, Roblox closes the older session. Studio says so with a "Multiple Sessions Detected" box (RCC-276), and RbxNative only had a line in the Collaborators dock you could easily miss. Now it shows the same box, in our own dialog style, with Studio's exact text copied off real Studio, a line saying it was your account in another session, and Rejoin and Close buttons. Rejoin does what the dock's Rejoin does, and the dock keeps its status line. I checked both ways with real Studio on the test place. The box and the "your account was already in the session" note are in French too now, they slipped past the translation files. (@chteau)
-- **RbxNative speaks French now.** All of the editor's own text moved into translation files: menus, the ribbon and its tooltips, every dock, Settings, Home, the wizards, dialogs, toasts and Output messages. English and French ship first. It picks your OS language on its own, and Settings › Appearance › Language lets you pick another one, the switch happens right away without a restart. Roblox class and property names, Luau and your place stay as they are. A missing French string just shows the English one. Want your language in there? `crates/rbx_studio/i18n/README.md` walks you through it. (@chteau)
-- **Joining Team Create tells you when it just kicked your own Studio out.** I tried it with real Studio already in a Team Create place on the same account. RbxNative joined fine, and Studio got a "Multiple Sessions Detected" box (RCC-276) without a word on our side, so you could easily miss that your Studio session was gone. Now, if your account was already in the session somewhere else, RbxNative says so once it's connected and tells you what Studio shows. The other way round was already fine: Studio taking the session back gives RbxNative the "your account joined from somewhere else" message with a Rejoin button. (@chteau)
-- **The Studio themes' ribbon is 59px like real Studio, not 71.** The theme asked for 59 but the tiles' padding pushed it back to 71. I measured Studio's ribbon pixel by pixel: the icon starts 9px under the ribbon's top, the label line 6px under the icon, and there's 6px left under the label. The strip padding, tile padding and icon to label gap are theme sizes now (`ribbon_pad_top`, `ribbon_pad_bottom`, `ribbon_tile_pad`, `ribbon_tile_gap`), and the two Studio themes use Studio's numbers, so icons and labels land on the same rows as in Studio. Icon and label still sit together in the middle of the tile and never touch the edge, and Default didn't move a pixel. (@chteau)
-- **.rbxlx saves write every Content property, like Studio does.** I saved a place from real Studio as .rbxlx to see what it writes for an image or mesh nobody set: every Content property shows up, `null` when it's empty and the default (the sparkles texture on a ParticleEmitter) when the class has one. Our writer skipped the ones a part didn't hold, so it now writes the same thing Studio does. It leaves the Content out when the old Id property next to it (`TextureID`, `SoundId` and friends) is already there, because Studio flat out refuses to open a file where the two disagree. Reading an empty `uri` now gives no content instead of an empty link, which is how Studio reads it too. (@chteau)
-- **`tostring` on sequences prints what Studio prints.** In Local Run, `tostring(NumberSequence.new(0, 1))` gave a table address instead of `0 0 0 1 1 0 `. NumberSequence, ColorSequence and their keypoints now print their numbers like Studio does, each one followed by a space, and NumberRange got the same number style (`0.333333 2 ` and not `0.33333334 2 `). Checked every case against real Studio 0.749's Command Bar, small, huge and negative numbers too. (@chteau)
+- **Big maps got lighter, round two.** The hit-test fix left a few things on the table and I went through all of them. Meshes are frustum culled now, see-through ones and water too, and every shadow map culls what it draws against its own light instead of the camera, so turning away from a big detailed map of mine drops it from a million triangles a frame to nothing, and standing in the middle of it draws a half to a tenth of what it did. Same pixels as before, I diffed every view. Orbiting the camera doesn't rebuild the docks and bars around the viewport every frame anymore either, only the viewport redraws, so a UI frame went from 2.9 to 2 ms on my test display. Hovering doesn't read every part from the place on each mouse move anymore (1.3 ms to 0.01 ms on that map), and the first hover after a mesh loads doesn't build hit-test trees on the spot, they grow on a background thread (7.5 ms to 4.8 ms). `cargo run --example views` counts what a frame draws from five views, and `scripts/bench.sh` reports `first hover`.
+- **Hovering and dragging over a big detailed map doesn't choke the editor anymore.** I profiled it on a big detailed map of mine and the renderer wasn't the problem at all, it draws that map at 200 to 350 fps headless on my 4070. The UI thread was. Every cursor move over the viewport runs a hit test for the hover outline, and that tested the ray against every single triangle of every MeshPart in the place, then ran up to 100 more raycasts over the hovered mesh to find its nearest edge. On that map it was 15 ms per mouse move, plus 4 ms or more for the edge, and drags paid it on every step too. Now a ray first checks each mesh's box, and a big mesh gets a bounding volume hierarchy the first time a ray reaches it, so only the triangles near the ray get tested. Same hits as before, the tests check it triangle for triangle. On that map the hover hit test went from 15 ms to 1.3 ms and the edge probes from up to 17 ms to under 0.1 ms. On a synthetic stress place (2,000 dense rocks on a dense ground, `cargo run --example stress_place`) the hit test went from 69 ms to 0.7 ms and hovering went from 9 fps to 20 to 35 fps, which is as fast as my test display goes. `scripts/bench.sh` reports it as `hover pick` now.
+- **Local has a label, and the Description box lost its gap.** The Local orientation toggle was the only icon in the tools row with no name under it, so it's a normal tile now, labelled Local. In the New experience form the Description box left room for an icon it didn't have, which looked like a big empty gap before "Optional". It has its icon now, like Name and Creator, so the three fields line up.
+- **RbxNative also speaks German, Spanish, Brazilian Portuguese, Breton and Pirate.** Every string got translated into Deutsch, Español, Português (Brasil) and Brezhoneg, using the words Roblox's own localized Creator Hub uses (Ort, lugar, Caixa de Ferramentas...), and there's a glossary in `i18n/README.md` so it stays consistent. Breton has no Roblox localization and nobody on our side speaks it natively, so it shows as "Brezhoneg (beta)" until a Breton speaker reads it. Pirate English is just for fun ("Stow yer booty"), you only get it by picking it, never from your OS. Plurals follow each language's real rules now, Breton's one/two/few/many too. I ran the editor in every language and shortened what clipped. For anyone who wants to start a new language, `scripts/i18n-draft.py` drafts one through a LibreTranslate server you run yourself and marks it "(machine translated)" in the picker.
+- **Getting kicked out of Team Create by your own account gets a real box, like Studio.** When you open the place in Studio (or another RbxNative) on the same account, Roblox closes the older session. Studio says so with a "Multiple Sessions Detected" box (RCC-276), and RbxNative only had a line in the Collaborators dock you could easily miss. Now it shows the same box, in our own dialog style, with Studio's exact text copied off real Studio, a line saying it was your account in another session, and Rejoin and Close buttons. Rejoin does what the dock's Rejoin does, and the dock keeps its status line. I checked both ways with real Studio on the test place. The box and the "your account was already in the session" note are in French too now, they slipped past the translation files.
+- **RbxNative speaks French now.** All of the editor's own text moved into translation files: menus, the ribbon and its tooltips, every dock, Settings, Home, the wizards, dialogs, toasts and Output messages. English and French ship first. It picks your OS language on its own, and Settings › Appearance › Language lets you pick another one, the switch happens right away without a restart. Roblox class and property names, Luau and your place stay as they are. A missing French string just shows the English one. Want your language in there? `crates/rbx_studio/i18n/README.md` walks you through it.
+- **Joining Team Create tells you when it just kicked your own Studio out.** I tried it with real Studio already in a Team Create place on the same account. RbxNative joined fine, and Studio got a "Multiple Sessions Detected" box (RCC-276) without a word on our side, so you could easily miss that your Studio session was gone. Now, if your account was already in the session somewhere else, RbxNative says so once it's connected and tells you what Studio shows. The other way round was already fine: Studio taking the session back gives RbxNative the "your account joined from somewhere else" message with a Rejoin button.
+- **The Studio themes' ribbon is 59px like real Studio, not 71.** The theme asked for 59 but the tiles' padding pushed it back to 71. I measured Studio's ribbon pixel by pixel: the icon starts 9px under the ribbon's top, the label line 6px under the icon, and there's 6px left under the label. The strip padding, tile padding and icon to label gap are theme sizes now (`ribbon_pad_top`, `ribbon_pad_bottom`, `ribbon_tile_pad`, `ribbon_tile_gap`), and the two Studio themes use Studio's numbers, so icons and labels land on the same rows as in Studio. Icon and label still sit together in the middle of the tile and never touch the edge, and Default didn't move a pixel.
+- **.rbxlx saves write every Content property, like Studio does.** I saved a place from real Studio as .rbxlx to see what it writes for an image or mesh nobody set: every Content property shows up, `null` when it's empty and the default (the sparkles texture on a ParticleEmitter) when the class has one. Our writer skipped the ones a part didn't hold, so it now writes the same thing Studio does. It leaves the Content out when the old Id property next to it (`TextureID`, `SoundId` and friends) is already there, because Studio flat out refuses to open a file where the two disagree. Reading an empty `uri` now gives no content instead of an empty link, which is how Studio reads it too.
+- **`tostring` on sequences prints what Studio prints.** In Local Run, `tostring(NumberSequence.new(0, 1))` gave a table address instead of `0 0 0 1 1 0 `. NumberSequence, ColorSequence and their keypoints now print their numbers like Studio does, each one followed by a space, and NumberRange got the same number style (`0.333333 2 ` and not `0.33333334 2 `). Checked every case against real Studio 0.749's Command Bar, small, huge and negative numbers too.
 
 ## v0.3.2
 
-- **Team Presence's loopback room doesn't randomly fail to open anymore.** The room port for an editor and Studio on the same machine sat in 40960-49151, which on Linux is right inside the range the system hands out for outgoing connections. Any local connection that had just closed could hold that port for a minute, so the room sometimes couldn't listen and fell back to the tunnel, and its test failed now and then. The room now lives in 24576-32767, under every OS's own range. The Team Presence plugin needs the same change, so Studio users need the updated plugin, an older one still works but goes through the tunnel instead. (@chteau)
-- **A fresh HumanoidDescription reads like it does in Studio.** Checked every property of `Instance.new("HumanoidDescription")` in the Command Bar against real Studio 0.749. The avatar defaults were already right (yes, the body colours really are black). What was off was the generic stuff: properties scripts can't touch at all, like `AccessoryBlob`, `IsInSandbox` and `PredictionMode`, gave back an empty value instead of Studio's "is not a valid member" error, and the old `className` spelling read empty instead of the class name. Both fixed for every class, not just this one. (@chteau)
-- **New Roblox API properties get their real defaults.** When RbxNative grabs a newer Roblox API dump in the background, it now also takes each property's default from Roblox's full dump, so a property newer than your build starts with Studio's value (`AudioRecorder.Layout` is Stereo, `TextChatCommand.MatchMode` is StartsWith) instead of a guess. That also fixes a save bug: with a new ParticleEmitter property set on one emitter and left alone on another, the binary save refused with "missing a value on some instances", and reading the untouched one gave nil. A dump cached before this keeps the old guesses until the next Studio release. Checked both ways with real Studio 0.749, in .rbxl and .rbxlx: what an older RbxNative sets on the new properties opens right in Studio, and what Studio sets opens right in RbxNative. (@chteau)
-- **Team Create tells you what happened instead of a close code.** Before joining, RbxNative asks Roblox which Studio release is live and picks that release's handshake values, or the newest it has. A newer Studio often still takes the old values, and then you just join like normal. If it doesn't, you get "Roblox updated Team Create's handshake, this RbxNative needs an update" in the Output and in the Collaborators dock, not a raw error. Getting kicked because your account joined the same place somewhere else (Studio or another RbxNative) says that plainly too, with a Rejoin button that takes the session back. The dock has a small Team Create card now: joining, in the session with a Leave button, or why it ended. On our side, the daily Local Run watchdog also opens an issue labelled `team-create-watchdog` when a new Studio release ships without handshake values in `crates/rbx_tc/src/builds`, and closes it once they land. Tested live on a real Team Create place, with a faked newer release, a refused handshake and two RbxNative windows on one account. (@chteau)
-- **The ribbon goes where you want it, and you can make your own toolbars.** Grab the little grip at the left of the ribbon's tabs and drop it on the top, bottom, left or right of the window, or anywhere else to float it. Right-clicking the ribbon or View › Ribbon does the same. On a side it turns into a column: the tabs become a grid, each group's buttons wrap, and it scrolls with arrows when a tab doesn't fit. Right-click any ribbon button and Add to Toolbar puts it on a toolbar of your own, and View › Toolbars › Customize Toolbars lets you pick from every command the palette has, reorder them, rename and delete toolbars. Toolbars dock to any edge or float, show each command's icon (or its name when it has none), grey out when the command can't run and show the shortcut on hover. Where the ribbon sits and your toolbars are saved with the layout, so each named layout keeps its own. (@chteau)
-- **A Studio look for people coming from Roblox Studio.** There's a Roblox Studio Light theme now next to Roblox Studio Dark, with every colour read from Studio 0.749 set to Light through the public `GetColor` API, same as Dark. Both Studio themes also take Studio's sizes, which I measured off real Studio's window pixel by pixel: 24px ribbon icons in 32px buttons, the 80x24 rounded tab plates 4px apart, an 18px menu bar, 22px panel title bars, 12px Explorer indents and 4px corners. Rows and fields keep our 24px minimum so they stay easy to hit. They also switch the ribbon to a new full colour icon set I drew for it, two tone on a 24px grid, one for every ribbon tile plus Undo, Redo, Copy, Duplicate, Cut, Paste, Delete and Save. Settings › Appearance › Icon style turns those icons on or off for any theme. The sizes are theme tokens too, so other themes can use them, and themes that don't set them look exactly like before. (@chteau)
+- **Team Presence's loopback room doesn't randomly fail to open anymore.** The room port for an editor and Studio on the same machine sat in 40960-49151, which on Linux is right inside the range the system hands out for outgoing connections. Any local connection that had just closed could hold that port for a minute, so the room sometimes couldn't listen and fell back to the tunnel, and its test failed now and then. The room now lives in 24576-32767, under every OS's own range. The Team Presence plugin needs the same change, so Studio users need the updated plugin, an older one still works but goes through the tunnel instead.
+- **A fresh HumanoidDescription reads like it does in Studio.** Checked every property of `Instance.new("HumanoidDescription")` in the Command Bar against real Studio 0.749. The avatar defaults were already right (yes, the body colours really are black). What was off was the generic stuff: properties scripts can't touch at all, like `AccessoryBlob`, `IsInSandbox` and `PredictionMode`, gave back an empty value instead of Studio's "is not a valid member" error, and the old `className` spelling read empty instead of the class name. Both fixed for every class, not just this one.
+- **New Roblox API properties get their real defaults.** When RbxNative grabs a newer Roblox API dump in the background, it now also takes each property's default from Roblox's full dump, so a property newer than your build starts with Studio's value (`AudioRecorder.Layout` is Stereo, `TextChatCommand.MatchMode` is StartsWith) instead of a guess. That also fixes a save bug: with a new ParticleEmitter property set on one emitter and left alone on another, the binary save refused with "missing a value on some instances", and reading the untouched one gave nil. A dump cached before this keeps the old guesses until the next Studio release. Checked both ways with real Studio 0.749, in .rbxl and .rbxlx: what an older RbxNative sets on the new properties opens right in Studio, and what Studio sets opens right in RbxNative.
+- **Team Create tells you what happened instead of a close code.** Before joining, RbxNative asks Roblox which Studio release is live and picks that release's handshake values, or the newest it has. A newer Studio often still takes the old values, and then you just join like normal. If it doesn't, you get "Roblox updated Team Create's handshake, this RbxNative needs an update" in the Output and in the Collaborators dock, not a raw error. Getting kicked because your account joined the same place somewhere else (Studio or another RbxNative) says that plainly too, with a Rejoin button that takes the session back. The dock has a small Team Create card now: joining, in the session with a Leave button, or why it ended. On our side, the daily Local Run watchdog also opens an issue labelled `team-create-watchdog` when a new Studio release ships without handshake values in `crates/rbx_tc/src/builds`, and closes it once they land. Tested live on a real Team Create place, with a faked newer release, a refused handshake and two RbxNative windows on one account.
+- **The ribbon goes where you want it, and you can make your own toolbars.** Grab the little grip at the left of the ribbon's tabs and drop it on the top, bottom, left or right of the window, or anywhere else to float it. Right-clicking the ribbon or View › Ribbon does the same. On a side it turns into a column: the tabs become a grid, each group's buttons wrap, and it scrolls with arrows when a tab doesn't fit. Right-click any ribbon button and Add to Toolbar puts it on a toolbar of your own, and View › Toolbars › Customize Toolbars lets you pick from every command the palette has, reorder them, rename and delete toolbars. Toolbars dock to any edge or float, show each command's icon (or its name when it has none), grey out when the command can't run and show the shortcut on hover. Where the ribbon sits and your toolbars are saved with the layout, so each named layout keeps its own.
+- **A Studio look for people coming from Roblox Studio.** There's a Roblox Studio Light theme now next to Roblox Studio Dark, with every colour read from Studio 0.749 set to Light through the public `GetColor` API, same as Dark. Both Studio themes also take Studio's sizes, which I measured off real Studio's window pixel by pixel: 24px ribbon icons in 32px buttons, the 80x24 rounded tab plates 4px apart, an 18px menu bar, 22px panel title bars, 12px Explorer indents and 4px corners. Rows and fields keep our 24px minimum so they stay easy to hit. They also switch the ribbon to a new full colour icon set I drew for it, two tone on a 24px grid, one for every ribbon tile plus Undo, Redo, Copy, Duplicate, Cut, Paste, Delete and Save. Settings › Appearance › Icon style turns those icons on or off for any theme. The sizes are theme tokens too, so other themes can use them, and themes that don't set them look exactly like before.
 
 ## v0.3.1
 
-- **Team Create without Studio, and without a plugin.** File › Place › Join Team Create joins the place's Roblox-hosted Team Create session straight from RbxNative, the same way Studio does. The place on screen becomes the live one: everyone else's edits (from real Studio or from other RbxNative windows) show up as they happen, as an undo step of their own, and what you change goes to the server, creates, deletes, moves, renames, property changes and script text included. The Collaborators dock lists the people the session itself lists, so it works with Studio users who run no plugin. It needs the place linked to its Roblox place and a sign-in to Roblox. Joining replaces the open copy with the server's place, so save what you want to keep first; Leave Team Create (same menu) lets go. If the server drops the session it says why in the Output (a refused edit, another Studio joining with your account, or a Roblox update that changed the handshake, which needs a new RbxNative). It talks Roblox's replicator over QUIC in a new `rbx_tc` crate; the few values that change with each Roblox client build live in one place, `crates/rbx_tc/src/builds`, and `docs/research/team-create/README.md` has how to re-capture them. Your camera and selection are shown to the others, and theirs show in the Collaborators dock along with the script each is in; typing in a script reaches everyone key by key. A place with Team Create on says so in the Output when you open it. Unions carved by other people draw. Terrain works both ways: what the place already had shows up when you join, what others sculpt shows up live, and what you sculpt or generate goes to them. Everyone in the session shows as avatars on the title bar, like the plugin does. Experience Settings > Basic Info > Team Create lists who is in the session and who the experience is shared with, and you can add people as editors or players there (Roblox only lets friends edit). (@chteau)
+- **Team Create without Studio, and without a plugin.** File › Place › Join Team Create joins the place's Roblox-hosted Team Create session straight from RbxNative, the same way Studio does. The place on screen becomes the live one: everyone else's edits (from real Studio or from other RbxNative windows) show up as they happen, as an undo step of their own, and what you change goes to the server, creates, deletes, moves, renames, property changes and script text included. The Collaborators dock lists the people the session itself lists, so it works with Studio users who run no plugin. It needs the place linked to its Roblox place and a sign-in to Roblox. Joining replaces the open copy with the server's place, so save what you want to keep first; Leave Team Create (same menu) lets go. If the server drops the session it says why in the Output (a refused edit, another Studio joining with your account, or a Roblox update that changed the handshake, which needs a new RbxNative). It talks Roblox's replicator over QUIC in a new `rbx_tc` crate; the few values that change with each Roblox client build live in one place, `crates/rbx_tc/src/builds`, and `docs/research/team-create/README.md` has how to re-capture them. Your camera and selection are shown to the others, and theirs show in the Collaborators dock along with the script each is in; typing in a script reaches everyone key by key. A place with Team Create on says so in the Output when you open it. Unions carved by other people draw. Terrain works both ways: what the place already had shows up when you join, what others sculpt shows up live, and what you sculpt or generate goes to them. Everyone in the session shows as avatars on the title bar, like the plugin does. Experience Settings > Basic Info > Team Create lists who is in the session and who the experience is shared with, and you can add people as editors or players there (Roblox only lets friends edit).
 
 ## 2026-12-02
 
-- **New Roblox API shows up without a new build.** RbxNative only knew the classes and members in the API dump it was built with, so a place or script using something Roblox shipped after that got "is not a valid member", and the new property had no row in Properties. Now it grabs the current Studio release's API dump in the background, at most once a day and never in Offline mode, caches it, and merges it over the bundled one at the next launch. It only ever adds: a member Roblox dropped stays known so older places still load and save, and a dump that's broken or way too small gets ignored. New classes show up in Insert Object, their properties in Properties with a sensible default, they save and load in both formats, and scripts can create them, set their properties, get `Changed` and connect to their events. A method Local Run doesn't do yet returns nil (or an empty table when it's meant to return one) instead of erroring, with one Output warning per member, and only names Roblox doesn't have still error. Script autocomplete also refreshes its Roblox types on a new Studio release again, it was asking a version URL Roblox stopped updating. Settings › Files & recovery › Updates has a Newer Roblox API switch that says which API you're on, turn it off to stay on the bundled one. (@chteau)
-- **Local Run knows Studio 0.749's new API.** The new particle warp and detail layers, `Atmosphere.StartDistance`, `AudioRecorder.Layout` and the two new `TextChatCommand` properties read and write with Studio's defaults, `AnimationPlayer` can be made and behaves like Studio's (it takes Play but never plays yet), and everything Roblox hasn't switched on yet (AnimatedImage, QueueService, `InputBinding:Recalibrate`, the layered clothing toggle and the rest) fails with the exact error Studio gives, so a `pcall` sees the same thing in Local Run as in a real Play. Checked line by line against real Studio 0.749. (@chteau)
+- **New Roblox API shows up without a new build.** RbxNative only knew the classes and members in the API dump it was built with, so a place or script using something Roblox shipped after that got "is not a valid member", and the new property had no row in Properties. Now it grabs the current Studio release's API dump in the background, at most once a day and never in Offline mode, caches it, and merges it over the bundled one at the next launch. It only ever adds: a member Roblox dropped stays known so older places still load and save, and a dump that's broken or way too small gets ignored. New classes show up in Insert Object, their properties in Properties with a sensible default, they save and load in both formats, and scripts can create them, set their properties, get `Changed` and connect to their events. A method Local Run doesn't do yet returns nil (or an empty table when it's meant to return one) instead of erroring, with one Output warning per member, and only names Roblox doesn't have still error. Script autocomplete also refreshes its Roblox types on a new Studio release again, it was asking a version URL Roblox stopped updating. Settings › Files & recovery › Updates has a Newer Roblox API switch that says which API you're on, turn it off to stay on the bundled one.
+- **Local Run knows Studio 0.749's new API.** The new particle warp and detail layers, `Atmosphere.StartDistance`, `AudioRecorder.Layout` and the two new `TextChatCommand` properties read and write with Studio's defaults, `AnimationPlayer` can be made and behaves like Studio's (it takes Play but never plays yet), and everything Roblox hasn't switched on yet (AnimatedImage, QueueService, `InputBinding:Recalibrate`, the layered clothing toggle and the rest) fails with the exact error Studio gives, so a `pcall` sees the same thing in Local Run as in a real Play. Checked line by line against real Studio 0.749.
 
 ## 2026-11-30
 
-- **Opening a place from the command line works on Windows.** `rbxstudio.exe place.rbxl` (and a file association) crashed with "thread 'main' has overflowed its stack" right after the scene was built in a debug build, where opening the same place from Home was fine. Windows gives a program's main thread 1 MiB unless told otherwise; it gets the 8 MiB Linux and macOS give now. (@chteau)
-- **Tabs have their width on Windows.** Every tab drew zero-wide, so a tab-indented script showed flush left in the Script Editor and the Command Bar, even though the column in the status bar still counted the tabs. DirectWrite moves the text after a tab over instead of giving the tab a width, and our text drawing only added up the characters' own widths. It follows DirectWrite's position now, and the caret, clicks and selection land on the tab instead of the code after it. (@chteau)
-- **Home and Model have all of Studio 0.748's buttons now (#473).** Every tile on Studio's Home and Model tabs is here as a real tile that does the real thing. Select, Move, Scale, Rotate and Transform are labelled tiles like Studio's instead of a bare icon row. Next to them there's Geometric, Studio's dragger modes menu: Geometric or Physical, Collisions, Join Surfaces, Use Bounding Boxes and Snap to Parts, all saved with your settings. Collisions stops a dragged part against other parts instead of going through them, Join Surfaces welds a part to whatever it ends up resting on when you let go (one undo step), Use Bounding Boxes lands drags on a part's box instead of its exact shape, and Physical carries everything welded to what you drag and stops against the rest. Model gets Attachment, Constraint and Weld as split tiles with Studio's menus: Attachment and Bone, all 19 constraints in Studio's order, Weld and No Collision. Click a part to drop an attachment where you clicked, facing out of the surface like Studio's, or click two spots to join them; a rope or rod comes out as long as the gap and visible, a weld goes under the first part, each one is a single undo step. Esc leaves the tool, R turns the next attachment a quarter turn, M is Multiple Constraint Mode, H hides the key help, and the place's constraints and welds show as lines while the tool is on. Weld with several parts selected welds the ones that touch, like Studio. Texture puts a texture on the selected MeshParts from an image the place already uses or an asset id you copied, or takes it off. Studio's Texture is the AI generator, which has no public API, so that row is greyed with the reason. Home's Assets opens a new Asset Manager dock: every asset the place uses with what uses it (click one to select them), and your inventory through your key with Insert, plus search and refresh. (@chteau)
-- **Make available offline keeps a script's whole asset path.** Classic gear like the Rocket Launcher writes its sounds in its scripts as `"rbxasset://sounds\\Rocket whoosh 01.wav"`, and the offline pack read script text up to the first backslash or space, so it asked for `rbxasset://sounds` or `sounds/Rocket`, said "couldn't be downloaded" and left the real file out. An asset string inside a quoted string now runs to its closing quote, with `\\` and escaped quotes read the way Luau reads them and backslashes turned into slashes, so it's the same file the place's Sounds point at and it gets packed. A path outside a string, like in a comment, still stops at the first space. (@chteau)
-- **The maximize button restores again on Windows.** Once Home or the editor was maximized, its own maximize button in the title bar couldn't bring it back to a normal size: clicking it did nothing you could see, and only double-clicking the title bar worked. That's most noticeable after Close Place, since Home comes back maximized. GPUI's Windows backend always maximized when asked to zoom, where the Mac and Linux ones toggle. It restores a maximized window now and maximizes any other, so the button works both ways like the double click. (@chteau)
-- **No more ghost tools after moving them out and deleting their model (#474).** Moving the Tools out of a Model and destroying the Model in one Command Bar run left the last Tool's mesh drawn where it was, in Edit and in Play, until you reopened the place. The 3D view keeps its own copy of the place and catches up from the run's change list, and it took the destroyed Model out before it had moved the later Tools out of it, so that Tool's children went with the Model in the copy and the view never heard they should stop drawing. It moves everything that's still there first and only then takes out what's gone. (@chteau)
-- **Debug builds open Settings on a Mac again (#475).** A debug build crashed the moment Settings opened on macOS: wgpu's shader checker, unoptimised, recursed through our shaders deep enough to run out of the small stack macOS gives background threads, in the preview renderer Settings starts. It's compiled optimised in debug builds now, like the rest of the GPU stack. Release builds never had it. (@chteau)
-- **Remove key works after an update on macOS.** Settings › Account › Remove key, and the bin on a saved account, failed with "delete password failed: -25244" once you'd updated RbxNative. Each build has its own signature, and the Keychain wouldn't let a new build delete an entry an older build wrote, even though it could still read it. When that happens it now removes the entry the older way, which the Keychain allows without asking. (@chteau)
-- **The macOS menu bar greys out what you can't use.** In Offline mode the in-window menus greyed out Publish, Save to Roblox, Data Stores and the rest, but the same items in the macOS menu bar stayed clickable and only printed a warning, and the "coming soon" items were clickable there too. macOS asks the app whether each item can be picked and never looked at our own "disabled" flag, so those items now point at nothing and macOS greys them out like the in-window bar does. (@chteau)
-- **A refused key says why (#468).** When Roblox refused a Game Settings save, it always said "This key needs universe:write", even on a key that has it, and the key check still showed it green. A key can hold a permission and still get refused: it's limited to other experiences, or the experience belongs to a group and the key was made on your own account. Now a refused save looks at the key and the experience and says which one it is: the permission is missing, it's only on other experiences (add this one on the dashboard), the experience is a group's (make the key under the group), or the key has everything and Roblox still said no, with Roblox's own message next to it. Play's sandbox rename says the same. (@chteau)
-- **Command Bar code is highlighted in the Output.** The Command Bar colours your Luau as you type it, but once it ran, the code showed up in the Output as plain text. Now each run's row shows its code in the same monospace font and syntax colours as the Command Bar, from the theme you're on, so Studio Dark gets Studio's colours there too. A `--` comment still ends at its line even though the row squashes the lines into one. A run that errors or warns gets its code highlighted on those rows too. Plugin and app notes like "MCP server" stay plain, they're labels, not code. (@chteau)
-- **Builds ride out a bad download.** The build fetches luau-lsp, cloudflared and slirp4netns and checks each against a pinned hash. Now and then GitHub's CDN answers with the wrong bytes, and the build used to stop right there with "does not match the pinned hash". A wrong hash gets retried like a dropped connection now, so it only fails if the file really changed upstream. (@chteau)
-- **Editor warnings read right in the Output.** A warning the editor raises itself (an asset that didn't load, say) showed the word "warning" where a Command Bar run shows its code, with the message shoved to the far right, and clicking it put "warning" into the Command Bar. It's just the message now, left-aligned in the warning colour like Studio's, clicking it doesn't touch the Command Bar, and searching the Output for "warning" doesn't match every one of them anymore. (@chteau)
-- **A "Roblox Studio Dark" theme, Studio's exact colours.** There's a fourth built-in theme now, next to Default, Light and High contrast, and it's Roblox Studio in dark mode down to the byte. I set real Studio to Dark and read every colour it uses straight out of the Command Bar with the documented `Settings().Studio.Theme:GetColor` call, all 130 of Studio's style-guide colours across every state, and mapped them onto our tokens. So the panels and menu bar are Studio's #191A1F, the fields are #282931, the borders #202227, the text #BCBEC8, the accent #335FFF, and the script editor gets Studio's own syntax colours. No binary was touched, just the public API. Pick it in Studio Settings › Appearance › Theme and it switches live like the others. I checked it side by side against real Studio dark: the panel, field and menu-bar backgrounds come out pixel-for-pixel the same. (@chteau)
-- **The editor builds way faster in debug.** Editing one line in the editor used to mean waiting over two minutes for the rebuild, since `rbx_studio` was compiled optimised even in debug and optimising a crate that big means redoing most of it on every change. Now it's compiled unoptimised and a one-line edit rebuilds in about 19 seconds instead of 143. What actually needed the optimiser was the per-frame pixel work (the viewport's BGRA swap and blur, the UI canvas and plugin widget mattes, the blurred backdrop), so that moved into its own small crate, `rbx_pixels`, which stays optimised: unoptimised it's 10 to 35 times slower, around 70 to 280 ms a frame at 1080p. An edit in there rebuilds in about 13 seconds. Dependencies keep only line tables for debug info, and on Linux the debug info stays in `.dwo` files next to the objects instead of being copied into the binary, so a clean debug build is about 6 minutes instead of 9 and the debug binary is 0.8 GB instead of 2.4. Release builds use thin LTO now, which measured no slower to build than no LTO. (@chteau)
-- **Four tested betas graduated out of Beta Features.** Local Run, the Performance heatmap's totals and model ranking, the Module require graph and Pseudo-localization are always on now, no switch to find. Every entry point shows without a beta set: Play (local) and the test controls on the ribbon and Test menu, the Run (local) menu item, the Remote Inspector, Leak Finder, Load test and MicroProfiler docks, Window's Require Graph and Localization, and the Total and Physics rows in the Performance view. An old config that had any of these turned off doesn't hide them, since nothing reads their switch anymore. Live co-editing and Update planning stay behind Beta Features, and Studio's own mirrored betas (UI Particles, Orthographic Camera, Next-Gen Draggers and the rest) are untouched. (@chteau)
-- **The top menu dropdowns fold into submenus like Studio 0.748.** File had grown long enough to run off the bottom of a 1080p screen offline, so it groups the way Studio does: Import, Export, Place, Experience and Advanced each gather under one entry, and the open and save commands stay at the top. Window's two dozen docks sit under Studio's own category submenus (3D, Collaboration, Debug, Input, Localization, Performance, Script) with the everyday ones still on top, and Edit's inserts tuck under an Insert submenu. Every command is still one click deeper at most, keeps its shortcut, and is still a single row in the command palette. (@chteau)
-- **Script Sync, the real Studio one.** Right-click a folder (or any script container) in the Explorer and there's now a Sync with Directory item. Pick a folder on disk and it writes every script out under Studio's own naming: plain `.luau` is a ModuleScript, `.server.luau` and `.client.luau` are Scripts with that RunContext, `.local.luau` is a LocalScript, and a script that has children becomes a folder with an `init.*.luau` inside. After that it's two-way and live: type in the editor and the file changes, edit the file and the script updates in the place, add or delete a file and the tree follows. If the folder already has scripts that differ when you start, it keeps Studio by default (set `RBX_STUDIO_SYNC_RESOLVE=disk` to keep the folder instead), and if the same script changes in both spots before a sync catches up the file wins and it says so in the Output. Right-click the synced root again for Stop Sync. This is Studio's built-in sync, not Argon or Rojo, so there's no project file, just the directory. (@chteau)
-- **Team Presence is on by default now.** Seeing who else is in a place with you, where their camera and selection are, which script they have open, what they've edited lately and the "while you were away" catch-up, all of it used to wait behind a toggle you had to find. From 0.3.0 it starts on: open a place that already has a presence room and you just join it, and a place with no room still sends nothing until someone shares it. The data still goes through the hosted relay (a Cloudflare quick tunnel over the bundled cloudflared, no account), and every payload on the wire is sealed with a key derived from the place secret, so the relay only ever sees ciphertext. Turn it off in Collaborators whenever you want. Live co-editing, actually writing each other's edits as you go, stays behind Beta Features for now, since concurrent typing in one script still needs a real run to prove out. (@chteau)
+- **Opening a place from the command line works on Windows.** `rbxstudio.exe place.rbxl` (and a file association) crashed with "thread 'main' has overflowed its stack" right after the scene was built in a debug build, where opening the same place from Home was fine. Windows gives a program's main thread 1 MiB unless told otherwise; it gets the 8 MiB Linux and macOS give now.
+- **Tabs have their width on Windows.** Every tab drew zero-wide, so a tab-indented script showed flush left in the Script Editor and the Command Bar, even though the column in the status bar still counted the tabs. DirectWrite moves the text after a tab over instead of giving the tab a width, and our text drawing only added up the characters' own widths. It follows DirectWrite's position now, and the caret, clicks and selection land on the tab instead of the code after it.
+- **Home and Model have all of Studio 0.748's buttons now (#473).** Every tile on Studio's Home and Model tabs is here as a real tile that does the real thing. Select, Move, Scale, Rotate and Transform are labelled tiles like Studio's instead of a bare icon row. Next to them there's Geometric, Studio's dragger modes menu: Geometric or Physical, Collisions, Join Surfaces, Use Bounding Boxes and Snap to Parts, all saved with your settings. Collisions stops a dragged part against other parts instead of going through them, Join Surfaces welds a part to whatever it ends up resting on when you let go (one undo step), Use Bounding Boxes lands drags on a part's box instead of its exact shape, and Physical carries everything welded to what you drag and stops against the rest. Model gets Attachment, Constraint and Weld as split tiles with Studio's menus: Attachment and Bone, all 19 constraints in Studio's order, Weld and No Collision. Click a part to drop an attachment where you clicked, facing out of the surface like Studio's, or click two spots to join them; a rope or rod comes out as long as the gap and visible, a weld goes under the first part, each one is a single undo step. Esc leaves the tool, R turns the next attachment a quarter turn, M is Multiple Constraint Mode, H hides the key help, and the place's constraints and welds show as lines while the tool is on. Weld with several parts selected welds the ones that touch, like Studio. Texture puts a texture on the selected MeshParts from an image the place already uses or an asset id you copied, or takes it off. Studio's Texture is the AI generator, which has no public API, so that row is greyed with the reason. Home's Assets opens a new Asset Manager dock: every asset the place uses with what uses it (click one to select them), and your inventory through your key with Insert, plus search and refresh.
+- **Make available offline keeps a script's whole asset path.** Classic gear like the Rocket Launcher writes its sounds in its scripts as `"rbxasset://sounds\\Rocket whoosh 01.wav"`, and the offline pack read script text up to the first backslash or space, so it asked for `rbxasset://sounds` or `sounds/Rocket`, said "couldn't be downloaded" and left the real file out. An asset string inside a quoted string now runs to its closing quote, with `\\` and escaped quotes read the way Luau reads them and backslashes turned into slashes, so it's the same file the place's Sounds point at and it gets packed. A path outside a string, like in a comment, still stops at the first space.
+- **The maximize button restores again on Windows.** Once Home or the editor was maximized, its own maximize button in the title bar couldn't bring it back to a normal size: clicking it did nothing you could see, and only double-clicking the title bar worked. That's most noticeable after Close Place, since Home comes back maximized. GPUI's Windows backend always maximized when asked to zoom, where the Mac and Linux ones toggle. It restores a maximized window now and maximizes any other, so the button works both ways like the double click.
+- **No more ghost tools after moving them out and deleting their model (#474).** Moving the Tools out of a Model and destroying the Model in one Command Bar run left the last Tool's mesh drawn where it was, in Edit and in Play, until you reopened the place. The 3D view keeps its own copy of the place and catches up from the run's change list, and it took the destroyed Model out before it had moved the later Tools out of it, so that Tool's children went with the Model in the copy and the view never heard they should stop drawing. It moves everything that's still there first and only then takes out what's gone.
+- **Debug builds open Settings on a Mac again (#475).** A debug build crashed the moment Settings opened on macOS: wgpu's shader checker, unoptimised, recursed through our shaders deep enough to run out of the small stack macOS gives background threads, in the preview renderer Settings starts. It's compiled optimised in debug builds now, like the rest of the GPU stack. Release builds never had it.
+- **Remove key works after an update on macOS.** Settings › Account › Remove key, and the bin on a saved account, failed with "delete password failed: -25244" once you'd updated RbxNative. Each build has its own signature, and the Keychain wouldn't let a new build delete an entry an older build wrote, even though it could still read it. When that happens it now removes the entry the older way, which the Keychain allows without asking.
+- **The macOS menu bar greys out what you can't use.** In Offline mode the in-window menus greyed out Publish, Save to Roblox, Data Stores and the rest, but the same items in the macOS menu bar stayed clickable and only printed a warning, and the "coming soon" items were clickable there too. macOS asks the app whether each item can be picked and never looked at our own "disabled" flag, so those items now point at nothing and macOS greys them out like the in-window bar does.
+- **A refused key says why (#468).** When Roblox refused a Game Settings save, it always said "This key needs universe:write", even on a key that has it, and the key check still showed it green. A key can hold a permission and still get refused: it's limited to other experiences, or the experience belongs to a group and the key was made on your own account. Now a refused save looks at the key and the experience and says which one it is: the permission is missing, it's only on other experiences (add this one on the dashboard), the experience is a group's (make the key under the group), or the key has everything and Roblox still said no, with Roblox's own message next to it. Play's sandbox rename says the same.
+- **Command Bar code is highlighted in the Output.** The Command Bar colours your Luau as you type it, but once it ran, the code showed up in the Output as plain text. Now each run's row shows its code in the same monospace font and syntax colours as the Command Bar, from the theme you're on, so Studio Dark gets Studio's colours there too. A `--` comment still ends at its line even though the row squashes the lines into one. A run that errors or warns gets its code highlighted on those rows too. Plugin and app notes like "MCP server" stay plain, they're labels, not code.
+- **Builds ride out a bad download.** The build fetches luau-lsp, cloudflared and slirp4netns and checks each against a pinned hash. Now and then GitHub's CDN answers with the wrong bytes, and the build used to stop right there with "does not match the pinned hash". A wrong hash gets retried like a dropped connection now, so it only fails if the file really changed upstream.
+- **Editor warnings read right in the Output.** A warning the editor raises itself (an asset that didn't load, say) showed the word "warning" where a Command Bar run shows its code, with the message shoved to the far right, and clicking it put "warning" into the Command Bar. It's just the message now, left-aligned in the warning colour like Studio's, clicking it doesn't touch the Command Bar, and searching the Output for "warning" doesn't match every one of them anymore.
+- **A "Roblox Studio Dark" theme, Studio's exact colours.** There's a fourth built-in theme now, next to Default, Light and High contrast, and it's Roblox Studio in dark mode down to the byte. I set real Studio to Dark and read every colour it uses straight out of the Command Bar with the documented `Settings().Studio.Theme:GetColor` call, all 130 of Studio's style-guide colours across every state, and mapped them onto our tokens. So the panels and menu bar are Studio's #191A1F, the fields are #282931, the borders #202227, the text #BCBEC8, the accent #335FFF, and the script editor gets Studio's own syntax colours. No binary was touched, just the public API. Pick it in Studio Settings › Appearance › Theme and it switches live like the others. I checked it side by side against real Studio dark: the panel, field and menu-bar backgrounds come out pixel-for-pixel the same.
+- **The editor builds way faster in debug.** Editing one line in the editor used to mean waiting over two minutes for the rebuild, since `rbx_studio` was compiled optimised even in debug and optimising a crate that big means redoing most of it on every change. Now it's compiled unoptimised and a one-line edit rebuilds in about 19 seconds instead of 143. What actually needed the optimiser was the per-frame pixel work (the viewport's BGRA swap and blur, the UI canvas and plugin widget mattes, the blurred backdrop), so that moved into its own small crate, `rbx_pixels`, which stays optimised: unoptimised it's 10 to 35 times slower, around 70 to 280 ms a frame at 1080p. An edit in there rebuilds in about 13 seconds. Dependencies keep only line tables for debug info, and on Linux the debug info stays in `.dwo` files next to the objects instead of being copied into the binary, so a clean debug build is about 6 minutes instead of 9 and the debug binary is 0.8 GB instead of 2.4. Release builds use thin LTO now, which measured no slower to build than no LTO.
+- **Four tested betas graduated out of Beta Features.** Local Run, the Performance heatmap's totals and model ranking, the Module require graph and Pseudo-localization are always on now, no switch to find. Every entry point shows without a beta set: Play (local) and the test controls on the ribbon and Test menu, the Run (local) menu item, the Remote Inspector, Leak Finder, Load test and MicroProfiler docks, Window's Require Graph and Localization, and the Total and Physics rows in the Performance view. An old config that had any of these turned off doesn't hide them, since nothing reads their switch anymore. Live co-editing and Update planning stay behind Beta Features, and Studio's own mirrored betas (UI Particles, Orthographic Camera, Next-Gen Draggers and the rest) are untouched.
+- **The top menu dropdowns fold into submenus like Studio 0.748.** File had grown long enough to run off the bottom of a 1080p screen offline, so it groups the way Studio does: Import, Export, Place, Experience and Advanced each gather under one entry, and the open and save commands stay at the top. Window's two dozen docks sit under Studio's own category submenus (3D, Collaboration, Debug, Input, Localization, Performance, Script) with the everyday ones still on top, and Edit's inserts tuck under an Insert submenu. Every command is still one click deeper at most, keeps its shortcut, and is still a single row in the command palette.
+- **Script Sync, the real Studio one.** Right-click a folder (or any script container) in the Explorer and there's now a Sync with Directory item. Pick a folder on disk and it writes every script out under Studio's own naming: plain `.luau` is a ModuleScript, `.server.luau` and `.client.luau` are Scripts with that RunContext, `.local.luau` is a LocalScript, and a script that has children becomes a folder with an `init.*.luau` inside. After that it's two-way and live: type in the editor and the file changes, edit the file and the script updates in the place, add or delete a file and the tree follows. If the folder already has scripts that differ when you start, it keeps Studio by default (set `RBX_STUDIO_SYNC_RESOLVE=disk` to keep the folder instead), and if the same script changes in both spots before a sync catches up the file wins and it says so in the Output. Right-click the synced root again for Stop Sync. This is Studio's built-in sync, not Argon or Rojo, so there's no project file, just the directory.
+- **Team Presence is on by default now.** Seeing who else is in a place with you, where their camera and selection are, which script they have open, what they've edited lately and the "while you were away" catch-up, all of it used to wait behind a toggle you had to find. From 0.3.0 it starts on: open a place that already has a presence room and you just join it, and a place with no room still sends nothing until someone shares it. The data still goes through the hosted relay (a Cloudflare quick tunnel over the bundled cloudflared, no account), and every payload on the wire is sealed with a key derived from the place secret, so the relay only ever sees ciphertext. Turn it off in Collaborators whenever you want. Live co-editing, actually writing each other's edits as you go, stays behind Beta Features for now, since concurrent typing in one script still needs a real run to prove out.
 
 ## 2026-11-27
 
-- **RbxNative stays open when Home sends you to key setup.** Closing Home counted as closing the last window, so the app quit before you could use the publishing wizard. Setup counts as a main window now, and if it can't open, Home stays up. Thanks abid3 (#422, fixes #440). (@chteau)
-- **Rendering, ribbon and asset fixes from the second 0.3.0 re-test.** At 125% the ribbon fits every tab down to 1280 pt now: once folding our extras into More isn't enough, the tiles and gaps tighten a step instead of hiding Studio's buttons behind a sideways scroll, and the overflow chevron doesn't hang around after a refit anymore. Group, Ungroup and the solid modeling buttons act on a press even if they were drawn greyed a frame before the selection caught up. The classic Move arrows and the Scale balls are Studio 0.748's size now, measured in real Studio: the arrows start a bit off the pivot and reach about 23% of the view's height whatever the part's size (they were less than half that), with a thinner shaft and a smaller cone, and the balls are 3.3% of the view's height across. Quality 1 doesn't wash a big baseplate into the sky anymore: the low levels faded every pixel past their view distance, Roblox drops whole parts instead and so do I now. The log says which level is drawing and how much Neon glow it gets (none, reduced or full) every time it changes, by hand too. The offline pack fetches what can hold more references (models, font families) before plain files, so its total gets to the real number early and the count ends right on it, and the retired Gotham and Arial font files map to the Montserrat and Arimo files of the same weight. A failed stand-in says why now. A Toolbox insert aimed at a wall lands on top of it instead of half inside. And a camera look whose button-up went to another window ends instead of turning the view with every move. (@chteau)
-- **App shell fixes from the 0.3.0 round 2 re-test.** The Windows build could crash with "panic in a function that cannot unwind" when its console pipe was gone: every print ignores a closed stdout/stderr now. Offline mode is one switch for the whole app, every window follows it live (Home, the editor, new windows), and the Toolbox reloads by itself once you're back online. Settings › Account's key card has a Remove key (asked once), which takes the key out of the keychain and the config so Home offers "Set up a key" again, and closing the wizard from Home goes back to Home instead of quitting. Home gets a Help menu on Windows and Linux, comes back maximized after Close Place with a normal smaller size to restore to, and View lists Remote Inspector, Leak Finder and MicroProfiler (still in Window too). Close Place closes the window you used it in when two editors are open, quitting no longer leaves empty recovery `.lock` files, and old ones get swept at launch. On the Mac the native menus show their shortcuts. You can rename a layout straight from the layout switcher (the pencil). Small ones: clicking anywhere on the Settings search box focuses it, Settings opens where you left it, "Play starting" is only logged once Play actually starts and the "Roblox is already running" dialog is logged, Output paths don't show doubled backslashes, the session log's size updates in Explorer while the app runs, and the Graphics quality slider reaches 21 from a click at the end and its number box takes typing. Open Game and Sync Shared stay on offline: they only work with local files. (@chteau)
-- **Shift lock turns your character, and Play (local) is lighter on slow PCs.** With shift lock on, the camera locked and offset but the character kept facing wherever it last walked. Now shift lock (and first person) ask for camera-relative rotation the way Roblox's camera does, and the humanoid turns itself to the camera's facing every frame, standing or walking. I checked it in real Studio: the character is on the camera's new facing by the end of the frame the camera swung, so it's way quicker than the walking turn, and ours does the same. A game that turns the root itself every frame keeps the facing it set. On a weaker laptop Low Effort RNG lagged from the start: its Nextbot asks PathfindingService for a path every Heartbeat, and each request walked the whole place for characters and set up a slot for every grid cell before looking at any. A character's collider volume was summed again every physics substep (a mesh one goes tetrahedron by tetrahedron), streaming piled up the same area every look, and class lookups went through a slow hasher. All cheaper now: the game's step is about half what it was (Luau about a third) and the slow frames are a lot rarer. Quality levels 1 to 4 also drop sun rays and depth of field along with bloom, like Roblox's low levels. (@chteau)
-- **Game input fixes from the 0.3.0 round 2 re-test.** On Windows the game view never took the keyboard in Play (local): starting Play didn't focus it, and clicking the hotbar or the Esc menu stopped the click before the view got focus, so keys went to the Command Bar or wherever focus was before. Play focuses the game view when it starts and on any click in it now. Shift+1 on Windows also comes in as `!` with no Shift, which let go of LeftShift halfway, so a shifted key only ever presses Shift now. A game TextBox gets focus where it's drawn at 125% and on a Retina Mac: the game GUI was laid out in device pixels while clicks and the game itself work in points, so at 2x it was drawn half size and the click landed somewhere else. It lays out in points and is drawn scaled up now, checked at 1x, 1.25x and 2x (text is a little soft at 2x, it's rasterized at point size for now). On a Mac AZERTY, Shift+: types `/` and opens the chat now, and the key that sits where Slash is does too. The camera acting like the right button was stuck on Mac: Shift leaked into the game while the chat or the menu had the keyboard and turned shift lock on, and a Ctrl+click's release could come back as a left-button release. Buttons are let go when the window loses focus and on any move with no button down, and Shift stays out of the game while a core GUI has the keys. The Command Bar keeps Studio 0.748's keys (Enter adds a line, Ctrl+Enter runs, checked in real Studio), and `InsertService:LoadAsset(id)` and `game:GetObjects("rbxassetid://id")` work in Edit, through the same download the Toolbox inserts with, parented to nil like on Roblox. (@chteau)
-- **Dropping a .rbxm on the editor inserts it (#442).** Dragging a .rbxm or .rbxmx from your file manager onto the window did nothing you could see: it went to the 3D importer, which only takes FBX/glTF/OBJ, and the "not a file Import takes" error landed in an Output dock that was shut in your layout. Now a model file goes in like a Toolbox insert: no upload so it works offline, one undo step, the new stuff gets selected and lands on whatever you're looking at. Binary and XML both, and several files at once. There's an Insert from File… now, where Studio 0.748 has it, in the Explorer right-click menu (into the row you clicked) and under File next to Import 3D (into the selection). A model inserted outside Workspace keeps the position it was saved at. A .rbxl dropped on the window opens it like File › Open, and a file that can't be read says why in Output, which opens itself when an insert or import fails so the error doesn't go unseen anymore. (@chteau)
-- **Classic gear files come back.** Old places with the classic Sword, Rocket Launcher and friends warned that `rbxasset://fonts/sword.mesh` (and `SwordTexture.png`, `rocketlauncher.mesh`, `GunWaitCursor.png`...) isn't in the content package, and the gear showed up bare. No Studio or client package has had those files for years: in June 2009 Roblox uploaded each one from its own account as a public asset whose description is the old path (`\fonts\sword.mesh`), in a couple of tight id runs. The store search only finds the sounds, so I walked those id runs through Roblox's public asset details with a small script (`scripts/legacy-content-scan.py`) and ship what came out as a list: 265 paths to ids, nothing else, the bytes still come from Roblox when a place needs them. A path the list doesn't have still goes through the Creator Store search, then the old substitutes. 19 of the 20 classic gear paths from the reports now resolve (`fonts/superball.mesh` never got uploaded). Files land in the cache under their old path, so offline works after one online load and Make available offline keeps them. Also fixed Make available offline cutting `rbxasset://sounds/Rocket shot.wav` at the space when the place stores it as a plain string. (@chteau)
-- **Second round of Local Run re-test fixes.** FocusLost printed the old Text after you typed into a box and hit Return. That wasn't the Mac IME at all: game scripts cached `script.Parent.Text` the first time they read it, because `script` wasn't on the compiler's list of globals that can change, so any `script.X.Y` read stayed stuck at its first value. Fixed for every platform. Marked text from an input method is committed before the Return or Tab that ends it now, and Escape throws it away. Characters that arrive with no key (Windows Unicode injection, on-screen keyboards, RDP) also tap their KeyCode, so `1`, Tab and friends reach the game like a real key. The orthographic camera turning into a grey/dark split: an orthographic view drew what was behind the camera too, so once the camera looked a bit up the baseplate behind it covered the character. A place camera clips at its eye like Studio's, and a scene rebuild doesn't drop that anymore. Where the near plane cuts the ground away (close in, or looking up) you get the sky straight ahead of the camera as one flat colour, like Studio 0.748, instead of black. Run (local) shows StarterGui like Studio's Run, the game's GUI stays up under the Esc menu, dimmed by its backdrop the same amount Studio dims it, and opening a cloud place doesn't write a presence key or start hosting anymore: it happens when you share the place from Collaborators or publish with presence on, and a key that's already saved on Roblox is just joined. (@chteau)
-- **More fixes from the 0.3.0 Windows and Mac re-test.** Home and Model fit a 1920 screen at 125% and a 1600 pt Mac again. I measured Studio 0.748 at 1920, 1600, 1536 and 1280 wide: it never shrinks or stacks its own buttons, Home and Model are full tiles at every one of those, and when a tab doesn't fit it just scrolls sideways with the wheel. So Studio's buttons stay full tiles here too, and only our own extras fold into a More dropdown when there's no room: Home's Layers, Loren, Data Stores, Update Planning, Pre-publish and Security Audit, and Model's Sun tool. It goes back to full tiles as soon as the window has room, and past that the ribbon scrolls with the wheel or the chevrons. Game Settings stays in File › Experience Settings only, that's the only place Studio 0.748 has it (no ribbon button on any tab). The account card on Home opens Settings › Account, and Test › Offline is a dropdown now with its status, Make available offline, Open offline folder and Remove offline data. The offline counter doesn't promise a total it can't know yet: it reads 25/72+ while nested models are still turning up assets and lands on what actually got downloaded. Cancel on the beta restart prompt brings Settings back instead of leaving it closed, deleting a saved layout asks once more before it goes, and three Part inserts in a row stack straight up like in Studio instead of the third sliding off to the side. The session log has a line for every menu, ribbon and shortcut command, every window opened or closed, the save prompt, and Play and Local Run starting and stopping. On Windows, the first click after typing in the Command Bar isn't eaten as a window drag anymore, and clicking Cancel on a dialog doesn't show up in the 3D view behind it. On a Mac, plugin discovery runs off the main thread, so the Documents folder permission prompt can't freeze New from template at 10%. (@chteau)
-- **Editor chrome fixes from the 0.3.0 re-test.** The version is 0.3.0 everywhere now (About, the Mac Info.plist, the User-Agent), and the Windows exe finally has a version in its file properties. The Help menu works from Home, so About and the logs folder are there on a fresh launch. Layouts: a space in the switcher's name field doesn't close it anymore, you can rename a saved layout from Settings › Layout, and switching away from an arrangement you never saved keeps it as "Custom (unsaved)" in the switcher instead of losing it. The ribbon sizes buttons to their labels (no more "Data Stor…") and shows a chevron at each end when a tab doesn't fit, so the hidden buttons are one click away. Test › Data and the player count are dropdowns like Studio's, so Live is never one stray click away, and long tooltips wrap instead of running off the window. The Offline pill takes clicks on Windows, every dock toggle on the ribbon has a tooltip, and offline the File menu says "You're offline" on the row itself so it fits a 1080p screen. Save to File As opens in the folder you last saved to (or Documents), not a temp folder. Settings search finds beta features. On Mac, opening a .rbxl from Finder or `open -a` loads it. Insert Part lands on the part you're looking at even when it's selected, isn't lifted out of the Terrain's box, and every new one is called Part like in Studio. Closing a place cleans up its recovery lock file, Home rechecks your key when the network comes back, Close Place brings Home back maximized if the editor was, a request refused offline fails at once instead of retrying 4 times, and My Games doesn't look up the same place's universe again on every refresh, which is what ran into HTTP 429. And offline, the account card in Settings and on Home keeps your name instead of turning into "Your key". (@chteau)
-- **Local Run fixes from the 0.3.0 re-test.** Clicking a game TextBox focuses it again without wiggling the mouse first, and what you type comes from your keyboard layout (and the emoji picker, input methods and so on) instead of being guessed from the key, so a Mac AZERTY or an é types what it should, in TextBoxes and in the chat. A focused TextBox gets `/` and Escape like in Roblox, and ContentText is filled in, so FocusLost sees both. In the command bar during Play, `game.Selection` works, errors read like Studio's (no more `__mlua_index` lines) and each print is its own Output row. The edit-mode error showing twice around Stack Begin/End stays, that's what Studio does. The mouse wheel does nothing with an orthographic camera now, same as Studio. In Server & Clients, closing a detached window (its X or its tab's ×) closes that player, or ends the test for the Server one, and Stop closes detached windows too. The Server view doesn't draw StarterGui anymore, the "Playing as Player1 to Player2" note goes to the Server tab's Output, and the Esc menu packs tighter in a short view so your player isn't hidden behind the buttons. (@chteau)
-- **See-through Neon and the hover outline fixed.** A see-through Neon part washed out: dark grey turned light grey, blue went cyan and orange went yellow. I measured Neon at Transparency 0.4 in Studio 0.748 over black and over a grey wall, and Studio blends it in the square root of the light rather than in the light itself, so a dark Neon stays dark over a bright background. It's drawn that way now and lands within a few levels of Studio on every colour I tried. It was the same on every OS, not only Windows. And on a GPU where the quality level drops out of multisampling while you work (that AMD laptop iGPU), the hover outline, the selection box and the move handles kept their old sample count, so every frame after the switch failed with an "Incompatible sample count" error and the viewport froze, probably what left the hover ruler stuck where a click ended. They follow the quality level now. Negate was fine: Studio 0.748 keeps the Part too, tagged rbxNegated at Transparency 0.5, and I checked that both ways with a Union in Studio. Neon also depends on the graphics quality level, which is probably why it looked worse on that laptop than on the Mac: the auto level drops a lot lower on an iGPU. I stepped Studio 0.748 through all 21 levels with the same Neon parts. Studio has no glow at all up to 5, a fainter, softer one from 6 to 11 and the full one from 12. Ours came on at 5, looked the same at every level after that, was too red on orange and cut off short. It follows Studio's three steps now and clamps the colour that goes into the glow like Studio does, so orange glows orange and the glow lifts blue's middle to Studio's lighter blue (green 156, was 113) and orange's to 250 (was 238). It also stopped leaking extra glow at every edge and fades out about as far as Studio's. At levels 1 to 5 orange really is plain yellow with no glow, Studio included. Second pass on the retest: with no BloomEffect, or a disabled one, Studio glows exactly like Intensity 1, Size 24, Threshold 2, not the class defaults we fell back to, so we do that now. Plain bright stuff glows like Studio too, a sky pushed up by ExposureCompensation 2 reads red 234 against Studio's 237 (was 216). The full glow grows with the window height like Studio's and the reduced one (levels 6 to 11) stays the same size in pixels, which is what Studio does, I measured both at five heights. Studio drops the sky reflection up to level 5 and brings it back in steps from 6, so a black wall reads (1, 1, 1) at 5 and see-through grey 60 Neon over black reads 16 instead of 21 (Studio 14). Without glow Studio tops out at 253, not 255, and only the glow lifts it to 254 or 255, ours does the same now. And the session log says which quality level Automatic picked, once each time it changes. (@chteau)
-- **HiDPI handles and a 3D view that doesn't vanish.** The move, scale and rotate handles' minimum size counted device pixels, so at 200% scaling they came out half the size Studio draws them, and the hover ruler's lines were half as thick; both go by logical pixels now. In a small window, or one GPUI thought was a big HiDPI screen, the docks used to squeeze the 3D view down to nothing. Now it keeps a minimum size and the docks shrink first, and on X11 or XWayland with no Xft.dpi the editor uses scale 1 (or GDK_SCALE) like GTK apps instead of guessing from the monitor's physical size. Same fixes as 0.2.4. (@chteau)
-- **Fonts and Neon like Studio again.** A few Enum.Font values (Arial, Builder Sans and friends) fell back to a system font on Macs, and anywhere without a Roblox install or Sober to borrow from. The Studio version I asked the CDN for had stopped moving months ago, and that old fonts package has no Arimo or Builder Sans in it. I ask the same endpoint Vinegar uses now, once per run, and offline the last package I downloaded still answers. Legacy fell back too: it uses the same file as Arimo now and only the first family to load got it. `Font` also writes the same `FontFace` Studio does for every member (Arial stays `Arial.json`, Gotham stays `GothamSSm.json`, both still drawn in Arimo and Montserrat). Neon squares its colour like Studio: a dark grey Neon part was light grey and the glow was way too strong. I measured a grey ramp and five colours in Studio and the middles and the glow land within a few steps now. Orange Neon really is near yellow in the middle in Studio too, only its glow is orange. Also fixed a speckle of brighter pixels on opaque Neon seen at an angle. (@chteau)
-- **Fixes from the 0.3.0 Windows and Mac test runs.** Insert Part lands where Studio puts it now: always in Workspace, on whatever you're looking at, snapped to the grid, and stacked on top when the spot is taken. I measured it side by side in Studio 0.748. Union, Intersect and Negate take a MeshPart built from an EditableMesh, and a deleted IntersectOperation doesn't come back as a ghost when the next mesh loads. MeshSize reads the size a Studio-saved MeshPart really has instead of 0, 0, 0. Opening a cloud place you didn't touch doesn't ask to save on close anymore, and a new place from a template stays untitled until you save it, no more Baseplate 3.rbxl piling up in the places folder. Ctrl+Shift+S (Cmd+Shift+S on Mac) is Save to File As. The File menu fits on a short screen, the Properties header says "Properties - Part \"Part\"" like Studio, and the restart prompt after a beta switch comes up in front of Settings. Offline, the pill shows on Home too and opens Settings › Account, Add by link is greyed with a tooltip on every OS, and going back online rechecks your key and refetches the decals and meshes that failed. The Offline tile says Ready once the pack is done. Remote Inspector, Leak Finder and MicroProfiler are in the Window menu (with the Local Run beta on), where the new Studio layout has them. Every request's User-Agent has the real app version. There's a session log in the logs folder on every OS now, rolled at 8 MB, and Help › Open Logs Folder takes you there. And the test builds and the release ship LICENSE.txt and THIRD-PARTY-LICENSES.html. (@chteau)
-- **Raw mesh inserts sized like Studio.** A Mesh asset inserted on its own (insert_asset, or a Toolbox item that comes down as a bare mesh) landed at 4×1.2×2 with the mesh squashed into it, because its size went under a property name nothing reads. It's the mesh's own extent now, same as Studio's CreateMeshPartAsync gives, and a mesh past 2048 studs on any axis gets Studio's "Mesh extents size too large" error instead of a part Studio can't make. The Toolbox Meshes sizes from the Windows run (349×776×510 for anime_hair_3, 0.22×0.49×0.27 for Tied Hair) are just what those assets are: Studio's Toolbox drops the same ones in at exactly those sizes, I checked side by side. (@chteau)
-- **Local Run fixes from the Windows and Mac test runs.** Play (local) doesn't touch your real DataStores anymore unless you ask: Test › Data has a Live setting now, like Studio's "Enable Studio Access to API Services", it's off by default and the first live run asks before it starts. Keys go by where they are on the keyboard like Roblox's KeyCodes, I checked every AZERTY key in real Studio, so 1 to 0 equip tools on a French keyboard and `!` is Slash. A TextBox gets what you actually typed (é, à, the AZERTY letters) and Ctrl/Cmd+V pastes into it and into the chat bar. Tab toggles the player list, Shift+: opens the chat on AZERTY, the Esc menu's People list scrolls instead of getting cut off on a short window, and the hotbar label uses Studio's font and size so "TestTool" fits on one line. The Command Bar runs in the game during Play like in Studio (the server, or the client you're looking at, Server & Clients tabs too), has `WaitForChild`, reaches every service Studio's edit DataModel has by name (`game.Selection`), and doesn't show `__mlua_index` frames anymore. An orthographic game camera stays at its OrthographicSize instead of zooming way in, the wheel doesn't change it, same as Studio. Stop ends the game in Studio's order: PlayerRemoving with the character still there, BindToClose with the players still in Players, then the characters leave without being destroyed, so a loop reading HumanoidRootPart doesn't error. Server & Clients says "Playing as Player1 to Player2" now. (@chteau)
-- **Top bar reorganised like Studio.** Same look, same tabs, but the ribbon is laid out the way Studio 0.748 does it now, so coming over from Studio you find things where you expect them. I measured every tab, group, button and dropdown in real Studio and moved ours to match: Align and Effect on Model, Import on Home, Format and Command on Script, Character, Setup and UGC Validation on Avatar, with Studio's names. Our own stuff sits next to whatever it's closest to. The menu bar is Studio's too now: File, Edit, View, Plugins, Test, Window, Help, and every dock is in Window. And there's a layout switcher at the right of the tabs: pick a saved layout, save the current one as new, or manage them, in one click. (@chteau)
+- **RbxNative stays open when Home sends you to key setup.** Closing Home counted as closing the last window, so the app quit before you could use the publishing wizard. Setup counts as a main window now, and if it can't open, Home stays up. Thanks abid3 (#422, fixes #440).
+- **Rendering, ribbon and asset fixes from the second 0.3.0 re-test.** At 125% the ribbon fits every tab down to 1280 pt now: once folding our extras into More isn't enough, the tiles and gaps tighten a step instead of hiding Studio's buttons behind a sideways scroll, and the overflow chevron doesn't hang around after a refit anymore. Group, Ungroup and the solid modeling buttons act on a press even if they were drawn greyed a frame before the selection caught up. The classic Move arrows and the Scale balls are Studio 0.748's size now, measured in real Studio: the arrows start a bit off the pivot and reach about 23% of the view's height whatever the part's size (they were less than half that), with a thinner shaft and a smaller cone, and the balls are 3.3% of the view's height across. Quality 1 doesn't wash a big baseplate into the sky anymore: the low levels faded every pixel past their view distance, Roblox drops whole parts instead and so do I now. The log says which level is drawing and how much Neon glow it gets (none, reduced or full) every time it changes, by hand too. The offline pack fetches what can hold more references (models, font families) before plain files, so its total gets to the real number early and the count ends right on it, and the retired Gotham and Arial font files map to the Montserrat and Arimo files of the same weight. A failed stand-in says why now. A Toolbox insert aimed at a wall lands on top of it instead of half inside. And a camera look whose button-up went to another window ends instead of turning the view with every move.
+- **App shell fixes from the 0.3.0 round 2 re-test.** The Windows build could crash with "panic in a function that cannot unwind" when its console pipe was gone: every print ignores a closed stdout/stderr now. Offline mode is one switch for the whole app, every window follows it live (Home, the editor, new windows), and the Toolbox reloads by itself once you're back online. Settings › Account's key card has a Remove key (asked once), which takes the key out of the keychain and the config so Home offers "Set up a key" again, and closing the wizard from Home goes back to Home instead of quitting. Home gets a Help menu on Windows and Linux, comes back maximized after Close Place with a normal smaller size to restore to, and View lists Remote Inspector, Leak Finder and MicroProfiler (still in Window too). Close Place closes the window you used it in when two editors are open, quitting no longer leaves empty recovery `.lock` files, and old ones get swept at launch. On the Mac the native menus show their shortcuts. You can rename a layout straight from the layout switcher (the pencil). Small ones: clicking anywhere on the Settings search box focuses it, Settings opens where you left it, "Play starting" is only logged once Play actually starts and the "Roblox is already running" dialog is logged, Output paths don't show doubled backslashes, the session log's size updates in Explorer while the app runs, and the Graphics quality slider reaches 21 from a click at the end and its number box takes typing. Open Game and Sync Shared stay on offline: they only work with local files.
+- **Shift lock turns your character, and Play (local) is lighter on slow PCs.** With shift lock on, the camera locked and offset but the character kept facing wherever it last walked. Now shift lock (and first person) ask for camera-relative rotation the way Roblox's camera does, and the humanoid turns itself to the camera's facing every frame, standing or walking. I checked it in real Studio: the character is on the camera's new facing by the end of the frame the camera swung, so it's way quicker than the walking turn, and ours does the same. A game that turns the root itself every frame keeps the facing it set. On a weaker laptop Low Effort RNG lagged from the start: its Nextbot asks PathfindingService for a path every Heartbeat, and each request walked the whole place for characters and set up a slot for every grid cell before looking at any. A character's collider volume was summed again every physics substep (a mesh one goes tetrahedron by tetrahedron), streaming piled up the same area every look, and class lookups went through a slow hasher. All cheaper now: the game's step is about half what it was (Luau about a third) and the slow frames are a lot rarer. Quality levels 1 to 4 also drop sun rays and depth of field along with bloom, like Roblox's low levels.
+- **Game input fixes from the 0.3.0 round 2 re-test.** On Windows the game view never took the keyboard in Play (local): starting Play didn't focus it, and clicking the hotbar or the Esc menu stopped the click before the view got focus, so keys went to the Command Bar or wherever focus was before. Play focuses the game view when it starts and on any click in it now. Shift+1 on Windows also comes in as `!` with no Shift, which let go of LeftShift halfway, so a shifted key only ever presses Shift now. A game TextBox gets focus where it's drawn at 125% and on a Retina Mac: the game GUI was laid out in device pixels while clicks and the game itself work in points, so at 2x it was drawn half size and the click landed somewhere else. It lays out in points and is drawn scaled up now, checked at 1x, 1.25x and 2x (text is a little soft at 2x, it's rasterized at point size for now). On a Mac AZERTY, Shift+: types `/` and opens the chat now, and the key that sits where Slash is does too. The camera acting like the right button was stuck on Mac: Shift leaked into the game while the chat or the menu had the keyboard and turned shift lock on, and a Ctrl+click's release could come back as a left-button release. Buttons are let go when the window loses focus and on any move with no button down, and Shift stays out of the game while a core GUI has the keys. The Command Bar keeps Studio 0.748's keys (Enter adds a line, Ctrl+Enter runs, checked in real Studio), and `InsertService:LoadAsset(id)` and `game:GetObjects("rbxassetid://id")` work in Edit, through the same download the Toolbox inserts with, parented to nil like on Roblox.
+- **Dropping a .rbxm on the editor inserts it (#442).** Dragging a .rbxm or .rbxmx from your file manager onto the window did nothing you could see: it went to the 3D importer, which only takes FBX/glTF/OBJ, and the "not a file Import takes" error landed in an Output dock that was shut in your layout. Now a model file goes in like a Toolbox insert: no upload so it works offline, one undo step, the new stuff gets selected and lands on whatever you're looking at. Binary and XML both, and several files at once. There's an Insert from File… now, where Studio 0.748 has it, in the Explorer right-click menu (into the row you clicked) and under File next to Import 3D (into the selection). A model inserted outside Workspace keeps the position it was saved at. A .rbxl dropped on the window opens it like File › Open, and a file that can't be read says why in Output, which opens itself when an insert or import fails so the error doesn't go unseen anymore.
+- **Classic gear files come back.** Old places with the classic Sword, Rocket Launcher and friends warned that `rbxasset://fonts/sword.mesh` (and `SwordTexture.png`, `rocketlauncher.mesh`, `GunWaitCursor.png`...) isn't in the content package, and the gear showed up bare. No Studio or client package has had those files for years: in June 2009 Roblox uploaded each one from its own account as a public asset whose description is the old path (`\fonts\sword.mesh`), in a couple of tight id runs. The store search only finds the sounds, so I walked those id runs through Roblox's public asset details with a small script (`scripts/legacy-content-scan.py`) and ship what came out as a list: 265 paths to ids, nothing else, the bytes still come from Roblox when a place needs them. A path the list doesn't have still goes through the Creator Store search, then the old substitutes. 19 of the 20 classic gear paths from the reports now resolve (`fonts/superball.mesh` never got uploaded). Files land in the cache under their old path, so offline works after one online load and Make available offline keeps them. Also fixed Make available offline cutting `rbxasset://sounds/Rocket shot.wav` at the space when the place stores it as a plain string.
+- **Second round of Local Run re-test fixes.** FocusLost printed the old Text after you typed into a box and hit Return. That wasn't the Mac IME at all: game scripts cached `script.Parent.Text` the first time they read it, because `script` wasn't on the compiler's list of globals that can change, so any `script.X.Y` read stayed stuck at its first value. Fixed for every platform. Marked text from an input method is committed before the Return or Tab that ends it now, and Escape throws it away. Characters that arrive with no key (Windows Unicode injection, on-screen keyboards, RDP) also tap their KeyCode, so `1`, Tab and friends reach the game like a real key. The orthographic camera turning into a grey/dark split: an orthographic view drew what was behind the camera too, so once the camera looked a bit up the baseplate behind it covered the character. A place camera clips at its eye like Studio's, and a scene rebuild doesn't drop that anymore. Where the near plane cuts the ground away (close in, or looking up) you get the sky straight ahead of the camera as one flat colour, like Studio 0.748, instead of black. Run (local) shows StarterGui like Studio's Run, the game's GUI stays up under the Esc menu, dimmed by its backdrop the same amount Studio dims it, and opening a cloud place doesn't write a presence key or start hosting anymore: it happens when you share the place from Collaborators or publish with presence on, and a key that's already saved on Roblox is just joined.
+- **More fixes from the 0.3.0 Windows and Mac re-test.** Home and Model fit a 1920 screen at 125% and a 1600 pt Mac again. I measured Studio 0.748 at 1920, 1600, 1536 and 1280 wide: it never shrinks or stacks its own buttons, Home and Model are full tiles at every one of those, and when a tab doesn't fit it just scrolls sideways with the wheel. So Studio's buttons stay full tiles here too, and only our own extras fold into a More dropdown when there's no room: Home's Layers, Loren, Data Stores, Update Planning, Pre-publish and Security Audit, and Model's Sun tool. It goes back to full tiles as soon as the window has room, and past that the ribbon scrolls with the wheel or the chevrons. Game Settings stays in File › Experience Settings only, that's the only place Studio 0.748 has it (no ribbon button on any tab). The account card on Home opens Settings › Account, and Test › Offline is a dropdown now with its status, Make available offline, Open offline folder and Remove offline data. The offline counter doesn't promise a total it can't know yet: it reads 25/72+ while nested models are still turning up assets and lands on what actually got downloaded. Cancel on the beta restart prompt brings Settings back instead of leaving it closed, deleting a saved layout asks once more before it goes, and three Part inserts in a row stack straight up like in Studio instead of the third sliding off to the side. The session log has a line for every menu, ribbon and shortcut command, every window opened or closed, the save prompt, and Play and Local Run starting and stopping. On Windows, the first click after typing in the Command Bar isn't eaten as a window drag anymore, and clicking Cancel on a dialog doesn't show up in the 3D view behind it. On a Mac, plugin discovery runs off the main thread, so the Documents folder permission prompt can't freeze New from template at 10%.
+- **Editor chrome fixes from the 0.3.0 re-test.** The version is 0.3.0 everywhere now (About, the Mac Info.plist, the User-Agent), and the Windows exe finally has a version in its file properties. The Help menu works from Home, so About and the logs folder are there on a fresh launch. Layouts: a space in the switcher's name field doesn't close it anymore, you can rename a saved layout from Settings › Layout, and switching away from an arrangement you never saved keeps it as "Custom (unsaved)" in the switcher instead of losing it. The ribbon sizes buttons to their labels (no more "Data Stor…") and shows a chevron at each end when a tab doesn't fit, so the hidden buttons are one click away. Test › Data and the player count are dropdowns like Studio's, so Live is never one stray click away, and long tooltips wrap instead of running off the window. The Offline pill takes clicks on Windows, every dock toggle on the ribbon has a tooltip, and offline the File menu says "You're offline" on the row itself so it fits a 1080p screen. Save to File As opens in the folder you last saved to (or Documents), not a temp folder. Settings search finds beta features. On Mac, opening a .rbxl from Finder or `open -a` loads it. Insert Part lands on the part you're looking at even when it's selected, isn't lifted out of the Terrain's box, and every new one is called Part like in Studio. Closing a place cleans up its recovery lock file, Home rechecks your key when the network comes back, Close Place brings Home back maximized if the editor was, a request refused offline fails at once instead of retrying 4 times, and My Games doesn't look up the same place's universe again on every refresh, which is what ran into HTTP 429. And offline, the account card in Settings and on Home keeps your name instead of turning into "Your key".
+- **Local Run fixes from the 0.3.0 re-test.** Clicking a game TextBox focuses it again without wiggling the mouse first, and what you type comes from your keyboard layout (and the emoji picker, input methods and so on) instead of being guessed from the key, so a Mac AZERTY or an é types what it should, in TextBoxes and in the chat. A focused TextBox gets `/` and Escape like in Roblox, and ContentText is filled in, so FocusLost sees both. In the command bar during Play, `game.Selection` works, errors read like Studio's (no more `__mlua_index` lines) and each print is its own Output row. The edit-mode error showing twice around Stack Begin/End stays, that's what Studio does. The mouse wheel does nothing with an orthographic camera now, same as Studio. In Server & Clients, closing a detached window (its X or its tab's ×) closes that player, or ends the test for the Server one, and Stop closes detached windows too. The Server view doesn't draw StarterGui anymore, the "Playing as Player1 to Player2" note goes to the Server tab's Output, and the Esc menu packs tighter in a short view so your player isn't hidden behind the buttons.
+- **See-through Neon and the hover outline fixed.** A see-through Neon part washed out: dark grey turned light grey, blue went cyan and orange went yellow. I measured Neon at Transparency 0.4 in Studio 0.748 over black and over a grey wall, and Studio blends it in the square root of the light rather than in the light itself, so a dark Neon stays dark over a bright background. It's drawn that way now and lands within a few levels of Studio on every colour I tried. It was the same on every OS, not only Windows. And on a GPU where the quality level drops out of multisampling while you work (that AMD laptop iGPU), the hover outline, the selection box and the move handles kept their old sample count, so every frame after the switch failed with an "Incompatible sample count" error and the viewport froze, probably what left the hover ruler stuck where a click ended. They follow the quality level now. Negate was fine: Studio 0.748 keeps the Part too, tagged rbxNegated at Transparency 0.5, and I checked that both ways with a Union in Studio. Neon also depends on the graphics quality level, which is probably why it looked worse on that laptop than on the Mac: the auto level drops a lot lower on an iGPU. I stepped Studio 0.748 through all 21 levels with the same Neon parts. Studio has no glow at all up to 5, a fainter, softer one from 6 to 11 and the full one from 12. Ours came on at 5, looked the same at every level after that, was too red on orange and cut off short. It follows Studio's three steps now and clamps the colour that goes into the glow like Studio does, so orange glows orange and the glow lifts blue's middle to Studio's lighter blue (green 156, was 113) and orange's to 250 (was 238). It also stopped leaking extra glow at every edge and fades out about as far as Studio's. At levels 1 to 5 orange really is plain yellow with no glow, Studio included. Second pass on the retest: with no BloomEffect, or a disabled one, Studio glows exactly like Intensity 1, Size 24, Threshold 2, not the class defaults we fell back to, so we do that now. Plain bright stuff glows like Studio too, a sky pushed up by ExposureCompensation 2 reads red 234 against Studio's 237 (was 216). The full glow grows with the window height like Studio's and the reduced one (levels 6 to 11) stays the same size in pixels, which is what Studio does, I measured both at five heights. Studio drops the sky reflection up to level 5 and brings it back in steps from 6, so a black wall reads (1, 1, 1) at 5 and see-through grey 60 Neon over black reads 16 instead of 21 (Studio 14). Without glow Studio tops out at 253, not 255, and only the glow lifts it to 254 or 255, ours does the same now. And the session log says which quality level Automatic picked, once each time it changes.
+- **HiDPI handles and a 3D view that doesn't vanish.** The move, scale and rotate handles' minimum size counted device pixels, so at 200% scaling they came out half the size Studio draws them, and the hover ruler's lines were half as thick; both go by logical pixels now. In a small window, or one GPUI thought was a big HiDPI screen, the docks used to squeeze the 3D view down to nothing. Now it keeps a minimum size and the docks shrink first, and on X11 or XWayland with no Xft.dpi the editor uses scale 1 (or GDK_SCALE) like GTK apps instead of guessing from the monitor's physical size. Same fixes as 0.2.4.
+- **Fonts and Neon like Studio again.** A few Enum.Font values (Arial, Builder Sans and friends) fell back to a system font on Macs, and anywhere without a Roblox install or Sober to borrow from. The Studio version I asked the CDN for had stopped moving months ago, and that old fonts package has no Arimo or Builder Sans in it. I ask the same endpoint Vinegar uses now, once per run, and offline the last package I downloaded still answers. Legacy fell back too: it uses the same file as Arimo now and only the first family to load got it. `Font` also writes the same `FontFace` Studio does for every member (Arial stays `Arial.json`, Gotham stays `GothamSSm.json`, both still drawn in Arimo and Montserrat). Neon squares its colour like Studio: a dark grey Neon part was light grey and the glow was way too strong. I measured a grey ramp and five colours in Studio and the middles and the glow land within a few steps now. Orange Neon really is near yellow in the middle in Studio too, only its glow is orange. Also fixed a speckle of brighter pixels on opaque Neon seen at an angle.
+- **Fixes from the 0.3.0 Windows and Mac test runs.** Insert Part lands where Studio puts it now: always in Workspace, on whatever you're looking at, snapped to the grid, and stacked on top when the spot is taken. I measured it side by side in Studio 0.748. Union, Intersect and Negate take a MeshPart built from an EditableMesh, and a deleted IntersectOperation doesn't come back as a ghost when the next mesh loads. MeshSize reads the size a Studio-saved MeshPart really has instead of 0, 0, 0. Opening a cloud place you didn't touch doesn't ask to save on close anymore, and a new place from a template stays untitled until you save it, no more Baseplate 3.rbxl piling up in the places folder. Ctrl+Shift+S (Cmd+Shift+S on Mac) is Save to File As. The File menu fits on a short screen, the Properties header says "Properties - Part \"Part\"" like Studio, and the restart prompt after a beta switch comes up in front of Settings. Offline, the pill shows on Home too and opens Settings › Account, Add by link is greyed with a tooltip on every OS, and going back online rechecks your key and refetches the decals and meshes that failed. The Offline tile says Ready once the pack is done. Remote Inspector, Leak Finder and MicroProfiler are in the Window menu (with the Local Run beta on), where the new Studio layout has them. Every request's User-Agent has the real app version. There's a session log in the logs folder on every OS now, rolled at 8 MB, and Help › Open Logs Folder takes you there. And the test builds and the release ship LICENSE.txt and THIRD-PARTY-LICENSES.html.
+- **Raw mesh inserts sized like Studio.** A Mesh asset inserted on its own (insert_asset, or a Toolbox item that comes down as a bare mesh) landed at 4×1.2×2 with the mesh squashed into it, because its size went under a property name nothing reads. It's the mesh's own extent now, same as Studio's CreateMeshPartAsync gives, and a mesh past 2048 studs on any axis gets Studio's "Mesh extents size too large" error instead of a part Studio can't make. The Toolbox Meshes sizes from the Windows run (349×776×510 for anime_hair_3, 0.22×0.49×0.27 for Tied Hair) are just what those assets are: Studio's Toolbox drops the same ones in at exactly those sizes, I checked side by side.
+- **Local Run fixes from the Windows and Mac test runs.** Play (local) doesn't touch your real DataStores anymore unless you ask: Test › Data has a Live setting now, like Studio's "Enable Studio Access to API Services", it's off by default and the first live run asks before it starts. Keys go by where they are on the keyboard like Roblox's KeyCodes, I checked every AZERTY key in real Studio, so 1 to 0 equip tools on a French keyboard and `!` is Slash. A TextBox gets what you actually typed (é, à, the AZERTY letters) and Ctrl/Cmd+V pastes into it and into the chat bar. Tab toggles the player list, Shift+: opens the chat on AZERTY, the Esc menu's People list scrolls instead of getting cut off on a short window, and the hotbar label uses Studio's font and size so "TestTool" fits on one line. The Command Bar runs in the game during Play like in Studio (the server, or the client you're looking at, Server & Clients tabs too), has `WaitForChild`, reaches every service Studio's edit DataModel has by name (`game.Selection`), and doesn't show `__mlua_index` frames anymore. An orthographic game camera stays at its OrthographicSize instead of zooming way in, the wheel doesn't change it, same as Studio. Stop ends the game in Studio's order: PlayerRemoving with the character still there, BindToClose with the players still in Players, then the characters leave without being destroyed, so a loop reading HumanoidRootPart doesn't error. Server & Clients says "Playing as Player1 to Player2" now.
+- **Top bar reorganised like Studio.** Same look, same tabs, but the ribbon is laid out the way Studio 0.748 does it now, so coming over from Studio you find things where you expect them. I measured every tab, group, button and dropdown in real Studio and moved ours to match: Align and Effect on Model, Import on Home, Format and Command on Script, Character, Setup and UGC Validation on Avatar, with Studio's names. Our own stuff sits next to whatever it's closest to. The menu bar is Studio's too now: File, Edit, View, Plugins, Test, Window, Help, and every dock is in Window. And there's a layout switcher at the right of the tabs: pick a saved layout, save the current one as new, or manage them, in one click.
 
 ## 2026-11-26
 
-- **EditableMesh follow-ups.** `CreateEditableMeshAsync` and `CreateEditableImageAsync` check who owns the asset now, like Studio: you, a group your key can manage, or the experience's owner, in Edit and in Play (local). I keep the answer on disk so offline still knows it, and offline with nothing kept the load fails like Studio's does with no network. MeshParts and SpecialMeshes inside a ViewportFrame draw as their real meshes with textures instead of grey boxes, so OpenArena's bot heads and menu banner show up. A textured Neon MeshPart doesn't glow anymore and a see-through one keeps its texture's alpha, I checked both in real Studio, that was OpenArena's white muzzle flash. And the "Maximum event re-entrancy depth exceeded" spam is gone, the cap only counts a handler firing its own event now. (@chteau)
-- **Windows and macOS CI green again.** Remote play on Windows dropped the connection with os error 997 now and then: Winsock doesn't like a socket whose read timed out, so on Windows the relay's sockets are non-blocking and wait out the tick themselves. The HttpService test's little server now reads the whole request before answering, Windows reset it otherwise. And the fidelity test skips a GUI scene whose font no source has (Builder Sans isn't in Studio's packages, only in an installed client), since its text comes out in the OS's own font, and skips the whole run on a GPU that starts with small materials (WARP on the Windows runner draws 256 px ones, the goldens are full size). (@chteau)
+- **EditableMesh follow-ups.** `CreateEditableMeshAsync` and `CreateEditableImageAsync` check who owns the asset now, like Studio: you, a group your key can manage, or the experience's owner, in Edit and in Play (local). I keep the answer on disk so offline still knows it, and offline with nothing kept the load fails like Studio's does with no network. MeshParts and SpecialMeshes inside a ViewportFrame draw as their real meshes with textures instead of grey boxes, so OpenArena's bot heads and menu banner show up. A textured Neon MeshPart doesn't glow anymore and a see-through one keeps its texture's alpha, I checked both in real Studio, that was OpenArena's white muzzle flash. And the "Maximum event re-entrancy depth exceeded" spam is gone, the cap only counts a handler firing its own event now.
+- **Windows and macOS CI green again.** Remote play on Windows dropped the connection with os error 997 now and then: Winsock doesn't like a socket whose read timed out, so on Windows the relay's sockets are non-blocking and wait out the tick themselves. The HttpService test's little server now reads the whole request before answering, Windows reset it otherwise. And the fidelity test skips a GUI scene whose font no source has (Builder Sans isn't in Studio's packages, only in an installed client), since its text comes out in the OS's own font, and skips the whole run on a GPU that starts with small materials (WARP on the Windows runner draws 256 px ones, the goldens are full size).
 
-- **Textured MeshParts and see-through Neon like Studio.** An opaque textured MeshPart showed its colour wherever the image was clear, Studio shows the image's own colour there (black for most). Only a body part of an R15 rig shows its Color through, I tried a rig head, the same head loose, renamed and under R6 in real Studio. A see-through Neon part was way too bright and had the same glow as an opaque one, now it matches Studio's brightness and doesn't glow at all, ΔE 0.1 at Transparency 0.4 against 15.4 before. That was the coloured rim round OpenArena's flashes. (@chteau)
+- **Textured MeshParts and see-through Neon like Studio.** An opaque textured MeshPart showed its colour wherever the image was clear, Studio shows the image's own colour there (black for most). Only a body part of an R15 rig shows its Color through, I tried a rig head, the same head loose, renamed and under R6 in real Studio. A see-through Neon part was way too bright and had the same glow as an opaque one, now it matches Studio's brightness and doesn't glow at all, ΔE 0.1 at Transparency 0.4 against 15.4 before. That was the coloured rim round OpenArena's flashes.
 
 ## 2026-11-25
 
-- **EditableMesh and EditableImage for real.** Scripts can make them now, in Play (local) and in the command bar and plugins. Every AssetService constructor is there (from nothing, from an asset id, from another editable, `CreateMeshPartAsync` and `CreateDataModelContentAsync`), plus every vertex, face, normal, UV, colour, bone and FACS method, the batch calls, raycasts and closest-point queries, and EditableImage's pixel buffers and draw calls. The viewport redraws whatever a script changes, live. I recorded goldens for every method from a real Roblox server and client, so the ids, the errors, how a quad gets split and the blend maths match. I checked Edit in real Studio too: there the editables work without the Local Run beta, there's no memory budget and a fixed-size mesh can still grow, so ours do the same. OpenArena's weapons, pickups and ejected brass, which get rebuilt every frame, show up and animate in Play (local) now. (@chteau)
-- **One permission model for AI assistants and plugins.** Settings › Permissions shows what every agent may do and lets you change it: MCP clients get Studio's MCP Permissions shape (Safe, Balanced, Full access, then Custom, Deny or Allow per capability), and each plugin gets its own card with its capabilities and the HTTP hosts it asked for. Roblox plugins now ask before they inject scripts into your place, like in Studio, and HTTP answers moved out of the plugin's settings into the same store. MCP starts on Balanced like Studio does, so uploads and file access are off until you turn them on. I checked Studio 0.748's MCP Permissions tab, plugin manager and Beta Features side by side, there's no beta for this one. (@chteau)
-- **Local Run (beta): play your place without Roblox.** Turn on "Local Run" in Beta Features and Test › Play (local) plays the place right in the 3D view on our own runtime, written from scratch. No Sober, no Studio, no sandbox publish, and it works with no internet. Real Play stays the reference, this is for testing fast and offline. Run (local) runs just the server, like Studio's Run. (@chteau)
-- **Scripts, physics and characters.** Server and client Luau VMs on the same Luau version as Studio (0.748, with Roblox's flags), Rapier physics stepped the way Roblox steps it, Humanoids (walk, jump, climb, seats, swimming, R6 and R15), your own avatar when you're signed in (the cached one offline, the Rig Builder noob otherwise), our own PlayerModule and Animate, terrain collision and water, constraints and movers, unions, StreamingEnabled. I recorded about 3,500 goldens from a real Roblox server and client and checked ours against them, 56 rows are still off (mostly buoyancy, pathfinding and terrain edges), listed in `docs/research/local-run/CONFORMANCE.md`. (@chteau)
-- **The game API.** 74% of what game scripts can reach (66% of functions, 74% of events, 79% of properties), every service a game normally touches: DataStores and MemoryStore (live when you're online, local when not, read-only guard for your real games), HttpService, MessagingService, test purchases, badges, teleports, TweenService, TextChatService, pathfinding, Input Actions, drag detectors, EditableImage/Mesh, video and text-to-speech. What's in and out is in `docs/research/local-run/COVERAGE.md`. (@chteau)
-- **Looks and sounds like the real client.** Lighting, sky, materials, shadows and particles fitted to the real client scene by scene (mean ΔE 1.55 over 76 scenes), runtime GUI with our own clean-room core GUI (health, backpack, player list, chat bubbles, menu), and real 3D sound. (@chteau)
-- **Server & Clients.** Test › Server & Clients starts a server and 1 to 8 players, each in its own tab you can detach, like Studio's Clients and Servers. Collaborators can join your run as players over the co-edit room. The Network Simulator shapes Local Run too (latency, jitter, loss, Roblox's remote limits). (@chteau)
-- **Tools for debugging a run.** A Remote Inspector (every remote call per player, its size and rate, flagged over Roblox's limits), a Leak Finder (connections, nil-parented instances and tables that keep growing), the MicroProfiler and ScriptProfiler, bot players for load tests (`rbxlua loadtest` and the Load test dock), record and replay (`.rbxnrec`, divergence checked every frame) and whole-game integration specs from `rbxlua test` (see `docs/testing.md`). (@chteau)
-- **Make available offline.** Test › Offline packs a place's meshes, textures, sounds, animations and packages so it plays with no network. (@chteau)
-- **Orthographic cameras in Local Run's Play.** With the Orthographic Camera beta on, a game's camera set to Orthographic draws flat over black in Local Run like it does in Studio's Play, and `WorldToViewportPoint`, `ViewportPointToRay` and friends project the way Studio's do in all four OrthographicModes. I measured it in real Studio Play: with the beta off Studio ignores the `ProjectionType` write, so we do too. `DiagonalFieldOfView` and `MaxAxisFieldOfView` read and write like Studio's (its diagonal isn't the real diagonal angle, it squares the tangent, I checked at two window sizes), and viewport rays start on the near plane like Studio's. (@chteau)
-- **Offline mode for the whole app.** With no internet (or the Offline mode switch in Settings › Account, or `RBX_NATIVE_OFFLINE=1`) every request goes through one gate that says no right away instead of hanging, and an Offline pill sits in the title bar. I ran the whole editor with no network at all: it starts in about 7 s, Home, My Games, recent places, Free kits, the Rig Builder, Play (local) with your cached avatar and the plugins you have all work. What needs Roblox says so in plain words now instead of a raw error chain: the Creator Store search in the Toolbox and in Popular plugins, a plugin install, your key's status on Home. The Free kits downloads used to go around the gate, they don't anymore. (@chteau)
-- **Local Run takes places that saved no Players service.** A live game always has one, so Play (local) makes it instead of refusing to start. (@chteau)
-- **Solid modeling on meshes (beta).** Turn on "Solid Modeling On Meshes" in Beta Features and Union, Intersect and Negate take MeshParts, carved as their real triangles. A mesh that isn't a closed solid gets Studio's own "The mesh has non-manifold geometry and cannot be used in solid modeling." One thing works differently on purpose. Studio 0.748 turns a mesh union into a MeshPart whose shape only lives in memory: it can't be separated, and it saves and reopens as a plain box, .rbxl or .rbxlx. Ours stays a union with the MeshPart in its tree, so the shape saves, Studio opens it with the same geometry, and Separate gives the MeshPart back here and in Studio. With the beta off a MeshPart still carves as its box. (@chteau)
-- **Offline greys out what needs Roblox.** With no network, Save/Publish to Roblox, Publish All, Link to Roblox Place, Version History, Game Settings, Data Stores, the imports (they're uploads), Upload Item and Explorer's Reimport are greyed out with a "You're offline" tooltip, in the menus, the ribbon, the command palette and the Explorer menu. Home does the same for New experience, Add by link, opening a game you never downloaded, Open every place, Configure and Archive. The MCP server's asset tools, `http_get` and starting Play answer "You're offline" right away. It all comes back on its own a couple of seconds after the network does. Ctrl+S still saves the file on this computer like always, and on a place linked to Roblox it now says Roblox didn't get it. (@chteau)
+- **EditableMesh and EditableImage for real.** Scripts can make them now, in Play (local) and in the command bar and plugins. Every AssetService constructor is there (from nothing, from an asset id, from another editable, `CreateMeshPartAsync` and `CreateDataModelContentAsync`), plus every vertex, face, normal, UV, colour, bone and FACS method, the batch calls, raycasts and closest-point queries, and EditableImage's pixel buffers and draw calls. The viewport redraws whatever a script changes, live. I recorded goldens for every method from a real Roblox server and client, so the ids, the errors, how a quad gets split and the blend maths match. I checked Edit in real Studio too: there the editables work without the Local Run beta, there's no memory budget and a fixed-size mesh can still grow, so ours do the same. OpenArena's weapons, pickups and ejected brass, which get rebuilt every frame, show up and animate in Play (local) now.
+- **One permission model for AI assistants and plugins.** Settings › Permissions shows what every agent may do and lets you change it: MCP clients get Studio's MCP Permissions shape (Safe, Balanced, Full access, then Custom, Deny or Allow per capability), and each plugin gets its own card with its capabilities and the HTTP hosts it asked for. Roblox plugins now ask before they inject scripts into your place, like in Studio, and HTTP answers moved out of the plugin's settings into the same store. MCP starts on Balanced like Studio does, so uploads and file access are off until you turn them on. I checked Studio 0.748's MCP Permissions tab, plugin manager and Beta Features side by side, there's no beta for this one.
+- **Local Run (beta): play your place without Roblox.** Turn on "Local Run" in Beta Features and Test › Play (local) plays the place right in the 3D view on our own runtime, written from scratch. No Sober, no Studio, no sandbox publish, and it works with no internet. Real Play stays the reference, this is for testing fast and offline. Run (local) runs just the server, like Studio's Run.
+- **Scripts, physics and characters.** Server and client Luau VMs on the same Luau version as Studio (0.748, with Roblox's flags), Rapier physics stepped the way Roblox steps it, Humanoids (walk, jump, climb, seats, swimming, R6 and R15), your own avatar when you're signed in (the cached one offline, the Rig Builder noob otherwise), our own PlayerModule and Animate, terrain collision and water, constraints and movers, unions, StreamingEnabled. I recorded about 3,500 goldens from a real Roblox server and client and checked ours against them, 56 rows are still off (mostly buoyancy, pathfinding and terrain edges), listed in `docs/research/local-run/CONFORMANCE.md`.
+- **The game API.** 74% of what game scripts can reach (66% of functions, 74% of events, 79% of properties), every service a game normally touches: DataStores and MemoryStore (live when you're online, local when not, read-only guard for your real games), HttpService, MessagingService, test purchases, badges, teleports, TweenService, TextChatService, pathfinding, Input Actions, drag detectors, EditableImage/Mesh, video and text-to-speech. What's in and out is in `docs/research/local-run/COVERAGE.md`.
+- **Looks and sounds like the real client.** Lighting, sky, materials, shadows and particles fitted to the real client scene by scene (mean ΔE 1.55 over 76 scenes), runtime GUI with our own clean-room core GUI (health, backpack, player list, chat bubbles, menu), and real 3D sound.
+- **Server & Clients.** Test › Server & Clients starts a server and 1 to 8 players, each in its own tab you can detach, like Studio's Clients and Servers. Collaborators can join your run as players over the co-edit room. The Network Simulator shapes Local Run too (latency, jitter, loss, Roblox's remote limits).
+- **Tools for debugging a run.** A Remote Inspector (every remote call per player, its size and rate, flagged over Roblox's limits), a Leak Finder (connections, nil-parented instances and tables that keep growing), the MicroProfiler and ScriptProfiler, bot players for load tests (`rbxlua loadtest` and the Load test dock), record and replay (`.rbxnrec`, divergence checked every frame) and whole-game integration specs from `rbxlua test` (see `docs/testing.md`).
+- **Make available offline.** Test › Offline packs a place's meshes, textures, sounds, animations and packages so it plays with no network.
+- **Orthographic cameras in Local Run's Play.** With the Orthographic Camera beta on, a game's camera set to Orthographic draws flat over black in Local Run like it does in Studio's Play, and `WorldToViewportPoint`, `ViewportPointToRay` and friends project the way Studio's do in all four OrthographicModes. I measured it in real Studio Play: with the beta off Studio ignores the `ProjectionType` write, so we do too. `DiagonalFieldOfView` and `MaxAxisFieldOfView` read and write like Studio's (its diagonal isn't the real diagonal angle, it squares the tangent, I checked at two window sizes), and viewport rays start on the near plane like Studio's.
+- **Offline mode for the whole app.** With no internet (or the Offline mode switch in Settings › Account, or `RBX_NATIVE_OFFLINE=1`) every request goes through one gate that says no right away instead of hanging, and an Offline pill sits in the title bar. I ran the whole editor with no network at all: it starts in about 7 s, Home, My Games, recent places, Free kits, the Rig Builder, Play (local) with your cached avatar and the plugins you have all work. What needs Roblox says so in plain words now instead of a raw error chain: the Creator Store search in the Toolbox and in Popular plugins, a plugin install, your key's status on Home. The Free kits downloads used to go around the gate, they don't anymore.
+- **Local Run takes places that saved no Players service.** A live game always has one, so Play (local) makes it instead of refusing to start.
+- **Solid modeling on meshes (beta).** Turn on "Solid Modeling On Meshes" in Beta Features and Union, Intersect and Negate take MeshParts, carved as their real triangles. A mesh that isn't a closed solid gets Studio's own "The mesh has non-manifold geometry and cannot be used in solid modeling." One thing works differently on purpose. Studio 0.748 turns a mesh union into a MeshPart whose shape only lives in memory: it can't be separated, and it saves and reopens as a plain box, .rbxl or .rbxlx. Ours stays a union with the MeshPart in its tree, so the shape saves, Studio opens it with the same geometry, and Separate gives the MeshPart back here and in Studio. With the beta off a MeshPart still carves as its box.
+- **Offline greys out what needs Roblox.** With no network, Save/Publish to Roblox, Publish All, Link to Roblox Place, Version History, Game Settings, Data Stores, the imports (they're uploads), Upload Item and Explorer's Reimport are greyed out with a "You're offline" tooltip, in the menus, the ribbon, the command palette and the Explorer menu. Home does the same for New experience, Add by link, opening a game you never downloaded, Open every place, Configure and Archive. The MCP server's asset tools, `http_get` and starting Play answer "You're offline" right away. It all comes back on its own a couple of seconds after the network does. Ctrl+S still saves the file on this computer like always, and on a place linked to Roblox it now says Roblox didn't get it.
 
 ## 2026-11-24
 
-- **Layered clothing from Studio-saved places fits in the 3D view.** Newer Studio saves a WrapLayer's and WrapTarget's cages as `CageMeshContent` and `ReferenceMeshContent` instead of the old `...Id` names, so the viewer and the avatar builder didn't find them and left the garment unfitted. Both read either name now. (@chteau)
-- **Selection boxes, spheres and handles fade like Studio, and variant textures sit right on balls, cylinders and corner wedges.** I measured both in real Studio. A see-through SelectionBox, SelectionSphere, Handles or ArcHandles was way too solid because we drew its back side too, now it's within 0.04 alpha of Studio on average (was 0.18). SelectionSphere is as wide as the part's smallest side like in Studio, it used to be way bigger, and its outline is the thick band Studio draws (from 0.8 stud inside the sphere to 0.2 outside, so a small one is a full disc) instead of a thin line, at the same brightness. A MaterialVariant on a ball, cylinder or corner wedge now starts and runs the way Studio lays it out instead of centred and mirrored, and the corner wedge's back slope isn't upside down anymore. (@chteau)
-- **Next-gen draggers hide the rest while you drag, and their arrows are Studio's size.** With the Next-Gen Draggers beta on, dragging a plane square, an arrow or a ring now leaves just that handle up, the held ring drawn whole, and the trackball hides all the rings, same as Studio. I read the arrows and squares straight off the adornments Studio draws them with: the arrows don't start at the part's surface, they start a fixed 0.7 handle units out of the pivot whatever the part's size, rotation or selection, so I fixed our gap and the shaft, head and square sizes to match. (@chteau)
-- **Check Avatar Item catches degenerate triangles and cages that don't fit.** Three of Studio's checks that only ran on Roblox's side work here now: degenerate triangles, mesh outside the outer cage, and outer cage too far from or inside the mesh. Same messages as Studio 0.748, same limits as Roblox's docs (65% outside, 0.6 studs, 30% inside), and with the Visualizing UGC Validation beta they draw where they failed like Studio does. I checked them against Studio on a real hat mesh and on Roblox's leather jacket with its cage pushed out by known amounts. The outside share and the max distance match. The inside share still comes out lower than Studio's, so that one can miss a fail Studio would give. Also fixed: Studio-saved layered items lost their cages here, and the cage UV check flagged real cages just because their vertices were in another order. (@chteau)
-- **The selection outline sits where Studio puts it among adornments again.** Since the adornment blending fix, handle adornments were drawn over the selection and hover outline. Now it's like Studio: the outline goes over depth-tested adornments, under AlwaysOnTop ones, and fades to a fifth where the part's edge is behind a part or an opaque adornment. The move/scale/rotate handles don't get covered by adornments behind them anymore either. I checked each case side by side in Studio. (@chteau)
-- **Big video uploads don't eat your RAM anymore.** Uploading a video used to load the whole file into memory, twice, so a 1 GB video took about 2 GB of RAM. Now the length and size are read straight off the file and the upload streams from disk: a 1 GB video peaks at 6 MB, same for a 3.5 GB one. Import 3D's images stream the same way. (@chteau)
-- **Credits for everyone whose stuff we ship.** There's a CREDITS.md now with every font, icon set, model source, data file and bundled program we use, who made it, the licence and what it's for, plus the people whose ideas we built on. Same list in the app under Help › About RbxNative, with links. Every package also carries a `licenses/` folder with the texts the fonts, Lucide, Twemoji and friends need to travel with, and Free kits cards show each model's actual artist instead of just Poly Haven. (@chteau)
-- **Orthographic cameras in ViewportFrames, checked.** With the Orthographic Camera beta on in Studio I put an orthographic Camera in a bunch of ViewportFrames, every mode and size, camera under the frame and in Workspace. Studio still draws them in perspective at the camera's FieldOfView, so ours already matched and now there's a test pinning it. Play's camera is the real client's, so the only Play camera left to do is Local Run's. (@chteau)
-- **Seeing where an avatar item check failed.** Turn on the Visualizing UGC Validation beta and clicking a finding in Check Avatar Item draws it on the item in the 3D view, same colours as Studio: the open edges of a mesh that isn't watertight, and the cage vertices whose UVs moved off the template. Checks Studio doesn't draw don't draw here either. (@chteau)
-- **MaterialVariant alpha modes (beta).** Turn on "MaterialVariant Alpha Mode" in Beta Features and a variant's `AlphaMode` works like Studio's beta of the same name. Overlay shows the part colour where the colour map is see-through, TintMask only tints where it's solid, and Transparency cuts the surface out below half alpha. Opaque looks like it always did. I measured each one in Studio side by side. The AlphaMode row shows in Properties with the beta on, and the value saves either way. (@chteau)
-- **`PyramidHandleAdornment` draws now.** It's live in Studio, so it's drawn next to the other handle adornments, with Sides (3 to 32), Size, Height, negative values, DoubleSided and AlwaysOnTop matching what Studio shows. (@chteau)
-- **Handle adornments blend and stack like Studio, and variant textures start where Studio starts them.** I measured both in real Studio. A see-through adornment matches it within 2 levels now (it was 36 off on average), an opaque white one shows 223 like Studio's unless it's AlwaysOnTop, lines fade faster like they do there, and images take their Color3 tint. Adornments hide each other by depth, AlwaysOnTop ones stack by ZIndex then distance, and ties go to the newer one. A MaterialVariant on a block or a wedge tiles from each face's corner with Studio's directions, top, bottom and slope included, so a texture lines up with the part's edge instead of its middle. (@chteau)
-- **Video uploads (beta).** Turn on "Video Uploads" in Beta Features and Import takes `.mp4` and `.mov` too (ribbon Import › Video, Model › Import Video…, or drop the file on the window). Before anything goes up I check what Roblox says it refuses (over 5 minutes, bigger than 4096×2160, 3.75 GB or more) and tell you the upload costs 2,000 Robux, which Studio doesn't. The video lands as a VideoFrame in the GUI you have selected, or in a new ScreenGui. If Roblox says no (account not ID-verified, too long, daily limit) you get that in plain words. (@chteau)
-- **Reimport and Auto-Reimport (beta).** Turn on "Auto-Reimport" in Beta Features and a model you bring in with Import 3D remembers its file, like Studio's beta. Right-click it in the Explorer to Reimport, pick another file, or turn on Auto-Reimport, which reimports it every time you save the file in Blender or whatever you use, for this session. Matching meshes get the new geometry and keep your colours, collision settings and anything you put under them, new meshes are added, and the model stays where you moved it. Each reimport uploads the file again, same as in Studio, so the meshes get new asset ids. (@chteau)
+- **Layered clothing from Studio-saved places fits in the 3D view.** Newer Studio saves a WrapLayer's and WrapTarget's cages as `CageMeshContent` and `ReferenceMeshContent` instead of the old `...Id` names, so the viewer and the avatar builder didn't find them and left the garment unfitted. Both read either name now.
+- **Selection boxes, spheres and handles fade like Studio, and variant textures sit right on balls, cylinders and corner wedges.** I measured both in real Studio. A see-through SelectionBox, SelectionSphere, Handles or ArcHandles was way too solid because we drew its back side too, now it's within 0.04 alpha of Studio on average (was 0.18). SelectionSphere is as wide as the part's smallest side like in Studio, it used to be way bigger, and its outline is the thick band Studio draws (from 0.8 stud inside the sphere to 0.2 outside, so a small one is a full disc) instead of a thin line, at the same brightness. A MaterialVariant on a ball, cylinder or corner wedge now starts and runs the way Studio lays it out instead of centred and mirrored, and the corner wedge's back slope isn't upside down anymore.
+- **Next-gen draggers hide the rest while you drag, and their arrows are Studio's size.** With the Next-Gen Draggers beta on, dragging a plane square, an arrow or a ring now leaves just that handle up, the held ring drawn whole, and the trackball hides all the rings, same as Studio. I read the arrows and squares straight off the adornments Studio draws them with: the arrows don't start at the part's surface, they start a fixed 0.7 handle units out of the pivot whatever the part's size, rotation or selection, so I fixed our gap and the shaft, head and square sizes to match.
+- **Check Avatar Item catches degenerate triangles and cages that don't fit.** Three of Studio's checks that only ran on Roblox's side work here now: degenerate triangles, mesh outside the outer cage, and outer cage too far from or inside the mesh. Same messages as Studio 0.748, same limits as Roblox's docs (65% outside, 0.6 studs, 30% inside), and with the Visualizing UGC Validation beta they draw where they failed like Studio does. I checked them against Studio on a real hat mesh and on Roblox's leather jacket with its cage pushed out by known amounts. The outside share and the max distance match. The inside share still comes out lower than Studio's, so that one can miss a fail Studio would give. Also fixed: Studio-saved layered items lost their cages here, and the cage UV check flagged real cages just because their vertices were in another order.
+- **The selection outline sits where Studio puts it among adornments again.** Since the adornment blending fix, handle adornments were drawn over the selection and hover outline. Now it's like Studio: the outline goes over depth-tested adornments, under AlwaysOnTop ones, and fades to a fifth where the part's edge is behind a part or an opaque adornment. The move/scale/rotate handles don't get covered by adornments behind them anymore either. I checked each case side by side in Studio.
+- **Big video uploads don't eat your RAM anymore.** Uploading a video used to load the whole file into memory, twice, so a 1 GB video took about 2 GB of RAM. Now the length and size are read straight off the file and the upload streams from disk: a 1 GB video peaks at 6 MB, same for a 3.5 GB one. Import 3D's images stream the same way.
+- **Credits for everyone whose stuff we ship.** There's a CREDITS.md now with every font, icon set, model source, data file and bundled program we use, who made it, the licence and what it's for, plus the people whose ideas we built on. Same list in the app under Help › About RbxNative, with links. Every package also carries a `licenses/` folder with the texts the fonts, Lucide, Twemoji and friends need to travel with, and Free kits cards show each model's actual artist instead of just Poly Haven.
+- **Orthographic cameras in ViewportFrames, checked.** With the Orthographic Camera beta on in Studio I put an orthographic Camera in a bunch of ViewportFrames, every mode and size, camera under the frame and in Workspace. Studio still draws them in perspective at the camera's FieldOfView, so ours already matched and now there's a test pinning it. Play's camera is the real client's, so the only Play camera left to do is Local Run's.
+- **Seeing where an avatar item check failed.** Turn on the Visualizing UGC Validation beta and clicking a finding in Check Avatar Item draws it on the item in the 3D view, same colours as Studio: the open edges of a mesh that isn't watertight, and the cage vertices whose UVs moved off the template. Checks Studio doesn't draw don't draw here either.
+- **MaterialVariant alpha modes (beta).** Turn on "MaterialVariant Alpha Mode" in Beta Features and a variant's `AlphaMode` works like Studio's beta of the same name. Overlay shows the part colour where the colour map is see-through, TintMask only tints where it's solid, and Transparency cuts the surface out below half alpha. Opaque looks like it always did. I measured each one in Studio side by side. The AlphaMode row shows in Properties with the beta on, and the value saves either way.
+- **`PyramidHandleAdornment` draws now.** It's live in Studio, so it's drawn next to the other handle adornments, with Sides (3 to 32), Size, Height, negative values, DoubleSided and AlwaysOnTop matching what Studio shows.
+- **Handle adornments blend and stack like Studio, and variant textures start where Studio starts them.** I measured both in real Studio. A see-through adornment matches it within 2 levels now (it was 36 off on average), an opaque white one shows 223 like Studio's unless it's AlwaysOnTop, lines fade faster like they do there, and images take their Color3 tint. Adornments hide each other by depth, AlwaysOnTop ones stack by ZIndex then distance, and ties go to the newer one. A MaterialVariant on a block or a wedge tiles from each face's corner with Studio's directions, top, bottom and slope included, so a texture lines up with the part's edge instead of its middle.
+- **Video uploads (beta).** Turn on "Video Uploads" in Beta Features and Import takes `.mp4` and `.mov` too (ribbon Import › Video, Model › Import Video…, or drop the file on the window). Before anything goes up I check what Roblox says it refuses (over 5 minutes, bigger than 4096×2160, 3.75 GB or more) and tell you the upload costs 2,000 Robux, which Studio doesn't. The video lands as a VideoFrame in the GUI you have selected, or in a new ScreenGui. If Roblox says no (account not ID-verified, too long, daily limit) you get that in plain words.
+- **Reimport and Auto-Reimport (beta).** Turn on "Auto-Reimport" in Beta Features and a model you bring in with Import 3D remembers its file, like Studio's beta. Right-click it in the Explorer to Reimport, pick another file, or turn on Auto-Reimport, which reimports it every time you save the file in Blender or whatever you use, for this session. Matching meshes get the new geometry and keep your colours, collision settings and anything you put under them, new meshes are added, and the model stays where you moved it. Each reimport uploads the file again, same as in Studio, so the meshes get new asset ids.
 - **Union, Negate, Intersect and Separate.** The Model tab has Studio's solid modeling tools now, with the same shortcuts (Ctrl+Shift+G / N / I / U, Ungroup moved to Ctrl+U like Studio). What we save is what current Studio saves, collision data included, so Studio opens our unions, can Separate them, and we Separate theirs.
 - **AI assistants can cut holes now.** `SubtractAsync`, `UnionAsync` and `IntersectAsync` work in edit scripts and through MCP, same as in Studio: you get a new union back and your parts stay put. The modeling guide teaches doorways, windows and arches with them, and when framing with parts is still the cheaper call.
-- **Studio's new camera and draggers (betas).** Turn on "New Studio Camera Controls" in Beta Features and the edit camera flies like Studio's beta: it eases up to speed and stops quick, the speed follows how far you are from what you're looking at (2.00x by default, right button + wheel changes it), the wheel zooms towards what's under the cursor, Alt + right drag dollies, and F glides in and frames the selection the way Studio does. Adaptive, FPS and Orbit are under the view cube. "Next-Gen Draggers" gives Move and Rotate Studio's new look: its colours, smaller handles, plane squares to drag along two axes, a view ring and a trackball. I measured all of it in Studio 0.748 with the betas on and off. (@chteau)
-- **A Command Bar script that selects something and moves the camera moves the view now.** `game.Selection:Set` in the same run as a `CurrentCamera.CFrame` or `Focus` write left the view where it was, because the selection change threw away everything else the run had changed (it also never made it to undo). Studio keeps the camera exactly where the script put it and never moves it for a selection, and so do we now. Also, a camera key held while something else takes the keyboard (click the Command Bar mid-flight, say) doesn't leave the camera flying on its own anymore. (@chteau)
+- **Studio's new camera and draggers (betas).** Turn on "New Studio Camera Controls" in Beta Features and the edit camera flies like Studio's beta: it eases up to speed and stops quick, the speed follows how far you are from what you're looking at (2.00x by default, right button + wheel changes it), the wheel zooms towards what's under the cursor, Alt + right drag dollies, and F glides in and frames the selection the way Studio does. Adaptive, FPS and Orbit are under the view cube. "Next-Gen Draggers" gives Move and Rotate Studio's new look: its colours, smaller handles, plane squares to drag along two axes, a view ring and a trackball. I measured all of it in Studio 0.748 with the betas on and off.
+- **A Command Bar script that selects something and moves the camera moves the view now.** `game.Selection:Set` in the same run as a `CurrentCamera.CFrame` or `Focus` write left the view where it was, because the selection change threw away everything else the run had changed (it also never made it to undo). Studio keeps the camera exactly where the script put it and never moves it for a selection, and so do we now. Also, a camera key held while something else takes the keyboard (click the Command Bar mid-flight, say) doesn't leave the camera flying on its own anymore.
 
 ## 2026-11-23
 
-- **Connecting Claude or another AI to RbxNative is a couple of clicks now.** Settings has an AI assistants page (also File › Connect an AI Assistant): the MCP server's status and switch, which clients are attached and their last call, Test connection, and copy-paste setup for Claude Code, Claude Desktop, Cursor, VS Code and any other stdio client, plus Add to Claude Desktop that merges the config for you. The MCP server isn't a beta anymore, it's a normal setting and on by default. (@chteau)
-- **Building skills for AI assistants.** Six guides the MCP server hands out (modeling, modular kits, colour, lighting, level design, importing), using Kenney's CC0 kits as the style reference, so an AI builds stuff that actually looks good. Every Luau snippet in them is run by a test so they work as written. (@chteau)
-- **Way lighter when you're not doing anything.** With the pointer resting on something at launch, hover fades kept restarting every frame and the whole window redrew nonstop (78% CPU on a big place in our test setup, 2.3% now). Undo steps, autosaves and the renderer hand-off also stopped copying the whole place every time: a copy went from 152 ms and +133 MB to 1.1 ms and +1.6 MB, so a long undo history on a big place doesn't eat GBs of RAM anymore. Selecting lots of stuff is faster too. (@chteau)
-- **Collaborators on other computers can reach your room again.** The quick tunnel for Team Presence died a few seconds after it opened, so only Studio on the same computer ever saw you. It stays up now. (@chteau)
-- **Asset cache doesn't hand out half-written files.** Two loads of the same asset at once could read each other's half-written cache entry, which showed up as a broken animation once in a while. (@chteau)
-- **An idle editor stays idle after a text field is cleared.** A search or filter field emptied by the app while you weren't typing in it (the Toolbox does it on every switch between Creator Store and Free kits) kept an invisible caret blinking, redrawing the whole window twice a second: about 14% CPU instead of 4% with nothing happening, until the Toolbox was closed. Fields only blink while they have focus now. (@chteau)
-- **Shareable bug repros from recorded playtests.** Right-click a session in the Playtests dock (or its "…") for Export repro…, which writes one `.rbxrepro` file with the recording, the place as it is now, the editor version and an optional note, and shows the file's size before you save. It says plainly that including the place shares all of it; a published place can be left out, and then only its id and a hash go in. File › Open, dropping the file on the editor or `rbxstudio file.rbxrepro` opens it read-only in a window of its own: the session is already shown on the timeline with its markers, its recorded errors, warnings, chat and marks are in Output with their times, and the sender's note is on top of the dock. A repro from another version, one without its place, or one whose place differs from your copy says so instead of failing, and one from a newer RbxNative tells you to update. Copy bug report (same menu, and on the repro's card) puts a short Markdown summary on the clipboard for Discord or GitHub: when, how long, players, deaths, errors and warnings with timestamps, and markers. The format is a plain zip with a versioned `repro.json`, see `docs/repro-format.md`. (@chteau)
-- **Pre-publish check.** View › Pre-publish Check lists what would go wrong once players join, grouped by rule: broken asset ids (malformed, empty where needed, or that Roblox says don't exist, checked with read-only requests and kept for the session, "not checked" when offline), deprecated API (`wait`/`spawn`/`delay`, `Instance.new(class, parent)`, `:connect`, `game.Workspace`, methods the API dump marks deprecated), unanchored parts that fall at start (counted per model), DataStore and MemoryStore calls outside `pcall`, MeshParts over Roblox's 20,000-triangle limit, unions over 10,000 triangles, more than 30,000 parts or 250,000 instances, streamed parts indexed without `WaitForChild`, plus everything the Security Audit finds. Click a row to open the script at the line or select the instance; Rules explains each one. Save/Publish to Roblox runs it first (Skip check, Review, Continue, and "Don't ask again for this place"). `rbxaudit --prepublish [--offline] [--json] place.rbxl` does the same for CI and exits 1 on errors. Rules and thresholds are in `docs/prepublish-check.md`. (@chteau)
-- **Free kits in the Toolbox.** The Toolbox has a Free kits tab next to Creator Store: CC0 model packs from Poly Haven with previews, open one, click a model to import it or tick up to 12 and import them in one go. Each one comes in as a Model named after it, scaled to studs, anchored, pivot on its base centre, with `Source`, `License` and `Author` attributes for the credit. Downloads are cached so a pack is only fetched once. Kenney packs work too but you download the zip yourself and hit Add pack (their site doesn't allow automated downloads), and a zip without a CC0 licence file is refused. Quaternius moved to its own non-CC0 licence and Poly Pizza needs an API key, so neither is listed. The MCP server gets `import_model` for the same thing (a local .glb/.gltf/.obj/.fbx or a kit model by id, at a position), and Edit-mode Luau has `Model:ScaleTo` and `Model:GetScale`. Kenney GLBs with their colormap next to them carry it on upload now, and meshes and SurfaceAppearance maps that Roblox's importer puts only in `MeshContent`/`ColorMapContent` show up in the viewport instead of grey boxes. (@chteau)
+- **Connecting Claude or another AI to RbxNative is a couple of clicks now.** Settings has an AI assistants page (also File › Connect an AI Assistant): the MCP server's status and switch, which clients are attached and their last call, Test connection, and copy-paste setup for Claude Code, Claude Desktop, Cursor, VS Code and any other stdio client, plus Add to Claude Desktop that merges the config for you. The MCP server isn't a beta anymore, it's a normal setting and on by default.
+- **Building skills for AI assistants.** Six guides the MCP server hands out (modeling, modular kits, colour, lighting, level design, importing), using Kenney's CC0 kits as the style reference, so an AI builds stuff that actually looks good. Every Luau snippet in them is run by a test so they work as written.
+- **Way lighter when you're not doing anything.** With the pointer resting on something at launch, hover fades kept restarting every frame and the whole window redrew nonstop (78% CPU on a big place in our test setup, 2.3% now). Undo steps, autosaves and the renderer hand-off also stopped copying the whole place every time: a copy went from 152 ms and +133 MB to 1.1 ms and +1.6 MB, so a long undo history on a big place doesn't eat GBs of RAM anymore. Selecting lots of stuff is faster too.
+- **Collaborators on other computers can reach your room again.** The quick tunnel for Team Presence died a few seconds after it opened, so only Studio on the same computer ever saw you. It stays up now.
+- **Asset cache doesn't hand out half-written files.** Two loads of the same asset at once could read each other's half-written cache entry, which showed up as a broken animation once in a while.
+- **An idle editor stays idle after a text field is cleared.** A search or filter field emptied by the app while you weren't typing in it (the Toolbox does it on every switch between Creator Store and Free kits) kept an invisible caret blinking, redrawing the whole window twice a second: about 14% CPU instead of 4% with nothing happening, until the Toolbox was closed. Fields only blink while they have focus now.
+- **Shareable bug repros from recorded playtests.** Right-click a session in the Playtests dock (or its "…") for Export repro…, which writes one `.rbxrepro` file with the recording, the place as it is now, the editor version and an optional note, and shows the file's size before you save. It says plainly that including the place shares all of it; a published place can be left out, and then only its id and a hash go in. File › Open, dropping the file on the editor or `rbxstudio file.rbxrepro` opens it read-only in a window of its own: the session is already shown on the timeline with its markers, its recorded errors, warnings, chat and marks are in Output with their times, and the sender's note is on top of the dock. A repro from another version, one without its place, or one whose place differs from your copy says so instead of failing, and one from a newer RbxNative tells you to update. Copy bug report (same menu, and on the repro's card) puts a short Markdown summary on the clipboard for Discord or GitHub: when, how long, players, deaths, errors and warnings with timestamps, and markers. The format is a plain zip with a versioned `repro.json`, see `docs/repro-format.md`.
+- **Pre-publish check.** View › Pre-publish Check lists what would go wrong once players join, grouped by rule: broken asset ids (malformed, empty where needed, or that Roblox says don't exist, checked with read-only requests and kept for the session, "not checked" when offline), deprecated API (`wait`/`spawn`/`delay`, `Instance.new(class, parent)`, `:connect`, `game.Workspace`, methods the API dump marks deprecated), unanchored parts that fall at start (counted per model), DataStore and MemoryStore calls outside `pcall`, MeshParts over Roblox's 20,000-triangle limit, unions over 10,000 triangles, more than 30,000 parts or 250,000 instances, streamed parts indexed without `WaitForChild`, plus everything the Security Audit finds. Click a row to open the script at the line or select the instance; Rules explains each one. Save/Publish to Roblox runs it first (Skip check, Review, Continue, and "Don't ask again for this place"). `rbxaudit --prepublish [--offline] [--json] place.rbxl` does the same for CI and exits 1 on errors. Rules and thresholds are in `docs/prepublish-check.md`.
+- **Free kits in the Toolbox.** The Toolbox has a Free kits tab next to Creator Store: CC0 model packs from Poly Haven with previews, open one, click a model to import it or tick up to 12 and import them in one go. Each one comes in as a Model named after it, scaled to studs, anchored, pivot on its base centre, with `Source`, `License` and `Author` attributes for the credit. Downloads are cached so a pack is only fetched once. Kenney packs work too but you download the zip yourself and hit Add pack (their site doesn't allow automated downloads), and a zip without a CC0 licence file is refused. Quaternius moved to its own non-CC0 licence and Poly Pizza needs an API key, so neither is listed. The MCP server gets `import_model` for the same thing (a local .glb/.gltf/.obj/.fbx or a kit model by id, at a position), and Edit-mode Luau has `Model:ScaleTo` and `Model:GetScale`. Kenney GLBs with their colormap next to them carry it on upload now, and meshes and SurfaceAppearance maps that Roblox's importer puts only in `MeshContent`/`ColorMapContent` show up in the viewport instead of grey boxes.
 
 ## 2026-11-21
 
-- **Roadmap caught up with Studio 0.748.** I went through everything that changed in the API dump since Oct 19 in real Studio, not just the dump. `HandleAdornment.DoubleSided` and `ExplorerIconContent` on Folder and Model actually work there. Capsule parts, the Bezier and Spring easing styles, `Lighting.LightAttenuationMode`, the colour LUT on `ColorCorrectionEffect`, the new `ImageCombineType` modes and `SerializationService` are in the dump but do nothing yet (a Capsule still draws and collides as a block in Studio). ROADMAP.md has the full table, Studio's Beta Features list as of today, and an item for each beta we don't mirror yet. Every beta was then switched on in Studio and tried: what each one does live, which ones got built (UI Particles, Orthographic Camera, Luau Exports) and why the rest didn't is in there too. (@chteau)
-- **Custom Explorer icons.** A Folder or Model with `ExplorerIconContent` set shows that image as its Explorer icon, like Studio does now. It's fitted into the icon square, folder colour tags don't recolour it (Studio's `IconTint` doesn't either), and until it's downloaded, or if it can't be, you get the normal class icon. Change it in Properties and the row updates right away. (@chteau)
-- **`DoubleSided` on handle adornments.** Box, sphere, cylinder, cone and image `HandleAdornment`s are single-sided by default now, like in Studio: a transparent box doesn't show its far side, standing inside one you don't see it at all, and a single-sided image only shows from the side its `LookVector` points to. Set `DoubleSided` and you get both sides back. Before, every adornment drew both sides no matter what. Selection boxes and `Handles` don't have the property and stay two-sided. (@chteau)
-- **Luau exports and cyclic requires (beta).** Turn on "Luau Exports and Cyclic Requires" in Beta Features and ModuleScripts can use `export local`, `export const` and `export function` like Studio's beta of the same name: the module hands back a table of what it exports, two modules that export can require each other, and reading an export of a module that's still loading errors the same way Studio does. Mixing `export` with a top-level `return` is a compile error, also like Studio. A ModuleScript that doesn't compile now fails like one that errors: its message goes to Output and `require` says "Requested module experienced an error while loading". (@chteau)
-- **Orthographic place cameras (beta).** Turn on "Orthographic Camera" in Beta Features and the 3D view follows `workspace.CurrentCamera` like Studio's beta does: set `ProjectionType` to Orthographic and the view goes flat over black, `OrthographicSize` 40 shows 40 studs top to bottom, and `OrthographicMode` picks the side it measures (width, diagonal or the longer side). Zooming with the wheel writes the size back, a place saved orthographic opens that way, and a script switching it back to Perspective switches the view back. (@chteau)
-- **UI particles (`ParticleEmitter2D`).** Put one under any GUI object and it emits like it does in Studio with the UI Particles beta on: in the 3D view's screen GUI, on the UI Editor canvas (live, not a still), and on BillboardGuis and SurfaceGuis. Every property is in: emission area and offset, angle and spread, speed, acceleration, drag, size, squash, colour, brightness, transparency, blend, rotation, LockedToParent, TimeScale and flipbooks, all checked against Studio 0.748 to the pixel where it could be. Particles draw right on top of their parent and under its children, follow the parent's rotation and UIScale, and get clipped by ClipsDescendants. Scripts can `Emit(n)` and `Clear()` from the Command Bar and plugins, and `Content.fromUri` works now so `TextureContent` can be set from a script. Turn on "UI Particles" in Beta Features to get it in the Explorer's insert list and the UI Editor's +, same as Studio. (@chteau)
+- **Roadmap caught up with Studio 0.748.** I went through everything that changed in the API dump since Oct 19 in real Studio, not just the dump. `HandleAdornment.DoubleSided` and `ExplorerIconContent` on Folder and Model actually work there. Capsule parts, the Bezier and Spring easing styles, `Lighting.LightAttenuationMode`, the colour LUT on `ColorCorrectionEffect`, the new `ImageCombineType` modes and `SerializationService` are in the dump but do nothing yet (a Capsule still draws and collides as a block in Studio). ROADMAP.md has the full table, Studio's Beta Features list as of today, and an item for each beta we don't mirror yet. Every beta was then switched on in Studio and tried: what each one does live, which ones got built (UI Particles, Orthographic Camera, Luau Exports) and why the rest didn't is in there too.
+- **Custom Explorer icons.** A Folder or Model with `ExplorerIconContent` set shows that image as its Explorer icon, like Studio does now. It's fitted into the icon square, folder colour tags don't recolour it (Studio's `IconTint` doesn't either), and until it's downloaded, or if it can't be, you get the normal class icon. Change it in Properties and the row updates right away.
+- **`DoubleSided` on handle adornments.** Box, sphere, cylinder, cone and image `HandleAdornment`s are single-sided by default now, like in Studio: a transparent box doesn't show its far side, standing inside one you don't see it at all, and a single-sided image only shows from the side its `LookVector` points to. Set `DoubleSided` and you get both sides back. Before, every adornment drew both sides no matter what. Selection boxes and `Handles` don't have the property and stay two-sided.
+- **Luau exports and cyclic requires (beta).** Turn on "Luau Exports and Cyclic Requires" in Beta Features and ModuleScripts can use `export local`, `export const` and `export function` like Studio's beta of the same name: the module hands back a table of what it exports, two modules that export can require each other, and reading an export of a module that's still loading errors the same way Studio does. Mixing `export` with a top-level `return` is a compile error, also like Studio. A ModuleScript that doesn't compile now fails like one that errors: its message goes to Output and `require` says "Requested module experienced an error while loading".
+- **Orthographic place cameras (beta).** Turn on "Orthographic Camera" in Beta Features and the 3D view follows `workspace.CurrentCamera` like Studio's beta does: set `ProjectionType` to Orthographic and the view goes flat over black, `OrthographicSize` 40 shows 40 studs top to bottom, and `OrthographicMode` picks the side it measures (width, diagonal or the longer side). Zooming with the wheel writes the size back, a place saved orthographic opens that way, and a script switching it back to Perspective switches the view back.
+- **UI particles (`ParticleEmitter2D`).** Put one under any GUI object and it emits like it does in Studio with the UI Particles beta on: in the 3D view's screen GUI, on the UI Editor canvas (live, not a still), and on BillboardGuis and SurfaceGuis. Every property is in: emission area and offset, angle and spread, speed, acceleration, drag, size, squash, colour, brightness, transparency, blend, rotation, LockedToParent, TimeScale and flipbooks, all checked against Studio 0.748 to the pixel where it could be. Particles draw right on top of their parent and under its children, follow the parent's rotation and UIScale, and get clipped by ClipsDescendants. Scripts can `Emit(n)` and `Clear()` from the Command Bar and plugins, and `Content.fromUri` works now so `TextureContent` can be set from a script. Turn on "UI Particles" in Beta Features to get it in the Explorer's insert list and the UI Editor's +, same as Studio.
 
 ## 2026-11-20
 
-- **Discord and bug reports one click away.** Home has a "Join the Discord" card above the account card, and the "RbxNative crashed last time" notice now has Report on GitHub (opens a new issue, attach the log from Open log) and Discord next to Open log and Copy. (@chteau)
+- **Discord and bug reports one click away.** Home has a "Join the Discord" card above the account card, and the "RbxNative crashed last time" notice now has Report on GitHub (opens a new issue, attach the log from Open log) and Discord next to Open log and Copy.
 
 ## 2026-11-19
 
-- **Opening a place on Windows on ARM without a GPU driver doesn't crash anymore.** In a Windows 11 VM on an Apple Silicon Mac (VMware Fusion) every place, templates too, killed RbxNative the moment the 3D view drew its first part, with nothing written anywhere. There's no DirectX 12 driver in that VM, so the 3D view runs on WARP (Microsoft's software renderer), and on ARM WARP's shader compiler blows its own stack on our surface shader. On WARP on ARM the local lights' shadows are now left out, which is what tips it over, so the place opens and draws (slowly, it's a CPU renderer). Lights still shine, they just don't cast shadows there. (@chteau)
-- **No GPU that can draw doesn't stop a place from opening.** When no adapter can build the 3D view (no driver at all, a GL-only driver, the renderer panicking while it builds), the place opens anyway: Explorer, Properties, scripts and saving all work, and the viewport says what it found and why it can't draw, with a hint about `WGPU_BACKEND`. Before, the place just failed to open, or the editor went down with it. (@chteau)
-- **Crash logs.** A crash now writes `crash-<time>.log` in the config folder's `logs` (panic message, where, backtrace, version, OS and architecture, the GPU in use and the last output), and on Windows a native crash leaves a note there too. The next launch shows "RbxNative crashed last time" with Open log, Copy and dismiss. On Windows, where there's no console, everything RbxNative prints also goes to a `session-<time>.log` beside them. The last 10 of each are kept, and anything that looks like a key, cookie or token is masked. `rbxview --gpu-probe <place>` lists every adapter and opens a place the way the editor does, for checking a machine. (@chteau)
+- **Opening a place on Windows on ARM without a GPU driver doesn't crash anymore.** In a Windows 11 VM on an Apple Silicon Mac (VMware Fusion) every place, templates too, killed RbxNative the moment the 3D view drew its first part, with nothing written anywhere. There's no DirectX 12 driver in that VM, so the 3D view runs on WARP (Microsoft's software renderer), and on ARM WARP's shader compiler blows its own stack on our surface shader. On WARP on ARM the local lights' shadows are now left out, which is what tips it over, so the place opens and draws (slowly, it's a CPU renderer). Lights still shine, they just don't cast shadows there.
+- **No GPU that can draw doesn't stop a place from opening.** When no adapter can build the 3D view (no driver at all, a GL-only driver, the renderer panicking while it builds), the place opens anyway: Explorer, Properties, scripts and saving all work, and the viewport says what it found and why it can't draw, with a hint about `WGPU_BACKEND`. Before, the place just failed to open, or the editor went down with it.
+- **Crash logs.** A crash now writes `crash-<time>.log` in the config folder's `logs` (panic message, where, backtrace, version, OS and architecture, the GPU in use and the last output), and on Windows a native crash leaves a note there too. The next launch shows "RbxNative crashed last time" with Open log, Copy and dismiss. On Windows, where there's no console, everything RbxNative prints also goes to a `session-<time>.log` beside them. The last 10 of each are kept, and anything that looks like a key, cookie or token is masked. `rbxview --gpu-probe <place>` lists every adapter and opens a place the way the editor does, for checking a machine.
 
 ## 2026-11-18
 
-- **Cloudflare rate limits and a dead ntfy.sh don't wreck Team Presence, Play or quitting anymore.** After a lot of relaunches trycloudflare started answering "quick tunnel provisioning failed with status 429" and every launch asked again, so it kept refusing for over an hour, and Play just failed with the raw cloudflared output. Now a 429 turns quick tunnels off for 5 min (doubling up to an hour if it keeps happening), remembered across launches and shared by Team Presence and Play, so nothing asks Cloudflare again before then. While the tunnel is off you keep hosting on 127.0.0.1, so Studio on the same computer still sees you, and the Collaborators panel says "Remote collaborators paused: Cloudflare is rate limiting this network, retrying in N min". Any other tunnel failure retries after 15 s, doubling up to 10 min, instead of tearing the room down every few seconds. Play says Cloudflare is rate limiting this network and when to try again. Quitting with ntfy.sh unreachable took over 3 s because it waited on the goodbye post, now it waits 300 ms at most and skips an extra lookup on the way out. (@chteau)
-- **Studio on the same computer stays on 127.0.0.1, even after RbxNative crashes, and goes easy on ntfy.sh.** Kill RbxNative (no goodbye) and relaunch it, and Studio went for the dead host's trycloudflare.com address, so a store install asked for permission to reach it and sat on "Can't reach the rbx-native host yet" while the new RbxNative was already up on 127.0.0.1. The loopback port now answers with an id of the RbxNative install and its announcements carry the same id, so Studio knows a leftover address from its own computer and keeps waiting on 127.0.0.1. A request still queued for a host Studio already left is dropped and asked again, which was the one 26 s rejoin in six. Studio also drained ntfy.sh's per-address budget (429s right after a few relaunches), and once that happened RbxNative couldn't even start hosting. Now the plugin doesn't touch ntfy at all while 127.0.0.1 answers, reads it every 5 to 30 s while it waits (was every 3 s), and holds off for the Retry-After or 30 s doubling to 5 min after a 429. RbxNative hosts on the loopback port even when ntfy refuses, and keeps retrying its announcement with backoff instead of tearing the tunnel down after three tries. The Team Presence plugin needs a new store release for this. (@chteau)
+- **Cloudflare rate limits and a dead ntfy.sh don't wreck Team Presence, Play or quitting anymore.** After a lot of relaunches trycloudflare started answering "quick tunnel provisioning failed with status 429" and every launch asked again, so it kept refusing for over an hour, and Play just failed with the raw cloudflared output. Now a 429 turns quick tunnels off for 5 min (doubling up to an hour if it keeps happening), remembered across launches and shared by Team Presence and Play, so nothing asks Cloudflare again before then. While the tunnel is off you keep hosting on 127.0.0.1, so Studio on the same computer still sees you, and the Collaborators panel says "Remote collaborators paused: Cloudflare is rate limiting this network, retrying in N min". Any other tunnel failure retries after 15 s, doubling up to 10 min, instead of tearing the room down every few seconds. Play says Cloudflare is rate limiting this network and when to try again. Quitting with ntfy.sh unreachable took over 3 s because it waited on the goodbye post, now it waits 300 ms at most and skips an extra lookup on the way out.
+- **Studio on the same computer stays on 127.0.0.1, even after RbxNative crashes, and goes easy on ntfy.sh.** Kill RbxNative (no goodbye) and relaunch it, and Studio went for the dead host's trycloudflare.com address, so a store install asked for permission to reach it and sat on "Can't reach the rbx-native host yet" while the new RbxNative was already up on 127.0.0.1. The loopback port now answers with an id of the RbxNative install and its announcements carry the same id, so Studio knows a leftover address from its own computer and keeps waiting on 127.0.0.1. A request still queued for a host Studio already left is dropped and asked again, which was the one 26 s rejoin in six. Studio also drained ntfy.sh's per-address budget (429s right after a few relaunches), and once that happened RbxNative couldn't even start hosting. Now the plugin doesn't touch ntfy at all while 127.0.0.1 answers, reads it every 5 to 30 s while it waits (was every 3 s), and holds off for the Retry-After or 30 s doubling to 5 min after a 429. RbxNative hosts on the loopback port even when ntfy refuses, and keeps retrying its announcement with backoff instead of tearing the tunnel down after three tries. The Team Presence plugin needs a new store release for this.
 - **A viewer on a GPU it was handed skips the out-of-memory walk.** The
   hidden editor behind Settings from Home builds on wgpu's no-op device,
   which never runs out of memory, so it now builds once at the starting
   quality rung instead of going through the step-down ladder meant for
-  a real GPU. (@chteau)
+  a real GPU.
 - **Docked tool panels stay put.** Collaborators, Terrain Editor, Toolbox
   and the other panels that start shut got dropped from their dock on
   launch, and the next settings save wrote them down as closed even
-  though you never closed them. They open where you left them now. (@chteau)
+  though you never closed them. They open where you left them now.
 
 ## 2026-11-17
 
-- **Studio sees you right away when you open the place in RbxNative.** On the same computer Studio said "Connected · 0 rbx-native" about 4 s after RbxNative opened, but you only showed up 10 to 30 s in. RbxNative joined its own room only after its tunnel was up and announced, and Studio doesn't need either of those. Now it joins on the loopback port as soon as the room is up, and the tunnel comes up in the background for collaborators on other computers. (@chteau)
-- **Team Presence starts when the key shows up late.** If the Keychain answered after launch, or you saved a key from Home with a place already open, Home got the key but Team Presence stayed on "sign in" until you restarted. Open editors now retry presence as soon as the key is there. (@chteau)
-- **Studio gets back to RbxNative in seconds, and stops asking.** Quit and reopen RbxNative and Studio's Team Presence plugin used to sit on "Waiting..." for up to a minute, then ask again whether it could reach a brand new trycloudflare.com address, so nobody at Studio meant no rejoin at all. RbxNative's own check that the new address existed made Cloudflare's DNS remember it as missing for a minute; it now asks Cloudflare's name servers directly, so the address goes out about 8 s after the tunnel starts. And with Studio on the same computer, the plugin now talks to RbxNative on 127.0.0.1, which Studio asks about once, so it reconnects by itself about 5 s after RbxNative opens, before the tunnel is even up. Someone in RbxNative on another computer is still reached through the tunnel, so Studio asks about that address each time they open RbxNative. Needs the updated plugin. (@chteau)
+- **Studio sees you right away when you open the place in RbxNative.** On the same computer Studio said "Connected · 0 rbx-native" about 4 s after RbxNative opened, but you only showed up 10 to 30 s in. RbxNative joined its own room only after its tunnel was up and announced, and Studio doesn't need either of those. Now it joins on the loopback port as soon as the room is up, and the tunnel comes up in the background for collaborators on other computers.
+- **Team Presence starts when the key shows up late.** If the Keychain answered after launch, or you saved a key from Home with a place already open, Home got the key but Team Presence stayed on "sign in" until you restarted. Open editors now retry presence as soon as the key is there.
+- **Studio gets back to RbxNative in seconds, and stops asking.** Quit and reopen RbxNative and Studio's Team Presence plugin used to sit on "Waiting..." for up to a minute, then ask again whether it could reach a brand new trycloudflare.com address, so nobody at Studio meant no rejoin at all. RbxNative's own check that the new address existed made Cloudflare's DNS remember it as missing for a minute; it now asks Cloudflare's name servers directly, so the address goes out about 8 s after the tunnel starts. And with Studio on the same computer, the plugin now talks to RbxNative on 127.0.0.1, which Studio asks about once, so it reconnects by itself about 5 s after RbxNative opens, before the tunnel is even up. Someone in RbxNative on another computer is still reached through the tunnel, so Studio asks about that address each time they open RbxNative. Needs the updated plugin.
 
 ## 2026-11-16
 
@@ -323,36 +333,36 @@
   ready state straight away while it checks again, the first Play says
   which sandbox it publishes to, F8 pressed with the Roblox menu open opens
   the panel once the menu closes on the Mac too, and the network popover's
-  name row goes away once a preset is saved or applied. (@chteau)
+  name row goes away once a preset is saved or applied.
 - **Windows: menus show over the running game, Save As opens centred.**
   Menus, context menus and popovers over the 3D view used to draw under
   the embedded Roblox window; they're now cut out of it while open. File
   dialogs open in the middle of the editor instead of the screen's corner,
   and killing the editor no longer leaves the embedded game running
-  without a window. (@chteau)
+  without a window.
 - **Low-memory GPUs step down until the place draws.** Running out of GPU
   memory now walks down smaller materials, lower quality levels and no
   shadows until the scene fits, instead of trying twice and leaving the
   3D view empty. Running out later (a quality change, a bigger window)
   rebuilds one step lower too, and picking a quality level by hand after
-  that rebuilds for real. (@chteau)
+  that rebuilds for real.
 - **A saved low quality is where the place starts.** Opening a place with
   Manual 1 saved used to build it at the top level first and walk down
   from there; now the first build is already at your level, and you can
   still pick a higher one later. Integrated GPUs also start with a 4096
   px shadow map instead of 8192, so a small card opens without GPU
-  errors in the log. (@chteau)
+  errors in the log.
 - **Windows opens places faster.** The DirectX 12 path now compiles its
   shaders with DXC built into the editor instead of the old FXC compiler,
   which spent most of the 20+ seconds a place took to open on a low-end
-  laptop. The log now says how long building the scene took. (@chteau)
+  laptop. The log now says how long building the scene took.
 - **Network simulation lets go of the WinDivert driver at Stop.** The
   driver used to keep running until the editor quit; now it's unloaded
   when Play stops and loaded again on the next shaped Play, still with
-  no second admin prompt. (@chteau)
+  no second admin prompt.
 - **File menu rows without the blank gaps.** Save to File, Save to Roblox,
   Publish to Roblox and Delete keep their bigger click target but now say
-  what they do on a second line instead of sitting in empty space. (@chteau)
+  what they do on a second line instead of sitting in empty space.
 - **Mac retest, round 4.** Updating from a build before the icon pack
   fix no longer swaps a Dark icon pack you had for Light just because the
   theme is light: an older settings file keeps the pack it stored. The Mac
@@ -361,7 +371,7 @@
   Network button and popover only say the first shaped Play asks for a
   password (Mac) or administrator approval (Windows) while it still will:
   not once the Mac helper is installed, not once this window's Windows
-  helper runs. (@chteau)
+  helper runs.
 
 ## 2026-11-15
 
@@ -380,17 +390,17 @@
   snapped plugin window stays a window, it doesn't dock), a plugin window
   stays above the editor when you click the editor, and it reopens
   exactly where it was instead of creeping up a few pixels each time.
-  (@chteau)
+ 
 - **Plugin windows: right edge, restart and tear-out spot.** Pushing a
   plugin window onto the editor's right edge by its title docks it now,
   same as the left edge (it used to need the window's middle over the
   editor). A plugin window left open when you quit comes back on the next
   launch, at the spot you left it, and a tab you tear out opens right
-  under the pointer instead of in the middle of the screen. (@chteau)
+  under the pointer instead of in the middle of the screen.
 - **Torn-out windows stay on screen.** A tab torn out near a screen edge
   opens fully inside that screen's work area, its title bar still under
   the pointer where there's room, and a window that was snapped or
-  maximized no longer hands that size to the next tear-out. (@chteau)
+  maximized no longer hands that size to the next tear-out.
 - **Plugin windows close with the editor.** Closing the editor used to
   leave a floating plugin window on screen, and RbxNative plus the presence
   tunnel kept running until you closed that too. Now the editor's plugin
@@ -401,14 +411,14 @@
   the bottom. If a plugin's window doesn't come back, check the
   plugin itself: Lemonade, for one, shuts its widget on every launch until
   you click "I'm ready" on its welcome card (its × only hides the card).
-  (@chteau)
+ 
 - **Snapped plugin windows tear out at their normal size, for real.**
   Maximize or snap a plugin window (Aero snap on Windows, Zoom or tiling on
   a Mac, your window manager's maximize on Linux), dock it, tear it out
   again and it could still come back that big, Linux and Mac hand over the
   big rect as if it was the normal one. Now a window that fills the screen's
   height or a quarter of it isn't remembered at all, so the next tear-out
-  opens at the last normal size. (@chteau)
+  opens at the last normal size.
 
 ## 2026-11-14
 
@@ -419,13 +429,13 @@
   `curl -fsSL https://rbxnative.chteau.bzh/install.sh | sh` on macOS and
   Linux, `irm https://rbxnative.chteau.bzh/install.ps1 | iex` on Windows.
   Both check the signed checksums and can `--uninstall`. Every kind of
-  install keeps updating itself, the AppImage included. (@chteau)
+  install keeps updating itself, the AppImage included.
 - **The program is called RbxNative.** `RbxNative.exe` on Windows,
   `RbxNative` in the Mac app, `rbxnative` on Linux (`rbxnative --mcp`
   works everywhere). A Linux 0.1.0 install that updates renames itself
-  and leaves `rbxstudio` as a link, so old shortcuts keep working. (@chteau)
+  and leaves `rbxstudio` as a link, so old shortcuts keep working.
 - **Release posts on Discord** carry the changelog, download links for
-  each OS and the install commands. (@chteau)
+  each OS and the install commands.
 - **Every plugin widget is its own dock.** The "Plugin Widgets" dock with its sub-tabs is gone. Each plugin's dock widget now gets its own tab, titled after the widget, that you can drag to any edge, tab with Explorer or Output, stack above or below another dock, or float. It opens where its `InitialDockState` says the first time, then remembers where you put it (per plugin and widget) across restarts. Closing it with its × just turns the widget off, so the plugin's toolbar button (or the command palette) brings it back in the same spot. Old saved layouts with the Plugin Widgets dock open fine, that dock is simply dropped.
 - **Team Create never just sits there.** If you turned presence on in Studio and RbxNative on a place that had no presence key saved yet, each side made its own key and they waited in two different rooms without a word. Now each editor posts a short fingerprint of its key next to the place, and both the plugin and the Collaborators panel say when the other side has a different one, plus what to do (Save to Roblox from Studio, reopen in RbxNative from My Games). With only Studio open the plugin now says it's waiting for someone in RbxNative because Studio can't host on its own, it tells you when it just made the place's key and you need to save it to Roblox, real errors show in red instead of grey, and the plugin opens its panel the first time so the switch isn't hidden behind a toolbar button.
 
@@ -482,13 +492,13 @@
   the Android back button opens the menu, the volume warning reads
   Roséline's own setting, and textures the CDN can't serve come from
   Roséline's copy of the client. Roséline's "Launching Roblox..." window
-  stays hidden while Play waits for the game. (@chteau)
+  stays hidden while Play waits for the game.
 - **Play when Sober can't join.** When Sober is waiting on an update for a
   new Roblox build, Play used to embed its "Gameplay Unavailable" box as if
   it were the game and sit there. Now Play stops within a few seconds and
   Output says Sober can't join games right now. Roblox closing before the
   game opens also stops Play straight away instead of waiting 90 seconds
-  for a window. (@chteau)
+  for a window.
 
 ## 2026-11-04
 
@@ -498,13 +508,13 @@
   textures, ImageLabel images, SurfaceAppearance maps, skyboxes and the
   rest). It reads the image from the asset cache when the place already
   loaded it, so no extra download. A decal id shows the size of the image
-  it points at. (@chteau)
+  it points at.
 - **Sound preview in Properties.** Like Studio, a Sound's `SoundId` opens
   onto a Preview row with a play/pause button and a bar that follows the
   sound. Drag the bar to jump around, pause keeps your spot. AudioPlayer
   gets the same on its `Asset`. It plays at the instance's Volume and
   changes nothing in the place. If the sound can't be fetched or decoded,
-  Output says why. (@chteau)
+  Output says why.
 - **Version History: search, date filter and local labels.** There's a
   search box now. It matches every word you type against the version
   number, the date (`2026-10`, `oct`), who saved it, its notes and its
@@ -513,60 +523,60 @@
   for a version, so the tag button on a row gives it a local label instead.
   Labels stay on this machine, per place, and the search finds them too.
   The search only sees the pages already loaded and says how many matched,
-  Load more goes further back. (@chteau)
+  Load more goes further back.
 - **Colour in Output, if you want it.** Studio Settings › Explorer &
   Output › Rich text colours makes Output draw a printed line's
   `<font color>`, `<b>`, `<u>` and `<s>` tags instead of showing them,
   same parser a `RichText` label uses. `<i>` gets stripped too, but our UI
   font has no italic face so it reads upright. Off by default since real
-  Studio prints the tags as typed (checked side by side). (@chteau)
+  Studio prints the tags as typed (checked side by side).
 - **Insert parts anchored.** A new switch in Studio Settings › Explorer
   (and the `⋯` next to the insert search) makes every Part or MeshPart you
   insert start Anchored: ribbon Part tiles, Insert Object, the Explorer's
   `+` and a lone part or mesh from the Toolbox. A Toolbox model's parts
   keep what its author set. Off by default, so inserts still fall like in
-  Studio. (@chteau)
+  Studio.
 - **Fullbright.** The Test tab's Fullbright tile (also in the Viewport
   panel's Camera section, and Alt+L, rebindable) lights the 3D view with
   flat light and no shadows, so you can actually see what you're building in a night place
   or a dark interior. It only changes how we draw, `Lighting` isn't
-  touched and nothing gets saved. (@chteau)
+  touched and nothing gets saved.
 - **Ctrl+Alt+click selects a locked part.** Locked parts still ignore a
   normal click like in Studio, but holding Ctrl+Alt (Cmd+Option on Mac)
   lets the click land on one without unlocking it. Studio treats
   Ctrl+Alt+click like Alt+click (it picks the part, not its model), and so
   does this, it just reaches locked parts too. Add Shift to add it to the
-  selection. (@chteau)
+  selection.
 - **Find in Place: search and replace in every script of the place.**
   Ctrl+Shift+F (Ctrl+Shift+H to replace) opens a dock that looks through
   every script, open or not, with match case, whole word and regex
   toggles, a Where filter on the script's name, and results grouped per
   script with a row per match. Replace All writes to the whole place as
   one step, so Ctrl+Z puts every script back, which Studio's own can't do
-  for closed ones. Works from any window, no open script needed. (@chteau)
+  for closed ones. Works from any window, no open script needed.
 - **Code folding in the script editor, remembered.** Functions, each
   if/elseif/else branch, loops, tables, multi-line comments and long strings
   get Studio's little triangle in the gutter, and collapsing one keeps its
   first and last line showing. Unlike Studio, the folds you collapsed come
   back when you reopen the script, per script on this machine. Find and Go
-  to Definition open a fold that hides what they jump to. (@chteau)
+  to Definition open a fold that hides what they jump to.
 - **Warning when a script indexes a name two siblings share.** If two
   children of Workspace are both called "Part", `workspace.Part` (and
   `["Part"]`, `:FindFirstChild("Part")`, `:WaitForChild("Part")`) gives
   you whichever comes first, and that changes when one is re-parented.
   Script Analysis and the editor now flag these as Loren warnings, even
-  without luau-lsp, and `loren doctor` lists them with file and line. (@chteau)
+  without luau-lsp, and `loren doctor` lists them with file and line.
 - **Search your installed plugins.** Manage Plugins now opens with the
   cursor in a search box on the Installed tab, so you can just start
   typing. It filters as you type by name, creator or kind (try "native"),
   shows how many match, and tells you when nothing does. Plugins you got
   from Popular plugins also show who made them now. Studio's own Plugin
-  Management window still has no search. (@chteau)
+  Management window still has no search.
 - **Plugins can copy to the clipboard.** `plugin:SetClipboard(text)` is a
   new rbx-native addition, like `PromptColor3`. It takes its argument the
   way Roblox's own string parameters do, so nil errors and a table warns
   then goes in through `tostring`. Studio doesn't have it, so a plugin made
-  for both should check for it first (see `docs/plugins.md`). (@chteau)
+  for both should check for it first (see `docs/plugins.md`).
 - **Export as FBX.** File > Export as FBX… (or right-click in the
   Explorer) saves the selection or the place as one binary FBX file, so
   it opens straight in Blender, Maya or Studio's 3D Importer. You get the
@@ -578,7 +588,7 @@
   group with one mesh per surface, since the importer greys out a mesh
   with several materials too. Neon comes out emissive and Transparency
   carries over.
-  (@chteau)
+ 
 
 ## 2026-11-03
 
@@ -586,32 +596,32 @@
   the script toolbar) runs StyLua on the open script, no install needed,
   as one undo step. It uses StyLua's own defaults with Luau syntax, so it
   matches what a Rojo project's StyLua gives you. Code that doesn't parse
-  is left alone and the status bar says which line is wrong. (@chteau)
+  is left alone and the status bar says which line is wrong.
 - **Command Bar: Luau highlighting and formatting.** The bar now uses the
   script editor's highlighting, and Shift+Alt+F formats what's in it
-  too. (@chteau)
+  too.
 - **A Command Bar run that changes nothing is no undo step.** Running a
   `print` used to push an empty step, so the next Ctrl+Z did nothing and
   the redo stack got wiped. A run now opens its step on its first change,
-  and one that only reads leaves the history alone. (@chteau)
+  and one that only reads leaves the history alone.
 - **Old Creator Store models get their meshes back.** A MeshPart saved
   around 2016 keeps its mesh under the old `MeshID` spelling, which Studio
   still reads but we dropped, so models like the Toolbox's "Tree" came in
   as plain boxes. `MeshID` now reads as `MeshId` when a place or model
-  loads. (@chteau)
+  loads.
 - **Input Actions: a new binding stays in its column.** Hitting + under
   Keyboard & Mouse, Gamepad or Touch used to drop the fresh binding into
   Other as "Unbound" since it has no key yet, so it looked like the click
   went somewhere else. It now sits in the column you added it from until
   you give it a key (or reopen the place, where an unbound one shows under
-  Other). (@chteau)
+  Other).
 - **Ribbon: no more dead tiles Studio doesn't have.** Team Test is gone
   from the Test tab (Studio's new ribbon dropped it too, and native Team
   Create is off the table anyway), and the UI tab's greyed Anchor, Align
   and Auto Scale are gone since Studio's UI tab never had them. The UI tab
   gets Studio's Style Editor tile instead, lit while the Style Editor is
   up. AdGui in the UI insert menu works now, Studio inserts one whether or
-  not the game has an ad unit yet. (@chteau)
+  not the game has an ad unit yet.
 - **Toolbox.** The ribbon's Toolbox tile (and View › Toolbox) opens a
   Creator Store dock like Studio's: search Models, Meshes, Images, Audio or
   Videos, an empty search lists the most popular, two-column cards with
@@ -622,7 +632,7 @@
   you're looking at, selected, one undo step. Assets with scripts ask you
   to review them and Cancel takes the asset back out. Search and
   thumbnails need no key, the download uses your Open Cloud key like the
-  MCP `insert_asset` tool. (@chteau)
+  MCP `insert_asset` tool.
 - **Command Bar matches Studio's on a few more things.** Checked side by
   side with Studio's own command bar on the same place:
   `BindableFunction`/`RemoteFunction` `OnInvoke` can yield now (it failed
@@ -635,7 +645,7 @@
   `BindableEvent:Fire` waits for the next resumption point when the place's
   `Workspace.SignalBehavior` is Deferred; `shared` exists, and `shared`,
   `_G` and plain globals carry over from one run to the next, with `_G` a
-  plain table like Roblox's. (@chteau)
+  plain table like Roblox's.
 - **Copy Path, Expand All, Collapse All in the Explorer.** Right-click a
   row for Copy Path (its Luau path, like `game.Workspace["my part"]`, one
   line per selected instance), Select Children, Expand All and Collapse
@@ -643,7 +653,7 @@
   the DevForum ([collapse all](https://devforum.roblox.com/t/ability-to-collapse-all-folds-in-explorer/69318),
   [copy path](https://devforum.roblox.com/t/ability-to-right-click-copy-path-of-an-instance/2839062)).
   One difference: Studio copies a keyword name as `.end`, which doesn't
-  parse, we bracket it. (@chteau)
+  parse, we bracket it.
 - **Updater hardening.** A download that stalls halfway can't hang the
   check forever anymore (every request ends within 20 minutes, and a
   package over 512 MiB is refused), Check now runs on its own thread
@@ -652,20 +662,20 @@
   doesn't wipe the first one's files (only stale leftovers get cleared).
   The Settings switch and the background check can't clobber each other's
   `updates.json` writes, and "What's new" only opens this repo's release
-  pages, since the release JSON isn't signed. (@chteau)
+  pages, since the release JSON isn't signed.
 - **Save as Template.** File › Save as Template… saves the open place as
   your own template, with a viewport shot, and Home's New row shows it
   next to Baseplate. Click it to start a new place from a copy,
   right-click to delete it. Asked for on the DevForum since 2019
   ([thread](https://devforum.roblox.com/t/allow-developers-to-save-places-as-studio-templates/241595)),
-  real Studio still doesn't have it. (@chteau)
+  real Studio still doesn't have it.
 - **No more BuilderSans-ExtraBold warning.** Roblox's own `BuilderSans.json`
   names faces (ExtraBold, and Regular/Bold too without a Studio install
   around) that no content package ships, so every launch logged a "does
   not contain the requested file" warning and put a row in Output. A
   native font file missing from its package is quiet now, and a face
   that's gone for good gets struck from its family so the text moves on to
-  the nearest face that does exist instead of the plain fallback. (@chteau)
+  the nearest face that does exist instead of the plain fallback.
 - **Keyring stays out of tests.** `RBX_NATIVE_KEYRING` picks where
   rbxstudio and rbxcloud keep credentials: `none` reads and writes nothing,
   `file:<path>` keeps them in a scratch JSON file (0600) so a test can save
@@ -674,7 +684,7 @@
   rbxstudio never use the OS keyring at all. The rbxstudio integration
   tests set it, `RBX_NO_KEYRING=1` still works as the old spelling, and
   rbxcloud plus the live probe share one lookup now, so the file store
-  works for them on every OS. (@chteau)
+  works for them on every OS.
 - **UGC + import fixes from a review pass.** Check Item on an eyebrow or
   eyelash FBX/glTF stopped claiming RBX_Leader and RBX_Follower were
   missing: the file reader never passed bone names along, so every file
@@ -684,7 +694,7 @@
   a stray folder called Handle. Import 3D decimating a .glb whose first
   buffer is an embedded data URI (no BIN chunk) no longer writes a broken
   file, and a mesh decimation can't get under 20k says that instead of
-  blaming an ASCII FBX. (@chteau)
+  blaming an ASCII FBX.
 - **Release dry run.** `gh workflow run release.yml --ref <branch> -f
   dry_run=true` builds all three platforms, packages, writes the license
   notices, signs and verifies `SHA256SUMS`, then keeps the packages as a
@@ -698,19 +708,19 @@
   Latest release the updater reads, Linux builds on Ubuntu 22.04 so the
   binary runs on glibc 2.35, the signing key file is removed even when
   signing fails, and macOS tar stops slipping `._` files into the bundle.
-  (@chteau)
+ 
 - **Copy Properties / Paste Properties.** Right-click something in the
   Explorer, Copy Properties, select other stuff, Paste Properties: every
   value their class also has gets pasted in one undo step. Works across
   places too, so you can carry a Lighting setup over. Position, scripts,
   ids, refs, tags and attributes stay put. Real Studio never had this,
-  [the DevForum asked](https://devforum.roblox.com/t/copy-properties-from-object/224274). (@chteau)
+  [the DevForum asked](https://devforum.roblox.com/t/copy-properties-from-object/224274).
 - **Cut-off binary files say so.** A `.rbxl`/`.rbxm` that ends partway
   through a chunk header used to fail with "input too short: expected at
   least 16 bytes, got 8", sizes from inside the chunk reader that say
   nothing about the file. Now it reads "the file is cut off: a chunk header
   needs 16 bytes but only 8 are left in the file", like a cut-off chunk body
-  already did. (@chteau)
+  already did.
 
 ## 2026-11-02
 
@@ -728,7 +738,7 @@
   inside, signs the checksums and publishes the release with this
   changelog as notes. Tested the whole loop on Linux against a fake
   releases server, a tampered package gets refused. The Windows and Mac
-  swaps are only tested as file logic so far. (@chteau)
+  swaps are only tested as file logic so far.
 
 - **Flatpak.** `packaging/flatpak/` builds rbx-native as
   `io.github.chteau.rbx_native.Editor`, offline and from source like Flathub
@@ -746,7 +756,7 @@
   sign-in isn't in this build, and Argon/Loren mention they can't see host
   tools. Every window carries the app id now too, so desktops match it to
   its launcher icon. The README there has the Flathub submission steps.
-  (@chteau)
+ 
 
 - **UGC validator, the rest.** Check Item now catches what Studio's Save
   to Roblox refuses before the spec pages do, in Studio's own words: stray
@@ -763,7 +773,7 @@
   Studio's importer instead of refusing it (OBJ, glTF, GLB, binary FBX),
   and on the same 21k sphere both land on exactly 20,000 triangles with
   the same bounding box. All of it checked side by side on about 50 test
-  items in real Studio, nothing published. (@chteau)
+  items in real Studio, nothing published.
 
 - **Popular plugins.** Manage Plugins has a Popular plugins tab now (also
   Plugins › Popular on the ribbon). It lists 43 free Creator Store plugins
@@ -783,7 +793,7 @@
   instead of just "Requested module experienced an error". Also fixed
   floating plugin windows ignoring clicks when another plugin has a
   CoreGui overlay up (Archimedes' Render did nothing with Resurface
-  installed). (@chteau)
+  installed).
 
 ## 2026-11-01
 
@@ -799,7 +809,7 @@
   It's Luau's own compiler and dumper (`crates/rbx_bytecode`) with the same
   dump flags `luau-compile` uses. Open it from Script › Bytecode.
   Idea from a [DevForum feature request](https://devforum.roblox.com/t/bytecodenative-code-viewer/4964517).
-  (@chteau)
+ 
 
 ## 2026-10-31
 
@@ -812,7 +822,7 @@
   when its new render lands, and the renderer sleeps unless images are still
   downloading. Same chat plugin, same place, release build on a real
   display: idle 14% CPU and 38 editor redraws a second before, ~2% and 0
-  after; with a status line ticking once a second, ~3% and 1 redraw. (@chteau)
+  after; with a status line ticking once a second, ~3% and 1 redraw.
 
 - **Plugin widgets draw like Studio.** Checked against real Studio with a
   chat style fixture (`examples/plugins/roblox/ChatWidget.lua`). A list
@@ -823,7 +833,7 @@
   by 8 px. The wheel scrolls the ScrollingFrame under the cursor by 100 px
   a notch and the bar thumb drags, both measured in Studio, and notches
   that land before the next render add up instead of getting dropped.
-  (@chteau)
+ 
 
 - **GUI text is as wide as Studio's.** Text was coming out ~3% narrow.
   I measured it in Studio (TextBounds and GetTextBoundsAsync, 7 fonts,
@@ -835,7 +845,7 @@
   shapes word by word and missed those, so they go through harfrust).
   All 728 strings now land within 1 px of Studio, 727 of them exactly
   (mean miss was 10.3 px, then 0.08). The chat fixture wraps on the same
-  words as Studio. (@chteau)
+  words as Studio.
 
 - **Typing in a widget TextBox works like Studio's.** The widget renderer
   draws the box being typed in itself now, so the text sits exactly where
@@ -852,16 +862,16 @@
   the text colour and blinks, ClearTextOnFocus still clears first, and
   undo, word jumps, copy/cut/paste are there. Checked side by side with
   Studio on the chat fixture, which has a multi line note box now.
-  (@chteau)
+ 
 
 - **A UICorner doesn't cut text anymore.** Studio draws a rounded label's
   or box's text right past its corners and edges, we were clipping it to
-  the rounded shape. (@chteau)
+  the rounded shape.
 
 - **Collaborators panel spacing.** One 8 px step for the edges, the gaps
   and the cards, the status sits under "Share my presence" instead of
   floating under the switch, and the scroll bar gets its own lane.
-  (@chteau)
+ 
 
 - **Publish as a new experience.** Publishing a file that isn't linked yet
   opens the game picker like before, but it now has a New experience
@@ -871,7 +881,7 @@
   (`universes/v1/universes/create`, what Studio's own publish calls), we
   name it, link the file and ask to publish like any picked game. If the
   name gets refused the experience still exists, so it links anyway and
-  Output says so. (@chteau)
+  Output says so.
 
 - **Game Settings does the Creator Hub only stuff now.** Icon, thumbnails
   (add and remove, up to 10), Playability (public or private) and Enable
@@ -883,18 +893,18 @@
   Going public needs Roblox's Maturity & Compliance Questionnaire first,
   that's what the 403 on `activate` was. So a private experience that
   hasn't done it shows that and a Creator Hub link instead of the switch,
-  same gate real Studio's Manage Audience runs. (@chteau)
+  same gate real Studio's Manage Audience runs.
 
 - **Game Settings catches the sign-in late.** Opened before the editor
   had read the Roblox sign-in from the keyring, it stayed on the signed
   out rows for good, bc nothing told it the session showed up. Now it
-  switches over once it lands. (@chteau)
+  switches over once it lands.
 
 - **Home's page head stops overlapping.** In the game picker the search
   slid under the owner dropdown and hid its arrow, and the dropdown's text
   sat higher than the search's. The search now makes room and narrows when
   the head is crowded, and dropdown text is centred like the other fields.
-  (@chteau)
+ 
 
 ## 2026-10-30
 
@@ -903,14 +913,14 @@
   or a Folder showed up in our viewport, but Studio draws nothing there, in
   edit or in Play. Now only Folders pass a GUI tree through, same as Studio,
   for ScreenGui, SurfaceGui and BillboardGui. Reported by @TouseefX in #294.
-  (@chteau)
+ 
 
 - **Play tells you when Roblox itself is turned down.** I couldn't hear
   anything in Play, turns out our launch was fine (Sober's stream plays,
   not muted, same as running Sober alone) but Roblox's own volume slider
   was at 10%, and Sober keeps that between runs. Play now drops a warning
   in Output when it's under 30% so you know to bump it in Esc › Settings.
-  (@chteau)
+ 
 
 - **Play follows a teleport instead of ending.** A game that sent the
   player to another server (TeleportService, a reserved server included)
@@ -918,7 +928,7 @@
   marks a leave that `Player.OnTeleport` started, the server it left goes
   quiet, and the editor waits for the player in the next server: the link,
   Output, Invite and the live Client/Server views carry on there. A real
-  leave still ends the Play. (@chteau)
+  leave still ends the Play.
 
 - **GUI from a hand-written place looks like Studio now.** A `.rbxlx` that
   leaves properties out got our own fallbacks, which were what Studio's
@@ -928,20 +938,20 @@
   defaults before the GUI is planned. That's grey (163,162,165), `Legacy`
   at `TextSize` 8, `ZIndexBehavior.Global`, a white scroll bar and so on.
   I saved a place of bare objects back out of Studio and every value
-  matched. (@chteau)
+  matched.
 - **Text is sized off each font's own metrics.** The em was a flat 1/1.2 of
   `TextSize`. I measured `GetTextSize` in Studio for eight families and the
   line box is the face's hhea ascent plus descent, so Arimo was drawing
   about 9% too small. `Legacy` is Arimo at 1.5 times the `TextSize`, which
-  is why "Click me" at 24 looked so much bigger in Studio. (@chteau)
+  is why "Click me" at 24 looked so much bigger in Studio.
 - **No top bar inset in the edit view.** We pushed every `ScreenGui` down
   36 px. Studio's edit view doesn't: `GetGuiInset()` reads 0 and a default
   screen sits at (0, 0). The running game does inset it, but that's the
-  real client in Play, not us. (@chteau)
+  real client in Play, not us.
 - **ScrollingFrame draws the line between the canvas and the bar.** Studio
   outlines the bar's strip with the frame's border, so you get a
   `BorderColor3` line at the window's edge. We only drew the thumb.
-  Screenshots in `docs/screenshots/gui-defaults/`. (@chteau)
+  Screenshots in `docs/screenshots/gui-defaults/`.
 
 - **MCP: build a place end to end, and play it on any keyboard.** Fixes
   from an agent that built and played a whole game through the MCP server.
@@ -967,7 +977,7 @@
   created after Play started, not by id: the X server gives a closed
   client's window id to the next one, so a Sober window still around when
   Play started could hide the new one until the 90 s wait ran out.
-  (@chteau)
+ 
 
 - **`require("./x")` works in Edit.** `execute_luau`, the command bar and
   plugins resolve require-by-string paths the way Roblox does: `./`,
@@ -992,7 +1002,7 @@
   `Nope is not a valid member of MeshPart "Workspace.Mesh"`.
   `character_navigation` waits for a character and its Humanoid like
   Studio's does, instead of failing at once, and a walk longer than 30 s
-  no longer times out on the way. (@chteau)
+  no longer times out on the way.
 
 - **Game Settings › Security has Allow Mesh / Image APIs.** It's the switch
   that lets a published game create `EditableMesh` and `EditableImage`;
@@ -1008,7 +1018,7 @@
   Terms of Use link are Studio's own strings. A group game greys it out
   unless you own the group, like Studio. Turned it on for the Play sandbox
   this way: the "EditableMesh is not accessible" errors went away in Play,
-  and real Studio's Security tab shows it on. (@chteau)
+  and real Studio's Security tab shows it on.
 
 - **Play takes places up to 150 MB.** The cap was 10 MiB because the place
   publishing OpenAPI spec says `x-roblox-size-limit: 10485760`. That number
@@ -1018,7 +1028,7 @@
   that now, and the error says 150 MB. The OpenArena port's 92.9 MB place
   got refused before this; it publishes fine. Heads up, Studio's own save
   limit is 100 MB, so a place between the two plays here but won't save
-  from Studio. (@chteau)
+  from Studio.
 
 ## 2026-10-29
 
@@ -1035,7 +1045,7 @@
   and lights no state. `GetParameter` returns the parameter's default
   before it is set. Adding a parameter with the Number/Bool/Trigger/Text
   buttons now works: clicking one used to wipe the typed name first.
-  (@chteau)
+ 
 
 - **Pseudo-localization preview and string extraction** (beta, behind
   File › Beta Features): a Pseudo-loc tile beside Show UI draws every GUI
@@ -1047,7 +1057,7 @@
   scripts set on `.Text`, which it writes into a `LocalizationTable` in
   Studio's own format as one undo step, skipping strings already in a
   table. Catching a layout that only fits English before a translator ever
-  sees the game is the point. (@chteau)
+  sees the game is the point.
 - **Performance heatmap totals and a model ranking (beta).** Behind
   File › Beta Features, the Viewport dock's Performance view gains Total
   and Physics. Total weighs every factor a part costs into one score:
@@ -1058,7 +1068,7 @@
   models, each row giving what drives it, its raw figures on hover, and a
   click that selects the model and frames it. The weights are a
   documented estimate for comparing parts of one place, not Roblox's own
-  costs. (@chteau)
+  costs.
 
 - **Module require graph (beta).** View › Require Graph, behind File ›
   Beta Features, draws every script and ModuleScript with an edge for
@@ -1070,7 +1080,7 @@
   `ServerScriptService` or `ServerStorage` (which fails at run time)
   amber, and a column beside the graph lists both, the unknown requires
   and the modules nothing requires. A box opens its script; an edge's
-  line badge opens the require. (@chteau)
+  line badge opens the require.
 
 ## 2026-10-28
 
@@ -1089,7 +1099,7 @@
   runs every minute (a systemd user timer, a launchd agent or a Task
   Scheduler task), removed when nothing is left. None of it has been sent
   to Roblox yet; the findings are in
-  `docs/research/update-planning-icon-api.md`. (@chteau)
+  `docs/research/update-planning-icon-api.md`.
 - **Co-editing with no rbx-native host, and a faster first sync**: the
   Worker relay now keeps the co-editing op log in its Durable Object
   storage, ciphertext only, so a team of Studio users can co-edit with
@@ -1100,7 +1110,7 @@
   instead of one request per 7 KB chunk: 12,000 parts went from 632 POSTs
   over 29 s to 16 POSTs, landing in the log in 2.3 s, measured against
   real Studio on a local relay. Numbers and the design are in
-  `docs/research/coedit-hostless.md`. (@chteau)
+  `docs/research/coedit-hostless.md`.
 - **Pre-alpha fixes**: skipping the API key wizard is remembered, so a
   launch without a key goes to Home (Manage key adds one later) and only
   `--setup` brings the wizard back. `--select` names an instance with a dot
@@ -1109,7 +1119,7 @@
   search takes its time budget as an argument, which stops its test failing
   on slow CI runners, and the Device Simulator's touch stand-in is split
   into four modules instead of one 1000-line script, behaving the same.
-  (@chteau)
+ 
 
 - **Alpha test builds**: a hand-dispatched `Test build` workflow builds
   `rbxstudio` in release for Windows, macOS (Apple Silicon) and Linux and
@@ -1119,7 +1129,7 @@
   binary also no longer reaches back into the checkout it was built from:
   the Tests dock's Loren runner read `vendor/loren` from the source tree,
   so Loren specs failed on any other machine; Loren's runner and specs now
-  ship inside the binary next to its project template. (@chteau)
+  ship inside the binary next to its project template.
 
 - **Device Simulator tells game scripts about the keyboard and the
   input**: during Play on a simulated phone or tablet, a game's scripts now
@@ -1129,7 +1139,7 @@
   does. On a simulated console `PreferredInput` reads `Gamepad`. Roblox's
   own menus still go by the real values. A second Play crashing GNOME
   Shell could not be reproduced under the same GNOME Shell and mutter
-  nested in Xephyr, so it stays open. (@chteau)
+  nested in Xephyr, so it stays open.
 - **Controller Emulator reaches the game**: the virtual pad did nothing in
   a Play, though Sober saw it. Sober drops a gamepad's input while its
   window doesn't have the keyboard focus, and using the emulator's window
@@ -1139,7 +1149,7 @@
   Windows the pad is now a ViGEmBus Xbox 360 or DualShock 4, through a
   `ViGEmClient.dll` you put next to the editor (not shipped, and not yet
   tried on Windows). `examples/gamepad_demo.rs` makes a place that logs
-  what a game script sees from the pad. (@chteau)
+  what a game script sees from the pad.
 - **The rest of the Animation Graph guesses, measured**: the runtime's
   last UNVERIFIED behaviours were measured in real Studio, and the runtime
   now matches them. A trigger is seen by exactly one step and reads true
@@ -1155,7 +1165,7 @@
   weightless. `studio_graph.rs` now checks against a committed text dump
   of Studio's numbers, so it runs without Studio. Found along the way, and
   not fixed: Studio ignores the `EntryState` our writer saves, so our state
-  machines play nothing there. (@chteau)
+  machines play nothing there.
 - **Animation Graphs play as real Studio does**: the guesses the graph
   runtime made where Roblox's docs are silent were measured in real Studio
   and fixed to match. RandomSequence now picks what Studio picks for the
@@ -1165,7 +1175,7 @@
   Priority Select with no Trigger plays nothing, a mask leaves out the
   joints it doesn't list, and a backwards trim holds its end frame. XML
   places now keep a state machine's entry state, which Studio saves as a
-  `__attrRef_EntryState` Ref. (@chteau)
+  `__attrRef_EntryState` Ref.
 - **Shortcuts survive an undo**: when an undo removed the thing a field
   was open on (Ctrl+Z after Generate in the Accessory Fitting Tool, with the
   new Accessory selected), the first Ctrl+Y did nothing until you clicked
@@ -1173,7 +1183,7 @@
   window, so shortcuts keep working. Slider rails use the track colour, so
   they show on dock and raised cards in every theme (the Animation panel's
   face sliders were invisible), and Face Preview no longer needs a raised
-  card to show its own. (@chteau)
+  card to show its own.
 - **Body hidden under layered clothing**: the body no longer pokes out
   from under layered clothing, like the grey patch between the legs of a
   blocky body in pants. The viewport hides what Roblox's own hidden surface
@@ -1182,7 +1192,7 @@
   fitting tool point at that data now (Roblox only hands it out with an
   API key), and bodies built from a player's packages keep theirs. Checked against Studio on the same jacket and pants: the
   garment outline is now within 0.07 of Studio's on the blocky bodies (was
-  0.12). (@chteau)
+  0.12).
 - **Check and upload avatar items**: Avatar › Check Item checks an
   Accessory, MeshPart, Model or a 3D file against Roblox's published
   Marketplace limits (triangles, textures, bone influences, size per type
@@ -1191,7 +1201,7 @@
   Avatar › Upload Item uploads the item as a Model through Open Cloud for
   free, spells out the Creator Hub fees first and opens the item there,
   since Roblox has no API for the paid avatar item step. The checks live in
-  a new `rbx_ugc` crate the fitting tool can reuse. (@chteau)
+  a new `rbx_ugc` crate the fitting tool can reuse.
 - **Accessory Fitting Tool**: Avatar › Accessory fits a mesh as a rigid
   accessory or layered clothing, tries it on preset bodies, your own
   avatar, animations, body scales and other items, then writes the
@@ -1201,14 +1211,14 @@
   draws, and follows `BindOffset` like Studio does. Eyebrows and eyelashes
   sit in the Accessory list like in Studio but get cages, since Studio
   won't save them rigid. Undo and redo never bring the preview back, and
-  undoing Generate puts the item back the way it was. (@chteau)
+  undoing Generate puts the item back the way it was.
 - **Dynamic heads**: the viewport now poses a dynamic head from its
   `FaceControls`, like Studio. Avatar › Face Preview gets a slider per FACS
   control, the 5 validation expressions in one click and the eye and mouth
   landmarks drawn on the face. Check Item knows a dynamic head and checks
   its 17 poses, facial actions, landmarks, emote size and the schema bits
   Studio wants, with the same verdicts as Studio's Save to Roblox on
-  Roblox's own head. (@chteau)
+  Roblox's own head.
 - **Auto-rig a Roblox model**: Auto-rig a mesh… takes a `.rbxm` or `.rbxmx`
   now, not just FBX, OBJ and glTF. Every MeshPart's mesh is fetched and
   fitted to its Size and CFrame like the viewport does it (plain Parts
@@ -1216,7 +1226,7 @@
   When all the parts share a texture, a SurfaceAppearance or a colour,
   the rig keeps it. An empty model, a model that's already rigged
   (Bones or Motor6Ds), one with unions, and meshes that won't download
-  each get a clear message in the toast and Output. (@chteau)
+  each get a clear message in the toast and Output.
 
 ## 2026-10-27
 
@@ -1228,7 +1238,7 @@
   it's a plain box. VertexColor only tints textured meshes now. Particle
   keypoint envelopes work too: each particle rolls once, so a bigger one
   is also more opaque, like in Studio. Every shape was checked against
-  Studio screenshots, all within about 2% silhouette diff. (@chteau)
+  Studio screenshots, all within about 2% silhouette diff.
 - **Editor leftovers from the E2E sweep**: Studio's own BuilderSans faces
   (ExtraBold included) now load from a Vinegar install on Linux, so the
   "BuilderSans-ExtraBold.otf does not contain the requested file" warning
@@ -1236,7 +1246,7 @@
   refused a file (a `.rbxm`, say) as a toast in the Animation Editor instead
   of failing quietly. The `RBX_STUDIO_SAVE_AS` docs now say what it does, one
   save at startup, and a test pins that `GetService("Players")` works on a
-  place without one. (@chteau)
+  place without one.
 - **CLI and file-format hardening**: a hostile binary file can't make us
   allocate gigabytes anymore, since chunk decompression stops at what the
   header declares (and a 1 GiB ceiling), and a cut-off file now says which
@@ -1245,7 +1255,7 @@
   prints usage and exits 0 in rbxdump, rbxlua, rbxcloud, rbxaudit and
   rbxmerge. `rbxdump --roundtrip` fills gaps like the editor's save does, so
   editor-saved files stop failing it, and `rbxlua --print-changes` only
-  lists what the script did, in the order it did it. (@chteau)
+  lists what the script did, in the order it did it.
 
 ## 2026-10-26
 
@@ -1257,7 +1267,7 @@
   steps to redo, saying why. If one dies mid-session the editor shows a
   bar offering to set it up again instead of failing quietly, and a
   refused `RBX_API_KEY` is only reported, since it'd win over a saved key
-  anyway. (@chteau)
+  anyway.
 - **Game Settings can turn Team Create on and off**: Basic Info has a
   Team Create switch now, where studio keeps it, saved with the rest on
   Save, plus who's in the place's live session right now (read again
@@ -1265,21 +1275,21 @@
   since Open Cloud has neither, and a refusal shows Roblox's own
   message. Signed out, the switch is greyed out with a tooltip saying
   where to sign in, like Home's Archive. Archive and Team Create share
-  one web helper for the sign-in and the CSRF retry. (@chteau)
+  one web helper for the sign-in and the CSRF retry.
 
 - **Home knows which of your games are archived**: Recent and My Games
   ask Roblox (public, no sign-in needed) and tag archived ones ARCHIVED.
   Recent's menu then offers Restore instead of Archive, like Studio's
   Archive tab does, and a row updates as soon as either goes through.
   Recent's search also finds a place by its linked game's name now, not
-  just the file name. (@chteau)
+  just the file name.
 
 - **Home's Archive says what went wrong once**: a refusal read "Roblox
   refused it: Roblox refused it (401): …", and a dropped connection got
   blamed on Roblox too. A 401, which is what Roblox answers when the stored
   sign-in has expired, now says to sign in again. Checked on a fresh
   throwaway experience: the endpoint and the CSRF retry hold up against
-  develop.roblox.com, and Recent's menu matches Studio's. (@chteau)
+  develop.roblox.com, and Recent's menu matches Studio's.
 - **Pre-1.0 render and format leftovers, checked in real Studio.** A water
   block from Studio's `FillBlock` drew as a sheet: its half-full rim pulled
   every side and the bottom in to the voxel centres. Water now fills its
@@ -1292,7 +1302,7 @@
   tag it doesn't know: Studio refuses the whole file when that name is a
   real property, and drops the tag itself when it loads the XML. FACS face
   curves in a saved CurveAnimation play in Studio on a dynamic head, same
-  values as ours. The rbx_xml serializer is split into modules. (@chteau)
+  values as ours. The rbx_xml serializer is split into modules.
 
 - **The Command Bar keeps your command after it runs**, like Studio's does,
   so you can run it again or tweak it. Checked in real Studio: the text
@@ -1301,7 +1311,7 @@
   the e2e sweep's scripting list (task/wait, attributes, `.Changed`,
   require, GetService making missing services, output before an error,
   late plugin listeners, `loadstring`/`getfenv`) was already fixed and
-  matches Studio. (@chteau)
+  matches Studio.
 - **Pre-1.0 editor cleanup.** Leftovers from the e2e sweep. A BillboardGui
   sized in pixels (`{0,200},{0,50}`) now stays 200x50 on screen at any
   distance like in Studio, it used to shrink as you backed off. Ctrl+Shift+P
@@ -1316,7 +1326,7 @@
   anymore. Failed settings, theme, accent and beta.json writes show up in
   Output instead of vanishing. `RBX_NO_KEYRING=1` keeps rbxstudio and
   rbxcloud away from the OS keyring (for test runs), and rbxcloud checks its
-  arguments before touching the keyring. (@chteau)
+  arguments before touching the keyring.
 - **Studio-saved files read and save right.** A CurveAnimation with a
   quaternion `RotationCurve` opened as an error; now it reads as Euler
   curves sampled the way Studio plays it (slerp, cubic tangents measured
@@ -1330,14 +1340,14 @@
   so terrain, attributes and shared strings read as garbage, and an
   `int` `TeamColor` turned the `.rbxl` we saved from it into a file Studio
   refused. Smooth terrain and saved CurveAnimations checked in real
-  Studio both ways. (@chteau)
+  Studio both ways.
 - **Archive on Home's Recent menu archives the experience like Studio.**
   It used to archive the start place as an asset through Open Cloud,
   which isn't what Studio does. Now it sends Studio's own call with your
   Roblox sign-in, so it needs you signed in (Settings > Account > Roblox
   sign-in in the editor); without that it's greyed out and the tooltip
   says where to sign in. It still asks first and shows Roblox's reason
-  if it says no. (@chteau)
+  if it says no.
 - **Avatar Settings saves the way Studio does.** Checked against a place
   Studio saved: a ticked empty row is just ticked with id 0 (we wrote -1),
   Tops and Bottoms tick every kind they cover and the id goes on the
@@ -1346,7 +1356,7 @@
   props left at 0, and the height boxes take up to 25 like Studio's even
   though the slider stops at 10. Heads up: Studio keeps these settings per
   experience and loads them over the place's, so edits here don't show in
-  Studio's dock for a published place. (@chteau)
+  Studio's dock for a published place.
 - **Command Bar and Output work like Studio's now.** Checked each one in
   real Studio first. The bar is multi-line: Enter adds a line, it grows to
   10 lines then scrolls, Ctrl+Enter runs, Ctrl+Up/Down walk the history and
@@ -1360,7 +1370,7 @@
   only closes it, the way Studio's start page does, so it can't open the
   place underneath anymore. A keychain read that never answers no longer
   keeps the splash up forever: startup gives up after 5 s and opens Home
-  with a note saying the key wasn't loaded. (@chteau)
+  with a note saying the key wasn't loaded.
 
 ## 2026-10-25
 
@@ -1372,17 +1382,17 @@
   `Source` as `ProtectedString`, `Tags` and the other blobs as
   `BinaryString`. Opening a file Studio 0.744 saved works now too: it
   stores `Tags` as a `SharedString` and we dropped them, so tagged parts
-  showed no tags. (@chteau)
+  showed no tags.
 - **UGC creator roadmap entry and research.** New `ROADMAP.md` item and
   `docs/research/ugc-creators/README.md` covering what Studio gives people
   who make avatar items, what rbx-native already has, what's missing and
-  what Roblox doesn't expose. Docs only. (@chteau)
+  what Roblox doesn't expose. Docs only.
 - **A splash screen at start-up.** A bare `rbxstudio` now opens a small
   window where the two halves of the logo spin in from far away and land
   on the README logo, in under a second, while the stored key loads.
   Home or the setup wizard opens as soon as both are done. Reduce Motion
   shows the finished logo straight away, and opening a place from the
-  command line skips it. (@chteau)
+  command line skips it.
 - **Recent on Home has an icon view and a menu per place.** A list/icons
   switch sits next to Recent (it sticks across restarts), and the icons
   show the linked game's thumbnail. Right click a place, or hit its `…`,
@@ -1393,7 +1403,7 @@
   Recent. A file that isn't linked to Roblox only gets Remove, the rest
   say why they're greyed out. Home also has a small footer now saying
   it's an unofficial community project, not affiliated with Roblox.
-  (@chteau)
+ 
 - **Avatar Settings dock.** Avatar › Settings (the orange guy with the
   gear, first on the tab like in Studio) opens Studio's Avatar Settings
   dock: General, Body, Clothing, Accessories and Movement down a sidebar,
@@ -1402,13 +1412,13 @@
   clothes and accessories, build ranges, limit bounds, collision, packs,
   clips, abilities). It edits the place's `AvatarSettings` rules directly,
   so every change is one undo step and gets saved with the place, older
-  twin properties kept in step the way Studio writes them. (@chteau)
+  twin properties kept in step the way Studio writes them.
 
 - **`AvatarSettings` stays hidden.** Studio never lists it in Explorer or
   offers it to insert, so we don't either, not even with every service
   shown. It's still in the place and saved as is. Services newer than our
   list (like `ConfigureServerService`) are hidden by their API dump tag
-  now instead of showing up as stray folders. (@chteau)
+  now instead of showing up as stray folders.
 - **The MCP server does everything Studio's does.** It serves real Studio's
   full 28-tool list with the same names and arguments, so a client or prompt
   made for Studio just works (the descriptions are our own). New: run Luau
@@ -1419,7 +1429,7 @@
   skills. The UI skills pick a style that fits the game instead of the usual
   dark card look, and the growth skills cover analytics, monetization,
   retention and promotion. The AI generation tools are listed but refuse,
-  since Roblox keeps that backend to Studio. (@chteau)
+  since Roblox keeps that backend to Studio.
 
 ## 2026-10-21
 
@@ -1429,19 +1439,19 @@
   closed ones to bring back, and opening a script, a GUI or a rig brings
   its editor back by itself. Which ones are closed sticks across
   restarts. The "+" also sits level with the tab labels again instead of
-  below them. (@chteau)
+  below them.
 
 - **`EnumItem` attributes work in scripts and the Attributes panel.**
   `GetAttribute` and `GetAttributes` used to give `nil` for one, and
   `SetAttribute(name, Enum.X.Y)` errored. Now they read and write the real
   item, so plugins and the command bar match Studio. The Attributes panel
   shows it as a dropdown of its enum's items, and editing any other
-  attribute on that instance no longer fails. (@chteau)
+  attribute on that instance no longer fails.
 
 - **`SurfaceAppearance.Color` tints the colour map only.** Where an
   `Overlay` map is clear, the part's own colour now shows as it is, like in
   Studio, instead of tinted too. An emissive face cut into a tinted pumpkin
-  glows white again, not orange. Exports bake it the same way. (@chteau)
+  glows white again, not orange. Exports bake it the same way.
 
 ## 2026-10-20
 
@@ -1484,7 +1494,7 @@
   functions. Each finding has a severity and opens its script scrolled to
   the line. The audit runs in the background, so a big place doesn't stall
   the editor. `rbxaudit place.rbxl` prints the same findings and exits 1 on
-  any high one. (@chteau)
+  any high one.
 
 - **Recorded playtests, replayed in Edit mode.** Play now records each
   player's root part and camera (10 Hz by default; Off/5/10/20 in the new
@@ -1501,7 +1511,7 @@
   new filled-quad path on the viewer's overlay layers. A reset is logged
   as a death only, not also as a 100-point hit, and a recording that
   can't be read stays in the list with the reason and a Delete button.
-  Studio has nothing like it. (@chteau)
+  Studio has nothing like it.
 
 - **Every place of a game in one window.** Roblox Studio edits one place
   per window; File › Open Game… (or a card's new "Open every place as one
@@ -1522,7 +1532,7 @@
   when shown again. Save All and Publish All report per place. A
   `.rbxlx` save now writes a string XML can't hold (Terrain's
   `PhysicsGrid`) as `BinaryString`; as text it made Studio refuse the file.
-  (@chteau)
+ 
 
 - **A built-in Luau test runner.** A place's TestEZ specs (ModuleScripts
   named `*.spec`/`*.test`) run headlessly in the command bar's sandbox,
@@ -1538,7 +1548,7 @@
   after each save; `.github/actions/rbxlua-test` runs it in CI. Script
   Analysis knows `describe`/`it`/`expect` now. `docs/testing.md` lists what
   the sandbox lacks (HTTP, data stores, RunService frames, physics) and how
-  each behaves. (@chteau)
+  each behaves.
 
 - **A Performance view for the place being edited.** The Viewport dock's
   new Performance section tints every part by what it costs: part
@@ -1552,7 +1562,7 @@
   and follow edits part by part. The first copy of the place goes over
   a few milliseconds per frame, so turning the view on never stalls the
   editor, and turning it off stops and joins the thread. Nothing is
-  written to the place. (@chteau)
+  written to the place.
 
 - **Select by query.** The Explorer's search field has a query mode (the
   `</>` toggle beside it): `Part where Material = Plastic and Anchored =
@@ -1563,7 +1573,7 @@
   selects them all, the viewport outlines them and one Properties edit
   changes every one as a single undo step. A query that doesn't parse says
   what and where, and a misspelt enum item suggests the closest one. The
-  Command Bar takes `:select <query>` too. (@chteau)
+  Command Bar takes `:select <query>` too.
 
 - **A Data Stores window.** File › Data Stores… (also on Home's ribbon
   and in the palette) browses and edits the experience's data stores
@@ -1573,14 +1583,14 @@
   sorted maps and queues. Every write is confirmed by name, live
   experiences need an explicit tick, a stale edit shows the newer copy
   instead of overwriting it, and a missing key permission names the scope
-  to add. (@chteau)
+  to add.
 
 - **Delete buttons are centred again, and a wrong icon name can no longer
   hide.** Several Delete buttons asked for a `trash-2` icon the kit's
   catalogue doesn't have, which drew nothing but kept its space, pushing
   the label off centre. They use `trash` now; a debug build asserts every
   icon it draws exists, and a test checks every icon name written in the
-  editor's source. (@chteau)
+  editor's source.
 
 - **Editor layers and 3D notes.** A Layers dock (View › Layers) groups
   instances into named, coloured layers, assigned from the dock, the
@@ -1596,7 +1606,7 @@
   merge, while who hides what stays in each user's own editor data.
   Save/Publish to Roblox upload a copy without them (a Studio Settings
   toggle, on by default), and File › Export Clean Copy… writes one to
-  disk. (@chteau)
+  disk.
 
 - **Loren, by fabi, as the optional built-in framework.** rbx-native now
   ships [Loren](https://github.com/fabideveloper/Loren-Framework), fabi's
@@ -1613,7 +1623,7 @@
   boot order with their dependencies, cycles and Loren's own "Did you
   mean" checks. Loren's 1,061 unit specs run in the Luau sandbox as a
   test, and one measured speed-up to its Codec is kept as a patch to
-  offer upstream. Thanks, fabi. (@chteau)
+  offer upstream. Thanks, fabi.
 
 ## 2026-10-19
 
@@ -1626,24 +1636,24 @@
   strength and tint. A part `shape` this build does not know says so once
   in Output instead of silently drawing as a block. The orthographic
   `Camera` properties, `UIBlur` and `ParticleEmitter2D` are in the dump
-  but Studio does nothing with them yet, so they stay planned. (@chteau)
+  but Studio does nothing with them yet, so they stay planned.
 
 - **Two tests no longer collide when suites run side by side.** The
   viewer's XML sniffing test and the graph probe's save test wrote a fixed
   file in the system temp directory, so two concurrent runs could delete
-  each other's file mid-test; the names are now per process. (@chteau)
+  each other's file mid-test; the names are now per process.
 
 - **rbxmerge no longer pairs unrelated new instances.** Two parts added
   independently on each side of a merge both carried the all-zero
   `UniqueId` our binary writer gives script- and editor-created instances,
   so the merge treated them as one and reported a spurious conflict. An
-  all-zero id now counts as no identity. (@chteau)
+  all-zero id now counts as no identity.
 
 - **Input Actions bindings get Studio's default Deadzone, and corrupt
   terrain is rejected cleanly.** A binding added from the dock now starts
   at `0.1, 1` like Studio's, instead of an empty field that saved nothing;
   a terrain blob with an out-of-range chunk key is refused as malformed
-  instead of panicking in debug builds. (@chteau)
+  instead of panicking in debug builds.
 
 - **File › New, File › Open…, recovered places, and no more lost work on
   close.** New (Ctrl+N) makes a Baseplate place and Open… (Ctrl+O) picks a
@@ -1654,7 +1664,7 @@
   Fixed on the way: the titlebar X and the window manager's close dropped
   unsaved work without asking, one Ctrl+Z could undo two Properties edits
   after a selection change mid-drag, Save As to `Place.RBXLX` wrote binary,
-  and autosave kept the old name after Save As. (@chteau)
+  and autosave kept the old name after Save As.
 
 - **Every ribbon tile does something or says why it can't.** Material,
   Color, Lock and Anchor apply to the selection in one undo step (locked
@@ -1665,7 +1675,7 @@
   creators' assets and Team Create need Roblox's own servers. Beta Features'
   Reset page works, and Argon's never-read Live Hydrate setting is gone.
   Also fixed: a Properties dropdown didn't refresh when its value changed
-  from elsewhere, such as an undo. (@chteau)
+  from elsewhere, such as an undo.
 
 - **The Command Bar runs real scripts.** It now yields: `task.wait`,
   `spawn`, `delay` and friends resume on later frames with the editor still
@@ -1677,7 +1687,7 @@
   error is kept, errors name the script rather than a Rust file, Up/Down
   walk the history, and a run is one undo step even across frames. Plugin
   `Changed` now names the property by its API name, and late listeners no
-  longer receive changes made before they connected. (@chteau)
+  longer receive changes made before they connected.
 
 - **Input action manager.** A new Input Actions dock (View menu and Home
   ribbon) lays out the place's `InputContext`s, `InputAction`s and
@@ -1686,7 +1696,7 @@
   and has a Check mode that flags missing device coverage, duplicate
   bindings and properties the action's type ignores. Built from the API
   dump's classes and checked against a place saved by real Studio, since
-  the Input Action System has no visual editor of its own yet. (@chteau)
+  the Input Action System has no visual editor of its own yet.
 
 ## 2026-10-18
 
@@ -1701,7 +1711,7 @@
   reparenting, renames and script text, between rbx-native editors and
   with Studio through the plugin's Co-edit toggle. Remote edits are undo
   steps of their own, concurrent script edits merge (conflicts kept side
-  by side), and a late joiner catches up from the relay's log. (@chteau)
+  by side), and a late joiner catches up from the relay's log.
 
 - **Branch and merge place files.** A three-way merge of place DOMs
   (`rbx_dom::merge`), matching instances by `UniqueId` and merging every
@@ -1709,7 +1719,7 @@
   conflicts instead of conflict markers. `rbxmerge` plugs it into git as a
   merge driver, and File › Merge Place… plus a resolver window in the
   editor settle what it could not, because a place here is a local file
-  that people branch like any other. (@chteau)
+  that people branch like any other.
 
 ## 2026-10-17
 
@@ -1720,7 +1730,7 @@
   administrator password and uses pf's dummynet, with jitter spread over
   several pipes since dummynet has none. Neither has run on a real
   Windows PC or Mac yet; the research note has a test checklist for
-  each. (@chteau)
+  each.
 - **Device Simulator: keyboard cover, Android back button and display
   scaling.** The Device menu can show an on-screen keyboard over the
   simulated screen, drawn like the iPhone's, the iPad's or Gboard with
@@ -1740,7 +1750,7 @@
   `TouchEnabled`, `MouseEnabled`, `KeyboardEnabled` and `PreferredInput`.
   Dragging over the world turns the camera, as a finger does. Scrolling
   the editor's panels during Play no longer zooms the game.
-  (@chteau)
+ 
 - **Server Authority places are supported in the editor.** Setting
   `Workspace.AuthorityMode` to `Server` in the Properties panel now also
   enables the five properties Studio sets with it (`NextGenerationReplication`,
@@ -1751,7 +1761,7 @@
   instances will not replicate (past the first 64, names or string values over
   50 characters), and Play writes one Output line saying that prediction and
   rollback run in the real client and server. The sandbox's mirror now says
-  when an instance an edit targets may simply be streamed out. (@chteau)
+  when an instance an edit targets may simply be streamed out.
 - **Controller Emulator.** Test › Controller opens Studio's emulator for
   a Generic Gamepad, PS4, PS5, Xbox or Generic Handheld: click and drag
   the drawn pad, or drive it from the keyboard with per-device mappings
@@ -1759,7 +1769,7 @@
   real virtual controller through Linux's uinput, with the ids and layout
   the matching kernel driver gives the genuine pad, while the window is
   open during Play, and lets Sober see it for that session. Whether Sober
-  picks it up is not yet live-tested. (@chteau)
+  picks it up is not yet live-tested.
 - **Device Simulator.** The Test ribbon's Device menu previews a phone,
   tablet, desktop, console or headset screen: the 3D view letterboxes to
   the device in a bezel and lays every `ScreenGui` out at its logical size,
@@ -1767,7 +1777,7 @@
   Rotate swaps the orientation. In Play the embedded client takes the
   device's size at 1:1, so `ViewportSize` is genuinely the device's, and
   Sober starts in touch or console mode to match, not yet live-tested.
-  Pixel density is not simulated: Sober has no way to report one. (@chteau)
+  Pixel density is not simulated: Sober has no way to report one.
 - **Play: Network Simulator.** A Network tile in the Test ribbon opens a
   "Network simulation" popover shaped like Studio's: a Preset menu with
   Studio's five built-ins (Ideal Fiber to Bad Connection (3G)) and saved
@@ -1781,7 +1791,7 @@
   is Off rather than Studio's Ideal Fiber, since the test server is
   already across the internet. Anything missing (namespaces turned off, no
   `tc`) falls back to an unshaped launch with the reason in Output;
-  Windows and macOS say what they would need. (@chteau)
+  Windows and macOS say what they would need.
 
 ## 2026-10-16
 
@@ -1793,7 +1803,7 @@
   leaves early. Reduce motion (the desktop setting or the View menu)
   restores the instant switch. GPUI has no property transitions, so this
   lives in a small marked patch to the vendored GPUI (`vendor/README.md`)
-  rather than at each of the 140-odd call sites. (@chteau)
+  rather than at each of the 140-odd call sites.
 - **Plugins: edits from timers can be undone.** Changes a plugin makes on
   its own, from `task.delay`, `Heartbeat`, or a selection or change
   handler, used to reach the place with no undo step, so Ctrl+Z skipped
@@ -1821,7 +1831,7 @@
   `utf8.graphemes`, int16 vectors, the `FindPartOnRay` family, …). Images
   in plugin GUIs now appear once they finish downloading. Two plugins still
   fail: one depends on script start order, the other needs its own GUI kit
-  in the place. (@chteau)
+  in the place.
 
 ## 2026-10-15
 
@@ -1851,7 +1861,7 @@
   in Studio), and `typeof` names signals `RBXScriptSignal`. A Luau
   rbx-native plugin without `dom.write` can no longer edit the place.
   The colour pickers no longer trip a debug-build panic on duplicate
-  swatches. (@chteau)
+  swatches.
 - **Plugins.** Real Roblox Studio plugins now run inside the editor: the
   `.lua`/`.rbxm`/`.rbxmx` files in rbx-native's plugins folder and in
   Studio's own Plugins folder (the Vinegar prefix on Linux) each get a
@@ -1873,13 +1883,13 @@
   gaps the Command Bar shares, now closed: `Font.new` takes
   `Enum.FontWeight`/`Enum.FontStyle` items, `UDim2.new` takes two `UDim`s,
   an object property can be cleared with `nil`, a new `Handles` shows
-  every face, and `Vector3.FromNormalId`/`FromAxis` exist. (@chteau)
+  every face, and `Vector3.FromNormalId`/`FromAxis` exist.
 - **Game-printed tables as trees in the Output.** During Play, a table a
   game script prints or warns opens as the same expandable tree as a Command Bar
   print, and the row names the script and line that printed it (Show
   Source), which a click opens. Play inserts a `print`/`warn` stand-in at the
   start of each game script in the published copy, on the first line, so
-  line numbers stay as written. (@chteau)
+  line numbers stay as written.
 
 ## 2026-10-14
 
@@ -1894,7 +1904,7 @@
   product goes to the game's `BindReceiptHandler` or `ProcessReceipt` with
   a `DEV-` receipt, and every `…PurchaseFinished` signal fires as in Studio.
   An id with nothing behind it shows Roblox's Error view.
-  (@chteau)
+ 
 
 - **Output: context filter, Show Context/Source, an Info kind and
   expandable tables.** Now that Play messages carry a Server or Client
@@ -1904,7 +1914,7 @@
   from the game get their own blue Info kind and filter bucket. A table
   printed from the Command Bar shows as a tree you can open and close, as
   in Studio. Show Tables Expanded by Default, Show Memory Address for
-  Expandable Tables and Log Mode control it. (@chteau)
+  Expandable Tables and Log Mode control it.
 
 ## 2026-10-13
 
@@ -1915,7 +1925,7 @@
   fonts and name the interface's and the code's families in `theme.json`.
   The 3D view's overlays (selection and hover boxes, guides, markers, the
   orientation sphere, readouts) are `viewport_*` colour tokens a theme
-  can change. (@chteau)
+  can change.
 
 - **Classic Baseplate and Flat Terrain on Home.** Home's New row now has
   Studio's three plain templates. Each new place matches what real
@@ -1924,7 +1934,7 @@
   is the studded 512-stud floor under the old flat lighting, with no
   spawn; Flat Terrain is a 2048×2048 plain of grass voxels, 64 studs
   deep, with its top at y = 8.
-  (@chteau)
+ 
 
 - **A Game Settings dialog.** Open it from Home › Game Settings or from
   File. It has Studio's tabs and edits the linked experience's settings
@@ -1938,7 +1948,7 @@
   - Genre, thumbnails, collaborators, paid access, localization and the
     live avatar settings are listed with the reason they are out of
     reach, rather than offered and silently dropped.
-  (@chteau)
+ 
 
 - **Light no longer leans on a dark ground anywhere in the chrome.**
   Appearance › Theme's three cards now draw each mini window from that
@@ -1949,7 +1959,7 @@
   or `high-contrast` installs under its owner's name. The literals left
   (Dashboard screenshots, shadows, the picker's thumb, the Baseplate
   thumbnail, viewport overlays) don't sit on the chrome's ground.
-  (@chteau)
+ 
 
 - **A joint gizmo for posing.** Selecting a limb of a posed rig now puts
   Move or Rotate handles on its joint, the shoulder or hip it turns
@@ -1957,7 +1967,7 @@
   Editor draws its own. `R` switches between the two, as in Studio.
   `Motor6D` and `AnimationConstraint` rigs work alike. The joint's pivot
   is only lent to the handles while they are read, so the part's own
-  `PivotOffset` is no longer rewritten in the document. (@chteau)
+  `PivotOffset` is no longer rewritten in the document.
 
 - **Published animations play back by AnimationId.** The roadmap feared
   a separate, undocumented format behind a published animation; there is
@@ -1971,7 +1981,7 @@
   downloads afresh, so an animation its owner has overwritten under the
   same id plays as it is now; the shared asset cache keeps the latest
   copy, replaced whenever the download differs, and plays it offline.
-  (@chteau)
+ 
 - **Auto-rigged cages checked against a real upload.** WomanBody13,
   auto-rigged with smooth bends and published (model 134707049711522),
   came back from Roblox's importer with a `<Part>WrapTarget` on each of
@@ -1980,7 +1990,7 @@
   Studio, the body wore the free Denim Jacket and Cargo Pants: the jacket
   follows the slim torso and the T-posed arms, where on a stock blocky R15
   beside it the same jacket balloons. The publish test now builds its
-  stand-in upload in that same shape. (@chteau)
+  stand-in upload in that same shape.
 - **Auto-rigged bodies get outer cages.** The auto-rigger now bends
   Roblox's own Mannequin cages onto the fit and uploads each one as
   `<Part>_OuterCage` beside its part, so layered clothing has a cage to
@@ -1991,7 +2001,7 @@
   `WrapTarget`s Roblox makes come across onto the rig, and an upload
   refused because of its cages is sent again without them. The cages are
   downloaded anonymously, not shipped. A refused key now says the key has
-  expired instead of blaming its permissions. (@chteau)
+  expired instead of blaming its permissions.
 
 ## 2026-10-12
 
@@ -2001,7 +2011,7 @@
   showing a faded `SOON` row. A field takes only a level between its
   neighbours, the reset arrow brings back the tuned ends, and the choice
   is kept in `settings.json`. The defaults render exactly as before.
-  (@chteau)
+ 
 
 ## 2026-10-11
 
@@ -2013,7 +2023,7 @@
   previewed before upload, its joints can be adjusted, and Publish
   uploads it through Open Cloud. The viewer now draws skinned meshes,
   and a new skeleton view shows the rig's bones the way Blender does.
-  (@chteau)
+ 
 - **Animation Editor.** A fourth document tab (Avatar › Animation), laid
   out like Blender's Animation workspace: the 3D view with a side panel,
   a dope sheet of the rig's joints under it, and a playback bar. Key
@@ -2030,7 +2040,7 @@
   RoMixamo's clips), and by `AnimationId`. A second tab authors and
   previews Animation Graphs natively: state machines, blends, layers,
   masks, one-shots and Luau-subset expressions over live parameters.
-  (@chteau)
+ 
 - **Animation Editor: IK, curves, faces, and the rig on its own stage.**
   - **IK**: posing with IK (Body Part or Full Body, with pinned parts).
   - **Curve Editor**: per-channel curves with tangent handles and
@@ -2044,7 +2054,7 @@
     defaults. Tied transitions are picked at random as Roblox does,
     blends phase-sync, and each node shows its live weight while
     previewing.
-  (@chteau)
+ 
 
 ## 2026-10-09
 
@@ -2075,7 +2085,7 @@
   and face. Not applied: cage deformation (the mood and FaceControls
   poses play since, see 0.4.1). Keys need `legacy-asset:manage` (all experiences) for clothing and
   makeup the anonymous route refuses; assets the key's account does not
-  own may stay undownloadable. (@chteau)
+  own may stay undownloadable.
 
 - **Insert a rig.** Avatar › Rig Builder (also Model › Insert Rig… and the
   command palette) opens a dialog to insert an R6 or R15 character
@@ -2093,7 +2103,7 @@
   worn asset that is not applied is named in Output; the rig's
   `HumanoidDescription` records the avatar's asset ids and colours; the
   Mannequin carries the reference's `Bone`s and socket friction; classic
-  heads carry the face `Decal`. (@chteau)
+  heads carry the face `Decal`.
 - **Classic clothing draws.** Shirts, pants and T-shirts on a rig (and in
   any place) now show in the viewport: R6 limbs wear the template's cuts
   as decals, R15 limbs are re-mapped onto the same template and composited
@@ -2103,10 +2113,10 @@
   refuses is named in Output, and the limb keeps its body colour. A T-shirt
   is a centred square on the torso front, clothing also covers bodies that
   carry their own texture, and editing a Shirt, Pants or ShirtGraphic in
-  Properties repaints at once. (@chteau)
+  Properties repaints at once.
 - **Chunked `.mesh` files (versions 6.00 and 7.00).** The current Rthro
   bodies and R15 heads are Draco-compressed (`COREMESH`); the mesh decoder
-  now reads them, so they render as meshes instead of boxes. (@chteau)
+  now reads them, so they render as meshes instead of boxes.
 
 ## 2026-10-08
 
@@ -2115,7 +2125,7 @@
   `.gltf` or `.glb` through Open Cloud and places the resulting model of
   `MeshPart`s in `Workspace`; Import Image… puts a `.png`/`.jpg`/`.bmp` on
   the selected part as a `Decal`. A mesh over Roblox's 20,000-triangle limit
-  is refused up front with the offending mesh named. (@chteau)
+  is refused up front with the offending mesh named.
 
 ## 2026-10-07
 
@@ -2132,7 +2142,7 @@
   shadows into their modifiers. Pictures go up through the Open Cloud key
   as decals, each once: a cache remembers what was uploaded. Signing in
   needs the app's client secret at build time, from `RBX_FIGMA_CLIENT_SECRET`
-  or the gitignored `.env` at the checkout's root. (@chteau)
+  or the gitignored `.env` at the checkout's root.
 - **Figma import, second round.** The import is now a window of its own: a
   list of recently opened files, a field for a file or frame link, and the
   file as a tree that loads one level at a time down to any node, with a
@@ -2147,7 +2157,7 @@
   `infer.rs` lists what maps, what is approximated and what is dropped,
   and every approximation leaves a note. JPEG fills upload as JPEG.
   FigBloxUI's Shop_Frame imports to a near pixel match with Figma's own
-  render. (@chteau)
+  render.
 
 ## 2026-10-06
 
@@ -2191,11 +2201,11 @@
   the parent's rounded shape, offset, spread and blurred as set, and the
   design panel gets Figma's Effects section: one foldable group per shadow,
   in draw order, with its colour, offset, blur and spread, an eye to hide it
-  and a `+` that adds one. (@chteau)
+  and a `+` that adds one.
 - **Faster checks.** Test builds keep line tables but drop full debug info,
   about a third less for the linker to write per test binary.
   `cargo-nextest` and `sccache` were measured and left out, since neither
-  made the gate faster here. (@chteau)
+  made the gate faster here.
 
 ## 2026-10-05
 
@@ -2205,7 +2215,7 @@
   from the panels, 8 to 24px and multiplied by the UI scale, the way VS
   Code keeps `editor.fontSize` apart from its zoom. The place's own
   BillboardGui and SurfaceGui text stays as authored, as it does in
-  Studio. (@chteau)
+  Studio.
 - **Keyboard focus apart from selection in the Explorer.** The tree's
   keyboard cursor is its own state now, drawn as the inset focus ring over
   whatever fill the row has, so a multi-selection no longer hides where the
@@ -2216,14 +2226,14 @@
   selected focuses its first row instead of selecting it. Every selected
   row now tells assistive technology it is selected, and over a tagged
   Folder's colour the ring turns white or black when the accent would not
-  show. (@chteau)
+  show.
 - **Save, Publish, Delete, Play and Stop are 44 px targets by default.**
   The File menu's Save and Publish rows and the Edit menu's Delete row,
   the Play and Stop tiles (Stop now has a tile of its own), every
   confirm or destructive button, dialogs, the colour picker's Apply,
   Delete layout, Reset layout, the Explorer menu's Delete row, Delete
   stop, clear WCAG 2.5.5 whether or not Large Click Targets is on, each
-  measured by a layout test. (@chteau)
+  measured by a layout test.
 - **Quick Open and the command palette.** As in Studio, Ctrl+P (View ›
   Quick Open…) finds any instance in the place by name or path, a script
   opens in the Script Editor, anything else is selected, and Ctrl+Alt+P
@@ -2238,7 +2248,7 @@
   and Escape work from the field, a screen reader follows the highlighted
   row, and focus goes back where it was on close. View › Style Editor no
   longer does nothing when no window manager marks the window active.
-  (@chteau)
+ 
 - **A `Content` property can name an object.** A Content row that takes
   one, the 14 of the dump's 81 whose creator-docs entry says so, such as
   `Decal.TextureContent`, `ImageLabel.ImageContent`,
@@ -2250,7 +2260,7 @@
   any other pick is refused under the row, as a `Ref` row refuses; legacy
   ContentIds (`Decal.Texture`, `MeshPart.MeshId`) stay URI-only, since
   they are saved as text with no way to spell an object. A picked object
-  survives a binary and an XML save. (@chteau)
+  survives a binary and an XML save.
 - **Smooth terrain and the Terrain Editor.** `Workspace.Terrain`'s
   voxels are read and written: `SmoothGrid`'s layout was worked out from
   a real place, whose terrain re-encodes to its original bytes, and
@@ -2265,14 +2275,14 @@
   Flatten brushes with every option and shortcut `terrain-editor.md`
   lists, Alt-click's material picker included, each stroke one undo
   step, and the Properties panel edits `MaterialColors` per material.
-  (@chteau)
+ 
 - **Terrain edits stay quick on big maps.** A brush stroke no longer
   re-encodes, re-decodes and re-meshes the whole place each step: the
   editor previews only the chunks the brush reached and writes once on
   release, `SmoothGrid` and `PhysicsGrid` re-encode only the chunks an edit
   changed, and the viewport decodes only the chunks whose bytes differ. On
   a 2048-stud generated map a Draw step went from about 60 ms to under
-  3 ms, and a release from about 300 ms to about 20 ms. (@chteau)
+  3 ms, and a release from about 300 ms to about 20 ms.
 
 - **Freeze Rotation.** Explorer › right-click › Freeze Rotation clears a
   turned instance's `Orientation` to `0, 0, 0` while it keeps looking as it
@@ -2284,7 +2294,7 @@
   The pivot stays where it was, unturned, and attachments and joints stay
   put, so the place remains one real Studio opens and draws the same.
   Asked for on the DevForum since 2021, and something Studio has no answer
-  to. (@chteau)
+  to.
 - **Pick a `Ref` in the 3D view.** With an instance property armed
   (`Weld.Part0`, `ObjectValue.Value`, a model's `PrimaryPart`), a click in
   the viewport sets it as well as a click in the Explorer does, the way
@@ -2293,7 +2303,7 @@
   with `Alt`: unless the property only holds a part, when it takes the
   part under the cursor. The hover outline previews that candidate, the
   cursor turns to a crosshair, no tool's handles or drag start under the
-  click, and a click on the sky leaves the pick armed. (@chteau)
+  click, and a click on the sky leaves the pick armed.
 
 ## 2026-10-04
 
@@ -2312,7 +2322,7 @@
   into a texture of the part's own, never coarser than the pack), and
   Neon, Glass and ForceField export as emission, transmission and a shell
   that clears face-on and lights at its rim rather than flat colour.
-  (@chteau)
+ 
 - **Scale works from the pivot.** A selected model's Scale balls now
   stand on its box squared to its pivot, or, in World space, on the world
   axes anchored at the pivot, grown to take in a pivot standing outside
@@ -2321,7 +2331,7 @@
   face with the pivot carried along as a scaled point, holding `Ctrl`
   scales it about the pivot instead (and can be pressed or let go
   mid-drag without a jump), a model of one part scales as a model, and a
-  resized part's pivot offset stretches with it. (@chteau)
+  resized part's pivot offset stretches with it.
 - **Place version history, browse and restore.** File › Version History…
   lists the linked place's saved and published versions with who saved
   them and when, a page at a time and filterable by contributor. Any
@@ -2329,12 +2339,12 @@
   its file is uploaded as a new version, exactly as Roblox's own restore
   does since Open Cloud has no revert call, after the same confirmation
   every upload asks for, with the choice to publish it too. Before, the
-  editor could only ever write a new version. (@chteau)
+  editor could only ever write a new version.
 - **`Instance:GetFullName()` in Luau.** The Command Bar and scripts can
   now ask for an instance's dotted path (`Workspace.Terrain`), as Roblox
   documents it: the `DataModel` is left out, an unparented instance's path
   starts at its topmost ancestor, and dots in names are not escaped.
-  (@chteau)
+ 
 - **Edit Pivot and Reset, on the Model tab.** Studio's pivot tools
   (`studio/pivot-tools.md`): a sixth tool whose arrows, rings and
   free-drag ball move and turn a part's or model's pivot without moving
@@ -2351,7 +2361,7 @@
   where the drag showed it on release; and the Snap checkbox is remembered
   between sessions. A model's blue selection outline turns with its pivot
   too, following every pivot edit, and Snap offers each part's own face
-  middles and centre as well as the model box's. (@chteau)
+  middles and centre as well as the model box's.
 - **Save and Publish to Roblox from the File menu.** File › Save to
   Roblox and Publish to Roblox upload the open place as a new saved or
   live version of its Roblox place, replacing the greyed-out Publish
@@ -2361,7 +2371,7 @@
   place by its ID or link) and remembers it. Every upload asks first,
   naming the experience and place and whether it goes live, an
   overwrite on Roblox can't be taken back from the editor. A refused upload says why in Roblox's own terms, in a dialog and in
-  the Output dock, rather than failing quietly. (@chteau)
+  the Output dock, rather than failing quietly.
 - **Save to File and mesh export from the Explorer.** An Explorer row's
   right-click menu gains Studio's Save / Export rows: **Save to File…**
   writes the selection as an `.rbxm` (or `.rbxmx`) model file with the
@@ -2372,7 +2382,7 @@
   part's colour, a mesh's own texture, a `SurfaceAppearance`'s four PBR
   maps (with its tint and alpha mode) and a `Material`'s texture pack,
   tiled the way the viewport tiles it, all travel with it, and an image
-  several parts share is written once. (@chteau)
+  several parts share is written once.
 - **The Transform tool.** The ribbon's 5th Tools button, Move's arrows,
   Scale's balls and Rotate's rings, all grabbable over the same selection
   at once, the roadmap could previously only confirm as `creator-docs`'
@@ -2381,7 +2391,7 @@
   Roblox's own enum reference instead: both give it the exact summary
   "provides combined move, scale, and rotate handles in a single gizmo".
   `5` picks it, continuing Move/Scale/Rotate's own `2`/`3`/`4`, including
-  on AZERTY keyboards. (@chteau)
+  on AZERTY keyboards.
 - **Hold `Tab` to summon the gizmo's handles to the cursor.** Studio's
   handle summoning, as Roblox's own DevForum announcement describes it:
   the active tool's handles come to the point under the cursor and go
@@ -2394,14 +2404,14 @@
   its body, so summoned handles far from the part can still carry it.
   F3X's `Shift`+`X`/`Shift`+`C` snap chord and `H` help overlay were
   looked at and deliberately not adopted: they are a plugin's
-  conventions, not native Studio's. (@chteau)
+  conventions, not native Studio's.
 - **Dragging a multi-selection from any of its Explorer rows.** Pressing a
   selected row other than the selection's anchor used to narrow the
   selection to that row before the drag could start, so only the anchor
   row carried the whole selection. The narrowing now waits for a release
   that never became a drag, as in a desktop file manager: press-and-drag
   on any selected row moves all of them, and a plain click still selects
-  just that row. (@chteau)
+  just that row.
 - **Summoned handles no longer snap on curved meshes.** On a dense mesh
   such as a sphere or a character's body, Rotate's `Tab` summon used to
   snap onto whichever tiny triangle edge was nearest. A mesh face's edge
@@ -2410,7 +2420,7 @@
   corner only where two such edges meet; a curved region has neither, so
   the handles land on the cursor's own point with no magenta dot.
   Low-poly facets, flat faces and boxes, wedges and cylinders snap as
-  before. (@chteau)
+  before.
 
 ## 2026-10-03
 
@@ -2432,7 +2442,7 @@
   class, import `.luau` files or delete it; edit it with autosave; and
   customise or reset each class's default starter. Files that can't be
   used as templates are listed with the reason, and the menus update the
-  moment anything in the templates folder changes. (@chteau)
+  moment anything in the templates folder changes.
 
 ## 2026-10-02
 
@@ -2441,7 +2451,7 @@
   hovered just before the scroll used to open afterwards over whatever
   row had moved under the pointer, and stay. Hover is now re-checked once
   the scroll lands, in every window, so the highlight and the tooltip
-  follow the row that is actually under the pointer. (@chteau)
+  follow the row that is actually under the pointer.
 - **Property category order.** The Properties panel now lists categories
   in Studio's own order, Appearance, Data, Transform, Pivot, Behavior,
   Collision, Part, then the rest by name, instead of alphabetically, with
@@ -2453,7 +2463,7 @@
   original instead of at the end of its parent, as it does in Studio, and
   stays there once saved. A service ticked to show under Default services
   (Chat, say) takes Studio's place for it, between SoundService and
-  TextChatService, instead of the end of the list. (@chteau)
+  TextChatService, instead of the end of the list.
 - **`GetPivot` and `PivotTo` in Luau.** The Command Bar and scripts can now
   read a part's or model's pivot with `:GetPivot()` and move it with
   `:PivotTo(cframe)`, a model carries all its parts along, using the same
@@ -2538,12 +2548,12 @@
   better. Both are built in like Default, switch instantly, and can't be
   shadowed or uninstalled. A theme's `theme.json` can now say
   `"mode": "light"`, and the accent colour's fix darkens a colour that
-  fails on a light theme instead of offering nothing. (@chteau)
+  fails on a light theme instead of offering nothing.
 - **Install and uninstall themes from Settings.** Appearance › Theme takes
   a GitHub repository link and installs the theme in it without freezing
   the editor, then switches to it; a link or download that isn't a theme
   says why right under the field. The theme in use can be uninstalled
-  from beside the dropdown, which goes back to Default. (@chteau)
+  from beside the dropdown, which goes back to Default.
 
 ## 2026-09-29
 
@@ -2558,7 +2568,7 @@
   since the Explorer no longer re-walks the whole place every frame. The
   3D view also reserves far less video memory: 596 to 272 MiB for a small
   place at the lowest quality level, 1366 to 1124 MiB for a big one at the
-  highest. (@chteau)
+  highest.
 
 ## 2026-09-26
 
@@ -2572,7 +2582,7 @@
   offered lightened until it passes) and applied to the whole editor at
   once, plus colours for each transform tool. Argon's settings can be
   edited per game or per place. `Ctrl F` searches every setting by name,
-  description or `settings.json` key. (@chteau)
+  description or `settings.json` key.
 - **Scripts can be debugged in the Script Editor.** The Debug button (F5)
   runs the open script against the place, and clicking the gutter sets a
   breakpoint. Right-clicking the gutter offers the other kinds Studio
@@ -2589,7 +2599,7 @@
   uses Luau's native breakpoints and steps instruction by instruction
   only while it has to, so a debug run is about 1.5× slower than a normal
   one, and it runs on a thread of its own, so the editor stays
-  responsive while a script is paused. (@chteau)
+  responsive while a script is paused.
 - **The script editor now uses `luau-lsp` for autocomplete, hover and
   error squiggles, and a new Script Analysis dock lists every problem in
   the place.** `luau-lsp` is built into `rbxstudio`, so there is nothing
@@ -2600,7 +2610,7 @@
   Roblox's API types and documentation are cached per Studio release and
   only fetched again when Roblox ships, so completion knows every class,
   member, service and `Enum`, with descriptions. Script Analysis covers
-  scripts no tab has open, and clicking a problem jumps to it. (@chteau)
+  scripts no tab has open, and clicking a problem jumps to it.
 - **Themes reach the whole editor, and switch without a restart.** A theme
   is now a folder with a `manifest.json` (name, author, description,
   version, preview), and it can restyle everything the editor draws: every
@@ -2613,7 +2623,7 @@
   theme in `appearance.json`, or saving a file of the active one, applies it
   within a second. `THEMES.md` documents the format. Installing a theme from
   a GitHub link works underneath but has no button until the settings
-  screen exists. (@chteau)
+  screen exists.
 - **`ForceField` follows Roblox's own description of the material.** A
   plain part is now a still shell that is faint face-on and solid at its
   edges, instead of an invented honeycomb. A `MeshPart` with a `TextureID`
@@ -2627,7 +2637,7 @@
   (Roblox turns that off at 15 and below), and goes solid wherever a mesh's
   vertex colours have their alpha lowered, which is how Roblox lets a mesh
   draw a border on a flat stretch of shell. A `ForceField` mesh is also drawn
-  see-through now; before, only plain parts were. (@chteau)
+  see-through now; before, only plain parts were.
 
 ## 2026-09-25
 
@@ -2644,18 +2654,18 @@
   one by its place ID or link), where picking a game downloads it and
   opens it in the editor without overwriting a local copy unasked. The
   sidebar's key card opens Roblox publishing, to check, replace or remove
-  the key. `rbxstudio <file>` still opens the editor directly. (@chteau)
+  the key. `rbxstudio <file>` still opens the editor directly.
 - **Inventory → Read is a required API key permission.** The Inventory
   API's list of created places is the only way an unrestricted key can
   reach its owner's private experiences, so without it My Games would
   miss them silently. `rbxcloud check` prints the same pass/fail list the
-  launcher shows. (@chteau)
+  launcher shows.
 - **`rbxstudio --setup` opens the API key wizard even with a key
   stored**; a key saved there replaces the stored one. When the system
   keychain can't be reached, the wizard still finishes: the key works
   until the app closes and Done says it wasn't stored. Home's Open file
   now reports a file picker that can't open instead of doing nothing.
-  (@chteau)
+ 
 - **My Games opens from a cache and picks an owner from a dropdown.**
   The last listing and its icons are kept on disk per account, so Home
   shows them at once and refreshes in the background ("Updating…"),
@@ -2665,7 +2675,7 @@
   listing to a few requests every five seconds, which made fetching every
   group up front take tens of seconds. The personal listing's lookups run
   in parallel: about 2.5 s instead of 25 on an account with 40 created
-  places and 15 groups. (@chteau)
+  places and 15 groups.
 
 ## 2026-09-24
 
@@ -2678,7 +2688,7 @@
   select were already in GPUI Kit's editor. Ctrl+D adds a cursor at the
   next match of the selection and Shift+Alt+L one at every match, through
   a vendored `gpui-base` with the one selection API the kit keeps
-  private. (@chteau)
+  private.
 
 ## 2026-09-23
 
@@ -2687,7 +2697,7 @@
   `highlight` block defines, and the editor's theme has none, so navy
   keywords and dark-red builtins landed on the editor's near-black
   background. Themes without a block now get the kit's dark palette; a
-  user theme with its own block keeps it. (@chteau)
+  user theme with its own block keeps it.
 - **The Argon review's Diff window is redesigned.** It opens at 1100×720,
   resizable, with the batch's changes listed on the left under Additions,
   Updates and Removals, an added container's contents as a tree under it,
@@ -2696,7 +2706,7 @@
   with hunks that expand what they hide, and what an added or removed
   container holds. Accept and Cancel sit in its footer. Under 760 px the
   list becomes a picker bar over the detail. The Diff Lines Limit setting
-  now caps the rows drawn rather than adding a trailer line. (@chteau)
+  now caps the rows drawn rather than adding a trailer line.
 
 - **The Viewport dock is laid out to the redesign.** Its settings sit in
   four sections, Rendering, Camera, Overlays and Dragging & snapping, as
@@ -2704,7 +2714,7 @@
   column when narrow. Every row is a label with its control flush right:
   the graphics-quality dropdown, the screen size as a width × height
   field with a swap button and a preset menu, the frame rate with its
-  frame time, and a switch for each view setting. (@chteau)
+  frame time, and a switch for each view setting.
 
 - **The Wally dock is rebuilt to the redesign.** A rail with Home,
   Installed and Updates sits beside the page; below 720 px it becomes a
@@ -2715,7 +2725,7 @@
   each package's realm and description; Updates lists what the registry
   has newer, with an Update button that replaces the old version in
   place. The registry unreachable, the dock says so and offers Try
-  again; install results and registry errors go to Output. (@chteau)
+  again; install results and registry errors go to Output.
 
 - **The Argon dock is rebuilt to the redesign.** The connection sits on
   the left: the Argon mark, the CLI's version, and a status badge for
@@ -2732,19 +2742,19 @@
   the dock says whether the Argon CLI is installed (its path in a
   tooltip) or links to Argon's install page, and the settings column
   keeps its scroll thumb in view. The Argon and Wally dock menus are now
-  called "Argon dock options" and "Wally dock options". (@chteau)
+  called "Argon dock options" and "Wally dock options".
 
 - **Disconnecting from Argon no longer freezes the app.** Disconnect,
   and closing a place while connected, used to wait for the connection's
   background poll to finish, which could hold the whole window for over
   half a minute. The connection is now dropped at once and winds down on
-  its own. (@chteau)
+  its own.
 
 - **Auto Connect stays quiet without Argon.** When the Argon CLI isn't
   installed, opening a place no longer tries to connect and fails; the
   dock stays Disconnected and Output notes that Auto Connect was skipped.
   Connect still works by hand, for a server in WSL or on another
-  machine. (@chteau)
+  machine.
 
 - **Connecting to Argon no longer duplicates the place.** Before, every
   instance the server sent was added on top of what the place already
@@ -2757,7 +2767,7 @@
   either. Override Packages off keeps server changes out of anything
   under a `PackageLink`. When the connect would change more instances
   than Changes Threshold allows, the dock asks first, as it does for a
-  live batch. (@chteau)
+  live batch.
 - **The rest of Argon's settings do what they do in the plugin.** Auto
   Reconnect retries five seconds after a dropped connection; HTTPS
   connects over TLS; Two-Way Sync (off by default, as in the plugin)
@@ -2767,7 +2777,7 @@
   "more than", as in the plugin, instead of "five or more"; Open In
   Editor sends a synced script to your OS editor instead of opening it
   here; Log Level filters what Argon writes to the Output dock; Diff
-  Lines Limit caps how much of a script the diff window shows. (@chteau)
+  Lines Limit caps how much of a script the diff window shows.
 - **Argon's own settings, per level.** The Argon dock's settings model is
   now the plugin's: the same 15 settings with the same defaults, resolved
   Place → Game → Global → default, stored in `settings.json` under `argon`
@@ -2776,7 +2786,7 @@
   neither). The first setting wired up is Auto Connect, on by default as in
   the plugin: opening a place now tries the remembered Argon address at
   once, so a machine without `argon serve` running sees the dock's error
-  state instead of Disconnected until it's dismissed. (@chteau)
+  state instead of Disconnected until it's dismissed.
 
 - **The snap popover follows the redesign board.** Opening the ribbon's
   snap pills now shows a 248px surface with one section per unit: a
@@ -2786,12 +2796,12 @@
   accent hairline while the popover is open. Same increments, same
   shortcuts, same IDs. The pills themselves grow to the board's 26px with a
   13px icon and a 6px gap, and a switched-on toggle's knob is pure white
-  everywhere in the editor, as the palette specifies. (@chteau)
+  everywhere in the editor, as the palette specifies.
 
 - **The editor ships its own fonts.** Manrope and JetBrains Mono (both OFL,
   licences in `assets/fonts/`) are embedded and registered at startup, so
   the chrome no longer falls back to the platform font on a machine that
-  doesn't have them installed. (@chteau)
+  doesn't have them installed.
 
 - **The editor's chrome is restyled: sober, near-black, one accent.** Every
   surface, border, text colour, radius and type size in `tokens.rs` (and the
@@ -2812,7 +2822,7 @@
   parent) under its filter, controls parked at the row's right edge with
   the name taking the rest of the row, and every field, search box and the
   Command Bar show an accent border while focused. Icons, logo, layout and
-  behaviour are otherwise unchanged. (@chteau)
+  behaviour are otherwise unchanged.
 
 ## 2026-09-22
 
@@ -2827,7 +2837,7 @@
   currently pending, so it closes itself the moment Accept or Cancel (still
   the dock's own buttons) resolves it. Also: the address Connect last
   actually succeeded with is now saved to `Settings` and reused on the next
-  launch, instead of always starting back at `localhost:8000`. (@chteau)
+  launch, instead of always starting back at `localhost:8000`.
 
 - **The Argon dock talks to the real thing.** Connect now opens an actual
   HTTP+MsgPack connection to a locally-running `argon serve`
@@ -2844,7 +2854,7 @@
   client doesn't cross, unlike the reference plugin. Two known gaps: a
   reparent doesn't sync back out (Argon's own wire protocol has no field
   for it), and an update's omitted properties are left alone rather than
-  reset to their class default. (@chteau)
+  reset to their class default.
 
 - **The Wally dock searches and installs for real.** Typing in the dock's
   search field now hits the real `api.wally.run` registry (debounced) and
@@ -2861,7 +2871,7 @@
   connected. Two known gaps: no `wally.lock` (two installs can pick
   different compatible versions of a shared dependency), and version
   discovery is search-based, so a non-default registry isn't supported.
-  (@chteau)
+ 
 
 - **The Script Editor has its own docks: Argon and Wally.** Two new bottom
   docks, tabbed beside Output, show up only while the Script Editor is the
@@ -2873,7 +2883,7 @@
   ribbon command stays visible and greyed rather than disappearing, since
   Argon's live sync protocol isn't public yet (see ROADMAP.md). Wally's
   dock is the same shape (an Add Package action, inert for the same reason
-its resolver is its own effort). (@chteau)
+its resolver is its own effort).
 
 - **The 3D view shows a GUI at the screen it was built for.** A `ScreenGui`
   laid out on a 1920×1080 canvas used to be laid out again at whatever size
@@ -2883,7 +2893,7 @@ its resolver is its own effort). (@chteau)
   letterboxed to that screen's shape with the GUI laid out at its size, as
   Studio's device emulator shows it. The viewport follows the canvas's
   resolution from the start, 1920×1080 until another is chosen; "Viewport
-  size" goes back to the panel's own. (@chteau)
+  size" goes back to the panel's own.
 
 - **The UI Editor's canvas works like Figma now, and keeps up with a drag.**
   Its sidebar leads with a design panel, position with align-to-parent and
@@ -2901,7 +2911,7 @@ its resolver is its own effort). (@chteau)
   every drag. A drag step on a text-heavy screen went from 27 ms to 4 ms:
   laying the screen out again after each edit no longer re-shapes every
   label (see BENCHMARKS.md). Open Explorer rows now stay open across an
-  edit. (@chteau)
+  edit.
 
 - **The Style Editor is the UI Editor, with a canvas.** Editing a
   `ScreenGui` meant picking its descendants out of the Explorer and typing
@@ -2923,7 +2933,7 @@ its resolver is its own effort). (@chteau)
   the UI, and the Properties, Output and Viewport docks step aside for a
   property sidebar built from the same rows; leaving it puts them back as
   they were. A new `GuiObject` inserted anywhere is now a visible box rather
-  than a 0×0 one. (@chteau)
+  than a 0×0 one.
 
 - **Properties shows a part's `Origin`, and typing one moves it there.**
   Studio lists where a part or model's pivot stands in the world under
@@ -2934,7 +2944,7 @@ its resolver is its own effort). (@chteau)
   pivot together as one undo step, with a rotation left untouched kept
   byte-for-byte. The filter now also finds a `CFrame` row by its Position
   and Orientation fields. On a US keyboard, `Shift`+`2` reaches the move
-  increment field again: GPUI reports it as the `@` it types. (@chteau)
+  increment field again: GPUI reports it as the `@` it types.
 
 - **The docks move.** A panel's home used to be the order of three
   `.child()` calls in the render code, so there was nothing a gesture could
@@ -2955,7 +2965,7 @@ its resolver is its own effort). (@chteau)
   menu too, and that is not decoration: the accessibility guidance this
   project follows treats drag-only rearrangement as a failure rather than a
   gap, so the drag is the fast path and the menu is the one that has to
-  exist. Both go through one transform, so they cannot disagree. (@chteau)
+  exist. Both go through one transform, so they cannot disagree.
 
 - **A dragged part squares itself onto what it lands on.** Dropping onto a
   wedge's slope, a ball or a cylinder's side turns the selection onto that
@@ -2969,12 +2979,12 @@ its resolver is its own effort). (@chteau)
   line back to where the drag began, every guide is Studio's one pixel
   wide, the line pass now draws after the tone map, so a hairline keeps
   its colour, and a key press over the viewport no longer wipes the hover
-  ruler and cue until the mouse moves. (@chteau)
+  ruler and cue until the mouse moves.
 
 - **A `SurfaceLight` lights its whole face.** It shone as a cone from the
   face's centre, so its patch was half the width of the frustum its own
   guide draws; the shader now measures from the nearest point on the face,
-  and the lit area is the guide's. (@chteau)
+  and the lit area is the guide's.
 
 - **`BrickColor`, and the numbers Studio computes, in Properties.** The
   full 208-colour table from Roblox's docs backs a `BrickColor` row that
@@ -2985,12 +2995,12 @@ its resolver is its own effort). (@chteau)
   Roblox documents exactly how. A file that stores `Color` or `Size` under
   its canonical name renders them, names are normalised once, at load,
   and a script reading a property the file never stored gets Roblox's
-  default instead of nothing. (@chteau)
+  default instead of nothing.
 
 - **The Viewport dock works from the keyboard and at any UI scale.** Its
   settings are one Tab stop walked with the arrow keys, the way Properties
   is, every select shows a focus ring, and the dock keeps its proportions
-  at 0.5× and 2×. (@chteau)
+  at 0.5× and 2×.
 
 - **A binary save no longer zeroes what an instance left unset.** When one
   Part of a place stored a property and another did not, the writer filled
@@ -3001,7 +3011,7 @@ its resolver is its own effort). (@chteau)
   and a load never renames a property to a name Studio cannot read back
   (a package link keeps `PackageIdSerialize`). Move and Scale show only
   the handle being dragged, as Studio does, and draw over the guides
-  rather than under them. (@chteau)
+  rather than under them.
 
 ## 2026-09-21
 
@@ -3016,7 +3026,7 @@ its resolver is its own effort). (@chteau)
   as its own polygon, because the covered geometry is re-drawn, position
   only, into a mask the frame is then painted from, through the same buffers
   the shadow pass already instances. A place with no highlight in it compiles
-  none of the six pipelines and allocates no mask. (@chteau)
+  none of the six pipelines and allocates no mask.
 
 - **Tags stopped showing up twice in Properties.** The panel listed every
   property the instance carried and left out only the ones the reflection
@@ -3024,7 +3034,7 @@ its resolver is its own effort). (@chteau)
   dump at all, so both got an ordinary row showing their packed bytes,
   sitting a few rows above the Attributes/Tags section that is their real
   editor. Two editors for one value, one of them useless. Neither gets a
-  row now, which is also what Studio does. (@chteau)
+  row now, which is also what Studio does.
 
 - **The insert picker's classes carry their own icons, and the kit grew
   five drawings to cover them.** A list of several hundred class names with
@@ -3044,7 +3054,7 @@ its resolver is its own effort). (@chteau)
   tile they belong to (a `FileMesh` is a mesh, a `KeyframeSequence` is an
   animation). What still falls back to a Lucide glyph is the long tail:
   `ReflectionMetadata*`, the `Studio*` plugin objects, the `DataStore*`
-  option bags and the debugger's own instances. (@chteau)
+  option bags and the debugger's own instances.
 
 - **The Explorer edits the place from its own rows.** Inserting used to
   mean two keyboard shortcuts or a trip to the ribbon, and renaming meant
@@ -3061,7 +3071,7 @@ its resolver is its own effort). (@chteau)
   everywhere instead of quietly producing a place with no `Workspace`.
   Real Studio's two insertion preferences ride along behind the picker's
   own `⋯`, persisted: numbered names for new instances, and whether
-  selecting expands the tree to reveal what was selected. (@chteau)
+  selecting expands the tree to reveal what was selected.
 
 - **Bounded properties get a slider.** A `Transparency`, a `ClockTime`, a
   `GuiObject`'s `Rotation`: anything whose value has a real floor and
@@ -3075,7 +3085,7 @@ its resolver is its own effort). (@chteau)
   whole gesture still undoes in one. This is the first slider in the editor;
   it is built from `gpui_base`'s unstyled parts and skinned as a field box,
   because the toolkit's finished one sizes itself in `rem` and would ignore
-  the UI scale. (@chteau)
+  the UI scale.
 
 - **Numeric properties open like Studio's, and the panel has one left
   edge.** A `Vector3`, a `UDim2`, a `CFrame` and every other multi-number
@@ -3091,14 +3101,14 @@ its resolver is its own effort). (@chteau)
   panel used to lay out and paint every frame. Rows are separated by a
   hairline instead of a gap, and property names, attribute names and tag
   chips all start in the same column the expander chevrons leave for them.
-  (@chteau)
+ 
 
 - **An image a Properties edit first names now actually arrives.** Pointing
   an `ImageLabel`/`ImageButton` at an asset the place had never shown
   re-planned the GUI with the new reference but never asked the loader for
   it, and a reference nobody asks for never lands, so the label drew the
   placeholder until the next reload. A patched GUI now asks for its images
-  the way it already asks for its fonts. (@chteau)
+  the way it already asks for its fonts.
 - **A `Decal`/`Texture` edit is no longer quietly undone by the next asset
   that lands.** Editing one of the faces themselves, a new `Texture`, a
   different `Face` or tint, one added or deleted, patched the renderer but
@@ -3106,7 +3116,7 @@ its resolver is its own effort). (@chteau)
   later landing re-assembles the decals from. The very image the edit asked
   for was enough to put the old one back. The plan is now re-read from the
   DOM for the part a face edit touches, as it already was for a part that
-  moves. (@chteau)
+  moves.
 
 - **`NumberSequence` and `ColorSequence` have a real editor, and are
   creatable as attributes.** Both types used to render as read-only text,
@@ -3128,7 +3138,7 @@ its resolver is its own effort). (@chteau)
   rebuilds from the DOM every frame and commits through the same textual
   path a typed row takes, so the viewport repaints on every drag step, an
   undo or a script shows up in the graph immediately, and a whole drag is
-  still one undo entry. (@chteau)
+  still one undo entry.
 
 - **The rest of the renderer's API-dump gaps.** A sweep of
   `assets/API-Dump.json`'s renderer-relevant classes against what
@@ -3142,7 +3152,7 @@ its resolver is its own effort). (@chteau)
   ad surface as showing when no ad is available. An `Explosion` and a
   `DynamicMesh` are recognized as having nothing a place file can draw,
   one is a one-shot that plays when it is parented, the other carries no
-  properties at all, rather than left unaccounted for. (@chteau)
+  properties at all, rather than left unaccounted for.
 - **The `Handles`/`*HandleAdornment`/`Selection*` family draws.**
   `SelectionBox`, `SelectionSphere`, `SurfaceSelection`, `Handles`,
   `ArcHandles` and the six handle shapes are resolved into world-space
@@ -3153,14 +3163,14 @@ its resolver is its own effort). (@chteau)
   axis a cone points down) is marked in the code as this renderer's own
   choice rather than presented as parity. Input is not part of this: the
   docs are explicit that a handle listens only under a `PlayerGui` or the
-  `CoreGui`, which is the plugin API's business. (@chteau)
+  `CoreGui`, which is the plugin API's business.
 - **A selected part is outlined by its own shape.** The Explorer's
   selection and the hover cue traced the oriented bounding box of whatever
   they covered, which is the wrong shape for a `Ball`, a wedge or a
   `MeshPart`. A part now draws through the same mask-and-composite pass a
   `Highlight` does, so it outlines as its own silhouette; a container has
   no shape of its own to trace and keeps the box around everything beneath
-  it. (@chteau)
+  it.
 - **`PointLight` casts a shadow.** It was the one local light that never
   did: a point light has no axis to point a single shadow map down. It
   takes six 90-degree faces into a depth array of its own now, and the
@@ -3170,7 +3180,7 @@ its resolver is its own effort). (@chteau)
   get wrong. Sized so it pays its way: the faces are half a cone light's
   map across, a quality level allows a quarter as many point lights as
   cone ones, and the six passes are redrawn only when the cubes would hold
-  something different rather than every frame. (@chteau)
+  something different rather than every frame.
 - **`Glass` refracts, and a `ForceField` is a shell rather than a tint.**
   The scene pass ends when the opaque half is done and everything that
   blends over it goes in a second pass, which is what lets a pane read the
@@ -3181,13 +3191,13 @@ its resolver is its own effort). (@chteau)
   Roblox publishes no pattern for the texture-less look, so the code says
   plainly that the rendition is this renderer's own, and that it does not
   animate, because a shimmer with a clock in it would make every
-  `--screenshot` differ from the last. (@chteau)
+  `--screenshot` differ from the last.
 - **The Align tool previews where things will land.** Opening its popover
   now draws a ghost box at each object's aligned placement, the docs'
   "dynamically previewing the point of alignment before confirming",
   redrawn as the toggles and the selection change and cleared when it
   closes. The overlay takes plain world matrices and knows nothing about
-  Align, so the next tool that needs one adds no pass. (@chteau)
+  Align, so the next tool that needs one adds no pass.
 - **Change Class.** Right-click an Explorer row and a `Part` can become a
   `WedgePart`, a `Frame` a `TextButton`, a `Script` a `LocalScript`, the
   whole selection at once, in one undo step. The instance changes class in
@@ -3201,7 +3211,7 @@ its resolver is its own effort). (@chteau)
   it. It is the insert picker with another purpose: related classes and
   this session's recent picks come first, and the search ranks a prefix
   over word starts over scattered letters, so `tl` finds `TextLabel`. A
-  service's class stays put, and the Output panel says so. (@chteau)
+  service's class stays put, and the Output panel says so.
 - **The sun goes where you point.** A Sun tool on the Model page places the
   sun, or, from its Moon tile, the moon, by pointing at the scene instead
   of typing a time and a latitude. Four gestures: drag it across the Sky;
@@ -3215,7 +3225,7 @@ its resolver is its own effort). (@chteau)
   sky no latitude inside ±90° reaches is held at its rim, and the readout
   says so rather than writing a latitude past the pole. A line through the
   anchor toward the light, and in Shadow a marker where the shadow lands,
-  is drawn through the same overlay the Align preview uses. (@chteau)
+  is drawn through the same overlay the Align preview uses.
 - **Change Class and the Sun tool read the real shapes and defaults.** A
   value still at the old class's stock takes the new class's own stock,
   read from each class's recorded defaults rather than one table shared by
@@ -3225,7 +3235,7 @@ its resolver is its own effort). (@chteau)
   written wrong. The Sun tool's Face and Glint aim off the surface a part is
   drawn with, a wedge's slope, a ball's or a cylinder's curve, the triangle
   of a downloaded mesh, rather than the box around it, through a
-  `pick::surface_hit` that resolves shapes the way a click does. (@chteau)
+  `pick::surface_hit` that resolves shapes the way a click does.
 
 - **Studio's light guides.** Select a `SpotLight`, `PointLight` or
   `SurfaceLight` and the viewport draws how far it reaches, the way Studio's
@@ -3236,7 +3246,7 @@ its resolver is its own effort). (@chteau)
   a reload, and, as Studio's own announcement says, appear only for a
   selected, enabled light, never for the part it hangs on. They go through
   a new editor line pass that the dragger guides share, and the toggle lives
-  in the Viewport dock. (@chteau)
+  in the Viewport dock.
 
 - **A dragged part lands where Studio lands it, and shows why.** A free
   mouse drag now snaps to the Move increment the way Studio's draggers do,
@@ -3252,7 +3262,7 @@ its resolver is its own effort). (@chteau)
   Viewport-dock toggle named after the Studio setting it mirrors. The
   selection outline also stops staying behind at a moved part's old
   position: its mask was rewritten on every move and never uploaded.
-  (@chteau)
+ 
 
 - **Properties lists what Studio lists, and a multi-selection shares it.**
   The panel used to show only what the file happened to store, so a
@@ -3265,7 +3275,7 @@ its resolver is its own effort). (@chteau)
   the renderer and the writer read. Select several instances and it shows
   what they share: a value they agree on reads normally, one they don't
   reads blank (per component, for a vector) or as a dash on a checkbox, and
-  an edit applies to all of them as one undo step. (@chteau)
+  an edit applies to all of them as one undo step.
 
 - **The viewport's settings got out of its way.** The quality dropdown, its
   "…" menu and the quality label floated over the scene; they live in a
@@ -3277,7 +3287,7 @@ its resolver is its own effort). (@chteau)
   space: names share one left edge with their section headers, the name
   column is 20px narrower, the bottom dock fills its edge instead of
   centring in it, and Output's search and filters sit at the right end of
-  its strip. (@chteau)
+  its strip.
 
 - **Fire, Smoke and freshly inserted lights draw what they should.** A
   `Fire` or `Smoke` saves its `Size`, `Heat`, `Opacity` and `RiseVelocity`
@@ -3287,7 +3297,7 @@ its resolver is its own effort). (@chteau)
   stores nothing, and a `SpotLight` or `SurfaceLight` without a `Face` was
   simply skipped; every missing light property now falls back to the class
   default Roblox itself uses, which also means an unstored `Shadows` is off,
-  as the Properties panel already said. (@chteau)
+  as the Properties panel already said.
 
 ## 2026-09-20
 
@@ -3360,7 +3370,7 @@ its resolver is its own effort). (@chteau)
   small state machine: anything at all arriving while Alt is held cancels
   the tap. The toolkit's ready-made menu bar keeps its current title
   private with no way in, so the bar itself is ours now; the dropdowns are
-  still the toolkit's, keyboard contract and all. (@chteau)
+  still the toolkit's, keyboard contract and all.
 
 - **The Output dock has a Warnings filter.** An app-level warning, an
   asset that will not resolve, a texture that fell back to a default, was
@@ -3371,12 +3381,12 @@ its resolver is its own effort). (@chteau)
   emitter, beam, trail and `ImageLabel` textures were the one case that
   could still fail silently: a render pass only ever sees "no image", never
   why, and the blocking loader was dropping the reason instead of handing
-  it back. It hands it back now. (@chteau)
+  it back. It hands it back now.
 
 - **The Properties filter box searching attributes and tags is now
   covered.** That gap was closed a day earlier without tests or a roadmap
   line to show for it; both sections narrow through a helper of their own
-  now, with the cases that matter asserted. (@chteau)
+  now, with the cases that matter asserted.
 
 - **`PhysicalProperties` is editable.** A part's density, friction,
   elasticity and the two weights were read-only text, the last of the three
@@ -3386,7 +3396,7 @@ its resolver is its own effort). (@chteau)
   box switches between the enum's two forms rather than editing numbers, so
   unticking hands the physics back to the material instead of zeroing them,
   and the fields under an unticked box read Roblox's own `Plastic` defaults
-  so ticking never commits a row of zeroes. (@chteau)
+  so ticking never commits a row of zeroes.
 
 - **Dropdowns, colour swatches and the snap increments can be reached with
   Tab.** Every enum property, every `Color3` and both snap-increment fields
@@ -3396,14 +3406,14 @@ its resolver is its own effort). (@chteau)
   turned out not to need the focusable wrapper it had been scoped as: each
   widget's state already exposes the focus handle its own keyboard path
   uses, so the window's Tab order just records it. The menu bar is still
-  out, and wants F10/Alt rather than a Tab stop. (@chteau)
+  out, and wants F10/Alt rather than a Tab stop.
 
 - **The Output log is searchable.** A box in the Output tab's title bar,
   next to the level filter, hides every row that does not mention what you
   typed, matched against both the command and the result beside it, and
   case-insensitively, because nobody searching a log for an error types it
   the way the error did. It narrows *within* the level filter rather than
-  replacing it: Errors plus a query still means errors. (@chteau)
+  replacing it: Errors plus a query still means errors.
 
 - **An absent `OptionalCFrame` can be given a value, and a present one
   cleared.** `Model.WorldPivotData` is the only property the DOM can hold
@@ -3413,7 +3423,7 @@ its resolver is its own effort). (@chteau)
   Both are one checkbox now, above the same `CFrame` editor the value
   already used, which draws only while there is a value to edit. Clearing
   and restoring keeps the frame rather than quietly moving it to the
-  origin, the box only says whether there is one. (@chteau)
+  origin, the box only says whether there is one.
 
 - **A Windows install of Roblox is now a texture fallback.** When
   `setup.rbxcdn.com` can't serve an `rbxasset://` file, offline, or a file
@@ -3470,7 +3480,7 @@ its resolver is its own effort). (@chteau)
   same treatment: `group::has_groupable` is `common_parent` returning
   `Some`, and `has_ungroupable` is "one `Model` with something in it among
   the selection", which is exactly what `ungroup_selected` acts on and
-  ignores the rest of. (@chteau)
+  ignores the rest of.
 
 - **The Windows row in `README.md` was two claims out of date.** It said
   the project "has never been built or run on a real Windows machine" long
@@ -3481,7 +3491,7 @@ its resolver is its own effort). (@chteau)
   covers: the editor has still never been *launched* there, because CI is
   headless. `publish-screenshot.ps1`'s header claimed it was untested on
   Windows after being run end to end on Windows 11; that line is what let
-  its parse bug sit, so it now says what was actually run. (@chteau)
+  its parse bug sit, so it now says what was actually run.
 
 - **The roadmap says Windows is built and tested, because it is.** "A
   first real build on Windows, and CI coverage for it" had been sitting
@@ -3501,7 +3511,7 @@ its resolver is its own effort). (@chteau)
   footnote on a finished one. Nothing changed about what is done; the
   shape of the claim did. Along the way the Explorer-drag bullet stopped saying
   Escape-to-cancel "has not been exercised in the running window", which
-  #68's own screenshots had already disproved. (@chteau)
+  #68's own screenshots had already disproved.
 
 ## 2026-09-19
 
@@ -3512,7 +3522,7 @@ its resolver is its own effort). (@chteau)
   That is not a loosening of the proximity ladder: the ladder's big gap
   now sits under a category's *last row*, where there is a group to close,
   and a run of collapsed headers is spaced like the stack of tiles it
-  looks like. (@chteau)
+  looks like.
 
 - **Numeric property fields are draggable.** Pull a field's *label*
   sideways to scrub its value, the gesture Studio, Blender, Unity and
@@ -3625,7 +3635,7 @@ its resolver is its own effort). (@chteau)
   edge, where an outset one was clipped to two sides of four, about half
   the area WCAG 2.4.13 asks for. Double-clicking the title bar works from
   the first try: the window move now starts on a drag, not on the first
-  press of the double click. (@chteau)
+  press of the double click.
 
 - **Made the editor keyboard-operable, and grounded the design in WCAG
   2.1/2.2 rather than in taste.** Tab now moves between regions and arrows
@@ -3682,7 +3692,7 @@ its resolver is its own effort). (@chteau)
 - Drag-to-rearrange docks is **not** implemented: it needs a layout tree in
   place of three hardcoded slots, and the architecture note is in
   `docs/design/dock-rearrangement.md` rather than a half-built version in the
-  shell. (@chteau)
+  shell.
 
 - **Fixed the Part insert menu always inserting a block.** Block, Sphere
   and Cylinder all inserted a bare `Part` and never wrote its `shape`
@@ -3692,7 +3702,7 @@ its resolver is its own effort). (@chteau)
   literal class `"Part"`. `shape` (`Enum.PartType`) now travels alongside
   the class for the three that share it, and the defaults gate widened to
   any `BasePart` subclass. One test per menu item asserts both the
-  inserted instance's class and its resolved `ShapeKind`. (@chteau)
+  inserted instance's class and its resolved `ShapeKind`.
 - **`rbxview`'s title bar now shows fps/frame time**, alongside the flight
   speed it already showed, closing the one leftover on the FPS/frame-time
   readout item. Shares the same one-line format `rbxstudio`'s corner label
@@ -3732,7 +3742,7 @@ its resolver is its own effort). (@chteau)
   comments left describing the older behaviour, one still calling a
   `Model`'s aggregate bounds a TODO, now describe the code as it stands,
   and the box records its one documented divergence from Studio, whose own
-  `Model:GetBoundingBox` orients the box by the model's pivot. (@chteau)
+  `Model:GetBoundingBox` orients the box by the model's pivot.
 - **Attributes and Tags editor.** The Properties panel grows a section
   below the reflected categories for custom `Instance` attributes and
   `CollectionService` tags, neither had any editor before. Attributes
@@ -3746,7 +3756,7 @@ its resolver is its own effort). (@chteau)
   verified wire format for it in `rbx_dom::attributes`), and
   `NumberSequence`/`ColorSequence` aren't either, matching this project's
   separate policy of giving each of those eight `Variant` types its own
-  PR. (@chteau)
+  PR.
 - **The graphics-quality dropdown is reachable from the keyboard.** It was
   one of the controls behind this project's most serious open
   accessibility gap: `SelectState`'s own `focus_handle`: the exact one
@@ -3755,7 +3765,7 @@ its resolver is its own effort). (@chteau)
   forwarding subscription needed, since focus lands on the real thing
   already. `Color3`/enum property rows, the snap increments, `ColorPicker`
   and the menu bar remain mouse-only; each needs its own follow-up, laid
-  out in the roadmap bullet this partly closes. (@chteau)
+  out in the roadmap bullet this partly closes.
 - **Holding `Alt` while dragging a Ball's Scale handle keeps it round.**
   Dragging any Scale handle used to grow only the one axis grabbed, same as
   any other part, fine for a block, but it turns a sphere oval. `Alt` now
@@ -3765,7 +3775,7 @@ its resolver is its own effort). (@chteau)
   picked over F3X's own `Shift` because `Shift` already means "invert the
   current snap state" here on every tool; `Alt` is provably free at the
   moment a handle is grabbed. `Cylinder`'s and Wedge/CornerWedge's own
-  cases are still open. (@chteau)
+  cases are still open.
 - **`Alt`-dragging a Cylinder's round handle keeps its end circular.** The
   same lock the Ball got now covers `Cylinder`: grab either of the two axes
   forming its round end and both grow together; grab its length axis
@@ -3775,7 +3785,7 @@ its resolver is its own effort). (@chteau)
   Cylinder` to draw with its length on local X, round in Y/Z, matching
   Roblox's real engine geometry, and the lock reuses that existing fact
   rather than determining it a second time. Wedge/CornerWedge's own case
-  is still open. (@chteau)
+  is still open.
 
 - **`rbxstudio` has a real command line.** Driving the editor from a script
   or a CI job used to mean exporting `RBX_STUDIO_SELECT`/`RBX_STUDIO_RUN`
@@ -3795,7 +3805,7 @@ its resolver is its own effort). (@chteau)
   since a script driving the editor cannot see a silent no-op for itself.
   Both variables keep working unchanged, they are still how the rest of
   the screenshot aids are spelled, and a flag simply wins over its
-  variable when both are set. (@chteau)
+  variable when both are set.
 
 ## 2026-09-18
 
@@ -3823,7 +3833,7 @@ its resolver is its own effort). (@chteau)
   step is asserted from both sides so it can't drift into invisibility.
   The frame's 9px body text ships as drawn and is flagged in
   `UX_GUIDELINES.md` §10 as the one open question rather than silently
-  corrected. (@chteau)
+  corrected.
 - **Rebuilt the editor's UI on a real design-token system.** Every colour,
   radius, spacing step, elevation, easing curve and text style now comes
   from one module (`tokens.rs`), with the palette mirrored into the
@@ -3844,7 +3854,7 @@ its resolver is its own effort). (@chteau)
   Replacing the toolkit's `DockArea` with that fixed shell is what made the
   layout expressible, it also means panels can no longer be dragged to
   rearrange, and the saved dock layout is gone; `UX_GUIDELINES.md` §10
-  records that along with every other deviation. (@chteau)
+  records that along with every other deviation.
 - **Throttle the viewport's render loop while the editor window is
   unfocused.** The render thread paced itself to the display's full refresh
   rate no matter whether anyone was looking, burning GPU/CPU (and battery,
@@ -3853,7 +3863,7 @@ its resolver is its own effort). (@chteau)
   the viewport's quality dropdown, persisted like the rest of Settings, and
   the first focus or input event restores the full rate immediately, ahead
   of whatever window-activation event may still be in flight, so coming back
-  never feels sluggish. (@chteau)
+  never feels sluggish.
 - **Dock panel chrome lost on a restored layout.** `register_panels`'s
   builder, the path every panel is rebuilt through once a saved dock
   layout exists, i.e. every launch after the first, wrapped the rebuilt
@@ -3866,7 +3876,7 @@ its resolver is its own effort). (@chteau)
   restored. Fixed to use the same `panel_handle` helper `build()`'s
   first-launch path already used correctly, with a regression test that
   drives a saved-layout round trip and asserts on the `PanelHandle::of`
-  recovery directly. (@chteau)
+  recovery directly.
 - **A frame rate readout in the viewport corner label.** Real Studio's own
   performance surface is a toggle (`Window > Performance > Stats`), not an
   always-on display, so `rbxstudio`'s Viewport panel overflow menu gets a
@@ -3875,7 +3885,7 @@ its resolver is its own effort). (@chteau)
   label already showing quality level and flight speed. No new timing
   mechanism, it reads the same per-second numbers `workspace_view::stats`
   already computed to drive automatic quality scaling, just exposed to the
-  UI thread instead of only ever printed to stderr. (@chteau)
+  UI thread instead of only ever printed to stderr.
 - **Output dock: a Show Timestamp toggle and per-kind row color/icon**
   (`feat/output-timestamp-kind-styling`). Ships the not-sandbox-dependent
   half of the Output window roadmap bullet: a **Show Timestamp** toggle in
@@ -3888,11 +3898,11 @@ its resolver is its own effort). (@chteau)
   `RowKind`, `shell/output.rs`). Left open: the duplicate-display gap
   between `command_bar::Feedback`'s own label and the Output dock row,
   `TestService.Message`'s blue/info kind (needs the sandbox), and the rest
-  of that roadmap bullet's sandbox-dependent half. (@chteau)
+  of that roadmap bullet's sandbox-dependent half.
 - **The Properties panel's `Rect` rows are editable.** `SliceCenter` and
   other `Rect`-typed properties used to fall back to read-only text; they
   now edit as four labeled fields (`Min X`/`Min Y`/`Max X`/`Max Y`), the
-  same pattern `Vector2`/`UDim2` already used. (@chteau)
+  same pattern `Vector2`/`UDim2` already used.
 - **Colour-coded Explorer folders.** A `Folder` can now carry a colour tag,
   set through a synthetic "Explorer Colour" row the Properties panel shows
   only for a `Folder` (the same `Name`-row trick and colour-picker widget
@@ -3905,14 +3915,14 @@ its resolver is its own effort). (@chteau)
   same place never sees an invented one. Keyed by the folder's Explorer
   path rather than a `Ref` (which regenerates on load), so a rename or move
   currently orphans the tag; a load-time prune at least keeps those
-  orphaned entries from piling up forever. (@chteau)
+  orphaned entries from piling up forever.
 - **Group/ungroup operations.** `Ctrl+G` (or Model ⟩ Group) wraps the
   current selection in one new `Model`, parented where the selection itself
   was, refused cleanly, rather than guessing, when the selection spans more
   than one parent. `Ctrl+Shift+G` (or Model ⟩ Ungroup) unwraps a selected
   `Model` back into its own parent and removes it; a non-`Model` or an empty
   one is a no-op. Both are one undo step regardless of how many instances
-  move. (@chteau)
+  move.
 - **New-script templates, and a way to insert a script at all.** The Model
   menu had no way to insert a `Script`/`LocalScript`/`ModuleScript`:
   `Insert Object…` was a disabled placeholder, so `Insert Script`,
@@ -3922,14 +3932,14 @@ its resolver is its own effort). (@chteau)
   plain `print("Hello, world!")` for `Script`/`LocalScript`, a `ModuleScript`
   returning a table, and the `(Class)` variant a `.new()` constructor over a
   metatable. The template set is hardcoded for now, not the user-extensible
-  set `ROADMAP.md`'s own wording asked for (@chteau)
+  set `ROADMAP.md`'s own wording asked for
 - **Dark/light Explorer icons, a persisted setting.** The class icon kit's
   `light` variant was shipped but nothing read it; both `dark` and `light`
   are now embedded, and a "Light Icons" checkbox in the Explorer panel's
   overflow menu (next to "Show all services") swaps between them at
   runtime, no rebuild needed, dark by default. Persisted in
   `settings.json` alongside quality and service visibility, so a relaunch
-  keeps whichever you picked. (@chteau)
+  keeps whichever you picked.
 - **A top-right orientation indicator for the viewport.** Reads as an actual
   cube: up to three visible faces render as flat coloured parallelograms
   tiling around their shared corner (or one square face-on), each labeled
@@ -3941,13 +3951,13 @@ its resolver is its own effort). (@chteau)
   overflow menu, on by default and persisted like `Orthographic`. An
   original rbx-native addition (Blender/SketchUp/3ds Max convention), not a
   Studio-parity claim, nothing in Roblox's own viewport documentation
-  describes Studio having one. (@chteau)
+  describes Studio having one.
 - **A live stud-count readout during a Move or Scale drag.** A small label
   now follows the cursor while a transform-gizmo drag is held, reading the
   straight-line distance moved so far for a Move, or the dragged axis's
   growth (or shrink) in studs for a Scale, an rbx-native addition, not a
   Studio-parity claim. Reuses `gizmo.rs`'s own already-known drag delta
-  rather than recomputing it. (@chteau)
+  rather than recomputing it.
 - **Align tool.** Studio's real Model-tab Align tool (checked against
   `studio/align-tool.md`, not the Move/Scale/Rotate gizmos): moves the
   selected objects' own Min/Center/Max bound on each toggled X/Y/Z axis to
@@ -3959,7 +3969,7 @@ its resolver is its own effort). (@chteau)
   transform toolbar (Move/Scale/Rotate's own strip) rather than a new
   dialog. Not shipped: the docs' own "dynamically previewing the point of
   alignment before confirming", this Align commits immediately, with no
-  live preview. (@chteau)
+  live preview.
 - **Properties panel hides properties Studio itself never shows.**
   `rbx_reflection`'s `PropertyDescriptor` now carries the API dump's
   per-property `Tags` and `Serialization` (`CanLoad`/`CanSave`); the
@@ -3968,7 +3978,7 @@ its resolver is its own effort). (@chteau)
   Position/Orientation UI, `CFrame`'s own row is still the editable
   stand-in) and renders a non-`Hidden` property Studio can't save back or
   tags `ReadOnly` (e.g. `BasePart.Size`) with no edit widget instead of
-  hiding it. (@chteau)
+  hiding it.
 
 ## 2026-09-17
 
@@ -3990,7 +4000,7 @@ its resolver is its own effort). (@chteau)
   change batches fold to one per frame, an attachment move re-plans only the
   effect kinds the scene actually has, and a Model drag no longer re-walks
   the whole workspace for the free-drag neighbour boxes each frame. The
-  sun's specular highlight on plastic is a touch stronger. (@chteau)
+  sun's specular highlight on plastic is a touch stronger.
 - **Follow-up viewport fixes on the same branch.** A `MeshPart` or
   `UnionOperation` now shows its selection outline and transform gizmo, both
   read the renderer's placement map, which dropped a mesh part's box the
@@ -4011,7 +4021,7 @@ its resolver is its own effort). (@chteau)
   now scaled by EnvironmentSpecularScale, the dial the environment reflection
   already used: a place that sets it to 0 renders matte with full, vivid
   colours as Studio does, instead of a broad white highlight washing the
-  greens toward grey, while a place at 1 keeps the full highlight. (@chteau)
+  greens toward grey, while a place at 1 keeps the full highlight.
 - **GUI: full `GuiObject` compatibility (`feat/gui-full-guiobject-compatibility`).**
   The viewer's `ScreenGui`/`BillboardGui`/`SurfaceGui` trees now render the
   rest of what a real place puts in them. `TextLabel`/`TextButton`/`TextBox`
@@ -4033,7 +4043,7 @@ its resolver is its own effort). (@chteau)
   decoded from the `PropertiesSerialize` attribute blob, and a Style
   Editor panel in `rbxstudio` that edits sheets, rules and their properties
   with the viewport following live. Every behaviour was checked against
-  `Roblox/creator-docs`; where a page is silent the code says so. (@chteau)
+  `Roblox/creator-docs`; where a page is silent the code says so.
 - **GUI parity fixes on the same branch.** Text now measures like Studio's:
   `TextSize` is the line box, the glyph em a fixed 1/1.2 of it (measured
   against Studio captures of three families), and a family lacking the
@@ -4061,7 +4071,7 @@ its resolver is its own effort). (@chteau)
   re-queued by the editor's loader instead of leaving the label blank. The
   mouse wheel over a `ScrollingFrame` in the viewport scrolls it, as Studio's
   edit view does, without entering the undo stack; the wheel anywhere else
-  still moves the camera. (@chteau)
+  still moves the camera.
 
 ## 2026-09-16
 
@@ -4079,7 +4089,7 @@ its resolver is its own effort). (@chteau)
   multi-part drag, an instance create/delete, or a script touching a second
   instance still reloads, deliberately. `RBX_STUDIO_RESIZE=<dx>,<dy>,<dz>`
   joins `RBX_STUDIO_DRAG` as the debug aid that stands in for a Scale drag,
-  so a `RBX_STUDIO_UNDO=1` run can prove it. (@chteau)
+  so a `RBX_STUDIO_UNDO=1` run can prove it.
 
 - **A union drawn as its recovered pieces is patched piece by piece, not
   rebuilt for.** A legacy `UnionOperation`/`NegateOperation` whose boolean
@@ -4129,7 +4139,7 @@ its resolver is its own effort). (@chteau)
   deleted, each forwards, undone and redone, the patched frame is
   pixel-identical (AE 0, uploads drained) to a cold rebuild of the same
   DOM (`tests/patch_parity.rs`, `--ignored`, needs a GPU and a fixture
-  with such a union). (@chteau)
+  with such a union).
 
 - **An edit is a patch of the instances it touched, never a rebuild.**
   Roblox's engine never reloads its scene: the DataModel is the live
@@ -4183,7 +4193,7 @@ its resolver is its own effort). (@chteau)
   (`crates/rbx_viewer/tests/patch_parity.rs`, `--ignored`, needs a GPU).
   `read_place` now hands back a DOM with an empty change log: a parser
   builds the tree through the same calls an edit uses, and the log of its
-  own construction is not an edit. (@chteau)
+  own construction is not an edit.
 
 - **Incremental edits: review fixes.** Four things the patch path above
   got wrong, caught in review, one of them by a pixel comparison. A `Frame`
@@ -4221,7 +4231,7 @@ its resolver is its own effort). (@chteau)
   holding an edge moved or went, which is what keeps it exactly what a
   rebuild frames. Still whole-list, left for a later pass: a moved part's
   `BillboardGui`/`SurfaceGui` canvases are re-planned as a list, the ~1.8 ms
-  the batch move above attributes to it. (@chteau)
+  the batch move above attributes to it.
 
 - **Async assets: review fixes.** Four things the streaming work below got
   wrong, caught in review. A place with two legacy `Union`/`Negate` parts
@@ -4245,7 +4255,7 @@ its resolver is its own effort). (@chteau)
   actually folded in. And `renderer::particles` did not filter
   `AssetRef::Empty` out of its texture list the way `beam`/`trail` do, so an
   emitter with no texture was re-evaluated on every renderer rebuild for the
-  life of the session. (@chteau)
+  life of the session.
 
 - **Assets stream in instead of stopping the frame.** Resolving one
   `MeshId`, `TextureID`, material pack or `Decal` image is a download, a
@@ -4311,7 +4321,7 @@ its resolver is its own effort). (@chteau)
   fallback drawn before it is byte-identical to a place built with the asset
   withheld (`crates/rbx_viewer/tests/streamed_pixels.rs`, `#[ignore]`d,
   needs a GPU and `RBX_STREAMING_FIXTURE`); all seven `scripts/shots.sh`
-  reference captures are unchanged. (@chteau)
+  reference captures are unchanged.
 
 - **A full reload no longer starts over.** `Headless::reload`: what a
   Command Bar script, an undo the fast paths cannot classify, or any edit
@@ -4345,7 +4355,7 @@ its resolver is its own effort). (@chteau)
   that moves parts, changes materials, edits the `Sky` or edits `Lighting`
   are pixel-identical to a cold load of the same DOM on both fixtures. What
   is left of a reload is `Scene::from_dom` itself, ~15 ms on 16k instances.
-  (@chteau)
+ 
 
 - **Reload reuse: review fixes.** Four things the reload work above got
   wrong, caught in review. A failed asset fetch was remembered as failed for
@@ -4373,7 +4383,7 @@ its resolver is its own effort). (@chteau)
   reload's dedup helpers (`distinct`, `untried`, `reuse_plan`) scanned a
   `Vec` inside a loop, O(n²) on a place naming hundreds of assets, they hash
   now, and a reload no longer copies the bytes of a union it already carved
-  out of the resident table. (@chteau)
+  out of the resident table.
 
 - **Scale handles sit on the part again.** The Scale tool drew small blocks
   on the end of the same screen-relative arms the Move tool uses, so a
@@ -4385,7 +4395,7 @@ its resolver is its own effort). (@chteau)
   (`Enum.HandlesStyle.Resize`: spheres "for resizing an adornee along its
   face axes"). Each ball is still sized for the camera, now at its own
   distance rather than the part's centre's, so the far corner of something
-  enormous stays grabbable. Move and Rotate are untouched. (@chteau)
+  enormous stays grabbable. Move and Rotate are untouched.
 
 - **Four fixes to the selection outline.** A `BasePart` with parts parented
   under it, a welded assembly, a `Tool`'s `Handle` with a sight on it, was
@@ -4418,7 +4428,7 @@ its resolver is its own effort). (@chteau)
   reason: `Scene::placements` deliberately leaves out a part whose box a
   resolved `MeshPart`/union mesh replaced, so that a decal is never projected
   onto geometry nothing draws, the outline now reads `Scene::all_placements`
-  instead, which keeps them. (@chteau)
+  instead, which keeps them.
 
 - **Hover outline: fixed flicker on Wayland orbit, and the per-move
   raycast.** Two review fixes on the new viewport hover outline. Hover
@@ -4432,7 +4442,7 @@ its resolver is its own effort). (@chteau)
   raycast, per-triangle for `MeshPart`s, on every reported mouse-move
   event, not just once per rendered frame; it's now throttled to at most
   one resolve per frame interval (`workspace_view::hover::due`), with the
-  latest cursor position always caught up to once due. (@chteau)
+  latest cursor position always caught up to once due.
 
 - **Undo/redo fast path.** `Ctrl+Z`/`Ctrl+Y` used to reload the whole scene
   on every step, however small the reverted edit, undoing a single
@@ -4444,7 +4454,7 @@ its resolver is its own effort). (@chteau)
   redoing a single property write or reparent patches the GPU state in
   place instead. An instance create/delete, a multi-instance drag, or
   anything else `single_change` can't classify still falls back to a full
-  reload, correctly. (@chteau)
+  reload, correctly.
 
 - **A real script editor.** Double-clicking a `Script`, `LocalScript` or
   `ModuleScript` in the Explorer now opens it in a new Script Editor dock
@@ -4466,14 +4476,14 @@ its resolver is its own effort). (@chteau)
   the Properties panel for scripts, that panel's commit path trims what it
   writes, which was quietly eating a script's trailing newline. The saved dock
   layout is now `dock_layout_v2.json`, since a layout written before this
-  panel existed would have hidden it rather than failed. (@chteau)
+  panel existed would have hidden it rather than failed.
 - **Dock layout persistence.** Dock panel position, size, and docking state
   (floating vs. docked) now persist across restarts. Uses `DockAreaState`
   from `gpui_component::dock` to capture the full layout on
   `DockEvent::LayoutChanged`, persisting to `~/.config/rbx-native/dock_layout.json`.
   Verified: rearrange panels, restart, layout is restored. Panels cannot
   currently be closed (they're marked non-closable), so panel visibility
-  persistence is a follow-up feature blocked by making panels closable first. (@chteau)
+  persistence is a follow-up feature blocked by making panels closable first.
 - **Drag-and-drop reparenting in the Explorer.** Dragging a row onto another
   moves the instance under it, which is the whole of what Studio offers here,
   creator-docs' Explorer page says only "to change the parent of one or more
@@ -4500,7 +4510,7 @@ its resolver is its own effort). (@chteau)
   to that row before the drag begins, so a multi-instance drag carries the
   whole selection only when grabbed by its anchor, the tree widget tracks one
   selected row and already behaves that way for a plain click; untangling it
-  belongs with the fuller Explorer editing work. (@chteau)
+  belongs with the fuller Explorer editing work.
 - **`GuiObject.Rotation` now renders.** A `Frame`/`ImageLabel`/text
   element's background, border and image all turn together about the
   element's own centre, never its `AnchorPoint`, which Roblox's own docs
@@ -4509,7 +4519,7 @@ its resolver is its own effort). (@chteau)
   own description of the two properties as incompatible. Nested rotation
   (a rotated element's children swinging around with it, the way
   `GuiBase2d.AbsoluteRotation` implies real Studio composes it) is still
-  open. (@chteau)
+  open.
 - **Fixed the CPU (and GPU upload) spike loading a real place.** Profiling a
   synthetic CSG-heavy place (this repository ships no real one) showed
   resolving 40 legacy `UnionOperation`/`NegateOperation` booleans took ~6s
@@ -4528,7 +4538,7 @@ its resolver is its own effort). (@chteau)
   1024x1024 images in one burst took ~245-295ms, versus every single frame
   staying under ~33ms once spread across 8 of them. The one-shot `rbxview
   --screenshot` path drains any remaining upload immediately instead, since
-  it has no next frame to spread the rest across. (@chteau)
+  it has no next frame to spread the rest across.
 
 - **Performance is a measured quantity now: `scripts/bench.sh` and
   `BENCHMARKS.md`.** Until today the only reload timing that existed anywhere
@@ -4549,7 +4559,7 @@ its resolver is its own effort). (@chteau)
   resident. That last part is also the only unstable one, bimodal, 15%
   run-to-run, so the baseline is recorded both ways and `--no-textures`
   (6.6% run-to-run) is what a before/after comparison should use. Deliberately
-  not wired into `check.sh`: a GPU benchmark is not a CI gate. (@chteau)
+  not wired into `check.sh`: a GPU benchmark is not a CI gate.
 
 - **The benchmark harness can no longer report a number that isn't the
   number.** Three ways it could. A failed `cargo build` was swallowed by the
@@ -4569,7 +4579,7 @@ its resolver is its own effort). (@chteau)
   count (at least 1), and any column with no samples behind it says so
   instead of printing a zero. The patch phase also tells an exhausted
   candidate search apart from a place with nothing patchable in it, rather
-  than reporting both as the latter. (@chteau)
+  than reporting both as the latter.
 
 ## 2026-09-15
 
@@ -4597,7 +4607,7 @@ its resolver is its own effort). (@chteau)
   Rotate are shown as disabled toolbar buttons rather than live ones that do
   nothing, the same convention the menu bar already uses. Studio's fifth
   "Transform" button stays out until what it actually does can be confirmed
-  against a real Studio rather than guessed. (@chteau)
+  against a real Studio rather than guessed.
 - **The viewport no longer goes blank after a Command Bar script.** Whether
   the 3D view is still on screen was inferred from whether GPUI had repainted
   it since the last tick, which is only sound while something keeps causing
@@ -4610,14 +4620,14 @@ its resolver is its own effort). (@chteau)
   the window. The tick that would have given up now asks for one repaint
   instead of concluding anything: a mounted panel answers and stays visible, a
   genuinely hidden one cannot and is dropped on the next tick exactly as
-  before. (@chteau)
+  before.
 - **Renderer state survives a rebuild.** `Headless::reload` builds a whole new
   renderer from the new DOM, and everything the editor had asked for rather
   than the file, the projection mode, the selection outline, the transform
   gizmo, went with the old one, leaving the viewport visibly wrong with
   nothing to say why. They are gathered into one value the renderer's
   constructor now *requires*, so a rebuild cannot start blank: there is no way
-  to build one without saying what view it is for. (@chteau)
+  to build one without saying what view it is for.
 - **Snapping for the Move tool.** The transform toolbar now carries the snap
   increments Studio's does: a move/scale field in studs and a rotate field in
   degrees, each with its own enable/disable checkbox beside it rather than one
@@ -4638,7 +4648,7 @@ its resolver is its own effort). (@chteau)
   "near" is scales with the draggers' own screen-relative size here. `T` and
   `R` during such a drag turn the part 90° about the point it is held by: `T`
   tilts it towards the camera, `R` turns it about the normal of the surface
-  under it. (@chteau)
+  under it.
 
 - **Orthographic camera mode.** The viewport's free-flight camera can now
   switch between perspective and parallel projection, toggled from the
@@ -4676,7 +4686,7 @@ its resolver is its own effort). (@chteau)
   the eye's position has no optical meaning under a parallel projection, and
   clipping just in front of it sliced clean through anything the free camera
   had flown into or alongside (a third real report against the same place:
-  a hillside cut flat where the camera stood inside its bounds). (@chteau)
+  a hillside cut flat where the camera stood inside its bounds).
 - **A `Decal`/`Texture` now follows its part through the live-edit
   instance-patch path**, not just a full reload. The last of the three
   gaps the batch-move work surfaced: `Renderer::sync_instance` never
@@ -4686,7 +4696,7 @@ its resolver is its own effort). (@chteau)
   `Keyed` index the same shape `filemesh` already uses, so a `CFrame`/
   `Size`/`Shape` edit re-derives and rewrites the part's Decal/Texture
   children in place instead of leaving them drawn at the old placement
-  until the next reload. (@chteau)
+  until the next reload.
 - **A cursor-dragged part now rests on whatever the cursor passes over.**
   Dragging a selected part by its body slid it along one flat plane, fixed
   through the grab point for the whole gesture, so dragging it over a
@@ -4703,7 +4713,7 @@ its resolver is its own effort). (@chteau)
   geometry lives in a new `settle` module in `rbx_studio`, tested without a
   window: settling onto a raised part, falling back over open space, the
   self-exclusion, and a crossing between surfaces jumping by exactly the
-  height difference. (@chteau)
+  height difference.
 - **Clicking in the viewport now picks against the shape that is actually
   drawn, not the box around it.** `pick::parts_along` tested every part as
   its oriented bounding box, so the empty corner beside a ball, the air
@@ -4727,7 +4737,7 @@ its resolver is its own effort). (@chteau)
   the identity and an arbitrary rotation+scale, checked against the actual
   `shapes` meshes with a triangle test, which is what pins the slope
   planes and cylinder axes to the geometry rather than to a reading of it.
-  (@chteau)
+ 
 - **Scale and Rotate gizmos.** The two toolbar buttons PR #8 left disabled are
   live, on their documented shortcuts `3` and `4`. **Scale** puts a block on
   the end of each axis arm; dragging one resizes the part along that axis with
@@ -4750,7 +4760,7 @@ its resolver is its own effort). (@chteau)
   `CFrame.new(x, y, z, R00 … R22)` takes them, alongside the three it already
   read as a position, so a viewport drag and a typed value still go through
   exactly one write path. Snapping is still open for all three tools.
-  (@chteau)
+ 
 - **Viewport multi-select.** `Shift`/`Ctrl`/`Cmd`-click in the 3D view now
   adds another top-level object to the selection instead of replacing it,
   `Alt`/`⌥`-click's own selection cycling is untouched. The selection went
@@ -4769,7 +4779,7 @@ its resolver is its own effort). (@chteau)
   moves the current selection by that offset, debugging aids for
   screenshotting the outline/gizmo over a group and a group drag, since
   neither a modified click nor a mouse drag can be sent to the editor on
-  its own behalf. (@chteau)
+  its own behalf.
 
 ## 2026-09-14 (night): getting ready to go public
 
