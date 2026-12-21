@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.4.3" date="2026-12-21">
+      <description>
+        <p>Local Run acts more like Roblox: parts welded to an anchored part follow it, characters spawn with a ForceField, Random gives Roblox's numbers for a seed, BodyPosition and BodyGyro, speed caps, falling and seats behave like Roblox, plugin-only members are refused to game scripts, Clone respects Archivable, and a child named like a method is reachable again. Heavy places run much faster in the editor and every place uses less memory. The Output keeps a LocalScript's first prints, Local Run warns before memory runs out, and Play's loading screen no longer leaks GPU memory.</p>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-20">
       <description>
         <p>Fixes from the 0.4.1 retest. Big places keep up in Local Run: welds, constraints, tags and lights change without rebuilding the whole place, and huge maps and their SurfaceGuis use far less CPU and GPU memory. Screenshots have their colours back, avatars build from a server script's first line, and dynamic heads' faces move. Characters no longer stand on their own parts, AlignOrientation and angular impulses act like Roblox, LinearVelocity's Line, Plane and per-axis modes work, and cars with a seated or welded NPC drive and replicate. ImageLabel.IsLoaded works and ui_check no longer fails on big places.</p>
