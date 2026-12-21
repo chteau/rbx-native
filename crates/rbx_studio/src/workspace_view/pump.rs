@@ -978,6 +978,10 @@ fn drain_pending_frame(viewer: &mut Headless, stats: &Stats) -> Option<Frame> {
     }
 }
 
+/// A `screen_capture` waiting for the tick: where the camera stands for
+/// it, if it says, and where the shot goes.
+type Asked = (Option<([f32; 3], [f32; 3])>, Sender<Captured>);
+
 /// Everything a command may reach: the viewer, what it draws at, the size it
 /// draws at and whether the panel is currently visible.
 struct Rendering<'a> {
@@ -1021,7 +1025,7 @@ struct Rendering<'a> {
     /// What [`Command::Translations`] last set, put back after a park.
     translations: &'a mut Option<Arc<rbx_viewer::Translations>>,
     /// The `screen_capture` frames asked for, drawn later in the tick.
-    captures: &'a mut Vec<(Option<([f32; 3], [f32; 3])>, Sender<Captured>)>,
+    captures: &'a mut Vec<Asked>,
 }
 
 /// Applies everything the UI thread has asked for, blocking for up to `idle`
@@ -1291,7 +1295,7 @@ fn capture(
     mirror: &mut WeakDom,
     (motion, free): (Option<&mut Motion>, &mut Option<Pose>),
     ((width, height), rebuilt): ((u32, u32), &mut bool),
-    asked: Vec<(Option<([f32; 3], [f32; 3])>, Sender<Captured>)>,
+    asked: Vec<Asked>,
 ) {
     if let Some(motion) = motion {
         let moved = motion.catch_up(mirror);

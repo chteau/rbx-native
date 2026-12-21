@@ -23,7 +23,6 @@ use crate::changes::{fold, holds_gui, Applied, Known, Rebuild, Role, Roles, Touc
 use crate::load::{Loaded, Resident, Toggles};
 use crate::scene::{descendants_of, Bounds, PartSync};
 use crate::textures;
-use crate::view::View;
 use pending::Pending;
 
 impl Headless {
@@ -57,7 +56,6 @@ impl Headless {
             landed: &mut self.landed,
             offscreen: &mut self.offscreen,
             toggles: self.toggles,
-            view: &self.view,
             known_layers,
             gui_owed: &mut self.gui_owed,
             clothing_owed: &mut self.clothing_owed,
@@ -95,7 +93,6 @@ struct Patcher<'a> {
     resident: &'a mut Resident,
     offscreen: &'a mut Offscreen,
     toggles: Toggles,
-    view: &'a View,
     /// Assets the next swap-in folds into the picture: where an edit names
     /// one the session already holds, it is filed here as if it had just
     /// landed, since no fetch will ever land it.
