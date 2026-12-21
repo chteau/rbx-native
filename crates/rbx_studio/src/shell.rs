@@ -1222,7 +1222,7 @@ impl Shell {
             output_scroll: ScrollHandle::new(),
             viewport_scroll: ScrollHandle::new(),
             viewport_rows: Rc::default(),
-            output_search: cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-search"))),
+            output_search: cx.new(|cx| InputState::new(window, cx).placeholder(t!("output-filter-placeholder"))),
             lang: crate::i18n::generation(),
             roblox: roblox_publish::RobloxPublish::new(cx),
             close_prompt: false,
@@ -2582,7 +2582,7 @@ impl Render for Shell {
         }
         if crate::i18n::changed(&mut self.lang) {
             for (input, hint) in [
-                (&self.output_search, t!("misc4-search")),
+                (&self.output_search, t!("output-filter-placeholder")),
                 (&self.wally_query, t!("misc4-search-wally")),
                 (&self.layout_name, t!("misc4-layout-name-placeholder")),
                 (&self.rig_user, t!("misc4-rig-user-placeholder")),
@@ -2841,6 +2841,7 @@ impl Shell {
                     .child(self.command_bar.render(
                         self.tab_order.next(),
                         self.output_collapsed,
+                        self.command_bar_actions(cx),
                         cx,
                     ))
             }))

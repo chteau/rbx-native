@@ -30,6 +30,11 @@ impl Recall {
         self.entries.push(source.to_owned());
     }
 
+    /// Every kept command, newest first.
+    pub(crate) fn recent(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().rev().map(String::as_str)
+    }
+
     /// Up: the next older command, given what the input holds now. `None`
     /// when there is nothing to recall. The input keeps a command after it
     /// runs, so when it still holds the newest entry the walk starts one

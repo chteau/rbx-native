@@ -1,7 +1,11 @@
-//! Drawing one Output row: a Command Bar run or app warning
-//! ([`output_row`]) or a message from the running game ([`game_row`]).
+//! Drawing one Output line the way Studio's Output prints it: monospace, a
+//! dim timestamp, the message in its level's colour, a `(x3)` when the same
+//! line came in several times in a row, and a dim `-  Studio` (or Server,
+//! Client, the plugin's name) after it. A Command Bar run ([`output_row`])
+//! echoes its source first; a message from the running game ([`game_row`])
+//! carries its stack and its `Script:line`.
 
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, Sizable};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -30,93 +34,127 @@ fn level_color(color: RowColor, cx: &App) -> Option<Hsla> {
     }
 }
 
-/// One row of the log: a per-kind icon (see `row_kind::RowKind`), optionally
-/// that entry's timestamp, the truncated source that was run, and the result
-/// label, clicking anywhere on the row recalls that source into the Command
-/// Bar. A run that printed a table draws its `print` lines with each table
-/// as an expandable tree instead of the flat label, unless Log Mode is on.
+/// One log line's frame: monospace, tight, a faint wash under the pointer
+/// so a long line is easy to follow across the dock.
+fn line_frame(index: usize) -> Stateful<Div> {
+    h_flex()
+        .id(("output-entry", index))
+        .w_full()
+        .items_start()
+        .gap(px(10.))
+        .px(px(8.))
+        .py(px(1.))
+        .font_family(tokens::font_mono())
+        .text_size(tokens::text_sm())
+        .line_height(tokens::line_sm())
+        .hover(|this| this.bg(tokens::hover_subtle()))
+}
+
+/// The dim timestamp column, when Show Timestamp is on.
+fn timestamp(entry: &OutputEntry, show: Show) -> Option<Div> {
+    show.timestamp.then(|| {
+        div()
+            .flex_none()
+            .text_color(tokens::text_muted())
+            .child(entry.timestamp_label())
+    })
+}
+
+/// `(xN)` after a message that came in `count` times in a row.
+fn repeats(count: usize) -> Option<Div> {
+    (count > 1).then(|| {
+        div()
+            .flex_none()
+            .text_color(tokens::text_muted())
+            .child(format!("(x{count})"))
+    })
+}
+
+/// The dim `-  Studio` that says where a line came from.
+fn tag(label: impl Into<SharedString>) -> Div {
+    div()
+        .flex_none()
+        .whitespace_nowrap()
+        .text_color(tokens::text_muted())
+        .child(format!("-  {}", label.into()))
+}
+
+/// One row of the log. A run that printed a table draws its `print` lines
+/// with each table as an expandable tree instead of the flat label, unless
+/// Log Mode is on. `echo` is a run's first line, which shows the source
+/// that was run above it. Clicking a Command Bar run recalls its source.
 pub(super) fn output_row(
     entry: &OutputEntry,
+    count: usize,
+    echo: bool,
     index: usize,
     show: Show,
     log: &OutputLog,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     if let Some(message) = &entry.game {
-        return game_row(entry, message, index, show, log, cx).into_any_element();
+        return game_row(entry, message, count, index, show, log, cx).into_any_element();
     }
-    let kind = entry.kind();
-    let color = level_color(kind.color(), cx);
-    let icon = Icon::new(kind.icon()).small();
-    let icon = match color {
-        Some(color) => icon.text_color(color),
-        None => icon,
-    };
-    let source = entry.source().to_string();
-    let bare = entry.is_bare_warning();
-
-    let mut row = h_flex()
-        .id(format!("output-entry-{index}"))
-        .w_full()
-        .items_start()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .on_click(cx.listener(move |shell, _, window, cx| {
-            if !bare {
-                shell.recall_command(&source, window, cx);
-            }
-        }))
-        // Top-aligned so a wrapped message keeps its icon and source on its
-        // first line. The zero-width space makes the icon's box one text
-        // line tall, centring it on that line as `items_center` did on a
-        // single-line row.
-        .child(h_flex().flex_none().text_xs().child(icon).child("\u{200B}"));
-
-    if show.timestamp {
-        row = row.child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(entry.timestamp_label()),
-        );
-    }
+    let color = level_color(entry.kind().color(), cx);
+    let label = entry.label();
+    let tables = !entry.printed.is_empty() && !show.display.log_mode;
 
     // `min_w_0` is what wraps a long message instead of cutting it at the
     // panel edge: gpui measures text's min-content width unwrapped, so
     // without it the label refuses to shrink and runs out of the row.
-    let mut result_label = if entry.printed.is_empty() || show.display.log_mode {
+    let message = (tables || !label.is_empty()).then(|| {
         div()
             .min_w_0()
-            .text_xs()
-            .child(rich::text(entry.label(), show.rich))
+            .when_some(color, |this, color| this.text_color(color))
+            .map(|this| {
+                if tables {
+                    this.child(tables::printed(entry, show, log, cx).into_any_element())
+                } else {
+                    this.child(rich::text(label, show.rich))
+                }
+            })
+    });
+    // What a row is tagged with: Studio for the editor's own lines, the
+    // plugin's or the tool's name otherwise.
+    let source = if entry.code || entry.is_bare_warning() {
+        SharedString::from(t!("output-context-studio"))
     } else {
-        div()
-            .min_w_0()
-            .text_xs()
-            .child(tables::printed(entry, show, log, cx))
+        SharedString::from(entry.source().to_string())
     };
-    if let Some(color) = color {
-        result_label = result_label.text_color(color);
-    }
+    let first = h_flex()
+        .flex_1()
+        .min_w_0()
+        .items_start()
+        .gap(px(10.))
+        .children(message)
+        .children(repeats(count))
+        .when(show.display.context, |this| this.child(tag(source)));
 
-    // The source is one line and gives way first; the result keeps up to
-    // 70% of the row and wraps inside it. A long source used to hold its
-    // full width and squeeze the result to nothing in a narrow dock.
-    if bare {
-        return row.child(result_label.flex_1()).into_any_element();
-    }
-    row.child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .text_xs()
-            .when(entry.code, |this| this.font_family(tokens::font_mono()))
-            .child(source_text(entry, cx)),
-    )
-    .child(result_label.max_w(relative(0.7)))
-    .into_any_element()
+    let body = if echo {
+        // Studio echoes what was run before what it said.
+        v_flex().flex_1().min_w_0().child(
+            h_flex()
+                .min_w_0()
+                .gap(px(6.))
+                .child(div().flex_none().text_color(tokens::text_muted()).child(">"))
+                .child(div().min_w_0().truncate().child(source_text(entry, cx))),
+        )
+        .when(tables || !entry.label().is_empty(), |this| this.child(first))
+    } else {
+        v_flex().flex_1().min_w_0().child(first)
+    };
+
+    let recall = entry.code.then(|| entry.source().to_string());
+    line_frame(index)
+        .children(timestamp(entry, show))
+        .child(body)
+        .when_some(recall, |this, source| {
+            this.cursor_pointer()
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.recall_command(&source, window, cx);
+                }))
+        })
+        .into_any_element()
 }
 
 /// A Command Bar run's source in the script editor's syntax colours, from
@@ -147,85 +185,74 @@ fn reveal(
     }
 }
 
-/// A Play message (see `game`): the level icon, the Server/Client tag in
-/// its context colour (Show Context), the message in the level's colour with
-/// the error's stack frames under it, and the error's `Script:line` at the
-/// end (Show Source).
+/// A Play message (see `game`): the message in the level's colour with the
+/// error's stack frames under it, then `-  Server` in its context colour
+/// (Show Context) and `-  Script:line` (Show Source).
 /// Clicking the row, its location or a frame opens that script at that line
 /// (`Shell::play_reveal`); nothing is recalled into the Command Bar.
 fn game_row(
     entry: &OutputEntry,
     message: &game::GameMessage,
+    count: usize,
     index: usize,
     show: Show,
     log: &OutputLog,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let kind = entry.kind();
-    let color = level_color(kind.color(), cx);
-    let icon = Icon::new(kind.icon()).small();
-    let icon = match color {
-        Some(color) => icon.text_color(color),
-        None => icon,
-    };
+    let color = level_color(entry.kind().color(), cx);
     let context = message.context;
     let tag_color = match context {
         game::Context::Server | game::Context::LocalRun => tokens::output_server(),
         game::Context::Client => tokens::output_client(),
     };
 
-    let mut row = h_flex()
-        .id(format!("output-entry-{index}"))
-        .w_full()
+    let text = div()
+        .min_w_0()
+        .when_some(color, |this, color| this.text_color(color))
+        .map(|this| {
+            if entry.printed.is_empty() || show.display.log_mode {
+                this.child(rich::text(
+                    truncate(&message.text, LABEL_MAX_LEN),
+                    show.rich,
+                ))
+            } else {
+                this.child(tables::printed(entry, show, log, cx).into_any_element())
+            }
+        });
+    let mut first = h_flex()
+        .flex_1()
+        .min_w_0()
         .items_start()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .child(h_flex().flex_none().text_xs().child(icon).child("\u{200B}"));
-    if let Some(location) = &message.location {
-        row = row.cursor_pointer().on_click(reveal(context, location, cx));
-    }
-    if show.timestamp {
-        row = row.child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(entry.timestamp_label()),
+        .gap(px(10.))
+        .child(text)
+        .children(repeats(count));
+    if show.display.context {
+        first = first.child(
+            tag(match context {
+                game::Context::Server => t!("output-context-server"),
+                game::Context::Client => t!("output-context-client"),
+                game::Context::LocalRun => t!("output-context-local-run"),
+            })
+            .text_color(tag_color),
         );
     }
-    if show.display.context {
-        row = row.child(
+    if let Some(location) = message.location.as_ref().filter(|_| show.display.source) {
+        first = first.child(
             div()
+                .id(("output-entry-location", index))
                 .flex_none()
-                .min_w(px(44.))
-                .whitespace_nowrap()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tag_color)
-                .child(match context {
-                    game::Context::Server => t!("output-context-server"),
-                    game::Context::Client => t!("output-context-client"),
-                    game::Context::LocalRun => t!("output-context-local-run"),
-                }),
+                .text_color(tokens::text_muted())
+                .cursor_pointer()
+                .hover(|this| this.text_color(tag_color).underline())
+                .on_click(reveal(context, location, cx))
+                .child(format!("-  {}", location.short())),
         );
     }
 
-    let mut text = div().min_w_0().text_xs();
-    text = if entry.printed.is_empty() || show.display.log_mode {
-        text.child(rich::text(
-            truncate(&message.text, LABEL_MAX_LEN),
-            show.rich,
-        ))
-    } else {
-        text.child(tables::printed(entry, show, log, cx))
-    };
-    if let Some(color) = color {
-        text = text.text_color(color);
-    }
-    let mut body = v_flex().flex_1().min_w_0().gap_0p5().child(text);
+    let mut body = v_flex().flex_1().min_w_0().child(first);
     // The stack as Studio's Output prints it, line for line between `Stack
     // Begin` and `Stack End` in the info colour; each frame opens its script.
-    let stack_line = || div().min_w_0().text_xs().text_color(tokens::output_info());
+    let stack_line = || div().min_w_0().text_color(tokens::output_info());
     if !message.frames.is_empty() {
         body = body.child(stack_line().child("Stack Begin"));
     }
@@ -239,7 +266,9 @@ fn game_row(
         );
         body = body.child(
             stack_line()
-                .id(format!("output-entry-{index}-frame-{frame_index}"))
+                .id(SharedString::from(format!(
+                    "output-entry-{index}-frame-{frame_index}"
+                )))
                 .cursor_pointer()
                 .hover(|this| this.underline())
                 .on_click(reveal(context, &frame.location, cx))
@@ -249,19 +278,12 @@ fn game_row(
     if !message.frames.is_empty() {
         body = body.child(stack_line().child("Stack End"));
     }
-    row = row.child(body);
-    if let Some(location) = message.location.as_ref().filter(|_| show.display.source) {
-        row = row.child(
-            div()
-                .id(format!("output-entry-{index}-location"))
-                .flex_none()
-                .text_xs()
-                .text_color(tokens::text_muted())
-                .cursor_pointer()
-                .hover(|this| this.text_color(tag_color).underline())
-                .on_click(reveal(context, location, cx))
-                .child(location.short()),
-        );
+
+    let mut row = line_frame(index)
+        .children(timestamp(entry, show))
+        .child(body);
+    if let Some(location) = &message.location {
+        row = row.cursor_pointer().on_click(reveal(context, location, cx));
     }
     row
 }

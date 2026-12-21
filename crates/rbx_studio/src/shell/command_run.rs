@@ -85,6 +85,7 @@ impl Shell {
     /// timer.
     pub(super) fn run_command(&mut self, source: &str, cx: &mut Context<Self>) {
         self.command_bar.remember(source);
+        self.output.begin_run();
         // During a local run the line is the game's, as in Studio's Play:
         // its output comes back tagged with the peer it ran on.
         if self.local_run_command(source, cx) {
