@@ -26,3 +26,14 @@ assetmanager-instances-one = { $n } instance
 assetmanager-instances-other = { $n } instances
 assetmanager-insert = Stow in
 assetmanager-select-users = Pick what uses it
+# Places
+assetmanager-source-places = Ports o’ call
+assetmanager-places-unlinked = This file ain’t tied to a published place yet. Publish it to Roblox, or open it from Home port, to see the ports o’ yer voyage.
+assetmanager-places-loading = Chartin’ the voyage’s ports
+assetmanager-places-no-match = Nary a place matches “{ $query }”.
+assetmanager-places-signed-out = Ye ain’t signed in to Roblox: sign in from Settings › Account to chart this voyage’s ports.
+assetmanager-places-start = Home port
+assetmanager-places-here = this here file
+assetmanager-places-open = Board
+assetmanager-places-opening = Boardin’…
+assetmanager-places-open-tip = Double-click to board
