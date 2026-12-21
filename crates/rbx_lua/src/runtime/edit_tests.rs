@@ -219,3 +219,30 @@ fn load_asset_and_get_objects_download_the_asset() {
         ]
     );
 }
+
+/// The bar's `Players:CreateHumanoidModelFromDescription` returns a model
+/// from the editor's avatar builder (mocked here: a `Model` named `Built`
+/// with a `Humanoid`), parented to nil, wearing a copy of the description.
+#[test]
+fn create_humanoid_model_from_description_builds_in_edit() {
+    crate::set_avatar_builder(std::sync::Arc::new(|description| {
+        let root = description.root_refs()[0];
+        assert_eq!(description.get(root).unwrap().class(), "HumanoidDescription");
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Built", None);
+        dom.new_instance("Humanoid", "Humanoid", Some(model));
+        Ok(dom)
+    }));
+    let printed = lines(
+        "local Players = game:GetService('Players') \
+         local d = Instance.new('HumanoidDescription') d.HatAccessory = '5' \
+         local m = Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15) \
+         local applied = m.Humanoid:FindFirstChildOfClass('HumanoidDescription') \
+         print(m.Name, m.Parent, applied.HatAccessory, applied ~= d) \
+         print(pcall(Players.CreateHumanoidModelFromDescription, Players, nil))",
+    );
+    assert_eq!(
+        printed,
+        ["Built nil 5 true", "false Argument 1 missing or nil"]
+    );
+}

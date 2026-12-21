@@ -314,6 +314,8 @@ fn main() {
     rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
         mcp::toolbox_fetch(id).map(|(dom, _)| dom)
     }));
+    // And `Players:CreateHumanoidModelFromDescription` builds as in a run.
+    rbx_lua::set_avatar_builder(shell::local_run::avatars::edit_builder());
     // Clears the last update's leftovers and starts the launch check, on its
     // own thread: nothing here waits for the network.
     updater::startup();

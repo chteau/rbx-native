@@ -92,6 +92,15 @@ pub(super) fn lookups() -> StudioAvatars {
     StudioAvatars::new(Client::signed_in())
 }
 
+/// Edit's `Players:CreateHumanoidModelFromDescription` (the command bar's,
+/// a plugin's): built as a Local Run builds, from the same caches.
+pub(crate) fn edit_builder() -> rbx_lua::AvatarBuilder {
+    std::sync::Arc::new(|description| {
+        use rbx_sim::Avatars as _;
+        lookups().character(description)
+    })
+}
+
 pub(super) fn resolve() -> (Player, StudioAvatars) {
     let avatars = StudioAvatars::new(Client::signed_in());
     if !avatars.client.is_signed_in()

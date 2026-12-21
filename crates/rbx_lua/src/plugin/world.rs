@@ -5,7 +5,7 @@ mod assets;
 #[cfg(test)]
 pub(crate) use assets::mock_models;
 pub(crate) use assets::{game_member as asset_game_member, member as asset_member};
-pub use assets::{set_model_loader, ModelLoader};
+pub use assets::{set_avatar_builder, set_model_loader, AvatarBuilder, ModelLoader};
 mod legacy;
 mod members;
 pub(crate) mod raycast;

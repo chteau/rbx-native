@@ -32,7 +32,7 @@ use super::output::game::Context as OutputContext;
 use super::play::Phase;
 use super::Shell;
 
-mod avatars;
+pub(crate) mod avatars;
 pub(crate) mod badges;
 pub(crate) mod data;
 mod experience;
