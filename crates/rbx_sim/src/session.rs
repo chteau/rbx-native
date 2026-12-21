@@ -33,6 +33,7 @@ const ATTRIBUTES_SERIALIZE: &str = "AttributesSerialize";
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, Outgoing, Packet, To, Wire};
+use rustc_hash::FxHashSet;
 
 use crate::animation::TrackOp;
 use crate::humanoid::State;
@@ -919,10 +920,13 @@ impl Session {
         let renamed = renamed_stats(&self.server.dom(), &stream);
         let mut moved = self.server.moved_parts_since(&mut self.moving);
         moved.extend(self.relayed.iter().copied());
-        for stream_state in self.clients.iter_mut().filter_map(|c| c.stream.as_mut()) {
-            stream_state
-                .units
-                .note(&stream, moved.iter().map(|p| p.part));
+        {
+            let sdom = self.server.dom();
+            for stream_state in self.clients.iter_mut().filter_map(|c| c.stream.as_mut()) {
+                stream_state
+                    .units
+                    .note(&sdom, &stream, moved.iter().map(|p| p.part));
+            }
         }
         let ops = frame_ops(stream, packets);
         let states: Vec<(Ref, State)> = self
@@ -1631,9 +1635,10 @@ impl Client {
             _ => None,
         };
         let mut kept = std::mem::take(&mut stream.units);
-        let (units, unit_set) = kept.get(&sdom, server.db(), self.player, &characters, &|model| {
-            server.persistent_players(model)
-        });
+        let (units, unit_set, grid) =
+            kept.get(&sdom, server.db(), self.player, &characters, &|model| {
+                server.persistent_players(model)
+            });
         let settings = stream.settings;
         let foci = streaming::foci(&sdom, self.player, &server.replication_foci(self.player));
         if full {
@@ -1647,7 +1652,8 @@ impl Client {
             stream.paused = !first
                 && settings.integrity != Integrity::Disabled
                 && streaming::character_root(&sdom, self.player).is_some_and(|f| {
-                    units.iter().any(|u| {
+                    grid.near(&[(f, settings.min)]).into_iter().any(|at| {
+                        let u = &units[at];
                         u.kind == Kind::Spatial
                             && !stream.have.contains(&u.root)
                             && u.reach(f) <= settings.min
@@ -1686,15 +1692,30 @@ impl Client {
             up.reverse();
             up
         };
+        // What the client has only goes when a look finds it beyond the
+        // target radius with Opportunistic stream-out: otherwise it all
+        // stays, and only what it hasn't got is measured.
+        let keep_all = !full || !settings.opportunistic || foci.is_empty();
+        // Only the units near an area, the persistent ones, its own
+        // character and (unless it keeps them all) the ones it has can come
+        // out of the walk below as wanted or going: the rest are left
+        // alone, in the same order (a city's 100k units were measured on
+        // every look).
+        let mut measured = grid.near(&areas);
+        if !keep_all {
+            measured.extend(stream.have.iter().filter_map(|r| unit_set.get(r)));
+        }
+        measured.extend(own.and_then(|r| unit_set.get(&r)));
+        if full {
+            measured.extend((0..units.len()).filter(|&at| units[at].kind == Kind::Persistent));
+        }
+        measured.sort_unstable();
+        measured.dedup();
         let mut wanted: Vec<(f32, Ref, bool)> = Vec::new();
-        let mut staying = HashSet::new();
-        for unit in units {
+        let mut staying = FxHashSet::default();
+        for unit in measured.into_iter().map(|at| &units[at]) {
             let has = stream.have.contains(&unit.root);
-            // Between looks what the client has stays, whatever its reach:
-            // only what it hasn't got is measured (a city's 100k units were
-            // measured against every area every frame).
-            if has && !full {
-                staying.insert(unit.root);
+            if has && keep_all {
                 continue;
             }
             let persistent = unit.kind == Kind::Persistent;
@@ -1717,12 +1738,7 @@ impl Client {
                     wanted.push((if persistent { -2.0 } else { reach }, unit.root, persistent));
                 }
                 staying.insert(unit.root);
-            } else if has
-                && (!full
-                    || !settings.opportunistic
-                    || persistent
-                    || foci.is_empty()
-                    || foci.iter().any(|f| unit.reach(*f) <= settings.target))
+            } else if has && (persistent || foci.iter().any(|f| unit.reach(*f) <= settings.target))
             {
                 staying.insert(unit.root);
             }
@@ -1742,8 +1758,8 @@ impl Client {
             }
         }
         // Only a look streams anything out: between looks all it has stays.
-        let out: Vec<Ref> = if full {
-            let pinned: HashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
+        let out: Vec<Ref> = if !keep_all {
+            let pinned: FxHashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
             stream
                 .have
                 .iter()

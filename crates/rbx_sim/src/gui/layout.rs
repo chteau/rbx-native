@@ -225,7 +225,135 @@ pub(crate) fn layout(
         }
         out.extend(objects.into_iter().map(|(_, laid)| laid));
     }
+    billboards(dom, db, root, viewport, &mut out, &mut pass);
     (out, pass.writes)
+}
+
+/// The `BillboardGui`s in the `PlayerGui`, straight under it or in one of
+/// its screens (where a ProximityPrompt's default look goes), each laid
+/// out at its adornee as the camera sees it: its `Size` in pixels (Scale
+/// in studs at that distance), centred there and moved by `SizeOffset`.
+fn billboards(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    root: Ref,
+    viewport: [f32; 2],
+    out: &mut Vec<Laid>,
+    pass: &mut Pass,
+) {
+    let kids = |r: Ref| {
+        dom.get(r)
+            .map(|i| i.children().to_vec())
+            .unwrap_or_default()
+    };
+    let found: Vec<Ref> = kids(root)
+        .into_iter()
+        .flat_map(|c| {
+            let mut under = vec![c];
+            if is(db, dom, c, "ScreenGui") {
+                under.extend(kids(c));
+            }
+            under
+        })
+        .filter(|c| is(db, dom, *c, "BillboardGui"))
+        .collect();
+    if found.is_empty() {
+        return;
+    }
+    let camera = crate::input::camera(dom);
+    let window = [0.0, 0.0, viewport[0], viewport[1]];
+    for gui in found {
+        let adornee = match get(dom, db, gui, "Adornee") {
+            Some(Variant::Ref(r)) if dom.get(r).is_some() => Some(r),
+            _ => dom.parent(gui),
+        };
+        // Where it is on screen, and how many pixels a stud is there.
+        let seen = adornee
+            .and_then(|a| world_position(dom, db, a))
+            .zip(camera)
+            .and_then(|(at, (cf, fov))| {
+                let d = [
+                    at[0] - cf.position.x,
+                    at[1] - cf.position.y,
+                    at[2] - cf.position.z,
+                ];
+                let m = cf.rotation;
+                let rel: [f32; 3] =
+                    std::array::from_fn(|i| (0..3).map(|row| m[row * 3 + i] * d[row]).sum());
+                let depth = -rel[2];
+                let focal = viewport[1] / 2.0 / (fov.to_radians() / 2.0).tan();
+                (depth > 0.0).then(|| {
+                    let x = viewport[0] / 2.0 + rel[0] / depth * focal;
+                    let y = viewport[1] / 2.0 - rel[1] / depth * focal;
+                    ([x, y], focal / depth)
+                })
+            });
+        let per_stud = seen.map_or(0.0, |(_, p)| p);
+        let size = udim2(dom, db, gui, "Size");
+        let (w, h) = (
+            (size[0] * per_stud + size[1]).max(0.0),
+            (size[2] * per_stud + size[3]).max(0.0),
+        );
+        let shift = vec2(dom, db, gui, "SizeOffset");
+        let centre = seen.map_or([0.0, 0.0], |(c, _)| c);
+        let rect = [
+            centre[0] - w / 2.0 + shift[0] * w,
+            centre[1] - h / 2.0 - shift[1] * h,
+            w,
+            h,
+        ];
+        let shown = seen.is_some() && flag(dom, db, gui, "Enabled");
+        out.push(Laid {
+            referent: gui,
+            rect,
+            clip: window,
+            shown,
+            rotation: 0.0,
+            screen: true,
+        });
+        let mut objects = Vec::new();
+        children(
+            dom,
+            db,
+            gui,
+            Parent {
+                content: padded(dom, db, gui, rect),
+                clip: window,
+                shown,
+                rotation: 0.0,
+                scale: 1.0,
+            },
+            &mut objects,
+            pass,
+        );
+        out.extend(objects.into_iter().map(|(_, laid)| laid));
+    }
+}
+
+/// Where a billboard's adornee is: a part's or a model's primary part's
+/// centre, an attachment's world position.
+fn world_position(dom: &WeakDom, db: &ReflectionDatabase, r: Ref) -> Option<[f32; 3]> {
+    let cframe = |r: Ref| match get(dom, db, r, "CFrame") {
+        Some(Variant::CFrame(c)) => Some(c),
+        _ => None,
+    };
+    if is(db, dom, r, "BasePart") {
+        return cframe(r).map(|c| [c.position.x, c.position.y, c.position.z]);
+    }
+    if is(db, dom, r, "Attachment") {
+        let part = cframe(dom.parent(r)?)?;
+        let local = cframe(r)?.position;
+        let m = part.rotation;
+        let p = [local.x, local.y, local.z];
+        let at = [part.position.x, part.position.y, part.position.z];
+        return Some(std::array::from_fn(|row| {
+            at[row] + (0..3).map(|col| m[row * 3 + col] * p[col]).sum::<f32>()
+        }));
+    }
+    match get(dom, db, r, "PrimaryPart") {
+        Some(Variant::Ref(p)) if dom.get(p).is_some() => world_position(dom, db, p),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy)]

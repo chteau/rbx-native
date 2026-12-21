@@ -41,6 +41,8 @@ local byId = {}
 local shown = {}
 local indicated = {}
 local nearby = {}
+-- The prompts within their MaxActivationDistance this frame, seen or not.
+local inReach = {}
 local holding
 local watching = false
 local screen
@@ -311,11 +313,18 @@ local function candidates()
 			nearby[prompt] = true
 		end
 		if distance and distance <= prompt.MaxActivationDistance then
+			inReach[prompt] = true
 			local _, onScreen = camera:WorldToViewportPoint(at)
 			local visible = onScreen
 			if visible and prompt.RequiresLineOfSight then
 				local params = RaycastParams.new()
-				params.FilterDescendantsInstances = { character, parent }
+				-- An NPC's own body doesn't hide its prompt: a root sits
+				-- inside its torso, and its limbs move across the line.
+				local body = parent and parent:FindFirstAncestorOfClass("Model")
+				if body and not body:FindFirstChildOfClass("Humanoid") then
+					body = nil
+				end
+				params.FilterDescendantsInstances = { character, parent, body }
 				-- The sight line collides as the prompt's CollisionGroup does.
 				params.CollisionGroup = prompt.CollisionGroup
 				local from = camera.CFrame.Position
@@ -382,10 +391,17 @@ function M.step()
 	end
 	local wanted = {}
 	nearby = {}
+	inReach = {}
 	if service().Enabled then
 		for _, prompt in candidates() do
 			wanted[prompt] = true
 		end
+	end
+	-- The prompt being held stays up while it's in reach: a sight line
+	-- crossing an animated NPC's limbs, or a closer prompt on the same key,
+	-- doesn't cut the hold short.
+	if holding and shown[holding.prompt] and inReach[holding.prompt] and holding.prompt.Enabled then
+		wanted[holding.prompt] = true
 	end
 	indicators(wanted)
 	for prompt in shown do
