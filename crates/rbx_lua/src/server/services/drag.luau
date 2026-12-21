@@ -455,7 +455,7 @@ local function axisRead(detector, key)
 	-- degree-to-radian noise (`4.37e-08`).
 	local function snap(c)
 		local r = math.round(c)
-		return if math.abs(c - r) < 1e-6 then r else c
+		return if math.abs(c - r) < 1e-6 then r + 0 else c
 	end
 	return Vector3.new(snap(vector.X), snap(vector.Y), snap(vector.Z))
 end

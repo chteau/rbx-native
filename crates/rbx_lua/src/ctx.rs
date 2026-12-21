@@ -36,10 +36,18 @@ pub(crate) struct Ctx {
     /// Where `print`/`warn` lines are recorded for `GetLogHistory`, when
     /// the VM keeps a history (see `log_history`).
     log: Rc<RefCell<Option<crate::LogHistory>>>,
-    /// The change numbers of scripts' own property writes, with an
-    /// attachment's frame from before its `CFrame` write; see
-    /// [`Ctx::script_write`].
-    script_writes: Rc<RefCell<BTreeMap<u64, Option<CFrameData>>>>,
+    /// The change numbers of scripts' own property writes, with what an
+    /// attachment's `CFrame` write replaced; see [`Ctx::script_write`].
+    script_writes: Rc<RefCell<BTreeMap<u64, Option<AttachmentWrite>>>>,
+}
+
+/// An attachment's frame before a script wrote it, and whether the write
+/// named one of its axes (`Axis`, `WorldSecondaryAxis`), which Studio
+/// answers with both axes' signals.
+#[derive(Clone, Copy)]
+pub(crate) struct AttachmentWrite {
+    pub(crate) before: CFrameData,
+    pub(crate) axis: bool,
 }
 
 /// Stands host handles in for instances in `Instance`-typed properties
@@ -137,7 +145,14 @@ impl Ctx {
     /// logs on `referent`: Roblox fires the properties such a write
     /// derives (`Position` for `CFrame`), and not for a part a model's
     /// `PivotTo` carried or the engine moved (see `changes::derived`).
-    pub(crate) fn script_write<T>(&self, referent: Ref, write: impl FnOnce() -> T) -> T {
+    /// `written` is the name the script wrote (`Axis`), which may be
+    /// stored under another (`CFrame`).
+    pub(crate) fn script_write<T>(
+        &self,
+        referent: Ref,
+        written: &str,
+        write: impl FnOnce() -> T,
+    ) -> T {
         let (before, frame) = {
             let dom = self.dom.borrow();
             // Which of an attachment's views fire depends on what moved.
@@ -164,7 +179,11 @@ impl Ctx {
         for (number, change) in (before + 1..=dom.mutations()).rev().zip(logged) {
             if let rbx_dom::Change::Property { referent: r, name } = change {
                 if *r == referent {
-                    marks.insert(number, frame.filter(|_| name == "CFrame"));
+                    let axis = written.ends_with("Axis");
+                    let attachment = frame
+                        .filter(|_| name == "CFrame")
+                        .map(|before| AttachmentWrite { before, axis });
+                    marks.insert(number, attachment);
                 }
             }
         }
@@ -174,7 +193,7 @@ impl Ctx {
     /// Whether change `number` is a script's own write (see
     /// [`Ctx::script_write`]), with the attachment frame it replaced;
     /// marks before it are dropped, as changes fire in order.
-    pub(crate) fn take_script_write(&self, number: u64) -> Option<Option<CFrameData>> {
+    pub(crate) fn take_script_write(&self, number: u64) -> Option<Option<AttachmentWrite>> {
         let mut marks = self.script_writes.borrow_mut();
         *marks = marks.split_off(&number);
         marks.remove(&number)

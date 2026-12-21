@@ -157,7 +157,9 @@ static int os_date(lua_State* L)
     struct tm* stm;
     if (*s == '!')
     { // UTC?
-        stm = gmtime_r(&t, &tm);
+        // rbx-native patch: nil before 1970 here too, as on Roblox's Windows
+        // runtime (`os.date("!%Y", -86400)` is nil in Studio)
+        stm = t < 0 ? NULL : gmtime_r(&t, &tm);
         s++; // skip `!'
     }
     else

@@ -187,7 +187,11 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
         // Roblox accepts the ordinal and the item name as well as the EnumItem,
         // but only an ordinal the enum has.
         Value::Integer(_) | Value::Number(_) => {
-            let ordinal = value.as_f64().unwrap_or(f64::NAN);
+            let ordinal = match value {
+                Value::Integer(n) => *n as f64,
+                Value::Number(n) => *n,
+                _ => f64::NAN,
+            };
             u32::try_from(ordinal as i64)
                 .ok()
                 .filter(|n| ordinal.fract() == 0.0 && ctx.database().enum_name(enum_name, *n).is_some())

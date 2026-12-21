@@ -321,8 +321,10 @@ message rather than its error object. Re-apply it on a bump.
 A third, marked `rbx-native patch` in `VM/src/ltablib.cpp` and
 `VM/src/lbuiltins.cpp`: `table.unpack` stops at 8000 values, Roblox's
 `LUAI_MAXCSTACK`, where mlua builds with 1000000 ("too many results to
-unpack" for `table.unpack({}, 1, 10000)`, as in Studio). Re-apply it on a
-bump.
+unpack" for `table.unpack({}, 1, 10000)`, as in Studio). And a fourth in
+`VM/src/loslib.cpp`: `os.date("!...")` before 1970 is nil, as the local
+form already was (Roblox's Windows `gmtime` has no such date). Re-apply
+both on a bump.
 (Up to 0.750 a second patch in `VM/src/lmem.cpp` kept `luaM_toobig`'s old
 "memory allocation error: block too big", which a live Roblox server still
 gives for `buffer.create(2^30 + 1)`, the `ScriptLimits` golden. 0.751 put

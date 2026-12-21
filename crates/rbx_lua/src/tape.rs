@@ -323,11 +323,7 @@ pub(crate) fn install(lua: &Lua, tape: Tape) -> mlua::Result<()> {
         "date",
         lua.create_function(
             move |lua, (format, at): (Option<mlua::Value>, Option<f64>)| {
-                // Before 1970 Roblox's C runtime has no date: nil, `!` or not.
-                match at.unwrap_or_else(|| wall(lua)) {
-                    at if at < 0.0 => Ok(mlua::Value::Nil),
-                    at => date.call::<mlua::Value>((format, at)),
-                }
+                date.call::<mlua::Value>((format, at.unwrap_or_else(|| wall(lua))))
             },
         )?,
     )?;

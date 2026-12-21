@@ -13,7 +13,7 @@ use rbx_reflection::ReflectionDatabase;
 use super::engine;
 use super::events::{game_signal, instance_key, read_attributes, ATTRIBUTES};
 use super::signal;
-use crate::ctx::Ctx;
+use crate::ctx::{AttachmentWrite, Ctx};
 use crate::plugin::api::Arg;
 
 /// Drains `dom`'s change log, with the number [`fire_changes`] needs: the
@@ -214,7 +214,7 @@ impl Firing<'_> {
                 (derived, frame)
             };
             let names = match (scripted, derived) {
-                (Some(Some(old)), _) => attachment_moved(&old, frame.as_ref()),
+                (Some(Some(write)), _) => attachment_moved(write, frame.as_ref()),
                 (Some(None), Some(names)) => names.to_vec(),
                 _ => vec![name.as_str()],
             };
@@ -311,8 +311,10 @@ fn derived(db: &ReflectionDatabase, class: &str, name: &str) -> Option<&'static 
 /// What a script's write to an attachment's frame fires: the frame and its
 /// world twin always, and each view (with its world twin) whose value moved.
 /// Studio: `Position` fires `CFrame,Position,WorldCFrame,WorldPosition`; a
-/// yaw leaves `SecondaryAxis` alone and so doesn't fire it.
-fn attachment_moved(old: &CFrameData, new: Option<&CFrameData>) -> Vec<&'static str> {
+/// yaw leaves `SecondaryAxis` alone and so doesn't fire it, but a write to
+/// either axis fires both once the frame turns.
+fn attachment_moved(write: AttachmentWrite, new: Option<&CFrameData>) -> Vec<&'static str> {
+    let old = &write.before;
     let new = new.copied().unwrap_or(CFrameData {
         position: rbx_dom::Vector3Data {
             x: 0.0,
@@ -328,13 +330,15 @@ fn attachment_moved(old: &CFrameData, new: Option<&CFrameData>) -> Vec<&'static 
     if moved(&[p0.x, p0.y, p0.z], &[p1.x, p1.y, p1.z]) {
         names.extend(["Position", "WorldPosition"]);
     }
-    if moved(&old.rotation, &new.rotation) {
+    let turned = moved(&old.rotation, &new.rotation);
+    if turned {
         names.extend(["Orientation", "WorldOrientation"]);
     }
-    if moved(&column(&old.rotation, 0), &column(&new.rotation, 0)) {
+    let axes = turned && write.axis;
+    if axes || moved(&column(&old.rotation, 0), &column(&new.rotation, 0)) {
         names.extend(["Axis", "WorldAxis"]);
     }
-    if moved(&column(&old.rotation, 1), &column(&new.rotation, 1)) {
+    if axes || moved(&column(&old.rotation, 1), &column(&new.rotation, 1)) {
         names.extend(["SecondaryAxis", "WorldSecondaryAxis"]);
     }
     names.sort_unstable();
