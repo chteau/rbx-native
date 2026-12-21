@@ -724,6 +724,45 @@ fn rig_type(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> Option<u
         })
 }
 
+/// The images made out of others so far on this thread (a garment's
+/// composite, a texture backed by its colour), by what they were made from,
+/// with the template pixels a composite's garments cover.
+///
+/// A garment's composite is a full template's worth of blending, and every
+/// resolve used to make each one again: a `ViewportFrame` showing a dressed
+/// avatar resolves on every change to its tree, so a shop spinning a few of
+/// them every frame left the render thread compositing all of them each
+/// step, never drawing, and `screen_capture` waiting behind it.
+struct Derived;
+
+/// Past this many held, the ones no scene draws any more are let go.
+const MOST_DERIVED: usize = 64;
+
+type Made = (Arc<Image>, Arc<Vec<bool>>);
+
+thread_local! {
+    static DERIVED: std::cell::RefCell<HashMap<AssetRef, Made>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+impl Derived {
+    fn get(key: &AssetRef) -> Option<Made> {
+        DERIVED.with_borrow(|held| held.get(key).cloned())
+    }
+
+    fn put(key: AssetRef, image: Arc<Image>, covered: Arc<Vec<bool>>) {
+        DERIVED.with_borrow_mut(|held| {
+            if held.len() >= MOST_DERIVED {
+                held.retain(|_, (image, _)| Arc::strong_count(image) > 1);
+                if held.len() >= MOST_DERIVED {
+                    held.clear();
+                }
+            }
+            held.insert(key, (image, covered));
+        });
+    }
+}
+
 /// What [`backed`] keeps `texture` under for `backing`.
 fn backed_key(texture: &AssetRef, backing: Backing, color: [f32; 3]) -> AssetRef {
     match backing {
@@ -743,6 +782,9 @@ fn backed(
     images: &mut HashMap<AssetRef, Arc<Image>>,
 ) -> AssetRef {
     let key = backed_key(texture, backing, color);
+    if let Some((image, _)) = Derived::get(&key).filter(|_| key != *texture) {
+        images.insert(key.clone(), image);
+    }
     if !images.contains_key(&key) {
         let source = images[texture].clone();
         let image = if source
@@ -775,6 +817,9 @@ fn backed(
                 pixels,
             })
         };
+        if key != *texture {
+            Derived::put(key.clone(), image.clone(), Arc::default());
+        }
         images.insert(key.clone(), image);
     }
     key

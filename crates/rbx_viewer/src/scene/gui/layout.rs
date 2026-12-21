@@ -233,9 +233,13 @@ pub(crate) fn resolve_inset<'a>(
             Context {
                 global_z_index: screen.global_z_index,
                 // `ClipToDeviceSafeArea` scissors the whole screen to the
-                // canvas the insets leave, exactly as an ancestor's
-                // `ClipsDescendants` would.
-                clip: screen.clip_to_safe_area.then_some(frame),
+                // device's safe area, exactly as an ancestor's
+                // `ClipsDescendants` would. Only the device's cutouts: the
+                // top bar's inset moves the canvas down but never clips, so a
+                // frame offset upwards still draws under the core top bar.
+                clip: screen
+                    .clip_to_safe_area
+                    .then(|| device_safe_area(viewport, insets)),
                 ..Context::default()
             },
             measure,
@@ -280,6 +284,17 @@ pub(crate) fn screen_frame(screen: &Screen, viewport: [f32; 2], insets: SafeInse
         y: top,
         width: (viewport[0] - device.left - device.right).max(0.0),
         height: (viewport[1] - top - device.bottom).max(0.0),
+    }
+}
+
+/// The part of the screen the device's cutouts leave: what
+/// `ClipToDeviceSafeArea` clips to. The whole window on a desktop.
+fn device_safe_area(viewport: [f32; 2], insets: SafeInsets) -> Rect {
+    Rect {
+        x: insets.left,
+        y: insets.top,
+        width: (viewport[0] - insets.left - insets.right).max(0.0),
+        height: (viewport[1] - insets.top - insets.bottom).max(0.0),
     }
 }
 
