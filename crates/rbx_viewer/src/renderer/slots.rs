@@ -13,7 +13,8 @@ pub(super) mod keyed;
 
 use bytemuck::Pod;
 use rbx_dom::Ref;
-use wgpu::util::DeviceExt;
+
+use crate::gpu::BufferInit;
 
 /// Every instance of one buffer, in buffer order, with what each one is
 /// the instance *of*.

@@ -18,6 +18,7 @@
 
 mod labels;
 mod layout;
+mod text;
 mod translations;
 
 use std::collections::{HashMap, HashSet};
@@ -29,6 +30,8 @@ use rbx_reflection::ReflectionDatabase;
 pub(crate) use labels::name_labels;
 pub use labels::NameLabel;
 pub(crate) use layout::{Laid, TOPBAR_INSET};
+use text::Texts;
+pub use text::{set_text_fitter, TextFitter};
 pub use translations::{locales, translations};
 
 use crate::input::Input;
@@ -201,6 +204,8 @@ pub struct Gui {
     /// notch and home bar.
     pub safe_insets: [f32; 4],
     pub(crate) laid: Vec<Laid>,
+    /// Text measured by earlier layouts.
+    texts: Texts,
     mouse: [f32; 2],
     hover: Vec<Ref>,
     /// The GuiButton each mouse button went down on.
@@ -236,6 +241,7 @@ impl Default for Gui {
             viewport: [800.0, 600.0],
             safe_insets: [0.0; 4],
             laid: Vec::new(),
+            texts: Texts::default(),
             mouse: [0.0; 2],
             hover: Vec::new(),
             pressed: [None; 2],
@@ -368,9 +374,27 @@ impl Gui {
     /// Lays out `root` (the local `PlayerGui`) and writes each object's
     /// `AbsolutePosition`, `AbsoluteSize` and `AbsoluteRotation` where they
     /// changed (counted from below the top bar inset, as Roblox's are
-    /// whether or not a screen ignores it: GuiRuntime `button_pos`).
+    /// whether or not a screen ignores it: GuiRuntime `button_pos`), with
+    /// what else the layout settles (`TextBounds`, `AbsoluteContentSize`…).
     pub(crate) fn relayout(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
-        self.laid = layout::layout(dom, db, root, self.viewport, self.safe_insets);
+        let (laid, writes) = layout::layout(
+            dom,
+            db,
+            root,
+            self.viewport,
+            self.safe_insets,
+            &mut self.texts,
+        );
+        self.laid = laid;
+        let changed = |dom: &WeakDom, r: Ref, name: &str, value: &Variant| {
+            dom.get(r)
+                .is_some_and(|i| i.properties().get(name) != Some(value))
+        };
+        for (r, name, value) in writes {
+            if changed(dom, r, name, &value) {
+                let _ = dom.set_property(r, name, value);
+            }
+        }
         for laid in &self.laid {
             let v2 = |x: f32, y: f32| Variant::Vector2(Vector2Data { x, y });
             let mut values = vec![
@@ -384,10 +408,7 @@ impl Gui {
                 values.push(("AbsoluteRotation", Variant::Float32(laid.rotation)));
             }
             for (name, value) in values {
-                let same = dom
-                    .get(laid.referent)
-                    .is_some_and(|i| i.properties().get(name) == Some(&value));
-                if !same {
+                if changed(dom, laid.referent, name, &value) {
                     let _ = dom.set_property(laid.referent, name, value);
                 }
             }

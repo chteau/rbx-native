@@ -15,7 +15,7 @@ use crate::Peer;
 
 const MAGIC: &[u8; 8] = b"RBXNREPL";
 /// Bumped whenever the layout changes; older files are refused.
-pub const FORMAT: u16 = 1;
+pub const FORMAT: u16 = 2;
 
 #[derive(Default)]
 pub(crate) struct Out(pub(crate) Vec<u8>);

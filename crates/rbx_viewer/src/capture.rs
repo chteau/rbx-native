@@ -2,6 +2,7 @@
 //! either written out as a PNG or handed to an embedder (see [`crate::headless`]).
 
 mod readback;
+mod upscale;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -17,20 +18,30 @@ use crate::renderer::{Fill, Renderer, Segment, World};
 use crate::scene::{Bounds, Scene};
 use crate::view::View;
 use readback::{Pending, Stream, Target};
+use upscale::Upscale;
 
 /// A finished frame and where its time went.
 ///
-/// The two costs are what an embedder needs to see to know which end of the
+/// The costs are what an embedder needs to see to know which end of the
 /// pipeline is the slow one. They do not split GPU from CPU: the draw is only
 /// *queued* during `render`, so the time the GPU spends on it lands in
-/// `readback`, where it is waited for.
+/// `readback`, where it is waited for, or in `awaited`.
 pub struct Rendered {
     /// Tightly packed RGBA8 (sRGB) rows, `width * height * 4` bytes long, or
     /// BGRA8 after `Headless::set_bgra_frames`.
     pub pixels: Vec<u8>,
     pub render: Duration,
     pub readback: Duration,
+    /// Time spent waiting for this very frame in the call that drew it (see
+    /// `Headless::set_frame_deadline`), out of time the caller said it had
+    /// to spare: zero for a frame handed back one call late.
+    pub awaited: Duration,
 }
+
+/// A wait shorter than this is not worth trying: a frame that misses it is
+/// taken for a GPU that cannot keep up (see `readback::Pace`), when it was
+/// only given no time.
+const SHORTEST_WAIT: Duration = Duration::from_millis(1);
 
 /// A renderer drawing into its own texture rather than into a window surface.
 pub(crate) struct Offscreen {
@@ -40,6 +51,8 @@ pub(crate) struct Offscreen {
     target: Option<Target>,
     /// The frame already queued, waiting to be handed back by the next call.
     pending: Option<Pending>,
+    /// Whether a frame is waited for in the call that queued it instead.
+    pace: readback::Pace,
     /// What the frames of [`Offscreen::queue_frame`] come back in.
     stream: Stream,
     /// What [`Offscreen::gui_canvas`] draws into: a size of its own, so an
@@ -49,6 +62,9 @@ pub(crate) struct Offscreen {
     /// What [`Offscreen::viewport_frame`] reads a frame's bake back
     /// through, for the same reason.
     frame: Option<Target>,
+    /// Where a frame drawn below the viewport's size goes first, made the
+    /// first time the quality level asks for one.
+    upscale: Option<Upscale>,
 }
 
 impl Offscreen {
@@ -116,6 +132,7 @@ impl Offscreen {
                     break;
                 }
                 if built == gpu::Built::Fits {
+                    gpu::report::log(&device, "the build");
                     // The time is mostly compiling pipelines: what a slow
                     // shader compiler shows up in (see the static-dxc note
                     // in Cargo.toml).
@@ -158,9 +175,11 @@ impl Offscreen {
             renderer,
             target: None,
             pending: None,
+            pace: readback::Pace::default(),
             stream: Stream::default(),
             canvas: None,
             frame: None,
+            upscale: None,
         };
         offscreen.set_orthographic(view.orthographic);
         offscreen.set_selection(&view.selected, world.scene);
@@ -189,6 +208,7 @@ impl Offscreen {
     /// finished picture of the previous scene, not a stale one.
     pub(crate) fn reload(&mut self, world: World<'_>, view: &View) {
         self.renderer.rebuild(&self.device, &self.queue, world);
+        gpu::report::log(&self.device, "a rebuild");
         self.set_orthographic(view.orthographic);
         self.set_selection(&view.selected, world.scene);
         self.set_selection_occluded(view.selection_occluded, world.scene);
@@ -242,6 +262,7 @@ impl Offscreen {
     /// [`Renderer::set_quality`] for why that costs no upload and no rebatching.
     pub(crate) fn set_quality(&mut self, quality: &QualityProfile) {
         self.renderer.set_quality(&self.device, quality);
+        gpu::report::log(&self.device, "a quality change");
     }
 
     pub(crate) fn set_calibration(&mut self, calibration: crate::lighting::Calibration) {
@@ -350,7 +371,7 @@ impl Offscreen {
     /// Draws one frame and waits for it, for a caller that wants this very view
     /// and nothing after it.
     pub(crate) fn frame(&mut self, size: (u32, u32), from: Viewpoint) -> Result<Vec<u8>, String> {
-        match self.queue_frame(size, from)? {
+        match self.queue_frame(size, from, None)? {
             Some(rendered) => Ok(rendered.pixels),
             None => self
                 .take_frame()?
@@ -364,21 +385,23 @@ impl Offscreen {
         self.renderer.animating()
     }
 
-    /// Queues the next frame and returns the one the previous call queued, so the
-    /// GPU draws while the CPU is still busy with the frame before it.
-    ///
-    /// `None` on the first call, and after every size change: there is no earlier
-    /// frame, or none of a size the caller still wants.
     /// See [`Renderer::set_elapsed`]. The `--screenshot` path only calls it
     /// with `--elapsed`'s fixed value, which is what keeps it repeatable.
     pub(crate) fn set_elapsed(&mut self, elapsed: std::time::Duration) {
         self.renderer.set_elapsed(elapsed);
     }
 
+    /// Queues the next frame and returns it if the GPU finishes it by
+    /// `wait_until`, the frame the previous call queued otherwise, so the GPU
+    /// draws while the CPU is already busy with the frame after it.
+    ///
+    /// `None` when there is neither: the first call and every size change
+    /// with nothing to wait until, or with a frame that outlasted it.
     pub(crate) fn queue_frame(
         &mut self,
         size: (u32, u32),
         from: Viewpoint,
+        wait_until: Option<Instant>,
     ) -> Result<Option<Rendered>, String> {
         if size.0 == 0 || size.1 == 0 {
             return Err(format!("cannot render a {}x{} frame", size.0, size.1));
@@ -401,22 +424,67 @@ impl Offscreen {
         };
 
         let queued = Instant::now();
-        self.renderer
-            .draw(&self.device, &self.queue, target.texture(), size, from);
+        let inner = Upscale::scaled(size, self.renderer.render_scale());
+        if inner == size {
+            self.renderer
+                .draw(&self.device, &self.queue, target.texture(), size, from);
+        } else {
+            let format = target.texture().format();
+            let upscale = self
+                .upscale
+                .get_or_insert_with(|| Upscale::new(&self.device, format));
+            let scaled = upscale.texture(&self.device, inner).clone();
+            let (device, queue) = (&self.device, &self.queue);
+            let shown = target.texture();
+            self.renderer
+                .draw_scaled(device, queue, (&scaled, inner), (shown, size), from, || {
+                    upscale.onto(device, queue, shown)
+                });
+        }
         let pending = target.copy(&self.device, &self.queue);
         let render = queued.elapsed();
 
-        let Some(previous) = self.pending.replace(pending) else {
-            return Ok(None);
+        // Counted from here, once the frame is queued: what queuing it took
+        // has come out of the caller's time already.
+        let waiting = Instant::now();
+        let patience = wait_until
+            .map(|until| until.saturating_duration_since(waiting))
+            .filter(|patience| *patience >= SHORTEST_WAIT);
+        let fresh = patience.is_some_and(|patience| {
+            self.pace.tries() && {
+                let ready = target.ready(&self.device, &pending, patience);
+                self.pace.came(ready);
+                ready
+            }
+        });
+        let awaited = if fresh {
+            waiting.elapsed()
+        } else {
+            Duration::ZERO
         };
-        let waited = Instant::now();
+        let previous = self.pending.take();
+        let handed = if fresh {
+            // Overtaken: a picture older than the one about to be shown.
+            if let Some(stale) = previous {
+                target.skip(stale);
+            }
+            pending
+        } else {
+            self.pending = Some(pending);
+            match previous {
+                Some(previous) => previous,
+                None => return Ok(None),
+            }
+        };
+        let collecting = Instant::now();
         let mut pixels = self.stream.buffer();
-        target.collect_into(&self.device, previous, &mut pixels, self.stream.bgra)?;
+        target.collect_into(&self.device, handed, &mut pixels, self.stream.bgra)?;
 
         Ok(Some(Rendered {
             pixels,
             render,
-            readback: waited.elapsed(),
+            readback: collecting.elapsed(),
+            awaited,
         }))
     }
 
@@ -455,6 +523,7 @@ impl Offscreen {
             pixels,
             render: Duration::ZERO,
             readback: waited.elapsed(),
+            awaited: Duration::ZERO,
         }))
     }
 

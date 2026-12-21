@@ -44,9 +44,10 @@ pub(crate) use beam::Curve;
 pub(crate) use bounds::{of_box, of_part, Bounds};
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
 pub(crate) use filemesh::{
-    fit_of as file_mesh_fit, AlphaMode, Appearance, Resolved, ResolvedInstance,
+    fit_of as file_mesh_fit, hides_face, AlphaMode, Appearance, Resolved, ResolvedInstance,
 };
 pub(crate) use gui::gui_image_placeholder;
+pub(crate) use gui::{gui_read_text, gui_script_bounds};
 pub(crate) use gui::{
     overflows as gui_text_overflows, resolve_canvas_with as gui_canvas_layout_with,
     resolve_inset as gui_layout_inset, screen_frame as gui_screen_frame,

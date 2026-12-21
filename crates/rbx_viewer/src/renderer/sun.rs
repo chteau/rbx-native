@@ -8,10 +8,10 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3};
 use rbx_assets::AssetRef;
-use wgpu::util::DeviceExt;
 
 use super::pipeline::{Frame, Shared, Target, DEPTH_FORMAT};
 use super::texture;
+use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
 use crate::textures::{Body, Celestial, QUAD_INDICES};
 

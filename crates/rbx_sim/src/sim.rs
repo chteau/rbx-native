@@ -431,7 +431,41 @@ impl Simulation {
         }
         let changes = self.vm.render_step(dt);
         self.apply(changes);
+        // Roblox animates after the render step, then draws: the joints'
+        // `C0`/`C1` scripts set there hold, their `Transform` gives way to
+        // the animators'. The view poses from the `Transform`s it has, so
+        // those scripts wrote follow the animators' there too.
+        let scripted: Vec<Ref> = {
+            let mut dom = self.dom.borrow_mut();
+            let shared = self.shared.borrow();
+            shared.animations.repose(&mut dom);
+            let scripted = shared.animations.scripted.iter().copied();
+            scripted.filter(|r| dom.get(*r).is_some()).collect()
+        };
+        if let Some(kept) = self.view_changes.as_mut() {
+            kept.extend(scripted.into_iter().map(|referent| Change::Property {
+                referent,
+                name: "Transform".to_string(),
+            }));
+        }
+        self.lay_out_rigs();
         self.collect_output();
+    }
+
+    /// Lays animated rigs out through their joints (see
+    /// [`crate::animation::lay_out`]): limbs and what they wear. The view's
+    /// copy follows them; the replay trace leaves them out, it hashes what
+    /// physics moved.
+    fn lay_out_rigs(&mut self) {
+        let posed =
+            crate::animation::lay_out(&mut self.dom.borrow_mut(), &self.shared.borrow().animations);
+        self.shared.borrow_mut().moved.extend(posed.iter().copied());
+        if let Some(kept) = self.view_changes.as_mut() {
+            kept.extend(posed.into_iter().map(|referent| Change::Property {
+                referent,
+                name: "CFrame".to_string(),
+            }));
+        }
     }
 
     /// Lays out the local player's `PlayerGui` (its objects'
@@ -1858,9 +1892,7 @@ impl Simulation {
             .step(gravity, steps, self.adaptive_stepping(), &mut drives);
         self.world.write_back(&mut self.dom.borrow_mut(), self.db);
         self.world.write_constraints(&mut self.dom.borrow_mut());
-        let posed =
-            crate::animation::lay_out(&mut self.dom.borrow_mut(), &self.shared.borrow().animations);
-        self.shared.borrow_mut().moved.extend(posed.iter().copied());
+        self.lay_out_rigs();
         self.shared
             .borrow_mut()
             .humanoids
@@ -1879,15 +1911,6 @@ impl Simulation {
                     .collect()
             };
             self.seen(&moved);
-        }
-        // Limbs and what they wear (an accessory's handle on its weld) as
-        // the animations laid them out: the view's copy follows them. The
-        // replay trace leaves them out; it hashes what physics moved.
-        if let Some(kept) = self.view_changes.as_mut() {
-            kept.extend(posed.into_iter().map(|referent| Change::Property {
-                referent,
-                name: "CFrame".to_string(),
-            }));
         }
         let fallen = if self.resimulating {
             Vec::new()
@@ -2545,8 +2568,17 @@ impl Simulation {
         }
         if !(is_part || is_joint) {
             if matches!(class, "Script" | "LocalScript") && name != "Source" {
+                let disabled =
+                    matches!(name, "Enabled" | "Disabled") && !scripts::enabled(&dom, referent);
                 drop(dom);
-                self.start_scripts_under(referent);
+                if disabled {
+                    if let Err(err) = self.vm.stop_script(referent) {
+                        self.output
+                            .push_text(rbx_lua::LineKind::Error, err.to_string());
+                    }
+                } else {
+                    self.start_scripts_under(referent);
+                }
             }
             return;
         }

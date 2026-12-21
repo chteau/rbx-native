@@ -512,7 +512,12 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
     // Sampled before any branch: implicit-derivative sampling is only defined
     // in uniform control flow, and `kind` varies per instance.
     let color = textureSample(material_color, material_sampler, uv, input.layer);
-    let normal = textureSample(material_normal, material_sampler, uv, input.layer);
+    // The low-end level leaves the normal map unread, and flat. A branch on
+    // a uniform, so the samples beside it stay in uniform control flow.
+    var normal = vec4<f32>(0.5, 0.5, 1.0, 1.0);
+    if lighting.quality.x < 0.5 {
+        normal = textureSample(material_normal, material_sampler, uv, input.layer);
+    }
     let metalness = textureSample(material_metalness, material_sampler, uv, input.layer).r;
     let roughness = textureSample(material_roughness, material_sampler, uv, input.layer).r;
 
@@ -690,8 +695,8 @@ fn material_mapped(input: MaterialInput) -> Mapped {
 
     // Axis-aligned face, every ordinary `Part`, stays on the original
     // single-sample path: same axis, same UV, same cost and output as before
-    // triplanar blending existed.
-    if max_weight >= TRIPLANAR_FAST_PATH {
+    // triplanar blending existed. So does every face at the low-end level.
+    if max_weight >= TRIPLANAR_FAST_PATH || lighting.quality.x > 0.5 {
         return sample_axis(dominant_axis(input.object_normal), input);
     }
 

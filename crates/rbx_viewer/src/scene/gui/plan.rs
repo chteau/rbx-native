@@ -54,7 +54,7 @@ pub(crate) use stroke::Join;
 pub(super) use stroke::{Stroke, StrokePosition};
 pub(crate) use text::Span as TextSpan;
 pub use text::{rich_runs, RichRun};
-pub(crate) use text::{span_face, Text};
+pub(crate) use text::{span_face, text as read_text, Text};
 pub(super) use viewport::each_viewport;
 pub(crate) use viewport::{ViewCamera, Viewport};
 

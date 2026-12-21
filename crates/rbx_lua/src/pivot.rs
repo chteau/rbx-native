@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
+use crate::datatypes::cframe::ops::orthonormalize;
 use crate::datatypes::cframe::LuaCFrame;
 
 const CFRAME: &str = "CFrame";
@@ -153,6 +154,11 @@ pub fn move_to(
 /// position changing, the panel leaves a rotation it did not change
 /// byte-identical, moves `frame` by the difference alone, so no rotation
 /// passes through an inverse and comes back a rounding error off.
+///
+/// A turn comes out orthonormalized, as Roblox stores a part's `CFrame`:
+/// `from`'s inverse is its transpose, which a rotation a rounding error off
+/// true makes a scale, and a model pivoted every frame from its own
+/// `GetPivot` compounded that scale until it was NaN within a second.
 fn carried(frame: &CFrameData, from: &CFrameData, to: &CFrameData) -> CFrameData {
     if from.rotation == to.rotation {
         let (p, t, f) = (&frame.position, &to.position, &from.position);
@@ -165,7 +171,8 @@ fn carried(frame: &CFrameData, from: &CFrameData, to: &CFrameData) -> CFrameData
             rotation: frame.rotation,
         };
     }
-    compose(&compose(to, &LuaCFrame(*from).inverse().0), frame)
+    let moved = compose(&compose(to, &LuaCFrame(*from).inverse().0), frame);
+    orthonormalize(&LuaCFrame(moved)).0
 }
 
 /// The centre of the bounds of every part under `reference`, the box

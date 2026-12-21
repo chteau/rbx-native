@@ -29,7 +29,7 @@ pub(super) struct Pending {
     /// scene, two lists, re-planned apart, since a part that moved can
     /// only have carried a canvas.
     pub(super) screens: Screens,
-    pub(super) spaces: bool,
+    pub(super) spaces: Screens,
     /// An `Attachment` moved, came or went. What hangs off one, a `Beam`
     /// or `Trail` end, a `Light`: is re-planned only if the scene has any
     /// of that kind at all (see [`Pending::attachment_due`]): attachments
@@ -59,7 +59,7 @@ pub(super) enum Screens {
 }
 
 impl Screens {
-    fn root(&mut self, root: Ref) {
+    pub(super) fn root(&mut self, root: Ref) {
         match self {
             Screens::None => *self = Screens::Roots(vec![root]),
             Screens::Roots(roots) if !roots.contains(&root) => roots.push(root),
@@ -133,17 +133,26 @@ impl Patcher<'_> {
             let space = self.database.is_subclass_of(class, "BillboardGui")
                 || self.database.is_subclass_of(class, "SurfaceGui");
             if screen || space {
-                self.pending.spaces |= space;
                 match written && !styling {
-                    true => self.pending.screens.root(referent),
-                    false => self.pending.screens = Screens::All,
+                    true => {
+                        self.pending.screens.root(referent);
+                        if space {
+                            self.pending.spaces.root(referent);
+                        }
+                    }
+                    false => {
+                        self.pending.screens = Screens::All;
+                        if space {
+                            self.pending.spaces = Screens::All;
+                        }
+                    }
                 }
                 return;
             }
             current = dom.parent(referent);
         }
         self.pending.screens = Screens::All;
-        self.pending.spaces = true;
+        self.pending.spaces = Screens::All;
     }
 
     pub(super) fn finish(&mut self) -> Result<Option<Bounds>, Rebuild> {
@@ -260,10 +269,19 @@ impl Patcher<'_> {
                 }
             }
         }
-        if self.pending.spaces {
+        let spaces = std::mem::take(&mut self.pending.spaces);
+        let whole = match &spaces {
+            Screens::None => false,
+            Screens::All => true,
+            Screens::Roots(roots) => !self
+                .loaded
+                .scene_mut()
+                .replan_gui_space_roots(dom, database, roots),
+        };
+        if whole {
             self.loaded.scene_mut().replan_gui_spaces(dom, database);
         }
-        if screens.owed() || self.pending.spaces {
+        if screens.owed() || spaces.owed() {
             // An `ImageLabel` the edit pointed at an image this session has
             // never seen, and a text object it gave a family this session has
             // never seen, both draw their fallback until the asset lands;

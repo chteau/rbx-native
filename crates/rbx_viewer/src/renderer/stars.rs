@@ -6,9 +6,9 @@
 //! vertices.
 
 use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
 
 use super::pipeline::{Frame, Shared, Target, DEPTH_FORMAT};
+use crate::gpu::BufferInit;
 use crate::textures::{Star, QUAD_INDICES};
 
 const SHADER: &str = concat!(

@@ -96,6 +96,25 @@ pub(crate) fn overflows(typeset: &Typeset, rect: &Rect, measure: &mut dyn TextMe
     bounds[0] > rect.width + 0.5 || bounds[1] > rect.height + 0.5
 }
 
+/// `TextBounds` and `TextFits` of `text` in a box `area` pixels big (its own
+/// `UIPadding` already taken off), as the box would draw it: bounds at the
+/// size the text settles on, wrapped where it wraps.
+pub(crate) fn script_bounds(
+    text: &Text,
+    area: [f32; 2],
+    measure: &mut dyn TextMeasure,
+) -> ([f32; 2], bool) {
+    let mut rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: area[0],
+        height: area[1],
+    };
+    let typeset = typeset(text, &mut rect, measure);
+    let bounds = measure.measure(text, typeset.size, wrap_width(text, &rect));
+    (bounds, !overflows(&typeset, &rect, measure))
+}
+
 /// The largest whole pixel size in `min..=max` at which the wrapped text still
 /// fits the box. Bounds only grow with size, so a binary search finds it in a
 /// handful of measurements, each of which shapes the whole string.

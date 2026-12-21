@@ -164,7 +164,7 @@ pub(in crate::renderer) fn faces_buffer(device: &wgpu::Device, cubes: usize) -> 
 /// `ViewportFrame`'s own, which still has to bind something at the slot
 /// (see `renderer::gui::viewport`).
 pub(in crate::renderer) fn faces_stand_in(device: &wgpu::Device) -> wgpu::Buffer {
-    use wgpu::util::DeviceExt as _;
+    use crate::gpu::BufferInit as _;
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("rbxview point shadow faces stand-in"),
         contents: bytemuck::cast_slice(&[[[0.0f32; 4]; 4]; FACES]),

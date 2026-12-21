@@ -22,8 +22,12 @@ use super::{Loaded, Resident};
 /// How many levels of union assets naming further union assets a load
 /// follows; one is all any place seen so far has needed.
 const NESTED_ROUNDS: usize = 4;
+use std::collections::HashSet;
+
 use crate::fonts::Family;
+use crate::textures::clothing::Wardrobe;
 use crate::textures::Decor;
+use rbx_dom::Ref;
 
 impl Loaded {
     /// Re-joins the place to everything `resident` has decoded, and asks it
@@ -33,10 +37,31 @@ impl Loaded {
     /// with nothing new: the joins are a walk over plans that are already in
     /// memory, with no decode, no DOM and no network anywhere in them.
     pub(crate) fn resolve(&mut self, resident: &mut Resident) -> Vec<String> {
+        self.resolve_after(resident, None)
+    }
+
+    /// [`Loaded::resolve`] after the assets `landed` arrived. The file-mesh
+    /// join, the heaviest (every layered garment wrapped, every R15
+    /// character's clothing composited again), is skipped where none of its
+    /// assets is among them: it would rebuild exactly what it holds.
+    pub(crate) fn resolve_landed(
+        &mut self,
+        resident: &mut Resident,
+        landed: &[AssetRef],
+    ) -> Vec<String> {
+        let landed: HashSet<&AssetRef> = landed.iter().collect();
+        self.resolve_after(resident, Some(&landed))
+    }
+
+    fn resolve_after(
+        &mut self,
+        resident: &mut Resident,
+        landed: Option<&HashSet<&AssetRef>>,
+    ) -> Vec<String> {
         let mut warnings = Vec::new();
         self.wanted.clear();
 
-        warnings.extend(self.resolve_file_meshes(resident));
+        warnings.extend(self.resolve_file_meshes(resident, landed));
         warnings.extend(self.resolve_unions(resident));
         warnings.extend(self.resolve_materials(resident));
         warnings.extend(self.resolve_decor(resident));
@@ -52,17 +77,37 @@ impl Loaded {
     /// Mesh geometry always downloads. Nothing here can fail the run: an
     /// unresolved instance simply keeps drawing the box `Scene::from_dom`
     /// already gave it.
-    fn resolve_file_meshes(&mut self, resident: &mut Resident) -> Vec<String> {
+    fn resolve_file_meshes(
+        &mut self,
+        resident: &mut Resident,
+        landed: Option<&HashSet<&AssetRef>>,
+    ) -> Vec<String> {
         let hsr_refs = self.scene.hidden_surface_assets();
         self.want(&hsr_refs);
-        let (surfaces, mut warnings) = resident.bytes(&hsr_refs);
-        self.scene.resolve_hidden_surfaces(surfaces);
         let (mesh_refs, texture_refs) = self.scene.file_mesh_assets();
         self.want(&mesh_refs);
+        if self.toggles.textures {
+            self.want(&texture_refs);
+        }
+        let touched = |refs: &[AssetRef]| refs.iter().any(|r| landed.is_none_or(|l| l.contains(r)));
+        let (viewport_meshes, viewport_textures) = self.scene.viewport_mesh_assets();
+        if ![
+            hsr_refs.as_slice(),
+            &mesh_refs,
+            &texture_refs,
+            &viewport_meshes,
+            &viewport_textures,
+        ]
+        .into_iter()
+        .any(touched)
+        {
+            return Vec::new();
+        }
+        let (surfaces, mut warnings) = resident.bytes(&hsr_refs);
+        self.scene.resolve_hidden_surfaces(surfaces);
         let (meshes, mesh_warnings) = resident.meshes(&mesh_refs);
         warnings.extend(mesh_warnings);
         let images = if self.toggles.textures {
-            self.want(&texture_refs);
             let (images, texture_warnings) = resident.images(&texture_refs);
             warnings.extend(texture_warnings);
             images
@@ -157,6 +202,19 @@ impl Loaded {
         warnings
     }
 
+    /// Notes that `model` now wears `wardrobe`: `false` when that is what it
+    /// was last painted wearing, so a write to a garment that changes no
+    /// template or tint (a script touching one every frame) repaints
+    /// nothing.
+    pub(crate) fn rewear(&mut self, model: Ref, wardrobe: Option<Wardrobe>) -> bool {
+        self.worn.insert(model, wardrobe.clone()) != Some(wardrobe)
+    }
+
+    /// Forgets what a model gone from the place wore.
+    pub(crate) fn unwear(&mut self, model: Ref) {
+        self.worn.remove(&model);
+    }
+
     /// Asks for the images the renderer's own passes sample, `Beam`,
     /// `Trail` and `ParticleEmitter` textures, an `ImageHandleAdornment`'s
     /// own, and every `ImageLabel` in the place's GUIs.
@@ -171,8 +229,9 @@ impl Loaded {
     /// one (the CLI viewer, and every test) would otherwise lose.
     fn resolve_effect_images(&mut self, resident: &mut Resident) -> Vec<String> {
         let mut references: Vec<AssetRef> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut push = |reference: &AssetRef| {
-            if *reference != AssetRef::Empty && !references.contains(reference) {
+            if *reference != AssetRef::Empty && seen.insert(reference.clone()) {
                 references.push(reference.clone());
             }
         };
@@ -293,10 +352,6 @@ impl Loaded {
     }
 
     fn want(&mut self, references: &[AssetRef]) {
-        for reference in references {
-            if !self.wanted.contains(reference) {
-                self.wanted.push(reference.clone());
-            }
-        }
+        self.wanted.extend(references.iter().cloned());
     }
 }

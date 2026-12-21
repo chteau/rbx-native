@@ -5,13 +5,27 @@
 //! whether the mouse is locked.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use gpui_kit::Keystroke;
 use rbx_sim::{Input, MouseBehavior};
 
+/// Takes input the moment it happens (see [`PlayInput::send_to`]).
+#[derive(Clone)]
+pub(crate) struct Sink(pub(crate) Rc<dyn Fn(Input)>);
+
+impl std::fmt::Debug for Sink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sink")
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct PlayInput {
     queued: Vec<Input>,
+    /// Where input goes the moment it happens, instead of waiting in
+    /// `queued` for whoever takes it next.
+    sink: Option<Sink>,
     /// Keys (as `KeyCode` names) and mouse buttons down, so a repeat isn't
     /// a second press and losing focus releases them.
     keys: HashSet<String>,
@@ -226,7 +240,7 @@ impl PlayInput {
     /// sends a key's text after the key, and a box must not type the key's
     /// US character first.
     pub(crate) fn text(&mut self, text: &str) {
-        self.queued.push(Input::Text {
+        self.push(Input::Text {
             text: text.to_owned(),
         });
     }
@@ -254,7 +268,7 @@ impl PlayInput {
             self.keys.remove(&code)
         };
         if changed {
-            self.queued.push(Input::Key {
+            self.push(Input::Key {
                 code,
                 down: pressed,
             });
@@ -268,14 +282,14 @@ impl PlayInput {
             self.buttons.remove(&button)
         };
         if changed {
-            self.queued.push(Input::Button { button, down });
+            self.push(Input::Button { button, down });
         }
     }
 
     /// A key pressed and let go at once (a hotbar slot clicked).
     pub(crate) fn tap(&mut self, code: &str) {
         for down in [true, false] {
-            self.queued.push(Input::Key {
+            self.push(Input::Key {
                 code: code.to_owned(),
                 down,
             });
@@ -283,17 +297,17 @@ impl PlayInput {
     }
 
     pub(crate) fn moved(&mut self, position: [f32; 2], delta: [f32; 2]) {
-        self.queued.push(Input::Move { position, delta });
+        self.push(Input::Move { position, delta });
     }
 
     pub(crate) fn wheel(&mut self, notches: f32) {
-        self.queued.push(Input::Wheel { notches });
+        self.push(Input::Wheel { notches });
     }
 
     /// Every mouse button is up: any still held is let go.
     pub(crate) fn buttons_up(&mut self) {
         for button in std::mem::take(&mut self.buttons) {
-            self.queued.push(Input::Button {
+            self.push(Input::Button {
                 button,
                 down: false,
             });
@@ -303,9 +317,24 @@ impl PlayInput {
     /// Nothing stays held once the view loses the keyboard.
     pub(crate) fn release(&mut self) {
         for code in std::mem::take(&mut self.keys) {
-            self.queued.push(Input::Key { code, down: false });
+            self.push(Input::Key { code, down: false });
         }
         self.buttons_up();
+    }
+
+    fn push(&mut self, input: Input) {
+        match &self.sink {
+            Some(sink) => (sink.0)(input),
+            None => self.queued.push(input),
+        }
+    }
+
+    /// Sends input to `sink` as it happens from here on.
+    pub(crate) fn send_to(&mut self, sink: Sink) {
+        for input in std::mem::take(&mut self.queued) {
+            (sink.0)(input);
+        }
+        self.sink = Some(sink);
     }
 
     /// What happened since the last frame, in order.

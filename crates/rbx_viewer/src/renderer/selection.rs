@@ -20,9 +20,9 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{Mat3, Mat4, Vec3};
 use rbx_dom::Ref;
-use wgpu::util::DeviceExt;
 
 use crate::gizmo;
+use crate::gpu::BufferInit;
 use crate::pick::Selected;
 use crate::scene::Placement;
 

@@ -26,9 +26,9 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 use rbx_assets::AssetRef;
-use wgpu::util::DeviceExt;
 
 use super::atlas::Atlas;
+use crate::gpu::BufferInit;
 use crate::quality::{QualityLevel, QualityProfile};
 use crate::renderer::filemesh::FileMeshes;
 use crate::renderer::geometry::Meshes;

@@ -9,6 +9,7 @@
 mod atlas;
 mod edit;
 mod em;
+mod script;
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,6 +25,7 @@ use swash::zeno::{Format, Vector};
 pub(super) use atlas::{Glyph, GlyphAtlas};
 pub(super) use edit::{scroll_to, SELECTED_TEXT, SELECTION};
 pub use edit::{GuiTextEdit, GuiTextLine, GuiTextMap};
+pub use script::{text_faces_generation, text_fit};
 
 use crate::fonts::{Entry, Face, Family, Library};
 use crate::scene::{gui_span_face, GuiAlign, GuiText, GuiTextMeasure, GuiTextSpan};
@@ -392,9 +394,12 @@ static MEASURER: std::sync::LazyLock<std::sync::Mutex<Option<Typesetter>>> =
 /// Hands the faces a renderer just adopted to [`measure_text`]'s typesetter.
 pub(super) fn share_faces(library: &Library, wanted: &[Face]) {
     let mut measurer = MEASURER.lock().unwrap_or_else(|e| e.into_inner());
-    measurer
+    if measurer
         .get_or_insert_with(Typesetter::new)
-        .adopt(library, wanted);
+        .adopt(library, wanted)
+    {
+        script::faces_changed();
+    }
 }
 
 /// `text` at `size` pixels in the family `family` (a `Font.Family` asset

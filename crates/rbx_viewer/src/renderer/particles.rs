@@ -14,13 +14,13 @@ use web_time::Instant;
 use glam::{Mat4, Vec3};
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
-use wgpu::util::DeviceExt;
 
 use super::pipeline::Target;
 use super::post::Targets;
 use super::rebuild::untried;
 use super::texture;
 use crate::assets::Image;
+use crate::gpu::BufferInit;
 use crate::load::Answered;
 use crate::quality::QualityProfile;
 use crate::scene::{Emitter, Simulation};

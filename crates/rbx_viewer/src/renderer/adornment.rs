@@ -48,9 +48,9 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use rbx_assets::AssetRef;
-use wgpu::util::DeviceExt;
 
 use super::texture;
+use crate::gpu::BufferInit;
 use crate::load::Answered;
 use crate::quality::QualityProfile;
 use crate::scene::{linear_to_srgb, AdornPiece, Adornment};

@@ -512,6 +512,57 @@ fn only_an_r15_body_part_shows_its_colour_through_its_image() {
     }
 }
 
+/// Studio 0.751, a dynamic head's `SpecialMesh` form (issue #631): on the
+/// `Head` of an R6 rig its face lies over the head's colour, the same head
+/// out of the rig, renamed or under an R15 Humanoid shows the image's own
+/// colour, opaque, and only a see-through head keeps the image's alpha.
+#[test]
+fn only_an_r6_head_shows_its_colour_through_its_special_mesh_image() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let mut rig = |rig_type: u32| {
+        let model = dom.new_instance("Model", "Rig", Some(workspace));
+        let humanoid = dom.new_instance("Humanoid", "Humanoid", Some(model));
+        dom.set_property(humanoid, "RigType", Variant::Enum(rig_type))
+            .unwrap();
+        model
+    };
+    let (r6, r15) = (rig(0), rig(1));
+    let cases = [
+        ("Head", r6, 0.0, Backing::Color),
+        ("Head2", r6, 0.0, Backing::Solid),
+        ("Head", r15, 0.0, Backing::Solid),
+        ("Head", workspace, 0.0, Backing::Solid),
+        ("Head", r6, 0.02, Backing::Image),
+    ];
+    let heads = cases.map(|(name, parent, transparency, _)| {
+        let part = dom.new_instance("Part", name, Some(parent));
+        dom.set_property(part, "size", vector3_variant(2.0, 1.0, 1.0))
+            .unwrap();
+        dom.set_property(part, "CFrame", cframe_at(0.0, 0.0, 0.0))
+            .unwrap();
+        dom.set_property(part, "Transparency", Variant::Float32(transparency))
+            .unwrap();
+        let mesh = dom.new_instance("SpecialMesh", "Mesh", Some(part));
+        dom.set_property(mesh, "MeshType", Variant::Enum(FILE_MESH))
+            .unwrap();
+        for (key, uri) in [
+            ("MeshId", "rbxassetid://1"),
+            ("TextureId", "rbxassetid://2"),
+        ] {
+            dom.set_property(mesh, key, Variant::String(uri.to_string()))
+                .unwrap();
+        }
+        part
+    });
+
+    let plan = planned(&dom);
+    for (head, (name, _, transparency, backing)) in heads.into_iter().zip(cases) {
+        let entry = plan.entries.iter().find(|e| e.referent == head).unwrap();
+        assert_eq!(entry.backing, backing, "{name} at {transparency}");
+    }
+}
+
 /// The copy each backing draws: the flash image Roblox serves (black where
 /// its alpha is 0) stays black on a plain opaque MeshPart, takes the part's
 /// red on a body part, and is left alone with its alpha where that is kept.

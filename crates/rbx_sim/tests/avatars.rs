@@ -182,3 +182,70 @@ print("dummy", dummy:FindFirstChild("Hat") ~= nil)
     );
     assert!(lines.iter().any(|l| l == "dummy true"), "{lines:#?}");
 }
+
+/// Counts the characters it builds.
+struct Counting(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl Avatars for Counting {
+    fn description(&self, user_id: i64) -> Result<WeakDom, String> {
+        OneUser.description(user_id)
+    }
+
+    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
+        self.0.set(self.0.get() + 1);
+        OneUser.character(description)
+    }
+}
+
+/// `CreateHumanoidModelFromDescription` yields as Roblox's does, and a
+/// second model from an identical description is a copy of the first build
+/// rather than a build of its own: a crowd of NPCs no longer stalls the
+/// server frame once per NPC.
+#[test]
+fn a_model_from_a_description_yields_and_reuses_a_build() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Crowd", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local Players = game:GetService("Players")
+local description = Instance.new("HumanoidDescription")
+description.HatAccessory = "123"
+local ran = false
+task.defer(function() ran = true end)
+local first = Players:CreateHumanoidModelFromDescription(description)
+print("yielded", ran)
+local second = Players:CreateHumanoidModelFromDescription(description:Clone())
+print("two", first ~= second, second:FindFirstChild("Hat") ~= nil)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let builds = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.set_avatars(std::rc::Rc::new(Counting(builds.clone())));
+    sim.start();
+    sim.set_script_timeout(std::time::Duration::from_secs(86_400));
+    let mut lines = Vec::new();
+    while sim.time() < 30.0 && !lines.iter().any(|l: &String| l == "done") {
+        sim.step();
+        lines.extend(sim.take_output().lines().iter().cloned());
+    }
+    let has = |want: &str| lines.iter().any(|l| l == want);
+    assert!(has("yielded true"), "{lines:#?}");
+    assert!(has("two true true"), "{lines:#?}");
+    assert_eq!(builds.get(), 1, "{lines:#?}");
+}

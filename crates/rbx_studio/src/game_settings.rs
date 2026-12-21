@@ -7,6 +7,7 @@
 //! settings file.
 
 use std::sync::RwLock;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const SENSITIVITY_STEPS: [f32; 11] =
     [0.2, 0.36, 0.52, 0.68, 0.84, 1.0, 1.6, 2.2, 2.8, 3.4, 4.0];
 
-/// Maximum Frame Rate's choices after Default (60 FPS), in FPS.
+/// Maximum Frame Rate's choices after Default (the display's rate), in FPS.
 pub(crate) const FRAME_RATES: [i32; 8] = [60, 120, 144, 160, 165, 180, 200, 240];
 
 /// `Enum.ComputerCameraMovementMode` values the menu cycles through, in
@@ -65,7 +66,7 @@ pub(crate) struct GameSettings {
     pub(crate) haptics: bool,
     /// `GuiService.ReducedMotionEnabled`.
     pub(crate) reduced_motion: bool,
-    /// `FramerateCap`: -1 is Default (60 FPS).
+    /// `FramerateCap`: -1 is Default (the display's rate).
     pub(crate) framerate_cap: i32,
     /// `ComputerCameraMovementMode`.
     pub(crate) camera_mode: u8,
@@ -157,12 +158,14 @@ impl GameSettings {
         1. - f32::from(self.transparency) / 10.
     }
 
-    /// The frames per second the play view is held to.
-    pub(crate) fn fps_cap(&self) -> u32 {
+    /// The frame budget the play view is held to on a display that
+    /// refreshes every `refresh`: the display's own rate, as Roblox's
+    /// Default does, unless Maximum Frame Rate asks for a lower one.
+    pub(crate) fn play_interval(&self, refresh: Duration) -> Duration {
         if self.framerate_cap > 0 {
-            self.framerate_cap as u32
+            refresh.max(Duration::from_secs_f64(1. / f64::from(self.framerate_cap)))
         } else {
-            60
+            refresh
         }
     }
 
@@ -341,6 +344,26 @@ mod tests {
         assert_eq!(cycle(&CAMERA_MODES, 2, true), 4);
         assert_eq!(cycle(&CAMERA_MODES, 4, true), 0);
         assert_eq!(cycle(&CAMERA_MODES, 0, false), 4);
+    }
+
+    #[test]
+    fn the_default_frame_rate_follows_the_display_and_a_set_one_caps_it() {
+        let hz = |hz: f64| Duration::from_secs_f64(1. / hz);
+        let default = GameSettings::default();
+        for refresh in [60., 75., 144., 240.] {
+            assert_eq!(default.play_interval(hz(refresh)), hz(refresh));
+        }
+        let capped = GameSettings {
+            framerate_cap: 60,
+            ..GameSettings::default()
+        };
+        assert_eq!(capped.play_interval(hz(144.)), hz(60.));
+        // A cap above the display's rate draws no more than it shows.
+        let high = GameSettings {
+            framerate_cap: 240,
+            ..GameSettings::default()
+        };
+        assert_eq!(high.play_interval(hz(75.)), hz(75.));
     }
 
     #[test]

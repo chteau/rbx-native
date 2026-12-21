@@ -10,11 +10,12 @@
 //! keeps the next tool that needs one from having to add a second pass.
 
 use glam::Mat4;
-use wgpu::util::DeviceExt;
 
 use super::cue::{overlay_pipeline, OverlayColors};
 use super::outline::{edges, Vertex};
 use super::pipeline::{Surface, Target};
+
+use crate::gpu::BufferInit;
 
 const SHADER: &str = include_str!("preview.wgsl");
 

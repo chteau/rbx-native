@@ -82,7 +82,7 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
                 env.engine
                     .signals
                     .borrow_mut()
-                    .connect(&key, callback, false, None);
+                    .connect(&key, callback, false, None, None);
                 Ok(())
             },
         )?,

@@ -58,7 +58,8 @@ struct LightingUniform {
     // y: 1 where local lights live in the voxel grid (every Technology but
     // Future, see `lights.wgsl`).
     locals: vec4<f32>,
-    // x: spare (the render distance culls on the CPU).
+    // x: 1 at the low-end level, where a material samples one projection
+    // and no normal map (`material.wgsl`).
     // y: 1 where the environment terms sample the probe, 0 where they fall back
     // to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
     // reflects the scene (`water.wgsl`). They come from the graphics

@@ -6,7 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use crate::quality::QualityLevel;
 
+mod buffer;
 mod gl;
+pub(crate) mod report;
+
+pub(crate) use buffer::BufferInit;
 #[cfg(test)]
 pub(crate) use gl::tests as gl_tests;
 pub(crate) use gl::{

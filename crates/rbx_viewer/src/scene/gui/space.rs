@@ -164,6 +164,42 @@ pub(crate) fn plan(
     found
 }
 
+/// The one canvas `root` as [`plan`] would list it, without walking the rest
+/// of the DOM: `None` where [`plan`] would not list it at all.
+pub(crate) fn plan_one(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    placements: &HashMap<Ref, Placement>,
+    materials: &mut Catalog,
+    root: Ref,
+) -> Option<SpaceGui> {
+    let parent = dom.parent(root);
+    let mut up = parent;
+    while let Some(ancestor) = up {
+        if hides_contents(database, dom.get(ancestor)?) {
+            return None;
+        }
+        up = dom.parent(ancestor);
+    }
+    let parents = ParentMap::build(dom);
+    let kinds = RefCell::new(HashMap::new());
+    let styles = Styled::for_tree(dom, database, root);
+    let context = Context {
+        dom,
+        database,
+        styles: &styles,
+        parents: &parents,
+        placements,
+        kinds: &kinds,
+    };
+    let instance = dom.get(root)?;
+    let (billboard, surface) = kind_of(context, instance.class());
+    if !(billboard || surface) {
+        return None;
+    }
+    read(context, materials, instance, parent, billboard)
+}
+
 /// Everything the walk carries unchanged, bundled so [`gather`] keeps to the
 /// arguments that actually move.
 #[derive(Clone, Copy)]

@@ -34,6 +34,8 @@ mod presence;
 mod pump;
 mod quality;
 mod readout;
+mod reopen;
+mod repaint;
 mod scroll;
 mod stats;
 mod summon;
@@ -64,10 +66,13 @@ use input::{camera_key, chorded, tool_key, wheel_notches, Layout};
 pub(crate) use joints::JointPhase;
 pub(crate) use notes::NoteMark;
 pub(crate) use play_input::PlayInput;
+pub(crate) use play_input::Sink as PlaySink;
 pub(crate) use pump::canvas::{FrameRequest, Request as CanvasRequest};
+pub(crate) use pump::feed::{PlayFeed, Pose as PlayPose};
 use pump::Pump;
 pub(crate) use pump::TerrainChunks;
 pub(crate) use scroll::{scrolled, Scroll};
+pub(crate) use stats::dock_built;
 pub(crate) use stats::requested as stats_requested;
 pub(crate) use summon::install as install_key_bindings;
 pub(crate) use terrain::{Dial, TerrainInput, TerrainPhase};
@@ -345,6 +350,13 @@ pub(crate) struct WorkspaceView {
     /// `Pump::resting`.
     resting: bool,
     frame: Option<Arc<RenderImage>>,
+    /// Set with every new `frame`, taken by the paint that uploads it: that
+    /// paint is the one to time (see `Stats::uploaded`).
+    fresh: Rc<Cell<bool>>,
+    /// What a new picture notifies in place of the view, see [`repaint`].
+    repaint: repaint::Repaint,
+    /// The frame rate the Viewport dock was last told of, as `f32` bits.
+    fps_told: u32,
     /// While a test runs where the game can't be shown here (macOS), the
     /// view is veiled: a blurred copy of the last frame stands in for the
     /// live one. `Some(None)`: veiled with no frame to blur.
@@ -377,8 +389,8 @@ pub(crate) struct WorkspaceView {
     /// The editor's own quality while a game's Graphics Quality (Manual)
     /// overrides it.
     play_quality: Option<QualityLevel>,
-    /// A game's Maximum Frame Rate, as a frame time the render loop never
-    /// goes under while it plays.
+    /// The frame time the render loop is held to while a game plays: the
+    /// display's, or its Maximum Frame Rate's when that is lower.
     play_cap: Option<Duration>,
     /// The Game Language and the place's locales the GUI was last
     /// translated for.
@@ -444,6 +456,10 @@ pub(crate) struct WorkspaceView {
     mcp_pointer: Option<[f32; 2]>,
     /// The free camera from before Play (local), put back on Stop.
     play_return: Option<Pose>,
+    /// See [`Self::set_play_sink`].
+    play_sink: Option<play_input::Sink>,
+    /// Between [`Self::start_play_feed`] and [`Self::end_play_feed`].
+    play_fed: bool,
     /// The running game's camera projection the view follows, once it does
     /// (see [`Self::set_play_projection`]).
     play_ortho: Option<Option<(f32, rbx_viewer::OrthoAxis)>>,
@@ -620,6 +636,8 @@ impl WorkspaceView {
             keyed: false,
             mcp_pointer: None,
             play_return: None,
+            play_sink: None,
+            play_fed: false,
             play_ortho: None,
             play_scale: 1.0,
             play_focus_pending: false,
@@ -641,6 +659,9 @@ impl WorkspaceView {
             missed_paints: 0,
             resting: false,
             frame: None,
+            fresh: Rc::new(Cell::new(false)),
+            repaint: repaint::Repaint::new(cx),
+            fps_told: 0,
             veil: None,
             full_interval,
             interval,
@@ -848,6 +869,13 @@ impl WorkspaceView {
             self.level = level;
             cx.notify();
         }
+        // The Viewport dock reads the rate off this view, and a new picture
+        // no longer tells it to (see `repaint`): once a second, this does.
+        let fps = self.pump.stats().latest_fps().to_bits();
+        if fps != self.fps_told {
+            self.fps_told = fps;
+            cx.notify();
+        }
         if let Some(image) = latest {
             self.show_frame(image, window, cx);
             // A frame is up, so the overlay it carries has been laid out:
@@ -900,7 +928,6 @@ impl WorkspaceView {
     }
 
     fn show_frame(&mut self, image: Arc<RenderImage>, window: &mut Window, cx: &mut Context<Self>) {
-        let started = Instant::now();
         if let Some(previous) = self.frame.take() {
             // Every image GPUI has drawn stays in the window's sprite atlas
             // until it is dropped: at 60 fps the atlas would grow by 300 MB/s.
@@ -912,8 +939,15 @@ impl WorkspaceView {
             // Veiled before any frame was drawn: the first one is the still.
             self.veil = Some(self.frame.as_deref().and_then(blurred));
         }
-        cx.notify();
-        self.pump.stats().uploaded(started.elapsed());
+        self.fresh.set(true);
+        self.repaint(cx);
+    }
+
+    /// Draws the view again for something only it shows, a new picture or
+    /// the running game's own GUI, without rebuilding the docks that read
+    /// it: see [`repaint`]. A change a dock shows too is a `cx.notify()`.
+    pub(crate) fn repaint(&self, cx: &mut App) {
+        self.repaint.request(cx);
     }
 
     /// Puts the flight speed on screen for a moment after the wheel changes it,
@@ -1441,8 +1475,14 @@ impl WorkspaceView {
             self.core_gui.loading = loading;
             let mut play = PlayInput::default();
             play.text("");
+            if let Some(sink) = &self.play_sink {
+                play.send_to(sink.clone());
+            }
             self.play = Some(play);
-            self.play_return = self.view;
+            // A fed view's camera goes back on the render thread, which
+            // knows where it was when the game's first moved it; by now
+            // `view` may be the game's already.
+            self.play_return = self.view.filter(|_| !self.play_fed);
             self.play_focus_pending = true;
             return;
         }
@@ -1455,6 +1495,29 @@ impl WorkspaceView {
             let ahead = crate::camera::free_flight_direction(pose.yaw, pose.pitch);
             let target = [0, 1, 2].map(|i| eye[i] + ahead[i]);
             self.pump.look_at(eye, target, pose.fov_degrees);
+        }
+    }
+
+    /// Where Play's keyboard and mouse go the moment they happen (`None`:
+    /// they wait to be taken, see `PlayInput::take`).
+    pub(crate) fn set_play_sink(&mut self, sink: Option<play_input::Sink>) {
+        if let (Some(play), Some(sink)) = (self.play.as_mut(), &sink) {
+            play.send_to(sink.clone());
+        }
+        self.play_sink = sink;
+    }
+
+    /// A running game's parts and camera reach the render thread through
+    /// the feed returned, from its session's own thread, until
+    /// [`Self::end_play_feed`].
+    pub(crate) fn start_play_feed(&mut self) -> Arc<PlayFeed> {
+        self.play_fed = true;
+        self.pump.play_feed()
+    }
+
+    pub(crate) fn end_play_feed(&mut self) {
+        if std::mem::take(&mut self.play_fed) {
+            self.pump.end_play_feed();
         }
     }
 
@@ -1576,7 +1639,7 @@ impl WorkspaceView {
                 }
             }
         }
-        let cap = playing.then(|| Duration::from_secs_f64(1. / f64::from(settings.fps_cap())));
+        let cap = playing.then(|| settings.play_interval(self.full_interval));
         if cap != self.play_cap {
             self.play_cap = cap;
             self.retarget_pacing();
@@ -1734,9 +1797,7 @@ impl WorkspaceView {
     /// by `advance`'s own poll delay and the hover/drag gates) and the render
     /// thread itself (the actual throttle, see `Pump::set_interval`).
     fn retarget_pacing(&mut self) {
-        let full = self
-            .play_cap
-            .map_or(self.full_interval, |cap| self.full_interval.max(cap));
+        let full = self.play_cap.unwrap_or(self.full_interval);
         let next = self.pacing.interval(full);
         if next != self.interval {
             self.interval = next;
@@ -1750,6 +1811,7 @@ impl Render for WorkspaceView {
         // Only called while the dock actually mounts this panel, see
         // `advance` and the `painted` field.
         self.painted.set(true);
+        self.repaint.track(cx);
         self.apply_play_settings(cx);
         let viewport = self.viewport.clone();
         let panel = self.panel.clone();
@@ -2079,7 +2141,20 @@ impl Render for WorkspaceView {
                         logical(shown.size.1),
                     )
                 });
-                let image = img(frame).object_fit(ObjectFit::Fill);
+                // Painted here rather than by an `img`, to time the paint
+                // that uploads a new picture: the first one of each.
+                let (fresh, stats) = (self.fresh.clone(), self.pump.stats_handle());
+                let image = canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        let started = Instant::now();
+                        let painted =
+                            window.paint_image(bounds, bounds, Corners::default(), frame, 0, false);
+                        if fresh.take() && painted.is_ok() {
+                            stats.uploaded(started.elapsed());
+                        }
+                    },
+                );
                 this.child(match placed {
                     Some((left, top, width, height)) => {
                         image.absolute().left(left).top(top).w(width).h(height)

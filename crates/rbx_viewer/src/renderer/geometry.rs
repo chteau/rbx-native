@@ -4,9 +4,8 @@
 //! decal pass reprojects the part's own surface rather than floating a quad in
 //! front of it, so both take their vertex and index buffers from here.
 
-use wgpu::util::DeviceExt;
-
 use super::mesh::{self, Vertex};
+use crate::gpu::BufferInit;
 use crate::scene::ShapeKind;
 use crate::shapes::{self, MeshData};
 

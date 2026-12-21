@@ -42,7 +42,11 @@ fn place(source: &str, server: &str) -> WeakDom {
 }
 
 fn play(source: &str, server: &str, seconds: f64) -> (Vec<String>, Session) {
-    let mut session = Session::new(place(source, server)).expect("the place runs");
+    play_in(place(source, server), seconds)
+}
+
+fn play_in(dom: WeakDom, seconds: f64) -> (Vec<String>, Session) {
+    let mut session = Session::new(dom).expect("the place runs");
     session.start();
     session.join("Player1", 1, None).expect("joins");
     session.run_for(seconds);
@@ -421,5 +425,212 @@ end)
     assert!(
         out.iter().any(|l| l == "added Workspace false true true"),
         "{out:?}"
+    );
+}
+
+/// A client reading `PrimaryPart` on a model the server destroyed gets nil,
+/// as on Roblox, where ours threw "instance has been destroyed".
+#[test]
+fn a_model_the_server_destroyed_reads_back_on_the_client() {
+    for streaming in [false, true] {
+        for how in [
+            "model:Destroy()",
+            "model.Parent = nil",
+            "game:GetService('Debris'):AddItem(model, 0)",
+            "holder:ClearAllChildren()",
+            "holder:Destroy()",
+        ] {
+            a_destroyed_model_reads_back(streaming, how);
+        }
+    }
+}
+
+fn a_destroyed_model_reads_back(streaming: bool, how: &str) {
+    let mut dom = place(
+        r#"
+local model = workspace:WaitForChild("Holder"):WaitForChild("Car")
+local seen = {}
+game:GetService("RunService").PreRender:Connect(function()
+    local ok, primary = pcall(function() return model.PrimaryPart end)
+    local key = tostring(ok) .. " " .. tostring(primary) .. " " .. tostring(model.Parent)
+    if not seen[key] then
+        seen[key] = true
+        print("read", key)
+    end
+end)
+"#,
+        &r#"
+local model = Instance.new("Model")
+model.Name = "Car"
+local part = Instance.new("Part")
+part.Anchored = true
+part.Parent = model
+model.PrimaryPart = part
+local holder = Instance.new("Folder")
+holder.Name = "Holder"
+holder.Parent = workspace
+model.Parent = holder
+task.wait(1)
+HOW
+"#
+        .replace("HOW", how),
+    );
+    let workspace = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+        .expect("Workspace");
+    let _ = dom.set_property(workspace, "StreamingEnabled", Variant::Bool(streaming));
+    dom.take_changes();
+    let (out, _) = play_in(dom, 2.5);
+    assert!(
+        !out.iter().any(|l| l.starts_with("read false")),
+        "streaming {streaming}, {how}: {out:?}"
+    );
+    if how != "model.Parent = nil" {
+        assert!(
+            out.iter().any(|l| l == "read true nil nil"),
+            "streaming {streaming}, {how}: {out:?}"
+        );
+    }
+}
+
+/// Runs `body` with `check(name, ok, ...)` in scope, which prints what it
+/// was shown when `ok` is false, then a closing `done`; fails on any line
+/// `check` printed.
+fn checked(body: &str) {
+    let source = format!(
+        r#"
+local function check(name, ok, ...)
+	if not ok then
+		local shown = {{}}
+		for _, v in {{...}} do table.insert(shown, tostring(v)) end
+		print("FAIL " .. name .. " " .. table.concat(shown, " | "))
+	end
+end
+local gui = Instance.new("ScreenGui")
+gui.ResetOnSpawn = false
+{body}
+print("done")
+"#
+    );
+    let (out, _) = play(&source, "", 2.0);
+    let failed: Vec<_> = out.iter().filter(|l| l.starts_with("FAIL")).collect();
+    assert!(failed.is_empty(), "{failed:#?}");
+    assert!(out.iter().any(|l| l == "done"), "{out:?}");
+}
+
+/// A text label sizes itself to its text and reports `TextBounds` and
+/// `TextFits`; ours left them 0 and false and an `AutomaticSize` label 0x0,
+/// so everything after it in a list moved up (the probe's list, where
+/// Studio has the label 82x20 with `TextBounds` 82,20).
+#[test]
+fn labels_size_to_their_text() {
+    checked(
+        r#"
+local root = Instance.new("Frame") root.Size = UDim2.fromOffset(300, 400) root.Position = UDim2.fromOffset(100, 100) root.Parent = gui
+local list = Instance.new("UIListLayout") list.Padding = UDim.new(0, 5) list.SortOrder = Enum.SortOrder.LayoutOrder list.HorizontalAlignment = Enum.HorizontalAlignment.Center list.Parent = root
+local lab = Instance.new("TextLabel") lab.Size = UDim2.new() lab.AutomaticSize = Enum.AutomaticSize.XY lab.Text = "Hello World" lab.TextSize = 20 lab.Font = Enum.Font.SourceSans lab.LayoutOrder = 1 lab.Parent = root
+local wrap = Instance.new("TextLabel") wrap.Size = UDim2.fromOffset(80, 0) wrap.AutomaticSize = Enum.AutomaticSize.Y wrap.TextWrapped = true wrap.Text = "The quick brown fox jumps over the lazy dog" wrap.TextSize = 18 wrap.Font = Enum.Font.Gotham wrap.LayoutOrder = 2 wrap.Parent = root
+local sc = Instance.new("TextLabel") sc.Size = UDim2.fromOffset(120, 40) sc.TextScaled = true sc.Text = "Scaled text here" sc.LayoutOrder = 3 sc.Parent = root
+local small = Instance.new("TextLabel") small.Size = UDim2.fromOffset(30, 10) small.Text = "Too long to fit" small.TextSize = 14 small.LayoutOrder = 4 small.Parent = root
+local padded = Instance.new("TextLabel") padded.Size = UDim2.new() padded.AutomaticSize = Enum.AutomaticSize.XY padded.Text = "Padded" padded.TextSize = 20 padded.LayoutOrder = 5 padded.Parent = root
+local pad = Instance.new("UIPadding") pad.PaddingLeft = UDim.new(0, 6) pad.PaddingRight = UDim.new(0, 4) pad.PaddingTop = UDim.new(0, 3) pad.PaddingBottom = UDim.new(0, 2) pad.Parent = padded
+gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+task.wait(0.3)
+check("bounds", lab.TextBounds.X > 40 and lab.TextBounds.Y == 20, lab.TextBounds)
+check("auto size", lab.AbsoluteSize == lab.TextBounds, lab.AbsoluteSize, lab.TextBounds)
+check("fits", lab.TextFits and sc.TextFits and not small.TextFits, lab.TextFits, sc.TextFits, small.TextFits)
+check("wraps", wrap.TextBounds.Y > 36 and wrap.AbsoluteSize == Vector2.new(80, wrap.TextBounds.Y), wrap.TextBounds, wrap.AbsoluteSize)
+check("after label", wrap.AbsolutePosition.Y == lab.AbsolutePosition.Y + 25, wrap.AbsolutePosition, lab.AbsolutePosition)
+check("after wrap", sc.AbsolutePosition.Y == wrap.AbsolutePosition.Y + wrap.AbsoluteSize.Y + 5, sc.AbsolutePosition)
+check("padding", padded.AbsoluteSize == padded.TextBounds + Vector2.new(10, 5), padded.AbsoluteSize, padded.TextBounds)
+"#,
+    );
+}
+
+/// `UIListLayout` and `UIGridLayout` report `AbsoluteContentSize`, in screen
+/// pixels under a `UIScale`, and its change fires when an item is added;
+/// ours left it 0,0 (Studio: the probe's grid 200,100, the same lists under
+/// a 0.5 scale 40,34 and 100,50, a horizontal list 209,40 not counting its
+/// parent's padding or a hidden item).
+#[test]
+fn layouts_report_their_content_size() {
+    checked(
+        r#"
+local grid = Instance.new("Frame") grid.Size = UDim2.fromOffset(250, 100) grid.Parent = gui
+local gl = Instance.new("UIGridLayout") gl.CellSize = UDim2.fromOffset(60, 30) gl.CellPadding = UDim2.fromOffset(10, 5) gl.Parent = grid
+for i = 1, 7 do Instance.new("Frame", grid) end
+local half = Instance.new("Frame") half.Size = UDim2.fromOffset(400, 400) half.Parent = gui
+Instance.new("UIScale", half).Scale = 0.5
+local lst = Instance.new("Frame") lst.Size = UDim2.fromOffset(200, 300) lst.Parent = half
+local ll = Instance.new("UIListLayout") ll.Padding = UDim.new(0, 4) ll.Parent = lst
+for i = 1, 3 do local f = Instance.new("Frame") f.Size = UDim2.fromOffset(50 + i * 10, 20) f.Parent = lst end
+local grd = Instance.new("Frame") grd.Size = UDim2.fromOffset(250, 100) grd.Parent = half
+local hgl = gl:Clone() hgl.Parent = grd
+for i = 1, 7 do Instance.new("Frame", grd) end
+local row = Instance.new("Frame") row.Size = UDim2.fromOffset(300, 50) row.Parent = gui
+local hl = Instance.new("UIListLayout") hl.FillDirection = Enum.FillDirection.Horizontal hl.Padding = UDim.new(0, 3) hl.Parent = row
+local hp = Instance.new("UIPadding") hp.PaddingLeft = UDim.new(0, 7) hp.PaddingTop = UDim.new(0, 5) hp.Parent = row
+for i = 1, 4 do local f = Instance.new("Frame") f.Size = UDim2.fromOffset(20 * i, 10 * i) f.Parent = row end
+local hidden = Instance.new("Frame") hidden.Size = UDim2.fromOffset(500, 500) hidden.Visible = false hidden.Parent = row
+gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+task.wait(0.3)
+check("grid", gl.AbsoluteContentSize == Vector2.new(200, 100), gl.AbsoluteContentSize)
+check("scaled list", ll.AbsoluteContentSize == Vector2.new(40, 34), ll.AbsoluteContentSize)
+check("scaled grid", hgl.AbsoluteContentSize == Vector2.new(100, 50), hgl.AbsoluteContentSize)
+check("row", hl.AbsoluteContentSize == Vector2.new(209, 40), hl.AbsoluteContentSize)
+local fired = 0
+gl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() fired += 1 end)
+for i = 1, 3 do Instance.new("Frame", grid) end
+task.wait(0.3)
+check("changed", fired == 1 and gl.AbsoluteContentSize == Vector2.new(200, 135), fired, gl.AbsoluteContentSize)
+"#,
+    );
+}
+
+/// `ScrollingFrame.AutomaticCanvasSize` grows `AbsoluteCanvasSize` to hold
+/// the content and the frame's padding, the usual scrolling-list pattern;
+/// ours ignored it. Every number is Studio's for the same frames.
+#[test]
+fn automatic_canvas_size_holds_the_content() {
+    checked(
+        r#"
+local function scroller(auto, canvas)
+	local s = Instance.new("ScrollingFrame") s.Size = UDim2.fromOffset(200, 150) s.CanvasSize = canvas s.AutomaticCanvasSize = auto s.Parent = gui
+	return s
+end
+local function rows(s, n) for i = 1, n do local f = Instance.new("Frame") f.Size = UDim2.new(1, 0, 0, 40) f.Parent = s end end
+local s1 = scroller(Enum.AutomaticSize.Y, UDim2.new())
+local s1l = Instance.new("UIListLayout") s1l.Padding = UDim.new(0, 5) s1l.Parent = s1
+rows(s1, 8)
+local s1p = Instance.new("UIPadding") s1p.PaddingTop = UDim.new(0, 8) s1p.PaddingBottom = UDim.new(0, 6) s1p.Parent = s1
+local s2 = scroller(Enum.AutomaticSize.XY, UDim2.new())
+local a = Instance.new("Frame") a.Size = UDim2.fromOffset(300, 50) a.Position = UDim2.fromOffset(20, 400) a.Parent = s2
+local b = Instance.new("Frame") b.Size = UDim2.new(0.5, 0, 0, 20) b.Position = UDim2.fromOffset(0, 10) b.Parent = s2
+local s3 = scroller(Enum.AutomaticSize.Y, UDim2.fromOffset(0, 900))
+Instance.new("UIListLayout", s3) rows(s3, 3)
+local s5 = scroller(Enum.AutomaticSize.Y, UDim2.new())
+local s5g = Instance.new("UIGridLayout") s5g.CellSize = UDim2.fromOffset(50, 50) s5g.Parent = s5
+for i = 1, 9 do Instance.new("Frame", s5) end
+local s6 = scroller(Enum.AutomaticSize.Y, UDim2.new())
+Instance.new("UIScale", s6).Scale = 2
+local s6l = Instance.new("UIListLayout", s6) rows(s6, 5)
+local twice = scroller(Enum.AutomaticSize.None, UDim2.fromScale(0, 2))
+local bare = scroller(Enum.AutomaticSize.None, UDim2.new())
+gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+task.wait(0.3)
+check("padded list", s1.AbsoluteCanvasSize == Vector2.new(200, 369) and s1l.AbsoluteContentSize == Vector2.new(200, 355), s1.AbsoluteCanvasSize, s1l.AbsoluteContentSize)
+check("offsets", s2.AbsoluteCanvasSize == Vector2.new(320, 450), s2.AbsoluteCanvasSize)
+check("canvas size wins", s3.AbsoluteCanvasSize == Vector2.new(200, 900), s3.AbsoluteCanvasSize)
+check("grid", s5.AbsoluteCanvasSize == Vector2.new(200, 160) and s5g.AbsoluteContentSize == Vector2.new(160, 160), s5.AbsoluteCanvasSize, s5g.AbsoluteContentSize)
+check("scaled", s6.AbsoluteCanvasSize == Vector2.new(400, 400) and s6l.AbsoluteContentSize == Vector2.new(400, 400), s6.AbsoluteCanvasSize, s6l.AbsoluteContentSize)
+check("scale of parent", twice.AbsoluteCanvasSize == Vector2.new(200, 2 * gui.AbsoluteSize.Y), twice.AbsoluteCanvasSize, gui.AbsoluteSize)
+check("never below the frame", bare.AbsoluteCanvasSize == Vector2.new(200, 150), bare.AbsoluteCanvasSize)
+rows(s1, 1)
+task.wait(0.3)
+check("grows", s1.AbsoluteCanvasSize == Vector2.new(200, 414), s1.AbsoluteCanvasSize)
+"#,
     );
 }

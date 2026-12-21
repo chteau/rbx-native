@@ -262,7 +262,8 @@ pub(crate) fn languages(ctx: &PageContext) -> Vec<(Option<String>, String)> {
 
 /// Maximum Frame Rate's choices.
 pub(crate) fn frame_rates() -> Vec<(i32, String)> {
-    std::iter::once((-1, t!("coreset-fps-default", fps = 60)))
+    let display = crate::pacing::display_fps();
+    std::iter::once((-1, t!("coreset-fps-default", fps = display)))
         .chain(
             gs::FRAME_RATES
                 .iter()

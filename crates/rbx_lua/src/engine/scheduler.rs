@@ -19,6 +19,9 @@ use mlua::{ffi, Function, Lua, MultiValue, Result, Thread, Value};
 use super::engine;
 use crate::output::LineKind;
 
+mod scripts;
+pub(crate) use scripts::{as_script, disconnect_script, running_script, stop_script};
+
 pub(crate) type AwaitId = u32;
 
 const YIELDING_KEY: &str = "__rbxn_yielding";
@@ -83,6 +86,11 @@ pub(crate) struct Scheduler {
     /// Each script's main thread: once the script is destroyed the thread
     /// never resumes, as a destroyed script stops in Roblox.
     pub(crate) owners: Vec<(Thread, rbx_dom::Ref)>,
+    /// Every other thread a script started (`task.spawn`, `task.delay`,
+    /// the handlers of its connections), with that script (see `scripts`).
+    pub(crate) spawned: Vec<(Thread, rbx_dom::Ref)>,
+    /// The script threads started now belong to, while a handler starts.
+    pub(crate) adopting: Option<rbx_dom::Ref>,
     /// How deep in a chain of `task.defer` calls each queued thread is.
     defer_depth: HashMap<usize, u32>,
     /// The depth of the deferred thread running now, 0 for any other.
@@ -239,6 +247,7 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
     let delay_fn =
         lua.create_function(|lua, (seconds, func, args): (f64, Function, MultiValue)| {
             let thread = lua.create_thread(runner(lua)?)?;
+            scripts::adopt(lua, &thread);
             let id = sleep(lua, seconds);
             let engine = engine(lua);
             let mut scheduler = engine.scheduler.borrow_mut();
@@ -251,23 +260,7 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
 
     task.set(
         "cancel",
-        lua.create_function(|lua, thread: Thread| {
-            let engine = engine(lua);
-            let mut scheduler = engine.scheduler.borrow_mut();
-            scheduler.waiting.retain(|_, t| *t != thread);
-            scheduler.deferred.retain(|(t, _)| *t != thread);
-            if let Some(index) = scheduler
-                .delay_threads
-                .iter()
-                .position(|(t, _)| *t == thread)
-            {
-                let (_, id) = scheduler.delay_threads.remove(index);
-                scheduler.delayed.remove(&id);
-                scheduler.timers.retain(|(_, timer, _)| *timer != id);
-            }
-            drop(scheduler);
-            finalize(lua, &thread, End::Cancelled)
-        })?,
+        lua.create_function(|lua, thread: Thread| cancel(lua, &thread))?,
     )?;
 
     globals.set("task", task)?;
@@ -279,6 +272,25 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
     globals.set("time", time.clone())?;
     globals.set("elapsedTime", time)?;
     Ok(())
+}
+
+/// `task.cancel`: `thread` leaves every queue and never resumes.
+fn cancel(lua: &Lua, thread: &Thread) -> Result<()> {
+    let engine = engine(lua);
+    let mut scheduler = engine.scheduler.borrow_mut();
+    scheduler.waiting.retain(|_, t| t != thread);
+    scheduler.deferred.retain(|(t, _)| t != thread);
+    if let Some(index) = scheduler
+        .delay_threads
+        .iter()
+        .position(|(t, _)| t == thread)
+    {
+        let (_, id) = scheduler.delay_threads.remove(index);
+        scheduler.delayed.remove(&id);
+        scheduler.timers.retain(|(_, timer, _)| *timer != id);
+    }
+    drop(scheduler);
+    finalize(lua, thread, End::Cancelled)
 }
 
 fn runner(lua: &Lua) -> Result<Function> {
@@ -293,6 +305,7 @@ fn prepare(lua: &Lua, target: Value, args: MultiValue) -> Result<(Thread, MultiV
         Value::Function(func) => {
             let thread = lua.create_thread(runner(lua)?)?;
             crate::leaks::thread_started(lua, &thread, &func);
+            scripts::adopt(lua, &thread);
             let mut all = args;
             all.push_front(Value::Function(func));
             Ok((thread, all))

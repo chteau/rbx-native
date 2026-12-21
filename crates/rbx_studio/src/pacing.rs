@@ -40,6 +40,20 @@ pub(crate) fn frame_interval(refresh_hz: Option<f32>) -> Duration {
     interval(overridden.unwrap_or(FALLBACK_HZ))
 }
 
+/// The frames per second a focused view is paced to on this machine, asked
+/// of the display once: what Maximum Frame Rate's Default means.
+pub(crate) fn display_fps() -> u32 {
+    static FPS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    // A test reads the same label on any monitor.
+    if cfg!(test) {
+        return FALLBACK_HZ as u32;
+    }
+    *FPS.get_or_init(|| {
+        let interval = frame_interval(crate::display::refresh_hz());
+        (1. / interval.as_secs_f64()).round() as u32
+    })
+}
+
 /// The override, `None` for anything unusable, a typo in the variable must slow
 /// the view down, never stop it.
 fn parse_hz(raw: &str) -> Option<f32> {

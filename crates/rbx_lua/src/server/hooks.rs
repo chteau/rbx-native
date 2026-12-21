@@ -881,6 +881,14 @@ impl Hooks for ServerHooks {
                 return Ok(Some(value));
             }
         }
+        // A WorldModel's queries see its own parts, which the physics index
+        // never holds (one in a ViewportFrame isn't even under Workspace):
+        // the same walk over them Edit's queries do.
+        if class == "WorldModel" {
+            if let Some(value) = crate::plugin::world::raycast::member(lua, ctx, referent, key)? {
+                return Ok(Some(value));
+            }
+        }
         if let Some(value) = super::styles::member(lua, ctx, &self.styles, referent, class, key)? {
             return Ok(Some(value));
         }
@@ -986,6 +994,13 @@ impl Hooks for ServerHooks {
             written = true;
         }
         if written {
+            let disabled = matches!(
+                (key, value),
+                ("Enabled", Value::Boolean(false)) | ("Disabled", Value::Boolean(true))
+            );
+            if disabled && ctx.database().is_subclass_of(class, "BaseScript") {
+                crate::engine::scheduler::disconnect_script(lua, referent);
+            }
             super::styles::wrote(&self.styles, ctx, referent, class, key);
             for (owner, name, args) in self.physics.property_written(referent, class, key) {
                 signal::fire(lua, &instance_key(owner, name.as_str()), &args)?;

@@ -719,6 +719,14 @@ impl Animations {
             }
         }
     }
+
+    /// Writes every rig's current pose to its joints' `Transform`s again,
+    /// without stepping: over what scripts wrote since the last step.
+    pub(crate) fn repose(&self, dom: &mut WeakDom) {
+        for (animator, rig) in &self.rigs {
+            pose_rig(dom, *animator, &rig.animator);
+        }
+    }
 }
 
 fn animation_id(dom: &WeakDom, animation: Ref) -> String {

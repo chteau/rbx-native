@@ -30,6 +30,8 @@ mod gl_tests;
 mod park;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vram_tests;
 
 pub use park::Parked;
 
@@ -94,6 +96,8 @@ pub struct Headless {
     /// frame's size: the beta camera zooms towards what the cursor is over.
     cursor: Option<[f32; 2]>,
     size: (u32, u32),
+    /// See [`Headless::set_frame_deadline`].
+    deadline: Option<Instant>,
     /// What [`Headless::load`] downloaded with: replayed by [`Headless::reload`]
     /// so a command-bar edit keeps the same textures/materials/lights choice.
     toggles: Toggles,
@@ -412,6 +416,7 @@ impl Headless {
             ortho_span: None,
             cursor: None,
             size: (0, 0),
+            deadline: None,
             toggles,
             database,
             loaded,
@@ -1275,13 +1280,14 @@ impl Headless {
         self.loaded.scene().piece_count(referent) as usize
     }
 
-    /// Draws the current view and returns the frame the *previous* call asked
-    /// for: the GPU is left drawing this one while the host uploads that one.
+    /// Draws the current view and returns it if the GPU is done with it
+    /// by [`Headless::set_frame_deadline`], and otherwise the frame the
+    /// *previous* call asked for: the GPU is left drawing this one while the
+    /// host uploads that one.
     ///
-    /// `None` when there is no earlier frame to hand back, the first call, and
-    /// every change of size. A host that stops calling this collects the frame
-    /// still in flight with [`Headless::take_frame`], or it never reaches the
-    /// screen.
+    /// `None` when there is neither. A host that stops calling this collects
+    /// the frame still in flight with [`Headless::take_frame`], or it never
+    /// reaches the screen.
     pub fn render_frame(&mut self, width: u32, height: u32) -> Result<Option<Rendered>, String> {
         if self.unavailable.is_some() {
             return Ok(None);
@@ -1293,7 +1299,17 @@ impl Headless {
         self.size = (width, height);
         self.offscreen.set_elapsed(self.clock());
         self.sync_underwater(self.from);
-        self.offscreen.queue_frame((width, height), self.from)
+        self.offscreen
+            .queue_frame((width, height), self.from, self.deadline.take())
+    }
+
+    /// Until when the next [`Headless::render_frame`] may wait for the GPU
+    /// to finish the frame it queues, to hand that one back rather than the
+    /// one before it: a host pacing itself gives the time its next frame is
+    /// due less what it still has to do with this one, time it would only
+    /// sleep through. For that one call; without it nothing is waited for.
+    pub fn set_frame_deadline(&mut self, deadline: Instant) {
+        self.deadline = Some(deadline);
     }
 
     /// Tells the renderer whether `from` puts the eye under the terrain's
@@ -1368,7 +1384,7 @@ impl Headless {
         };
         self.offscreen.set_elapsed(self.clock());
         self.sync_underwater(from);
-        self.offscreen.queue_frame((width, height), from)?;
+        self.offscreen.queue_frame((width, height), from, None)?;
         // RGBA even while the viewport streams BGRA frames (see
         // `set_bgra_frames`): captures are encoded as RGBA.
         self.offscreen

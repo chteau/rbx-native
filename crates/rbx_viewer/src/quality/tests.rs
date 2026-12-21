@@ -19,7 +19,7 @@ fn tuned_ends_give_the_same_profile_at_every_level() {
 fn moving_an_end_moves_which_band_a_level_gets() {
     let moved = [3, 4, 6, 7, 8, 9, 15];
     let level = QualityLevel::Level(3);
-    assert_eq!(level.profile_in(&moved), QualityLevel::Level(1).profile());
+    assert_eq!(level.profile_in(&moved), QualityLevel::Level(2).profile());
     assert_eq!(level.profile(), QualityLevel::Level(4).profile());
     assert_ne!(level.profile_in(&moved), level.profile());
 }
@@ -201,8 +201,9 @@ fn future_lights_take_over_from_level_thirteen() {
 fn the_local_light_cap_lifts_band_by_band_and_ends_unlimited() {
     let cap = |level| QualityLevel::Level(level).profile().local_lights_max;
 
-    // Never none: Studio shows a place's lights at level 1 too.
-    assert_eq!(cap(1), 32);
+    // Never none: Studio shows a place's lights at level 1 too, though the
+    // low-end level keeps only the nearest few.
+    assert_eq!(cap(1), 8);
     assert_eq!(cap(2), 32);
     assert_eq!(cap(3), 32);
     assert_eq!(cap(5), 64);
@@ -326,4 +327,15 @@ fn water_ripples_at_seven_and_reflects_the_scene_from_ten() {
     assert!(profile(10).water_reflections);
     assert!(profile(QualityLevel::MAX).water_waves);
     assert!(profile(QualityLevel::MAX).water_reflections);
+}
+
+// The lowest level alone draws as cheaply as the renderer can: a quarter of
+// the pixels, stretched to the viewport.
+#[test]
+fn only_the_lowest_level_is_low_end() {
+    let profile = |level| QualityLevel::Level(level).profile();
+    assert!(profile(1).low_end);
+    assert_eq!(profile(1).render_scale(), LOW_END_SCALE);
+    assert!(!profile(2).low_end);
+    assert_eq!(profile(2).render_scale(), 1.0);
 }

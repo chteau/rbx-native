@@ -285,7 +285,8 @@ impl Shell {
             selection,
         };
         let mut run = Running::new(worker, started.status, view, stash);
-        run.task = Some(self.local_run_loop(cx));
+        run.task = Some(Self::local_run_loop(&run.worker, cx));
+        self.local_run_feed(&mut run, false, cx);
         run.replay = Some(ReplayState {
             recording,
             frames,
@@ -329,16 +330,15 @@ impl Shell {
 
     /// A scrub on the rail: `fraction` of the way through the recording.
     fn local_run_replay_seek(&mut self, fraction: f32, cx: &mut Context<Self>) {
-        if let Some(replay) = self
-            .play
-            .live
-            .local
-            .running
-            .as_mut()
-            .and_then(|r| r.replay.as_mut())
-        {
-            let frames = replay.frames;
-            replay.seek = Some((f64::from(fraction) * frames as f64).round() as u64);
+        let Some(run) = self.play.live.local.running.as_mut() else {
+            return;
+        };
+        if let Some(replay) = run.replay.as_mut() {
+            let target = (f64::from(fraction) * replay.frames as f64).round() as u64;
+            replay.seek = Some(target);
+            run.seeks += 1;
+            let id = run.seeks;
+            run.worker.post(move |side| side.clock.seek(id, target));
             cx.notify();
         }
     }
