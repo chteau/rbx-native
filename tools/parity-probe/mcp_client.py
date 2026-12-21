@@ -86,6 +86,13 @@ class McpClient:
             return reply["result"]
 
     def start(self):
+        try:
+            return self._start()
+        except Exception:
+            self.close()
+            raise
+
+    def _start(self):
         self.server_info = self.request(
             "initialize",
             {
