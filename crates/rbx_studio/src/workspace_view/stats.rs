@@ -44,6 +44,9 @@ pub(super) struct Stats {
     /// Whether the render thread rested at any point in the current window,
     /// see [`Stats::rested`].
     rested: AtomicBool,
+    /// The window's frame totals and the docks rebuilt, as of the last
+    /// line: the UI thread's side, read off GPUI's own counters.
+    ui: [AtomicU64; 4],
     /// Whether anything is counted at all. Off unless the Viewport dock is
     /// on screen: a readout nobody can see is per-frame work for nothing.
     sampling: AtomicBool,
@@ -68,6 +71,7 @@ impl Stats {
             counter.store(0, Ordering::Relaxed);
         }
         self.latest_fps.store(0, Ordering::Relaxed);
+        self.ui_since_last_report();
         self.opened
             .store(nanos(started().elapsed()), Ordering::Relaxed);
     }
@@ -86,9 +90,9 @@ impl Stats {
         add(&self.readback, readback);
     }
 
-    /// One frame turned into the image GPUI paints. The atlas upload itself
-    /// happens later, inside GPUI's own frame, and cannot be timed from here:
-    /// this is the UI thread's share of a frame, which is the actionable half.
+    /// One new frame painted, which is where GPUI copies its pixels into the
+    /// window's atlas texture: `took` is that paint, the UI thread's share of
+    /// a frame (see the viewport's own canvas in `WorkspaceView::render`).
     ///
     /// The last upload is kept whether or not anything is sampling: the
     /// automatic quality level reads it (see [`Self::last_upload`]), and that
@@ -145,6 +149,7 @@ impl Stats {
         let upload = self.upload.swap(0, Ordering::Relaxed);
         let poses = self.poses.swap(0, Ordering::Relaxed);
         let rested = self.rested.swap(false, Ordering::Relaxed);
+        let ui = self.ui_since_last_report();
         if frames == 0 {
             return;
         }
@@ -173,8 +178,29 @@ impl Stats {
                 elapsed,
                 interval,
                 level,
-            )
+            ) + &ui.line(elapsed)
         );
+    }
+
+    /// What the window's frames cost since the last line, and how many
+    /// docks were rebuilt for them.
+    fn ui_since_last_report(&self) -> Ui {
+        let times = gpui_kit::frame_times();
+        let now = [
+            times.frames,
+            nanos(times.draw),
+            nanos(times.present),
+            DOCKS_BUILT.load(Ordering::Relaxed),
+        ];
+        let [frames, draw, present, docks] = std::array::from_fn(|i| {
+            now[i].saturating_sub(self.ui[i].swap(now[i], Ordering::Relaxed))
+        });
+        Ui {
+            frames,
+            draw,
+            present,
+            docks,
+        }
     }
 
     /// How long since the last report, resetting the window when a second is up.
@@ -200,6 +226,41 @@ struct Counted {
     frames: u64,
     uploads: u64,
     poses: u64,
+}
+
+/// The UI thread's share of a reporting window: the frames the window
+/// drew, the nanoseconds they took, and the docks rebuilt for them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Ui {
+    frames: u64,
+    draw: u64,
+    present: u64,
+    docks: u64,
+}
+
+impl Ui {
+    /// The tail of the line: nothing when the window drew nothing.
+    fn line(self, elapsed: Duration) -> String {
+        if self.frames == 0 {
+            return String::new();
+        }
+        format!(
+            " · ui {:.0}/s · draw {} · present {} · docks {:.0}/s",
+            fps(self.frames, elapsed),
+            average(self.draw, self.frames),
+            average(self.present, self.frames),
+            fps(self.docks, elapsed),
+        )
+    }
+}
+
+/// Docks and bars rebuilt (not reused from the frame before) since the
+/// process started, see `shell::part_view`.
+static DOCKS_BUILT: AtomicU64 = AtomicU64::new(0);
+
+/// One dock or bar was rebuilt for a frame of the window.
+pub(crate) fn dock_built() {
+    DOCKS_BUILT.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Nanoseconds summed over the reporting window.
@@ -281,7 +342,22 @@ mod tests {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
-    use super::{average, fps, line, Counted, Stats, Totals};
+    use super::{average, fps, line, Counted, Stats, Totals, Ui};
+
+    #[test]
+    fn the_ui_threads_share_follows_the_line_only_when_the_window_drew() {
+        assert_eq!(Ui::default().line(Duration::from_secs(1)), "");
+        let ui = Ui {
+            frames: 60,
+            draw: 60 * 1_500_000,
+            present: 60 * 500_000,
+            docks: 30,
+        };
+        assert_eq!(
+            ui.line(Duration::from_secs(2)),
+            " · ui 30/s · draw 1.5 ms · present 0.5 ms · docks 15/s"
+        );
+    }
 
     #[test]
     fn the_line_reads_as_a_rate_against_its_cap_a_level_and_three_averages() {

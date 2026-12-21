@@ -243,3 +243,111 @@ fn a_content_sized_cached_view_keeps_its_height_and_follows_its_rows(cx: &mut Te
     );
     assert_eq!(renders.get(), first + 1);
 }
+
+/// A frame of a running game rebuilds the dock whose open tab shows what it
+/// changed, and no other: not the docks beside it, and not a dock where the
+/// panel sits behind another tab, with nothing of it on screen.
+#[test]
+fn a_change_rebuilds_only_the_dock_whose_open_tab_shows_it() {
+    use super::super::layout::{Edge, Layout, Panel};
+    use super::{showing, Part};
+
+    let layout = Layout::default();
+    let open: Vec<(Part, Panel)> = Edge::ALL
+        .into_iter()
+        .flat_map(|edge| {
+            let groups = layout.groups(edge).iter().enumerate();
+            groups
+                .filter_map(move |(index, group)| Some((Part::Dock(edge, index), group.active()?)))
+        })
+        .collect();
+    assert!(open.len() >= 3, "the default layout docks on every edge");
+    for (part, panel) in &open {
+        assert_eq!(showing(&layout, &[*panel]), vec![*part]);
+    }
+    let behind = Panel::ALL
+        .into_iter()
+        .find(|panel| layout.contains(*panel) && !layout.is_showing(*panel));
+    if let Some(behind) = behind {
+        assert_eq!(showing(&layout, &[behind]), Vec::new());
+    }
+    assert_eq!(showing(&layout, &[]), Vec::new());
+    let (first, second) = (open[0], open[1]);
+    assert_eq!(
+        showing(&layout, &[second.1, first.1]),
+        vec![first.0, second.0],
+        "each dock once, whatever order the panels come in"
+    );
+}
+
+/// A bar that keeps something between frames, as a popup keeps where its
+/// trigger is, and counts how often that had to be made anew.
+struct Remembering {
+    rows: Entity<Rows>,
+    made: Rc<Cell<u32>>,
+}
+
+impl Render for Remembering {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.rows.read(cx);
+        let made = self.made.clone();
+        window.use_keyed_state("kept", cx, move |_, _| made.set(made.get() + 1));
+        div().h(px(10.)).w_full()
+    }
+}
+
+struct Under {
+    bar: Entity<Remembering>,
+    frame: Entity<Frame>,
+}
+
+impl Render for Under {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                self.bar
+                    .clone()
+                    .cached_to_content(StyleRefinement::default().w_full().flex_none()),
+            )
+            .child(self.frame.clone())
+    }
+}
+
+/// A content-sized bar renders while it is laid out, ahead of the stretch of
+/// the frame a reused view carries over. What its render kept between frames
+/// has to come along all the same, or every frame the bar sits out forgets
+/// it: each popup's anchor, each hover blend, and a frame asked for to find
+/// them again.
+#[gpui_kit::test]
+fn a_content_sized_cached_view_keeps_its_element_state_through_reused_frames(
+    cx: &mut TestAppContext,
+) {
+    let made = Rc::new(Cell::new(0));
+    let rows = cx.new(|_| Rows(1));
+    let (under, cx) = cx.add_window_view({
+        let (made, rows) = (made.clone(), rows.clone());
+        move |_, cx| Under {
+            bar: cx.new(|_| Remembering { rows, made }),
+            frame: cx.new(|_| Frame),
+        }
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|window, cx| window.draw(cx).clear(cx));
+    draw(cx);
+    assert_eq!(made.get(), 1);
+
+    let frame = under.read_with(cx, |under, _| under.frame.clone());
+    for _ in 0..3 {
+        frame.update(cx, |_, cx| cx.notify());
+        draw(cx);
+    }
+    rows.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    assert_eq!(
+        made.get(),
+        1,
+        "the frames it sat out cost the bar its state"
+    );
+}

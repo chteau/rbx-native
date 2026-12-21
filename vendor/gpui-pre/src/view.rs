@@ -258,8 +258,9 @@ pub struct ViewElement<V: View> {
     /// rbx-native addition, see [`Entity::cached_to_content`].
     to_content: bool,
     /// What a `to_content` view read while it rendered during layout, kept
-    /// for its prepaint to record.
-    accessed_in_layout: Option<FxHashSet<EntityId>>,
+    /// for its prepaint to record, and the stretch of the frame that render
+    /// took up (see `Window::reuse_layout`).
+    accessed_in_layout: Option<(FxHashSet<EntityId>, Range<PrepaintStateIndex>)>,
     #[cfg(debug_assertions)]
     source: &'static core::panic::Location<'static>,
 }
@@ -304,6 +305,9 @@ impl<V: View> IntoElement for ViewElement<V> {
 }
 
 struct ViewElementState {
+    /// rbx-native addition, see `Window::reuse_layout`: empty for a view
+    /// rendered in its prepaint, as every view but a `to_content` one is.
+    layout_range: Range<PrepaintStateIndex>,
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
@@ -382,6 +386,7 @@ impl<V: View> Element for ViewElement<V> {
                             return (window.request_layout(root_style, None, cx), None);
                         }
                         let refreshing = mem::replace(&mut window.refreshing, true);
+                        let layout_start = window.prepaint_index();
                         let (element, accessed) = cx.detect_accessed_entities(|cx| {
                             let mut element = self
                                 .view
@@ -393,7 +398,8 @@ impl<V: View> Element for ViewElement<V> {
                             (element, layout_id)
                         });
                         window.refreshing = refreshing;
-                        self.accessed_in_layout = Some(accessed);
+                        self.accessed_in_layout =
+                            Some((accessed, layout_start..window.prepaint_index()));
                         (element.1, Some(element.0))
                     }
                     Some(style) if !caching_disabled => {
@@ -445,7 +451,7 @@ impl<V: View> Element for ViewElement<V> {
             // Stateful path.
             window.set_view_id(entity_id);
             window.with_rendered_view(entity_id, |window| {
-                if let Some(accessed) = self.accessed_in_layout.take() {
+                if let Some((accessed, layout_range)) = self.accessed_in_layout.take() {
                     // A `to_content` view rendered during layout: recorded
                     // here, like one rendered below, for the next frame.
                     let mut element = element.take().unwrap();
@@ -460,6 +466,7 @@ impl<V: View> Element for ViewElement<V> {
                             window.refreshing = refreshing;
                             let state = ViewElementState {
                                 accessed_entities: accessed.union(&more).copied().collect(),
+                                layout_range,
                                 prepaint_range: prepaint_start..prepaint_end,
                                 paint_range: PaintIndex::default()..PaintIndex::default(),
                                 cache_key: ViewElementCacheKey {
@@ -489,7 +496,10 @@ impl<V: View> Element for ViewElement<V> {
                             && element_state.cache_key.text_style == text_style
                             && element_state.reusable(entity_id, window)
                         {
+                            let layout_start = window.prepaint_index();
+                            window.reuse_layout(element_state.layout_range.clone());
                             let prepaint_start = window.prepaint_index();
+                            element_state.layout_range = layout_start..prepaint_start.clone();
                             window.reuse_prepaint(element_state.prepaint_range.clone());
                             cx.entities
                                 .extend_accessed(&element_state.accessed_entities);
@@ -526,6 +536,7 @@ impl<V: View> Element for ViewElement<V> {
                             Some(element),
                             ViewElementState {
                                 accessed_entities,
+                                layout_range: prepaint_start.clone()..prepaint_start.clone(),
                                 prepaint_range: prepaint_start..prepaint_end,
                                 paint_range: PaintIndex::default()..PaintIndex::default(),
                                 cache_key: ViewElementCacheKey {

@@ -73,6 +73,12 @@ const TICK: Duration = Duration::from_millis(8);
 const IDLE_TICK: Duration = Duration::from_millis(50);
 /// How often the docks catch up with a run that only moved things.
 const PANEL_REFRESH: Duration = Duration::from_millis(100);
+/// How often the bars above and below the document do. Nothing a live run
+/// changes by itself is shown in them (what the editor does to the run
+/// notifies the shell when it does it), so this is only a net under that,
+/// and it keeps the ribbon, the largest region there is, out of the ten
+/// rebuilds a second the docks get.
+const BARS_REFRESH: Duration = Duration::from_secs(1);
 
 /// The edited place's state while the simulation's copy is shown.
 pub(in crate::shell) struct Stash {
@@ -100,6 +106,8 @@ struct Running {
     /// When the docks are next refreshed for a frame that only moved
     /// things, see `local_run_show_main`.
     panels_due: Instant,
+    /// When the bars are next refreshed with them, see [`BARS_REFRESH`].
+    bars_due: Instant,
     /// Dropping it stops the frame loop.
     task: Option<Task<()>>,
     /// Play (local): a local player whose character the keys drive.
@@ -153,6 +161,7 @@ impl Running {
             seeks: 0,
             fed: false,
             panels_due: Instant::now(),
+            bars_due: Instant::now(),
             task: None,
             playing: false,
             joining: false,
@@ -1950,7 +1959,7 @@ impl Shell {
                     let inputs = pad_inputs(run.pad, pad);
                     let inputs = self.viewport.update(cx, |viewport, cx| {
                         let kept = pad_through_menu(inputs, &mut viewport.core_gui);
-                        cx.notify();
+                        viewport.repaint(cx);
                         kept
                     });
                     for input in inputs {
@@ -2267,26 +2276,47 @@ impl Shell {
         }
         // Every dock is a view of the shell (see `part_view`), so notifying
         // it lays them all out again, which cost more than the rest of a
-        // small place's frame. A frame that printed, reshaped the tree or
-        // wrote to the selection shows in the docks at once; one that only
-        // moved things refreshes them at most every `PANEL_REFRESH`, while
-        // the viewport and its game GUI still draw every frame.
+        // small place's frame. So the docks are refreshed at most every
+        // `PANEL_REFRESH` (the bars with them every `BARS_REFRESH`, or
+        // every time while a replay's bar shows where it has got to), and in
+        // between a frame rebuilds only the dock showing what it changed:
+        // the Output for one that printed, the Explorer for one that
+        // reshaped the tree, the Properties for one that wrote to the
+        // selection. A game that prints or spawns things every frame
+        // rebuilt every dock and bar for every frame otherwise. The
+        // viewport and its game GUI still draw every frame.
         let selected = self.selected_all();
-        let urgent = printed
-            || structural
-            || changes.iter().any(|change| {
-                matches!(change, Change::Property { referent, .. } if selected.contains(referent))
-            });
+        let wrote_selection = changes.iter().any(
+            |change| matches!(change, Change::Property { referent, .. } if selected.contains(referent)),
+        );
         let now = Instant::now();
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if urgent || now >= run.panels_due {
+        if now >= run.panels_due {
             run.panels_due = now + PANEL_REFRESH;
-            cx.notify();
-        } else {
-            self.viewport.update(cx, |_, cx| cx.notify());
+            if run.replay.is_some() || now >= run.bars_due {
+                run.bars_due = now + BARS_REFRESH;
+                cx.notify();
+            } else {
+                self.refresh_docks(cx);
+                self.viewport
+                    .update(cx, |viewport, cx| viewport.repaint(cx));
+            }
+            return;
         }
+        use crate::shell::layout::Panel;
+        let changed: Vec<Panel> = [
+            (printed, Panel::Output),
+            (structural, Panel::Explorer),
+            (wrote_selection, Panel::Properties),
+        ]
+        .into_iter()
+        .filter_map(|(changed, panel)| changed.then_some(panel))
+        .collect();
+        self.refresh_panels(&changed, cx);
+        self.viewport
+            .update(cx, |viewport, cx| viewport.repaint(cx));
     }
 
     /// The running Local Run session as of its last frame, for the

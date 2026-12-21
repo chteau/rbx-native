@@ -7,6 +7,44 @@
 //! the UI thread a whole upload for nothing. And an image the UI thread is
 //! done with gives its buffer back to the viewer to read the next frame
 //! into, instead of a fresh allocation per frame.
+//!
+//! # Why the picture still crosses the CPU
+//!
+//! The frame is drawn on the viewer's GPU device, read back (5 MB at
+//! 1280x1024), and written into a texture of GPUI's device. Showing the
+//! viewer's texture directly would save both copies: measured on a 644x354
+//! view (0.9 MB), 0.1 ms for the readback's and 0.3 ms for the upload's.
+//! What stands in the way:
+//!
+//! - **Two devices, and not always the same adapter.** The viewer opens its
+//!   own (`rbx_viewer::gpu`: its own backend order, features, limits, and
+//!   the rungs it steps down when video memory runs out), GPUI opens one
+//!   picked by what its window's surface accepts, with `downlevel_defaults`
+//!   limits. A texture belongs to one device. Sharing it across two needs
+//!   external memory (a dma-buf on Vulkan), which wgpu 30 only reaches
+//!   through `wgpu-hal`, per backend, and not at all on OpenGL, the
+//!   fallback both sides have.
+//! - **One device for both is a rewrite of who owns it.** The viewer drops
+//!   its device to give video memory back while its tab is hidden
+//!   (`Headless::park`) and rebuilds it after an out-of-memory; on GPUI's
+//!   device either would take the window with it. Both threads would also
+//!   submit to one queue.
+//! - **GPUI has nothing to draw such a texture with.** Its scene holds
+//!   sprites out of its own atlas; `PaintSurface` carries a macOS
+//!   `CVPixelBuffer` and nothing else. It would take a new primitive in
+//!   `gpui-pre`, a pipeline for it in `gpui-pre-wgpu`, the device handed out
+//!   through `gpui-pre-linux` (not vendored today), and a swap of two or
+//!   three textures between the threads.
+//! - **Three renderers.** That is Linux alone: GPUI draws with Metal on
+//!   macOS and Direct3D 11 on Windows, where the viewer is wgpu on Metal
+//!   and on Direct3D 12, so each needs its own bridge (an `IOSurface`, a
+//!   shared handle).
+//!
+//! So the copies stay, kept cheap: no allocation per frame (above), one
+//! `write_texture` straight from the frame's bytes into a texture the atlas
+//! keeps (see `vendor/README.md`), and the frame read back in the tick
+//! that drew it rather than the one after (`rbx_viewer`'s
+//! `capture::readback`).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
