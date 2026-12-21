@@ -78,3 +78,4 @@ misc6-pivot-snap-off-tooltip = Aimantation (désactivée) — le pivot s’accro
 misc6-pivot-reset = Réinitialiser
 misc6-pivot-nothing = sélectionnez une pièce ou un modèle
 misc6-pivot-reset-tooltip = Réinitialiser — le pivot revient au centre de la boîte englobante.
+misc6-twins-repaired = { $count } ids d’asset ne correspondaient pas à leur jumeau Content (Studio refuse d’ouvrir une telle place), corrigés, dont { $first }. Enregistre ou publie pour garder la correction.

@@ -16,6 +16,7 @@ mod prop_name;
 mod reference;
 pub mod rotation;
 pub mod style;
+pub mod twin;
 mod variant;
 
 pub use brick_color::{BrickColor, DEFAULT_NUMBER as DEFAULT_BRICK_COLOR};

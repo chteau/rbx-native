@@ -51,15 +51,27 @@ fn unknown_part_type_warnings(dom: &WeakDom) -> Vec<String> {
 /// The one shared spot every entry point that opens a place file goes through,
 /// so `rbxview`, `rbxstudio` and their embedders never re-implement the sniff.
 pub fn read_place(path: &Path) -> Result<WeakDom, String> {
+    read_place_repairing(path).map(|(dom, _)| dom)
+}
+
+/// [`read_place`], also saying which instances' ContentIds it brought into
+/// line with their `Content` twins (see
+/// [`ReflectionDatabase::reconcile_content_twins`]), for an editor to warn
+/// about.
+pub fn read_place_repairing(path: &Path) -> Result<(WeakDom, Vec<(Ref, String)>), String> {
     let bytes =
         std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-    parse_place(&bytes, path)
+    parse(&bytes, path)
 }
 
 /// [`read_place`] for bytes already in memory, what a browser, which has a
 /// dropped file's contents but no path to read, starts from. `path` only
 /// names the file in an error.
 pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
+    parse(bytes, path).map(|(dom, _)| dom)
+}
+
+fn parse(bytes: &[u8], path: &Path) -> Result<(WeakDom, Vec<(Ref, String)>), String> {
     let database = ReflectionDatabase::shared();
     // Both parsers keep a property under whatever name the file used, and a
     // hand-written place may say `Color` or `Size` where Studio saves
@@ -85,6 +97,9 @@ pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
         );
         dom
     };
+    // Studio refuses a file whose ContentId and `Content` twin disagree,
+    // and the two halves would draw different textures here.
+    let repaired = database.reconcile_content_twins(&mut dom);
     // A parser builds the tree through the same `insert`/`set_parent` an edit
     // uses, so the DOM comes back with a change log of its own construction
     // one entry per instance in the file. The log is what happened *since*
@@ -92,7 +107,7 @@ pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
     // a whole place's worth of "new" instances would be an edit of the whole
     // place; it starts empty here instead.
     dom.take_changes();
-    Ok(dom)
+    Ok((dom, repaired))
 }
 
 /// What a load is allowed to download, the hour its sky is lit at, and the

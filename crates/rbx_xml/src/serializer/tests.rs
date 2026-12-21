@@ -403,3 +403,29 @@ fn an_edited_world_pivot_is_saved_as_world_pivot_data() {
         Some(&Variant::OptionalCFrame(Some(at(2.0))))
     );
 }
+
+/// Studio refuses a file whose ContentId and `Content` twin disagree: the
+/// two are written agreeing, the `Content` half winning when it is set.
+#[test]
+fn disagreeing_twins_are_written_agreeing() {
+    let mut dom = WeakDom::new();
+    let referent = Ref::new(dom.next_ref());
+    let mut part = Instance::new(referent, "MeshPart", "Trunk");
+    part.properties_mut()
+        .insert("TextureID".into(), Variant::String("rbxassetid://1".into()));
+    part.properties_mut().insert(
+        "TextureContent".into(),
+        Variant::Content(Content::Uri("rbxassetid://2".into())),
+    );
+    dom.insert(part);
+
+    let back = crate::deserialize(&serialize(&dom).unwrap()).unwrap();
+    let props = only_root(&back).properties();
+    let uri = |value: Option<&Variant>| match value {
+        Some(Variant::String(s)) => s.clone(),
+        Some(Variant::Content(Content::Uri(s))) => s.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(uri(props.get("TextureID")), "rbxassetid://2");
+    assert_eq!(uri(props.get("TextureContent")), "rbxassetid://2");
+}

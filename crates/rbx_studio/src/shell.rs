@@ -843,6 +843,7 @@ impl Shell {
             path,
             format,
             folder_colors,
+            repaired,
         } = place;
         let items = explorer.items(show_all_services, &service_overrides);
 
@@ -1202,7 +1203,13 @@ impl Shell {
             database,
             command_bar,
             command_run: command_run::CommandRun::default(),
-            output: output::OutputLog::default(),
+            output: {
+                let mut output = output::OutputLog::default();
+                if let Some(warning) = &repaired {
+                    output.push_warning(warning);
+                }
+                output
+            },
             output_filter: output::OutputFilter::default(),
             output_show_timestamps: output_timestamps,
             output_rich_text,

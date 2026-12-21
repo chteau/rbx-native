@@ -81,3 +81,4 @@ misc6-pivot-snap-off-tooltip = Stagañ (lazhet) — al lamm a ra ar pivot d'ar c
 misc6-pivot-reset = Adderaouekaat
 misc6-pivot-nothing = diuzit ur pezh pe ur patrom
 misc6-pivot-reset-tooltip = Adderaouekaat — ar pivot en-dro da greiz ar voestad harzañ
+misc6-twins-repaired = Reizhet eo bet { $count } id asset ha ne glote ket gant o gevell Content (ne zigor ket Studio ul lec’h evel-se), ar c’hentañ { $first }. Enrollañ pe embann evit mirout ar reizhadur.

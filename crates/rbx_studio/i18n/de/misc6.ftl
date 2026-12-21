@@ -78,3 +78,4 @@ misc6-pivot-snap-off-tooltip = Einrasten (aus) — der Pivot springt zu Ecken, K
 misc6-pivot-reset = Zurücksetzen
 misc6-pivot-nothing = ein Teil oder Modell auswählen
 misc6-pivot-reset-tooltip = Zurücksetzen — Pivot zurück in die Mitte des Begrenzungsrahmens
+misc6-twins-repaired = { $count } Asset-IDs passten nicht zu ihrem Content-Zwilling (so einen Ort öffnet Studio nicht) und wurden korrigiert, zuerst { $first }. Speichern oder veröffentlichen, um die Korrektur zu behalten.
