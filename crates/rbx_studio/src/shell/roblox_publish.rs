@@ -23,7 +23,7 @@
 //!
 //! `RBX_STUDIO_PUBLISH_MOCK=ok|<HTTP status>|network` answers the upload
 //! with a canned result instead of the network, and
-//! `RBX_STUDIO_ROBLOX=link|save|publish|history` runs that File menu
+//! `RBX_STUDIO_ROBLOX=link|save|publish|publish-new|history` runs that File menu
 //! command at open, for scripted captures.
 //!
 //! File › Publish as New Experience… opens the same picker on its New
