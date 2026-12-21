@@ -251,7 +251,7 @@ fn legacy_find(lua: &Lua, key: &str) -> Result<Option<Value>> {
     Ok((!found.is_nil()).then_some(found))
 }
 
-pub(super) fn member(lua: &Lua, ctx: &Ctx, root: Ref, key: &str) -> Result<Option<Value>> {
+pub(crate) fn member(lua: &Lua, ctx: &Ctx, root: Ref, key: &str) -> Result<Option<Value>> {
     if key.starts_with("FindPartOnRay") {
         return legacy_find(lua, key);
     }

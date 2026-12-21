@@ -1048,6 +1048,15 @@ impl ServerVm {
         }
     }
 
+    /// A disabled script: its threads stop, its connections are dropped,
+    /// and enabling it again starts it afresh.
+    pub fn stop_script(&self, script: Ref) -> Result<(), LuaError> {
+        if !self.started.borrow_mut().remove(&script) {
+            return Ok(());
+        }
+        scheduler::stop_script(&self.lua, script)
+    }
+
     pub fn start_script(&self, script: Ref) -> Result<(), LuaError> {
         if !self.started.borrow_mut().insert(script) {
             return Ok(());
