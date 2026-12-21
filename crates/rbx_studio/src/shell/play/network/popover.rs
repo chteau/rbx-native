@@ -167,14 +167,19 @@ impl Shell {
     pub(in crate::shell) fn network_pill(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(reason) = super::unsupported() {
             let label = t!("play2-net-tile");
-            return crate::shell::viewport_strip::pill("viewport-network", IconName::Wifi, label, false)
-                .cursor_not_allowed()
-                .text_color(tokens::text_disabled())
-                .tooltip(move |window, cx| {
-                    let text = t!("ribbon-unavailable", label = label, reason = reason);
-                    crate::shell::tooltip::text(text, window, cx)
-                })
-                .into_any_element();
+            return crate::shell::viewport_strip::pill(
+                "viewport-network",
+                IconName::Wifi,
+                label,
+                false,
+            )
+            .cursor_not_allowed()
+            .text_color(tokens::text_disabled())
+            .tooltip(move |window, cx| {
+                let text = t!("ribbon-unavailable", label = label, reason = reason);
+                crate::shell::tooltip::text(text, window, cx)
+            })
+            .into_any_element();
         }
         let network = &self.play.network;
         let shown = network.shown();
@@ -212,11 +217,13 @@ impl Shell {
             }
         }))
         .when_some(network.popover.as_ref(), |this, popover| {
-            this.child(div().absolute().right_0().top_full().child(deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .child(self.network_popover(popover, cx)),
-            )))
+            this.child(
+                div().absolute().right_0().top_full().child(deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .child(self.network_popover(popover, cx)),
+                )),
+            )
         })
         .into_any_element()
     }

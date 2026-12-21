@@ -32,7 +32,7 @@ use crate::transform::Tool;
 
 use super::layout::BarPlace;
 use super::menu::{self, MenuId};
-use super::play::{session::StopReason, Phase};
+use super::play::Phase;
 use super::Shell;
 
 mod commands;
@@ -580,7 +580,6 @@ impl Shell {
         )
         .into_any_element()
     }
-
 }
 
 /// The Test tab's tiles, in order.

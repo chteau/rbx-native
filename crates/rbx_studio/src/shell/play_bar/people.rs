@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::square;
-use crate::shell::layout::Panel;
+use crate::shell::layout::{BarPlace, Panel};
 use crate::shell::Shell;
 use crate::tokens;
 
@@ -21,6 +21,8 @@ fn labelled(id: &'static str, icon: IconName, label: &'static str) -> Stateful<D
         .gap(px(6.))
         .items_center()
         .rounded(tokens::radius())
+        .border_1()
+        .border_color(tokens::border())
         .cursor_pointer()
         .bg(tokens::field_select())
         .text_size(tokens::text_sm())
@@ -39,41 +41,44 @@ fn labelled(id: &'static str, icon: IconName, label: &'static str) -> Stateful<D
 impl Shell {
     pub(super) fn play_bar_people(&self, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(6.))
-                    .items_center()
-                    .justify_end()
-                    .children(self.update_pill(cx))
-                    .children(crate::shell::chrome::offline_indicator(cx))
-                    .children(self.presence_strip(cx))
-                    .child(
-                        labelled(
-                            "play-bar-collaborate",
-                            IconName::Users,
-                            t!("topbar-collaborate"),
-                        )
-                        .track_focus(&self.tab_order.claim(cx))
-                        .tooltip(|window, cx| {
-                            crate::shell::tooltip::text(t!("topbar-collaborate-tooltip"), window, cx)
-                        })
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.set_panel_open(Panel::Collaborators, true, cx);
-                        })),
-                    )
-                    .child(
-                        square(
-                            "play-bar-share",
-                            IconName::Share2,
-                            None,
-                            true,
-                            t!("topbar-share-tooltip").into(),
-                        )
-                        .track_focus(&self.tab_order.claim(cx))
-                        .on_click(cx.listener(|shell, _, _, cx| shell.open_game_sharing(cx))),
-                    )
-                    .child(self.layout_switcher(Anchor::TopRight, cx))
-                    .child(self.account_button(cx)),
+            .flex_1()
+            .min_w_0()
+            .gap(px(6.))
+            .items_center()
+            .justify_end()
+            .children(self.update_pill(cx))
+            .children(crate::shell::chrome::offline_indicator(cx))
+            .children(self.presence_strip(cx))
+            .child(
+                labelled(
+                    "play-bar-collaborate",
+                    IconName::Users,
+                    t!("topbar-collaborate"),
+                )
+                .track_focus(&self.tab_order.claim(cx))
+                .tooltip(|window, cx| {
+                    crate::shell::tooltip::text(t!("topbar-collaborate-tooltip"), window, cx)
+                })
+                .on_click(cx.listener(|shell, _, _, cx| {
+                    shell.set_panel_open(Panel::Collaborators, true, cx);
+                })),
+            )
+            .child(
+                square(
+                    "play-bar-share",
+                    IconName::Share2,
+                    None,
+                    true,
+                    t!("topbar-share-tooltip").into(),
+                )
+                .track_focus(&self.tab_order.claim(cx))
+                .on_click(cx.listener(|shell, _, _, cx| shell.open_game_sharing(cx))),
+            )
+            // A ribbon docked elsewhere carries its own switcher.
+            .when(self.layout.bars().ribbon == BarPlace::Top, |this| {
+                this.child(self.layout_switcher(Anchor::TopRight, cx))
+            })
+            .child(self.account_button(cx))
     }
 
     /// "Restart to update", once an update is installed and waiting for
@@ -126,7 +131,8 @@ impl Shell {
             Some(_) => {
                 let accent = tokens::check_on();
                 let ring = [accent.r, accent.g, accent.b].map(|c| (c * 255.).round() as u8);
-                crate::shell::team_presence::avatar(image, ring.into(), &name, 22.).into_any_element()
+                crate::shell::team_presence::avatar(image, ring.into(), &name, 22.)
+                    .into_any_element()
             }
             None => Icon::new(IconName::CircleUser)
                 .size(px(16.))

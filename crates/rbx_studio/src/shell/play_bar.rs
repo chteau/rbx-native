@@ -94,7 +94,9 @@ fn square(
         .justify_center()
         .rounded(tokens::radius())
         .map(|this| match (enabled, tint) {
-            (false, _) => this.cursor_not_allowed().text_color(tokens::text_disabled()),
+            (false, _) => this
+                .cursor_not_allowed()
+                .text_color(tokens::text_disabled()),
             (true, tint) => this
                 .cursor_pointer()
                 .text_color(tint.unwrap_or_else(tokens::text_label))
@@ -146,7 +148,7 @@ impl Shell {
                     .child(self.pause_button(cx))
                     .child(self.stop_button(cx))
                     .child(div().w(px(1.)).h(px(14.)).mx(px(4.)).bg(tokens::border2()))
-                    .child(self.view_toggle(cx)),
+                    .child(self.client_server_toggle(cx)),
             )
             .when(tabs_here, |this| this.child(self.centred_tabs(cx)))
             .child(self.play_bar_people(cx))
@@ -211,17 +213,17 @@ impl Shell {
         let items = TestMode::ALL
             .into_iter()
             .map(|choice| {
-                menu::item(choice.label())
+                let item = menu::item(choice.label())
                     .icon(choice.icon())
-                    .checked(choice == mode)
-                    .when_some(
-                        choice.shortcut().and_then(shortcuts::hint),
-                        |item, key| item.hint(key),
-                    )
-                    .on_click(move |shell, cx| {
-                        shell.play.mode = choice;
-                        cx.notify();
-                    })
+                    .checked(choice == mode);
+                match choice.shortcut().and_then(shortcuts::hint) {
+                    Some(key) => item.hint(key),
+                    None => item,
+                }
+                .on_click(move |shell, cx| {
+                    shell.play.mode = choice;
+                    cx.notify();
+                })
             })
             .collect();
         menu::dropdown(
@@ -410,12 +412,11 @@ impl Shell {
 
     /// Studio's client/server switch: which game tree the Explorer and
     /// Properties show while a test runs.
-    fn view_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn client_server_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         use super::local_run::windows::Role;
         use super::play::live::View;
         type Act = Box<dyn Fn(&mut Shell, &mut Context<Shell>)>;
-        let (icon, tip, act): (IconName, SharedString, Option<Act>) = match self.local_run_role()
-        {
+        let (icon, tip, act): (IconName, SharedString, Option<Act>) = match self.local_run_role() {
             // Server & Clients: the Server window can show the first
             // player's client; a player window shows its own.
             Some(Role::Server { client_view }) => {
@@ -457,11 +458,7 @@ impl Shell {
                             label.into(),
                             Some(Box::new(move |shell, cx| shell.live_set_view(next, cx))),
                         ),
-                        false => (
-                            icon,
-                            unavailable(label, t!("ribbon-reason-no-test")),
-                            None,
-                        ),
+                        false => (icon, unavailable(label, t!("ribbon-reason-no-test")), None),
                     }
                 }
             },

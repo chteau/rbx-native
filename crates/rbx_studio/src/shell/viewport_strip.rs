@@ -31,15 +31,18 @@ pub(super) fn pill(
         .gap(px(6.))
         .items_center()
         .rounded(tokens::radius())
+        .border_1()
         .cursor_pointer()
         .text_size(tokens::text_sm())
         .line_height(tokens::line_sm())
         .map(|this| match on {
             true => this
                 .bg(tokens::accent_soft())
+                .border_color(tokens::accent_line())
                 .text_color(tokens::check_on()),
             false => this
                 .bg(tokens::field_select())
+                .border_color(tokens::border())
                 .text_color(tokens::text_label()),
         })
         .hover(|this| {
@@ -118,11 +121,11 @@ impl Shell {
             .enumerate()
             .map(|(index, label)| {
                 let mode = label.parse::<QualityLevel>().ok();
-                menu::item(label)
-                    .checked(index == row)
-                    .when_some(mode, |item, mode| {
-                        item.on_click(move |shell, cx| shell.set_quality(mode, cx))
-                    })
+                let item = menu::item(label).checked(index == row);
+                match mode {
+                    Some(mode) => item.on_click(move |shell, cx| shell.set_quality(mode, cx)),
+                    None => item.disabled(),
+                }
             })
             .collect();
         menu::dropdown_at(
