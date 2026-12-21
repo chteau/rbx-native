@@ -780,6 +780,7 @@ fn run(
             let image = frame.and_then(|frame| handed.image(frame.pixels, size, &mut viewer));
             if image.is_some() {
                 unseen.fetch_add(1, Ordering::Relaxed);
+                due = phase(due, interval, Instant::now(), stats.last_paint());
             }
             if (image.is_some()
                 || told
@@ -869,6 +870,41 @@ enum Flow {
 /// What the rest of a tick needs once its frame is back: handing it over
 /// and the bookkeeping after, with room for a late wake.
 const AFTER_FRAME: Duration = Duration::from_millis(2);
+
+/// How far into the UI thread's paint beat a picture should be handed over,
+/// as a share of a frame: just after a paint, so the UI thread has most of
+/// a frame to collect it before the next one. Two loops each keeping their
+/// own 75 Hz beat drift through each other: where they line up, two
+/// pictures land between two paints and one is never seen, and the next
+/// paint has nothing new.
+const HANDED_PHASE: f64 = 0.1;
+/// How much of the distance to [`HANDED_PHASE`] one frame closes, and the
+/// most it moves the beat by, as shares of a frame: slow enough that a
+/// frame that ran long once does not throw the beat about.
+const PHASE_GAIN: f64 = 0.25;
+const MOST_PHASE_STEP: f64 = 0.1;
+
+/// The next frame's `due`, nudged so pictures are handed over at
+/// [`HANDED_PHASE`] of the UI thread's paint beat, which repeats every
+/// `interval` from `painted`, its last paint. `handed` is when this one was.
+fn phase(due: Instant, interval: Duration, handed: Instant, painted: Option<Instant>) -> Instant {
+    let Some(since) = painted
+        .map(|painted| handed.saturating_duration_since(painted))
+        .filter(|since| *since < interval * 8)
+    else {
+        return due;
+    };
+    let frame = interval.as_secs_f64();
+    let at = since.as_secs_f64().rem_euclid(frame) / frame;
+    let off = (HANDED_PHASE - at + 0.5).rem_euclid(1.) - 0.5;
+    let step = (off * PHASE_GAIN).clamp(-MOST_PHASE_STEP, MOST_PHASE_STEP) * frame;
+    match step >= 0. {
+        true => due + Duration::from_secs_f64(step),
+        false => due
+            .checked_sub(Duration::from_secs_f64(-step))
+            .unwrap_or(due),
+    }
+}
 
 /// When the next frame is due: one budget after the last one was, never in the
 /// past.

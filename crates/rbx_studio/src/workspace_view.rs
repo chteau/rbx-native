@@ -85,8 +85,9 @@ const PAN_DISTANCE_OVER_NOTHING: f32 = 100.0;
 const SPEED_LABEL: Duration = Duration::from_millis(1500);
 // How many times per frame budget the UI thread looks for a finished frame. Two
 // loops running at the same rate beat against each other, and every beat is a
-// frame shown a whole budget late; waking twice as often costs one `try_recv`.
-const POLLS_PER_FRAME: u32 = 2;
+// frame shown a whole budget late; waking four times as often costs a few
+// `try_recv`s, and a picture is collected within a quarter of a frame.
+const POLLS_PER_FRAME: u32 = 4;
 
 /// The render thread's latest free-flight pose, throttled and deduplicated
 /// already (see `pump::due_pose`), emitted at most a few times a second while

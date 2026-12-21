@@ -34,6 +34,10 @@ pub(super) struct Stats {
     /// charge the whole round trip to the frame rate manager, and a running
     /// average over a window it never resets would lag a level change.
     latest_upload: AtomicU64,
+    /// When the last new picture was painted, in nanoseconds since the
+    /// shared start; zero before the first. The render thread keeps its
+    /// own beat in step with it, see `pump::phase`.
+    painted: AtomicU64,
     /// Nanoseconds since the last line was printed, against a start the whole
     /// process shares so both threads can read the same clock without one.
     opened: AtomicU64,
@@ -99,6 +103,8 @@ impl Stats {
     /// has to keep working with the Viewport dock shut.
     pub(super) fn uploaded(&self, took: Duration) {
         self.latest_upload.store(nanos(took), Ordering::Relaxed);
+        self.painted
+            .store(nanos(started().elapsed()).max(1), Ordering::Relaxed);
         if !self.sampling() {
             return;
         }
@@ -120,6 +126,14 @@ impl Stats {
     /// a decision taken over a second of them.
     pub(super) fn last_upload(&self) -> Duration {
         Duration::from_nanos(self.latest_upload.load(Ordering::Relaxed))
+    }
+
+    /// When the UI thread last painted a new picture.
+    pub(super) fn last_paint(&self) -> Option<Instant> {
+        match self.painted.load(Ordering::Relaxed) {
+            0 => None,
+            at => Some(started() + Duration::from_nanos(at)),
+        }
     }
 
     /// Notes that the render thread had nothing to draw on this tick. A second
