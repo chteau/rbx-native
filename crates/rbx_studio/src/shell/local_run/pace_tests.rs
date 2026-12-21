@@ -153,10 +153,11 @@ fn order() -> Order {
 }
 
 /// The session steps on its own once ordered, a frame at a time and in
-/// order, with nobody asking for each; and it stops at [`MOST_WAITING`]
-/// frames when nobody takes them.
+/// order, with nobody asking for each; and when nobody takes them it keeps
+/// its clock, folding the steps past [`MOST_WAITING`] frames into one the
+/// editor gets once it catches up.
 #[test]
-fn the_session_steps_itself_and_waits_for_an_editor_that_is_behind() {
+fn the_session_steps_itself_and_keeps_its_clock_for_an_editor_that_is_behind() {
     let worker = threaded();
     let (send, mut frames) = futures::channel::mpsc::unbounded();
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -173,17 +174,26 @@ fn the_session_steps_itself_and_waits_for_an_editor_that_is_behind() {
         assert_eq!(frame.views.len(), 1);
         last = frame.status.frame;
     }
-    // Nobody takes frames from here on: the session holds.
+    // Nobody takes frames from here on: the session goes on stepping.
     let on = |worker: &Worker| {
         block_on(worker.ask(|side| side.session.server.frame())).expect("the thread runs")
     };
-    let full = last + MOST_WAITING as u64;
+    let past = last + MOST_WAITING as u64 + 10;
     for _ in 0..500 {
-        if on(&worker) >= full {
+        if on(&worker) >= past {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(on(&worker), full);
+    assert!(on(&worker) >= past, "the session kept stepping");
+    // Only MOST_WAITING frames went out; taking them hands over the rest,
+    // folded into one with a single view for the slot.
+    for _ in 0..MOST_WAITING {
+        let frame = block_on(frames.next()).expect("a waiting frame");
+        last = frame.status.frame;
+    }
+    taken.fetch_sub(MOST_WAITING, Ordering::Relaxed);
+    let folded = block_on(frames.next()).expect("the folded frame");
+    assert!(folded.status.frame > last + 1, "several steps in one frame");
+    assert_eq!(folded.views.len(), 1);
 }

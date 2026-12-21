@@ -141,6 +141,9 @@ pub(in crate::shell) struct Side {
     pub(super) clock: super::pace::Clock,
     pub(super) order: Option<super::pace::Order>,
     pub(super) frames: Option<super::pace::Frames>,
+    /// Steps the editor hasn't been handed yet, folded into one frame
+    /// while it is behind (see `pace`).
+    pub(super) behind: Option<super::frame::Frame>,
     /// The viewport's direct line: each step's poses (the main view's).
     pub(super) feed: Option<Arc<crate::workspace_view::PlayFeed>>,
     /// Keyboard and mouse that came before a player was there to take it.
@@ -164,6 +167,7 @@ impl Side {
             clock: super::pace::Clock::new(session.server.frame(), Instant::now()),
             order: None,
             frames: None,
+            behind: None,
             feed: None,
             early: Vec::new(),
             session,

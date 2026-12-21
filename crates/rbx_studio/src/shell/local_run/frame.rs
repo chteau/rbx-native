@@ -86,6 +86,33 @@ impl McpTree {
     }
 }
 
+impl McpTree {
+    /// Two steps' trees as one, for [`Frame::absorb`]: the later lists
+    /// every peer the editor keeps.
+    fn fold(earlier: Vec<(Peer, McpTree)>, later: Vec<(Peer, McpTree)>) -> Vec<(Peer, McpTree)> {
+        let mut earlier = earlier;
+        later
+            .into_iter()
+            .map(|(peer, tree)| {
+                let was = earlier.iter().position(|(p, _)| *p == peer);
+                let was = was.map(|at| earlier.swap_remove(at).1);
+                let tree = match (was, tree) {
+                    (Some(McpTree::Whole(mut dom)), McpTree::Changed(snapshots)) => {
+                        dom.mirror(snapshots);
+                        McpTree::Whole(dom)
+                    }
+                    (Some(McpTree::Changed(mut before)), McpTree::Changed(snapshots)) => {
+                        before.extend(snapshots);
+                        McpTree::Changed(before)
+                    }
+                    (_, tree) => tree,
+                };
+                (peer, tree)
+            })
+            .collect()
+    }
+}
+
 /// What one step job did, for the editor to show.
 #[derive(Default)]
 pub(super) struct Frame {
@@ -126,6 +153,87 @@ pub(super) struct Frame {
     pub(super) sought: u64,
     /// What the main view's viewport gets directly, see [`Posed`].
     pub(super) pose: Option<Posed>,
+}
+
+impl Frame {
+    /// Folds `later`, the next step's frame, into this one, for an editor
+    /// that fell behind: what each says once (output, answers, events) is
+    /// kept in order, what each says of now (status, the dialog, a view's
+    /// camera) is the later's, and each slot's view shows both steps'
+    /// changes. The session keeps its clock instead of waiting for it.
+    pub(super) fn absorb(&mut self, mut later: Frame) {
+        fn joined<T>(earlier: Option<Vec<T>>, later: Option<Vec<T>>) -> Option<Vec<T>> {
+            match (earlier, later) {
+                (Some(mut a), Some(b)) => {
+                    a.extend(b);
+                    Some(a)
+                }
+                (a, b) => b.or(a),
+            }
+        }
+        self.status = later.status;
+        self.ended |= later.ended;
+        self.divergence = self.divergence.take().or(later.divergence);
+        self.restarted = later.restarted.or(self.restarted.take());
+        self.joined = joined(self.joined.take(), later.joined);
+        self.kicked.append(&mut later.kicked);
+        self.output.append(&mut later.output);
+        self.teleport = self.teleport.take().or(later.teleport);
+        self.notices.append(&mut later.notices);
+        self.dialog = later.dialog;
+        self.uplinks.append(&mut later.uplinks);
+        self.remotes.append(&mut later.remotes);
+        self.mcp = McpTree::fold(std::mem::take(&mut self.mcp), later.mcp);
+        // A stalled editor drops the sound it missed rather than play it late.
+        self.sound = later.sound.or(self.sound.take());
+        self.outgoing.append(&mut later.outgoing);
+        self.arrived.append(&mut later.arrived);
+        self.answers.append(&mut later.answers);
+        self.report = later.report.or(self.report.take());
+        self.sought = later.sought;
+        self.pose = later.pose.or(self.pose.take());
+        let mut earlier = std::mem::take(&mut self.views);
+        let mut views = Vec::with_capacity(later.views.len());
+        for view in later.views {
+            match earlier.iter().position(|v| v.slot == view.slot) {
+                Some(at) => {
+                    let mut merged = earlier.remove(at);
+                    merged.absorb(view);
+                    views.push(merged);
+                }
+                None => views.push(view),
+            }
+        }
+        earlier.extend(views);
+        self.views = earlier;
+    }
+}
+
+impl View {
+    /// [`Frame::absorb`] for one slot: the later step's changes land after
+    /// this one's, on the copy this one started over on if it did.
+    fn absorb(&mut self, mut later: View) {
+        match later.reset.take() {
+            Some(dom) => self.reset = Some(dom),
+            None => {
+                if let Some(dom) = &mut self.reset {
+                    mirror_shown(dom, &mut later.snapshots.clone());
+                }
+            }
+        }
+        self.peer = later.peer;
+        self.changes.append(&mut later.changes);
+        self.snapshots.append(&mut later.snapshots);
+        self.camera = later.camera;
+        self.mouse = later.mouse;
+        self.player_gui = later.player_gui;
+        self.core = later.core;
+        self.chat.append(&mut later.chat);
+        self.bursts.append(&mut later.bursts);
+        self.perf = later.perf.or(self.perf.take());
+        self.authority = later.authority.or(self.authority.take());
+        self.leaks = later.leaks.or(self.leaks.take());
+    }
 }
 
 /// The main view's step for the viewport's feed: the parts that moved,
