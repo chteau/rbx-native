@@ -229,7 +229,11 @@ impl Screen {
 
     /// The `ViewportFrame` `referent` names, if it is planned on this screen.
     pub(crate) fn viewport_mut(&mut self, referent: Ref) -> Option<&mut Viewport> {
-        viewport::find_mut(&mut self.roots, &mut self.groups, referent)
+        viewport::find_mut(
+            Arc::make_mut(&mut self.roots).as_mut_slice(),
+            Arc::make_mut(&mut self.groups).as_mut_slice(),
+            referent,
+        )
     }
 
     /// Every `ViewportFrame` on the screen, see `viewport::each_viewport`.
