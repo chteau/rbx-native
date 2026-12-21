@@ -6,8 +6,8 @@
 //! or failure, to the [`OutputLog`] `Shell` owns; this module renders that
 //! log as the Output panel's body plus its strip controls (search, filter,
 //! Clear). `shell::workspace` wires the panel into its dock, overflow menu
-//! and "Show Timestamp" toggle included. Each row's icon and colour come from
-//! its `row_kind::RowKind`, so `print`/success, `warn` and `error` each read
+//! and "Show Timestamp" toggle included. Each row's colour comes from its
+//! `row_kind::RowKind`, so `print`/success, `warn` and `error` each read
 //! distinctly, as in Studio's own Output window.
 //!
 //! Clicking a logged entry recalls its source back into the Command Bar
@@ -58,9 +58,9 @@ pub(crate) const CAP: usize = 200;
 /// this is what shows in the row's source column instead.
 const WARNING_SOURCE: &str = "warning";
 
-/// The narrowest the Output search box may get as the dock shrinks, it
-/// otherwise takes all the width the strip has left.
-const SEARCH_MIN_WIDTH: f32 = 140.0;
+/// The Output Filter box's width at the strip's far end, as Studio's sits;
+/// it gives way first when the dock gets narrow.
+const SEARCH_WIDTH: f32 = 200.0;
 
 /// A bounded, append-only log of Command Bar runs, oldest first, newest at
 /// the bottom, the order Studio's own Output window scrolls in.
@@ -77,6 +77,8 @@ pub(crate) struct OutputLog {
     /// indices from the printed table down). Flipping the default then
     /// flips every untouched table and keeps what was clicked clicked.
     flipped: HashSet<(u64, Vec<u32>)>,
+    /// The Command Bar run [`OutputLog::push_run`] files lines under.
+    run: u64,
 }
 
 impl OutputLog {
@@ -138,6 +140,7 @@ impl OutputLog {
         self.append(source, feedback);
         if let Some(entry) = self.entries.last_mut() {
             entry.code = true;
+            entry.run = self.run;
         }
         let has_table = printed
             .iter()
@@ -146,6 +149,12 @@ impl OutputLog {
         if let (true, Some(entry)) = (has_table, self.entries.last_mut()) {
             entry.printed = printed;
         }
+    }
+
+    /// Starts a new Command Bar run: what [`OutputLog::push_run`] files
+    /// from here on is that run's.
+    pub(crate) fn begin_run(&mut self) {
+        self.run += 1;
     }
 
     /// Whether the printed table at `path` in entry `id` is open, given
@@ -233,6 +242,7 @@ impl OutputLog {
         self.entries.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
@@ -291,21 +301,27 @@ impl Shell {
             .collect();
 
         let list = if entries.is_empty() {
-            v_flex().flex_1().p_2().child(
-                div()
-                    .text_size(tokens::text_sm())
-                    .line_height(tokens::line_sm())
-                    .text_color(tokens::text_placeholder())
-                    .child(if self.output.is_empty() {
-                        t!("output-empty")
-                    } else {
-                        t!("output-no-match")
-                    }),
-            )
+            v_flex()
+                .flex_1()
+                .px(px(8.))
+                .py(px(6.))
+                .text_size(tokens::text_xs())
+                .line_height(tokens::line_sm())
+                .text_color(tokens::text_placeholder())
+                .child(if self.output.is_empty() {
+                    t!("output-empty")
+                } else {
+                    t!("output-no-match")
+                })
         } else {
-            let mut rows = v_flex().flex_1();
-            for (index, entry) in entries.into_iter().enumerate() {
-                rows = rows.child(rows::output_row(entry, index, show, &self.output, cx));
+            let mut rows = v_flex().flex_1().py(px(4.));
+            let mut previous: Option<&OutputEntry> = None;
+            for (index, (entry, count)) in collapse_repeats(&entries).into_iter().enumerate() {
+                // A run's source is echoed once, above its first line.
+                let echo = entry.code
+                    && previous.is_none_or(|last| !last.code || last.run != entry.run);
+                rows = rows.child(rows::output_row(entry, count, echo, index, show, &self.output, cx));
+                previous = Some(entry);
             }
             rows
         };
@@ -321,6 +337,22 @@ impl Shell {
                 .scrollbar_y(&self.output_scroll),
         )
     }
+}
+
+/// Runs of the very same line back to back folded into one row and how
+/// many times it came in, Studio's `(x2)`. The row shows the newest.
+fn collapse_repeats<'a>(entries: &[&'a OutputEntry]) -> Vec<(&'a OutputEntry, usize)> {
+    let mut rows: Vec<(&OutputEntry, usize)> = Vec::new();
+    for &entry in entries {
+        match rows.last_mut() {
+            Some((last, count)) if last.repeats(entry) => {
+                *last = entry;
+                *count += 1;
+            }
+            _ => rows.push((entry, 1)),
+        }
+    }
+    rows
 }
 
 /// Whether the log sat at its bottom when it was last laid out (`offset`

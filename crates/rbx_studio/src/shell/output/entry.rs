@@ -49,6 +49,9 @@ pub(crate) struct OutputEntry {
     /// A Command Bar run, whose source is Luau and draws highlighted (see
     /// [`OutputEntry::source_runs`]); other rows' sources are plain labels.
     pub(super) code: bool,
+    /// Which Command Bar run said it (see `OutputLog::begin_run`), so the
+    /// panel echoes a run's source once, above its first line.
+    pub(super) run: u64,
 }
 
 impl OutputEntry {
@@ -62,6 +65,7 @@ impl OutputEntry {
             printed: Vec::new(),
             plugin: false,
             code: false,
+            run: 0,
         }
     }
 
@@ -147,6 +151,20 @@ impl OutputEntry {
                 (range.start < range.end).then_some((range, name?))
             })
             .collect()
+    }
+
+    /// Whether `other` says the very same thing from the same place, so
+    /// the panel can fold the two into one row. A printed table is kept on
+    /// its own row: its open state belongs to that one entry.
+    pub(super) fn repeats(&self, other: &OutputEntry) -> bool {
+        self.printed.is_empty()
+            && other.printed.is_empty()
+            && self.feedback == other.feedback
+            && self.source == other.source
+            && self.game == other.game
+            && self.plugin == other.plugin
+            && self.code == other.code
+            && self.run == other.run
     }
 
     pub(super) fn timestamp_label(&self) -> SharedString {

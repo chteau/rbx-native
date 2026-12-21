@@ -164,6 +164,11 @@ impl CommandBar {
         self.recall.older(current).map(str::to_owned)
     }
 
+    /// The submitted commands, newest first: the history button's menu.
+    pub(crate) fn history(&self) -> impl Iterator<Item = &str> {
+        self.recall.recent()
+    }
+
     /// Ctrl+Down: the newer command, or the line Up started from.
     pub(crate) fn recall_newer(&mut self) -> Option<String> {
         self.recall.newer().map(str::to_owned)
@@ -182,13 +187,15 @@ impl CommandBar {
     /// The bar as it sits at the bottom of the window. The design frame has
     /// no command bar, so this borrows a dock's own furniture, the 5px
     /// inset and the `chrome` field, rather than inventing a third look
-    /// for the one row at the bottom of the window. The last run's outcome
+    /// for the one row at the bottom of the window. `actions` (the history
+    /// menu and Run) sit at the field's end. The last run's outcome
     /// sits above the input only while `output_collapsed`: otherwise the
     /// Output dock already shows it (see [`Feedback::shown_inline`]).
     pub(crate) fn render(
         &self,
         tab_index: isize,
         output_collapsed: bool,
+        actions: AnyElement,
         cx: &App,
     ) -> impl IntoElement {
         let input = self.input.read(cx);
@@ -213,7 +220,8 @@ impl CommandBar {
         v_flex()
             .w_full()
             .flex_none()
-            .p(px(8.))
+            .px(px(8.))
+            .py(px(6.))
             .gap(px(4.))
             // The window's own ground, not a dock's: the field inside it
             // is the one lighter surface, and against black it reads as an
@@ -283,7 +291,9 @@ impl CommandBar {
                                 .text_color(tokens::text_muted())
                                 .child("Luau"),
                         ),
-                    ),
+                    )
+                    // History and Run, at the field's end as in Studio.
+                    .child(first_line().child(actions)),
             )
     }
 }

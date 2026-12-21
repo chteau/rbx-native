@@ -46,6 +46,9 @@ pub(crate) enum MenuId {
     ViewportOverflow,
     OutputOverflow,
     OutputContext,
+    OutputLevel,
+    /// The Command Bar's history button.
+    CommandHistory,
     ArgonOverflow,
     ArgonSyncPriority,
     ArgonDisplayPrompts,
@@ -137,6 +140,8 @@ impl MenuId {
             MenuId::ViewportOverflow => "menu-viewport",
             MenuId::OutputOverflow => "menu-output",
             MenuId::OutputContext => "menu-output-context",
+            MenuId::OutputLevel => "menu-output-level",
+            MenuId::CommandHistory => "menu-command-history",
             MenuId::ArgonOverflow => "menu-argon",
             MenuId::ArgonSyncPriority => "menu-argon-sync-priority",
             MenuId::ArgonDisplayPrompts => "menu-argon-display-prompts",
