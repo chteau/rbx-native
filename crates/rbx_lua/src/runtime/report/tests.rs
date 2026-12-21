@@ -38,7 +38,7 @@ fn a_timed_out_run_still_reports() {
     runtime.resume();
     let answer = slot.borrow().clone();
     let error = answer.expect("the run reported nothing").unwrap_err();
-    assert!(error.contains("Script timeout"), "{error}");
+    assert_eq!(error, "Script timeout: exhausted allowed execution time");
 }
 
 #[test]

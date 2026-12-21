@@ -126,6 +126,7 @@ impl Runtime {
         let output = std::mem::take(&mut *self.output.borrow_mut());
         let state = self.state();
         let failure = match &state {
+            RunState::Failed(mlua::Error::RuntimeError(message)) => Some(message.clone()),
             RunState::Failed(error) => Some(error.to_string()),
             _ => None,
         };
