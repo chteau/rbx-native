@@ -639,5 +639,8 @@ fn debris_with_no_lifetime_waits_a_frame() {
         "#,
         1.0,
     );
-    assert!(out.iter().any(|l| l == "Workspace Workspace nil"), "{out:?}");
+    assert!(
+        out.iter().any(|l| l == "Workspace Workspace nil"),
+        "{out:?}"
+    );
 }
