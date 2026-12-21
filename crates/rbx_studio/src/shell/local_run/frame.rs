@@ -600,8 +600,14 @@ impl Side {
             .iter()
             .map(|&peer| {
                 let synced = self.mcp_synced.contains(&peer);
-                let tree = match self.session.sim(peer) {
-                    Some(sim) if synced => {
+                // A view's snapshots, where one shows the same peer:
+                // the same changes on the same tree.
+                let shown = (frame.views.iter())
+                    .find(|view| view.peer == peer && view.reset.is_none())
+                    .map(|view| view.snapshots.clone());
+                let tree = match (self.session.sim(peer), shown) {
+                    (Some(_), Some(shown)) if synced => McpTree::Changed(shown),
+                    (Some(sim), _) if synced => {
                         McpTree::Changed(snapshots(&sim.dom(), &changes_of(peer)))
                     }
                     _ => McpTree::Whole(self.shown(peer)),

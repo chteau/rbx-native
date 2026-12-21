@@ -17,19 +17,42 @@ use std::sync::Arc;
 use super::WeakDom;
 use crate::change::Change;
 use crate::instance::Instance;
+use crate::prop_name::PropName;
 use crate::reference::Ref;
+use crate::variant::Variant;
 
 /// One instance as the DOM that produced a change log holds it now, with the
-/// parent it hangs under, or its absence. Produced by [`WeakDom::snapshot`],
-/// consumed by [`WeakDom::mirror`].
+/// parent it hangs under, or its absence, or only where it moved to.
+/// Produced by [`WeakDom::snapshot`], consumed by [`WeakDom::mirror`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
     referent: Ref,
-    /// `None` at the root level; meaningless when `instance` is `None`.
+    /// `None` at the root level; meaningless unless `held` is whole.
     parent: Option<Ref>,
-    /// `None` when the DOM no longer holds the instance.
-    instance: Option<Arc<Instance>>,
+    held: Held,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+enum Held {
+    /// The DOM no longer holds the instance.
+    Gone,
+    Whole(Arc<Instance>),
+    /// The log only moved the instance: its [`MOTION`] values. Handing
+    /// the instance itself over would leave it shared with the mirror, and
+    /// a source that moves it again next frame (a game's physics) would
+    /// copy it whole to write, as the mirror would to draw it in between.
+    Motion(Arc<[(PropName, Variant)]>),
+}
+
+/// What a move writes: the `CFrame`, and the velocities physics writes
+/// with it without logging them.
+const MOTION: [&str; 5] = [
+    "CFrame",
+    "AssemblyLinearVelocity",
+    "AssemblyAngularVelocity",
+    "Velocity",
+    "RotVelocity",
+];
 
 impl Snapshot {
     /// `referent` as gone: a mirror takes it out with what hangs under it.
@@ -37,7 +60,7 @@ impl Snapshot {
         Snapshot {
             referent,
             parent: None,
-            instance: None,
+            held: Held::Gone,
         }
     }
 
@@ -47,7 +70,7 @@ impl Snapshot {
 
     /// Whether it hangs at the root level (and isn't gone).
     pub fn at_root(&self) -> bool {
-        self.instance.is_some() && self.parent.is_none()
+        matches!(self.held, Held::Whole(_)) && self.parent.is_none()
     }
 }
 
@@ -65,34 +88,41 @@ impl WeakDom {
     pub fn snapshot(&self, changes: &[Change]) -> Vec<Snapshot> {
         let mut wanted = Vec::new();
         let mut seen = HashSet::new();
-        let mut want = |referent: Ref, wanted: &mut Vec<Ref>| {
+        // Of those, the ones the log did more to than move, see
+        // `Held::Motion`.
+        let mut whole = HashSet::new();
+        let mut want = |referent: Ref, moved: bool| {
+            if !moved {
+                whole.insert(referent);
+            }
             if seen.insert(referent) {
                 wanted.push(referent);
             }
         };
         for change in changes {
             match change {
+                Change::Property { referent, name } => {
+                    want(*referent, MOTION.contains(&name.as_str()))
+                }
                 // A class change reorders no child list, so, like a write,
                 // it costs the one instance, which carries its new class.
-                Change::Property { referent, .. } | Change::Class(referent) => {
-                    want(*referent, &mut wanted)
-                }
+                Change::Class(referent) => want(*referent, false),
                 Change::Parent { referent, old, new } => {
-                    want(*referent, &mut wanted);
+                    want(*referent, false);
                     for parent in [old, new].into_iter().flatten() {
-                        want(*parent, &mut wanted);
+                        want(*parent, false);
                     }
                     if let Some(parent) = self.parent(*referent) {
-                        want(parent, &mut wanted);
+                        want(parent, false);
                     }
                 }
                 Change::Added(referent) | Change::Removed(referent) => {
-                    want(*referent, &mut wanted);
+                    want(*referent, false);
                     // Nothing in the log names the parent a removal detached
                     // from, and the undo of that removal puts the instance
                     // back under it: its child list is what says where.
                     if let Some(parent) = self.parent(*referent) {
-                        want(parent, &mut wanted);
+                        want(parent, false);
                     }
                 }
             }
@@ -102,7 +132,16 @@ impl WeakDom {
             .map(|referent| Snapshot {
                 referent,
                 parent: self.parent(referent),
-                instance: self.instances.get(&referent).cloned(),
+                held: match self.instances.get(&referent) {
+                    None => Held::Gone,
+                    Some(instance) if !whole.contains(&referent) => Held::Motion(
+                        (MOTION.iter())
+                            .filter_map(|name| instance.properties().get_key_value(*name))
+                            .map(|(name, value)| (*name, value.clone()))
+                            .collect(),
+                    ),
+                    Some(instance) => Held::Whole(Arc::clone(instance)),
+                },
             })
             .collect()
     }
@@ -124,15 +163,25 @@ impl WeakDom {
     /// children the mirror no longer has.
     pub fn mirror(&mut self, snapshots: Vec<Snapshot>) {
         self.reshape();
-        // What an instance is handed last is the truth about it. Several
+        // What an instance is handed whole last is the truth about it, and
+        // the moves handed after it land on top. Several
         // logs' snapshots folded into one batch (a consumer that fell
         // behind takes them that way) name a moving instance once per log,
         // and only where it ended up is worth hanging it; one taken out by
         // an early log and put back by a later one is there.
         let mut order = Vec::with_capacity(snapshots.len());
         let mut last: HashMap<Ref, Snapshot> = HashMap::with_capacity(snapshots.len());
+        let mut moves: HashMap<Ref, Vec<(PropName, Variant)>> = HashMap::new();
         for snapshot in snapshots {
             let referent = snapshot.referent;
+            if let Held::Motion(values) = snapshot.held {
+                moves
+                    .entry(referent)
+                    .or_default()
+                    .extend(values.iter().cloned());
+                continue;
+            }
+            moves.remove(&referent);
             if last.insert(referent, snapshot).is_none() {
                 order.push(referent);
             }
@@ -151,13 +200,14 @@ impl WeakDom {
             let Some(snapshot) = last.remove(&referent) else {
                 continue;
             };
-            match snapshot.instance {
-                Some(instance) => {
+            match snapshot.held {
+                Held::Whole(instance) => {
                     self.next_ref = (self.next_ref).max(referent.value().saturating_add(1));
                     self.instances.insert(referent, instance);
                     hung.push((referent, snapshot.parent));
                 }
-                None => absent.push(referent),
+                Held::Gone => absent.push(referent),
+                Held::Motion(_) => {}
             }
         }
         for (referent, parent) in hung {
@@ -165,6 +215,15 @@ impl WeakDom {
         }
         for referent in absent {
             self.mirror_absent(referent);
+        }
+        for (referent, values) in moves {
+            let Some(instance) = self.instances.get_mut(&referent) else {
+                continue;
+            };
+            let properties = Arc::make_mut(instance).properties_mut();
+            for (name, value) in values {
+                properties.insert(name, value);
+            }
         }
     }
 
@@ -486,5 +545,32 @@ mod tests {
                 );
             }
         }
+    }
+    // A part a game moves every frame: the mirror takes where it went
+    // and keeps its own copy, so neither side copies it to write again.
+    #[test]
+    fn a_move_hands_over_its_values_not_the_instance() {
+        let (mut dom, fixture) = place();
+        let mut mirror = dom.clone();
+        let [a, b, _] = fixture.children;
+        let at = |x| Variant::Vector3(crate::Vector3Data { x, y: 0., z: 0. });
+        dom.set_property(a, "AssemblyLinearVelocity", at(1.))
+            .unwrap();
+        dom.set_property(b, "AssemblyLinearVelocity", at(2.))
+            .unwrap();
+        dom.set_property(b, "Transparency", Variant::Float32(0.5))
+            .unwrap();
+        let log = dom.take_changes();
+        let first = dom.snapshot(&log);
+        dom.set_property(a, "AssemblyLinearVelocity", at(3.))
+            .unwrap();
+        let log = dom.take_changes();
+        let second = dom.snapshot(&log);
+        assert!(matches!(second[0].held, Held::Motion(_)));
+
+        mirror.mirror(first.into_iter().chain(second).collect());
+        assert_in_step(&mirror, &dom);
+        assert!(Arc::ptr_eq(&mirror.instances[&b], &dom.instances[&b]));
+        assert!(!Arc::ptr_eq(&mirror.instances[&a], &dom.instances[&a]));
     }
 }
