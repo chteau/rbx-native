@@ -368,7 +368,8 @@ pub fn set_text_measure(measure: Arc<TextMeasure>) {
     *MEASURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(measure);
 }
 
-fn measure_text(text: &str, size: f32, font: &str, width: Option<f32>) -> [f32; 2] {
+/// `text` measured with what [`set_text_measure`] set, or the coarse estimate.
+pub fn measure_text(text: &str, size: f32, font: &str, width: Option<f32>) -> [f32; 2] {
     let measure = MEASURE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match measure {
         Some(measure) => measure(text, size, font, width),

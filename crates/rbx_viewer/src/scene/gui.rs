@@ -32,6 +32,7 @@ mod space;
 mod style;
 mod wheel;
 
+pub(crate) use layout::script_bounds as gui_script_bounds;
 pub use layout::SafeInsets;
 pub(crate) use layout::{
     overflows, resolve_canvas_with, resolve_inset, screen_frame, Element, GradientPx, Grouped,
@@ -40,6 +41,7 @@ pub(crate) use layout::{
 #[cfg(test)]
 pub(crate) use layout::{resolve, resolve_canvas, resolve_on_device, resolve_with, BlurPx};
 pub(crate) use plan::image_placeholder as gui_image_placeholder;
+pub(crate) use plan::read_text as gui_read_text;
 #[cfg(test)]
 pub(crate) use plan::GroupTint;
 pub(crate) use plan::TextSpan;

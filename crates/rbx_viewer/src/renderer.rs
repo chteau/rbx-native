@@ -86,7 +86,10 @@ use trail::Trails;
 use translucent::Translucent;
 
 pub use cue::OverlayColors;
-pub use gui::{gui_particle_burst, measure_text, GuiBox, GuiTextEdit, GuiTextLine, GuiTextMap};
+pub use gui::{
+    gui_particle_burst, measure_text, text_faces_generation, text_fit, GuiBox, GuiTextEdit,
+    GuiTextLine, GuiTextMap,
+};
 use isolation::Surroundings;
 pub use isolation::ISOLATION_BACKDROP;
 pub use lines::{Fill, Segment};

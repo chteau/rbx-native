@@ -4,11 +4,21 @@
 //! over. Covers `Position`/`Size`/`AnchorPoint`/`SizeConstraint`,
 //! `UIPadding`, `UIListLayout`, `UIGridLayout`, `UISizeConstraint`,
 //! `UIAspectRatioConstraint`, `ScrollingFrame` canvases, `ClipsDescendants`,
-//! `DisplayOrder` and both `ZIndexBehavior`s. The editor's renderer lays
-//! the same trees out for drawing with its own, fuller engine.
+//! `DisplayOrder` and both `ZIndexBehavior`s, and the read-only properties
+//! that come out of it: `TextBounds`/`TextFits` (text sizes `AutomaticSize`
+//! too), layouts' `AbsoluteContentSize` and `AbsoluteCanvasSize` with
+//! `AutomaticCanvasSize`. The editor's renderer lays the same trees out for
+//! drawing with its own, fuller engine.
 
-use rbx_dom::{Ref, Variant, WeakDom};
+mod arrange;
+mod sizing;
+
+use rbx_dom::{Ref, Variant, Vector2Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
+
+use super::text::Texts;
+use arrange::{grid_layout, list_layout};
+use sizing::{canvas_size, constrained, is_text, size_of, text_size_bounds};
 
 /// `GuiService:GetGuiInset()`'s top: the top bar's height (GuiRuntime
 /// golden: `0,58 0,0`).
@@ -31,6 +41,19 @@ pub(crate) struct Laid {
     pub shown: bool,
     pub rotation: f32,
     pub screen: bool,
+}
+
+/// A read-only property a layout settles besides the boxes.
+pub(crate) type Write = (Ref, &'static str, Variant);
+
+/// What a layout carries down the tree besides the boxes.
+struct Pass<'t> {
+    texts: &'t mut Texts,
+    writes: Vec<Write>,
+}
+
+fn v2([x, y]: [f32; 2]) -> Variant {
+    Variant::Vector2(Vector2Data { x, y })
 }
 
 fn get(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, name: &str) -> Option<Variant> {
@@ -118,14 +141,20 @@ pub(crate) fn inside(rect: [f32; 4], p: [f32; 2]) -> bool {
 /// in paint order: screens by `DisplayOrder`, then each screen's objects
 /// bottom to top. `safe` is the device's safe-area insets (left, top,
 /// right, bottom), which `ScreenInsets` keeps screens clear of, as the
-/// renderer does.
+/// renderer does. `texts` keeps the text measured between layouts.
 pub(crate) fn layout(
     dom: &WeakDom,
     db: &ReflectionDatabase,
     root: Ref,
     viewport: [f32; 2],
     safe: [f32; 4],
-) -> Vec<Laid> {
+    texts: &mut Texts,
+) -> (Vec<Laid>, Vec<Write>) {
+    texts.begin(dom);
+    let mut pass = Pass {
+        texts,
+        writes: Vec::new(),
+    };
     let mut screens: Vec<(i64, Ref)> = dom
         .get(root)
         .map(|i| i.children().to_vec())
@@ -184,8 +213,10 @@ pub(crate) fn layout(
                 clip: window,
                 shown,
                 rotation: 0.0,
+                scale: 1.0,
             },
             &mut objects,
+            &mut pass,
         );
         if global {
             // Global: by ZIndex across the whole screen, tree order among
@@ -194,7 +225,7 @@ pub(crate) fn layout(
         }
         out.extend(objects.into_iter().map(|(_, laid)| laid));
     }
-    out
+    (out, pass.writes)
 }
 
 #[derive(Clone, Copy)]
@@ -203,6 +234,9 @@ struct Parent {
     clip: [f32; 4],
     shown: bool,
     rotation: f32,
+    /// Every `UIScale` above, multiplied: what turns the subtree's own
+    /// pixels into the screen's.
+    scale: f32,
 }
 
 /// Lays out `parent`'s GuiObject children against its content box, each
@@ -214,6 +248,7 @@ fn children(
     parent: Ref,
     within: Parent,
     out: &mut Vec<(i64, Laid)>,
+    pass: &mut Pass,
 ) {
     let mut kids: Vec<Ref> = dom
         .get(parent)
@@ -226,7 +261,7 @@ fn children(
     let mut rects: Vec<(Ref, [f32; 4])> = kids
         .iter()
         .map(|&c| {
-            let [w, h] = size_of(dom, db, c, [pw, ph]);
+            let [w, h] = size_of(dom, db, c, [pw, ph], within.scale, pass.texts);
             let p = udim2(dom, db, c, "Position");
             let anchor = vec2(dom, db, c, "AnchorPoint");
             let x = px + pw * p[0] + p[1] - anchor[0] * w;
@@ -234,10 +269,16 @@ fn children(
             (c, [x, y, w, h])
         })
         .collect();
-    if let Some(list) = child_of(dom, db, parent, "UIListLayout") {
-        list_layout(dom, db, list, within.content, &mut rects);
-    } else if let Some(grid) = child_of(dom, db, parent, "UIGridLayout") {
-        grid_layout(dom, db, grid, within.content, &mut rects);
+    let content = if let Some(list) = child_of(dom, db, parent, "UIListLayout") {
+        Some((list, list_layout(dom, db, list, within.content, &mut rects)))
+    } else {
+        child_of(dom, db, parent, "UIGridLayout")
+            .map(|grid| (grid, grid_layout(dom, db, grid, within.content, &mut rects)))
+    };
+    // In screen pixels, as Studio gives it under a `UIScale`.
+    if let Some((layout, extent)) = content {
+        let size = extent.map(|length| length * within.scale);
+        pass.writes.push((layout, "AbsoluteContentSize", v2(size)));
     }
     kids.sort_by_key(|c| float(dom, db, *c, "ZIndex") as i64);
     for c in kids {
@@ -275,16 +316,26 @@ fn children(
             ),
             None => (rect, clip),
         };
+        let total = within.scale * scale.unwrap_or(1.0);
         let mut content = padded(dom, db, c, rect);
+        if is_text(db, dom, c) {
+            let bounds = text_size_bounds(dom, db, c);
+            let fit = pass
+                .texts
+                .fit(dom, c, [content[2], content[3]], total, bounds);
+            let size = fit.bounds;
+            pass.writes.push((c, "TextBounds", v2(size)));
+            pass.writes.push((c, "TextFits", Variant::Bool(fit.fits)));
+        }
         if is(db, dom, c, "ScrollingFrame") {
-            let canvas = udim2(dom, db, c, "CanvasSize");
+            let own = scale.unwrap_or(1.0);
+            let parent = [pw / own, ph / own];
+            let canvas = canvas_size(dom, db, c, rect, parent, total, pass.texts);
+            let size = canvas.map(|length| length * total);
+            pass.writes.push((c, "AbsoluteCanvasSize", v2(size)));
             let at = vec2(dom, db, c, "CanvasPosition");
-            content = [
-                content[0] - at[0],
-                content[1] - at[1],
-                content[2] * canvas[0] + canvas[1],
-                content[3] * canvas[2] + canvas[3],
-            ];
+            let scrolled = [rect[0] - at[0], rect[1] - at[1], canvas[0], canvas[1]];
+            content = padded(dom, db, c, scrolled);
         }
         let start = out.len();
         children(
@@ -296,8 +347,10 @@ fn children(
                 clip,
                 shown,
                 rotation,
+                scale: total,
             },
             out,
+            pass,
         );
         if let Some(s) = scale {
             let origin = [rect[0], rect[1]];
@@ -335,114 +388,6 @@ fn scaled_out(rect: [f32; 4], origin: [f32; 2], s: f32) -> [f32; 4] {
     ]
 }
 
-/// `Size` against the parent's content box (`SizeConstraint`), grown by
-/// `AutomaticSize`, then the object's `UIAspectRatioConstraint` and
-/// `UISizeConstraint`.
-fn size_of(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, parent: [f32; 2]) -> [f32; 2] {
-    let s = udim2(dom, db, r, "Size");
-    let [pw, ph] = match item(dom, db, r, "SizeConstraint", "SizeConstraint") {
-        "RelativeXX" => [parent[0], parent[0]],
-        "RelativeYY" => [parent[1], parent[1]],
-        _ => parent,
-    };
-    let mut size = [pw * s[0] + s[1], ph * s[2] + s[3]];
-    let auto = match item(dom, db, r, "AutomaticSize", "AutomaticSize") {
-        "X" => [true, false],
-        "Y" => [false, true],
-        "XY" => [true, true],
-        _ => [false, false],
-    };
-    if auto != [false, false] {
-        let content = content_of(dom, db, r, size, parent, auto);
-        for axis in 0..2 {
-            if auto[axis] {
-                size[axis] = size[axis].max(content[axis]);
-            }
-        }
-    }
-    let size = constrained(dom, db, r, size);
-    match ui_scale(dom, db, r) {
-        Some(s) => [size[0] * s, size[1] * s],
-        None => size,
-    }
-}
-
-/// What an `AutomaticSize` object's children need along its automatic
-/// axes (the renderer's rule, GuiLayout golden): a layout's items measured
-/// against the object's parent box there, a grid by its cells; children
-/// placed by their own `Position`/`Size` by their offsets only.
-fn content_of(
-    dom: &WeakDom,
-    db: &ReflectionDatabase,
-    r: Ref,
-    size: [f32; 2],
-    parent: [f32; 2],
-    auto: [bool; 2],
-) -> [f32; 2] {
-    let kids: Vec<Ref> = dom
-        .get(r)
-        .map(|i| i.children().to_vec())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|&c| is(db, dom, c, "GuiObject") && flag(dom, db, c, "Visible"))
-        .collect();
-    let probe = [0, 1].map(|axis| if auto[axis] { parent[axis] } else { size[axis] });
-    let padded = padded(dom, db, r, [0.0, 0.0, probe[0], probe[1]]);
-    let pads = [probe[0] - padded[2], probe[1] - padded[3]];
-    let inner = [padded[2], padded[3]];
-    let mut need = [0.0f32; 2];
-    if let Some(list) = child_of(dom, db, r, "UIListLayout") {
-        let main =
-            usize::from(item(dom, db, list, "FillDirection", "FillDirection") != "Horizontal");
-        let pad = udim(dom, db, list, "Padding");
-        let gap = inner[main] * pad[0] + pad[1];
-        for &c in &kids {
-            let item = size_of(dom, db, c, inner);
-            need[main] += item[main];
-            need[1 - main] = need[1 - main].max(item[1 - main]);
-        }
-        need[main] += gap * kids.len().saturating_sub(1) as f32;
-    } else if let Some(grid) = child_of(dom, db, r, "UIGridLayout") {
-        need = grid_cells(dom, db, grid, inner, kids.len()).3;
-    } else {
-        for &c in &kids {
-            let s = udim2(dom, db, c, "Size");
-            let p = udim2(dom, db, c, "Position");
-            need[0] = need[0].max(p[1] + s[1]);
-            need[1] = need[1].max(p[3] + s[3]);
-        }
-    }
-    [need[0] + pads[0], need[1] + pads[1]]
-}
-
-/// `size` through the object's `UIAspectRatioConstraint` and then its
-/// `UISizeConstraint`.
-fn constrained(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, mut size: [f32; 2]) -> [f32; 2] {
-    if let Some(aspect) = child_of(dom, db, r, "UIAspectRatioConstraint") {
-        let ratio = float(dom, db, aspect, "AspectRatio").max(1e-6);
-        let by_width = match item(dom, db, aspect, "DominantAxis", "DominantAxis") {
-            "Height" => false,
-            _ => {
-                item(dom, db, aspect, "AspectType", "AspectType") == "ScaleWithParentSize"
-                    || size[0] / size[1].max(1e-6) <= ratio
-            }
-        };
-        if by_width {
-            size[1] = size[0] / ratio;
-        } else {
-            size[0] = size[1] * ratio;
-        }
-    }
-    if let Some(limit) = child_of(dom, db, r, "UISizeConstraint") {
-        let min = vec2(dom, db, limit, "MinSize");
-        let max = vec2(dom, db, limit, "MaxSize");
-        for i in 0..2 {
-            size[i] = size[i].max(min[i]).min(max[i].max(min[i]));
-        }
-    }
-    size
-}
-
 /// `rect` less its `UIPadding`, each side a UDim of the rect's own size.
 fn padded(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, rect: [f32; 4]) -> [f32; 4] {
     let Some(pad) = child_of(dom, db, r, "UIPadding") else {
@@ -462,126 +407,6 @@ fn padded(dom: &WeakDom, db: &ReflectionDatabase, r: Ref, rect: [f32; 4]) -> [f3
         (rect[2] - left - right).max(0.0),
         (rect[3] - top - bottom).max(0.0),
     ]
-}
-
-/// The siblings in the order a layout object sorts them: `LayoutOrder`
-/// (then child order) or `Name`; visible ones only.
-fn sorted(
-    dom: &WeakDom,
-    db: &ReflectionDatabase,
-    layout: Ref,
-    rects: &[(Ref, [f32; 4])],
-) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..rects.len())
-        .filter(|&i| flag(dom, db, rects[i].0, "Visible"))
-        .collect();
-    if item(dom, db, layout, "SortOrder", "SortOrder") == "Name" {
-        order.sort_by(|&a, &b| {
-            let name = |i: usize| dom.get(rects[i].0).map(|x| x.name().to_owned());
-            name(a).cmp(&name(b))
-        });
-    } else {
-        order.sort_by_key(|&i| float(dom, db, rects[i].0, "LayoutOrder") as i64);
-    }
-    order
-}
-
-fn align(along: &str, free: f32) -> f32 {
-    match along {
-        "Center" => free / 2.0,
-        "Right" | "Bottom" => free,
-        _ => 0.0,
-    }
-}
-
-fn list_layout(
-    dom: &WeakDom,
-    db: &ReflectionDatabase,
-    list: Ref,
-    content: [f32; 4],
-    rects: &mut [(Ref, [f32; 4])],
-) {
-    let vertical = item(dom, db, list, "FillDirection", "FillDirection") != "Horizontal";
-    let (main, cross) = if vertical { (1, 0) } else { (0, 1) };
-    let pad = udim(dom, db, list, "Padding");
-    let gap = content[2 + main] * pad[0] + pad[1];
-    let order = sorted(dom, db, list, rects);
-    let total: f32 = order.iter().map(|&i| rects[i].1[2 + main]).sum::<f32>()
-        + gap * order.len().saturating_sub(1) as f32;
-    let h = item(dom, db, list, "HorizontalAlignment", "HorizontalAlignment");
-    let v = item(dom, db, list, "VerticalAlignment", "VerticalAlignment");
-    let (main_align, cross_align) = if vertical { (v, h) } else { (h, v) };
-    let mut at = content[main] + align(main_align, content[2 + main] - total);
-    for i in order {
-        let rect = &mut rects[i].1;
-        rect[main] = at;
-        rect[cross] = content[cross] + align(cross_align, content[2 + cross] - rect[2 + cross]);
-        at += rect[2 + main] + gap;
-    }
-}
-
-/// A grid's cell size, gap, cells per line and the extent `count` cells
-/// cover, in a content box of `inner` pixels.
-fn grid_cells(
-    dom: &WeakDom,
-    db: &ReflectionDatabase,
-    grid: Ref,
-    inner: [f32; 2],
-    count: usize,
-) -> ([f32; 2], [f32; 2], usize, [f32; 2]) {
-    let cell = udim2(dom, db, grid, "CellSize");
-    let pad = udim2(dom, db, grid, "CellPadding");
-    let size = [inner[0] * cell[0] + cell[1], inner[1] * cell[2] + cell[3]];
-    let gap = [inner[0] * pad[0] + pad[1], inner[1] * pad[2] + pad[3]];
-    let main = usize::from(item(dom, db, grid, "FillDirection", "FillDirection") == "Vertical");
-    let per_line = match float(dom, db, grid, "FillDirectionMaxCells") as usize {
-        0 => ((inner[main] + gap[main]) / (size[main] + gap[main]).max(1e-6))
-            .floor()
-            .max(1.0) as usize,
-        limit => limit,
-    };
-    let run = |n: usize, axis: usize| match n {
-        0 => 0.0,
-        n => n as f32 * size[axis] + (n - 1) as f32 * gap[axis],
-    };
-    let mut extent = [0.0; 2];
-    extent[main] = run(count.min(per_line), main);
-    extent[1 - main] = run(count.div_ceil(per_line), 1 - main);
-    (size, gap, per_line, extent)
-}
-
-/// `UIGridLayout`: cells filled a line at a time from the aligned corner,
-/// each item taking the cell's size through its own constraints, centred in
-/// its cell.
-fn grid_layout(
-    dom: &WeakDom,
-    db: &ReflectionDatabase,
-    grid: Ref,
-    content: [f32; 4],
-    rects: &mut [(Ref, [f32; 4])],
-) {
-    let order = sorted(dom, db, grid, rects);
-    let inner = [content[2], content[3]];
-    let (size, gap, per_line, extent) = grid_cells(dom, db, grid, inner, order.len());
-    let main = usize::from(item(dom, db, grid, "FillDirection", "FillDirection") == "Vertical");
-    let h = item(dom, db, grid, "HorizontalAlignment", "HorizontalAlignment");
-    let v = item(dom, db, grid, "VerticalAlignment", "VerticalAlignment");
-    let origin = [
-        content[0] + align(h, inner[0] - extent[0]),
-        content[1] + align(v, inner[1] - extent[1]),
-    ];
-    for (n, i) in order.into_iter().enumerate() {
-        let mut at = [0.0; 2];
-        at[main] = (n % per_line) as f32 * (size[main] + gap[main]);
-        at[1 - main] = (n / per_line) as f32 * (size[1 - main] + gap[1 - main]);
-        let [w, h] = constrained(dom, db, rects[i].0, size);
-        rects[i].1 = [
-            origin[0] + at[0] + (size[0] - w) / 2.0,
-            origin[1] + at[1] + (size[1] - h) / 2.0,
-            w,
-            h,
-        ];
-    }
 }
 
 /// The objects under `point`, topmost first: shown, inside their box and
