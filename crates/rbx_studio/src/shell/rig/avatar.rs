@@ -573,6 +573,13 @@ fn dynamic_head(options: &mut RigOptions, dom: &WeakDom) -> bool {
     head.face = false;
     head.texture =
         content_id(dom, mesh, "TextureId").or_else(|| content_id(dom, mesh, "TextureID"));
+    // A head textured by a `SurfaceAppearance` (most of the Dynamic Heads
+    // store's) brings its maps; one without drops the stock head's.
+    head.surface = find_of(dom, &[mesh], &["SurfaceAppearance"]).map(|(_, maps)| {
+        ["ColorMap", "MetalnessMap", "NormalMap", "RoughnessMap", "TexturePack"]
+            .map(|key| uri_text(dom.get(maps).and_then(|m| m.properties().get(key))?))
+            .map(|text| text.and_then(asset_id).unwrap_or(0))
+    });
     true
 }
 

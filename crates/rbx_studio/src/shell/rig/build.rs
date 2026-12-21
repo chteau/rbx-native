@@ -460,7 +460,7 @@ fn dress_mesh(dom: &mut WeakDom, part: Ref, name: &str, piece: &Piece) {
             "RoughnessMap",
             "TexturePack",
         ];
-        for (property, id) in names.into_iter().zip(maps) {
+        for (property, id) in names.into_iter().zip(maps).filter(|(_, id)| *id != 0) {
             set(dom, surface, property, asset(id));
         }
     }
