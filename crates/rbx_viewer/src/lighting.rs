@@ -491,7 +491,7 @@ impl Lighting {
             sun_direction,
             sun_color: Vec3::splat(lamp * day)
                 * sun::transmittance(sun_direction.y)
-                * (Vec3::ONE + read.shift_top),
+                * hue_shift(read.shift_top),
             // One lamp does both jobs: a bounce opposite the sun by day, the
             // moon by night (see `Lighting::fill_direction`).
             fill_color: Vec3::splat(lamp)
@@ -576,6 +576,21 @@ fn atmosphere(dom: &WeakDom, database: &ReflectionDatabase, lighting: rbx_dom::R
         glare: number(properties.get("Glare")).unwrap_or(0.0).max(0.0),
         haze: number(properties.get("Haze")).unwrap_or(0.0).max(0.0),
     })
+}
+
+/// `ColorShift_Top` as the real client applies it: only its hue tints the
+/// sun, never its brightness. Measured in Studio on the grey ramp under an
+/// overhead sun: a mid grey shift (128) leaves every face as it was, and
+/// 255, 200, 150 scales the sun by 1.52, 0.95, 0.53 in linear light, which is
+/// that colour over its own luminance (1.54, 0.89, 0.47). Black, the
+/// default, is no shift.
+fn hue_shift(color: Vec3) -> Vec3 {
+    let luma = color.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    if luma > 1e-4 {
+        color / luma
+    } else {
+        Vec3::ONE
+    }
 }
 
 // Colours in a place file are sRGB, and every one of them is multiplied into
