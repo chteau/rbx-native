@@ -10,7 +10,8 @@
 -- PromptButtonHoldBegan, Triggered once HoldDuration has passed (at once
 -- when it is 0), TriggerEnded and PromptButtonHoldEnded on release; each
 -- reaches the server, where the prompt's and the service's signals fire
--- with the player.
+-- with the player. InputHoldBegin from a server script holds the prompt
+-- there, shown to anyone or not, and the signals fire with no player.
 local host = ...
 
 local Players = game:GetService("Players")
@@ -229,6 +230,44 @@ local function beginHold(prompt)
 	end
 end
 
+-- A server script's own holds: nobody is behind them, so the prompt's and
+-- the service's signals fire with no player.
+local serverHolds = {}
+
+local function serverBegin(prompt)
+	if serverHolds[prompt] or not prompt.Enabled then
+		return
+	end
+	local hold = { triggered = false }
+	serverHolds[prompt] = hold
+	local function trigger()
+		if serverHolds[prompt] == hold and prompt.Parent then
+			hold.triggered = true
+			fire(prompt, "Triggered", nil)
+		end
+	end
+	if prompt.HoldDuration > 0 then
+		fire(prompt, "PromptButtonHoldBegan", nil)
+		task.delay(prompt.HoldDuration, trigger)
+	else
+		trigger()
+	end
+end
+
+local function serverEnd(prompt)
+	local hold = serverHolds[prompt]
+	if not hold then
+		return
+	end
+	serverHolds[prompt] = nil
+	if hold.triggered then
+		fire(prompt, "TriggerEnded", nil)
+	end
+	if prompt.HoldDuration > 0 then
+		fire(prompt, "PromptButtonHoldEnded", nil)
+	end
+end
+
 local function hide(prompt)
 	if holding and holding.prompt == prompt then
 		endHold()
@@ -413,10 +452,16 @@ end
 
 local METHODS = {
 	InputHoldBegin = function(self)
-		beginHold(self)
+		if host.server() then
+			serverBegin(self)
+		else
+			beginHold(self)
+		end
 	end,
 	InputHoldEnd = function(self)
-		if holding and holding.prompt == self then
+		if host.server() then
+			serverEnd(self)
+		elseif holding and holding.prompt == self then
 			endHold()
 		end
 	end,

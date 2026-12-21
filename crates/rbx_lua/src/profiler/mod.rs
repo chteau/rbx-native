@@ -288,3 +288,12 @@ pub fn resident_mb() -> f64 {
         .process(pid)
         .map_or(0.0, |p| p.memory() as f64 / (1024.0 * 1024.0))
 }
+
+/// The system's memory in MB: what a process could still get without
+/// swapping (`MemAvailable` on Linux), and the total. Zeros where unknown.
+pub fn system_memory_mb() -> (f64, f64) {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    (mb(system.available_memory()), mb(system.total_memory()))
+}

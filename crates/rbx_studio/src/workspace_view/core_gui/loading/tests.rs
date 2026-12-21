@@ -170,3 +170,61 @@ fn an_icon_of_its_own_is_kept() {
     };
     assert_ne!(middle(&own), middle(&logo));
 }
+
+/// A view that draws every picture of its loading screen's card, and
+/// drops a card's pictures once its screen is gone, as the viewport does.
+struct Host {
+    loading: Option<LoadingScreen>,
+    drawn: super::Drawn,
+}
+
+impl gpui_kit::Render for Host {
+    fn render(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{ParentElement as _, Styled as _};
+        for image in self.drawn.retire(self.loading.as_ref().map(|l| l.card())) {
+            cx.drop_image(image, Some(window));
+        }
+        let images = self.loading.iter().flat_map(|l| l.card().images().to_vec());
+        gpui_kit::div()
+            .size_full()
+            .children(images.map(|image| gpui_kit::img(image).size(px(CANVAS))))
+    }
+}
+
+/// The card's pictures leave the window's sprite atlas when the loading
+/// screen goes: every Play left its card's 16 there, about 3 MB of GPU
+/// memory a playtest.
+#[gpui_kit::test]
+fn the_cards_pictures_leave_the_atlas_with_the_screen(cx: &mut gpui_kit::TestAppContext) {
+    let card = Arc::new(Card::new("Obby".into(), None, None));
+    let bytes: usize = (card.images().iter())
+        .map(|image| image.as_bytes(0).map_or(0, <[u8]>::len))
+        .sum();
+    assert_eq!(card.images().len(), TILT as usize + 1);
+    assert!(bytes > 2_500_000, "{bytes}");
+    let shown = card.clone();
+    let (host, cx) = cx.add_window_view(move |_, _| Host {
+        loading: Some(LoadingScreen::new(shown)),
+        drawn: super::Drawn::default(),
+    });
+    let held = |cx: &mut gpui_kit::VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            (card.images().iter())
+                .filter(|image| window.has_image_atlas_entry(image))
+                .count()
+        })
+    };
+    assert_eq!(held(cx), card.images().len());
+    // The player is in and the screen has lifted, or the run stopped.
+    host.update(cx, |host, cx| {
+        host.loading = None;
+        cx.notify();
+    });
+    assert_eq!(held(cx), 0);
+}

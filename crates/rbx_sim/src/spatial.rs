@@ -79,7 +79,14 @@ pub struct Spatial {
     structural: bool,
 }
 
-/// Whether `r` is under Workspace.
+/// Whether `class` holds a world of its own: its parts answer its own
+/// queries (a `WorldModel`'s) and none of Workspace's.
+fn own_world(class: &str) -> bool {
+    matches!(class, "WorldModel" | "ViewportFrame")
+}
+
+/// Whether `r` is in Workspace's world: under it, and in no `WorldModel`
+/// or `ViewportFrame` there.
 fn in_workspace(dom: &WeakDom, r: Ref) -> bool {
     let mut at = Some(r);
     while let Some(here) = at {
@@ -88,6 +95,9 @@ fn in_workspace(dom: &WeakDom, r: Ref) -> bool {
         };
         if instance.class() == "Workspace" {
             return true;
+        }
+        if own_world(instance.class()) {
+            return false;
         }
         at = dom.parent(here);
     }
@@ -222,7 +232,7 @@ impl Spatial {
             for r in subtree {
                 let part = dom.get(r).filter(|i| self.is_part(db, i.class()));
                 match part {
-                    Some(instance) if placed => {
+                    Some(instance) if placed && in_workspace(dom, r) => {
                         if self.built_from.contains_key(&r) {
                             touched.insert(r);
                         } else {
@@ -293,6 +303,9 @@ impl Spatial {
                 let Some(instance) = dom.get(at) else {
                     continue;
                 };
+                if own_world(instance.class()) {
+                    continue;
+                }
                 stack.extend(instance.children().iter().rev());
                 if !self.is_part(db, instance.class()) {
                     continue;

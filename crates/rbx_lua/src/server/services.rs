@@ -1240,6 +1240,22 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
             Ok(())
         })?,
     )?;
+    // A part's `CFrame` written as the engine moves it, firing `CFrame`
+    // alone (`BulkMoveTo` with `FireCFrameChanged`).
+    host.set(
+        "place",
+        lua.create_function(
+            |lua, (id, frame): (u32, mlua::UserDataRef<crate::datatypes::cframe::LuaCFrame>)| {
+                let ctx = engine(lua).ctx.clone();
+                let referent = Ref::new(id);
+                ctx.check_write(referent)?;
+                ctx.dom_mut()
+                    .set_property(referent, "CFrame", Variant::CFrame(frame.0))
+                    .map_err(|error| mlua::Error::runtime(error.to_string()))?;
+                crate::hooks::wrote(lua)
+            },
+        )?,
+    )?;
     let r = runtime.clone();
     host.set(
         "count_request",
