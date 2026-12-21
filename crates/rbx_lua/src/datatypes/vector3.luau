@@ -109,6 +109,14 @@ function meta.__index(v, key)
 	local method = methods[key]
 	if method ~= nil then
 		return method
+	-- The VM reads `v.X` itself, but not `v[key]`, an import chain
+	-- (`Vector3.xAxis.X`) or a host `getfield`.
+	elseif key == "X" or key == "x" then
+		return v.x
+	elseif key == "Y" or key == "y" then
+		return v.y
+	elseif key == "Z" or key == "z" then
+		return v.z
 	elseif key == "Magnitude" or key == "magnitude" then
 		return magnitude(v)
 	elseif key == "Unit" or key == "unit" then

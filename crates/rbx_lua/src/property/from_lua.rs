@@ -19,12 +19,7 @@ use crate::lua_enum::LuaEnumItem;
 fn type_error(name: &str, expected: &str, value: &Value) -> mlua::Error {
     mlua::Error::runtime(format!(
         "Unable to assign property {name}. {expected} expected, got {}",
-        // Luau splits numbers into two value types; scripts only know "number".
-        match value {
-            Value::Integer(_) => "number",
-            Value::Vector(_) => "Vector3",
-            other => other.type_name(),
-        }
+        crate::datatypes::typeof_name(value)
     ))
 }
 

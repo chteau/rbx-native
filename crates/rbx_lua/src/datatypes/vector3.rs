@@ -189,3 +189,6 @@ fn enum_value(item: &Value, expected: &str) -> Result<u32> {
         item.type_name()
     )))
 }
+
+#[cfg(test)]
+mod tests;
