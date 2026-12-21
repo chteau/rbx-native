@@ -386,7 +386,7 @@ mod tests {
 
         assert_eq!(moved, crate::textures::faces(&dom, &database, wall, &to));
         let listed: Vec<_> = (plan.faces.iter())
-            .map(|planned| (planned.reference.clone(), planned.face.clone()))
+            .map(|planned| (planned.reference.clone(), planned.face))
             .collect();
         let expected = [
             crate::textures::faces(&dom, &database, wall, &to),

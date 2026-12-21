@@ -22,6 +22,9 @@ use crate::prop_name::PropName;
 use crate::reference::Ref;
 use crate::variant::Variant;
 
+/// The values a [`Held::Motion`] snapshot carries.
+type Moved = Arc<[(PropName, Variant)]>;
+
 /// One instance as the DOM that produced a change log holds it now, with the
 /// parent it hangs under, or its absence, or only where it moved to.
 /// Produced by [`WeakDom::snapshot`], consumed by [`WeakDom::mirror`].
@@ -174,7 +177,7 @@ impl WeakDom {
         let mut last: HashMap<Ref, Snapshot> = HashMap::default();
         // In the order handed; `cut` says where an instance was last handed
         // whole, which voids the moves handed for it before that.
-        let mut moves: Vec<(Ref, Arc<[(PropName, Variant)]>)> = Vec::new();
+        let mut moves: Vec<(Ref, Moved)> = Vec::new();
         let mut cut: HashMap<Ref, usize> = HashMap::default();
         for snapshot in snapshots {
             let referent = snapshot.referent;

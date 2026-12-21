@@ -155,7 +155,7 @@ impl Plan {
             .iter_mut()
             .map(|planned| {
                 planned.face.model = model;
-                (planned.reference.clone(), planned.face.clone())
+                (planned.reference.clone(), planned.face)
             })
             .collect()
     }
