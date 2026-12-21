@@ -1813,10 +1813,19 @@ impl Simulation {
                 Some(Variant::Float64(v)) => Some(*v),
                 _ => None,
             };
+            // Asked once per assembly a player could own: read once here.
+            let reaches: Vec<(Ref, f64)> = (characters.iter())
+                .map(|(player, _, _)| {
+                    let max = number(*player, "MaximumSimulationRadius")
+                        .unwrap_or(crate::ownership::REACH);
+                    let reach = number(*player, "SimulationRadius").unwrap_or(max).min(max);
+                    (*player, reach)
+                })
+                .collect();
             let reach = |player: Ref| {
-                let max =
-                    number(player, "MaximumSimulationRadius").unwrap_or(crate::ownership::REACH);
-                number(player, "SimulationRadius").unwrap_or(max).min(max)
+                (reaches.iter())
+                    .find(|(known, _)| *known == player)
+                    .map_or(crate::ownership::REACH, |(_, reach)| *reach)
             };
             shared.ownership.assign(
                 self.frame,
