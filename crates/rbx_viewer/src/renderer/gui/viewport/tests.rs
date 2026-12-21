@@ -550,7 +550,7 @@ fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
 
 /// A camera pose as a `CFrame`, looking from `eye` at `target`.
 fn look_at(eye: Vec3, target: Vec3) -> Variant {
-    let world = glam::Mat4::look_at_rh(eye, target, Vec3::Y).inverse();
+    let world = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y).inverse();
     let axes = [world.x_axis, world.y_axis, world.z_axis];
     Variant::CFrame(CFrameData {
         position: Vector3Data {
@@ -562,9 +562,11 @@ fn look_at(eye: Vec3, target: Vec3) -> Variant {
     })
 }
 
-/// An R15 character's parts, by name, offset from its root and sized, and
-/// the colour each is drawn in.
-const R15: [(&str, [f32; 3], [f32; 3], [u8; 3]); 15] = [
+/// One R15 part: its name, offset from the root, size and colour.
+type Limb = (&'static str, [f32; 3], [f32; 3], [u8; 3]);
+
+/// An R15 character's parts.
+const R15: [Limb; 15] = [
     ("Head", [0.0, 1.5, 0.0], [1.2, 1.2, 1.2], [255, 220, 0]),
     ("UpperTorso", [0.0, 0.2, 0.0], [2.0, 1.6, 1.0], [0, 0, 255]),
     ("LowerTorso", [0.0, -0.8, 0.0], [2.0, 0.4, 1.0], [0, 0, 255]),
