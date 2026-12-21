@@ -207,29 +207,3 @@ fn a_reader_that_is_away_is_not_left_a_pile_of_steps() {
     assert_eq!(moved.steps as usize, MOST_QUEUED);
     assert!(near(x_of(&mirror, part), 99.9));
 }
-
-#[test]
-fn a_session_slower_than_its_clock_still_moves_the_picture_every_frame() {
-    let (mut mirror, part, feed, mut motion, _) = fed();
-    let base = Instant::now() + Duration::from_secs(1);
-    // Steps due three spans apart, as a session that takes that long over
-    // each one has them.
-    let apart = SPAN * 3;
-    for n in 0..40u32 {
-        feed.publish(step(base + apart * n, vec![(part, at(n as f32))]));
-        motion.advance(base + apart * n, &mut mirror);
-    }
-    // Once the picture trails by that much, every frame in between shows
-    // the part somewhere new, and never back.
-    let start = base + apart * 40;
-    let mut last = x_of(&mirror, part);
-    for n in 40..60u32 {
-        feed.publish(step(base + apart * n, vec![(part, at(n as f32))]));
-        for frame in 0..3 {
-            motion.advance(start + apart * (n - 40) + SPAN * frame, &mut mirror);
-            let x = x_of(&mirror, part);
-            assert!(x > last, "{x} after {last}");
-            last = x;
-        }
-    }
-}

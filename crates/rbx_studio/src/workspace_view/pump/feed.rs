@@ -34,9 +34,6 @@ const SNAP_STUDS: f32 = 16.0;
 const MOST_BLENDED: usize = 512;
 /// Steps kept for a render thread that is not reading.
 const MOST_QUEUED: usize = 8;
-/// The longest a session may take between two steps for the picture still
-/// to move between them rather than wait on the next.
-const MOST_APART: Duration = Duration::from_millis(250);
 
 /// One step of the session, as the view shows it.
 pub(crate) struct Pose {
@@ -235,20 +232,10 @@ pub(super) struct Motion {
     tracks: HashMap<Ref, Track>,
     camera: Option<[(CFrameData, f32); 2]>,
     camera_shown: Option<(CFrameData, f32)>,
-    /// When the step every track's `to` belongs to was due, how long it
-    /// lasts, and when the picture leaves the step before it.
+    /// When the step every track's `to` belongs to was due, and how long
+    /// it lasts.
     due: Instant,
     span: Duration,
-    before: Instant,
-    /// How far apart steps have lately been due (`wanted`), at least a
-    /// step's span: a session slower than its clock (a heavy place) has
-    /// its steps due further apart, and the picture trails by that much
-    /// (`apart`) and moves the whole way between two of them, rather than
-    /// a span's worth and then waiting on the next. Grows and shrinks like
-    /// `late`.
-    apart: Duration,
-    apart_wanted: Duration,
-    last_due: Option<Instant>,
     /// How long after it was due a step has lately been published
     /// (`wanted`): the picture trails by that much more (`late`), so it is
     /// still moving when the next step lands instead of waiting on it.
@@ -269,10 +256,6 @@ impl Motion {
             camera_shown: None,
             due: Instant::now(),
             span: Duration::from_secs(1) / 60,
-            before: Instant::now(),
-            apart: Duration::from_secs(1) / 60,
-            apart_wanted: Duration::from_secs(1) / 60,
-            last_due: None,
             late: Duration::ZERO,
             wanted: Duration::ZERO,
             ticked: Instant::now(),
@@ -281,7 +264,7 @@ impl Motion {
 
     /// The moment of the session's clock the picture shows at `now`.
     fn playhead(&self, now: Instant) -> Instant {
-        now.checked_sub(self.apart + self.late).unwrap_or(now)
+        now.checked_sub(self.span + self.late).unwrap_or(now)
     }
 
     /// `step`'s turn: every track moves on to it.
@@ -312,9 +295,6 @@ impl Motion {
             Some([_, was]) if blended => [(start_of(was.0, &to.0), was.1), to],
             _ => [to, to],
         });
-        let earliest = step.due.checked_sub(self.apart).unwrap_or(step.due);
-        let latest = step.due.checked_sub(step.span).unwrap_or(step.due);
-        self.before = self.due.max(earliest).min(latest);
         self.due = step.due;
         self.span = step.span;
     }
@@ -327,17 +307,11 @@ impl Motion {
         for step in self.feed.take() {
             moved.steps += 1;
             self.wanted = step.late.min(step.span).max(self.wanted.mul_f32(0.98));
-            let spacing = (self.last_due.filter(|_| !step.reset))
-                .map_or(step.span, |last| step.due.saturating_duration_since(last));
-            self.apart_wanted =
-                (spacing.clamp(step.span, MOST_APART)).max(self.apart_wanted.mul_f32(0.98));
-            self.last_due = Some(step.due);
             self.ahead.push_back(step);
         }
         let since = now.saturating_duration_since(self.ticked);
         self.ticked = now;
         self.late = self.wanted.min(self.late + since / 10);
-        self.apart = (self.apart_wanted.min(self.apart + since / 10)).max(self.span);
         // A step starts once the one before it has played out; all of
         // them at once after a pause in the drawing.
         while self.playhead(now) >= self.due {
@@ -346,7 +320,8 @@ impl Motion {
             };
             self.start(step, mirror, &mut moved.changes);
         }
-        let alpha = alpha(self.playhead(now), self.before, self.due);
+        let before = self.due.checked_sub(self.span).unwrap_or(self.due);
+        let alpha = alpha(self.playhead(now), before, self.due);
         for (part, track) in &mut self.tracks {
             let at = blend(&track.from, &track.to, alpha);
             if at != track.shown || !track.written {
