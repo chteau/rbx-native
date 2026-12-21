@@ -583,7 +583,11 @@ mod tests {
 
         let mut dom = WeakDom::new();
         let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
-        let part = dom.new_instance("BodyPartDescription", "BodyPartDescription", Some(description));
+        let part = dom.new_instance(
+            "BodyPartDescription",
+            "BodyPartDescription",
+            Some(description),
+        );
         let _ = dom.set_property(part, "BodyPart", Variant::Enum(0));
         let _ = dom.set_property(part, "AssetId", Variant::Int64(137288379255043));
         let avatar = avatars.avatar_of(&dom, description);
