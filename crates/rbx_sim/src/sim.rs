@@ -486,6 +486,7 @@ impl Simulation {
                     .find(|c| dom.get(*c).is_some_and(|i| i.class() == "PlayerGui"))
             });
             if let Some(root) = root {
+                shared.gui.add_core_screens(&mut dom, root);
                 shared.gui.relayout(&mut dom, self.db, root);
             }
         }
