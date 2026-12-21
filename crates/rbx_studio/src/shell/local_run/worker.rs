@@ -71,6 +71,11 @@ impl Worker {
                     }
                     side.tick(Instant::now());
                 }
+                // The session goes here, after Stop's reply went out (its
+                // BindToClose and all), often well after the editor's own
+                // trim: give what it held back to the system now.
+                drop(side);
+                crate::heap::trim();
             });
         (Worker { jobs }, started)
     }

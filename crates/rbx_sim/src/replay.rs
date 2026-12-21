@@ -602,6 +602,24 @@ impl Trace {
         })
     }
 
+    /// [`Trace::finish`] for a run that's over: what the trace kept moves
+    /// into the recording rather than being copied, so Stop doesn't hold
+    /// every fetched asset twice.
+    pub(crate) fn take(&mut self) -> Recording {
+        let blobs = std::mem::take(&mut *self.blobs.lock().unwrap_or_else(|e| e.into_inner()));
+        Recording {
+            engine: ENGINE.into(),
+            place_hash: self.place.hash,
+            place: self.place.unpack(),
+            seed: self.seed,
+            services: self.services.take(),
+            actions: std::mem::take(&mut self.actions),
+            frames: std::mem::take(&mut self.frames),
+            reels: self.tapes.iter().map(Tape::reel).collect(),
+            blobs,
+        }
+    }
+
     pub(crate) fn finish(&self) -> Recording {
         Recording {
             engine: ENGINE.into(),
@@ -787,7 +805,13 @@ impl Avatars {
             (Some(inner), None) => {
                 let got = look(inner.as_ref());
                 let value = match &got {
-                    Ok(dom) => rbx_binary::serialize(dom).map_err(|e| e.to_string()),
+                    // One the recording can't keep isn't kept: an error
+                    // kept here would be every later build's answer while
+                    // this one goes on with its model.
+                    Ok(dom) => match rbx_binary::serialize(dom) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(_) => return got,
+                    },
                     Err(e) => Err(e.clone()),
                 };
                 match keep(&self.blobs, key, value) {

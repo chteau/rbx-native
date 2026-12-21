@@ -175,6 +175,40 @@ fn children_of(dom: &WeakDom, parent: Ref, class: &str) -> Vec<Ref> {
         .collect()
 }
 
+/// Each accessory built is typed by its asset type, as Roblox's are: a
+/// hat (8) is Hat, hair (41) is Hair, a layered sweater (68) is Sweater.
+#[test]
+fn a_built_accessory_has_its_asset_types_accessory_type() {
+    let avatar = avatar_r15();
+    let (mut dom, rig, _) = rig_of(&avatar);
+    let jacket = {
+        let mut jacket = WeakDom::new();
+        let accessory = jacket.new_instance("Accessory", "Jacket", None);
+        let handle = jacket.new_instance("MeshPart", "Handle", Some(accessory));
+        attach(&mut jacket, handle, "BodyFrontAttachment", [0.; 3]);
+        jacket.new_instance("WrapLayer", "WrapLayer", Some(handle));
+        jacket
+    };
+    dress(
+        &mut dom,
+        rig,
+        &[
+            worn_asset(1, 8, cap()),
+            worn_asset(2, 41, cap()),
+            worn_asset(3, 68, jacket),
+        ],
+    );
+    let mut types: Vec<Variant> = children_of(&dom, rig, "Accessory")
+        .into_iter()
+        .filter_map(|a| dom.get(a)?.properties().get("AccessoryType").cloned())
+        .collect();
+    types.sort_by_key(|v| format!("{v:?}"));
+    assert_eq!(
+        types,
+        [Variant::Enum(1), Variant::Enum(2), Variant::Enum(13)]
+    );
+}
+
 #[test]
 fn a_layered_accessory_keeps_its_wrap_layer_and_sits_on_its_attachment() {
     let avatar = avatar_r15();

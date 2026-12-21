@@ -32,7 +32,7 @@ use super::output::game::Context as OutputContext;
 use super::play::Phase;
 use super::Shell;
 
-mod avatars;
+pub(crate) mod avatars;
 pub(crate) mod badges;
 pub(crate) mod data;
 mod experience;
@@ -1110,6 +1110,9 @@ impl Shell {
         (place, held): (WeakDom, rbx_sim::replay::Held),
     ) -> (Worker, Pending<Started>, Plan) {
         let arriving = self.play.live.local.arriving.take();
+        // This run's recording replaces the last one at Stop; a heavy
+        // place's is hundreds of MB, so two don't sit side by side.
+        self.play.live.local.recording = None;
         let network = local_network(&self.play.network.applied.conditions);
         measure_text_as_drawn();
         let mode = data::mode(&self.path);
@@ -1697,7 +1700,11 @@ impl Shell {
         // the editor is back on the edited place meanwhile, and starts
         // nothing new until it has.
         let stopped = worker.ask(move |side| {
-            let recording = if live { side.session.recording() } else { None };
+            let recording = if live {
+                side.session.take_recording()
+            } else {
+                None
+            };
             let carried = if carry {
                 side.remote.carry()
             } else {

@@ -812,6 +812,13 @@ fn wear_accessory(
     let (_, accessory) = find_of(source, source.root_refs(), &["Accessory", "Hat"])
         .ok_or(t!("rig2-no-accessory"))?;
     let worn = clipboard::graft(dom, source, accessory, rig).ok_or(t!("rig2-copy-failed"))?;
+    // Roblox sets it from the asset's type on every accessory it builds,
+    // whatever the file said (old ones say Unknown).
+    if let Some(accessory_type) = accessory_type(kind) {
+        if dom.get(worn).is_some_and(|i| i.class() == "Accessory") {
+            set(dom, worn, "AccessoryType", Variant::Enum(accessory_type));
+        }
+    }
     let wrap = child_named(dom, worn, "Handle")
         .and_then(|handle| child_of_class(dom, handle, "WrapLayer"));
     let welded = match wrap {

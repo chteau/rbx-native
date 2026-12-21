@@ -25,6 +25,61 @@ pub fn set_model_loader(loader: ModelLoader) {
     let _ = MODELS.set(loader);
 }
 
+/// Builds a character model (the DOM's one root) dressed as the
+/// `HumanoidDescription` that is the given DOM's one root.
+pub type AvatarBuilder =
+    Arc<dyn Fn(&WeakDom) -> std::result::Result<WeakDom, String> + Send + Sync>;
+
+static AVATARS: OnceLock<AvatarBuilder> = OnceLock::new();
+
+/// Sets how Edit's `Players:CreateHumanoidModelFromDescription` builds.
+pub fn set_avatar_builder(builder: AvatarBuilder) {
+    let _ = AVATARS.set(builder);
+}
+
+/// `Players:CreateHumanoidModelFromDescription` in Edit: the editor's
+/// avatar builder dresses a model, parented to nil, with a copy of the
+/// description under its `Humanoid`, as Studio's command bar gets.
+fn build_avatar(ctx: &Ctx, description: &Value) -> Result<Ref> {
+    let description = crate::instance::instance_arg(description)?
+        .filter(|&d| {
+            ctx.dom()
+                .get(d)
+                .is_some_and(|i| i.class() == "HumanoidDescription")
+        })
+        .ok_or_else(|| mlua::Error::runtime("Argument 1 missing or nil"))?;
+    let builder = AVATARS.get().ok_or_else(|| {
+        mlua::Error::runtime(
+            "CreateHumanoidModelFromDescription failed: avatars can't be built here",
+        )
+    })?;
+    let mut alone = WeakDom::new();
+    crate::plugin::loader::copy_tree(&ctx.dom(), description, &mut alone, None);
+    let built = builder(&alone).map_err(mlua::Error::runtime)?;
+    let model = *built
+        .root_refs()
+        .first()
+        .ok_or_else(|| mlua::Error::runtime("no character was built"))?;
+    let mut dom = ctx.dom_mut();
+    let model = crate::plugin::loader::copy_tree(&built, model, &mut dom, None);
+    dom.unparent(model);
+    let child = |dom: &WeakDom, of: Ref, class: &str| {
+        dom.get(of)?
+            .children()
+            .iter()
+            .copied()
+            .find(|&c| dom.get(c).is_some_and(|i| i.class() == class))
+    };
+    if let Some(humanoid) = child(&dom, model, "Humanoid") {
+        if let Some(old) = child(&dom, humanoid, "HumanoidDescription") {
+            dom.remove(old);
+        }
+        let root = *alone.root_refs().first().expect("copied above");
+        crate::plugin::loader::copy_tree(&alone, root, &mut dom, Some(humanoid));
+    }
+    Ok(model)
+}
+
 /// The download is off the script's time budget: Roblox's call yields
 /// while it waits, and a yield doesn't count toward the timeout, so a run
 /// that loads many assets in a row isn't killed for the network's time.
@@ -81,7 +136,8 @@ fn graft(ctx: &Ctx, model: &WeakDom, wrap: bool) -> Vec<Ref> {
     }
 }
 
-/// `InsertService:LoadAsset`, or `None` for any other member.
+/// `InsertService:LoadAsset` and Edit's avatar building, or `None` for any
+/// other member.
 pub(crate) fn member(lua: &Lua, ctx: &Ctx, class: &str, key: &str) -> Result<Option<Value>> {
     let ctx = ctx.clone();
     let f = match (class, key) {
@@ -92,6 +148,13 @@ pub(crate) fn member(lua: &Lua, ctx: &Ctx, class: &str, key: &str) -> Result<Opt
                 LuaInstance::new(holder, ctx.clone()).into_lua(lua)
             })?
         }
+        (
+            "Players",
+            "CreateHumanoidModelFromDescription" | "CreateHumanoidModelFromDescriptionAsync",
+        ) => lua.create_function(move |lua, (_, description): (Value, Value)| {
+            let model = build_avatar(&ctx, &description)?;
+            LuaInstance::new(model, ctx.clone()).into_lua(lua)
+        })?,
         ("DataModel", "GetObjects") => {
             lua.create_function(move |lua, (_, url): (Value, String)| {
                 let id = asset_id(&url).ok_or_else(|| {

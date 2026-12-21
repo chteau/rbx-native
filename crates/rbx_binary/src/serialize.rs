@@ -453,6 +453,10 @@ fn neutral_for(sample: &Variant) -> Option<Variant> {
             },
         })),
         Variant::Enum(_) => Some(Variant::Enum(0)),
+        // Old asset files (a hat's `Handle`) still save a part's legacy
+        // `BrickColor`; parts made since carry only `Color`, which is what
+        // the engine reads. Roblox's default brick colour, Medium stone grey.
+        Variant::BrickColor(_) => Some(Variant::BrickColor(rbx_dom::DEFAULT_BRICK_COLOR)),
         Variant::Content(_) => Some(Variant::Content(Content::None)),
         // A bitset of engine capabilities, same shape as an enum ordinal: 0 means
         // none granted, which is what an instance with no value implies anyway.
@@ -757,6 +761,33 @@ mod tests {
         assert_eq!(got(set, "Texture"), string("rbxassetid://2"));
         assert_eq!(got(cleared, "Texture"), string(""));
         assert_eq!(got(set, "TextureContent"), Some(uri));
+    }
+
+    /// A hat's handle from an old asset file keeps a legacy `BrickColor`
+    /// that the character's own parts don't have.
+    #[test]
+    fn a_legacy_brick_color_on_some_parts_only_still_saves() {
+        let mut dom = WeakDom::new();
+        let handle = dom.new_instance("Part", "Handle", None);
+        let head = dom.new_instance("Part", "Head", None);
+        dom.set_property(handle, "BrickColor", Variant::BrickColor(21))
+            .unwrap();
+
+        let reloaded = deserialize(&serialize(&dom).unwrap()).unwrap();
+
+        let got = |r: Ref| {
+            reloaded
+                .get(r)
+                .unwrap()
+                .properties()
+                .get("BrickColor")
+                .cloned()
+        };
+        assert_eq!(got(handle), Some(Variant::BrickColor(21)));
+        assert_eq!(
+            got(head),
+            Some(Variant::BrickColor(rbx_dom::DEFAULT_BRICK_COLOR))
+        );
     }
 
     #[test]

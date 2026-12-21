@@ -249,7 +249,7 @@ impl Hooks for CommandBarHooks {
             "CollectionService" => collection::member(lua, key),
             "Selection" => super::selection::member(lua, ctx, key),
             "ChangeHistoryService" => super::change_history::member(lua, key),
-            "InsertService" => crate::plugin::world::asset_member(lua, ctx, class, key),
+            "InsertService" | "Players" => crate::plugin::world::asset_member(lua, ctx, class, key),
             "AssetService" => crate::editable::member(
                 lua,
                 &std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?),
