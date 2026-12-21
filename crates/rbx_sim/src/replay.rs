@@ -600,6 +600,24 @@ impl Trace {
         })
     }
 
+    /// [`Trace::finish`] for a run that's over: what the trace kept moves
+    /// into the recording rather than being copied, so Stop doesn't hold
+    /// every fetched asset twice.
+    pub(crate) fn take(&mut self) -> Recording {
+        let blobs = std::mem::take(&mut *self.blobs.lock().unwrap_or_else(|e| e.into_inner()));
+        Recording {
+            engine: ENGINE.into(),
+            place_hash: self.place.hash,
+            place: self.place.unpack(),
+            seed: self.seed,
+            services: self.services.take(),
+            actions: std::mem::take(&mut self.actions),
+            frames: std::mem::take(&mut self.frames),
+            reels: self.tapes.iter().map(Tape::reel).collect(),
+            blobs,
+        }
+    }
+
     pub(crate) fn finish(&self) -> Recording {
         Recording {
             engine: ENGINE.into(),

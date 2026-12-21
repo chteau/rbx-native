@@ -546,6 +546,15 @@ impl Session {
             .map(Trace::finish)
     }
 
+    /// The run's recording once it's over, moved out rather than copied:
+    /// what the session records after this is not kept.
+    pub fn take_recording(&mut self) -> Option<Recording> {
+        let trace = self.trace.as_mut().filter(|t| t.recording())?;
+        let recording = trace.take();
+        self.trace = None;
+        Some(recording)
+    }
+
     /// Does `action` to `peer` (a client's own actions name it), kept
     /// when recording.
     pub fn act(&mut self, peer: Peer, action: Action) {
