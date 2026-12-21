@@ -304,6 +304,10 @@ pub(crate) fn write(
     if matches!(key, "WalkSpeed" | "JumpPower" | "JumpHeight") {
         return (*written < 0.0).then_some(Arg::Number(0.0));
     }
+    // Studio holds the slope under vertical (120 reads 89.9).
+    if key == "MaxSlopeAngle" {
+        return (*written > 89.9).then_some(Arg::Number(89.9));
+    }
     if !matches!(key, "Health" | "MaxHealth") {
         return None;
     }
@@ -311,6 +315,9 @@ pub(crate) fn write(
     let dom = dom.borrow();
     let mut shared = shared.borrow_mut();
     if key == "MaxHealth" {
+        if *written < 0.0 {
+            return Some(Arg::Number(0.0));
+        }
         let health = crate::humanoid::number(&dom, db, referent, "Health");
         shared.humanoids.health_changed(referent, key, health);
         return None;

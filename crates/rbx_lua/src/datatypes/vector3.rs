@@ -5,7 +5,7 @@ use mlua::{
 };
 use rbx_dom::Vector3Data;
 
-use super::{from_userdata, number_arg};
+use super::{from_userdata, located, number_arg, typeof_name};
 use crate::lua_enum::LuaEnumItem;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,31 +32,34 @@ impl LuaVector3 {
     }
 }
 
-// Componentwise against another Vector3, uniform against a scalar, which is how
-// Luau's own Vector3 behaves.
-fn combine(
-    lhs: &LuaVector3,
-    rhs: &Value,
+/// `a + b`, `a - b`: only between two Vector3s. Anything else is the VM's
+/// own refusal (`attempt to perform arithmetic (add) on Vector3 and number`).
+fn vector_pair(
+    lua: &Lua,
+    a: &Value,
+    b: &Value,
     op: fn(f32, f32) -> f32,
     what: &str,
 ) -> Result<LuaVector3> {
-    if let Value::UserData(data) = rhs {
-        if let Ok(other) = data.borrow::<LuaVector3>() {
-            return Ok(LuaVector3::new(
-                op(lhs.0.x, other.0.x),
-                op(lhs.0.y, other.0.y),
-                op(lhs.0.z, other.0.z),
-            ));
-        }
+    let vector = |v: &Value| match v {
+        Value::UserData(data) => data.borrow::<LuaVector3>().ok().map(|v| *v),
+        _ => None,
+    };
+    match (vector(a), vector(b)) {
+        (Some(l), Some(r)) => Ok(LuaVector3::new(
+            op(l.0.x, r.0.x),
+            op(l.0.y, r.0.y),
+            op(l.0.z, r.0.z),
+        )),
+        _ => Err(located(
+            lua,
+            &format!(
+                "attempt to perform arithmetic ({what}) on {} and {}",
+                typeof_name(a),
+                typeof_name(b)
+            ),
+        )),
     }
-    let scalar = number_arg(rhs).ok_or_else(|| {
-        mlua::Error::runtime(format!("Vector3 expected a Vector3 or a number to {what}"))
-    })?;
-    Ok(LuaVector3::new(
-        op(lhs.0.x, scalar),
-        op(lhs.0.y, scalar),
-        op(lhs.0.z, scalar),
-    ))
 }
 
 type Operand = std::result::Result<LuaVector3, f32>;
@@ -137,11 +140,11 @@ impl UserData for LuaVector3 {
                 this.0.x * other.0.y - this.0.y * other.0.x,
             ))
         });
-        methods.add_meta_method(MetaMethod::Add, |_, this, rhs: Value| {
-            combine(this, &rhs, |a, b| a + b, "add")
+        methods.add_meta_function(MetaMethod::Add, |lua, (a, b): (Value, Value)| {
+            vector_pair(lua, &a, &b, |x, y| x + y, "add")
         });
-        methods.add_meta_method(MetaMethod::Sub, |_, this, rhs: Value| {
-            combine(this, &rhs, |a, b| a - b, "subtract")
+        methods.add_meta_function(MetaMethod::Sub, |lua, (a, b): (Value, Value)| {
+            vector_pair(lua, &a, &b, |x, y| x - y, "sub")
         });
         methods.add_meta_function(MetaMethod::Mul, |_, (a, b): (Value, Value)| {
             binary(&a, &b, |x, y| x * y, "multiply")

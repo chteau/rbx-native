@@ -47,6 +47,10 @@ pub(crate) fn is_property(class: &str, key: &str) -> bool {
 /// (the part's own, in its own space).
 pub(crate) fn property(dom: &WeakDom, db: &ReflectionDatabase, part: Ref, key: &str) -> Arg {
     if key == "AssemblyRootPart" {
+        // A part out of the tree has no assembly: Studio reads nil.
+        if dom.parent(part).is_none() {
+            return Arg::Nil;
+        }
         return Arg::Instance(root_part(dom, db, part));
     }
     let (assembly, anchored) = crate::ownership::assembly_in_dom(dom, db, part);

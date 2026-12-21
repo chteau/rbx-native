@@ -4,7 +4,7 @@ use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMet
 use rbx_dom::{CFrameData, Vector3Data};
 
 use super::vector3::LuaVector3;
-use super::{from_userdata, g9};
+use super::{from_userdata, g9, located, typeof_name};
 
 pub(crate) mod ops;
 
@@ -167,14 +167,18 @@ impl UserData for LuaCFrame {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // `c:lerp(…)`, `cf:inverse()`: the deprecated lowercase methods.
-        methods.add_meta_function(MetaMethod::Index, |lua, (this, key): (Value, String)| {
+        methods.add_meta_function(MetaMethod::Index, |lua, (_, key): (Value, String)| {
             match crate::compat::datatype_method(lua, &key)? {
                 Some(method) => Ok(method),
                 None => Err(mlua::Error::runtime(format!(
-                    "{key} is not a valid member of {}",
-                    this.type_name()
+                    "{key} is not a valid member of CFrame"
                 ))),
             }
+        });
+        methods.add_meta_function(MetaMethod::NewIndex, |_, (_, key): (Value, String)| {
+            Err::<(), _>(mlua::Error::runtime(format!(
+                "{key} member of CFrame is read-only and cannot be assigned to"
+            )))
         });
         methods.add_method("Inverse", |_, this, ()| Ok(this.inverse()));
         ops::add_methods(methods);
@@ -186,7 +190,15 @@ impl UserData for LuaCFrame {
                         .map(Value::UserData);
                 }
             }
-            let point: LuaVector3 = from_userdata(&rhs, "CFrame or Vector3")?;
+            let point: LuaVector3 = from_userdata(&rhs, "Vector3").map_err(|_| {
+                located(
+                    lua,
+                    &format!(
+                        "invalid argument #2 (Vector3 expected, got {})",
+                        typeof_name(&rhs)
+                    ),
+                )
+            })?;
             lua.create_userdata(LuaVector3(this.transform(point.0)))
                 .map(Value::UserData)
         });

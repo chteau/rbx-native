@@ -8,7 +8,7 @@ use rbx_dom::{CFrameData, Vector3Data};
 
 use super::{LuaCFrame, IDENTITY};
 use crate::datatypes::vector3::LuaVector3;
-use crate::datatypes::{from_userdata, number_arg};
+use crate::datatypes::{from_userdata, located, number_arg, typeof_name};
 
 fn v3(x: f32, y: f32, z: f32) -> Vector3Data {
     Vector3Data { x, y, z }
@@ -56,20 +56,28 @@ fn column(c: &LuaCFrame, i: usize) -> Vector3Data {
     v3(r[i], r[3 + i], r[6 + i])
 }
 
-fn look_at(at: Vector3Data, target: Vector3Data, up: Vector3Data) -> LuaCFrame {
-    let Some(back) = unit(sub(at, target)) else {
-        return LuaCFrame::at(at);
-    };
-    // Straight down Roblox's right is +Z, straight up -Z.
-    let right = unit(cross(up, back))
-        .unwrap_or_else(|| v3(0.0, 0.0, if back.y > 0.0 { 1.0 } else { -1.0 }));
+/// A frame at `at` facing along `look`. Pointing nowhere (`at` is the
+/// target) gives a NaN rotation, as in Roblox. Straight up or down the
+/// right vector comes from +X; `CFrame.new(at, target)` builds it the other
+/// way round, which only shows in the signs of its zeros (`-0`).
+fn look_at(at: Vector3Data, look: Vector3Data, up: Vector3Data, legacy: bool) -> LuaCFrame {
+    let back = scale(look, -1.0 / dot(look, look).sqrt());
+    let x = v3(1.0, 0.0, 0.0);
+    let right = unit(cross(up, back)).unwrap_or_else(|| {
+        if legacy {
+            scale(cross(back, x), -1.0)
+        } else {
+            cross(x, back)
+        }
+    });
     let new_up = cross(back, right);
     from_columns(at, right, new_up, back)
 }
 
 pub(crate) fn quat_to_matrix(q: [f32; 4], position: Vector3Data) -> LuaCFrame {
     let n = q.iter().map(|c| c * c).sum::<f32>().sqrt();
-    let [x, y, z, w] = if n > 1e-12 {
+    // A NaN quaternion (`fromAxisAngle` of a zero axis) stays NaN.
+    let [x, y, z, w] = if n > 1e-12 || n.is_nan() {
         q.map(|c| c / n)
     } else {
         [0.0, 0.0, 0.0, 1.0]
@@ -129,7 +137,8 @@ pub(crate) fn matrix_to_quat(c: &LuaCFrame) -> [f32; 4] {
 }
 
 fn from_axis_angle(axis: Vector3Data, angle: f32) -> LuaCFrame {
-    let axis = unit(axis).unwrap_or(v3(1.0, 0.0, 0.0));
+    // A zero axis divides by zero: Roblox hands back a NaN rotation.
+    let axis = scale(axis, 1.0 / dot(axis, axis).sqrt());
     let (s, c) = (angle / 2.0).sin_cos();
     quat_to_matrix([axis.x * s, axis.y * s, axis.z * s, c], v3(0.0, 0.0, 0.0))
 }
@@ -137,7 +146,8 @@ fn from_axis_angle(axis: Vector3Data, angle: f32) -> LuaCFrame {
 fn to_axis_angle(c: &LuaCFrame) -> (Vector3Data, f32) {
     let mut q = matrix_to_quat(c);
     if q[3] < 0.0 {
-        q = q.map(|v| -v);
+        // `+ 0.0`: a flipped zero stays `0`, not `-0`, as in Studio.
+        q = q.map(|v| -v + 0.0);
     }
     let w = q[3].clamp(-1.0, 1.0);
     let s = (1.0 - w * w).sqrt();
@@ -159,6 +169,10 @@ fn to_euler_xyz(c: &LuaCFrame) -> (f32, f32, f32) {
 }
 
 pub(crate) fn lerp(a: &LuaCFrame, b: &LuaCFrame, t: f32) -> LuaCFrame {
+    // All the way there is the goal itself, so `a:Lerp(b, 1) == b`.
+    if t == 1.0 {
+        return *b;
+    }
     let (pa, pb) = (a.0.position, b.0.position);
     let position = v3(
         pa.x + (pb.x - pa.x) * t,
@@ -208,22 +222,43 @@ fn vec_arg(value: &Value) -> Result<Vector3Data> {
     Ok(from_userdata::<LuaVector3>(value, "Vector3")?.0)
 }
 
+/// The numbers of a `CFrame.new` call; numeric strings (`"1"`) count, as
+/// Luau coerces them.
 fn num_args(args: &[Value]) -> Result<Vec<f32>> {
     args.iter()
-        .map(|v| number_arg(v).ok_or_else(|| mlua::Error::runtime("CFrame.new expected numbers")))
+        .map(|v| {
+            number_arg(v)
+                .or_else(|| match v {
+                    Value::String(s) => s.to_str().ok()?.trim().parse().ok(),
+                    _ => None,
+                })
+                .ok_or_else(|| mlua::Error::runtime("CFrame.new expected numbers"))
+        })
         .collect()
 }
 
-fn construct(args: Vec<Value>) -> Result<LuaCFrame> {
+fn construct(lua: &Lua, args: Vec<Value>) -> Result<LuaCFrame> {
     let is_vec = |v: &Value| matches!(v, Value::UserData(_));
     match args.len() {
         0 => Ok(LuaCFrame::at(v3(0.0, 0.0, 0.0))),
-        1 => Ok(LuaCFrame::at(vec_arg(&args[0])?)),
-        2 if is_vec(&args[0]) => Ok(look_at(
-            vec_arg(&args[0])?,
-            vec_arg(&args[1])?,
-            v3(0.0, 1.0, 0.0),
-        )),
+        1 => Ok(LuaCFrame::at(vec_arg(&args[0]).map_err(|_| {
+            located(
+                lua,
+                &format!(
+                    "invalid argument #1 to 'new' (Vector3 expected, got {})",
+                    typeof_name(&args[0])
+                ),
+            )
+        })?)),
+        2 if is_vec(&args[0]) => {
+            let at = vec_arg(&args[0])?;
+            Ok(look_at(
+                at,
+                sub(vec_arg(&args[1])?, at),
+                v3(0.0, 1.0, 0.0),
+                true,
+            ))
+        }
         3 => {
             let n = num_args(&args)?;
             Ok(LuaCFrame::at(v3(n[0], n[1], n[2])))
@@ -253,7 +288,7 @@ fn construct(args: Vec<Value>) -> Result<LuaCFrame> {
 pub(super) fn register(lua: &Lua, table: &Table) -> Result<()> {
     table.set(
         "new",
-        lua.create_function(|_, args: MultiValue| construct(args.into_iter().collect()))?,
+        lua.create_function(|lua, args: MultiValue| construct(lua, args.into_iter().collect()))?,
     )?;
     table.set(
         "lookAt",
@@ -261,8 +296,9 @@ pub(super) fn register(lua: &Lua, table: &Table) -> Result<()> {
             |_, (at, target, up): (LuaVector3, LuaVector3, Option<LuaVector3>)| {
                 Ok(look_at(
                     at.0,
-                    target.0,
+                    sub(target.0, at.0),
                     up.map_or(v3(0.0, 1.0, 0.0), |u| u.0),
+                    false,
                 ))
             },
         )?,
@@ -273,8 +309,9 @@ pub(super) fn register(lua: &Lua, table: &Table) -> Result<()> {
             |_, (at, direction, up): (LuaVector3, LuaVector3, Option<LuaVector3>)| {
                 Ok(look_at(
                     at.0,
-                    sub(at.0, scale(direction.0, -1.0)),
+                    direction.0,
                     up.map_or(v3(0.0, 1.0, 0.0), |u| u.0),
+                    false,
                 ))
             },
         )?,

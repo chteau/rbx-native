@@ -7,13 +7,13 @@
 use std::collections::HashMap;
 
 use mlua::{Lua, MultiValue, Result, Value};
-use rbx_dom::{Change, Ref, WeakDom};
+use rbx_dom::{CFrameData, Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::engine;
 use super::events::{game_signal, instance_key, read_attributes, ATTRIBUTES};
 use super::signal;
-use crate::ctx::Ctx;
+use crate::ctx::{AttachmentWrite, Ctx};
 use crate::plugin::api::Arg;
 
 /// Drains `dom`'s change log, with the number [`fire_changes`] needs: the
@@ -202,14 +202,20 @@ impl Firing<'_> {
             }
             self.emit(referent, &format!("Changed:{name}"), &[])?;
         } else {
-            let scripted = self.change.is_some_and(|n| ctx.take_script_write(n));
-            let derived = {
+            let scripted = self.change.and_then(|n| ctx.take_script_write(n));
+            let (derived, frame) = {
                 let dom = ctx.dom();
-                dom.get(referent)
-                    .and_then(|i| derived(ctx.database(), i.class(), &name))
+                let instance = dom.get(referent);
+                let derived = instance.and_then(|i| derived(ctx.database(), i.class(), &name));
+                let frame = match instance.map(|i| i.properties().get("CFrame")) {
+                    Some(Some(Variant::CFrame(frame))) => Some(*frame),
+                    _ => None,
+                };
+                (derived, frame)
             };
-            let names = match derived {
-                Some(names) if scripted => names.to_vec(),
+            let names = match (scripted, derived) {
+                (Some(Some(write)), _) => attachment_moved(write, frame.as_ref()),
+                (Some(None), Some(names)) => names.to_vec(),
                 _ => vec![name.as_str()],
             };
             for name in names {
@@ -292,12 +298,51 @@ fn derived(db: &ReflectionDatabase, class: &str, name: &str) -> Option<&'static 
             &["FontSize", "TextSize"]
         }
         "BackgroundColor3" if is("GuiObject") => &["BackgroundColor", "BackgroundColor3"],
+        "CFrame" if class == "Camera" => &["CFrame", "CoordinateFrame"],
+        "Font" if matches!(class, "TextLabel" | "TextButton" | "TextBox") => &["Font", "FontFace"],
         "FieldOfView" if class == "Camera" => {
             &["DiagonalFieldOfView", "FieldOfView", "MaxAxisFieldOfView"]
         }
         "Disabled" if is("BaseScript") => &["Disabled", "Enabled"],
         _ => return None,
     })
+}
+
+/// What a script's write to an attachment's frame fires: the frame and its
+/// world twin always, and each view (with its world twin) whose value moved.
+/// Studio: `Position` fires `CFrame,Position,WorldCFrame,WorldPosition`; a
+/// yaw leaves `SecondaryAxis` alone and so doesn't fire it, but a write to
+/// either axis fires both once the frame turns.
+fn attachment_moved(write: AttachmentWrite, new: Option<&CFrameData>) -> Vec<&'static str> {
+    let old = &write.before;
+    let new = new.copied().unwrap_or(CFrameData {
+        position: rbx_dom::Vector3Data {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        rotation: rbx_dom::rotation::IDENTITY,
+    });
+    let moved = |a: &[f32], b: &[f32]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1e-6);
+    let column = |r: &[f32; 9], i: usize| [r[i], r[3 + i], r[6 + i]];
+    let (p0, p1) = (old.position, new.position);
+    let mut names = vec!["CFrame", "WorldCFrame"];
+    if moved(&[p0.x, p0.y, p0.z], &[p1.x, p1.y, p1.z]) {
+        names.extend(["Position", "WorldPosition"]);
+    }
+    let turned = moved(&old.rotation, &new.rotation);
+    if turned {
+        names.extend(["Orientation", "WorldOrientation"]);
+    }
+    let axes = turned && write.axis;
+    if axes || moved(&column(&old.rotation, 0), &column(&new.rotation, 0)) {
+        names.extend(["Axis", "WorldAxis"]);
+    }
+    if axes || moved(&column(&old.rotation, 1), &column(&new.rotation, 1)) {
+        names.extend(["SecondaryAxis", "WorldSecondaryAxis"]);
+    }
+    names.sort_unstable();
+    names
 }
 
 /// Fires this VM's instance signals for a change log, reading the DOM as it

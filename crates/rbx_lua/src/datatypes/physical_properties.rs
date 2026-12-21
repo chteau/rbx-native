@@ -3,11 +3,24 @@
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use rbx_dom::PhysicalProperties;
 
-use super::from_userdata;
+use super::{from_userdata, g9};
 use crate::lua_enum::LuaEnumItem;
 
+/// The properties plus `AcousticAbsorption`, which the file's
+/// `PhysicalProperties` doesn't carry: 1 unless a material says otherwise.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct LuaPhysicalProperties(pub(crate) PhysicalProperties);
+pub(crate) struct LuaPhysicalProperties(pub(crate) PhysicalProperties, pub(crate) f32);
+
+/// `AcousticAbsorption` of the materials Studio was measured on; the rest
+/// read 1 until measured.
+fn material_absorption(material: &str) -> f32 {
+    match material {
+        "Plastic" => 0.3,
+        "Wood" => 0.25,
+        "Ice" => 0.2,
+        _ => 1.0,
+    }
+}
 
 impl LuaPhysicalProperties {
     fn fields(&self) -> (f32, f32, f32, f32, f32) {
@@ -40,11 +53,17 @@ impl UserData for LuaPhysicalProperties {
         fields.add_field_method_get("Elasticity", |_, this| Ok(this.fields().2));
         fields.add_field_method_get("FrictionWeight", |_, this| Ok(this.fields().3));
         fields.add_field_method_get("ElasticityWeight", |_, this| Ok(this.fields().4));
+        fields.add_field_method_get("AcousticAbsorption", |_, this| Ok(this.1));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaPhysicalProperties| {
             Ok(*this == other)
+        });
+        // Studio's `%.9g` floats: `0.699999988, 0.300000012, 0.5, 1, 1, 0.300000012`.
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            let (d, f, e, fw, ew) = this.fields();
+            Ok([d, f, e, fw, ew, this.1].map(g9).join(", "))
         });
     }
 }
@@ -70,13 +89,16 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
                         .iter()
                         .find(|(name, _)| *name == item.name())
                         .map_or([0.7, 0.3, 0.5, 1.0, 1.0], |(_, values)| *values);
-                return Ok(LuaPhysicalProperties(PhysicalProperties::Custom {
-                    density,
-                    friction,
-                    elasticity,
-                    friction_weight,
-                    elasticity_weight,
-                }));
+                return Ok(LuaPhysicalProperties(
+                    PhysicalProperties::Custom {
+                        density,
+                        friction,
+                        elasticity,
+                        friction_weight,
+                        elasticity_weight,
+                    },
+                    material_absorption(item.name()),
+                ));
             }
             let number = |i: usize| -> Result<Option<f32>> {
                 match args.get(i) {
@@ -97,13 +119,16 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
                     ))
                 })
             };
-            Ok(LuaPhysicalProperties(clamped([
-                required(0)?,
-                required(1)?,
-                required(2)?,
-                number(3)?.unwrap_or(1.0),
-                number(4)?.unwrap_or(1.0),
-            ])))
+            Ok(LuaPhysicalProperties(
+                clamped([
+                    required(0)?,
+                    required(1)?,
+                    required(2)?,
+                    number(3)?.unwrap_or(1.0),
+                    number(4)?.unwrap_or(1.0),
+                ]),
+                number(5)?.unwrap_or(1.0),
+            ))
         })?,
     )?;
     Ok(table)

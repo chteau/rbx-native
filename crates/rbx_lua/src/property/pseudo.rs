@@ -43,18 +43,24 @@ fn vector3_arg(name: &str, value: &Value) -> Result<Vector3Data> {
 /// A `BasePart` that has never had its `CFrame` written yet reads as the
 /// identity frame, matching a fresh Part's default (see `crate::defaults`).
 fn cframe(ctx: &Ctx, referent: Ref) -> Result<Option<CFrameData>> {
+    frame(ctx, referent, "CFrame")
+}
+
+/// The frame `key` holds (`CFrame`, `Tool.Grip`), `None` when the class has
+/// no such property.
+fn frame(ctx: &Ctx, referent: Ref, key: &str) -> Result<Option<CFrameData>> {
     let dom = ctx.dom();
     let instance = dom
         .get_or_destroyed(referent)
         .ok_or_else(missing_instance)?;
     if ctx
         .database()
-        .resolve_property(instance.class(), "CFrame")
+        .resolve_property(instance.class(), key)
         .is_none()
     {
         return Ok(None);
     }
-    Ok(Some(match instance.properties().get("CFrame") {
+    Ok(Some(match instance.properties().get(key) {
         Some(Variant::CFrame(frame)) => *frame,
         Some(Variant::OptionalCFrame(Some(frame))) => *frame,
         _ => CFrameData {
@@ -69,8 +75,12 @@ fn cframe(ctx: &Ctx, referent: Ref) -> Result<Option<CFrameData>> {
 }
 
 fn write_cframe(ctx: &Ctx, referent: Ref, frame: CFrameData) -> Result<()> {
+    write_frame(ctx, referent, "CFrame", frame)
+}
+
+fn write_frame(ctx: &Ctx, referent: Ref, key: &str, frame: CFrameData) -> Result<()> {
     ctx.dom_mut()
-        .set_property(referent, "CFrame", Variant::CFrame(frame))
+        .set_property(referent, key, Variant::CFrame(frame))
         .map_err(|error| mlua::Error::runtime(error.to_string()))?;
     Ok(())
 }
@@ -333,12 +343,19 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
             };
             LuaVector3(frame.position).into_lua(lua).map(Some)
         }
+        // `Tool.GripPos` is where `Grip` sits (writing it fires `Grip`).
+        "GripPos" if is_class(ctx, referent, "Tool")? => match frame(ctx, referent, "Grip")? {
+            Some(grip) => LuaVector3(grip.position).into_lua(lua).map(Some),
+            None => Ok(None),
+        },
         "Orientation" | "Rotation" => {
             let Some(frame) = cframe(ctx, referent)? else {
                 return Ok(None);
             };
             let (rx, ry, rz) = LuaCFrame(frame).to_euler_angles_yxz();
-            LuaVector3::new(to_deg(rx), to_deg(ry), to_deg(rz))
+            // `+ 0.0` drops the sign of a zero: Studio reads `0, 0, 0` for
+            // an upright part, not `-0, 0, 0`.
+            LuaVector3::new(to_deg(rx) + 0.0, to_deg(ry) + 0.0, to_deg(rz) + 0.0)
                 .into_lua(lua)
                 .map(Some)
         }
@@ -526,6 +543,30 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             };
             frame.position = vector3_arg(name, value)?;
             write_cframe(ctx, referent, frame)?;
+            Ok(true)
+        }
+        // The legacy name sets the assembly's velocity too, read back at
+        // once (Studio: `AssemblyLinearVelocity` follows `Velocity`).
+        "Velocity" | "RotVelocity" if is_class(ctx, referent, "BasePart")? => {
+            let v = Variant::Vector3(vector3_arg(name, value)?);
+            let twin = if name == "Velocity" {
+                "AssemblyLinearVelocity"
+            } else {
+                "AssemblyAngularVelocity"
+            };
+            let mut dom = ctx.dom_mut();
+            for key in [name, twin] {
+                dom.set_property(referent, key, v.clone())
+                    .map_err(|error| mlua::Error::runtime(error.to_string()))?;
+            }
+            Ok(true)
+        }
+        "GripPos" if is_class(ctx, referent, "Tool")? => {
+            let Some(mut grip) = frame(ctx, referent, "Grip")? else {
+                return Ok(false);
+            };
+            grip.position = vector3_arg(name, value)?;
+            write_frame(ctx, referent, "Grip", grip)?;
             Ok(true)
         }
         "Orientation" | "Rotation" => {

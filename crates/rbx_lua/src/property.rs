@@ -97,8 +97,16 @@ fn engine_default(ctx: &Ctx, class: &str, name: &str) -> Option<Variant> {
         "AvatarType" if is("AvatarBodyRules") => item("GameAvatarType", "R15"),
         "AdShape" if is("AdGui") => item("AdShape", "HorizontalRectangle"),
         "PreferredTextSize" if is("GuiService") => item("PreferredTextSize", "Medium"),
+        // Not laid out yet (Studio 0.751, a fresh one): a screen or surface
+        // reads its 800 by 600 canvas, a grid its 100 by 100 cell.
+        "AbsoluteSize" if is("ScreenGui") || is("SurfaceGui") => Some(vector2(800.0, 600.0)),
+        "AbsoluteCellSize" if is("UIGridLayout") => Some(vector2(100.0, 100.0)),
         _ => None,
     }
+}
+
+fn vector2(x: f32, y: f32) -> Variant {
+    Variant::Vector2(rbx_dom::Vector2Data { x, y })
 }
 
 /// The zero value of a property type, where it has an obvious one.
@@ -124,6 +132,8 @@ fn zero_of(value_type: &str) -> Option<Variant> {
         "string" => Variant::String(String::new()),
         // An asset nothing set (`Decal.ColorMapContent`): `Content.none`.
         "Content" => Variant::Content(rbx_dom::Content::None),
+        // `Instance.Capabilities` of a fresh instance: the empty set.
+        "SecurityCapabilities" => Variant::SecurityCapabilities(0),
         _ => return None,
     })
 }
@@ -159,7 +169,7 @@ pub(crate) fn reset(ctx: &Ctx, referent: Ref, name: &str) -> Result<bool> {
 
 /// Writes a property, returning `Ok(false)` when the class has no such member.
 pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
-    ctx.script_write(referent, || write(ctx, referent, name, value))
+    ctx.script_write(referent, name, || write(ctx, referent, name, value))
 }
 
 fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {

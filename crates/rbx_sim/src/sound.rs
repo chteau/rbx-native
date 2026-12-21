@@ -253,7 +253,7 @@ impl Sounds {
             "Volume" => {
                 (*n > MAX_VOLUME || *n < 0.0).then(|| Arg::Number(n.clamp(0.0, MAX_VOLUME)))
             }
-            "PlaybackSpeed" => (*n < 0.0).then_some(Arg::Number(0.0)),
+            "PlaybackSpeed" | "RollOffMaxDistance" => (*n < 0.0).then_some(Arg::Number(0.0)),
             _ => None,
         }
     }
@@ -534,7 +534,14 @@ pub(crate) fn replicates(dom: &WeakDom, db: &ReflectionDatabase) -> bool {
 /// Writes the playback state, logged so it replicates.
 pub(crate) fn set(dom: &mut WeakDom, referent: Ref, playing: bool, rewind: bool) {
     let _ = dom.set_property(referent, "Playing", Variant::Bool(playing));
-    if rewind {
-        let _ = dom.set_property(referent, "TimePosition", Variant::Float64(0.0));
+    // Already at the start (or never moved, so unset) is no change: Studio's
+    // `Play` fires `Playing` alone then.
+    let zero = Variant::Float64(0.0);
+    let moved = dom
+        .get(referent)
+        .and_then(|i| i.properties().get("TimePosition"))
+        .is_some_and(|v| *v != zero);
+    if rewind && moved {
+        let _ = dom.set_property(referent, "TimePosition", zero);
     }
 }
