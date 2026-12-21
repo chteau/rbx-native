@@ -164,6 +164,29 @@ fn clip_to_device_safe_area_off_lets_the_screen_spill_past_the_inset() {
     assert!(resolve(&screens(&dom), VIEWPORT)[0].clip.is_none());
 }
 
+/// A dimmer offset up by the top bar's height under a running game's top
+/// bar: the inset moves the canvas, it never clips, so the frame still covers
+/// the strip the core top bar draws over.
+#[test]
+fn the_top_bar_inset_does_not_clip_a_frame_reaching_above_it() {
+    let (mut dom, gui) = screen_gui();
+    dom.set_property(gui, "ScreenInsets", Variant::Enum(2))
+        .unwrap();
+    frame(
+        &mut dom,
+        gui,
+        udim2(0.0, 0, 0.0, -72),
+        udim2(1.0, 0, 1.0, 72),
+    );
+    let mut screens = screens(&dom);
+    screens[0].under_topbar = true;
+
+    let element = &resolve(&screens, VIEWPORT)[0];
+    assert_eq!(element.rect.y, 58.0 - 72.0);
+    let clip = element.clip.expect("clipped to the device's safe area");
+    assert_eq!((clip.y, clip.height), (0.0, VIEWPORT[1]));
+}
+
 /// "This property will be ignored if you set `ScreenInsets` to `None`."
 #[test]
 fn screen_insets_none_ignores_the_safe_area_clip() {
