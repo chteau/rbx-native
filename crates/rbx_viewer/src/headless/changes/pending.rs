@@ -35,6 +35,12 @@ pub(super) struct Pending {
     /// only have carried a canvas.
     pub(super) screens: Screens,
     pub(super) spaces: Screens,
+    /// Canvases whose part was written to, not the canvas: what they show
+    /// is as it was, and most likely only where they hang changed (a game
+    /// moving a part with a name tag every step). Hung again where they
+    /// can be, which leaves what each canvas painted alone, see
+    /// `Scene::rehang_gui_spaces`.
+    pub(super) hung: HashSet<Ref>,
     /// The GUI trees among those whose own place in the tree may not be
     /// what it was: made, moved, or under something that moved. Re-planned
     /// like the rest, then put where tree order has them now.
@@ -332,6 +338,22 @@ impl Patcher<'_> {
                 }
             }
         }
+        let hung = std::mem::take(&mut self.pending.hung);
+        let mut rehung = false;
+        if let Screens::None | Screens::Roots(_) = &self.pending.spaces {
+            let hung: Vec<Ref> = (hung.into_iter())
+                .filter(|canvas| !matches!(&self.pending.spaces, Screens::Roots(roots) if roots.contains(canvas)))
+                .collect();
+            let links = self.roles.any_styling();
+            let again = self
+                .loaded
+                .scene_mut()
+                .rehang_gui_spaces(dom, database, &hung, links);
+            rehung = again.len() < hung.len();
+            for canvas in again {
+                self.pending.spaces.root(canvas);
+            }
+        }
         let spaces = std::mem::take(&mut self.pending.spaces);
         let whole = match &spaces {
             Screens::None => false,
@@ -355,6 +377,14 @@ impl Patcher<'_> {
             self.loaded.resolve_gui_images(self.resident);
             self.loaded.resolve_fonts(self.resident);
             *self.gui_owed = true;
+        }
+        // Nothing painted changed: the canvases already drawn only hang
+        // somewhere else. A rebuild still owed draws them from the scene.
+        if rehung && !*self.gui_owed {
+            let spaces = self.loaded.scene().drawn_gui_spaces();
+            *self.gui_owed = !self
+                .offscreen
+                .with_renderer(|renderer, _, _| renderer.rehang_gui_spaces(&spaces));
         }
         if self.pending.clothing {
             // The decals and the composites are joined from the plan and the

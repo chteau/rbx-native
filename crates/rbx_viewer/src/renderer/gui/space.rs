@@ -9,6 +9,7 @@
 //! its own and is painted again every frame (see [`Space::animate`]).
 
 mod budget;
+mod kept;
 mod pipeline;
 mod quad;
 
@@ -70,6 +71,11 @@ pub(super) struct Space {
     /// Kept between bakes where one is needed, see `twin`.
     converter: Option<Converter>,
     canvases: Vec<Canvas>,
+    /// What each of `canvases` was baked from, see [`kept`].
+    baked: Vec<kept::Baked>,
+    /// Nothing baked so far may be kept: a face landed, and text in it
+    /// would shape differently now.
+    stale: bool,
     items: Vec<Item>,
     vertices: Option<wgpu::Buffer>,
     /// Grown, never shrunk, same reasoning as `renderer::beam::Beams`.
@@ -118,6 +124,8 @@ impl Space {
             painter: None,
             converter: None,
             canvases: Vec::new(),
+            baked: Vec::new(),
+            stale: false,
             items: Vec::new(),
             vertices: None,
             vertex_capacity: 0,
@@ -138,7 +146,12 @@ impl Space {
         materials: &wgpu::BindGroup,
         spaces: &[SpaceGui],
     ) {
+        let mut kept = match std::mem::take(&mut self.stale) {
+            true => kept::Kept::default(),
+            false => kept::Kept::new(self.baked.drain(..).zip(self.canvases.drain(..))),
+        };
         self.canvases.clear();
+        self.baked.clear();
         self.items.clear();
         if spaces.is_empty() {
             return;
@@ -167,7 +180,7 @@ impl Space {
         });
         // Every canvas is laid out before any is baked: how many texels one
         // gets depends on all the others (see `budget`).
-        let laid: Vec<Vec<GuiElement>> = spaces
+        let mut laid: Vec<Vec<GuiElement>> = spaces
             .iter()
             .enumerate()
             .map(|(index, gui)| {
@@ -191,22 +204,33 @@ impl Space {
         };
         let plan = budget::plan(spaces, &laid, texel, budget::budget(crate::gpu::lean()));
 
+        let images = atlas.generation();
         let mut canvas_of = vec![0; spaces.len()];
         for &(first, texture) in &plan.textures {
-            let (canvas, live) = bake(
-                device,
-                queue,
-                (&mut painter, viewport_layout, &mut self.converter),
-                (atlas, fonts),
-                &laid[first],
-                (plan.layouts[first], texture),
-            );
-            canvas_of[first] = self.canvases.len();
-            self.canvases.push(Canvas {
-                bind_group: self.bind(device, canvas.texture(), &sampler),
-                twin: canvas,
-                live,
+            let baked = kept::Baked {
+                canvas: spaces[first].referent,
+                elements: std::mem::take(&mut laid[first]),
+                sizes: (plan.layouts[first], texture),
+                images,
+            };
+            let canvas = kept.take(&baked).unwrap_or_else(|| {
+                let (canvas, live) = bake(
+                    device,
+                    queue,
+                    (&mut painter, viewport_layout, &mut self.converter),
+                    (atlas, fonts),
+                    &baked.elements,
+                    baked.sizes,
+                );
+                Canvas {
+                    bind_group: self.bind(device, canvas.texture(), &sampler),
+                    twin: canvas,
+                    live,
+                }
             });
+            canvas_of[first] = self.canvases.len();
+            self.canvases.push(canvas);
+            self.baked.push(baked);
         }
         for (index, gui) in spaces.iter().enumerate() {
             self.items.push(Item {
@@ -218,6 +242,23 @@ impl Space {
             });
         }
         self.painter = Some(painter);
+    }
+
+    /// Bakes nothing again from what earlier rebuilds baked.
+    pub(super) fn forget_bakes(&mut self) {
+        self.stale = true;
+    }
+
+    /// Each canvas hangs where `spaces`, the list it was baked from, now
+    /// says; `false` for another list.
+    pub(super) fn rehang(&mut self, spaces: &[SpaceGui]) -> bool {
+        if self.items.len() != spaces.len() {
+            return false;
+        }
+        for (item, gui) in self.items.iter_mut().zip(spaces) {
+            item.anchor = gui.anchor;
+        }
+        true
     }
 
     /// Paints every canvas with particles again, its particles moved on to

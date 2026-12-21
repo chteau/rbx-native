@@ -613,7 +613,10 @@ impl Scene {
     /// tree order, and a canvas re-placed on its own would lose its place in
     /// it.
     pub(crate) fn replan_gui_spaces(&mut self, dom: &WeakDom, database: &ReflectionDatabase) {
-        let placements = self.placements();
+        let placements = super::Standings {
+            parts: &self.parts,
+            standing: &self.standing,
+        };
         self.gui_spaces = super::gui::plan_space(dom, database, &placements, &mut self.materials);
         self.sweep_effects(&|at| dom.parent(at));
     }
@@ -631,7 +634,10 @@ impl Scene {
         placed: &HashSet<Ref>,
         links: bool,
     ) -> bool {
-        let placements = self.placements();
+        let placements = super::Standings {
+            parts: &self.parts,
+            standing: &self.standing,
+        };
         let mut budget = MOST_PLACED;
         for &root in roots {
             let planned = super::gui::plan_space_one(
@@ -663,6 +669,36 @@ impl Scene {
         }
         self.sweep_effects(&|at| dom.parent(at));
         true
+    }
+
+    /// The listed canvases among `canvases` hung again off what they hang
+    /// from, where only that moved (see `gui::placed_again`); the rest are
+    /// handed back for a re-plan.
+    pub(crate) fn rehang_gui_spaces(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        canvases: &[Ref],
+        links: bool,
+    ) -> Vec<Ref> {
+        let placements = super::Standings {
+            parts: &self.parts,
+            standing: &self.standing,
+        };
+        let mut again = Vec::new();
+        for &canvas in canvases {
+            let gui = self
+                .gui_spaces
+                .iter_mut()
+                .find(|gui| gui.referent == canvas);
+            let anchor = (gui.as_deref())
+                .and_then(|gui| super::gui::placed_again(dom, database, &placements, gui, links));
+            match (gui, anchor) {
+                (Some(gui), Some(anchor)) => gui.anchor = anchor,
+                _ => again.push(canvas),
+            }
+        }
+        again
     }
 
     /// Every tree and every canvas this scene lists.

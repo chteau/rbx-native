@@ -12,6 +12,7 @@ mod em;
 mod script;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use cosmic_text::{
     fontdb, Align, Angle, Attrs, Buffer, CacheKey, CacheKeyFlags, Color, Ellipsize, FontSystem,
@@ -71,14 +72,18 @@ pub(super) struct Typesetter {
     /// canvas drag through a text-heavy screen was spent re-shaping labels
     /// nothing had changed. Dropped whenever a face lands, which is the one
     /// thing that changes a measurement without changing the text.
-    measured: HashMap<String, [f32; 2]>,
+    measured: HashMap<u64, [f32; 2]>,
     /// Buffers already shaped for drawing, by the whole text (colours
     /// included: a decoration takes its colour from the shaping) and what
     /// it was shaped to. Dropped with [`Typesetter::measured`].
-    shaped: HashMap<String, Buffer>,
+    shaped: HashMap<u64, Arc<Buffer>>,
     /// A face's kerning between two characters, in ems, for the pairs
     /// cosmic-text shapes apart (see [`Typesetter::glyph_xs`]).
     kerns: HashMap<(fontdb::ID, char, char), f32>,
+    /// A glyph's advance and its face's em in font units, off the face's
+    /// `hmtx` and `head`: read for every glyph of every line a GUI draws,
+    /// and the face's tables are parsed again on each read.
+    advances: HashMap<(fontdb::ID, u16), (f32, f32)>,
     /// The `TextBox` being typed in, drawn with its selection (see
     /// [`edit`]), and where the last draw put its characters.
     pub(super) edit: Option<GuiTextEdit>,
@@ -92,7 +97,7 @@ const MEASURED_CAP: usize = 16_384;
 /// Everything a measurement depends on, the runs and the face, the size
 /// the spans scale from, the spacing, the wrapping, and the size and width
 /// asked for, and nothing it does not (colour, alignment, the stroke).
-fn measure_key(text: &GuiText, size: f32, max_width: Option<f32>) -> String {
+fn measure_key(text: &GuiText, size: f32, max_width: Option<f32>) -> u64 {
     let spans: Vec<_> = text
         .spans
         .iter()
@@ -107,10 +112,26 @@ fn measure_key(text: &GuiText, size: f32, max_width: Option<f32>) -> String {
             )
         })
         .collect();
-    format!(
+    hashed(format_args!(
         "{spans:?}|{:?}|{}|{}|{}|{}|{size}|{max_width:?}",
         text.face, text.size, text.line_height, text.wrapped, text.scaled
-    )
+    ))
+}
+
+/// What `args` would print, hashed as it is printed: a key is looked up for
+/// every label on every layout, and spelled out it was a string allocated
+/// and grown each time.
+fn hashed(args: std::fmt::Arguments) -> u64 {
+    struct Hashing(std::hash::DefaultHasher);
+    impl std::fmt::Write for Hashing {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            std::hash::Hasher::write(&mut self.0, text.as_bytes());
+            Ok(())
+        }
+    }
+    let mut hashing = Hashing(Default::default());
+    let _ = std::fmt::Write::write_fmt(&mut hashing, args);
+    std::hash::Hasher::finish(&hashing.0)
 }
 
 impl Typesetter {
@@ -129,6 +150,7 @@ impl Typesetter {
             measured: HashMap::new(),
             shaped: HashMap::new(),
             kerns: HashMap::new(),
+            advances: HashMap::new(),
             edit: None,
             edit_map: None,
         }
@@ -324,16 +346,16 @@ impl Typesetter {
         size: f32,
         width: Option<f32>,
         ellipsize: Option<Ellipsize>,
-    ) -> Buffer {
-        let key = format!("{text:?}|{size}|{width:?}|{ellipsize:?}");
+    ) -> Arc<Buffer> {
+        let key = hashed(format_args!("{text:?}|{size}|{width:?}|{ellipsize:?}"));
         if let Some(buffer) = self.shaped.get(&key) {
-            return buffer.clone();
+            return Arc::clone(buffer);
         }
-        let buffer = self.shape(text, size, width, ellipsize);
+        let buffer = Arc::new(self.shape(text, size, width, ellipsize));
         if self.shaped.len() >= MEASURED_CAP {
             self.shaped.clear();
         }
-        self.shaped.insert(key, buffer.clone());
+        self.shaped.insert(key, Arc::clone(&buffer));
         buffer
     }
 
@@ -529,12 +551,19 @@ impl Typesetter {
 
     /// The glyph's advance in pixels before kerning, off its face's `hmtx`.
     fn advance(&mut self, glyph: &LayoutGlyph) -> Option<f32> {
-        let font = self.system.get_font(glyph.font_id, glyph.font_weight)?;
-        let units = f32::from(font.metrics().units_per_em);
-        let advance = font
-            .as_swash()
-            .glyph_metrics(&[])
-            .advance_width(glyph.glyph_id);
+        let key = (glyph.font_id, glyph.glyph_id);
+        let (advance, units) = match self.advances.get(&key) {
+            Some(&known) => known,
+            None => {
+                let font = self.system.get_font(glyph.font_id, glyph.font_weight)?;
+                let units = f32::from(font.metrics().units_per_em);
+                let advance = font
+                    .as_swash()
+                    .glyph_metrics(&[])
+                    .advance_width(glyph.glyph_id);
+                *self.advances.entry(key).or_insert((advance, units))
+            }
+        };
         (units > 0.0).then(|| advance * glyph.font_size / units)
     }
 

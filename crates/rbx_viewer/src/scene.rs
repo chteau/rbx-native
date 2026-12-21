@@ -245,6 +245,35 @@ impl Part {
     }
 }
 
+/// Where parts are drawn, by referent: [`Scene::placements`] whole, or the
+/// scene itself asked part by part, which a re-plan of one canvas needs a
+/// handful of rather than every part of the place copied into a map.
+pub(crate) trait Placements {
+    fn placement(&self, part: Ref) -> Option<Placement>;
+}
+
+impl Placements for HashMap<Ref, Placement> {
+    fn placement(&self, part: Ref) -> Option<Placement> {
+        self.get(&part).copied()
+    }
+}
+
+/// [`Scene::placement_of`], over the two fields it reads, so it can be
+/// lent while the rest of the scene is borrowed mutably.
+pub(crate) struct Standings<'a> {
+    parts: &'a [Part],
+    standing: &'a HashMap<Ref, Standing>,
+}
+
+impl Placements for Standings<'_> {
+    fn placement(&self, part: Ref) -> Option<Placement> {
+        let standing = self.standing.get(&part)?;
+        let drawn = self.parts.get(standing.whole?)?;
+        (!drawn.isolated_out && (!drawn.suppressed || standing.pieces > 0))
+            .then(|| drawn.placement())
+    }
+}
+
 /// A scene: the boxes to draw, their bounding extent, and the file meshes
 /// (`MeshPart`/`SpecialMesh` FileMesh) waiting on network resolution.
 ///
@@ -381,11 +410,14 @@ impl Scene {
             database: database.clone(),
             terrain,
         };
-        // Needs `scene.placements()`, which only exists once `parts` is set,
+        // Needs the parts placed, which they only are once `parts` is set,
         // an emitter's spawn volume is its parent's own placement, and a
         // `SurfaceGui`'s canvas covers one face of the part as drawn.
-        let placements = scene.placements();
         scene.emitters = particles::plan(dom, database, &scene.emitter_placements());
+        let placements = Standings {
+            parts: &scene.parts,
+            standing: &scene.standing,
+        };
         scene.gui_spaces = gui::plan_space(dom, database, &placements, &mut scene.materials);
         // A beam resolves its own attachment chain straight off the DOM
         // instead (see `scene::beam::attachment`), so it needs no placement.

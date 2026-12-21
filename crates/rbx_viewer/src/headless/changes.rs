@@ -424,7 +424,11 @@ impl Patcher<'_> {
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
         for canvas in self.loaded.scene().adorning(self.dom, referent) {
-            self.pending.spaces.root(canvas);
+            if with_children {
+                self.pending.hung.insert(canvas);
+            } else {
+                self.pending.spaces.root(canvas);
+            }
         }
         // A 3D adornment is placed against the part it adorns in the same
         // way, and its geometry is worked out once at plan time rather than
@@ -540,7 +544,9 @@ impl Patcher<'_> {
                     self.pending.attachment();
                     self.attachment_moved(child, referent);
                 }
-                Role::Gui => self.pending.spaces.root(child),
+                Role::Gui => {
+                    self.pending.hung.insert(child);
+                }
                 _ => {}
             }
         }

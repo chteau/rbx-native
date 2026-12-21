@@ -414,6 +414,12 @@ impl Atlas {
         slot
     }
 
+    /// Changes whenever an image comes or goes: every upload is a new
+    /// one, and a released one leaves its slot.
+    pub(super) fn generation(&self) -> (usize, usize) {
+        (self.uploads.len(), self.slot_of.len())
+    }
+
     pub(super) fn groups(&self) -> &[wgpu::BindGroup] {
         &self.groups
     }

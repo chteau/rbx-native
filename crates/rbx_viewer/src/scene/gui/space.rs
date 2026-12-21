@@ -23,7 +23,7 @@ use super::style::Styled;
 use crate::fonts::Face;
 use crate::scene::beam::{world_cframe, ParentMap};
 use crate::scene::Catalog;
-use crate::scene::Placement;
+use crate::scene::Placements;
 
 const BILLBOARD_CLASS: &str = "BillboardGui";
 const SURFACE_CLASS: &str = "SurfaceGui";
@@ -143,7 +143,7 @@ impl SpaceGui {
 pub(crate) fn plan(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &dyn Placements,
     materials: &mut Catalog,
 ) -> Vec<SpaceGui> {
     #[cfg(test)]
@@ -172,7 +172,7 @@ pub(crate) fn plan(
 pub(crate) fn plan_one(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &dyn Placements,
     materials: &mut Catalog,
     root: Ref,
     links: bool,
@@ -212,7 +212,7 @@ struct Context<'a> {
     database: &'a ReflectionDatabase,
     styles: &'a Styled<'a>,
     parents: &'a ParentMap<'a>,
-    placements: &'a HashMap<Ref, Placement>,
+    placements: &'a dyn Placements,
     /// Each class met so far, as `(billboard, surface)`: the walk asks the
     /// question of every instance in the place, and a superclass chain is
     /// several hash lookups per answer, memoised, a place of tens of
@@ -295,35 +295,7 @@ fn read(
         return None;
     }
 
-    let (canvas, anchor) = match billboard {
-        true => {
-            let size = span(properties, "Size");
-            let origin = origin(context, adornee)?;
-            let half = half_extents(context, adornee);
-            (
-                billboard_canvas(size),
-                Anchor::Billboard {
-                    origin,
-                    size: studs(size),
-                    pixels: pixels(size),
-                    view_offset: vector3(properties, "StudsOffset")
-                        + vector3(properties, "ExtentsOffset") * half,
-                    world_offset: vector3(properties, "StudsOffsetWorldSpace")
-                        + vector3(properties, "ExtentsOffsetWorldSpace") * half,
-                    size_offset: vector2(properties, "SizeOffset"),
-                },
-            )
-        }
-        false => {
-            let placement = context.placements.get(&adornee)?;
-            let face = face(properties);
-            let corners = face_corners(face, placement, float(properties, "ZOffset", 0.0));
-            (
-                surface_canvas(properties, face_studs(&corners)),
-                Anchor::Surface { corners },
-            )
-        }
-    };
+    let (canvas, anchor) = hang(context, properties, adornee, billboard)?;
     if canvas.iter().any(|axis| *axis < 1.0) {
         return None;
     }
@@ -345,6 +317,83 @@ fn read(
         ),
         roots,
         groups,
+    })
+}
+
+/// Where `gui`, as planned, hangs now that what it hangs off was written
+/// to: its anchor read again, or `None` where more than that changed (what
+/// it hangs off, its canvas' size, the texels a surface's face is baked
+/// at), which only a new plan answers.
+pub(crate) fn placed_again(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    placements: &dyn Placements,
+    gui: &SpaceGui,
+    links: bool,
+) -> Option<Anchor> {
+    let instance = dom.get(gui.referent)?;
+    let parents = ParentMap::build(dom);
+    let kinds = RefCell::new(HashMap::new());
+    let styles = Styled::for_tree(dom, database, gui.referent, links);
+    let context = Context {
+        dom,
+        database,
+        styles: &styles,
+        parents: &parents,
+        placements,
+        kinds: &kinds,
+    };
+    let properties = styles.properties_of(instance);
+    if adornee(dom, properties, dom.parent(gui.referent)) != Some(gui.adornee) {
+        return None;
+    }
+    let billboard = matches!(gui.anchor, Anchor::Billboard { .. });
+    let (canvas, anchor) = hang(context, properties, gui.adornee, billboard)?;
+    let same_face = match (anchor, gui.anchor) {
+        (Anchor::Surface { corners }, Anchor::Surface { corners: was }) => {
+            let sides = |c: [Vec3; 4]| [c[0].distance(c[1]), c[0].distance(c[3])];
+            (sides(corners).iter().zip(sides(was))).all(|(a, b)| (a - b).abs() <= 1e-3 * b.max(1.0))
+        }
+        _ => true,
+    };
+    (canvas == gui.canvas && same_face).then_some(anchor)
+}
+
+/// The canvas' size and where it hangs off `adornee`.
+fn hang(
+    context: Context<'_>,
+    properties: &rbx_dom::Properties,
+    adornee: Ref,
+    billboard: bool,
+) -> Option<([f32; 2], Anchor)> {
+    Some(match billboard {
+        true => {
+            let size = span(properties, "Size");
+            let origin = origin(context, adornee)?;
+            let half = half_extents(context, adornee);
+            (
+                billboard_canvas(size),
+                Anchor::Billboard {
+                    origin,
+                    size: studs(size),
+                    pixels: pixels(size),
+                    view_offset: vector3(properties, "StudsOffset")
+                        + vector3(properties, "ExtentsOffset") * half,
+                    world_offset: vector3(properties, "StudsOffsetWorldSpace")
+                        + vector3(properties, "ExtentsOffsetWorldSpace") * half,
+                    size_offset: vector2(properties, "SizeOffset"),
+                },
+            )
+        }
+        false => {
+            let placement = context.placements.placement(adornee)?;
+            let face = face(properties);
+            let corners = face_corners(face, &placement, float(properties, "ZOffset", 0.0));
+            (
+                surface_canvas(properties, face_studs(&corners)),
+                Anchor::Surface { corners },
+            )
+        }
     })
 }
 
@@ -414,14 +463,14 @@ fn origin(context: Context<'_>, adornee: Ref) -> Option<Vec3> {
         return world_cframe(context.dom, context.parents, adornee)
             .map(|frame| frame.w_axis.truncate());
     }
-    if let Some(placement) = context.placements.get(&adornee) {
+    if let Some(placement) = context.placements.placement(adornee) {
         return Some(placement.model.w_axis.truncate());
     }
     // A model (a nameplate hung straight off a character): the middle of
     // its parts.
     let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for part in crate::scene::descendants_of(context.dom, adornee) {
-        if let Some(placement) = context.placements.get(&part) {
+        if let Some(placement) = context.placements.placement(part) {
             let at = placement.model.w_axis.truncate();
             low = low.min(at);
             high = high.max(at);
@@ -436,7 +485,7 @@ fn origin(context: Context<'_>, adornee: Ref) -> Option<Vec3> {
 fn half_extents(context: Context<'_>, adornee: Ref) -> Vec3 {
     let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for part in crate::scene::descendants_of(context.dom, adornee) {
-        if let Some(placement) = context.placements.get(&part) {
+        if let Some(placement) = context.placements.placement(part) {
             // The matrix scales a unit cube to the part.
             let m = placement.model;
             let centre = m.w_axis.truncate();
