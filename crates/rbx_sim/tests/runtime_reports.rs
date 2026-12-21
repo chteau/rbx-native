@@ -137,7 +137,9 @@ end)
 /// Script alike.
 #[test]
 fn a_clients_output_is_in_its_log_history() {
-    let (out, mut session) = play(
+    // The module and the Client-context Script are in the place file: a
+    // game script may write neither `Source` nor `RunContext`.
+    let mut dom = place(
         r#"
 local LogService = game:GetService("LogService")
 local seen = 0
@@ -145,14 +147,7 @@ LogService.MessageOut:Connect(function() seen += 1 end)
 print("hello from the client")
 warn("careful")
 task.spawn(function() error("client boom") end)
-local module = Instance.new("ModuleScript")
-module.Source = "print('module print') error('module boom')"
-module.Parent = script
-pcall(require, module)
-local ctx = Instance.new("Script")
-ctx.RunContext = Enum.RunContext.Client
-ctx.Source = "print('context print') error('context boom')"
-ctx.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerScripts")
+pcall(require, script:WaitForChild("Module"))
 task.wait(0.5)
 local all = {}
 for _, e in LogService:GetLogHistory() do table.insert(all, e.message) end
@@ -166,8 +161,26 @@ end
 print("history", #LogService:GetLogHistory() >= 3, seen >= 3, table.concat(kinds, ","))
 "#,
         "",
-        1.5,
     );
+    let named = |dom: &WeakDom, among: &[rbx_dom::Ref], name: &str| {
+        among
+            .iter()
+            .copied()
+            .find(|r| dom.get(*r).is_some_and(|i| i.name() == name))
+    };
+    let probe = named(&dom, dom.root_refs(), "StarterPlayer")
+        .and_then(|s| named(&dom, dom.get(s)?.children(), "StarterPlayerScripts"))
+        .and_then(|s| named(&dom, dom.get(s)?.children(), "Probe"))
+        .expect("the probe");
+    let module = dom.new_instance("ModuleScript", "Module", Some(probe));
+    let source = "print('module print') error('module boom')";
+    let _ = dom.set_property(module, "Source", Variant::String(source.into()));
+    let ctx = dom.new_instance("Script", "Context", dom.parent(probe));
+    let _ = dom.set_property(ctx, "RunContext", Variant::Enum(2));
+    let source = "print('context print') error('context boom')";
+    let _ = dom.set_property(ctx, "Source", Variant::String(source.into()));
+    dom.take_changes();
+    let (out, mut session) = play_in(dom, 1.5);
     assert!(!out.iter().any(|l| l.starts_with("missing")), "{out:?}");
     let line = out.iter().find(|l| l.starts_with("history")).cloned();
     let client = session.clients[0].sim.take_output();

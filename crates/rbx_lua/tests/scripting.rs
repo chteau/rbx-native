@@ -408,12 +408,7 @@ fn minimal_datatypes_expose_their_fields() {
 
     assert_eq!(
         output.lines(),
-        [
-            "0.5 10 0.25 20",
-            "1, 2 5",
-            "1 2 21",
-            "512 Enum.Material true",
-        ]
+        ["0.5 10 0.25 20", "1, 2 5", "1 2 21", "512 Material true",]
     );
 }
 

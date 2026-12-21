@@ -321,6 +321,28 @@ fn set_attribute(
     Ok(())
 }
 
+/// The longest attribute name.
+const ATTRIBUTE_NAME: usize = 100;
+
+/// What `SetAttribute` refuses a name for, in Roblox's words (Studio
+/// 0.751): anything but letters, digits and `_`, the `RBX` prefix kept for
+/// CoreScripts, more than 100 characters.
+fn attribute_name(name: &str) -> Result<()> {
+    let message = if let Some(bad) = name
+        .chars()
+        .find(|c| !(c.is_ascii_alphanumeric() || *c == '_'))
+    {
+        format!("Attribute name contains illegal character '{bad}' (\"{name}\")")
+    } else if name.starts_with("RBX") {
+        format!("Attempt to assign attribute {name}. CoreScript permission required")
+    } else if name.len() > ATTRIBUTE_NAME {
+        format!("Attribute name exceeds {ATTRIBUTE_NAME} character limit (\"{name}\")")
+    } else {
+        return Ok(());
+    };
+    Err(mlua::Error::runtime(message))
+}
+
 /// Under Server Authority, the most attributes an instance holds, and the
 /// most their payload weighs (the PredictedAttributes golden: each costs its
 /// name, its value as the attribute format writes it, and 6 bytes).
@@ -417,6 +439,12 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
         })?,
         "SetAttribute" => {
             lua.create_function(move |lua, (_this, name, value): (Value, String, Value)| {
+                attribute_name(&name)?;
+                if matches!(&value, Value::Table(t) if t.raw_len() > 0 || t.is_empty()) {
+                    return Err(mlua::Error::runtime(
+                        "Array is not a supported attribute type",
+                    ));
+                }
                 let variant = match attribute_types::from_value(&ctx, &name, &value)? {
                     Some(variant) => Some((variant, None)),
                     None => arg_to_variant(&ctx, &name, arg::from_lua(&value))?,
@@ -437,6 +465,35 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
     Ok(Some(Value::Function(f)))
 }
 
+/// What a `BindableEvent`'s handlers get for a fired value: a table is
+/// copied, all the way down and without its metatable, so a handler never
+/// holds the sender's own; anything else (functions too, unlike over a
+/// remote) goes through as it is.
+fn bindable_copy(lua: &Lua, value: Value, seen: &mut Vec<(Table, Table)>) -> Result<Value> {
+    let Value::Table(table) = value else {
+        return Ok(value);
+    };
+    if let Some((_, copy)) = seen.iter().find(|(from, _)| *from == table) {
+        return Ok(Value::Table(copy.clone()));
+    }
+    let copy = lua.create_table()?;
+    seen.push((table.clone(), copy.clone()));
+    let mut key = Value::Nil;
+    // `next` by hand: the sender's `__pairs`/`__index` have no say.
+    let next: Function = lua.globals().get("next")?;
+    loop {
+        let (k, v): (Value, Value) = next.call((&table, key))?;
+        if k.is_nil() {
+            break;
+        }
+        let v = bindable_copy(lua, v, seen)?;
+        let copied = bindable_copy(lua, k.clone(), seen)?;
+        copy.raw_set(copied, v)?;
+        key = k;
+    }
+    Ok(Value::Table(copy))
+}
+
 fn bindable_function(
     lua: &Lua,
     db: &ReflectionDatabase,
@@ -448,21 +505,38 @@ fn bindable_function(
     let f = match key {
         "Fire" if is("BindableEvent") => {
             lua.create_function(move |lua, (_this, args): (Value, MultiValue)| {
+                let mut seen = Vec::new();
+                let args = args
+                    .into_iter()
+                    .map(|value| bindable_copy(lua, value, &mut seen))
+                    .collect::<Result<MultiValue>>()?;
                 signal::fire_from_script(lua, &instance_key(referent, "Event"), args)
             })?
         }
-        "Invoke" if is("BindableFunction") => call_through(
-            lua,
-            lua.create_function(move |lua, mut args: MultiValue| {
+        // With no `OnInvoke` yet a running game's call waits for one, and
+        // returns what it answers (Studio 0.751); an edit session's, with
+        // no frames to wait through, raises.
+        "Invoke" if is("BindableFunction") => lua
+            .load(
+                "local get = ... \
+                 local function call(f, ...) return f(...) end \
+                 return function(_, ...) \
+                     local f = get() \
+                     while not f do task.wait() f = get() end \
+                     return call(f, ...) \
+                 end",
+            )
+            .set_name("=Invoke")
+            .call(lua.create_function(move |lua, ()| {
                 let callback: Option<Function> =
                     registry_table(lua, ON_INVOKE_KEY)?.get(ref_key(referent))?;
-                let callback = callback.ok_or_else(|| {
-                    mlua::Error::runtime("OnInvoke is not set on this BindableFunction")
-                })?;
-                args.push_front(Value::Function(callback));
-                Ok(args)
-            })?,
-        )?,
+                if callback.is_none() && lua.app_data_ref::<crate::server::Playing>().is_none() {
+                    return Err(mlua::Error::runtime(
+                        "OnInvoke is not set on this BindableFunction",
+                    ));
+                }
+                Ok(callback)
+            })?)?,
         // `…Server` calls pass `nil` for the player the server would see;
         // `…Client` calls drop the player they name.
         "FireServer" if is("RemoteEvent") => {

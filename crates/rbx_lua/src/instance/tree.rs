@@ -23,6 +23,21 @@ pub(crate) fn full_name(dom: &WeakDom, target: Ref) -> Option<String> {
     Some(names.join("."))
 }
 
+/// The instance in the tree whose [`full_name`] is `name` (the first, when
+/// names repeat or hold dots of their own).
+pub(crate) fn by_full_name(dom: &WeakDom, name: &str) -> Option<Ref> {
+    fn under(dom: &WeakDom, among: &[Ref], rest: &str) -> Option<Ref> {
+        among.iter().find_map(|r| {
+            let instance = dom.get(*r)?;
+            match rest.strip_prefix(instance.name())? {
+                "" => Some(*r),
+                more => under(dom, instance.children(), more.strip_prefix('.')?),
+            }
+        })
+    }
+    under(dom, dom.root_refs(), name)
+}
+
 /// Up `target`'s parents, not down `ancestor`'s subtree: `IsDescendantOf`
 /// against a big Workspace stays cheap.
 pub(crate) fn is_ancestor_of(dom: &WeakDom, ancestor: Ref, target: Ref) -> bool {
@@ -104,9 +119,22 @@ pub(crate) fn find_ancestor_where(
     None
 }
 
+/// Whether `Clone` copies `referent`: not when its `Archivable` is off.
+pub(crate) fn archivable(dom: &WeakDom, referent: Ref) -> bool {
+    dom.get_or_destroyed(referent).is_none_or(|instance| {
+        !["archivable", "Archivable"].iter().any(|key| {
+            matches!(
+                instance.properties().get(*key),
+                Some(rbx_dom::Variant::Bool(false))
+            )
+        })
+    })
+}
+
 /// Copies a subtree under fresh referents, the way `Instance:Clone` does: a
 /// reference to an instance inside the copied subtree (a joint's `Part0`, a
-/// model's `PrimaryPart`) points at its copy; one outside stays as it was.
+/// model's `PrimaryPart`) points at its copy; one outside stays as it was,
+/// and so does one to a descendant left out for not being `Archivable`.
 /// Returns the copy, and each original's copy.
 pub(crate) fn deep_clone(
     dom: &mut WeakDom,
@@ -173,7 +201,9 @@ fn copy_tree(
     }
     copies.insert(source, copy);
     for child in children {
-        copy_tree(dom, child, Some(copy), copies);
+        if archivable(dom, child) {
+            copy_tree(dom, child, Some(copy), copies);
+        }
     }
     Some(copy)
 }

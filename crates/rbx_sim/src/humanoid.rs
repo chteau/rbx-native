@@ -899,6 +899,36 @@ impl Humanoids {
         }
     }
 
+    /// The floor under a character, with `FloorMaterial` set from it: the
+    /// floor's material, Air with none, and while swimming (Swim
+    /// `*_shelf`: over the shelf, and an R6 standing on it).
+    fn floor(
+        &self,
+        dom: &mut WeakDom,
+        db: &ReflectionDatabase,
+        world: &World,
+        id: Ref,
+    ) -> Option<crate::physics::Floor> {
+        const AIR: u32 = 1792;
+        let c = self.characters.get(&id)?;
+        let floor = world.floor_under(
+            c.root,
+            &c.own,
+            c.stand,
+            [c.half[0], c.half[2]],
+            c.yaw,
+            SENSOR_REACH,
+        );
+        let material = floor
+            .filter(|_| c.state != State::Swimming)
+            .map_or(AIR, |f| {
+                f.terrain_material
+                    .unwrap_or_else(|| enum_value(dom, db, f.part, "Material"))
+            });
+        set(dom, db, id, "FloorMaterial", Variant::Enum(material));
+        floor
+    }
+
     /// Everything that happens before physics in a frame, in order: death,
     /// `MoveTo` steering, property-driven states, the state machine's
     /// floor checks (on where the last frame left the root), jumps,
@@ -915,16 +945,20 @@ impl Humanoids {
         let mut drives = Vec::new();
         for id in ids {
             self.health(dom, db, id);
-            // Another peer simulates it: its state comes from there.
+            if let Some(c) = self.characters.get_mut(&id) {
+                c.own = Arc::new(descendants(dom, c.model).into_iter().collect());
+            }
+            // Another peer simulates it: its state comes from there, but
+            // for `FloorMaterial`, which never replicates and each peer
+            // reads off its own world (a server reads a standing player's
+            // floor, not Air).
             if self
                 .characters
                 .get(&id)
                 .is_some_and(|c| world.is_remote(c.root))
             {
+                self.floor(dom, db, world, id);
                 continue;
-            }
-            if let Some(c) = self.characters.get_mut(&id) {
-                c.own = Arc::new(descendants(dom, c.model).into_iter().collect());
             }
             self.arrive(dom, db, world, id);
             self.steer(dom, db, id);
@@ -1091,19 +1125,9 @@ impl Humanoids {
         let Some(c) = self.characters.get(&id) else {
             return;
         };
-        let (state, age, root, stand, half, yaw, fresh) =
-            (c.state, c.age, c.root, c.stand, c.half, c.yaw, c.fresh);
-        let own = c.own.clone();
-        let floor = world.floor_under(root, &own, stand, [half[0], half[2]], yaw, SENSOR_REACH);
+        let (state, age, root, fresh) = (c.state, c.age, c.root, c.fresh);
+        let floor = self.floor(dom, db, world, id);
         let vy = world.part_velocity(root).map_or(0.0, |v| v[1]);
-        // `FloorMaterial`: the floor's material, Air with none, and while
-        // swimming (Swim `*_shelf`: over the shelf, and an R6 standing on it).
-        const AIR: u32 = 1792;
-        let material = floor.filter(|_| state != State::Swimming).map_or(AIR, |f| {
-            f.terrain_material
-                .unwrap_or_else(|| enum_value(dom, db, f.part, "Material"))
-        });
-        set(dom, db, id, "FloorMaterial", Variant::Enum(material));
         if let Some(c) = self.characters.get_mut(&id) {
             c.floor_velocity = floor.map_or([0.0; 3], |f| f.velocity);
         }

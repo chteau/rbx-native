@@ -44,6 +44,50 @@ pub(super) fn roblox_error(error: &mlua::Error) -> String {
     lines.join("\n")
 }
 
+/// A stack frame: the script's full name, the line, the function's name.
+pub(crate) type Frame<'a> = (&'a str, &'a str, Option<&'a str>);
+
+/// An error line as the scheduler reports one, taken apart: the message,
+/// and its stack's frames (script, line, function), innermost first. The
+/// stack follows the message either in Roblox's layout ([`roblox_error`])
+/// or as Luau's `debug.traceback` lines (`Script:12 function f`).
+pub(crate) fn split(text: &str) -> (&str, Vec<Frame<'_>>) {
+    if let Some((message, stack)) = text.split_once("\n    Stack Begin") {
+        let frames = stack
+            .lines()
+            .filter_map(|line| {
+                let (script, rest) = line
+                    .trim()
+                    .strip_prefix("Script '")?
+                    .split_once("', Line ")?;
+                Some(match rest.split_once(" - function ") {
+                    Some((line, name)) => (script, line, Some(name)),
+                    None => (script, rest, None),
+                })
+            })
+            .collect();
+        return (message, frames);
+    }
+    fn frame(line: &str) -> Option<Frame<'_>> {
+        let (head, name) = match line.split_once(" function ") {
+            Some((head, name)) => (head, Some(name)),
+            None => (line, None),
+        };
+        let (script, number) = head.rsplit_once(':')?;
+        let numbered = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+        (numbered && !script.is_empty()).then_some((script, number, name))
+    }
+    let mut message = text;
+    let mut frames = Vec::new();
+    while let Some((rest, last)) = message.rsplit_once('\n') {
+        let Some(found) = frame(last) else { break };
+        frames.push(found);
+        message = rest;
+    }
+    frames.reverse();
+    (message, frames)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

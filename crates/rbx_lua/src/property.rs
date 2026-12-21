@@ -219,7 +219,7 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
         return Ok(true);
     }
     let variant = from_lua::lua_to_variant(ctx, name, &value_type, value)?;
-    let variant = keep_representation(existing.as_ref(), variant);
+    let variant = keep_representation(existing.as_ref(), clamp_size(ctx, referent, name, variant));
     // Writing the default an instance doesn't store (`part.Anchored =
     // part.Anchored` on a fresh part) changes nothing either, but storing it
     // would log a change and mark the place unsaved.
@@ -236,6 +236,27 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
             .map_err(|error| mlua::Error::runtime(error.to_string()))?;
     }
     Ok(true)
+}
+
+/// A part's `Size` as Roblox stores it: each axis within [0.001, 2048].
+fn clamp_size(ctx: &Ctx, referent: Ref, name: &str, variant: Variant) -> Variant {
+    let Variant::Vector3(size) = variant else {
+        return variant;
+    };
+    let part = matches!(name, "Size" | "size")
+        && ctx
+            .dom()
+            .get_or_destroyed(referent)
+            .is_some_and(|i| ctx.database().is_subclass_of(i.class(), "BasePart"));
+    if !part {
+        return variant;
+    }
+    let axis = |v: f32| v.clamp(0.001, 2048.0);
+    Variant::Vector3(rbx_dom::Vector3Data {
+        x: axis(size.x),
+        y: axis(size.y),
+        z: axis(size.z),
+    })
 }
 
 /// A ContentId and its `Content` twin (`TextureID` and `TextureContent`)

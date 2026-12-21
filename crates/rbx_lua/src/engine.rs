@@ -17,7 +17,7 @@ pub(crate) mod require;
 pub(crate) mod scheduler;
 pub(crate) mod signal;
 pub(crate) mod simulation;
-mod thread_error;
+pub(crate) mod thread_error;
 
 use std::cell::RefCell;
 use std::rc::Rc;

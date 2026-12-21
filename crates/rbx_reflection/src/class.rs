@@ -25,6 +25,12 @@ pub struct PropertyDescriptor {
     pub roblox_write: bool,
     /// The same for reading (`AvatarCollisionRules.LegacyCollisionMode`).
     pub roblox_read: bool,
+    /// The capability a game script lacks to read this, when the dump
+    /// keeps it for plugins, Open Cloud, the local user or Roblox's tests
+    /// (`Model.LevelOfDetail`: `PluginOrOpenCloud`).
+    pub game_read_lacks: Option<String>,
+    /// The same for writing (`Workspace.FilteringEnabled`: `Plugin`).
+    pub game_write_lacks: Option<String>,
     /// What a fresh instance reads, as the dump spells it (`"Stereo"`,
     /// `"0 1 0 1 1 0 "`), from Roblox's `Full-API-Dump.json`; the plain dump has
     /// none unless `rbx_studio::live_dump` copied them in.

@@ -20,12 +20,10 @@ impl LuaVector3 {
         (self.0.x * self.0.x + self.0.y * self.0.y + self.0.z * self.0.z).sqrt()
     }
 
-    // Roblox yields a zero vector rather than NaNs for the unit of a zero vector.
+    // A zero vector's unit is NaN on every axis, as in Roblox (Studio
+    // 0.751): `(a - a).Unit` shows the bug it is rather than hiding it.
     fn unit(&self) -> LuaVector3 {
         let magnitude = self.magnitude();
-        if magnitude == 0.0 {
-            return LuaVector3::new(0.0, 0.0, 0.0);
-        }
         LuaVector3::new(
             self.0.x / magnitude,
             self.0.y / magnitude,
@@ -252,12 +250,20 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     table.set(
         "new",
-        lua.create_function(|_, (x, y, z): (Option<f32>, Option<f32>, Option<f32>)| {
-            Ok(LuaVector3::new(
-                x.unwrap_or_default(),
-                y.unwrap_or_default(),
-                z.unwrap_or_default(),
-            ))
+        lua.create_function(|_, (x, y, z): (Value, Value, Value)| {
+            // Anything that isn't a number counts as 0 (`Vector3.new("a")`
+            // is `0, 0, 0` in Roblox).
+            let axis = |value: &Value| match value {
+                Value::Integer(n) => *n as f32,
+                Value::Number(n) => *n as f32,
+                Value::String(text) => text
+                    .to_str()
+                    .ok()
+                    .and_then(|text| text.trim().parse().ok())
+                    .unwrap_or(0.0),
+                _ => 0.0,
+            };
+            Ok(LuaVector3::new(axis(&x), axis(&y), axis(&z)))
         })?,
     )?;
     table.set("zero", LuaVector3::new(0.0, 0.0, 0.0))?;
